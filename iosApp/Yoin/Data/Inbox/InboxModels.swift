@@ -13,9 +13,20 @@ enum InboxKind: String, Codable, Sendable, CaseIterable {
     /// whole (it lives on one service), opened in Yoin from its row. A NetEase / QQ Music playlist's songs, and a list
     /// split from text, are kept beside it and matched song by song (`InboxEntry.keepsSongs`, YOI-63).
     case playlist, artist
+    /// A screenshot or photo (YOI-97, the Inbox as a scrapbook): kept as a picture, its text read on the device and the
+    /// songs it names found in the listener's accounts (`InboxImage`). Not matched itself, and not added to a library:
+    /// the songs found in it are.
+    case image
 
     /// Matched in every account and taken into a library (a song or an album).
     var matchable: Bool { self == .song || self == .album }
+
+    /// A kind this build doesn't know (one a later build wrote) reads as a song, as Android's `fromToken` does, so
+    /// one new kind never makes the whole Inbox unreadable.
+    init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = InboxKind(rawValue: raw) ?? .song
+    }
 }
 
 /// How an entry came in: its small mark and word on the row ("搜索 · 12 分钟前").
@@ -41,6 +52,10 @@ enum InboxOrigin: String, Codable, Sendable, CaseIterable {
     /// kept as a playlist entry with its songs, matched like a shared NetEase / QQ Music playlist. "From text". A
     /// build before it reads the token as Searched.
     case text
+    /// Picked from the device's photos in the Inbox itself (YOI-97).
+    case picked
+    /// Pasted from the clipboard in the Inbox itself (an image copied, YOI-97).
+    case pasted
 
     /// A token this build doesn't know (one a later build wrote) reads as Searched, as Android's `fromToken` does,
     /// so one new way in never makes the whole Inbox unreadable.
@@ -82,7 +97,8 @@ enum InboxCapacity {
 
     static func weight(_ kind: InboxKind) -> Int {
         switch kind {
-        case .song, .album, .playlist, .artist: 1
+        // A screenshot is one thing in the scrapbook, like a song.
+        case .song, .album, .playlist, .artist, .image: 1
         }
     }
 

@@ -195,17 +195,19 @@ enum AccountSwitchPurpose { play, openAlbum }
 /// Asks before switching to [owner] the first time (switching stops what is
 /// playing), then runs [proceed]; straight through once it has been seen
 /// (Android MemorySwitchGate / OtherProfileSwitchSheet). [subject] is the
-/// album's, playlist's or song's name for the notice's body.
+/// album's, playlist's or song's name for the notice's body. [everyTime]: ask
+/// even once the notice has been seen (a mention, YOI-100).
 Future<void> requestAccountSwitch(
   BuildContext context, {
   required MemoryOtherProfile owner,
   required String subject,
   required AccountSwitchPurpose purpose,
   required VoidCallback proceed,
+  bool everyTime = false,
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final notice = OtherProfilesNoticeStore(container.read(keyValueStoreProvider));
-  if (await notice.seen()) {
+  if (!everyTime && await notice.seen()) {
     proceed();
     return;
   }

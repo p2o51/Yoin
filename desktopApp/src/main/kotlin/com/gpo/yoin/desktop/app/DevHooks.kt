@@ -2,6 +2,7 @@ package com.gpo.yoin.desktop.app
 
 import com.gpo.yoin.desktop.data.Note
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.signout_body_win
 import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.edit_home
 import com.gpo.yoin.desktop.res.playlist_added_to_more
@@ -59,6 +60,9 @@ object DevHooks {
         get() = setting("yoin.dev.signin") != null || setting("yoin.dev.spotify") != null || com.gpo.yoin.desktop.sync.GoogleAuthConfig.isFake
 
     fun start(app: YoinApp) {
+        // -Pyoin.dev.inboxUnlimited=1: the unlimited Inbox (no cap of ten, an Archived section), as a debug build of the
+        // phone switches to; released builds keep the free Inbox (Android `InboxRelease.MODE` = Cap10).
+        if (setting("yoin.dev.inboxUnlimited") == "1") com.gpo.yoin.desktop.data.InboxEntries.unlimited = true
         val signin = setting("yoin.dev.signin")?.split("|")?.takeIf { it.size == 3 }
         val theme = setting("yoin.dev.theme")
         val play = setting("yoin.dev.play")
@@ -78,10 +82,10 @@ object DevHooks {
         if (popupSteps != null && !popupSteps.split(",").contains("tip")) app.store.settings { it.copy(albumTipShown = true) }
         if (noteSteps != null) app.store.settings { it.copy(albumTipShown = true) }
         theme?.let { t -> app.store.settings { it.copy(themeMode = t.uppercase()) } }
-        // A scene starts from the default window: rail collapsed, panel closed.
+        // A scene starts from the default window: the Library collapsed (its rail), panel closed.
         if (route != null) {
             if (app.panelOpen) app.togglePanel()
-            if (app.railExpanded) app.toggleRail()
+            if (app.libraryOpen) app.openLibrary(false)
         }
         if (marks != null && app.store.data.value.notes.isEmpty()) seedMarks(app)
         CoroutineScope(Dispatchers.Swing).launch {
@@ -133,7 +137,7 @@ object DevHooks {
                 val src = app.library.value?.source ?: DesktopSource.SUBSONIC
                 when (a[0]) {
                     "home" -> app.nav.go(Route.Home)
-                    "library" -> app.nav.go(Route.Library)
+                    "library" -> app.showLibrary()
                     "album" -> app.nav.go(Route.Album(a[1], src, a.getOrNull(2)))
                     "artist" -> app.nav.go(Route.Artist(a[1], src))
                     "playlist" -> app.nav.go(Route.Playlist(a[1], src))
@@ -144,7 +148,7 @@ object DevHooks {
                     "ledger" -> app.nav.go(Route.MemoryLedger)
                     "signin" -> app.nav.go(Route.SignIn)
                     "focus" -> app.focusMode = true
-                    "rail" -> app.toggleRail()
+                    "rail" -> app.toggleLibrary()
                     "shortcuts" -> app.overlay = Overlay.Shortcuts
                     "edithome" -> app.overlay = Overlay.EditHome
                     "pause" -> app.player.pause()
@@ -266,7 +270,7 @@ object DevHooks {
                 "album" -> album()?.let { app.requestClearAlbumScores(it.head) }
                 "signout" -> app.store.data.value.activeAccount?.let { acc ->
                     app.dialog = ConfirmSpec(
-                        s(Res.string.signout_title, acc.label), s(Res.string.signout_body),
+                        s(Res.string.signout_title, acc.label), s(com.gpo.yoin.desktop.shell.osRes(Res.string.signout_body, Res.string.signout_body_win)),
                         s(Res.string.settings_sign_out), s(Res.string.dialog_cancel),
                         icon = com.gpo.yoin.symbols.YoinSymbols.Logout, objectTitle = acc.label, objectSubtitle = acc.serverUrl,
                     ) { System.err.println("yoin.dev.popup: sign out confirmed (not done in a dev run)") }
@@ -321,7 +325,14 @@ object DevHooks {
                     c.instanceFollowRedirects = false
                     val location = c.getHeaderField("Location")
                     c.disconnect()
-                    if (location != null) app.handleOpenUri(location)
+                    // Off the Mac the fake page redirects to the loopback listener: GET it, as the browser would.
+                    if (location != null) {
+                        if (com.gpo.yoin.desktop.auth.LoopbackRedirect.isLoopback(location)) {
+                            com.gpo.yoin.desktop.auth.LoopbackRedirect.deliver(location)
+                        } else {
+                            app.handleOpenUri(location)
+                        }
+                    }
                     return@launch
                 }
                 delay(50)

@@ -7,13 +7,24 @@ import 'elastic_press.dart';
 /// ExpressiveSegmentChip (component/ExpressiveComponents.kt): FilledTonalButton
 /// look, 44 high, 18 corner, h16 v10, labelLarge. Selected =
 /// secondaryContainer / onSecondaryContainer, else surfaceContainerHigh /
-/// onSurfaceVariant; colours on the effects spring, press 0.97.
+/// onSurfaceVariant; colours on the effects spring, press 0.97. [leading]
+/// goes before the label (the @ picker's account chips: the account's mark).
 class ExpressiveSegmentChip extends StatefulWidget {
-  const ExpressiveSegmentChip({super.key, required this.label, required this.selected, required this.onTap});
+  const ExpressiveSegmentChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.leading,
+  });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final Widget? leading;
+
+  /// Between [leading] and the label.
+  static const leadingGap = 8.0;
 
   @override
   State<ExpressiveSegmentChip> createState() => _ExpressiveSegmentChipState();
@@ -51,6 +62,13 @@ class _ExpressiveSegmentChipState extends State<ExpressiveSegmentChip> with Tick
           animation: _on.animation,
           builder: (context, _) {
             final t = _on.value.clamp(0.0, 1.0);
+            final label = Text(
+              widget.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style?.copyWith(color: Color.lerp(colors.onSurfaceVariant, colors.onSecondaryContainer, t)),
+            );
+            final leading = widget.leading;
             return Container(
               constraints: const BoxConstraints(minHeight: LibraryTokens.chipHeight),
               padding: const EdgeInsets.symmetric(
@@ -62,12 +80,16 @@ class _ExpressiveSegmentChipState extends State<ExpressiveSegmentChip> with Tick
                 shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(LibraryTokens.chipCorner)),
               ),
               alignment: Alignment.center,
-              child: Text(
-                widget.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: style?.copyWith(color: Color.lerp(colors.onSurfaceVariant, colors.onSecondaryContainer, t)),
-              ),
+              child: leading == null
+                  ? label
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        leading,
+                        const SizedBox(width: ExpressiveSegmentChip.leadingGap),
+                        Flexible(child: label),
+                      ],
+                    ),
             );
           },
         ),

@@ -8,8 +8,8 @@ import com.google.ai.edge.litert.Accelerator
 import com.google.ai.edge.litert.CompiledModel
 import com.google.ai.edge.litert.Environment
 import com.google.ai.edge.litert.TensorBuffer
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec
-import com.gpo.yoin.player.sing.dsp.SeparationModel
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec
+import com.gpo.yoin.shared.sing.dsp.SeparationModel
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException

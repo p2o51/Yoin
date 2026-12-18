@@ -38,6 +38,8 @@ import com.gpo.yoin.data.remote.ai.AiSettings
 import com.gpo.yoin.data.remote.ai.AiTier
 import com.gpo.yoin.ui.component.SongListItem
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
+import com.gpo.yoin.ui.component.seamDissolve
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.SettingsSegments
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -57,6 +59,7 @@ internal fun AiTiersPageContent() {
         Text(
             stringResource(R.string.ai_tiers_title, providerName(provider)),
             style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.seamFade(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             provider.tiers.forEach { tier ->
@@ -72,11 +75,13 @@ internal fun AiTiersPageContent() {
                 },
             ),
             style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.seamFade(),
         )
         Text(
             stringResource(R.string.ai_tiers_source),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.seamFade(),
         )
     }
 }
@@ -100,12 +105,12 @@ private fun TierFacts(provider: AiProvider, tier: AiTier, chosen: Boolean, modif
         shape = RoundedCornerShape(if (chosen) 28.dp else 20.dp),
         color = if (chosen) scheme.primaryContainer else scheme.surfaceBright,
         contentColor = if (chosen) scheme.onPrimaryContainer else scheme.onSurface,
-        modifier = modifier,
+        modifier = modifier.seamDissolve(),
     ) {
         // The row labels read in the card's own on-colour: on the chosen card's primaryContainer,
         // onSurfaceVariant (meant for surfaces) all but disappears.
         val labelColor = if (chosen) scheme.onPrimaryContainer else scheme.onSurfaceVariant
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.padding(16.dp).seamFade(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tierName(tier), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Fact(labelColor, stringResource(R.string.ai_row_model), model)
             Fact(labelColor, stringResource(R.string.ai_row_search), search)
@@ -182,7 +187,7 @@ internal fun AiTryPageBody(
                 stringResource(R.string.ai_try_no_history),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                modifier = Modifier.padding(horizontal = 4.dp).seamFade(),
             )
             else -> SettingsSegments {
                 songs.forEach { recent ->
@@ -236,7 +241,7 @@ internal fun AiTryPageBody(
                     stringResource(R.string.ai_try_running),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp).seamFade(),
                 )
                 is TestRun.Failed -> Text(
                     if (r.message == null) {
@@ -246,7 +251,7 @@ internal fun AiTryPageBody(
                     },
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp).seamFade(),
                 )
                 is TestRun.Done -> TestResult(r)
             }
@@ -283,7 +288,7 @@ private fun AiTryPageBodyEmptyPreview() {
 @Composable
 private fun TestResult(run: TestRun.Done) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column {
+        Column(modifier = Modifier.seamFade()) {
             Text(
                 run.model,
                 style = MaterialTheme.typography.titleMedium,
@@ -306,13 +311,14 @@ private fun TestResult(run: TestRun.Done) {
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.seamFade(),
         )
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceBright,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().seamDissolve(),
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.padding(16.dp).seamFade(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SongAboutEntry.CANONICAL_ORDER.forEach { key ->
                     val value = run.fields[key]
                     Column(modifier = Modifier.widthIn(max = 640.dp)) {

@@ -130,6 +130,7 @@ import com.gpo.yoin.ui.component.ratingBloom
 import com.gpo.yoin.ui.component.rememberScoreEmblemAwardState
 import com.gpo.yoin.ui.component.verticalEdgeFadeOnScroll
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -454,7 +455,8 @@ internal fun buildAlbumTrackTitles(
                 append(flowingTitle(song.title))
             }
             credits[index]?.let { credit ->
-                withStyle(SpanStyle(fontSize = 0.6.em, color = featColor)) {
+                // The credit is small (0.6em, under 24sp): the static text cut, not the titles' display cut (D2).
+                withStyle(SpanStyle(fontFamily = GoogleSansFlex, fontSize = 0.6.em, color = featColor)) {
                     // NBSP: the small credit never wraps away from its title.
                     append(credit)
                 }

@@ -13,20 +13,20 @@
     <string name="shell_share_playlist_fallback">分享这个播放列表</string>
 
     <string name="player_spotify_no_client_id">打开「设置 → Spotify」填写 Client ID。</string>
-    <string name="player_spotify_app_missing">请安装 Spotify 应用以播放 Spotify 曲目。</string>
+    <string name="player_spotify_app_missing">播放 Spotify 的歌需要安装 Spotify 应用。</string>
     <string name="player_spotify_premium_required">应用内播放需要 Spotify Premium。</string>
     <string name="player_spotify_auth_failed">Spotify 授权失败。</string>
     <string name="player_spotify_connection_lost">Spotify 播放连接已断开。</string>
     <string name="player_spotify_disconnected">Spotify 播放连接已断开。</string>
-    <string name="player_spotify_log_in">请登录 Spotify 应用以继续。</string>
+    <string name="player_spotify_log_in">请先登录 Spotify 应用。</string>
     <string name="player_spotify_auth_reconnect">Spotify 授权失败。请重新连接账号后再试。</string>
     <string name="player_spotify_offline">Spotify 当前处于离线状态。</string>
-    <string name="player_spotify_update_app">请更新 Spotify 应用以使用应用内播放。</string>
+    <string name="player_spotify_update_app">要在 Yoin 里播放，请先更新 Spotify 应用。</string>
     <string name="player_spotify_unavailable">Spotify 播放不可用。</string>
     <string name="player_spotify_asleep">连不上 Spotify。打开 Spotify 再回来，就会接着播这首。</string>
     <string name="player_spotify_opened">Spotify 没响应，已经帮你打开了。回到这里就会接着播这首。</string>
-    <string name="player_spotify_track_only_fallback">Spotify 播放已退回单曲模式。打开「设置 → Spotify」重新连接，以恢复专辑与播放列表上下文。</string>
-    <string name="player_spotify_needs_permission">需要在 Spotify 应用中授予权限。请打开 Spotify，在提示时允许访问后再试。</string>
+    <string name="player_spotify_track_only_fallback">Spotify 现在只能单曲播放。打开「设置 → Spotify」重新连接，就能恢复按专辑和播放列表播放。</string>
+    <string name="player_spotify_needs_permission">请打开 Spotify，按提示允许访问，然后再试一次。</string>
     <string name="player_spotify_needs_authorization">需要在 Spotify 应用中完成授权。请打开 Spotify 后再试。</string>
     <string name="player_init_failed">无法初始化播放</string>
     <string name="player_play_failed">无法播放此歌曲</string>

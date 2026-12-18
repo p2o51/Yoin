@@ -264,7 +264,7 @@ final class AboutRatingParityTests: XCTestCase {
         XCTAssertEqual(tip.title, "Clear a rating")
         XCTAssertEqual(tip.text, "Hold the rating bar and drag onto the clear button below to remove it")
         XCTAssertEqual(tip.titleZhHans, "清除评分")
-        XCTAssertEqual(tip.textZhHans, "按住评分条，拖到下方清除图标上松手")
+        XCTAssertEqual(tip.textZhHans, "按住评分条，拖到下方清除图标上，松手即可清除评分")
         XCTAssertTrue(TipIllustration.has("ClearRating"))
     }
 }

@@ -75,7 +75,8 @@ final class SubsonicMemoryCatalog: MemoryCatalog {
     func searchTracksOrThrow(_ query: String) async throws -> [CatalogTrack] {
         let found = try await client.get().search3(query: query, artistCount: 0, albumCount: 0, songCount: 20)
         return found.songs.map { s in
-            CatalogTrack(track: SubsonicRestoreDestination.track(s), albumProvider: s.ref.provider, albumId: s.albumId)
+            CatalogTrack(track: SubsonicRestoreDestination.track(s), albumProvider: s.ref.provider, albumId: s.albumId,
+                         coverId: s.coverArtId ?? s.albumId)
         }
     }
 
@@ -101,7 +102,8 @@ final class AppleMusicMemoryCatalog: MemoryCatalog {
     }
 
     private static func track(_ s: AMSong) -> CatalogTrack {
-        CatalogTrack(track: AppleMusicRestoreDestination.track(s), albumProvider: AppleMusicMapping.provider, albumId: s.albumId)
+        CatalogTrack(track: AppleMusicRestoreDestination.track(s), albumProvider: AppleMusicMapping.provider, albumId: s.albumId,
+                     artwork: s.artwork?.absoluteString)
     }
 
     func searchTracks(_ query: String) async -> [CatalogTrack] {
@@ -141,7 +143,8 @@ final class SpotifyMemoryCatalog: MemoryCatalog {
         return CatalogTrack(track: MatchTrack(id: "\(e.track.id.provider):\(e.track.id.rawId)", title: e.track.title,
                                               artist: artist.isEmpty ? nil : artist, album: e.album.title,
                                               durationSec: seconds > 0 ? KotlinInt(int: Int32(seconds)) : nil, isrc: nil),
-                            albumProvider: e.album.id.provider, albumId: e.album.id.rawId)
+                            albumProvider: e.album.id.provider, albumId: e.album.id.rawId,
+                            artwork: e.album.palette.cover?.url.absoluteString)
     }
 
     func searchTracks(_ query: String) async -> [CatalogTrack] {

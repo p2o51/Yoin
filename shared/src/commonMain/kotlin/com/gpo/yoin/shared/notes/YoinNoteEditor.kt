@@ -118,7 +118,22 @@ object YoinNoteEditor {
      * A mention of an item (a picked popup row), with its canonical link; null when [provider] isn't a MediaId
      * provider token or [id] is empty. [artist] is dropped for an artist, [album] for anything but a track.
      */
-    fun mention(kind: MentionKind, provider: String, id: String, title: String, artist: String?, album: String?): YoinNoteMention? {
+    fun mention(kind: MentionKind, provider: String, id: String, title: String, artist: String?, album: String?): YoinNoteMention? =
+        mentionInAccount(kind, provider, id, title, artist, album, account = null)
+
+    /**
+     * [mention] picked from [account]'s library (YOI-94: the picker searches any account on the device);
+     * [account] is the account's key as every device knows it, null when not known.
+     */
+    fun mentionInAccount(
+        kind: MentionKind,
+        provider: String,
+        id: String,
+        title: String,
+        artist: String?,
+        album: String?,
+        account: String?,
+    ): YoinNoteMention? {
         if (!NoteMention.isValidProvider(provider) || id.isEmpty()) return null
         return flat(
             NoteMention(
@@ -128,6 +143,7 @@ object YoinNoteEditor {
                 title = title.ifBlank { id },
                 artist = artist?.takeIf { kind != MentionKind.Artist && it.isNotBlank() },
                 album = album?.takeIf { kind == MentionKind.Track && it.isNotBlank() },
+                account = account?.takeIf(String::isNotBlank),
             ),
         )
     }

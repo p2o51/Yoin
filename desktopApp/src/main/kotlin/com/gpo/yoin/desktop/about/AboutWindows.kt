@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.about
 
 import com.gpo.yoin.desktop.shell.PageScrollbar
+import com.gpo.yoin.desktop.shell.YoinTonalButton
 import com.gpo.yoin.desktop.shell.handCursor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
@@ -26,7 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,16 +56,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.app_about_commit
 import com.gpo.yoin.desktop.res.app_about_copyright
 import com.gpo.yoin.desktop.res.app_about_licenses
-import com.gpo.yoin.desktop.res.app_about_runtime
 import com.gpo.yoin.desktop.res.app_about_source
-import com.gpo.yoin.desktop.res.app_about_tagline
 import com.gpo.yoin.desktop.res.app_about_version
 import com.gpo.yoin.desktop.res.app_about_website
-import com.gpo.yoin.desktop.res.licenses_intro
 import com.gpo.yoin.desktop.res.licenses_missing
 import com.gpo.yoin.desktop.res.licenses_modules
 import com.gpo.yoin.desktop.res.licenses_project
@@ -111,7 +109,7 @@ fun AboutContent(openLicenses: () -> Unit, openUrl: (String) -> Unit, modifier: 
         Spacer(Modifier.height(16.dp))
         Text(
             "Yoin",
-            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
             color = c.onSurface,
             modifier = Modifier.semantics { heading() },
         )
@@ -124,15 +122,8 @@ fun AboutContent(openLicenses: () -> Unit, openUrl: (String) -> Unit, modifier: 
         if (BuildInfo.commit.isNotBlank()) {
             Text(stringResource(Res.string.app_about_commit, BuildInfo.commit), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant.copy(alpha = 0.7f))
         }
-        Text(
-            stringResource(Res.string.app_about_tagline),
-            style = MaterialTheme.typography.bodyMedium,
-            color = c.onSurface,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 16.dp),
-        )
         Spacer(Modifier.height(20.dp))
-        FilledTonalButton(onClick = openLicenses, modifier = Modifier.handCursor().testTag(AboutTags.LICENSES)) { Text(stringResource(Res.string.app_about_licenses)) }
+        YoinTonalButton(onClick = openLicenses, modifier = Modifier.handCursor().testTag(AboutTags.LICENSES)) { Text(stringResource(Res.string.app_about_licenses)) }
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { openUrl(YOIN_SITE) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.app_about_website)) }
             TextButton(onClick = { openUrl(YOIN_SOURCE) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.app_about_source)) }
@@ -143,13 +134,6 @@ fun AboutContent(openLicenses: () -> Unit, openUrl: (String) -> Unit, modifier: 
             style = MaterialTheme.typography.labelSmall,
             color = c.onSurfaceVariant,
             textAlign = TextAlign.Center,
-        )
-        Text(
-            stringResource(Res.string.app_about_runtime, BuildInfo.runtime),
-            style = MaterialTheme.typography.labelSmall,
-            color = c.onSurfaceVariant.copy(alpha = 0.7f),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 2.dp),
         )
     }
 }
@@ -179,13 +163,7 @@ fun LicensesContent(components: List<OssComponent>, openUrl: (String) -> Unit, m
                     stringResource(Res.string.licenses_title),
                     style = MaterialTheme.typography.titleLarge.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
                     color = c.onSurface,
-                    modifier = Modifier.padding(start = 12.dp).semantics { heading() },
-                )
-                Text(
-                    stringResource(Res.string.licenses_intro),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 8.dp, end = 8.dp),
+                    modifier = Modifier.padding(start = 12.dp, bottom = 8.dp).semantics { heading() },
                 )
             }
             components.groupBy { it.section }.toSortedMap().forEach { (section, list) ->
@@ -242,7 +220,7 @@ private fun ComponentDetail(comp: OssComponent, openUrl: (String) -> Unit, modif
         item(key = "head.${comp.id}") {
             Text(
                 comp.name,
-                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
                 color = c.onSurface,
                 modifier = Modifier.testTag(AboutTags.DETAIL_NAME).semantics { heading() },
             )

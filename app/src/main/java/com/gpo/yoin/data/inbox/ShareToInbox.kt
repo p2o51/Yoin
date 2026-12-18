@@ -1,5 +1,6 @@
 package com.gpo.yoin.data.inbox
 
+import com.gpo.yoin.data.inbox.image.InboxImages
 import com.gpo.yoin.data.openin.MusicLinkLookup
 import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.openin.SharedPlaylist
@@ -36,7 +37,7 @@ sealed interface ShareToInboxState {
      * gone. Nothing kept.
      */
     data class Refused(val text: String, val reason: Reason) : ShareToInboxState {
-        enum class Reason { OwnServer, NeedsPublicShare, ShareExpired, NotAudio, FileUnreadable }
+        enum class Reason { OwnServer, NeedsPublicShare, ShareExpired, NotAudio, NotImage, FileUnreadable }
     }
 
     /**
@@ -57,6 +58,8 @@ sealed interface ShareToInboxState {
         val alreadyListed: Boolean = false,
         /** Where it came from when that isn't a music service Yoin knows ("Navidrome", "微信文件"). */
         val serviceLabel: String? = null,
+        /** How many were kept from one share (pictures, YOI-97); the receipt shows the last. */
+        val count: Int = 1,
     ) : ShareToInboxState {
         val service: YoinMusicLinkService? get() = link?.service
 
@@ -109,6 +112,8 @@ class ShareToInbox(
     private val artistLine: (List<String>) -> String = { it.distinct().take(2).joinToString(", ") },
     /** Audio files shared in (Inbox phase 2); null: files aren't kept. */
     private val audioFiles: InboxAudioFiles? = null,
+    /** Screenshots and photos shared in (YOI-97), made on first use; null: pictures aren't kept. */
+    private val images: (() -> InboxImages)? = null,
 ) {
     private val reads = ConcurrentHashMap<String, Deferred<InboxLinkRead?>>()
     private val lastTried = ConcurrentHashMap<String, Long>()
@@ -151,6 +156,46 @@ class ShareToInbox(
                     ShareToInboxState.Refused.Reason.FileUnreadable
                 }
                 ShareToInboxState.Refused(names, reason)
+            }
+        }
+        return state.asStateFlow()
+    }
+
+    /**
+     * Pictures shared in from [appName] (YOI-97): each copied in and kept as an image entry, its text read and its
+     * songs looked for afterwards ([InboxImages]). At most [InboxImages.MAX_PER_SHARE]; the receipt shows the last
+     * one kept, or why none was.
+     */
+    fun shareImages(shared: List<InboxImages.SharedImage>, appName: String?, label: String?): StateFlow<ShareToInboxState> {
+        val state = MutableStateFlow<ShareToInboxState>(ShareToInboxState.Saving)
+        scope.launch {
+            val importer = images?.invoke()
+            val results = if (importer == null) {
+                emptyList()
+            } else {
+                shared.take(InboxImages.MAX_PER_SHARE).map { importer.import(it, InboxOrigin.Shared, appName) }
+            }
+            val kept = results.filterIsInstance<InboxImages.Imported.Kept>()
+            state.value = if (kept.isNotEmpty()) {
+                val last = kept.last()
+                ShareToInboxState.Kept(
+                    entryId = last.entryId,
+                    link = null,
+                    kind = InboxKind.Image,
+                    title = null,
+                    artworkUrl = java.io.File(last.filePath).toURI().toString(),
+                    resolving = false,
+                    alreadyListed = kept.all { it.wasListed },
+                    serviceLabel = label,
+                    count = kept.size,
+                )
+            } else {
+                val reason = if (results.isNotEmpty() && results.all { it == InboxImages.Imported.NotImage }) {
+                    ShareToInboxState.Refused.Reason.NotImage
+                } else {
+                    ShareToInboxState.Refused.Reason.FileUnreadable
+                }
+                ShareToInboxState.Refused(shared.mapNotNull { it.name }.joinToString("\n"), reason)
             }
         }
         return state.asStateFlow()

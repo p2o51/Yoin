@@ -48,10 +48,12 @@ TextStyle homeGreetingStyle(ColorScheme colors) => gsf(
   round: 100,
 ).copyWith(color: colors.onSurfaceVariant);
 
-/// The header's "Home": headlineMedium (landscape handset: headlineSmall) in the rounded cut, Medium, onSurface.
+/// The header's "Home": headlineMedium (landscape handset: headlineSmall) in the rounded cut, Medium, onSurface;
+/// a title, so at the display optical size (D2, Android GoogleSansFlexRoundedDisplay).
 TextStyle homeTitleStyle(ColorScheme colors, {bool compact = false}) {
   final token = compact ? TypeTokens.headlineSmall : TypeTokens.headlineMedium;
-  return gsf(token.size, weight: 500, height: token.lineHeight / token.size, round: 100).copyWith(color: colors.onSurface);
+  return gsf(token.size, weight: 500, height: token.lineHeight / token.size, round: 100, display: true)
+      .copyWith(color: colors.onSurface);
 }
 
 /// Opens Settings (PushPage): the account list, where accounts are

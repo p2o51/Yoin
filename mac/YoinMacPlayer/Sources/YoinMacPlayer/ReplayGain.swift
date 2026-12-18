@@ -34,11 +34,13 @@ final class ReplayGainTable {
         min(1, gains[Self.key(url)] ?? 1)
     }
 
-    /// Sets (or clears) [item]'s audio mix for [url]. The audio track loads first (a stream's tracks arrive with its
-    /// header), then the mix is set; an item already gone by then is left alone.
+    /// Sets (or clears) [item]'s audio mix for [url]: its gain, and while Sing is armed the live tap (SingLiveTap; the
+    /// item keeps the one it was given, so a new gain table doesn't start its alignment over). The audio track loads
+    /// first (a stream's tracks arrive with its header), then the mix is set; an item already gone by then is left
+    /// alone. With Sing off an item that has no gain gets no mix, as before (a tap given earlier goes with it).
     func apply(to item: AVPlayerItem, url: URL) {
         let volume = volume(for: url)
-        guard volume < 0.999 else {
+        guard volume < 0.999 || SingTapControl.shared.armed else {
             item.audioMix = nil
             return
         }
@@ -46,11 +48,13 @@ final class ReplayGainTable {
         Task { @MainActor [weak item] in
             guard let tracks = try? await asset.loadTracks(withMediaType: .audio), let track = tracks.first,
                   let item else { return }
-            // The table may have changed while the tracks loaded.
+            // The table (or Sing) may have changed while the tracks loaded.
             let now = self.volume(for: url)
-            guard now < 0.999 else { item.audioMix = nil; return }
+            let sing = SingTapControl.shared.armed
+            guard now < 0.999 || sing else { item.audioMix = nil; return }
             let params = AVMutableAudioMixInputParameters(track: track)
             params.setVolume(now, at: .zero)
+            if sing { params.audioTapProcessor = SingLiveTap.tap(for: item, key: Self.key(url)) }
             let mix = AVMutableAudioMix()
             mix.inputParameters = [params]
             item.audioMix = mix

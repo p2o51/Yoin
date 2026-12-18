@@ -74,7 +74,7 @@ class QueueSectionsTest {
 
     @Test
     fun should_sayWhyTheQueueCantBeEdited_when_theServiceOrShuffleLimitsIt() {
-        assertEquals(R.string.cmp_queue_hint_spotify, queueEditHint(QueueEdit.None, shuffling = false))
+        assertNull(queueEditHint(QueueEdit.None, shuffling = false))
         assertEquals(R.string.cmp_queue_hint_spotify_shuffle, queueEditHint(QueueEdit.None, shuffling = true))
         assertEquals(R.string.cmp_queue_hint_remove_only, queueEditHint(QueueEdit.Remove, shuffling = false))
         assertEquals(R.string.cmp_queue_hint_shuffle, queueEditHint(QueueEdit.Full, shuffling = true))

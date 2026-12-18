@@ -3,7 +3,7 @@ import XCTest
 import YoinShared
 
 /// Unit tests for YOI-84 iOS / iPadOS P1 parity (all 7 items):
-/// - MentionSearchSheet model state (open, pick, close)
+/// - The @ picker model state (open, pick, close)
 /// - Cloud data inspection (summary, per-account browser, global browser, device files)
 /// - Memories transfer polish (item counts, `.zip` backup file as transfer source)
 /// - Track-level NoteBacklinks (empty Now Playing Note pane hint)
@@ -11,30 +11,31 @@ import YoinShared
 /// - iPad Home YOI-53 helpers (half-track columns, LyricBackdropSpec, MemoryUnitLayout, rated albums)
 final class Yoi84ParityTests: XCTestCase {
 
-    // MARK: - MentionSearchSheet (NoteEditorModel)
+    // MARK: - The @ picker (NoteEditorModel; YOI-94 replaced the "Search all" sheet)
 
     @MainActor
-    func test_mentionSearchSheet_opensWithTriggerQueryAndReplacesOnPick() {
+    func test_mentionPicker_opensWithTriggerQueryAndReplacesOnPick() {
         struct EmptySource: MentionRowSource {
-            func rows(query: String, limit: Int) async -> MentionRows { .empty }
+            func accounts() -> [MentionPickerAccount] { [] }
+            func recent(_ account: MentionPickerAccount?) -> SearchResultSet { SearchResultSet() }
+            func search(_ query: String, in account: MentionPickerAccount?) async throws -> SearchResultSet { SearchResultSet() }
+            func close() {}
         }
-        let model = NoteEditorModel(text: "Listen to @harb", source: EmptySource())
+        let model = NoteEditorModel(text: "Listen to ", source: EmptySource())
         model.focusChanged(true)
-        XCTAssertTrue(model.popupOpen)
+        model.textChanged("Listen to @harb", selection: NSRange(location: 15, length: 0), composing: nil)
+        XCTAssertTrue(model.pickerOpen)
+        XCTAssertEqual(model.pickerQuery, "harb")
 
-        model.openSearchSheet()
-        XCTAssertTrue(model.searchSheetOpen)
-        XCTAssertEqual(model.searchSheetInitialQuery, "harb")
-        XCTAssertFalse(model.popupOpen, "Accessory popup hides while the search sheet is up")
-
-        // Losing focus while sheet is presented must still preserve the saved trigger for insertion.
+        // Losing focus while the picker is up must still keep the @ for insertion.
         model.focusChanged(false)
         let row = MentionRow(kind: .track, provider: "subsonic", rawId: "t1", title: "Harbour Lights",
                              artist: "Mira Sol", album: "Harbour", cover: nil, source: .search)
-        model.pickFromSearchSheet(row)
+        model.pick(row)
 
-        XCTAssertFalse(model.searchSheetOpen)
-        XCTAssertTrue(model.text.contains("[@Harbour Lights]"), "Picked mention replaces @harb: \(model.text)")
+        XCTAssertFalse(model.pickerOpen)
+        XCTAssertTrue(model.text.hasPrefix("Listen to [@Harbour Lights]"), "Picked mention replaces @harb: \(model.text)")
+        XCTAssertFalse(model.text.contains("@harb"))
     }
 
     // MARK: - Track-level NoteBacklinks

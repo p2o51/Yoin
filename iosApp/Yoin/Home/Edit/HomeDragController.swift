@@ -503,9 +503,8 @@ enum HomeEditMotionTokens {
     static let kickNeighbour: CGFloat = 0.35
     /// Start velocity per unit of amplitude (Android KickGain).
     static let kickGain: CGFloat = 31.6
-    /// The lifted block's scale and shadow (Android LiftScale, LiftShadow).
+    /// The lifted block's scale (Android LiftScale); no shadow (YOI-97).
     static let liftScale: CGFloat = 0.02
-    static let liftShadow: CGFloat = 6
     /// The drop slot: the lifted plate colour at 55% and a 2 pt outline (Android SlotFillAlpha, SlotStroke).
     static let slotFillAlpha: Double = 0.55
     static let slotStroke: CGFloat = 2

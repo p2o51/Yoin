@@ -62,6 +62,15 @@ object SpotifyMapper {
         )
     }
 
+    /**
+     * A saved album (`/me/albums`), Explicit from the tracks it carries (Android `SpotifyAlbumObject.contentRating`: Spotify
+     * rates songs, not albums, so an album is explicit as soon as one of its songs is; nothing is read just for this).
+     */
+    fun savedAlbum(s: SpotifySavedAlbum): LibraryItem? {
+        val a = s.album ?: return null
+        return album(a.simple(), s.addedAt)?.copy(explicit = a.tracks?.items.orEmpty().any { it.explicit == true })
+    }
+
     fun artist(a: SpotifyArtist, fallbackCover: String? = null): LibraryItem {
         val cover = image(a.images) ?: fallbackCover
         return LibraryItem(id = a.id, kind = ItemKind.ARTIST, source = DesktopSource.SPOTIFY_CONNECT, title = a.name, coverUrl = cover, coverRef = cover)

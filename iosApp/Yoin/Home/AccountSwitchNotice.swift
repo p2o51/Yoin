@@ -58,6 +58,10 @@ final class AccountSwitchGate {
         self.init(seen: { store.seen }, markSeen: { store.seen = true })
     }
 
+    /// A gate that asks before every switch, whatever the one-off flag says: a mention in a note doesn't look
+    /// like a switch, so it never switches without asking (YOI-100, Android mentionSwitchGate).
+    static func everyTime() -> AccountSwitchGate { AccountSwitchGate(seen: { false }, markSeen: {}) }
+
     func request(from anchor: String, account: String, subject: String, opensAlbum: Bool,
                  proceed: @escaping @MainActor () -> Void) {
         if seen() {

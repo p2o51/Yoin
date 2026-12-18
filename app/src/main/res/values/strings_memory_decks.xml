@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- YOI-96: All Memories as month decks that open into a stream of cards (owner 2026-12-17). -->
+    <plurals name="memory_decks_cards">
+        <item quantity="one">%d card</item>
+        <item quantity="other">%d cards</item>
+    </plurals>
+    <string name="memory_decks_more">%d more</string>
+    <!-- Under a score that is the average of the songs scored, not the listener's own album score. -->
+    <string name="memory_decks_average">Avg</string>
+    <string name="memory_decks_single">Single</string>
+    <plurals name="memory_decks_years_ago_today">
+        <item quantity="one">A year ago today</item>
+        <item quantity="other">%d years ago today</item>
+    </plurals>
+    <!-- Under the last card: pull on to fold the deck; past the point, letting go folds it. -->
+    <string name="memory_decks_keep_pulling">Keep pulling up to fold</string>
+    <string name="memory_decks_let_go">Let go to fold</string>
+    <!-- Accessibility: the action that folds an open deck, and the one that opens a deck. -->
+    <string name="memory_decks_fold">Fold</string>
+    <string name="memory_decks_open">Open</string>
+    <string name="memory_decks_open_album">Open album</string>
+    <!-- Accessibility: one deck in the list, e.g. "December, 5 cards". -->
+    <string name="memory_decks_deck_description">%1$s, %2$s</string>
+    <!-- Accessibility: where a card is in its open deck. -->
+    <string name="memory_decks_card_position">Card %1$d of %2$d</string>
+    <string name="memory_decks_score_description">Score %1$s</string>
+    <string name="memory_decks_average_description">Average of songs scored %1$s</string>
+</resources>

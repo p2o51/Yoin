@@ -386,11 +386,10 @@ private struct DemoEditFeedBody: View {
         .clipShape(shape)
         .background {
             // The plate comes up under it through the ripple; lifted, it tints toward the highest container
-            // and casts its shadow (HomeBlockChrome).
+            // (HomeBlockChrome; no shadow, YOI-97).
             shape
                 .fill(s.surfaceContainer.mix(with: s.surfaceContainerHighest, by: Double(min(lift, 1)), in: .perceptual)
                     .opacity(max(Double(ripple), Double(min(lift, 1)))))
-                .shadow(color: .black.opacity(0.2 * Double(lift)), radius: HomeEditMotionTokens.liftShadow * lift, y: 3 * lift)
         }
         .scaleEffect(1 + HomeEditMotionTokens.liftScale * lift)
         .modifier(DemoSway(edit: edit, section: section, still: carried))

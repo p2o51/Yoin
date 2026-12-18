@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings › Backup and migration: Download all data, Import from backup, Transfer Memories (Android strings_settings.xml settings_sync_export_* / _import_* / settings_xfer_*) -->
+    <string name="port_section">备份与迁移</string>
+    <string name="port_export_title">下载全部云端数据</string>
+    <string name="port_export_title_local">下载全部数据</string>
+    <string name="port_import_title">从备份文件导入</string>
+    <string name="port_xfer_title">转移 Memories</string>
+    <string name="port_save_dialog">保存备份</string>
+    <string name="port_open_dialog">选择 Yoin 备份</string>
+    <string name="port_done">完成</string>
+    <string name="port_close">关闭</string>
+    <string name="port_back">上一步</string>
+    <string name="port_google_drive">Google Drive</string>
+    <string name="port_icloud">iCloud</string>
+    <string name="port_no_data">暂无数据</string>
+    <string name="port_cloud_only">仅在云端</string>
+    <string name="port_from_device">来自 %1$s</string>
+    <string name="port_unknown_song">未知歌曲</string>
+    <string name="port_export_running">正在打包</string>
+    <string name="port_export_saved">已保存</string>
+    <string name="port_export_read_failures">部分数据无法从此电脑读取，已改用上次同步的副本：%1$s</string>
+    <string name="port_export_failed">无法生成备份</string>
+    <string name="port_export_failed_summary">没有保存完整的文件。请检查保存位置后重试。</string>
+    <string name="port_import_reading">正在校验备份</string>
+    <string name="port_import_review">核对导入内容</string>
+    <string name="port_import_info">备份信息</string>
+    <string name="port_import_exported">导出时间</string>
+    <string name="port_import_this_device">此设备</string>
+    <string name="port_import_this_device_inline">此电脑</string>
+    <string name="port_import_verified">校验通过</string>
+    <string name="port_import_merge_into">合并到 %1$s</string>
+    <string name="port_import_cloud_only_note">此电脑没有登录这个账号，数据会留在云端，登录后自动关联</string>
+    <string name="port_import_keep_cloud">仅留在云端</string>
+    <string name="port_import_skip">跳过</string>
+    <string name="port_import_purged_note">此账号已从云端移除，只能导入到此电脑上的账号，或跳过。</string>
+    <string name="port_import_into_profile">导入到 %1$s</string>
+    <string name="port_import_global">全局数据</string>
+    <string name="port_import_confirm">合并导入</string>
+    <string name="port_import_running">正在导入</string>
+    <string name="port_import_done">已导入</string>
+    <string name="port_import_written">已导入</string>
+    <string name="port_import_skipped">已跳过</string>
+    <string name="port_import_cloud">留在云端</string>
+    <string name="port_import_failed_kinds">以下数据未能写入：%1$s</string>
+    <string name="port_import_refused">以下账号已从云端移除，未保留在云端：%1$s</string>
+    <string name="port_import_failed">导入没有完成</string>
+    <string name="port_import_failed_summary">已有数据不受影响，请稍后再试。</string>
+    <string name="port_read_not_backup">这不是 Yoin 备份文件。</string>
+    <string name="port_read_too_new">此备份由较新版本的 Yoin 生成，请先更新 Yoin。</string>
+    <string name="port_read_checksum">备份已损坏或被修改（SHA-256 不一致）。</string>
+    <string name="port_read_failed">无法读取此备份文件。</string>
+    <string name="port_kind_notes">笔记</string>
+    <string name="port_kind_ratings">评分</string>
+    <string name="port_kind_reviews">评论</string>
+    <string name="port_kind_titles">Memories 标题</string>
+    <string name="port_kind_other">其他数据</string>
+    <string name="port_xfer_step">第 %1$d 步，共 %2$d 步：%3$s</string>
+    <string name="port_xfer_step_source">选择来源</string>
+    <string name="port_xfer_step_target">选择目标</string>
+    <string name="port_xfer_step_summary">确认内容</string>
+    <string name="port_xfer_step_review">核对曲目</string>
+    <string name="port_xfer_step_copy">复制</string>
+    <string name="port_xfer_head_source">选择来源账号</string>
+    <string name="port_xfer_head_target">选择目标账号</string>
+    <string name="port_xfer_from">从 %1$s</string>
+    <string name="port_xfer_change">更改</string>
+    <string name="port_xfer_badge_direct">直接复制</string>
+    <string name="port_xfer_badge_partial">部分需匹配</string>
+    <string name="port_xfer_badge_match">需匹配曲目</string>
+    <string name="port_xfer_next">下一步</string>
+    <string name="port_xfer_no_targets">此电脑上没有可复制到的其他账号。</string>
+    <string name="port_xfer_summary_title">确认转移内容</string>
+    <string name="port_xfer_skip_title">已跳过 %1$s 条已转移内容</string>
+    <string name="port_xfer_skip_all">没有新增内容需要复制。</string>
+    <string name="port_xfer_what">将复制的内容</string>
+    <string name="port_xfer_total">共 %1$s 条</string>
+    <string name="port_xfer_row_notes">笔记</string>
+    <string name="port_xfer_row_song_ratings">单曲评分</string>
+    <string name="port_xfer_row_albums">专辑评分与评论</string>
+    <string name="port_xfer_row_custom_titles">自定义 Memories 标题</string>
+    <string name="port_xfer_row_ai_titles">AI Memories 标题与文案</string>
+    <string name="port_xfer_row_links">曲目与专辑归属</string>
+    <string name="port_xfer_matching">匹配方式</string>
+    <string name="port_xfer_method_direct">直接复制</string>
+    <string name="port_xfer_method_partial">大部分直接复制，其余需匹配</string>
+    <string name="port_xfer_direct_songs">%1$s 首直接复制</string>
+    <string name="port_xfer_match_songs">%1$s 首需匹配</string>
+    <string name="port_xfer_method_match">先匹配曲目</string>
+    <string name="port_xfer_start_copy">开始复制</string>
+    <string name="port_xfer_start_match">开始匹配</string>
+    <string name="port_xfer_nothing_new">暂无新增内容</string>
+    <string name="port_xfer_progress">%1$d / %2$d</string>
+    <string name="port_xfer_matching_on">正在匹配 %1$s 曲库</string>
+    <string name="port_xfer_cancel">取消</string>
+    <string name="port_xfer_review_partial_lead">%1$d 首目录曲目将直接复制，以下 %2$d 首私有曲目请核对匹配结果。</string>
+    <string name="port_xfer_filter_all">全部</string>
+    <string name="port_xfer_filter_to_check">待确认</string>
+    <string name="port_xfer_filter_not_found">未找到</string>
+    <string name="port_xfer_stays">保留原账号</string>
+    <string name="port_xfer_choose_match">选择匹配项</string>
+    <string name="port_xfer_albums_note">专辑评分与评论：共 %1$d 张，已匹配 %2$d 张，其余 %3$d 张保留在 %4$s。</string>
+    <string name="port_xfer_copying">正在复制到 %1$s</string>
+    <string name="port_xfer_done_title">已复制到 %1$s</string>
+    <string name="port_xfer_tile_copied">已复制</string>
+    <string name="port_xfer_tile_skipped">已跳过</string>
+    <string name="port_xfer_tile_left">保留原账号</string>
+    <string name="port_xfer_remove_card">完成后移除此电脑上的原账号卡片</string>
+    <string name="port_xfer_remove_card_summary">避免「全部 Memories」与搜索出现重复内容，云端数据仍会保留。</string>
+    <string name="port_xfer_clean">清理原账号云端数据</string>
+    <string name="port_xfer_clean_title">清理 %1$s 的云端数据？</string>
+    <string name="port_xfer_clean_body">将从云端删除 %1$s 的 %2$s，已复制到 %3$s 的内容不受影响。</string>
+    <string name="port_xfer_clean_later">稍后再说</string>
+    <string name="port_xfer_clean_now">立即清理</string>
+    <string name="port_xfer_cleaned">已从云端删除 %1$s 的数据</string>
+    <string name="port_xfer_clean_failed">无法从云端删除 %1$s 的数据，请稍后再试。</string>
+    <string name="port_xfer_card_removed">已移除 %1$s 的账号卡片，云端数据已保留</string>
+    <string name="port_xfer_finished">复制完成，%1$s 的原有数据已保留</string>
+    <string name="port_xfer_cancel_title">取消转移？</string>
+    <string name="port_xfer_cancel_body">尚未写入任何数据，两个账号均不会改变。</string>
+    <string name="port_xfer_cancel_keep">继续</string>
+    <string name="port_xfer_cancel_confirm">取消转移</string>
+    <string name="port_xfer_read_failed">无法读取 %1$s 的数据。</string>
+    <string name="port_xfer_target_unreachable">无法连接 %1$s，请稍后再试。</string>
+    <string name="port_xfer_run_failed">复制没有完成，请稍后再试。</string>
+    <string name="port_xfer_from_cloud_key">转移 Memories</string>
+    <plurals name="port_count_notes">
+        <item quantity="other">%1$d 条笔记</item>
+    </plurals>
+    <plurals name="port_count_albums">
+        <item quantity="other">%1$d 条专辑评分与评论</item>
+    </plurals>
+    <plurals name="port_count_song_ratings">
+        <item quantity="other">%1$d 条单曲评分</item>
+    </plurals>
+    <plurals name="port_count_titles">
+        <item quantity="other">%1$d 个 Memories 标题</item>
+    </plurals>
+    <plurals name="port_count_backups">
+        <item quantity="other">%1$d 份播放列表备份</item>
+    </plurals>
+    <plurals name="port_count_translations">
+        <item quantity="other">%1$d 条歌词翻译</item>
+    </plurals>
+    <plurals name="port_count_about">
+        <item quantity="other">%1$d 条歌曲关于</item>
+    </plurals>
+    <plurals name="port_count_accounts">
+        <item quantity="other">%1$d 个账号</item>
+    </plurals>
+    <plurals name="port_count_items">
+        <item quantity="other">%1$d 条数据</item>
+    </plurals>
+    <plurals name="port_unit_count">
+        <item quantity="other">%1$d 条</item>
+    </plurals>
+    <plurals name="port_unit_titles">
+        <item quantity="other">%1$d 个</item>
+    </plurals>
+    <plurals name="port_unit_songs">
+        <item quantity="other">%1$d 首</item>
+    </plurals>
+</resources>

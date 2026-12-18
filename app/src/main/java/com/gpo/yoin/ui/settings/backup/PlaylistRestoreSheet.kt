@@ -1131,14 +1131,23 @@ private fun Outcome(target: RestoreTarget, record: PlaylistRestoreRecord, onDone
 
 @Composable
 internal fun RowScope.CountTile(count: Int, label: String, container: Color, content: Color) {
+    // On the sync pages' outcome (under a page's bar) the tile breaks up and its words fade.
     Column(
         modifier = Modifier
             .weight(1f)
+            .seamDissolve()
             .background(container, RoundedCornerShape(24.dp))
             .padding(horizontal = 14.dp, vertical = 14.dp),
     ) {
-        Text(count.toString(), style = MaterialTheme.typography.displaySmall, color = content)
-        Text(label, style = MaterialTheme.typography.labelLarge, color = content.copy(alpha = 0.8f), maxLines = 1)
+        val countStyle = MaterialTheme.typography.displaySmall
+        Text(count.toString(), style = countStyle, color = content, modifier = Modifier.seamFade(countStyle.fontSize))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = content.copy(alpha = 0.8f),
+            maxLines = 1,
+            modifier = Modifier.seamFade(),
+        )
     }
 }
 

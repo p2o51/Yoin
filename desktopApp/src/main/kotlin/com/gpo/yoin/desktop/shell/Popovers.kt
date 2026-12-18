@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,19 +52,33 @@ import com.gpo.yoin.desktop.player.RoutingDesktopPlayer
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.devices_open_spotify_sub_win
+import com.gpo.yoin.desktop.res.devices_this_mac_win
 import com.gpo.yoin.desktop.res.devices_airplay_section
 import com.gpo.yoin.desktop.res.devices_choose_macos
-import com.gpo.yoin.desktop.res.devices_current
-import com.gpo.yoin.desktop.res.devices_follows_macos
+import com.gpo.yoin.desktop.res.devices_choose_win
+import com.gpo.yoin.desktop.res.devices_sound_section_win
 import com.gpo.yoin.desktop.res.devices_open_spotify_sub
-import com.gpo.yoin.desktop.res.devices_playing_on
+import com.gpo.yoin.desktop.res.devices_play_here
 import com.gpo.yoin.desktop.res.devices_refresh
 import com.gpo.yoin.desktop.res.devices_spotify_empty
 import com.gpo.yoin.desktop.res.devices_spotify_subtitle
 import com.gpo.yoin.desktop.res.devices_this_mac
-import com.gpo.yoin.desktop.res.devices_this_mac_sub
 import com.gpo.yoin.desktop.res.devices_title
 import com.gpo.yoin.desktop.res.devices_volume
+import com.gpo.yoin.desktop.res.devices_dlna_casting
+import com.gpo.yoin.desktop.res.devices_dlna_empty
+import com.gpo.yoin.desktop.res.devices_dlna_section
+import com.gpo.yoin.desktop.res.devices_play_here_win
+import com.gpo.yoin.desktop.res.devices_switch_back
+import com.gpo.yoin.desktop.res.devices_switch_back_win
+import com.gpo.yoin.desktop.res.dlna_error_discovery
+import com.gpo.yoin.desktop.res.dlna_error_group
+import com.gpo.yoin.desktop.res.dlna_error_playback
+import com.gpo.yoin.desktop.res.dlna_error_stop
+import com.gpo.yoin.desktop.res.dlna_play_first
+import com.gpo.yoin.desktop.dlna.DlnaCast
+import com.gpo.yoin.desktop.dlna.DlnaError
 import com.gpo.yoin.desktop.res.spotify_busy
 import com.gpo.yoin.desktop.res.spotify_devices_permission
 import com.gpo.yoin.desktop.res.spotify_open
@@ -83,6 +96,12 @@ object DevicesTags {
     const val THIS_MAC = "devices.thisMac"
     const val VOLUME = "devices.volume"
     const val HANDOFF = "devices.handoff"
+    const val DLNA_SECTION = "devices.dlna"
+    const val DLNA_REFRESH = "devices.dlna.refresh"
+    const val DLNA_ERROR = "devices.dlna.error"
+    const val DLNA_EMPTY = "devices.dlna.empty"
+
+    fun renderer(id: String) = "devices.dlna.$id"
 }
 
 /** Draws [YoinApp.popover] at its anchor (the bar key it came from). */
@@ -101,6 +120,10 @@ fun PopoverHost(app: YoinApp) {
                 is Popover.Devices -> DevicesPopover(app, p, anchor, visible, onGone)
                 is Popover.RenamePlaylist -> RenamePlaylistPopover(app, p, anchor, visible, onGone)
                 is Popover.RateAlbum -> AlbumRatePopover(app, p, anchor, visible, onGone)
+                is Popover.FindLyrics -> FindLyricsPopover(app, p, anchor, visible, onGone)
+                is Popover.EditLyrics -> EditLyricsPopover(app, p, anchor, visible, onGone)
+                is Popover.LyricsCard -> LyricsCardPopover(app, p, anchor, visible, onGone)
+                is Popover.Share -> SharePopover(app, p, anchor, visible, onGone)
             }
         }
     }
@@ -141,20 +164,98 @@ private fun DevicesPopover(app: YoinApp, p: Popover.Devices, anchor: Rect, visib
     }
 }
 
-/** This Mac (the player plays here; AirPlay follows the system output). */
+/**
+ * This Mac / this PC (the player plays here; AirPlay or Windows follow the system output) and, on a Navidrome /
+ * Subsonic account, the DLNA speakers on the network (Android's Devices sheet: found when the popover opens and on
+ * Refresh; a click moves the queue there, this computer's row brings it back).
+ */
 @Composable
 fun MacDevicesCard(app: YoinApp) {
     val s by app.playback.collectAsState()
-    val thisMac = stringResource(Res.string.devices_this_mac)
+    val store by app.store.data.collectAsState()
+    val cast = app.dlna?.takeIf { store.activeAccount?.kind == AccountKind.SUBSONIC }
+    val renderer = cast?.connected?.collectAsState()?.value
+    val busy = cast?.busy?.collectAsState()?.value
+    val discovering = cast?.discovering?.collectAsState()?.value == true
+    val thisMac = stringResource(osRes(Res.string.devices_this_mac, Res.string.devices_this_mac_win))
     Column(Modifier.fillMaxWidth()) {
-        PopoverHeader(stringResource(Res.string.devices_title), stringResource(Res.string.devices_playing_on, s.playingOn ?: thisMac))
-        Column(Modifier.padding(horizontal = 8.dp).padding(bottom = 6.dp)) {
+        PopoverHeader(
+            stringResource(Res.string.devices_title),
+            subtitle = null,
+            trailing = cast?.let { c ->
+                {
+                    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                        if (discovering) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                Modifier.size(18.dp).testTag(DevicesTags.DLNA_REFRESH), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            RoundKey(YoinSymbols.Refresh, stringResource(Res.string.devices_refresh), { c.refresh() }, modifier = Modifier.testTag(DevicesTags.DLNA_REFRESH), size = 32.dp, iconSize = 18.dp)
+                        }
+                    }
+                }
+            },
+        )
+        Column(Modifier.padding(horizontal = 8.dp).padding(bottom = 6.dp).verticalScroll(rememberScrollState())) {
             DeviceRow(
-                YoinSymbols.Computer, thisMac, stringResource(Res.string.devices_this_mac_sub), current = true, playing = s.isPlaying,
+                YoinSymbols.Computer, thisMac,
+                if (renderer != null) stringResource(osRes(Res.string.devices_switch_back, Res.string.devices_switch_back_win)) else null,
+                current = renderer == null, playing = renderer == null && s.isPlaying, busy = busy == DlnaCast.LOCAL_ID,
                 modifier = Modifier.testTag(DevicesTags.THIS_MAC),
-            ) {}
-            InlineVolume(s.volume, onChange = { app.setVolume(it, persist = false) }, onDone = { app.setVolume(s.volume) })
+            ) { app.playOnThisComputer() }
+            if (renderer == null) InlineVolume(s.volume, onChange = { app.setVolume(it, persist = false) }, onDone = { app.setVolume(s.volume) })
+            cast?.let { DlnaSection(app, it, s.isPlaying, s.volume) }
             HandOff(app)
+        }
+    }
+}
+
+/** The DLNA speakers (Android's Subsonic rows): each "DLNA UPnP", or Casting with its volume while it plays. */
+@Composable
+private fun DlnaSection(app: YoinApp, cast: DlnaCast, playing: Boolean, volume: Float) {
+    val devices by cast.devices.collectAsState()
+    val renderer by cast.connected.collectAsState()
+    val busy by cast.busy.collectAsState()
+    val error by cast.error.collectAsState()
+    val searched by cast.searched.collectAsState()
+    val discovering by cast.discovering.collectAsState()
+    // Found when the popover opens (Android: when the sheet opens); what the picker said goes when it closes.
+    LaunchedEffect(cast) { cast.refresh() }
+    androidx.compose.runtime.DisposableEffect(cast) { onDispose { cast.clearError() } }
+    Column(Modifier.fillMaxWidth().testTag(DevicesTags.DLNA_SECTION)) {
+        SectionLabel(stringResource(Res.string.devices_dlna_section))
+        error?.let { e ->
+            Text(
+                stringResource(
+                    when (e) {
+                        DlnaError.Discovery -> Res.string.dlna_error_discovery
+                        DlnaError.Group -> Res.string.dlna_error_group
+                        DlnaError.StopUnconfirmed -> Res.string.dlna_error_stop
+                        DlnaError.Playback -> Res.string.dlna_error_playback
+                        DlnaError.PlayFirst -> Res.string.dlna_play_first
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).testTag(DevicesTags.DLNA_ERROR),
+            )
+        }
+        devices.forEach { d ->
+            val current = d.id == renderer?.id
+            DeviceRow(
+                YoinSymbols.Speaker, d.name,
+                if (current) stringResource(Res.string.devices_dlna_casting) else null,
+                current = current, playing = current && playing, busy = busy == d.id,
+                modifier = Modifier.testTag(DevicesTags.renderer(d.id)),
+            ) { app.castTo(d) }
+            if (current && d.renderingControl != null) {
+                InlineVolume(volume, onChange = { app.setVolume(it, persist = false) }, onDone = { app.setVolume(volume, persist = false) })
+            }
+        }
+        if (searched && !discovering && devices.isEmpty() && error == null) {
+            Text(
+                stringResource(Res.string.devices_dlna_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp).testTag(DevicesTags.DLNA_EMPTY),
+            )
         }
     }
 }
@@ -171,11 +272,10 @@ fun SpotifyDevicesCard(app: YoinApp, player: SpotifyConnectPlayer) {
     LaunchedEffect(Unit) { player.refreshDevices() }
     val active = player.activeDeviceId
     val current = ui.devices.firstOrNull { it.isActive || (it.id != null && it.id == active) }
-    val thisMac = stringResource(Res.string.devices_this_mac)
     Column(Modifier.fillMaxWidth().testTag(SpotifyTags.DEVICES)) {
         PopoverHeader(
             stringResource(Res.string.devices_title),
-            current?.let { stringResource(Res.string.devices_playing_on, if (it.id == ui.thisMacId) thisMac else it.name) } ?: stringResource(Res.string.devices_spotify_subtitle),
+            subtitle = null,
         ) {
             RoundKey(YoinSymbols.Refresh, stringResource(Res.string.devices_refresh), { player.refreshDevices() }, modifier = Modifier.testTag(SpotifyTags.REFRESH), size = 32.dp, iconSize = 18.dp)
         }
@@ -213,10 +313,21 @@ fun SpotifyDevicesCard(app: YoinApp, player: SpotifyConnectPlayer) {
                 )
             }
             if (ui.loaded && ui.devices.none { it.id == ui.thisMacId && ui.thisMacId != null }) {
-                DeviceRow(
-                    YoinSymbols.Launch, stringResource(Res.string.spotify_open), stringResource(Res.string.devices_open_spotify_sub), current = false, playing = false,
-                    modifier = Modifier.testTag(SpotifyTags.OPEN_SPOTIFY),
-                ) { app.openSpotify() }
+                // Settings' background playback on: This Mac starts Spotify hidden and plays here, instead of opening it.
+                val store by app.store.data.collectAsState()
+                val background = app.spotifyBackground
+                val hidden = remember(store.settings.spotifyBackground, background) { background?.ready() == true }
+                if (hidden) {
+                    DeviceRow(
+                        YoinSymbols.Computer, stringResource(osRes(Res.string.devices_play_here, Res.string.devices_play_here_win)), null, current = false, playing = false,
+                        modifier = Modifier.testTag(SpotifyTags.PLAY_HERE),
+                    ) { app.playOnThisMac() }
+                } else {
+                    DeviceRow(
+                        YoinSymbols.Launch, stringResource(Res.string.spotify_open), stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.devices_open_spotify_sub, Res.string.devices_open_spotify_sub_win)), current = false, playing = false,
+                        modifier = Modifier.testTag(SpotifyTags.OPEN_SPOTIFY),
+                    ) { app.openSpotify() }
+                }
             }
             HandOff(app)
         }
@@ -225,14 +336,16 @@ fun SpotifyDevicesCard(app: YoinApp, player: SpotifyConnectPlayer) {
 
 @Composable
 private fun HandOff(app: YoinApp) {
-    SectionLabel(stringResource(Res.string.devices_airplay_section))
+    // Windows: its own sound settings, no AirPlay (YOI-80: the Mac's wording showed on Windows).
+    SectionLabel(stringResource(osRes(Res.string.devices_airplay_section, Res.string.devices_sound_section_win)))
     val c = MaterialTheme.colorScheme
     PlainRow(Modifier.testTag(DevicesTags.HANDOFF), onClick = { app.soundSettings() }) {
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(YoinSymbols.Headphones, null, Modifier.size(20.dp), tint = c.onSurfaceVariant) }
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(stringResource(Res.string.devices_choose_macos), style = MaterialTheme.typography.titleSmall, color = c.onSurface)
-            Text(stringResource(Res.string.devices_follows_macos), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-        }
+        Text(
+            stringResource(osRes(Res.string.devices_choose_macos, Res.string.devices_choose_win)),
+            style = MaterialTheme.typography.titleSmall, color = c.onSurface,
+            modifier = Modifier.weight(1f).padding(start = 12.dp),
+        )
         Icon(YoinSymbols.Launch, null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
     }
 }
@@ -273,30 +386,48 @@ private fun PlainRow(modifier: Modifier = Modifier, height: Int = 56, bg: Color 
     )
 }
 
-/** A device: a 40 round glyph (primary on the current one), name and detail; the current row in secondaryContainer. */
+/**
+ * A device: a 40 round glyph (primary on the current one), name and detail; the current row in secondaryContainer.
+ * [busy]: playback is on its way there (a small ring at the end, no second click).
+ */
 @Composable
-private fun DeviceRow(icon: ImageVector, title: String, detail: String?, current: Boolean, playing: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+private fun DeviceRow(
+    icon: ImageVector,
+    title: String,
+    detail: String?,
+    current: Boolean,
+    playing: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    busy: Boolean = false,
+    onClick: () -> Unit,
+) {
     val c = MaterialTheme.colorScheme
     val fg = if (current) c.onSecondaryContainer else c.onSurface
-    PlainRow(modifier, bg = if (current) c.secondaryContainer else Color.Transparent, onClick = if (current || !enabled) null else onClick) {
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).background(if (current) c.primary else c.surfaceContainerHighest),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, Modifier.size(20.dp), tint = if (current) c.onPrimary else c.onSurfaceVariant) }
+    PlainRow(modifier, bg = if (current) c.secondaryContainer else Color.Transparent, onClick = if (current || !enabled || busy) null else onClick) {
+        // The device's line glyph on its own (no disc behind it); the current one in primary, its row tinted.
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(22.dp), tint = if (current) c.primary else c.onSurfaceVariant)
+        }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
-        if (current) Icon(if (playing) YoinSymbols.Equalizer else YoinSymbols.Check, null, Modifier.size(20.dp), tint = fg)
+        if (busy) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c.onSurfaceVariant)
+        } else if (current) {
+            Icon(if (playing) YoinSymbols.Equalizer else YoinSymbols.Check, null, Modifier.size(20.dp), tint = fg)
+        }
     }
 }
 
 @Composable
 private fun SpotifyDeviceRow(d: SpotifyDevice, isThisMac: Boolean, current: Boolean, playing: Boolean, onClick: () -> Unit) {
-    val detail = listOfNotNull(
-        if (isThisMac) stringResource(Res.string.devices_this_mac) else null,
-        if (current) stringResource(Res.string.devices_current) else null,
-    ).joinToString(" · ").ifEmpty { d.type.lowercase().replaceFirstChar { it.uppercase() } }
+    val detail = if (isThisMac) {
+        stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.devices_this_mac, Res.string.devices_this_mac_win))
+    } else {
+        d.type.lowercase().replaceFirstChar { it.uppercase() }
+    }
     DeviceRow(
         deviceIcon(d.type), d.name, detail, current = current, playing = playing, enabled = !d.isRestricted,
         modifier = Modifier.testTag(SpotifyTags.device(d.id.orEmpty())), onClick = onClick,

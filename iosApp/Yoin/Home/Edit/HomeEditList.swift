@@ -142,7 +142,7 @@ struct HomeEditList: View {
                     // Where the feed's header was: "Edit Home", then the switch back, Undo or Add, and Done.
                     HStack(spacing: 2) {
                         Text("Edit Home")
-                            .font(YoinFont.rounded(28, relativeTo: .largeTitle))
+                            .font(YoinFont.rounded(28, relativeTo: .largeTitle, display: true))
                             .foregroundStyle(s.onSurface)
                             .lineLimit(1)
                         Spacer(minLength: 0)
@@ -397,7 +397,7 @@ struct HomeStripFold: ViewModifier {
                 } else {
                     RoundedRectangle(cornerRadius: HomeListMorph.plateRadius, style: .continuous)
                         .fill(plate)
-                        .shadow(color: .black.opacity(0.2 * Double(lift)), radius: HomeEditMotionTokens.liftShadow * lift, y: 3 * lift)
+                        // No lift shadow (YOI-97): the lifted plate's tint says it is carried.
                 }
             }
     }

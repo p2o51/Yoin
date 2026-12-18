@@ -1,11 +1,11 @@
 package com.gpo.yoin.player.sing
 
 import android.content.Context
-import androidx.core.content.edit
-import androidx.core.net.toUri
 import android.os.PowerManager
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -13,13 +13,19 @@ import com.gpo.yoin.BuildConfig
 import com.gpo.yoin.data.offline.OfflineDownloads
 import com.gpo.yoin.player.OfflineFirstDataSource
 import com.gpo.yoin.player.mediaCacheDataSourceFactory
-import com.gpo.yoin.player.sing.dsp.IntervalSet
-import com.gpo.yoin.player.sing.dsp.LiveVocalSeparator
-import com.gpo.yoin.player.sing.dsp.SeparationModel
+import com.gpo.yoin.shared.sing.SingCache
+import com.gpo.yoin.shared.sing.SingPlayheads
+import com.gpo.yoin.shared.sing.SingProgressivePcm
+import com.gpo.yoin.shared.sing.SingReadiness
+import com.gpo.yoin.shared.sing.SingVocalTrack
+import com.gpo.yoin.shared.sing.dsp.IntervalSet
+import com.gpo.yoin.shared.sing.dsp.LiveVocalSeparator
+import com.gpo.yoin.shared.sing.dsp.SeparationModel
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.floor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -28,15 +34,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.math.floor
 
 /**
  * Lyra-Sing-Lite on this device, for Subsonic songs (streamed or downloaded), live: the original keeps

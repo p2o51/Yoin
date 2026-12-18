@@ -313,8 +313,16 @@ class _GatedAiClient extends FakeAiClient {
     required double temperature,
     required bool useSearch,
     Duration? timeout,
+    bool deepThinking = false,
   }) async {
     await gate.future;
-    return super.generate(ai, prompt, temperature: temperature, useSearch: useSearch, timeout: timeout);
+    return super.generate(
+      ai,
+      prompt,
+      temperature: temperature,
+      useSearch: useSearch,
+      timeout: timeout,
+      deepThinking: deepThinking,
+    );
   }
 }

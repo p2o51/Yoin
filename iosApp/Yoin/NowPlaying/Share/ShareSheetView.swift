@@ -252,7 +252,7 @@ struct ShareSheetView: View {
                     // Under a pointer only the thumbnail lifts, in its own rounded shape.
                     .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: Self.thumbCorner + Self.thumbRingInset,
                                                                  style: .continuous))
-                    .pointerHighlight(.lift)
+                    .pointerHighlight()
                 Text(verbatim: ShareStrings.layout(l))
                     .font(.gsf(Tokens.type.labelMedium.size.cg, on ? .bold : .medium))
                     .foregroundStyle(on ? scheme.primary : scheme.onSurfaceVariant)

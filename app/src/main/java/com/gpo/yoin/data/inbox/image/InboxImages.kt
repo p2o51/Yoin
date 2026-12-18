@@ -1,0 +1,556 @@
+package com.gpo.yoin.data.inbox.image
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.InboxRepository
+import com.gpo.yoin.data.local.InboxEntryRow
+import com.gpo.yoin.data.local.InboxImageRow
+import com.gpo.yoin.shared.inbox.image.OcrText
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Screenshots and photos in the Inbox (YOI-97, the Inbox as a junk drawer). Each one shared in, picked or pasted is
+ * copied into the app's own Inbox image folder ([dir]: private, never backed up), made no larger than it needs to be
+ * ([MAX_WIDTH], [MAX_PIXELS], [MAX_KEPT_BYTES]; turned the right way up) and kept as an image entry on top of the
+ * list at once. Then, in the background and one at a time: its text is read on the device ([reader]), the names in
+ * it picked out ([names]: Gemini Nano, else the AI service set up in Settings, else the rules) and looked for in the
+ * listener's accounts ([finder]). Both answers are kept in Room, so neither is worked out twice. The picture never
+ * leaves the device; its text does only when the AI service in Settings is asked for the names.
+ *
+ * The copy lives as long as the entry is listed, as a shared audio file's does ([sweep]).
+ */
+class InboxImages(
+    private val dir: File,
+    private val repository: InboxRepository,
+    private val reader: InboxTextReader,
+    private val finder: ImageSongFinder,
+    private val names: ImageNameReader = ImageNameReader(device = { null }, cloud = { null }),
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val sweepDelayMs: Long = GRACE_MS + 1_000L,
+    /** Whether Yoin is on screen: a picture left for Gemini Nano while it wasn't is read when it is again. */
+    private val onScreen: Flow<Boolean> = flowOf(true),
+    /**
+     * When a look-up no account answered is worth trying again: the network back, the account in use changed or
+     * reconnected, an account added.
+     */
+    private val lookupsAgain: Flow<Any?> = emptyFlow(),
+    /** How long the names of one picture are looked for before the look-up counts as not reached. */
+    private val lookupTimeoutMs: Long = LOOKUP_TIMEOUT_MS,
+    /** How long after a failed round the worker tries again, one after another ([RETRY_DELAYS]). */
+    private val retryDelays: List<Long> = RETRY_DELAYS,
+) {
+    /** A picture handed in: its display [name] and [mimeType] as the app gave them, and how to read it. */
+    class SharedImage(
+        val name: String?,
+        val mimeType: String?,
+        val sizeBytes: Long?,
+        val open: () -> InputStream?,
+    )
+
+    sealed interface Imported {
+        data class Kept(val entryId: String, val wasListed: Boolean, val filePath: String, val screenshot: Boolean) : Imported
+
+        /** Not a picture Android can open. */
+        data object NotImage : Imported
+
+        /** Larger than [MAX_INPUT_BYTES]. */
+        data object TooLarge : Imported
+
+        /** It couldn't be read (the app took its permission back, the disk is full). */
+        data object Failed : Imported
+    }
+
+    private val work = Channel<Unit>(Channel.CONFLATED)
+
+    /** Copies [image] in and keeps it; [appName] is the app it came from as it names itself. */
+    suspend fun import(image: SharedImage, origin: InboxOrigin, appName: String?): Imported = withContext(Dispatchers.IO) {
+        val type = image.mimeType?.lowercase(Locale.ROOT)?.substringBefore(';')?.trim()
+        if (type != null && !type.startsWith("image/") && type !in GENERIC_TYPES) return@withContext Imported.NotImage
+        if ((image.sizeBytes ?: 0L) > MAX_INPUT_BYTES) return@withContext Imported.TooLarge
+        dir.mkdirs()
+        val stem = UUID.randomUUID().toString()
+        val part = File(dir, "$stem.part")
+        val hash = try {
+            image.open()?.use { input -> copyHashing(input, part, MAX_INPUT_BYTES) }
+        } catch (c: CancellationException) {
+            part.delete()
+            throw c
+        } catch (_: Exception) {
+            null
+        }
+        if (hash == null) {
+            val tooLarge = part.length() > MAX_INPUT_BYTES
+            part.delete()
+            return@withContext if (tooLarge) Imported.TooLarge else Imported.Failed
+        }
+        val kept = try {
+            normalize(part, File(dir, stem))
+        } catch (c: CancellationException) {
+            part.delete()
+            throw c
+        } catch (_: OutOfMemoryError) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+        part.delete()
+        kept ?: return@withContext Imported.NotImage
+        val screenshot = looksLikeScreenshot(image.name, kept.mime, kept.width, kept.height)
+        val result = repository.keepImage(
+            hash = hash,
+            origin = origin,
+            appName = appName,
+            image = { entryId ->
+                InboxImageRow(
+                    entryId = entryId,
+                    filePath = kept.file.absolutePath,
+                    mimeType = kept.mime,
+                    width = kept.width,
+                    height = kept.height,
+                    sizeBytes = kept.file.length(),
+                    contentHash = hash,
+                    screenshot = screenshot,
+                    appName = appName,
+                    textState = InboxImageRow.TEXT_PENDING,
+                    text = null,
+                    linesJson = null,
+                    readAt = null,
+                    songsState = InboxImageRow.SONGS_PENDING,
+                    songsJson = null,
+                    checkedAt = null,
+                )
+            },
+            copyExists = { File(it.filePath).exists() },
+        )
+        val row = repository.image(result.result.entryId)
+        if (result.reusedCopy) kept.file.delete()
+        poke()
+        Imported.Kept(
+            entryId = result.result.entryId,
+            wasListed = result.result.wasListed,
+            filePath = row?.filePath ?: kept.file.absolutePath,
+            screenshot = row?.screenshot ?: screenshot,
+        )
+    }
+
+    /** Wakes the worker: something may be waiting to be read or looked for. */
+    fun poke() {
+        work.trySend(Unit)
+    }
+
+    /**
+     * The worker: on each poke (and once now), every listed image not yet read is read, and every one read whose
+     * names weren't looked for yet is checked. One at a time, off the main thread. A read that finds no text
+     * recognizer on the device yet waits ([InboxImageRow.TEXT_WAITING]) while [models] asks Play services for them
+     * and reads it the moment one is here; one read while some were still missing is read again once all are. A read
+     * that fails otherwise is kept as failed and tried again after [retryDelays], and when its page is opened. The
+     * delays start over after a round where nothing failed, and when the network or the accounts change.
+     */
+    fun start(scope: CoroutineScope): Job = scope.launch {
+        workScope = this
+        launch { watch(this) }
+        // Back on screen: what was left for Gemini Nano while Yoin wasn't (Nano answers only the app in front).
+        launch { onScreen.distinctUntilChanged().collect { if (it) poke() } }
+        // The network back, an account reconnected or added: the names no account could be asked about, again.
+        launch {
+            lookupsAgain.collect {
+                retries = 0
+                if (repository.retryUnreachedImages()) poke()
+            }
+        }
+        // What failed or waited last time is tried again.
+        repository.retryFailedImages()
+        repository.retryUnreachedImages()
+        poke()
+        for (signal in work) {
+            failedThisRound = false
+            runCatching { workAll() }.onFailure { if (it is CancellationException) throw it }
+            if (!failedThisRound) {
+                retries = 0
+            } else if (retries < retryDelays.size) {
+                val wait = retryDelays[retries++]
+                launch {
+                    delay(wait)
+                    repository.retryFailedImages()
+                    repository.retryUnreachedImages()
+                    poke()
+                }
+            }
+        }
+    }
+
+    @Volatile
+    private var failedThisRound = false
+
+    /** Timed retries since the last round where nothing failed (or the network or accounts last changed). */
+    @Volatile
+    private var retries = 0
+
+    @Volatile
+    private var workScope: CoroutineScope? = null
+
+    /** Entries read while some recognizers were still downloading: read again once all are here. */
+    private val partial: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet())
+
+    private var watches = 0
+
+    private val models = TextModelWatch(reader, onMore = { _, all -> modelsArrived(all) })
+
+    /** Waits for the recognizers still missing (one watch at a time, [MAX_WATCHES] in one run of the app). */
+    private fun watchModels(ready: Set<OcrScript>) {
+        val scope = workScope ?: return
+        synchronized(models) {
+            if (models.watching || watches >= MAX_WATCHES) return
+            watches++
+            models.start(scope, ready)
+        }
+    }
+
+    /** More recognizers are here: what waited is read now; once all are, what was read without some is read again. */
+    private suspend fun modelsArrived(all: Boolean) {
+        repository.retryWaitingImages()
+        if (all) {
+            val again = synchronized(partial) { partial.toList().also { partial.clear() } }
+            for (entryId in again) {
+                val row = repository.image(entryId) ?: continue
+                // Not when the listener has worked on its songs since (saved, torn off or picked one).
+                val touched = ImageSong.decode(row.songsJson).any { it.saved || it.dismissed || it.fixed }
+                if (row.textState == InboxImageRow.TEXT_READ && !touched) repository.rereadImage(entryId)
+            }
+        }
+        poke()
+    }
+
+    private suspend fun workAll() {
+        for (row in repository.imagesToWork()) {
+            if (row.textState == InboxImageRow.TEXT_PENDING) read(row)
+            repository.image(row.entryId)?.takeIf {
+                it.textState == InboxImageRow.TEXT_READ && it.songsState == InboxImageRow.SONGS_PENDING
+            }?.let { check(it) }
+        }
+    }
+
+    /** Reads [row]'s text now (the worker; the opened image's 重新识别 goes through [reread]). */
+    private suspend fun read(row: InboxImageRow) {
+        val file = File(row.filePath)
+        if (!file.exists()) {
+            repository.setImageText(row.entryId, InboxImageRow.TEXT_FAILED, null, null)
+            return
+        }
+        val outcome = try {
+            Result.success(reader.read(file))
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+        val read = outcome.getOrNull()
+        when (val state = textStateOf(outcome)) {
+            InboxImageRow.TEXT_READ -> {
+                repository.setImageText(row.entryId, state, read!!.text.text, OcrText.encode(read.text.lines))
+                if (read.partial) {
+                    partial += row.entryId
+                    watchModels(OcrScript.entries.toSet() - read.missing)
+                }
+            }
+            InboxImageRow.TEXT_WAITING -> {
+                repository.setImageText(row.entryId, state, null, null)
+                watchModels(OcrScript.entries.toSet() - (read?.missing ?: OcrScript.entries.toSet()))
+            }
+            InboxImageRow.TEXT_FAILED -> {
+                failedThisRound = true
+                repository.setImageText(row.entryId, state, null, null)
+            }
+            else -> repository.setImageText(row.entryId, state, null, null)
+        }
+    }
+
+    /**
+     * Picks the names out of [row]'s text and looks for them. Left as it is (still to check) while Gemini Nano waits
+     * for Yoin to be on screen again. The names are picked out once a picture and kept ([InboxImageRow.namesJson]): a
+     * look-up no account answered (offline, signed out, none at all, nothing in [lookupTimeoutMs]) keeps them as
+     * [ImageSong.UNLOOKED] ([InboxImageRow.SONGS_UNREACHED], shown) and is tried again with them, never asking the
+     * model again.
+     */
+    private suspend fun check(row: InboxImageRow) {
+        val text = OcrText(OcrText.decode(row.linesJson)).dashesNormalized()
+        val candidates = ImageName.decode(row.namesJson) ?: run {
+            val read = names.read(text) ?: return
+            repository.setImageNames(row.entryId, read.by.code, ImageName.encode(read.candidates))
+            read.candidates
+        }
+        if (candidates.isEmpty()) {
+            repository.setImageSongs(row.entryId, ImageSong.encode(emptyList()))
+            return
+        }
+        val songs = withTimeoutOrNull(lookupTimeoutMs) { finder.find(candidates, text.text) }
+        // Hand-made changes since (a song saved, torn off or picked) stand.
+        val before = ImageSong.decode(repository.image(row.entryId)?.songsJson).associateBy { it.key }
+        fun ImageSong.orHandMade() = before[key]?.takeIf { b -> b.saved || b.dismissed || b.fixed } ?: this
+        if (songs == null) {
+            failedThisRound = true
+            repository.setImageUnreached(row.entryId, ImageSong.encode(candidates.map { ImageSong.unlooked(it).orHandMade() }))
+            return
+        }
+        repository.setImageSongs(row.entryId, ImageSong.encode(songs.map { it.orHandMade() }))
+    }
+
+    /** 重新识别: read again from the start (after 清除识别结果, or a read that failed). */
+    suspend fun reread(entryId: String) {
+        repository.rereadImage(entryId)
+        poke()
+    }
+
+    /**
+     * Its page opened: a read that failed or waited for the recognizers is tried again now, and so is a look-up no
+     * account answered.
+     */
+    suspend fun opened(entryId: String) {
+        val read = repository.retryImage(entryId)
+        val looked = repository.retryUnreachedImage(entryId)
+        if (read || looked) poke()
+    }
+
+    /** 清除识别结果: the text read and the songs found go; the picture stays. */
+    suspend fun clear(entryId: String) = repository.clearImageReading(entryId)
+
+    /**
+     * Looks the names up again (an account added since, a search that failed), with the names already picked out:
+     * the model isn't asked again. What was found and done by hand stays until the new answer.
+     */
+    suspend fun recheck(entryId: String) {
+        if (repository.lookAgainImage(entryId)) poke()
+    }
+
+    /** Changes one song of [entryId]'s list ([change] on the one with [key]); a new one when [key] isn't there. */
+    suspend fun updateSong(entryId: String, key: String, change: (ImageSong?) -> ImageSong?) {
+        val row = repository.image(entryId) ?: return
+        val songs = ImageSong.decode(row.songsJson)
+        val at = songs.indexOfFirst { it.key == key }
+        val next = change(songs.getOrNull(at))
+        val updated = when {
+            at >= 0 && next == null -> songs.filterIndexed { i, _ -> i != at }
+            at >= 0 && next != null -> songs.mapIndexed { i, s -> if (i == at) next else s }
+            next != null -> songs + next
+            else -> songs
+        }
+        repository.setImageSongs(entryId, ImageSong.encode(updated))
+    }
+
+    /** The songs a search for [query] turns up in each account: the 改 picker. */
+    suspend fun choices(query: String): List<ImageSongChoice> = finder.choices(query)
+
+    /**
+     * The songs found on [entryId]'s picture (not torn off), as they are in [profileId]'s account, in the picture's
+     * order (全部收进歌单, YOI-97): ([ids], how many weren't there ([missing])).
+     */
+    suspend fun foundIn(entryId: String, profileId: String): FoundIn {
+        val row = repository.image(entryId) ?: return FoundIn(emptyList(), 0)
+        val found = ImageSong.decode(row.songsJson).filter { it.found && !it.dismissed }
+        val ids = found.map { finder.idIn(profileId, it, row.text.orEmpty()) }
+        return FoundIn(ids.filterNotNull().distinct(), ids.count { it == null })
+    }
+
+    /** What [foundIn] found: the songs' ids in one account, and how many it hasn't. */
+    data class FoundIn(val ids: List<com.gpo.yoin.data.model.MediaId>, val missing: Int)
+
+    /**
+     * Deletes the copies of entries no longer listed once [graceMs] has passed since they left, and anything else
+     * in the folder that old no entry holds.
+     */
+    suspend fun sweep(graceMs: Long = GRACE_MS) = withContext(Dispatchers.IO) {
+        val now = clock()
+        val keep = HashSet<String>()
+        val drop = HashSet<String>()
+        repository.imagesWithEntries().forEach { (image, entry) ->
+            val listed = entry?.state == InboxEntryRow.STATE_INBOX
+            val leftLately = entry != null && now - entry.updatedAt < graceMs
+            val name = File(image.filePath).name
+            if (listed || leftLately) {
+                keep += name
+            } else {
+                repository.deleteImage(image.entryId)
+                drop += name
+            }
+        }
+        dir.listFiles()?.forEach { file ->
+            if (file.name in keep) return@forEach
+            if (file.name in drop || now - file.lastModified() >= graceMs) file.delete()
+        }
+    }
+
+    /** Sweeps whenever an image entry leaves the list, once its Undo has had its time; and once now. */
+    private suspend fun watch(scope: CoroutineScope) {
+        sweep()
+        var listed: Set<String>? = null
+        repository.images.map { it.keys }.collect { now ->
+            val left = listed?.let { (it - now).isNotEmpty() } ?: false
+            if (left) {
+                scope.launch {
+                    delay(sweepDelayMs)
+                    sweep()
+                }
+            }
+            // A new image listed: there may be work.
+            if (listed != null && (now - listed!!).isNotEmpty()) poke()
+            listed = now
+        }
+    }
+
+    private class Kept(val file: File, val mime: String, val width: Int, val height: Int)
+
+    /**
+     * Writes [source] to [target] (+ its extension) as it will be kept: as it came when it is a JPEG, PNG or WebP of
+     * a sensible size the right way up; else decoded, turned by its EXIF orientation, scaled to fit [MAX_WIDTH] and
+     * [MAX_PIXELS], and written as a JPEG. Null when it isn't a picture Android can open.
+     */
+    private fun normalize(source: File, target: File): Kept? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(source.absolutePath, bounds)
+        val w = bounds.outWidth
+        val h = bounds.outHeight
+        if (w <= 0 || h <= 0) return null
+        val mime = bounds.outMimeType?.lowercase(Locale.ROOT)
+        val orientation = runCatching {
+            ExifInterface(source.absolutePath).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        val upright = orientation == ExifInterface.ORIENTATION_NORMAL || orientation == ExifInterface.ORIENTATION_UNDEFINED
+        val plain = mime in KEPT_AS_IS
+        val fits = w <= MAX_WIDTH && w.toLong() * h <= MAX_PIXELS && source.length() <= MAX_KEPT_BYTES
+        if (plain && fits && upright) {
+            val ext = KEPT_AS_IS.getValue(mime!!)
+            val file = File(target.path + ".$ext")
+            if (!source.renameTo(file)) source.copyTo(file, overwrite = true)
+            return Kept(file, mime, w, h)
+        }
+        val scale = minOf(1.0, MAX_WIDTH.toDouble() / w, sqrt(MAX_PIXELS.toDouble() / (w.toLong() * h)))
+        var sample = 1
+        while (w / (sample * 2) >= w * scale && h / (sample * 2) >= h * scale) sample *= 2
+        val decoded = BitmapFactory.decodeFile(source.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: return null
+        val tw = (w * scale).roundToInt().coerceAtLeast(1)
+        val th = (h * scale).roundToInt().coerceAtLeast(1)
+        val matrix = Matrix().apply {
+            postScale(tw.toFloat() / decoded.width, th.toFloat() / decoded.height)
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> { postRotate(90f); postScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_TRANSVERSE -> { postRotate(270f); postScale(-1f, 1f) }
+            }
+        }
+        val out = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+        if (out !== decoded) decoded.recycle()
+        val file = File(target.path + ".jpg")
+        file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
+        val kept = Kept(file, "image/jpeg", out.width, out.height)
+        out.recycle()
+        return kept
+    }
+
+    private fun copyHashing(input: InputStream, file: File, max: Long): String? {
+        val digest = MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        file.outputStream().use { output ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                total += n
+                if (total > max) return null
+                digest.update(buffer, 0, n)
+                output.write(buffer, 0, n)
+            }
+        }
+        if (total == 0L) return null
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    companion object {
+        /** How long a copy outlives its entry leaving the list: the archive's Undo has had its time. */
+        const val GRACE_MS: Long = 30_000L
+
+        /** How long one picture's names are looked for before the look-up counts as not reached. */
+        const val LOOKUP_TIMEOUT_MS: Long = 90_000L
+
+        /**
+         * How long after a failed read or look-up the worker tries again: once after each, until a round goes through
+         * or the network or the accounts change.
+         */
+        val RETRY_DELAYS: List<Long> = listOf(15_000L, 30_000L, 60_000L, 120_000L, 240_000L)
+
+        /** Most watches for the recognizers in one run of the app (one that came and went keeps it from looping). */
+        private const val MAX_WATCHES = 8
+
+        /**
+         * What a read comes to: read (some recognizers may be missing), nothing there, waiting for the recognizers
+         * (none here yet; or only some, and they found nothing: the missing ones may), or failed.
+         */
+        internal fun textStateOf(outcome: Result<InboxTextRead>): String {
+            val read = outcome.getOrElse { e ->
+                return if (e is TextModelsMissing) InboxImageRow.TEXT_WAITING else InboxImageRow.TEXT_FAILED
+            }
+            return when {
+                !read.text.isEmpty -> InboxImageRow.TEXT_READ
+                read.partial -> InboxImageRow.TEXT_WAITING
+                else -> InboxImageRow.TEXT_NONE
+            }
+        }
+
+        /** The largest picture taken in. */
+        const val MAX_INPUT_BYTES: Long = 40L * 1024 * 1024
+
+        /** Kept no wider than this: a phone screenshot's width, text still sharp. */
+        const val MAX_WIDTH: Int = 1600
+
+        /** Kept no larger than this many pixels (a long scrolling screenshot at 1440 wide fits). */
+        const val MAX_PIXELS: Long = 16L * 1024 * 1024
+
+        /** A copy kept as it came is no larger than this. */
+        const val MAX_KEPT_BYTES: Long = 12L * 1024 * 1024
+
+        /** Most pictures taken in at a time (a share of many): the free Inbox holds ten things. */
+        const val MAX_PER_SHARE: Int = 10
+
+        private const val JPEG_QUALITY = 90
+
+        private val KEPT_AS_IS = mapOf("image/jpeg" to "jpg", "image/png" to "png", "image/webp" to "webp")
+
+        private val GENERIC_TYPES = setOf("application/octet-stream", "*/*")
+
+        private val SCREENSHOT_NAMES = listOf("screenshot", "screen_shot", "screen shot", "截屏", "截图", "スクリーンショット", "スクショ", "capture")
+
+        /** By its name ("Screenshot_2026…"), else by its kind and shape (a tall PNG). */
+        fun looksLikeScreenshot(name: String?, mime: String?, width: Int, height: Int): Boolean {
+            val n = name?.lowercase(Locale.ROOT).orEmpty()
+            if (SCREENSHOT_NAMES.any { it in n }) return true
+            return (mime == "image/png" || mime == "image/webp") && height >= width * 1.6
+        }
+    }
+}

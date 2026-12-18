@@ -59,6 +59,8 @@ class ScrobbleReporter(
     rule: ScrobbleRule = ScrobbleRule(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val log: (String, Throwable?) -> Unit = { _, _ -> },
+    /** Optional cross-account target borrower (used by Blend to scrobble non-active Subsonic accounts). */
+    private val targetForProfile: (suspend (profileId: String, block: suspend (ScrobbleTarget) -> Unit) -> Boolean)? = null,
 ) {
     private sealed interface Work {
         data class Report(val event: ScrobbleEvent) : Work
@@ -127,7 +129,17 @@ class ScrobbleReporter(
             flushQueue()
             return
         }
-        val account = target()?.takeIf { it.profileId == event.profileId } ?: return
+        val active = target()?.takeIf { it.profileId == event.profileId }
+        if (active != null) {
+            reportNowPlaying(active, event)
+        } else {
+            targetForProfile?.invoke(event.profileId) { borrowed ->
+                reportNowPlaying(borrowed, event)
+            }
+        }
+    }
+
+    private suspend fun reportNowPlaying(account: ScrobbleTarget, event: ScrobbleEvent) {
         // Now playing is live or nothing: a failure (offline) is dropped, never queued.
         try {
             val reports = account.supportsPlaybackReport()
@@ -162,7 +174,25 @@ class ScrobbleReporter(
     }
 
     private suspend fun flushQueue() {
-        val account = target() ?: return
+        val active = target()
+        if (active != null) {
+            flushForAccount(active)
+        }
+        val borrower = targetForProfile ?: return
+        val remainingProfiles = pending()
+            .asSequence()
+            .map { it.profileId }
+            .distinct()
+            .filter { it != active?.profileId }
+            .toList()
+        for (profileId in remainingProfiles) {
+            borrower(profileId) { borrowed ->
+                flushForAccount(borrowed)
+            }
+        }
+    }
+
+    private suspend fun flushForAccount(account: ScrobbleTarget) {
         while (true) {
             val batch = PendingScrobbles.batchFor(pending(), account.profileId)
             if (batch.isEmpty()) return

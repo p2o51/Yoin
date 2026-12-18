@@ -1,61 +1,94 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yoin/data/notes/mention_ranking.dart';
+import 'package:yoin/app/providers.dart';
+import 'package:yoin/data/model/model.dart';
 import 'package:yoin/data/notes/note_editor_text.dart';
 import 'package:yoin/data/notes/note_markup.dart';
-import 'package:yoin/notes/editor/mention_candidates_source.dart';
-import 'package:yoin/notes/editor/mention_popup.dart';
+import 'package:yoin/memories/memories_ui_state.dart';
+import 'package:yoin/notes/editor/mention_picker.dart';
 import 'package:yoin/notes/editor/note_editor_controller.dart';
 import 'package:yoin/notes/editor/note_editor_display.dart';
 import 'package:yoin/notes/editor/note_format_toolbar.dart';
 import 'package:yoin/notes/editor/note_markup_field.dart';
+import 'package:yoin/platform/storage/stores.dart';
+import 'package:yoin/theme/theme.dart';
 
-NoteMention _track(String title, {String? artist}) =>
-    NoteMention(kind: MentionKind.track, provider: 'subsonic', id: 't-$title', title: title, artist: artist);
+import '../support/fake_playback_engine.dart';
+import '../support/library_fake_source.dart';
 
-/// Recent plays when nothing is typed; a "search" for anything else.
-class _FakeCandidates implements MentionCandidateSource {
-  _FakeCandidates({this.recent = const [], this.search = const []});
+Track _song(String title, {String artist = 'X'}) =>
+    Track(id: MediaId.subsonic('t-$title'), title: title, artist: artist, durationSec: 200);
 
-  final List<String> recent;
-  final List<String> search;
-  final queries = <String>[];
+NoteMention _mention(String title, String? account, {String artist = 'X'}) => NoteMention(
+  kind: MentionKind.track,
+  provider: 'subsonic',
+  id: 't-$title',
+  title: title,
+  artist: artist,
+  account: account,
+);
+
+const _home = MentionPickerAccount(
+  face: MemoryOtherProfile(id: 'p-home', name: 'home', provider: 'subsonic'),
+  key: 's-home',
+  isActive: true,
+);
+const _studio = MentionPickerAccount(
+  face: MemoryOtherProfile(id: 'p-studio', name: 'studio', provider: 'subsonic', shape: 1),
+  key: 's-studio',
+);
+
+/// Two accounts: each plays its own songs lately, and its search finds its own.
+class _FakePicker implements MentionPickerSource {
+  final searches = <(String, String)>[];
+
+  static const _recent = {
+    'p-home': ['Animal'],
+    'p-studio': ['Studio Demo'],
+  };
+  static const _library = {
+    'p-home': ['New York', 'Nights'],
+    'p-studio': ['Low Tide'],
+  };
 
   @override
-  Future<MentionCandidates> candidates(String query, int limit) async {
-    queries.add(query);
-    if (query.trim().isEmpty) {
-      return MentionCandidates(
-        tracks: [for (final t in recent) MentionCandidate(mention: _track(t), source: MentionSource.recent)],
-      );
-    }
-    return MentionCandidates(tracks: [for (final t in search) MentionCandidate(mention: _track(t))]);
+  Future<List<MentionPickerAccount>> accounts() async => const [_home, _studio];
+
+  @override
+  Future<SearchResults> search(String profileId, String query) async {
+    searches.add((profileId, query));
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return SearchResults(tracks: [for (final t in _recent[profileId]!) _song(t)]);
+    return SearchResults(
+      tracks: [
+        for (final t in _library[profileId]!)
+          if (t.toLowerCase().contains(q)) _song(t),
+      ],
+    );
   }
 }
 
-Future<(NoteEditorController, FocusNode)> _pump(
-  WidgetTester tester,
-  MentionCandidateSource candidates, {
-  String stored = '',
-}) async {
+Future<(NoteEditorController, FocusNode)> _pump(WidgetTester tester, _FakePicker picker, {String stored = ''}) async {
   final controller = NoteEditorController(stored: stored);
   final focus = FocusNode();
+  addTearDown(focus.dispose);
   await tester.pumpWidget(
     ProviderScope(
+      overrides: [
+        activeSourceProvider.overrideWith((ref) async => LibraryFakeSource()),
+        keyValueStoreProvider.overrideWithValue(InMemoryStore()),
+        secretStoreProvider.overrideWithValue(InMemoryStore()),
+        activityLogProvider.overrideWith((ref) async => null),
+        playbackEngineProvider.overrideWithValue(FakePlaybackEngine()),
+      ],
       child: MaterialApp(
+        theme: yoinTheme(Brightness.light),
         home: Scaffold(
           body: Column(
             children: [
               const Spacer(),
-              NoteMarkupField(
-                controller: controller,
-                focusNode: focus,
-                candidates: candidates,
-                romanizer: noMentionRomanizer,
-                maxLines: 4,
-              ),
+              NoteMarkupField(controller: controller, focusNode: focus, picker: picker, maxLines: 4),
               NoteFormatToolbar(controller: controller),
             ],
           ),
@@ -66,83 +99,128 @@ Future<(NoteEditorController, FocusNode)> _pump(
   return (controller, focus);
 }
 
+Finder get _picker => find.byType(MentionPicker);
+
+Finder get _pickerField => find.descendant(of: _picker, matching: find.byType(TextField));
+
+Finder _shown(String text) => find.descendant(of: _picker, matching: find.text(text, findRichText: true));
+
+/// Debounces, the sheet's rise and the results' fade.
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pumpAndSettle();
+}
+
 void main() {
-  testWidgets('should_putNewYorkFirst_onAtN_andPickItOnEnter', (tester) async {
-    final candidates = _FakeCandidates(recent: ['Animal', 'Sunny', 'New York', 'Nights']);
-    final (controller, _) = await _pump(tester, candidates);
-    await tester.showKeyboard(find.byType(TextField));
-    await tester.enterText(find.byType(TextField), '@');
-    await tester.pumpAndSettle();
-    expect(find.byType(MentionPopup), findsOneWidget);
-    expect(find.text('Animal'), findsOneWidget);
-
-    await tester.enterText(find.byType(TextField), '@N');
-    await tester.pump();
-    // filtered at once, before the search answers
-    final rows = tester.widgetList<MentionRow>(find.byType(MentionRow)).map((r) => r.row.mention.title).toList();
-    expect(rows.first, 'New York');
-    await tester.pumpAndSettle();
-
-    // a soft keyboard's Enter: the newline becomes the top row
-    await tester.enterText(find.byType(TextField), '@N\n');
-    await tester.pumpAndSettle();
-    expect(controller.storedText, '${NoteMarkup.serializeMention(_track('New York'))} ');
-    expect(find.byType(MentionPopup), findsNothing);
-    expect(find.byType(NoteEditorChip), findsOneWidget);
-  });
-
-  testWidgets('should_moveTheHighlightWithArrows_andPickWithAHardwareEnter', (tester) async {
-    final candidates = _FakeCandidates(recent: ['Animal', 'Sunny']);
-    final (controller, _) = await _pump(tester, candidates);
+  testWidgets('should_openThePicker_when_anAtIsTyped_andListWhatWasPlayedLately', (tester) async {
+    final picker = _FakePicker();
+    await _pump(tester, picker);
     await tester.showKeyboard(find.byType(TextField));
     await tester.enterText(find.byType(TextField), 'hi @');
-    await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(controller.storedText, 'hi ${NoteMarkup.serializeMention(_track('Sunny'))} ');
+    await _settle(tester);
+
+    expect(_picker, findsOneWidget);
+    expect(_shown('Played lately'), findsOneWidget);
+    expect(_shown('Animal'), findsOneWidget);
+    expect(picker.searches, [('p-home', '')], reason: 'the account in use, blank');
   });
 
-  testWidgets('should_closeThePopup_onEscape_untilAnotherAt', (tester) async {
-    final (controller, _) = await _pump(tester, _FakeCandidates(recent: ['Animal']));
+  testWidgets('should_startWithTheWordsAfterTheAt_when_theyWereTypedAlready', (tester) async {
+    final picker = _FakePicker();
+    await _pump(tester, picker);
     await tester.showKeyboard(find.byType(TextField));
-    await tester.enterText(find.byType(TextField), '@a');
-    await tester.pumpAndSettle();
-    expect(find.byType(MentionPopup), findsOneWidget);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(find.byType(MentionPopup), findsNothing);
-    expect(controller.trigger, isNull);
-    await tester.enterText(find.byType(TextField), '@a @');
-    await tester.pumpAndSettle();
-    expect(find.byType(MentionPopup), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '这首像＠new');
+    await _settle(tester);
+
+    expect(tester.widget<TextField>(_pickerField).controller!.text, 'new');
+    expect(picker.searches, [('p-home', 'new')]);
+    expect(_shown('New York'), findsWidgets);
   });
 
-  testWidgets('should_endMentionMode_when_theFieldLosesFocus', (tester) async {
-    final (_, focus) = await _pump(tester, _FakeCandidates(recent: ['Animal']));
+  testWidgets('should_searchAsTyped_andMentionTheTappedResultWithItsAccount', (tester) async {
+    final picker = _FakePicker();
+    final (controller, focus) = await _pump(tester, picker);
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'hi @');
+    await _settle(tester);
+
+    await tester.enterText(_pickerField, 'nig');
+    await _settle(tester);
+    expect(picker.searches.last, ('p-home', 'nig'));
+    expect(_shown('Nights'), findsWidgets);
+    expect(_shown('New York'), findsNothing);
+
+    await tester.tap(_shown('Nights').first);
+    await _settle(tester);
+    expect(_picker, findsNothing, reason: 'a pick closes the sheet');
+    expect(controller.storedText, 'hi ${NoteMarkup.serializeMention(_mention('Nights', 's-home'))} ');
+    expect(controller.storedText, contains('acc=s-home'));
+    expect(find.byType(NoteEditorChip), findsOneWidget);
+    expect(focus.hasFocus, isTrue, reason: 'the keyboard comes back to the note');
+    expect(controller.selection, TextSelection.collapsed(offset: controller.text.length));
+  });
+
+  testWidgets('should_searchAnotherAccount_andNameItsKey_when_itsChipIsChosen', (tester) async {
+    final picker = _FakePicker();
+    final (controller, _) = await _pump(tester, picker);
     await tester.showKeyboard(find.byType(TextField));
     await tester.enterText(find.byType(TextField), '@');
-    await tester.pumpAndSettle();
-    expect(find.byType(MentionPopup), findsOneWidget);
-    focus.unfocus();
-    await tester.pumpAndSettle();
-    expect(find.byType(MentionPopup), findsNothing);
+    await _settle(tester);
+
+    await tester.tap(find.byKey(const ValueKey('mentionPickerAccount-p-studio')));
+    await _settle(tester);
+    expect(picker.searches.last, ('p-studio', ''));
+    expect(_shown('Studio Demo'), findsOneWidget);
+
+    await tester.enterText(_pickerField, 'low');
+    await _settle(tester);
+    expect(picker.searches.last, ('p-studio', 'low'));
+    await tester.tap(_shown('Low Tide').first);
+    await _settle(tester);
+
+    final mention = NoteMarkup.mentions(controller.storedText).single;
+    expect(mention.account, 's-studio');
+    expect(mention.id, 't-Low Tide');
   });
 
-  testWidgets('should_openOnAFullWidthAt_andPickByTap', (tester) async {
-    final (controller, _) = await _pump(tester, _FakeCandidates(search: ['灯塔']));
+  testWidgets('should_keepTheAt_andNotReopenForIt_when_dismissed', (tester) async {
+    final picker = _FakePicker();
+    final (controller, _) = await _pump(tester, picker);
     await tester.showKeyboard(find.byType(TextField));
-    await tester.enterText(find.byType(TextField), '这首像＠灯');
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(MentionRow).first);
-    await tester.pumpAndSettle();
-    expect(controller.storedText, '这首像${NoteMarkup.serializeMention(_track('灯塔'))} ');
+    await tester.enterText(find.byType(TextField), '@');
+    await _settle(tester);
+    expect(_picker, findsOneWidget);
+
+    await tester.tap(find.descendant(of: _picker, matching: find.byTooltip('Close search')));
+    await _settle(tester);
+    expect(_picker, findsNothing);
+    expect(controller.storedText, '@');
+    expect(controller.trigger, isNull);
+
+    await tester.enterText(find.byType(TextField), '@a');
+    await _settle(tester);
+    expect(_picker, findsNothing, reason: 'that @ was dismissed');
+
+    await tester.enterText(find.byType(TextField), '@a @');
+    await _settle(tester);
+    expect(_picker, findsOneWidget, reason: 'another @');
+  });
+
+  testWidgets('should_openThePicker_fromTheMentionTool', (tester) async {
+    final picker = _FakePicker();
+    await _pump(tester, picker);
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'so ');
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('Mention a song, album, or artist'));
+    await _settle(tester);
+
+    expect(_picker, findsOneWidget);
   });
 
   testWidgets('should_drawAStoredMentionAsOneChip_andTakeItWholeOnBackspace', (tester) async {
-    final link = NoteMarkup.serializeMention(_track('Andromeda'));
-    final (controller, _) = await _pump(tester, _FakeCandidates(), stored: 'a $link');
+    final link = NoteMarkup.serializeMention(_mention('Andromeda', null));
+    final (controller, _) = await _pump(tester, _FakePicker(), stored: 'a $link');
     expect(find.byType(NoteEditorChip), findsOneWidget);
     expect(find.text('@Andromeda'), findsOneWidget);
     expect(controller.text, 'a $objectReplacement');
@@ -157,17 +235,17 @@ void main() {
   });
 
   testWidgets('should_keepAChip_when_boldIsAppliedAcrossIt', (tester) async {
-    final link = NoteMarkup.serializeMention(_track('Andromeda'));
-    final (controller, _) = await _pump(tester, _FakeCandidates(), stored: 'x $link y');
+    final link = NoteMarkup.serializeMention(_mention('Andromeda', 's-home'));
+    final (controller, _) = await _pump(tester, _FakePicker(), stored: 'x $link y');
     controller.selection = const TextSelection(baseOffset: 0, extentOffset: 5);
     await tester.tap(find.bySemanticsLabel('Bold'));
     await tester.pump();
-    expect(controller.storedText, '**x $link y**');
+    expect(controller.storedText, '**x $link y**', reason: 'the account the mention names stays');
     expect(find.byType(NoteEditorChip), findsOneWidget);
   });
 
   testWidgets('should_continueAListOnEnter_andFormatFromTheRow', (tester) async {
-    final (controller, _) = await _pump(tester, _FakeCandidates());
+    final (controller, _) = await _pump(tester, _FakePicker());
     await tester.showKeyboard(find.byType(TextField));
     await tester.enterText(find.byType(TextField), '- one');
     await tester.enterText(find.byType(TextField), '- one\n');

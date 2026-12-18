@@ -2,6 +2,8 @@ package com.gpo.yoin.player.sing
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
+import com.gpo.yoin.shared.sing.SingGainCurve
+import com.gpo.yoin.shared.sing.SingRampCurve
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals

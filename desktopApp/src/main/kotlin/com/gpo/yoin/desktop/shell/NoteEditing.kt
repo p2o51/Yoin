@@ -13,11 +13,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -34,13 +33,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -48,18 +46,17 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.NotePlace
 import com.gpo.yoin.desktop.app.NoteRef
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Note
-import com.gpo.yoin.desktop.ported.component.NoteEditorTransformation
+import com.gpo.yoin.desktop.notes.NoteField
+import com.gpo.yoin.desktop.notes.NoteFieldState
+import com.gpo.yoin.desktop.notes.NoteFormatBar
 import com.gpo.yoin.desktop.ported.component.NoteInk
 import com.gpo.yoin.desktop.ported.component.formatTrackDuration
-import com.gpo.yoin.desktop.ported.component.reconcileNoteEdit
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
@@ -118,11 +115,10 @@ fun NoteEditCard(
     onAlignToNow: ((text: String, atMs: Long) -> Unit)? = null,
     onTyping: (Boolean) -> Unit = {},
 ) {
-    var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
+    val field = remember { NoteFieldState(initial) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val at = positionMs?.let { formatTrackDuration(it) }
-    val transformation = remember(colors) { NoteEditorTransformation(NoteInk(colors.mark), colors.onPaper.copy(alpha = 0.45f)) }
     Column(
         modifier.fillMaxWidth().testTag(NoteEditTags.CARD).clip(RoundedCornerShape(16.dp)).background(colors.paper)
             .padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
@@ -131,30 +127,31 @@ fun NoteEditCard(
             Text(at, style = MaterialTheme.typography.labelMedium.withTabularFigures().copy(fontWeight = FontWeight.SemiBold), color = colors.mark)
         }
         Box(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-            if (value.text.isEmpty()) {
+            if (field.text.isEmpty()) {
                 Text(
                     hint ?: (at?.let { stringResource(Res.string.note_hint_at, it) } ?: stringResource(Res.string.note_hint)),
                     style = MaterialTheme.typography.bodyMedium, color = colors.onPaper.copy(alpha = 0.55f),
                 )
             }
-            BasicTextField(
-                value,
-                { value = reconcileNoteEdit(value, it) },
+            NoteField(
+                field,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onPaper),
-                cursorBrush = SolidColor(colors.mark),
-                visualTransformation = transformation,
+                ink = NoteInk(colors.mark),
+                quiet = colors.onPaper.copy(alpha = 0.45f),
+                cursor = colors.mark,
+                onFocus = onTyping,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 22.dp).testTag(NoteEditTags.FIELD).focusRequester(focus)
-                    .onFocusChanged { onTyping(it.isFocused) }
                     .onPreviewKeyEvent { e ->
                         when {
-                            e.type == KeyEventType.KeyDown && e.key == Key.Enter && e.isMetaPressed -> { onDone(value.text); true }
+                            e.type == KeyEventType.KeyDown && e.key == Key.Enter && (if (com.gpo.yoin.desktop.DesktopOs.isMac) e.isMetaPressed else e.isCtrlPressed) -> { onDone(field.text); true }
                             e.type == KeyEventType.KeyDown && e.key == Key.Escape -> { onCancel(); true }
                             else -> false
                         }
                     },
             )
         }
-        Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(2.dp).background(colors.mark.copy(alpha = 0.6f)))
+        NoteFormatBar(field, colors.onPaper, focus, Modifier.padding(top = 6.dp).offset(x = (-6).dp))
+        Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(2.dp).background(colors.mark.copy(alpha = 0.6f)))
         Row(
             Modifier.fillMaxWidth().padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -166,11 +163,11 @@ fun NoteEditCard(
                 NoteEditButton(stringResource(Res.string.note_cancel), null, Color.Transparent, colors.onPaper, NoteEditTags.CANCEL, onCancel)
             }
             if (nowMs != null && onAlignToNow != null) {
-                AlignToNow(nowMs, colors) { atMs -> onAlignToNow(value.text, atMs) }
+                AlignToNow(nowMs, colors) { atMs -> onAlignToNow(field.text, atMs) }
             }
             Spacer(Modifier.weight(1f))
             Tip(stringResource(Res.string.note_done), "$CMD $RETURN_KEY", above = true) {
-                NoteEditButton(stringResource(Res.string.note_done), null, colors.ink, colors.onInk, NoteEditTags.DONE) { onDone(value.text) }
+                NoteEditButton(stringResource(Res.string.note_done), null, colors.ink, colors.onInk, NoteEditTags.DONE) { onDone(field.text) }
             }
         }
     }

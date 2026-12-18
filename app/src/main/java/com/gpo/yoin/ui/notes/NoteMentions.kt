@@ -29,9 +29,12 @@ sealed interface NoteDestination {
 /**
  * The mentions in drawn notes for the account in use (notes revamp phase B): whether each resolves
  * ([isResolved], read in composition: a resolution that lands later redraws the text) and where a tap goes
- * ([open]). A mention on the account's own provider resolves at once; another provider's is matched by name
- * in the background ([MentionResolver]). Unresolved ones draw as plain text and take no tap (owner
- * 2026-11-22). The cache is the account's: a profile switch starts over.
+ * ([open]). A mention on the account's own provider that names no other account resolves at once; any other is
+ * resolved in the background ([MentionResolver]). Unresolved ones draw as plain text and take no tap (owner
+ * 2026-11-22). One another account on this device owns (YOI-94) draws as a mention and its tap goes through
+ * [openElsewhere] (which switches to that account first). The cache is the account's: a profile switch starts over.
+ * A 被提及 clipping written in another account (YOI-100) shows that account's cover ([sourceCoverUrl]) and opens
+ * through [openSourceElsewhere], which switches there first too.
  */
 @Stable
 class NoteMentionController(
@@ -41,19 +44,36 @@ class NoteMentionController(
     private val trackAlbum: suspend (MediaId) -> MediaId?,
     private val navigate: (Context, NoteDestination) -> Unit,
     private val resolveCover: (coverKey: String?) -> String? = { null },
-    // A resolved mention's artwork: a song's or album's cover, an artist's picture (null: none known).
-    private val artwork: suspend (MentionResolution.Resolved) -> String? = { null },
+    // A mention's artwork: a song's or album's cover, an artist's picture (null: none known). Asked for one the
+    // account in use resolves and for one another account owns (YOI-100: that account's cover), never for one
+    // nothing answers to.
+    private val artwork: suspend (MentionResolution) -> String? = { null },
     // The account in use as it changes: answers for other accounts are dropped then (not in composition).
     accountChanges: Flow<String?>? = null,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+    // A tap on a mention another account owns: switch there, then open it (YoinActivityRoot asks first).
+    private val openElsewhere: (Context, MentionResolution.Elsewhere) -> Unit = { _, _ -> },
+    // A tap on a clipping written in another account (YOI-100): switch there (after asking), then open it.
+    private val openSourceElsewhere: (Context, BacklinkSource) -> Unit = { _, _ -> },
+    // Another account's cover key (a Subsonic cover id needs that account's server) as a URL; null: none.
+    private val otherAccountCover: suspend (profileId: String, coverKey: String) -> String? = { _, _ -> null },
 ) {
+    /** Which mention under which account: the account it names (`acc`) is part of what it is. */
+    private data class Key(val profileId: String, val ref: MentionRef, val account: String?)
+
+    private fun keyOf(profileId: String, mention: NoteMention) = Key(profileId, mention.ref, mention.account)
+
     /** Answers by (account, mention): an answer always lands under the account it was asked for. */
-    private val resolved = mutableStateMapOf<Pair<String, MentionRef>, MentionResolution>()
-    private val asked = HashSet<Pair<String, MentionRef>>()
+    private val resolved = mutableStateMapOf<Key, MentionResolution>()
+    private val asked = HashSet<Key>()
 
     /** Artwork by (account, mention); a missing key is not asked yet, [NoArtwork] is asked with no answer. */
-    private val artworks = mutableStateMapOf<Pair<String, MentionRef>, String>()
-    private val artworkAsked = HashSet<Pair<String, MentionRef>>()
+    private val artworks = mutableStateMapOf<Key, String>()
+    private val artworkAsked = HashSet<Key>()
+
+    /** Other accounts' clipping covers by (account, cover key); [NoArtwork]: asked with no answer. */
+    private val otherCovers = mutableStateMapOf<Pair<String, String>, String>()
+    private val otherCoversAsked = HashSet<Pair<String, String>>()
     private var openJob: Job? = null
     private var openedAt: Long? = null
 
@@ -61,10 +81,10 @@ class NoteMentionController(
         accountChanges?.let { changes ->
             scope.launch {
                 changes.distinctUntilChanged().collect { profileId ->
-                    resolved.keys.filter { it.first != profileId }.forEach(resolved::remove)
-                    asked.removeAll { it.first != profileId }
-                    artworks.keys.filter { it.first != profileId }.forEach(artworks::remove)
-                    artworkAsked.removeAll { it.first != profileId }
+                    resolved.keys.filter { it.profileId != profileId }.forEach(resolved::remove)
+                    asked.removeAll { it.profileId != profileId }
+                    artworks.keys.filter { it.profileId != profileId }.forEach(artworks::remove)
+                    artworkAsked.removeAll { it.profileId != profileId }
                 }
             }
         }
@@ -73,9 +93,10 @@ class NoteMentionController(
     /** Read in composition: never writes snapshot state; a missing answer is asked for in the background. */
     fun isResolved(mention: NoteMention): Boolean {
         val current = account() ?: return false
-        if (mention.provider == current.provider) return true
-        val key = current.profileId to mention.ref
-        resolved[key]?.let { return it is MentionResolution.Resolved }
+        // Its own id on this account (it names no account, or this one): at once.
+        if (mention.provider == current.provider && (mention.account == null || mention.account == current.key)) return true
+        val key = keyOf(current.profileId, mention)
+        resolved[key]?.let { return it !is MentionResolution.Unresolved }
         if (asked.add(key)) {
             scope.launch { resolved[key] = resolver.resolve(mention) }
         }
@@ -88,11 +109,11 @@ class NoteMentionController(
      */
     fun artworkUrl(mention: NoteMention): String? {
         val current = account() ?: return null
-        val key = current.profileId to mention.ref
+        val key = keyOf(current.profileId, mention)
         artworks[key]?.let { return it.takeIf { url -> url != NoArtwork } }
         if (artworkAsked.add(key)) {
             scope.launch {
-                val resolution = resolver.resolve(mention) as? MentionResolution.Resolved
+                val resolution = resolver.resolve(mention).takeUnless { it is MentionResolution.Unresolved }
                 val url = try {
                     resolution?.let { artwork(it) }
                 } catch (cancellation: kotlin.coroutines.cancellation.CancellationException) {
@@ -106,16 +127,35 @@ class NoteMentionController(
         return null
     }
 
-    /** Opens what [mention] names: an album's scrapbook, a song's album scrapbook on that song, an artist. */
+    /**
+     * Opens what [mention] names: an album's scrapbook, a song's album scrapbook on that song, an artist. One
+     * another account owns goes to [openElsewhere].
+     */
     fun open(context: Context, mention: NoteMention) = launchOpen(context) {
-        val resolution = resolver.resolve(mention) as? MentionResolution.Resolved
-        resolution?.let { destinationOf(it, trackAlbum) }
+        when (val resolution = resolver.resolve(mention)) {
+            is MentionResolution.Resolved -> destinationOf(resolution, trackAlbum)
+            is MentionResolution.Elsewhere -> {
+                openElsewhere(context, resolution)
+                null
+            }
+            is MentionResolution.Unresolved -> null
+        }
     }
 
     fun open(context: Context, destination: NoteDestination) = launchOpen(context) { destination }
 
-    /** Opens where a 被提及 clipping was written: that album's scrapbook (a song note: on its song). */
-    fun openSource(context: Context, source: BacklinkSource) = launchOpen(context) { destinationOf(source, trackAlbum) }
+    /**
+     * Opens where a 被提及 clipping was written: that album's scrapbook (a song note: on its song). One written in
+     * another account goes to [openSourceElsewhere].
+     */
+    fun openSource(context: Context, source: BacklinkSource) {
+        val owner = source.profileId
+        if (owner != null && owner != account()?.profileId) {
+            openSourceElsewhere(context, source)
+            return
+        }
+        launchOpen(context) { destinationOf(source, trackAlbum) }
+    }
 
     /**
      * One open at a time: a second tap while one is being looked up, or right after one opened (the new
@@ -133,6 +173,31 @@ class NoteMentionController(
 
     /** A clipping's cover, from the storage key Yoin's plays kept. */
     fun coverUrl(coverKey: String?): String? = coverKey?.let(resolveCover)
+
+    /**
+     * [source]'s cover: the account in use's through [coverUrl]; another account's (YOI-100) on that account —
+     * a URL as it is, a cover id asked for in the background (read in composition like [artworkUrl]).
+     */
+    fun sourceCoverUrl(source: BacklinkSource): String? {
+        val key = source.coverKey?.takeIf(String::isNotBlank) ?: return null
+        val owner = source.profileId?.takeIf { it != account()?.profileId } ?: return coverUrl(key)
+        if (key.startsWith("http://", ignoreCase = true) || key.startsWith("https://", ignoreCase = true)) return key
+        val asked = owner to key
+        otherCovers[asked]?.let { return it.takeIf { url -> url != NoArtwork } }
+        if (otherCoversAsked.add(asked)) {
+            scope.launch {
+                val url = try {
+                    otherAccountCover(owner, key)
+                } catch (cancellation: kotlin.coroutines.cancellation.CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    null
+                }
+                otherCovers[asked] = url?.takeIf(String::isNotBlank) ?: NoArtwork
+            }
+        }
+        return null
+    }
 
     companion object {
         /** How long after opening a page another tap is taken as the same one. */

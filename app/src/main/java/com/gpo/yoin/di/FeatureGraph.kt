@@ -6,6 +6,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.gpo.yoin.BuildConfig
 import com.gpo.yoin.data.album.TrackAlbumLinkEnricher
 import com.gpo.yoin.data.backup.PlaylistBackupService
+import com.gpo.yoin.data.blend.BlendRepository
 import com.gpo.yoin.data.echoes.EchoesRepository
 import com.gpo.yoin.data.echoes.LibraryAlbumDateBackfill
 import com.gpo.yoin.data.highlight.AboutFollowUpGenerator
@@ -21,6 +22,7 @@ import com.gpo.yoin.data.inbox.asInboxWrite
 import com.gpo.yoin.data.inbox.inboxLibraryRoute
 import com.gpo.yoin.data.highlight.GeminiNanoLyricModel
 import com.gpo.yoin.data.highlight.LyricHighlightProcessor
+import com.gpo.yoin.data.integration.neodb.ElsewhereLinksResolver
 import com.gpo.yoin.data.integration.neodb.NeoDBSyncService
 import com.gpo.yoin.data.integration.neodb.NeoDbVoicesService
 import com.gpo.yoin.data.lyrics.LyricsProviderRegistry
@@ -28,11 +30,14 @@ import com.gpo.yoin.data.memory.LedgerAlbumLookup
 import com.gpo.yoin.data.migration.spotoolfy.IcuWordSegmenter
 import com.gpo.yoin.data.migration.spotoolfy.SpotoolfyImporter
 import com.gpo.yoin.data.local.Profile
+import com.gpo.yoin.data.local.aiSettings
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.notes.LocalMentionResolver
-import com.gpo.yoin.data.notes.MentionAccount
+import com.gpo.yoin.data.notes.MentionAccountDirectory
+import com.gpo.yoin.data.notes.MentionArtwork
+import com.gpo.yoin.data.notes.MentionCoverSource
 import com.gpo.yoin.data.notes.MentionResolver
 import com.gpo.yoin.data.notes.NoteBacklinkRepository
 import com.gpo.yoin.data.notes.RoomMentionNameLookup
@@ -41,6 +46,7 @@ import com.gpo.yoin.data.openin.OpenInCoordinator
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.remote.musicbrainz.MusicBrainzBarcodeClient
 import com.gpo.yoin.data.repository.LyricsLoadCoordinator
+import com.gpo.yoin.data.repository.ProfileSourceProvider
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
@@ -49,6 +55,7 @@ import com.gpo.yoin.data.sync.CloudSyncManager
 import com.gpo.yoin.data.sync.backup.MemoriesPortability
 import com.gpo.yoin.player.PlaybackManager
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
+import com.gpo.yoin.shared.notes.MentionKind
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.experience.ExperienceSessionStore
 import com.gpo.yoin.ui.library.PlaylistDeletions
@@ -56,9 +63,15 @@ import com.gpo.yoin.ui.memories.AlbumMemoryTitleResolver
 import com.gpo.yoin.ui.memories.MemoriesDeckCoordinator
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Owns domain repositories, on-device AI highlight/follow-up services, NeoDB integration, Echoes,
@@ -101,6 +114,9 @@ internal class FeatureGraph(
         )
     }
 
+    /** The "别人怎么说" page's links elsewhere; one per app, so what it found is kept between visits. */
+    val elsewhereLinksResolver: ElsewhereLinksResolver by lazy { ElsewhereLinksResolver() }
+
     val libraryAlbumDateBackfill: LibraryAlbumDateBackfill by lazy {
         LibraryAlbumDateBackfill(storage.database.libraryAlbumDateDao())
     }
@@ -137,6 +153,20 @@ internal class FeatureGraph(
             lyricsProviderRegistry = lyricsProviderRegistry,
             detailCacheStore = storage.detailCacheStore,
             aiProviderStore = storage.aiProviderStore,
+            profileSourceProvider = object : ProfileSourceProvider {
+                override suspend fun <T> withSourceFor(
+                    profileId: String,
+                    block: suspend (MusicSource) -> T,
+                ): T? = profiles.withSourceFor(profileId, block)
+            },
+        )
+    }
+
+    val blendRepository: BlendRepository by lazy {
+        BlendRepository(
+            dao = storage.database.blendDao(),
+            profileManager = profileManager(),
+            accountKeyOf = { profile -> cloudSync().accountKeys.of(profile) },
         )
     }
 
@@ -292,16 +322,64 @@ internal class FeatureGraph(
         )
     }
 
-    val mentionResolver: MentionResolver by lazy {
+    /** The accounts on this device as mentions name them (YOI-94: `acc`). */
+    val mentionAccounts: MentionAccountDirectory by lazy {
         val profiles = profileManager()
+        MentionAccountDirectory(
+            profiles = { profiles.profiles.first() },
+            activeProfileId = { profiles.activeProfileId.value },
+            computeKey = { profile -> withContext(Dispatchers.IO) { cloudSync().accountKeys.of(profile) } },
+        )
+    }
+
+    val mentionResolver: MentionResolver by lazy {
+        val directory = mentionAccounts
         LocalMentionResolver(
-            account = { profiles.activeProfile.value?.let { MentionAccount(it.id, it.provider) } },
+            account = { directory.current() },
             names = RoomMentionNameLookup(storage.database.noteMentionDao()),
+            accounts = { directory.all() },
+        )
+    }
+
+    /**
+     * Drawn mentions' covers (YOI-100): the account in use's through its plays and source; another account's
+     * (a mention it owns) through that account's plays, else a source borrowed for it.
+     */
+    val mentionArtwork: MentionArtwork by lazy {
+        val profiles = profileManager()
+        val dao = storage.database.noteMentionDao()
+        MentionArtwork(
+            here = { resolved -> repository.mentionArtworkUrl(resolved.mention.kind, resolved.id, MentionArtworkSizePx) },
+            played = { profileId, kind, id ->
+                when (kind) {
+                    MentionKind.Track -> dao.playedTrackCover(profileId, id.provider, id.rawId)
+                    MentionKind.Album -> dao.playedAlbumCover(profileId, id.provider, id.rawId)
+                    MentionKind.Artist -> null
+                }
+            },
+            onAccount = { profileId, block ->
+                profiles.withSourceFor(profileId) { source ->
+                    block(
+                        object : MentionCoverSource {
+                            override suspend fun cover(kind: MentionKind, id: MediaId): CoverRef? = when (kind) {
+                                MentionKind.Track -> source.library().getTrack(id)?.coverArt
+                                MentionKind.Album -> source.library().getAlbum(id)?.coverArt
+                                MentionKind.Artist -> source.library().getArtist(id)?.coverArt
+                            }
+
+                            override fun url(cover: CoverRef, size: Int): String? = source.resolveCoverUrl(cover, size)
+                        },
+                    )
+                }
+            },
+            size = MentionArtworkSizePx,
         )
     }
 
     val noteBacklinks: NoteBacklinkRepository by lazy {
-        NoteBacklinkRepository(storage.database.noteMentionDao(), profileManager().activeProfileId)
+        NoteBacklinkRepository(storage.database.noteMentionDao(), profileManager().activeProfileId) { profileId ->
+            mentionAccounts.keyOf(profileId)
+        }
     }
 
     /** The Inbox's store (docs/design.md › Inbox): this device only, never synced. */
@@ -390,6 +468,7 @@ internal class FeatureGraph(
             navidrome = com.gpo.yoin.data.inbox.NavidromeShareReader.over(com.gpo.yoin.data.remote.YoinNetworkCore.apiClient),
             ownHosts = ::ownServerHosts,
             audioFiles = inboxAudioFiles,
+            images = { inboxImages },
             artistLine = { artists ->
                 val distinct = artists.map(String::trim).filter(String::isNotEmpty).distinctBy { it.lowercase() }
                 when (distinct.size) {
@@ -420,6 +499,65 @@ internal class FeatureGraph(
         ).also { it.watch(scope) }
     }
 
+    /**
+     * Screenshots and photos in the Inbox (YOI-97): their copies, the text read off them on the device and the songs
+     * that text names. The worker starts with the first use and runs in the app's scope.
+     */
+    val inboxImages: com.gpo.yoin.data.inbox.image.InboxImages by lazy {
+        val profiles = profileManager()
+        com.gpo.yoin.data.inbox.image.InboxImages(
+            dir = java.io.File(context.noBackupFilesDir, "inbox-images"),
+            repository = inboxRepository,
+            reader = com.gpo.yoin.data.inbox.image.MlKitInboxTextReader(context),
+            finder = com.gpo.yoin.data.inbox.image.ImageSongFinder(
+                object : InboxAccounts {
+                    override suspend fun profiles(): List<Profile> {
+                        val active = profiles.activeProfileId.value
+                        return profiles.profiles.first().sortedByDescending { it.id == active }
+                    }
+
+                    override fun activeProfileId(): String? = profiles.activeProfileId.value
+
+                    override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? =
+                        profiles.withSourceFor(profileId, block)
+                },
+            ),
+            // The names in a picture's text: Gemini Nano where this device has it ready, else the AI service set up
+            // in Settings (the text only), else the rules. Nano answers only the app in front: a picture read while
+            // Yoin is off screen waits for Nano until Yoin is back (onScreen), it doesn't fall to the rules.
+            names = com.gpo.yoin.data.inbox.image.ImageNameReader(
+                device = {
+                    if (geminiNanoModel.status() == com.gpo.yoin.data.highlight.NanoStatus.AVAILABLE) {
+                        com.gpo.yoin.data.inbox.image.NanoSongNameModel(geminiNanoModel, onScreen = ::yoinOnScreen)
+                    } else {
+                        null
+                    }
+                },
+                cloud = {
+                    storage.aiProviderStore.aiSettings().takeIf { it.isReady }?.let { ai ->
+                        com.gpo.yoin.data.inbox.image.CloudSongNameModel { prompt ->
+                            network.geminiService.complete(ai, prompt, timeoutSeconds = INBOX_NAMES_TIMEOUT_SECONDS)
+                        }
+                    }
+                },
+            ),
+            onScreen = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
+                .map { it.isAtLeast(Lifecycle.State.STARTED) },
+            // A look-up no account answered, tried again: the network back (and Yoin back on screen, as artwork is),
+            // the account in use switched or reconnected, its credentials renewed, an account added or removed.
+            lookupsAgain = merge(
+                com.gpo.yoin.ui.component.ArtworkRetrySignal.generation.drop(1),
+                profiles.activeSource.map { it != null }.distinctUntilChanged().drop(1),
+                profiles.activeProfileId.drop(1),
+                profiles.credentialsRevision.drop(1),
+                profiles.profiles.map { list -> list.map { it.id }.toSet() }.distinctUntilChanged().drop(1),
+            ),
+        ).also { it.start(scope) }
+    }
+
+    private fun yoinOnScreen(): Boolean =
+        ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
     /** The Open in Yoin card's 加入收件箱. */
     val openInInbox: com.gpo.yoin.data.inbox.OpenInInbox by lazy {
         com.gpo.yoin.data.inbox.OpenInInbox(scope, inboxCoordinator)
@@ -440,3 +578,9 @@ internal class FeatureGraph(
         userRating = null,
     )
 }
+
+/** The AI service in Settings gets this long to name the songs in a picture's text. */
+private const val INBOX_NAMES_TIMEOUT_SECONDS = 25L
+
+/** A mention's thumbnail and peek card's cover, requested once at the larger (peek) size. */
+internal const val MentionArtworkSizePx = 240

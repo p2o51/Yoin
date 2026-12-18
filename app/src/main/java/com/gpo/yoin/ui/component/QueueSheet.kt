@@ -52,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -117,13 +116,14 @@ internal fun queueSections(queue: List<QueueItem>, currentIndex: Int, upcoming: 
 
 /**
  * Why the sheet can't do what it does elsewhere, in one line under its
- * header: Spotify's queue is read only, MusicKit's can't be reordered, and
- * nothing is reordered while shuffle plays (Gemini review 2026-10-20: the
- * handles and swipes used to just disappear). Null when everything works.
+ * header: MusicKit's queue can't be reordered, and nothing is reordered while
+ * shuffle plays (Gemini review 2026-10-20: the handles and swipes used to just
+ * disappear). Spotify's read-only queue says nothing unless it is shuffled
+ * (owner, YOI-90: the explanation went). Null when there's nothing to say.
  */
 @StringRes
 internal fun queueEditHint(edit: QueueEdit, shuffling: Boolean): Int? = when (edit) {
-    QueueEdit.None -> if (shuffling) R.string.cmp_queue_hint_spotify_shuffle else R.string.cmp_queue_hint_spotify
+    QueueEdit.None -> R.string.cmp_queue_hint_spotify_shuffle.takeIf { shuffling }
     QueueEdit.Remove -> R.string.cmp_queue_hint_remove_only
     QueueEdit.Full -> R.string.cmp_queue_hint_shuffle.takeIf { shuffling }
 }
@@ -141,6 +141,8 @@ internal fun queueNextFromLabel(
                 "Next from: ${context.playlistName}" // i18n-allow: QueueSectionsTest asserts this English
             is ActivityContext.Artist ->
                 "Next from: ${context.artistName}" // i18n-allow: QueueSectionsTest asserts this English
+            is ActivityContext.Blend ->
+                "Next from: ${context.blendName}" // i18n-allow: QueueSectionsTest asserts this English
             else -> "Next up" // i18n-allow: QueueSectionsTest asserts this English
         }
     }
@@ -148,15 +150,17 @@ internal fun queueNextFromLabel(
         is ActivityContext.Album -> resources.getString(R.string.cmp_queue_next_from_album, context.shownAlbumName)
         is ActivityContext.Playlist -> resources.getString(R.string.cmp_queue_next_from_playlist, context.playlistName)
         is ActivityContext.Artist -> resources.getString(R.string.cmp_queue_next_from_artist, context.artistName)
+        is ActivityContext.Blend -> resources.getString(R.string.cmp_queue_next_from_blend, context.blendName)
         else -> resources.getString(R.string.cmp_queue_next_up)
     }
 }
 
-/** The header's name for what is playing; null without an album, playlist or artist. */
+/** The header's name for what is playing; null without an album, playlist, artist, or Blend. */
 internal fun queuePlayingFrom(context: ActivityContext): String? = when (context) {
     is ActivityContext.Album -> context.shownAlbumName
     is ActivityContext.Playlist -> context.playlistName
     is ActivityContext.Artist -> context.artistName
+    is ActivityContext.Blend -> context.blendName
     else -> null
 }
 
@@ -395,10 +399,9 @@ private fun LazyItemScope.QueueEditableRow(
             .graphicsLayer { translationY = if (dragging) state.offset else shiftShown },
     ) {
         Box(
+            // Held, it takes the brighter container (lifted), never a shadow (YOI-97).
             modifier = if (dragging) {
-                Modifier
-                    .shadow(8.dp, MaterialTheme.shapes.large)
-                    .clip(MaterialTheme.shapes.large)
+                Modifier.clip(MaterialTheme.shapes.large)
             } else {
                 Modifier
             },

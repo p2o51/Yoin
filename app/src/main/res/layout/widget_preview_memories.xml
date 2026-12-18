@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Memories in the widget picker on Android 12–14 (previewLayout): the rounded 2×2 card backing with the
-     stand-in cover and score emblem centered inside so tall tablet cells never pull them apart. -->
+<!-- Memories in the widget picker on Android 12–14 (previewLayout): the 2×2 card with the stand-in cover and score
+     emblem in the widget's own arrangement (MemoryAnchorLayout: cover 120 bottom-left, emblem 110 top-right biting
+     its corner, on a 184 grid), centered so tall tablet cells never pull them apart. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -14,14 +15,14 @@
 
         <ImageView
             android:importantForAccessibility="no"
-            android:layout_width="104dp"
-            android:layout_height="104dp"
+            android:layout_width="102dp"
+            android:layout_height="102dp"
             android:layout_gravity="bottom|start"
             android:background="@drawable/widget_preview_memory_cover" />
 
         <FrameLayout
-            android:layout_width="76dp"
-            android:layout_height="76dp"
+            android:layout_width="93dp"
+            android:layout_height="93dp"
             android:layout_gravity="top|end"
             android:background="@drawable/widget_preview_memory_emblem">
 
@@ -31,7 +32,7 @@
                 android:layout_gravity="center"
                 android:text="@string/widget_preview_score"
                 android:textColor="@color/widget_preview_memory_ink"
-                android:textSize="18sp"
+                android:textSize="22sp"
                 android:textStyle="bold" />
         </FrameLayout>
     </FrameLayout>

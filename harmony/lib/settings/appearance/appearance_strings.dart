@@ -24,12 +24,13 @@ class AppearanceStrings {
   String get scrollEdgeIntro => _zh
       ? '滚动内容与固定在页面顶部的栏（如资料库的筛选栏或专辑页顶栏）交界时的样式。'
       : "How scrolling content meets a bar fixed at the top of the page, like Library's filters or an album's header."; // settings_scroll_edge_intro
-  // Android's settings_scroll_edge_foot (D3, owner 2026-12-15) says pop-up panels always use the tide line;
-  // most HarmonyOS panels have no scroll edge yet, so here they just don't follow the setting.
+  // Android's settings_scroll_edge_foot (owner 2026-12-16) says Home and pop-up panels always keep the tide
+  // line; most HarmonyOS panels have no scroll edge yet, so here they just don't follow the setting.
   String get scrollEdgeFoot => _zh
-      ? '只改页面顶栏下的交界，底栏和状态栏不变。弹出的面板（如队列、设备）大多是文字，不跟随这项设置。'
-      : "This changes only the edge under a page's top bar; the bottom bar and status bar stay the same. "
-          "Pop-up panels like Queue and Devices are mostly text, so they don't follow this setting."; // settings_scroll_edge_foot
+      ? '仅作用于资料库、专辑页等带固定顶栏的页面下方。首页与队列、设备等弹出面板不跟随这项设置，底栏与状态栏不变。'
+      : 'Applies only under fixed top bars, such as Library and album pages. '
+          "Home and pop-up panels like Queue and Devices don't follow this setting; "
+          'the bottom bar and status bar stay unchanged.'; // settings_scroll_edge_foot
   String get scrollEdgeDefault => _zh ? '默认' : 'Default'; // settings_scroll_edge_default
 
   /// The style's name (settings_motion_tide_line / _dots / _cookie_wave).

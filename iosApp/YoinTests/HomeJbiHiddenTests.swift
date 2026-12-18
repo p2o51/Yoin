@@ -82,6 +82,16 @@ final class HomeJbiHiddenTests: XCTestCase {
         XCTAssertEqual(noted.hideKey, JBIItem.track(song(7)).hideKey)
     }
 
+    func test_should_markTheCardUnscored_when_itReadsNA() {
+        let scored = JBISignal(kind: .notedTrack, album: album(8), title: "S8", subtitle: "X",
+                               score: HomeHistory.scoreText(8), basis: nil, comment: "c", song: song(8))
+        let unscored = JBISignal(kind: .notedTrack, album: album(9), title: "S9", subtitle: "X",
+                                 score: HomeHistory.scoreText(nil), basis: nil, comment: "c", song: song(9))
+        XCTAssertFalse(scored.isUnscored)
+        XCTAssertTrue(unscored.isUnscored)
+        XCTAssertEqual(unscored.score, "N/A")
+    }
+
     func test_should_dropHiddenCardsFromTheShelf_when_buildingHome() {
         let feed = LibraryStore.buildHome(recent: [], frequent: [], newest: [], highest: [], random: (0..<4).map(album),
                                           recentTracks: [], hiddenJbi: [jbiAlbumHideKey(album(2).id)])

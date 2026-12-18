@@ -11,6 +11,7 @@ import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.YoinDevice
+import com.gpo.yoin.data.remote.AskContext
 import com.gpo.yoin.data.repository.LyricsLoadCoordinator
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.SongLinks
@@ -201,9 +202,15 @@ class NowPlayingViewModel(
     /** A rating cleared back to "not rated" ([clearRating]), emitted for snackbar Undo. */
     val ratingCleared: SharedFlow<RatingCleared> = trackActionsController.ratingCleared
 
-    val notesState: StateFlow<List<SongNote>> = currentSongId
-        .flatMapLatest { songId ->
-            if (songId != null) repository.observeNotes(songId) else flowOf(emptyList())
+    val notesState: StateFlow<List<SongNote>> = playbackManager.playbackState
+        .map { it.currentTrack?.id to it.currentTrackProfileId }
+        .distinctUntilChanged()
+        .flatMapLatest { (songId, ownerProfileId) ->
+            when {
+                songId == null -> flowOf(emptyList())
+                ownerProfileId != null -> repository.observeNotesForProfile(songId, ownerProfileId)
+                else -> repository.observeNotes(songId)
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -470,7 +477,14 @@ class NowPlayingViewModel(
             return
         }
         val track = resolveNoteTrack(request.target, playbackManager.playbackState.value) ?: return
-        viewModelScope.launch { repository.addNote(track, request.content, request.anchorMs) }
+        val ownerProfileId = playbackManager.playbackState.value.currentTrackProfileId
+        viewModelScope.launch {
+            if (ownerProfileId != null) {
+                repository.addNoteForProfile(track, request.content, ownerProfileId, request.anchorMs)
+            } else {
+                repository.addNote(track, request.content, request.anchorMs)
+            }
+        }
     }
 
     /** Commits a note deletion on the repository scope so leaving the screen never drops it. */
@@ -616,7 +630,8 @@ class NowPlayingViewModel(
 
     fun onAskBarCollapseRequested() = aboutController.onAskBarCollapseRequested()
 
-    fun askQuestion(question: String) = aboutController.askQuestion(question)
+    fun askQuestion(question: String, context: AskContext = AskContext.None) =
+        aboutController.askQuestion(question, context)
 
     fun regenerateAbout(entry: SongAboutEntry) = aboutController.regenerateAbout(entry)
 

@@ -40,6 +40,18 @@ kotlin {
         }
     }
 
+    // jvmCommon: code for the two JVMs only (Android and the desktop), which may use java.* (DLNA's XML and sockets;
+    // Sing's memory-mapped vocal tracks and FloatBuffer DSP); iOS never sees it. The default hierarchy (common → native /
+    // apple / ios) stays as it is.
+    applyDefaultHierarchyTemplate {
+        common {
+            group("jvmCommon") {
+                withJvm()
+                withCompilations { it.platformType == org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.androidJvm }
+            }
+        }
+    }
+
     sourceSets {
         commonMain.dependencies {
             implementation(libs.ktor.client.core)
@@ -54,6 +66,11 @@ kotlin {
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
+        }
+        jvmTest.dependencies {
+            // Test only: the desktop's Traditional → Simplified table is checked against ICU4J itself (HantHansTableTest);
+            // the app ships the 54 KB table, not this 15 MB jar.
+            implementation("com.ibm.icu:icu4j:79.1")
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

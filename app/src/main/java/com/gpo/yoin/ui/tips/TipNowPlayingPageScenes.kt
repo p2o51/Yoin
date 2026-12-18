@@ -43,7 +43,7 @@ import androidx.compose.ui.Modifier
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.player.PlayMode
-import com.gpo.yoin.player.sing.SingGainCurve
+import com.gpo.yoin.shared.sing.SingGainCurve
 import com.gpo.yoin.player.sing.SingMode
 import com.gpo.yoin.player.sing.VocalLevel
 import com.gpo.yoin.ui.nowplaying.LocalNowPlayingSing

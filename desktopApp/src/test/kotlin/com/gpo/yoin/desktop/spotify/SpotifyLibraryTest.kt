@@ -112,4 +112,28 @@ class SpotifyLibraryTest {
         assertTrue(server.calls("me/playlists", "POST").single().body.contains("\"public\":false"), "private, as Android")
         assertTrue("Mac picks" in lib.writablePlaylists().map { it.title }, "the list is read afresh after a write")
     }
+
+    /**
+     * YOI-95: a library read Spotify refuses says which call and why (the log line had only "LibraryException"): the
+     * status and the endpoint's template, never the token.
+     */
+    @Test
+    fun should_sayTheStatusAndEndpoint_when_aLibraryReadIsRefusedOrRateLimited() = runBlocking {
+        server.failPaths["me/albums"] = 403
+        val refused = runCatching { lib.recentlyAdded(10) }.exceptionOrNull() as com.gpo.yoin.desktop.data.LibraryException
+        assertEquals(403, refused.status)
+        assertEquals("GET /v1/me/albums", refused.endpoint)
+        val line = com.gpo.yoin.desktop.data.LibraryException.describe(refused)
+        assertTrue("status=403" in line && "endpoint=GET /v1/me/albums" in line && "Insufficient client scope" in line, line)
+        assertFalse("at-1" in line, "no token in the log line")
+        // The playlists still read.
+        assertEquals(listOf("Mine", "Theirs"), lib.playlists().map { it.title })
+
+        server.failPaths["me/albums"] = 429
+        lib.reload()
+        val busy = runCatching { lib.frequent(10) }.exceptionOrNull() as com.gpo.yoin.desktop.data.LibraryException
+        assertEquals(429, busy.status)
+        assertEquals("GET /v1/me/albums", busy.endpoint)
+        assertTrue("status=429" in com.gpo.yoin.desktop.data.LibraryException.describe(busy))
+    }
 }

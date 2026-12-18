@@ -27,7 +27,26 @@ class InMemorySecretStore : SecretStore {
  * `security -i` on stdin (base64 of the secret, so it never appears in a process's arguments or needs
  * quoting); reads use `find-generic-password -w`, whose output is the base64 text.
  */
-class KeychainSecretStore(private val service: String = "com.gpo.yoin.desktop") : SecretStore {
+class KeychainSecretStore(private val service: String = SERVICE) : SecretStore {
+    companion object {
+        /** The installed app's service (its own data folder's). */
+        const val SERVICE = "com.gpo.yoin.desktop"
+
+        /**
+         * The service for the data folder [dataDir]: the app's own ([SERVICE]) for its usual folder [usualDir]; for any
+         * other (-Dyoin.desktop.dataDir: a test copy run beside the installed app) a service of its own, named after
+         * that folder, so the copy's sign-ins — Google's fixed `google-drive-sync` among them — never read, overwrite or
+         * delete the installed app's, and the same test folder finds its own again next run.
+         */
+        fun serviceFor(dataDir: java.nio.file.Path, usualDir: java.nio.file.Path): String {
+            val dir = dataDir.toAbsolutePath().normalize()
+            if (dir == usualDir.toAbsolutePath().normalize()) return SERVICE
+            val hash = java.security.MessageDigest.getInstance("SHA-256").digest(dir.toString().toByteArray())
+                .take(6).joinToString("") { "%02x".format(it) }
+            return "$SERVICE.dev-$hash"
+        }
+    }
+
     override fun put(account: String, secret: String): Boolean {
         val b64 = Base64.getEncoder().encodeToString(secret.toByteArray())
         val acct = sanitize(account)

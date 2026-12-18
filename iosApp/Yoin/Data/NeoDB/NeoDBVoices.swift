@@ -103,7 +103,7 @@ enum NeoDBVoicesParsing {
 
     /// One normalized title is the other followed by an edition's words and nothing else. A title that only
     /// contains the other is another release ("范特西plus", "依然范特西"; "Luv Is Rage 2").
-    private static func isEdition(_ a: String, of b: String) -> Bool {
+    static func isEdition(_ a: String, of b: String) -> Bool {
         let (shorter, longer) = a.count <= b.count ? (a, b) : (b, a)
         guard longer.hasPrefix(shorter) else { return false }
         let added = String(longer.dropFirst(shorter.count))
@@ -120,17 +120,22 @@ enum NeoDBVoicesParsing {
     private static let editionAdded =
         regex("(?:\(editionWordPattern)|(?:19|20)[0-9]{2}|[0-9]{1,3}(?:st|nd|rd|th|周年|週年))+")
 
-    private enum ArtistAgreement { case same, differs, unknown }
+    enum ArtistAgreement { case same, differs, unknown }
 
     /// "A, B & C feat. D" → each name, normalized like a title.
     static func artistKeys(_ artistName: String?) -> [String] {
-        split(artistSeparator, artistName ?? "").map(normalizeName).filter { !$0.isEmpty }
+        artistNames(artistName).map(normalizeName).filter { !$0.isEmpty }
+    }
+
+    /// "A, B & C feat. D" → "A", "B", "C", "D", as written.
+    static func artistNames(_ artistName: String?) -> [String] {
+        split(artistSeparator, artistName ?? "").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     private static let artistSeparator =
         regex(#"\s*(?:,|&|/|、|;|＆|，|\bfeat\.?|\bft\.|\bwith\b|\bx\b)\s*"#, caseInsensitive: true)
 
-    private static func artistAgreement(_ keys: [String], _ itemArtists: [String]) -> ArtistAgreement {
+    static func artistAgreement(_ keys: [String], _ itemArtists: [String]) -> ArtistAgreement {
         let names = itemArtists.map(normalizeName).filter { !$0.isEmpty }
         if keys.isEmpty || names.isEmpty { return .unknown }
         let same = keys.contains { key in names.contains { $0 == key || $0.contains(key) || key.contains($0) } }
@@ -142,6 +147,13 @@ enum NeoDBVoicesParsing {
     /// Case, punctuation, spaces and a trailing "(Remastered)" / "[Deluxe]" don't make a different album. A
     /// title made of signs alone ("?", "( )", "÷") keeps them: they are all there is to compare.
     static func normalizeTitle(_ title: String) -> String {
+        let lowered = withoutTrailingBrackets(title).lowercased()
+        let kept = lettersAndDigits(lowered)
+        return kept.isEmpty ? String(lowered.unicodeScalars.filter { !$0.properties.isWhitespace }.map(Character.init)) : kept
+    }
+
+    /// "OK Computer (Remastered) [Deluxe]" → "OK Computer"; a title that is only brackets stays as it is.
+    static func withoutTrailingBrackets(_ title: String) -> String {
         var t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         while true {
             let stripped = trailingBracket.stringByReplacingMatches(
@@ -149,9 +161,7 @@ enum NeoDBVoicesParsing {
             if stripped == t || stripped.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { break }
             t = stripped
         }
-        let lowered = t.lowercased()
-        let kept = lettersAndDigits(lowered)
-        return kept.isEmpty ? String(lowered.unicodeScalars.filter { !$0.properties.isWhitespace }.map(Character.init)) : kept
+        return t
     }
 
     private static let trailingBracket = regex(#"\s*[(\[（【][^()\[\]（）【】]*[)\]）】]\s*$"#)

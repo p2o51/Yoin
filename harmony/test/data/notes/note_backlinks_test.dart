@@ -260,4 +260,78 @@ void main() {
     expect(note.albumId, MediaId.subsonic('al-charm'));
     expect(note.noteId, 'n1');
   });
+
+  // ── YOI-100: writings from another account ─────────────────────────────
+
+  final charm = BacklinkAlbum(
+    MediaId(MediaId.providerSpotify, 'sp-charm'),
+    title: 'Charm',
+    artist: 'Clairo',
+    tracks: [BacklinkTrack(MediaId(MediaId.providerSpotify, 'sp-juna'), title: 'Juna', artist: 'Clairo')],
+  );
+
+  String accLink(MentionKind kind, String provider, String id, String title, String? account) => NoteMarkup.serializeMention(
+    NoteMention(kind: kind, provider: provider, id: id, title: title, artist: 'Clairo', account: account),
+  );
+
+  BacklinkWriting elsewhere(String id, String text, int at, {String profile = 'p-navidrome'}) => BacklinkWriting(
+    BacklinkSongNote(noteId: id, trackId: MediaId.subsonic('t-$id'), trackTitle: 'Song', trackArtist: 'Artist'),
+    text,
+    at,
+    profileId: profile,
+  );
+
+  test('should_countAnotherAccountsNote_thatNamesThisAccountsAlbumOrItsSong', () {
+    final links = findBacklinks([
+      elsewhere('album', accLink(MentionKind.album, MediaId.providerSpotify, 'sp-charm', 'Charm', 'sp-key'), 1),
+      elsewhere('song', accLink(MentionKind.track, MediaId.providerSpotify, 'sp-juna', 'Juna', 'sp-key'), 2),
+      // a Spotify id is the same album on every Spotify account, `acc` or not
+      elsewhere('other-spotify', accLink(MentionKind.album, MediaId.providerSpotify, 'sp-charm', 'Charm', 'sp-other'), 3),
+      elsewhere('no-acc', accLink(MentionKind.album, MediaId.providerSpotify, 'sp-charm', 'Charm', null), 4),
+    ], charm, accountKey: 'sp-key');
+
+    expect(_ids(links), ['no-acc', 'other-spotify', 'song', 'album']);
+    expect(links.every((l) => l.profileId == 'p-navidrome'), isTrue);
+    expect(links.last.marks, [(0, 5)]);
+  });
+
+  test('should_notCountAnotherAccountsMention_ofItsOwnThings_byName', () {
+    final links = findBacklinks([
+      elsewhere('own', accLink(MentionKind.album, _sub, 'al-charm', 'Charm', 'nd-key'), 1),
+      elsewhere('old', accLink(MentionKind.album, _sub, 'al-charm', 'Charm', null), 2),
+      elsewhere('apple', accLink(MentionKind.album, MediaId.providerAppleMusic, '1450', 'Charm', null), 3),
+    ], charm, accountKey: 'sp-key');
+
+    expect(links, isEmpty);
+  });
+
+  test('should_countAnotherAccountsMention_ofThisServersAlbum_onlyWhenItsAccNamesThisServer', () {
+    final writings = [
+      elsewhere('named', accLink(MentionKind.album, _sub, 'al-weyes', 'Titanic Rising', 's-home'), 1, profile: 'p-sp'),
+      elsewhere('studio', accLink(MentionKind.album, _sub, 'al-weyes', 'Titanic Rising', 's-studio'), 2, profile: 'p-sp'),
+      elsewhere('unnamed', accLink(MentionKind.album, _sub, 'al-weyes', 'Titanic Rising', null), 3, profile: 'p-sp'),
+    ];
+
+    expect(_ids(findBacklinks(writings, titanic, accountKey: 's-home')), ['named']);
+    expect(findBacklinks(writings, titanic), isEmpty, reason: "without this account's key: none of a server's ids");
+  });
+
+  test('should_markAnotherAccountsWritings_withItsProfile', () async {
+    final kv = InMemoryStore();
+    final store = MemoryStore(kv, profileId: 'p-navidrome');
+    final mention = accLink(MentionKind.album, MediaId.providerSpotify, 'sp-charm', 'Charm', 'sp-key');
+    await store.putSongNote(
+      SongNote(id: 'nav', trackId: MediaId.subsonic('t-1'), content: '像 $mention 的夏天', createdAt: 7, updatedAt: 7),
+    );
+    await store.setAlbumReview(MediaId.subsonic('al-1'), '听 $mention', nowMs: 9);
+
+    final mine = await backlinkWritings(store);
+    final theirs = await backlinkWritings(store, profileId: 'p-navidrome');
+
+    expect(mine.every((w) => w.profileId == null), isTrue);
+    expect([for (final w in theirs) w.profileId], ['p-navidrome', 'p-navidrome']);
+    final found = findBacklinks(theirs, charm, accountKey: 'sp-key');
+    expect([for (final l in found) l.source.sortKey], ['Review(subsonic:al-1)', 'SongNote(nav)']);
+    expect(found.every((l) => l.profileId == 'p-navidrome'), isTrue);
+  });
 }

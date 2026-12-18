@@ -390,6 +390,22 @@ final class AVEngine {
         }
     }
 
+    /// Sing on: every item enqueued now (the one playing included) and every item made from now on carries the live tap
+    /// (SingLiveTap). Off: items made from now on don't; the ones that have it keep it, passing the audio through
+    /// untouched, so turning Sing off never reconfigures the playing item.
+    func setSingArmed(_ on: Bool) {
+        let was = SingTapControl.shared.armed
+        SingTapControl.shared.armed = on
+        guard on, !was else { return }
+        for item in player.items() {
+            guard let i = indexOf[ObjectIdentifier(item)], urls.indices.contains(i) else { continue }
+            replayGain.apply(to: item, url: urls[i])
+        }
+    }
+
+    /// The playing item's tap, if it has one (the status line, checks).
+    var currentSingTap: SingTapContext? { player.currentItem.flatMap(SingLiveTap.context(of:)) }
+
     func setVolume(_ v: Float) {
         player.volume = max(0, min(1, v))
     }

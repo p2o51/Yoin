@@ -2,7 +2,6 @@ package com.gpo.yoin.desktop.shell
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import com.gpo.yoin.desktop.app.latencyMark
 import androidx.compose.animation.expandHorizontally
@@ -44,10 +43,10 @@ import com.gpo.yoin.desktop.app.PopKey
 import com.gpo.yoin.desktop.app.Popover
 import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.notes.noteMentions
 import com.gpo.yoin.desktop.pages.AlbumPage
 import com.gpo.yoin.desktop.pages.ArtistPage
 import com.gpo.yoin.desktop.pages.HomePage
-import com.gpo.yoin.desktop.pages.LibraryPage
 import com.gpo.yoin.desktop.pages.PlaylistPage
 import com.gpo.yoin.desktop.pages.SearchPage
 import com.gpo.yoin.desktop.pages.SettingsPage
@@ -59,8 +58,9 @@ import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 val LocalMainWidth = compositionLocalOf { 800f }
 
 /**
- * The window (prototype V1 "Tinted rooms"): the top row, then the rail | the one main page | the optional
- * right panel as cover-tinted rounded rooms, the bottom bar, and Focus over everything.
+ * The window (prototype V1 "Tinted rooms"): the top row, then the Library panel | the gap | the one main page
+ * ([LibraryAndPage], YOI-93) and the optional right panel as cover-tinted rounded rooms, the bottom bar, and Focus over
+ * everything.
  */
 @Composable
 fun YoinShell(app: YoinApp) {
@@ -68,29 +68,27 @@ fun YoinShell(app: YoinApp) {
     CompositionLocalProvider(
         LocalContentColor provides MaterialTheme.colorScheme.onSurface,
         LocalMenuLabels provides labels,
+        com.gpo.yoin.desktop.notes.LocalNoteMentions provides app.noteMentions,
     ) {
     BoxWithConstraints(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        val m = ShellLayout.compute(maxWidth.value, app.railExpanded, app.panelOpen)
-        val railW by animateDpAsState(m.railWidth.dp, YoinMotion.spatialSpring())
+        val m = ShellLayout.compute(
+            maxWidth.value, app.libraryOpen, app.panelOpen, app.libraryWidth,
+            titleEndInset = LocalTitleBar.current?.rightInset ?: 0f,
+        )
+        // Each place's saved state (YOI-61 phase 2), and the full-screen Library's (YOI-93: its scroll survives full
+        // screen and the pages opened from it), held here so a room's content can leave composition and come back as it was.
+        val pages = rememberSaveableStateHolder()
+        DisposableEffect(app.nav, pages) {
+            app.nav.onForget = { pages.removeState(it) }
+            onDispose { app.nav.onForget = {} }
+        }
         Column(Modifier.fillMaxSize()) {
             TitleRow(app, m)
             Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = ShellLayout.GAP.dp)) {
-                LibraryRail(app, m.copy(railWidth = railW.value))
-                Spacer(Modifier.width(ShellLayout.GAP.dp))
-                Box(
-                    Modifier.weight(1f).fillMaxHeight().clip(YoinShapeTokens.ExtraLarge)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    lerpTo(MaterialTheme.colorScheme.surfaceContainerLowest, MaterialTheme.colorScheme.primaryContainer, 0.42f),
-                                    MaterialTheme.colorScheme.surfaceContainerLowest,
-                                ),
-                            ),
-                        ),
-                ) {
-                    CompositionLocalProvider(LocalMainWidth provides m.mainWidth) {
+                LibraryAndPage(app, m, pages, Modifier.weight(1f).fillMaxHeight()) {
+                    run {
                         val current = app.nav.current
                         if (YoinMotion.desktop) {
                             // YOI-61: the new page replaces the old one in the next frame — no cross-fade, no scale,
@@ -98,11 +96,6 @@ fun YoinShell(app: YoinApp) {
                             // queries. Phase 2: each place in the history keeps its saved state (scroll positions,
                             // filters) under its own key, so Back / Forward land where the page was left; places that
                             // leave the history let theirs go.
-                            val pages = rememberSaveableStateHolder()
-                            DisposableEffect(app.nav, pages) {
-                                app.nav.onForget = { pages.removeState(it) }
-                                onDispose { app.nav.onForget = {} }
-                            }
                             val place = app.nav.currentKey
                             key(place) {
                                 pages.SaveableStateProvider(place) {
@@ -166,7 +159,6 @@ private fun pageKey(r: Route): Any = if (r is Route.Search) "search" else r
 private fun Page(app: YoinApp, route: Route, m: ShellLayout.Metrics) {
     when (route) {
         Route.Home -> HomePage(app)
-        Route.Library -> LibraryPage(app)
         is Route.Album -> AlbumPage(app, route)
         is Route.Playlist -> PlaylistPage(app, route)
         is Route.Artist -> ArtistPage(app, route)
@@ -189,7 +181,7 @@ private fun probeKey(r: Route): String = when (r) {
 
 /** The open surface's view of an AWT key (null: not one a surface takes). */
 fun keyPressOf(e: java.awt.event.KeyEvent): KeyPress? {
-    val cmd = e.isMetaDown
+    val cmd = com.gpo.yoin.desktop.DesktopOs.isShortcutDown(e)
     return when (e.keyCode) {
         VK.VK_ENTER -> KeyPress(if (cmd) PopKey.CMD_ENTER else PopKey.ENTER)
         else -> if (cmd || e.isControlDown || e.isAltDown) {
@@ -213,15 +205,16 @@ fun keyPressOf(e: java.awt.event.KeyEvent): KeyPress? {
 
 /**
  * The window's shortcuts (prototype DK_SHORTCUTS, ⌘ for Ctrl): Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L,
- * ⌘1 / ⌘2, ⌘[ / ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘, , Esc, ?, and Delete in the queue;
+ * ⌘1 / ⌘2, ⌘[ / ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘C (picked lyric lines), ⌘, , Esc, ?, and
+ * Delete in the queue;
  * the menu bar's ⌘W ⌘M ⌘0 ⌘↑ ⌘↓ too (every key equivalent of [com.gpo.yoin.desktop.app.MacMenus] is taken here).
  * Space and the arrows type while a field has focus. The open surface (menu → popover → dialog → overlay, topmost
- * first) takes its keys before any of these; Esc then leaves Focus, then goes back.
+ * first) takes its keys before any of these; Esc then ends picking lyric lines, leaves Focus, then goes back.
  * Taken from AWT's key dispatch (Main.kt), so they work whatever Compose node has focus.
  */
 fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
     if (e.id != java.awt.event.KeyEvent.KEY_PRESSED) return false
-    val cmd = e.isMetaDown
+    val cmd = com.gpo.yoin.desktop.DesktopOs.isShortcutDown(e)
     val shift = e.isShiftDown
     val current = app.playback.value.current
     fun done(block: () -> Unit): Boolean { block(); return true }
@@ -229,11 +222,11 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
     if (cmd) {
         return when (e.keyCode) {
             VK.VK_F -> done { app.startSearch() }
-            VK.VK_B -> done { app.toggleRail() }
+            VK.VK_B -> done { app.toggleLibrary() }
             VK.VK_P -> if (shift) done { app.togglePanel() } else false
             VK.VK_L -> done { app.focusMode = !app.focusMode }
-            VK.VK_1 -> done { app.nav.root(Route.Home) }
-            VK.VK_2 -> done { app.nav.root(Route.Library) }
+            VK.VK_1 -> done { app.showHome() }
+            VK.VK_2 -> done { app.showLibrary() }
             VK.VK_3 -> done { app.nav.go(Route.Memories()) }
             VK.VK_4 -> done { app.nav.go(Route.MemoryLedger) }
             VK.VK_OPEN_BRACKET -> done { app.nav.back() }
@@ -243,6 +236,8 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
             VK.VK_N -> if (current != null) done { app.writeNoteNow() } else false
             // ⌘T: the lyrics' Translate (fetch, then show / hide).
             VK.VK_T -> if (current != null) done { app.translateLyrics() } else false
+            // ⌘C: the picked lyric lines (Android's Copy in the selection bar); otherwise the focused text keeps it.
+            VK.VK_C -> if (!app.typing && app.lyricTools.selecting && app.lyricTools.selected.isNotEmpty()) done { app.lyricTools.copy() } else false
             // ⇧⌘D: Add to playlist… for the playing song (the keyboard twin of holding the heart).
             VK.VK_D -> when {
                 current == null -> false
@@ -265,7 +260,7 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
             app.popover != null -> done { app.popover = null }
             app.dialog != null -> done { app.dialog = null }
             app.overlay != null -> done { app.overlay = null }
-            app.tip != null -> done { app.dismissTip() }
+            app.lyricTools.selecting -> done { app.lyricTools.exitSelect() }
             app.focusMode -> done { app.focusMode = false }
             app.typing -> false
             app.nav.canGoBack -> done { app.nav.back() }
@@ -292,7 +287,7 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
  * and the playback ones (⌘← ⌘→ ⌘↑ ⌘↓ ⌘D). Everything else — ⌘C / ⌘A in a selected license text, Tab — stays with the window.
  */
 fun handleSideWindowShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
-    if (e.id != java.awt.event.KeyEvent.KEY_PRESSED || !e.isMetaDown) return false
+    if (e.id != java.awt.event.KeyEvent.KEY_PRESSED || !com.gpo.yoin.desktop.DesktopOs.isShortcutDown(e)) return false
     val current = app.playback.value.current
     fun done(block: () -> Unit): Boolean { block(); return true }
     return when (e.keyCode) {

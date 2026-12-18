@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -90,6 +91,8 @@ class CloudSyncSheetUiTest {
         syncDir = tmp.resolve("sync"), backupDir = tmp.resolve("backups"),
         oauth = GoogleOAuthClient(tokenUrl = "${google.base}/token", authorizeBase = "${google.base}/authorize"),
         driveBase = "${google.base}/",
+        // The Mac's URL-scheme redirect on every OS: the test hands it to the app as macOS would.
+        loopback = false,
     )
     private val app = YoinApp(store, InMemorySecretStore(), NoTokens, FakeDesktopPlayer(), scope, cloudSync = sync)
 
@@ -154,16 +157,14 @@ class CloudSyncSheetUiTest {
         setContent { Harness(dark = false) { CloudSyncSheet(app, sync) } }
         frames()
         onNodeWithText("Cloud sync").assertExists()
-        onNodeWithText("What you get").assertExists()
         onNodeWithText("Storage and privacy").assertExists()
         onNodeWithTag(CloudSyncTags.TURN_ON).assertExists()
-        // YOI-81: What syncs says what the Mac's adapters sync (MacSyncKinds): album scores, reviews, Home layout and
-        // Memory titles both ways; album About and the Memories' AI lines shown from the phone; the rest kept in Drive.
+        // YOI-81: What syncs says what the Mac's adapters sync (MacSyncKinds): album scores, reviews, Home layout,
+        // Memory titles and translation language both ways.
         onNodeWithText("Song and album ratings, album reviews").assertExists()
         onNodeWithText("Home layout").assertExists()
         onNodeWithText("Titles you give your Memories").assertExists()
-        onNodeWithText("From your phone, shown here").assertExists()
-        onNodeWithText("Lyric translations", substring = true).assertExists()
+        onNodeWithText("The language lyrics are translated into").assertExists()
         assertTrue(onAllNodes(hasText("Album ratings and reviews", substring = true)).fetchSemanticsNodes().isEmpty(), "the old line said they don't sync")
         shoot("sync-off-light")
 
@@ -236,6 +237,7 @@ class CloudSyncSheetUiTest {
         until("the browser opens") { synchronized(opened) { opened.isNotEmpty() } }
         app.handleOpenUri(FakeGoogleServer.follow(synchronized(opened) { opened.removeAt(0) }))
         until("sync on") { sync.state.value.phase == CloudSyncPhase.UpToDate && !sync.working.value }
+        frames()
         google.expireAccess()
         google.revoked = true
         onNodeWithTag(CloudSyncTags.SYNC_NOW).performClick()
@@ -250,6 +252,64 @@ class CloudSyncSheetUiTest {
         until("back on") { sync.state.value.phase == CloudSyncPhase.UpToDate && !sync.working.value }
         frames()
         onNodeWithTag(CloudSyncTags.STATUS).assertTextEquals("Up to date")
+    }
+
+    @Test
+    fun cloudSyncSheet_removesADevice_anAccount_andDeletesTheCloud_eachAfterAConfirm() = runDesktopComposeUiTest((W * SCALE).toInt(), (TALL * SCALE).toInt()) {
+        mainClock.autoAdvance = false
+        setContent {
+            Harness(dark = false) {
+                CloudSyncSheet(app, sync, maxHeight = TALL.dp)
+                ConfirmDialogHost(app)
+            }
+        }
+        frames()
+        onNodeWithTag(CloudSyncTags.TURN_ON).performClick()
+        until("the browser opens") { synchronized(opened) { opened.isNotEmpty() } }
+        app.handleOpenUri(FakeGoogleServer.follow(synchronized(opened) { opened.single() }))
+        until("sync on") { sync.state.value.phase == CloudSyncPhase.UpToDate && !sync.working.value }
+        frames()
+        val tablet = sync.state.value.devices.first { !it.isThisDevice }
+        val mac = sync.state.value.devices.first { it.isThisDevice }
+        assertTrue(onAllNodes(hasTestTag(CloudSyncTags.removeDevice(mac.deviceId))).fetchSemanticsNodes().isEmpty(), "this device can't be removed")
+        shoot("sync-manage-light")
+
+        // Remove from sync…: the tablet's copy leaves the Drive once confirmed.
+        onNodeWithTag(CloudSyncTags.removeDevice(tablet.deviceId)).performClick()
+        until("the confirm") { app.dialog != null }
+        frames()
+        onNodeWithText("Remove Pixel Tablet?").assertExists()
+        shoot("sync-remove-device-confirm-light")
+        confirm()
+        until("the tablet's copy deleted") { google.writes.any { it.startsWith("DELETE") && tablet.deviceId in it } && !sync.working.value }
+
+        // Remove from cloud…: the Subsonic account's data leaves the Drive on every device; it stops syncing here.
+        onNodeWithTag(CloudSyncTags.removeAccount("subsonic-mac")).performClick()
+        until("the account's confirm") { app.dialog != null }
+        frames()
+        onNodeWithText("Remove Navidrome · demo from the cloud?", substring = true).assertExists()
+        confirm()
+        until("removed from the cloud") {
+            sync.state.value.accounts.single { it.localProfileId == "subsonic-mac" }.status == com.gpo.yoin.shared.sync.SyncAccountStatus.RemovedFromCloud && !sync.working.value
+        }
+        assertTrue(app.toasts.any { it.text.startsWith("Removed ") })
+
+        // Delete cloud data…: everything goes (a copy kept on this computer first); sync turns off.
+        onNodeWithTag(CloudSyncTags.DELETE_CLOUD).performClick()
+        until("the delete confirm") { app.dialog != null }
+        frames()
+        onNodeWithText("Delete cloud data?").assertExists()
+        shoot("sync-delete-confirm-light")
+        confirm()
+        until("deleted") { !sync.state.value.enabled && !sync.working.value }
+        assertTrue(google.files.values.none { it.name.startsWith("yoin-state-") }, "the Drive's state files are gone")
+        assertTrue(Files.list(tmp.resolve("backups")).use { it.count() } > 0, "backed up first")
+        assertEquals(9.3f, store.data.value.localRatings.single { it.songId == "s-harbor-02" }.rating, "this computer's data stays")
+    }
+
+    private fun DesktopComposeUiTest.confirm() {
+        onNodeWithTag(DialogTags.CONFIRM, useUnmergedTree = true).performMouseInput { moveTo(center); press(); release() }
+        frames(300)
     }
 
     private companion object {

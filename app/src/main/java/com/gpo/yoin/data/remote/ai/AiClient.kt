@@ -37,6 +37,10 @@ class AiClient(
      * Send [prompt]. With [useSearch], Gemini and Qwen search on their own;
      * for the other services the caller has already put [search] results in
      * the prompt. [timeoutSeconds] caps the whole call.
+     *
+     * [deepThinking] turns the service's thinking on for this one request (YOI-94: an Ask question with
+     * lyrics or notes attached); see [requestBody] for what each service gets. Where the model refuses
+     * it (a 400 about thinking), the request goes again as it would have without.
      */
     suspend fun generate(
         ai: AiSettings,
@@ -44,45 +48,38 @@ class AiClient(
         temperature: Float,
         useSearch: Boolean,
         timeoutSeconds: Long? = null,
+        deepThinking: Boolean = false,
     ): String = withContext(Dispatchers.IO) {
-        when (ai.provider) {
-            AiProvider.Gemini -> gemini(ai, prompt, temperature, useSearch, timeoutSeconds)
-            AiProvider.DeepSeek -> openAi(
-                ai = ai,
-                url = "${AiSettings.DEEPSEEK_BASE_URL}/chat/completions",
-                prompt = prompt,
-                temperature = temperature,
-                timeoutSeconds = timeoutSeconds,
-            ) {
-                // About doesn't gain from thinking (2026-11-12): slower, same accuracy.
-                putJsonObject("thinking") { put("type", "disabled") }
-            }
-            AiProvider.Qwen -> openAi(
-                ai = ai,
-                url = "${AiSettings.QWEN_BASE_URL}/chat/completions",
-                prompt = prompt,
-                temperature = temperature,
-                timeoutSeconds = timeoutSeconds,
-            ) {
-                put("enable_thinking", false)
-                if (useSearch) {
-                    put("enable_search", true)
-                    putJsonObject("search_options") { put("forced_search", true) }
-                }
-            }
-            // Custom sends no temperature in either format: OpenAI's reasoning models and
-            // Anthropic's current models answer anything but their default with a 400.
+        if (!deepThinking) return@withContext send(ai, prompt, temperature, useSearch, timeoutSeconds, deep = false)
+        try {
+            send(ai, prompt, temperature, useSearch, timeoutSeconds, deep = true)
+        } catch (error: GeminiException) {
+            if (!rejectsThinking(error)) throw error
+            send(ai, prompt, temperature, useSearch, timeoutSeconds, deep = false)
+        }
+    }
+
+    private fun send(
+        ai: AiSettings,
+        prompt: String,
+        temperature: Float,
+        useSearch: Boolean,
+        timeoutSeconds: Long?,
+        deep: Boolean,
+    ): String {
+        val body by lazy { requestBody(ai, prompt, temperature, useSearch, deep) }
+        return when (ai.provider) {
+            AiProvider.Gemini -> gemini(ai, body, timeoutSeconds)
+            AiProvider.DeepSeek -> openAi(ai, "${AiSettings.DEEPSEEK_BASE_URL}/chat/completions", body, timeoutSeconds)
+            AiProvider.Qwen -> openAi(ai, "${AiSettings.QWEN_BASE_URL}/chat/completions", body, timeoutSeconds)
             AiProvider.Custom -> when (ai.prefs.customFormat) {
                 AiApiFormat.OpenAi -> openAi(
                     ai = ai,
                     url = "${ai.prefs.customBaseUrl.trim().trimEnd('/')}/chat/completions",
-                    prompt = prompt,
-                    temperature = null,
+                    body = body,
                     timeoutSeconds = timeoutSeconds,
-                ) {
-                    reasoningEffort(ai.prefs.customThinking)?.let { put("reasoning_effort", it) }
-                }
-                AiApiFormat.Anthropic -> anthropic(ai, prompt, timeoutSeconds)
+                )
+                AiApiFormat.Anthropic -> anthropic(ai, prompt, customThinking(ai, deep), timeoutSeconds)
             }
         }
     }
@@ -205,20 +202,7 @@ class AiClient(
             root.array("data").mapNotNull { it.str("id").takeIf(String::isNotBlank) }.sorted()
         }
 
-    private fun gemini(
-        ai: AiSettings,
-        prompt: String,
-        temperature: Float,
-        useSearch: Boolean,
-        timeoutSeconds: Long?,
-    ): String {
-        val body = buildJsonObject {
-            putJsonArray("contents") {
-                addJsonObject { putJsonArray("parts") { addJsonObject { put("text", prompt) } } }
-            }
-            if (useSearch) putJsonArray("tools") { addJsonObject { putJsonObject("googleSearch") {} } }
-            putJsonObject("generationConfig") { put("temperature", temperature) }
-        }
+    private fun gemini(ai: AiSettings, body: JsonObject, timeoutSeconds: Long?): String {
         val root = post(
             "https://generativelanguage.googleapis.com/v1beta/models/${ai.modelId}:generateContent",
             body,
@@ -232,25 +216,7 @@ class AiClient(
             ?: throw GeminiException("No content in Gemini response")
     }
 
-    private fun openAi(
-        ai: AiSettings,
-        url: String,
-        prompt: String,
-        temperature: Float?,
-        timeoutSeconds: Long?,
-        extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit,
-    ): String {
-        val body = buildJsonObject {
-            put("model", ai.modelId)
-            putJsonArray("messages") {
-                addJsonObject {
-                    put("role", "user")
-                    put("content", prompt)
-                }
-            }
-            if (temperature != null) put("temperature", temperature)
-            extra()
-        }
+    private fun openAi(ai: AiSettings, url: String, body: JsonObject, timeoutSeconds: Long?): String {
         val root = post(url, body, providerLabel(ai), timeoutSeconds) { header("Authorization", "Bearer ${ai.apiKey}") }
         return root.array("choices").firstOrNull()
             ?.obj("message")?.str("content")
@@ -258,8 +224,7 @@ class AiClient(
             ?: throw GeminiException("No content in ${providerLabel(ai)} response")
     }
 
-    private fun anthropic(ai: AiSettings, prompt: String, timeoutSeconds: Long?): String {
-        val thinking = ai.prefs.customThinking
+    private fun anthropic(ai: AiSettings, prompt: String, thinking: AiThinking, timeoutSeconds: Long?): String {
         val root = try {
             postAnthropic(ai, anthropicBody(ai.modelId, prompt, thinking, budgetThinking = false), timeoutSeconds)
         } catch (error: GeminiException) {
@@ -356,6 +321,100 @@ class AiClient(
             AiProvider.Qwen -> "Qwen"
             AiProvider.Custom -> ai.modelId.ifBlank { "Custom" }
         }
+
+        /**
+         * The request body for [ai]'s service, Anthropic's included ([anthropicBody], adaptive thinking).
+         * Without [deepThinking] each is exactly what it always was: Gemini at its default, DeepSeek and Qwen
+         * with thinking off (About doesn't gain from it, 2026-11-12), Custom at the level set in Settings.
+         * With it (YOI-94: an Ask question with lyrics or notes attached):
+         * - Gemini: `thinkingConfig` — `thinkingLevel: high` on Gemini 3 models, a [GEMINI_THINKING_BUDGET]
+         *   `thinkingBudget` on 2.5 models (which take a budget, not a level).
+         * - DeepSeek: `thinking: {type: enabled}`.
+         * - Qwen: `enable_thinking: true`.
+         * - Custom: High ([customThinking]): `reasoning_effort: high` (OpenAI format), adaptive thinking at
+         *   high effort, or an 8192-token budget on models before Claude 4.6 (Anthropic format).
+         */
+        internal fun requestBody(
+            ai: AiSettings,
+            prompt: String,
+            temperature: Float,
+            useSearch: Boolean,
+            deepThinking: Boolean,
+        ): JsonObject = when (ai.provider) {
+            AiProvider.Gemini -> buildJsonObject {
+                putJsonArray("contents") {
+                    addJsonObject { putJsonArray("parts") { addJsonObject { put("text", prompt) } } }
+                }
+                if (useSearch) putJsonArray("tools") { addJsonObject { putJsonObject("googleSearch") {} } }
+                putJsonObject("generationConfig") {
+                    put("temperature", temperature)
+                    if (deepThinking) put("thinkingConfig", geminiThinkingConfig(ai.modelId))
+                }
+            }
+            AiProvider.DeepSeek -> openAiBody(ai.modelId, prompt, temperature) {
+                putJsonObject("thinking") { put("type", if (deepThinking) "enabled" else "disabled") }
+            }
+            AiProvider.Qwen -> openAiBody(ai.modelId, prompt, temperature) {
+                put("enable_thinking", deepThinking)
+                if (useSearch) {
+                    put("enable_search", true)
+                    putJsonObject("search_options") { put("forced_search", true) }
+                }
+            }
+            // Custom sends no temperature in either format: OpenAI's reasoning models and
+            // Anthropic's current models answer anything but their default with a 400.
+            AiProvider.Custom -> when (ai.prefs.customFormat) {
+                AiApiFormat.OpenAi -> openAiBody(ai.modelId, prompt, temperature = null) {
+                    reasoningEffort(customThinking(ai, deepThinking))?.let { put("reasoning_effort", it) }
+                }
+                AiApiFormat.Anthropic ->
+                    anthropicBody(ai.modelId, prompt, customThinking(ai, deepThinking), budgetThinking = false)
+            }
+        }
+
+        /** Custom's thinking level for one request: High when it should think hard, else the one set. */
+        internal fun customThinking(ai: AiSettings, deepThinking: Boolean): AiThinking =
+            if (deepThinking) AiThinking.High else ai.prefs.customThinking
+
+        private fun openAiBody(
+            model: String,
+            prompt: String,
+            temperature: Float?,
+            extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit,
+        ): JsonObject = buildJsonObject {
+            put("model", model)
+            putJsonArray("messages") {
+                addJsonObject {
+                    put("role", "user")
+                    put("content", prompt)
+                }
+            }
+            if (temperature != null) put("temperature", temperature)
+            extra()
+        }
+
+        /** Gemini's `thinkingConfig` for thinking hard: a level on Gemini 3, a budget on 2.5 (which has no levels). */
+        internal fun geminiThinkingConfig(modelId: String): JsonObject = buildJsonObject {
+            if (modelId.startsWith("gemini-2.")) {
+                put("thinkingBudget", GEMINI_THINKING_BUDGET)
+            } else {
+                put("thinkingLevel", "high")
+            }
+        }
+
+        /** Gemini 2.5's thinking budget for a deep-thinking request; Gemini 3 takes a level instead. */
+        internal const val GEMINI_THINKING_BUDGET = 8192
+
+        /**
+         * A 400 that names thinking or reasoning: the model or the endpoint can't think on this request
+         * (Qwen, say, thinks only when streaming). The deep-thinking request then goes again without.
+         */
+        internal fun rejectsThinking(error: GeminiException): Boolean {
+            val message = error.message.orEmpty()
+            return error.httpCode == 400 && THINKING_WORDS.any { message.contains(it, ignoreCase = true) }
+        }
+
+        private val THINKING_WORDS = listOf("think", "reason", "effort", "budget", "stream", "output_config")
 
         internal fun reasoningEffort(thinking: AiThinking): String? = when (thinking) {
             AiThinking.Off -> null

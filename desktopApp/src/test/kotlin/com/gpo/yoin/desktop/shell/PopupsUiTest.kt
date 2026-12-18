@@ -224,7 +224,7 @@ class PopupsUiTest {
 
     private fun DesktopComposeUiTest.key(sc: Scene, code: Int, meta: Boolean = false, shift: Boolean = false, char: Char = KeyEvent.CHAR_UNDEFINED): Boolean {
         var mods = 0
-        if (meta) mods = mods or KeyEvent.META_DOWN_MASK
+        if (meta) mods = mods or com.gpo.yoin.desktop.DesktopOs.shortcutMask
         if (shift) mods = mods or KeyEvent.SHIFT_DOWN_MASK
         var r = false
         runOnUiThread { r = handleShortcut(sc.app, KeyEvent(java.awt.Canvas(), KeyEvent.KEY_PRESSED, 0L, mods, code, char)) }
@@ -258,7 +258,7 @@ class PopupsUiTest {
             runOnUiThread {
                 handleShortcut(
                     sc.app,
-                    java.awt.event.KeyEvent(java.awt.Canvas(), java.awt.event.KeyEvent.KEY_PRESSED, 0L, java.awt.event.InputEvent.META_DOWN_MASK or java.awt.event.InputEvent.SHIFT_DOWN_MASK, java.awt.event.KeyEvent.VK_D, 'D'),
+                    java.awt.event.KeyEvent(java.awt.Canvas(), java.awt.event.KeyEvent.KEY_PRESSED, 0L, com.gpo.yoin.desktop.DesktopOs.shortcutMask or java.awt.event.InputEvent.SHIFT_DOWN_MASK, java.awt.event.KeyEvent.VK_D, 'D'),
                 )
             }
             eventually("the playlists listed") { exists(PlaylistTags.row("pl-late")) }
@@ -309,7 +309,7 @@ class PopupsUiTest {
             assertTrue(key(sc, KeyEvent.VK_ENTER), "↩ stages it")
             assertTrue(exists(PlaylistTags.created("Nightcap")), "staged, checked, pending")
             assertTrue(subsonic.playlistWrites.isEmpty(), "nothing made before Done")
-            onNodeWithText("1 change · ").assertExists()
+            onNodeWithText("1 change").assertExists()
             assertTrue(key(sc, KeyEvent.VK_ENTER, meta = true), "⌘↩ = Done")
             eventually("made and filled") { subsonic.playlists.values.any { it.name == "Nightcap" && it.songs == listOf(SONG) } }
             eventually("the toast") { sc.app.snack?.text == "Added to Nightcap" }
@@ -326,18 +326,17 @@ class PopupsUiTest {
             assertTrue(checked(PlaylistTags.row("pl-has")), "a playlist that holds the song is checked")
             assertTrue(checked(PlaylistTags.LIKED), "Liked Songs follows the heart")
             assertTrue(!exists(PlaylistTags.DONE), "no Done before a change")
-            onNodeWithText("Click to toggle · several at once").assertExists()
             click(PlaylistTags.row("pl-rain"))
             click(PlaylistTags.row("pl-late"))
             click(PlaylistTags.row("pl-has"))
             frames(500)
             assertTrue(exists(PlaylistTags.DONE), "Done slid in on the first change")
-            onNodeWithText("3 changes · ").assertExists()
+            onNodeWithText("3 changes").assertExists()
             assertTrue(checked(PlaylistTags.row("pl-rain")) && checked(PlaylistTags.row("pl-late")) && !checked(PlaylistTags.row("pl-has")))
             shoot("popup-playlist-toggled-light")
             // A second click on a toggled row takes it back out.
             click(PlaylistTags.row("pl-rain"))
-            onNodeWithText("2 changes · ").assertExists()
+            onNodeWithText("2 changes").assertExists()
             click(PlaylistTags.row("pl-rain"))
             click(PlaylistTags.DONE)
             eventually("written") { subsonic.playlistWrites.size >= 3 }
@@ -509,7 +508,7 @@ class PopupsUiTest {
         var confirmed = 0
         val spec = ConfirmSpec(
             "Clear album scores?", "The 6 song scores on this album go back to unrated, here and on your other devices. Notes stay.",
-            "Clear 6 scores", "Cancel", icon = com.gpo.yoin.symbols.YoinSymbols.Delete, objectTitle = "夜航", objectSubtitle = "林间 · 6 of 10 songs rated · avg. 8.5",
+            "Clear 6 scores", "Cancel", icon = com.gpo.yoin.symbols.YoinSymbols.Delete, objectTitle = "夜航", objectSubtitle = "林间 · 6 of 10 songs rated, avg. 8.5",
         ) { confirmed++ }
         for (dark in listOf(false, true)) {
             run(dark = dark, sc = sc) {

@@ -171,6 +171,11 @@ class NoteMarkupGoldenTest {
             "…中文**粗**中文_斜_中文*星*中文",
             "x\n",
             "\r",
+            // YOI-94: the account a mention's id belongs to (`acc`), in any order, encoded, blank, or with others.
+            "[@Andromeda](yoin:track/subsonic:tr-1?a=Weyes%20Blood&al=Titanic%20Rising&acc=s-0123456789abcdef01234567)",
+            "[@晴天](yoin:track/subsonic:tr-%E6%99%B4?acc=sync%2F1%202&a=%E5%91%A8%E6%9D%B0%E4%BC%A6)",
+            "[@X](yoin:album/spotify:1?acc=&a=A) [@Y](yoin:artist/subsonic:2?acc=%20) [@Z](yoin:track/s:3?zz=1&acc=k&al=B)",
+            "**[@Low Tide](yoin:track/subsonic:t1?acc=s-a)** 和 _[@Low Tide](yoin:track/subsonic:t1?acc=s-b)_",
         )
         val pieces = listOf("a", " ", "*", "**", "_", "[", "]", "(", ")", "@", "[@", "#", "# ", "- ", "- [ ] ", "\n", "中", link, "\\", "yoin:", "🎧", qLink, "x]", "\u3000")
         var seed = 11L
@@ -198,6 +203,9 @@ class NoteMarkupGoldenTest {
         NoteMention(MentionKind.Album, "applemusic", "1", "Blank", artist = "  ", album = ""),
         NoteMention(MentionKind.Track, "subsonic", "~-._:x", "Only album", album = "A~B-C.D_E"),
         NoteMention(MentionKind.Track, "网易云", "😀", "😀 emoji", artist = "🎧"),
+        qingtian.copy(account = "s-0123456789abcdef01234567"),
+        NoteMention(MentionKind.Artist, "subsonic", "ar-1", "苏打绿", account = "sync/1 2&3"),
+        andromeda.copy(account = "  "),
     )
 
     private fun documentCorpus(): List<NoteDocument> = listOf(
@@ -249,6 +257,9 @@ class NoteMarkupGoldenTest {
             text to emptyMap(),
             "no mentions **here**" to mapOf(andromeda.ref to MentionRef(MentionKind.Track, "spotify", "sp1")),
             "[@Andromeda](yoin:track/applemusic:1445555555)" to mapOf(andromeda.ref to MentionRef(MentionKind.Artist, "subsonic", "a b")),
+            // YOI-94: a moved mention drops the account it named; one left alone keeps it as written.
+            "${NoteMarkup.serializeMention(qingtian.copy(account = "s-a"))} ${NoteMarkup.serializeMention(andromeda.copy(account = "s-b"))}" to
+                mapOf(qingtian.ref to MentionRef(MentionKind.Track, "spotify", "sp-q"), andromeda.ref to andromeda.ref),
         )
         return cases.map { (input, mapping) ->
             obj(
@@ -447,6 +458,8 @@ class NoteMarkupGoldenTest {
         put("title", m.title)
         put("artist", str(m.artist))
         put("album", str(m.album))
+        // YOI-94: only when the mention names its account, so every older vector reads as it did.
+        m.account?.let { put("account", it) }
     }
 
     private fun ref(r: MentionRef): JsonElement = obj("kind" to str(r.kind.token), "provider" to str(r.provider), "id" to str(r.id))

@@ -320,13 +320,15 @@ internal fun ExpressiveTextField(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // Under a page's top bar the field breaks up like a card, and its label and text fade (YOI-91).
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = labelColor,
+            modifier = Modifier.seamFade(),
         )
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().seamDissolve(),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             tonalElevation = 0.dp,
@@ -338,7 +340,8 @@ internal fun ExpressiveTextField(
                 onValueChange = onValueChange,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .seamFade(),
                 singleLine = true,
                 interactionSource = fieldInteractionSource,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -444,6 +447,8 @@ internal fun ExpressiveSegmentChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     trailingIcon: ImageVector? = null,
+    // Before the label (the @ picker's account chips: the account's avatar).
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val containerColor by animateColorAsState(
@@ -487,6 +492,10 @@ internal fun ExpressiveSegmentChip(
         ),
         elevation = null,
     ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(8.dp))
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,

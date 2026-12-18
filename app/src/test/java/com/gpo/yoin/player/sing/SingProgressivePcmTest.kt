@@ -1,5 +1,6 @@
 package com.gpo.yoin.player.sing
 
+import com.gpo.yoin.shared.sing.SingProgressivePcm
 import java.nio.FloatBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

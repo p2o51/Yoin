@@ -1,7 +1,7 @@
 /*
  * Ported from app/src/main/java/com/gpo/yoin/ui/detail/AlbumScrapbookPage.kt (Ticket, TrackCluster's
  * notes clipping, stickyFoldPath) and ui/detail/AlbumScrapbookNotes.kt (Sticky, DashedSticky), Android.
- * Changes: notes read through [noteText] (mentions as "@Title" chips, light Markdown; not tappable yet), no Ask /
+ * Changes: notes read through [NoteMarkupText] (mentions as pills that open, light Markdown, to-dos that tick), no Ask /
  * About cards or fact tags; right-click menus and in-place editing instead of long-press sheets (the host passes the
  * gestures in); tilts still come from :shared ScrapbookTilt so both apps lean alike.
  */
@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gpo.yoin.desktop.notes.NoteMarkupText
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.symbols.YoinSymbols
@@ -124,7 +125,7 @@ internal fun stickyFoldPath(size: Size, f: Float, r: Float): Path = Path().apply
 
 /** One album note: primaryContainer paper with a folded corner. */
 @Composable
-fun Sticky(text: String, meta: String?, tilt: Float, colors: ScrapbookColors, modifier: Modifier = Modifier) {
+fun Sticky(text: String, meta: String?, tilt: Float, colors: ScrapbookColors, modifier: Modifier = Modifier, onToggle: ((line: Int) -> Unit)? = null) {
     Column(
         modifier
             .scrapTilt(tilt)
@@ -133,7 +134,7 @@ fun Sticky(text: String, meta: String?, tilt: Float, colors: ScrapbookColors, mo
             .drawBehind { drawPath(stickyFoldPath(size, StickyFold.toPx(), 4.dp.toPx()), colors.stickyFold) }
             .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 18.dp),
     ) {
-        Text(noteText(text, NoteInk(colors.ink)), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp), color = colors.onSticky)
+        NoteMarkupText(text, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp), color = colors.onSticky, mentionColor = colors.ink, onToggleChecklist = onToggle)
         if (meta != null) {
             Spacer(Modifier.height(6.dp))
             Text(meta, style = MaterialTheme.typography.labelSmall, color = colors.onSticky.copy(alpha = 0.7f))
@@ -253,6 +254,7 @@ fun NotesClipping(
     modifier: Modifier = Modifier,
     onLine: ((Int) -> Unit)? = null,
     lineModifier: (Int) -> Modifier = { Modifier },
+    onToggle: ((index: Int, line: Int) -> Unit)? = null,
 ) {
     Row(
         modifier.scrapTilt(tilt).clip(RoundedCornerShape(12.dp)).background(colors.clipping)
@@ -272,7 +274,10 @@ fun NotesClipping(
                             modifier = Modifier.width(44.dp).padding(top = 1.dp),
                         )
                     }
-                    Text(noteText(text, NoteInk(colors.ink)), style = MaterialTheme.typography.bodyMedium, color = colors.onClipping)
+                    NoteMarkupText(
+                        text, style = MaterialTheme.typography.bodyMedium, color = colors.onClipping, mentionColor = colors.ink,
+                        onToggleChecklist = onToggle?.let { t -> { line -> t(i, line) } },
+                    )
                 }
             }
         }

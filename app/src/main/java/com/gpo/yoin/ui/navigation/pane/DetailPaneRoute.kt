@@ -27,4 +27,9 @@ sealed interface DetailPaneRoute : NavKey {
     data class Playlist(val playlistId: String) : DetailPaneRoute {
         override val entityId: String get() = playlistId
     }
+
+    @Serializable
+    data class Blend(val blendId: String) : DetailPaneRoute {
+        override val entityId: String get() = blendId
+    }
 }

@@ -142,9 +142,8 @@ class NoteEditorStateTest {
     fun should_pickTheMention_when_aMentionIsChosenFromTheTypedQuery() {
         val state = NoteEditorState("")
         state.type("@cha")
-        state.enterPick = charm
-        // what the field's Enter does through the input transformation: the newline becomes the pick
-        val fix = NoteEditorText.enterPicksMention(state.text, state.text + "\n", state.trigger!!, state.enterPick!!)!!
+        // a keyboard's Enter on a chosen row: the newline becomes the pick
+        val fix = NoteEditorText.enterPicksMention(state.text, state.text + "\n", state.trigger!!, charm)!!
         assertEquals("${NoteMarkup.serializeMention(charm)} ", fix.text)
     }
 }

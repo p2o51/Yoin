@@ -1,10 +1,10 @@
 /// One note editor's state (Android ui/notes/editor/NoteEditorState.kt): the
-/// words, the @ being typed and the popup's highlighted row. The field's text
-/// is the editor's (a mention is one U+FFFC chip, [NoteEditorText]); hosts
-/// read and write the stored text through [storedText] / [setStoredText].
-/// Keyboard edits pass [inputFormatter] (Enter at an open popup picks its row,
-/// lists continue, the shortcuts land); every change keeps the chips' atoms in
-/// step (a Backspace that takes a chip's character takes its mention).
+/// words and the @ being typed (the @ picker's words). The field's text is the
+/// editor's (a mention is one U+FFFC chip, [NoteEditorText]); hosts read and
+/// write the stored text through [storedText] / [setStoredText]. Keyboard
+/// edits pass [inputFormatter] (lists continue, the shortcuts land); every
+/// change keeps the chips' atoms in step (a Backspace that takes a chip's
+/// character takes its mention).
 library;
 
 import 'package:flutter/material.dart';
@@ -26,18 +26,11 @@ class NoteEditorController extends TextEditingController {
       );
 
   List<EditorAtom> _atoms;
-  final List<EditorAtom> _incoming = [];
   int? _dismissedAt;
 
   /// Paints the field's text (chips, Markdown); set by the field.
   InlineSpan Function(BuildContext context, TextStyle? style, TextEditingValue value, List<EditorAtom> atoms)?
   spanBuilder;
-
-  /// The popup's highlighted row (↑ ↓ move it, Enter picks it).
-  int highlighted = 0;
-
-  /// The row Enter picks while the popup is open; the field keeps it current, null while shut.
-  NoteMention? enterPick;
 
   /// The chips' mentions, in order (a literal U+FFFC the stored text held is a null).
   List<EditorAtom> get atoms => _atoms;
@@ -49,13 +42,11 @@ class NoteEditorController extends TextEditingController {
   void setStoredText(String stored) {
     if (stored == storedText) {
       _dismissedAt = null;
-      highlighted = 0;
       return;
     }
     final encoded = NoteEditorText.encode(stored);
     _atoms = encoded.atoms;
     _dismissedAt = null;
-    highlighted = 0;
     super.value = TextEditingValue(
       text: encoded.text,
       selection: TextSelection.collapsed(offset: encoded.text.length),
@@ -76,9 +67,8 @@ class NoteEditorController extends TextEditingController {
           sel.isValid ? sel.start : newValue.text.length,
           sel.isValid ? sel.end : newValue.text.length,
         ),
-        incoming: List.of(_incoming),
+        incoming: const [],
       );
-      _incoming.clear();
       _atoms = synced.atoms;
       if (synced.edit.text != newValue.text) {
         next = TextEditingValue(
@@ -113,10 +103,10 @@ class NoteEditorController extends TextEditingController {
     return typed == null || typed.start == _dismissedAt ? null : typed;
   }
 
-  /// The words after the caret's `@` the popup searches for (empty right after the `@`).
+  /// The words after the caret's `@` the picker starts searching for (empty right after the `@`).
   String? get query => trigger?.query;
 
-  /// Esc, a tap away: the popup stays shut until another `@`.
+  /// The picker dismissed: it stays shut until another `@`.
   void dismissPopup() {
     final at = trigger?.start;
     if (at == null) return;
@@ -136,7 +126,6 @@ class NoteEditorController extends TextEditingController {
     final end = sel.isValid ? sel.end : text.length;
     final edit = NoteEditorText.insertMention(text, _atoms, start, end, trigger, mention);
     _atoms = edit.atoms;
-    highlighted = 0;
     super.value = TextEditingValue(
       text: edit.edit.text,
       selection: TextSelection.collapsed(offset: edit.edit.selectionStart),
@@ -167,23 +156,11 @@ class NoteEditorController extends TextEditingController {
 
   // ---- keyboard edits ----
 
-  /// The field's formatter: Enter at an open popup picks [enterPick], else the editor's rules.
+  /// The field's formatter: the editor's rules.
   late final TextInputFormatter inputFormatter = TextInputFormatter.withFunction(_format);
 
   TextEditingValue _format(TextEditingValue oldValue, TextEditingValue newValue) {
     if (oldValue.text == newValue.text) return newValue;
-    final pick = enterPick;
-    final at = trigger;
-    if (pick != null && at != null && NoteEditorText.isEnterAtTrigger(oldValue.text, newValue.text, at)) {
-      final edit = NoteEditorText.insertMention(oldValue.text, const [], at.end, at.end, at, pick);
-      // The setter adopts the new chip's mention from the queue.
-      _incoming.add(edit.atoms.firstWhere((a) => a.mention == pick));
-      highlighted = 0;
-      return TextEditingValue(
-        text: edit.edit.text,
-        selection: TextSelection.collapsed(offset: edit.edit.selectionStart),
-      );
-    }
     final fix = NoteEditorText.reconcile(oldValue.text, newValue.text);
     if (fix == null) return newValue;
     return TextEditingValue(

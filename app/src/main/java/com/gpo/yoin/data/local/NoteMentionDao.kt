@@ -17,7 +17,11 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface NoteMentionDao {
 
-    /** The profile's song notes holding a mention link, with the album their track belongs to (when known). */
+    /**
+     * Every account's song notes holding a mention link, with the album their track belongs to (when known).
+     * Every account's, not only the one in use (YOI-100): a note written in one account can name another
+     * account's album, and that album's page lists it.
+     */
     @Query(
         "SELECT n.*, COALESCE(l.albumId, (" +
             "SELECT ph.albumId FROM play_history ph WHERE ph.profileId = n.profileId AND ph.provider = n.provider " +
@@ -27,19 +31,20 @@ interface NoteMentionDao {
             "ORDER BY ph.playedAt DESC LIMIT 1) AS coverKey " +
             "FROM song_notes n LEFT JOIN track_album_links l " +
             "ON l.profileId = n.profileId AND l.provider = n.provider AND l.trackId = n.trackId " +
-            "WHERE n.profileId = :profileId AND n.content LIKE '%](yoin:%'",
+            "WHERE n.content LIKE '%](yoin:%'",
     )
-    fun observeSongNotesWithMentions(profileId: String): Flow<List<MentionSongNoteRow>>
+    fun observeSongNotesWithMentions(): Flow<List<MentionSongNoteRow>>
 
     @Query(
         "SELECT an.*, (SELECT ph.coverArtId FROM play_history ph WHERE ph.profileId = an.profileId " +
             "AND ph.provider = an.provider AND ph.albumId = an.albumId AND ph.coverArtId IS NOT NULL " +
             "AND ph.coverArtId != '' ORDER BY ph.playedAt DESC LIMIT 1) AS coverKey " +
-            "FROM album_notes an WHERE an.profileId = :profileId AND an.content LIKE '%](yoin:%'",
+            "FROM album_notes an WHERE an.content LIKE '%](yoin:%'",
     )
-    fun observeAlbumNotesWithMentions(profileId: String): Flow<List<MentionAlbumNoteRow>>
+    /** Every account's album notes holding a mention link. */
+    fun observeAlbumNotesWithMentions(): Flow<List<MentionAlbumNoteRow>>
 
-    /** The profile's reviews holding a mention link, with the album's name as Yoin's plays or album notes know it. */
+    /** Every account's reviews holding a mention link, with the album's name as Yoin's plays or album notes know it. */
     @Query(
         "SELECT r.*, " +
             "COALESCE((SELECT ph.album FROM play_history ph WHERE ph.profileId = r.profileId " +
@@ -55,9 +60,28 @@ interface NoteMentionDao {
             "(SELECT ph.coverArtId FROM play_history ph WHERE ph.profileId = r.profileId " +
             "AND ph.provider = r.provider AND ph.albumId = r.albumId AND ph.coverArtId IS NOT NULL " +
             "AND ph.coverArtId != '' ORDER BY ph.playedAt DESC LIMIT 1) AS coverKey " +
-            "FROM album_ratings r WHERE r.profileId = :profileId AND r.review LIKE '%](yoin:%'",
+            "FROM album_ratings r WHERE r.review LIKE '%](yoin:%'",
     )
-    fun observeReviewsWithMentions(profileId: String): Flow<List<MentionReviewRow>>
+    fun observeReviewsWithMentions(): Flow<List<MentionReviewRow>>
+
+    /**
+     * The cover [profileId]'s last play of track [rawId] on [provider] stored (a CoverRef storage key), for a
+     * mention another account owns (YOI-100). The id as stored: bare, or the legacy `provider:rawId`.
+     */
+    @Query(
+        "SELECT coverArtId FROM play_history WHERE profileId = :profileId AND provider = :provider " +
+            "AND songId IN (:rawId, :provider || ':' || :rawId) AND coverArtId IS NOT NULL AND coverArtId != '' " +
+            "ORDER BY playedAt DESC LIMIT 1",
+    )
+    suspend fun playedTrackCover(profileId: String, provider: String, rawId: String): String?
+
+    /** The cover [profileId]'s last play from album [rawId] on [provider] stored (see [playedTrackCover]). */
+    @Query(
+        "SELECT coverArtId FROM play_history WHERE profileId = :profileId AND provider = :provider " +
+            "AND albumId IN (:rawId, :provider || ':' || :rawId) AND coverArtId IS NOT NULL AND coverArtId != '' " +
+            "ORDER BY playedAt DESC LIMIT 1",
+    )
+    suspend fun playedAlbumCover(profileId: String, provider: String, rawId: String): String?
 
     /**
      * Tracks the profile knows on [provider] whose title starts with [titlePrefix] (LIKE-escaped with `\`):

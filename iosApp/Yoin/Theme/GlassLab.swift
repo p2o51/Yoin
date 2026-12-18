@@ -638,8 +638,9 @@ extension View {
                     shape.fill(tint.opacity(lab.extra("liftRestOpacity")))
                         .opacity(lifted ? 0 : 1)
                 }
+                // Lifted into glass while touched or dragged, but no shadow with it (YOI-97: no shadow on press or
+                // drag anywhere).
                 .yGlassEffect(glass, in: shape, enabled: lifted)
-                .shadow(color: .black.opacity(lifted && !lab.solidSurfaces ? st.shadowOpacity : 0), radius: st.shadowRadius, y: st.shadowY)
                 .animation(Yoin.effects, value: lifted)
         } else {
             labGlass(id, scheme: scheme, brand: .brand(dark: false), auto: auto, in: shape)

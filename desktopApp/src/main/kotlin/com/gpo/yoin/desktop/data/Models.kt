@@ -47,8 +47,21 @@ data class LibraryItem(
     val releaseDate: String? = null,
     /** The service marks it Explicit (Android `Album.isExplicit`: OpenSubsonic `explicitStatus`, Apple Music `contentRating`). */
     val explicit: Boolean = false,
+    /**
+     * The service marks it Clean (OpenSubsonic `explicitStatus` "clean", Apple Music `contentRating` "clean"): the edition
+     * an explicit twin pairs with on the artist page ([contentRating], :shared `ExplicitTwins`). False when not said.
+     */
+    val clean: Boolean = false,
 ) {
     val key: String get() = itemKey(source, kind, id)
+
+    /** Explicit, Clean, or unknown (null) as :shared's release rules read it. */
+    val contentRating: com.gpo.yoin.shared.release.ContentRating?
+        get() = when {
+            explicit -> com.gpo.yoin.shared.release.ContentRating.Explicit
+            clean -> com.gpo.yoin.shared.release.ContentRating.Clean
+            else -> null
+        }
 
     /**
      * Its release kind as the service gave it (never guessed), through :shared's rules: Subsonic `releaseTypes` (already

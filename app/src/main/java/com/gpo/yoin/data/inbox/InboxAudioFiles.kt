@@ -100,23 +100,36 @@ class InboxAudioFiles(
 
     /** Copies [audio] in and keeps it; [appName] is the app it came from as it names itself ("微信"). */
     suspend fun import(audio: SharedAudio, appName: String?): Imported = withContext(Dispatchers.IO) {
-        val format = formatOf(audio.name, audio.mimeType) ?: return@withContext Imported.NotAudio
+        // What the name and type say; a type that is plainly something else (a PDF) is refused before any copy.
+        val claimed = formatOf(audio.name, audio.mimeType)
+        if (claimed == null && !mayBeAudio(audio.mimeType)) return@withContext Imported.NotAudio
         if ((audio.sizeBytes ?: 0L) > MAX_BYTES) return@withContext Imported.TooLarge
         dir.mkdirs()
         val stem = UUID.randomUUID().toString()
-        val file = File(dir, "$stem.$format")
+        val part = File(dir, "$stem.part")
         val copied = try {
-            audio.open()?.use { input -> copyAtMost(input, file, MAX_BYTES) } ?: false
+            audio.open()?.use { input -> copyAtMost(input, part, MAX_BYTES) } ?: false
         } catch (c: CancellationException) {
-            file.delete()
+            part.delete()
             throw c
         } catch (_: Exception) {
             false
         }
         if (!copied) {
-            val tooLarge = file.length() > MAX_BYTES
-            file.delete()
+            val tooLarge = part.length() > MAX_BYTES
+            part.delete()
             return@withContext if (tooLarge) Imported.TooLarge else Imported.Failed
+        }
+        // The bytes have the last word (YOI-97): Android's own type table calls an .m4a "audio/mpeg", so an .m4a
+        // shared under a name with no extension was kept as an MP3, and AAC's other types weren't taken at all.
+        val format = sniff(part) ?: claimed ?: run {
+            part.delete()
+            return@withContext Imported.NotAudio
+        }
+        val file = File(dir, "$stem.$format")
+        if (!part.renameTo(file)) {
+            part.delete()
+            return@withContext Imported.Failed
         }
         val read = tags.read(file)
         val cover = read.picture?.takeIf { it.isNotEmpty() }?.let { bytes ->
@@ -247,10 +260,20 @@ class InboxAudioFiles(
         private val MIME_FORMATS = mapOf(
             "audio/mpeg" to "mp3",
             "audio/mp3" to "mp3",
+            "audio/x-mp3" to "mp3",
+            "audio/mpeg3" to "mp3",
+            "audio/x-mpeg" to "mp3",
             "audio/mp4" to "m4a",
             "audio/x-m4a" to "m4a",
             "audio/m4a" to "m4a",
+            "audio/mp4a-latm" to "m4a",
+            "audio/x-m4b" to "m4a",
             "audio/aac" to "aac",
+            "audio/x-aac" to "aac",
+            "audio/aacp" to "aac",
+            "audio/aac-adts" to "aac",
+            "audio/x-hx-aac-adts" to "aac",
+            "audio/vnd.dlna.adts" to "aac",
             "audio/flac" to "flac",
             "audio/x-flac" to "flac",
             "audio/ogg" to "ogg",
@@ -261,11 +284,68 @@ class InboxAudioFiles(
             "audio/wave" to "wav",
         )
 
-        /** The file's format by its name, else its type; null when it isn't audio Yoin keeps. */
+        /** Other names the kept formats go by ("02.m4b" is an .m4a). */
+        private val EXTENSION_FORMATS = mapOf("m4b" to "m4a", "mp4a" to "m4a", "oga" to "ogg", "wave" to "wav")
+
+        /** The file's format by its name, else its type; null when neither says it is audio Yoin keeps. */
         fun formatOf(name: String?, mimeType: String?): String? {
-            val ext = name?.substringAfterLast('.', "")?.lowercase(Locale.ROOT)?.takeIf { it in FORMATS }
+            val ext = name?.substringAfterLast('.', "")?.lowercase(Locale.ROOT)
+                ?.let { if (it in FORMATS) it else EXTENSION_FORMATS[it] }
             return ext ?: mimeType?.lowercase(Locale.ROOT)?.substringBefore(';')?.trim()?.let(MIME_FORMATS::get)
         }
+
+        /**
+         * A type that may still be audio its name and type don't say: none, any audio type, or a generic one (a file
+         * manager's "application/octet-stream", a share typed as anything, an audio-only "video/mp4"). Its bytes decide.
+         */
+        fun mayBeAudio(mimeType: String?): Boolean {
+            val type = mimeType?.lowercase(Locale.ROOT)?.substringBefore(';')?.trim()?.takeIf(String::isNotEmpty) ?: return true
+            return type.startsWith("audio/") || type in GENERIC_TYPES
+        }
+
+        private val GENERIC_TYPES = setOf("application/octet-stream", "*/*", "application/ogg", "application/x-flac", "video/mp4")
+
+        /** [file]'s format by its first bytes ([sniff]); null when they say nothing Yoin keeps (or it can't be read). */
+        fun sniff(file: File): String? = runCatching {
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                val head = ByteArray(HEAD_BYTES)
+                val n = raf.read(head).coerceAtLeast(0)
+                val id3 = id3Size(head, n)
+                if (id3 == null) return@use sniff(head, n)
+                // An ID3 tag (a cover can make it large) comes before MP3 frames, and now and then before FLAC or AAC.
+                raf.seek(id3)
+                val after = ByteArray(HEAD_BYTES)
+                val m = raf.read(after).coerceAtLeast(0)
+                sniff(after, m) ?: "mp3"
+            }
+        }.getOrNull()
+
+        /** The container [head] (its first [length] bytes) begins: an MP4 (an .m4a), FLAC, Ogg, WAV, ADTS AAC, MP3. */
+        fun sniff(head: ByteArray, length: Int = head.size): String? {
+            fun at(offset: Int, text: String) = length >= offset + text.length &&
+                text.indices.all { head[offset + it] == text[it].code.toByte() }
+            fun u(i: Int) = head[i].toInt() and 0xFF
+            return when {
+                at(4, "ftyp") -> "m4a"
+                at(0, "fLaC") -> "flac"
+                at(0, "OggS") -> if (at(28, "OpusHead")) "opus" else "ogg"
+                at(0, "RIFF") && at(8, "WAVE") -> "wav"
+                id3Size(head, length) != null -> "mp3"
+                length >= 2 && u(0) == 0xFF && (u(1) and 0xF0) == 0xF0 && (u(1) and 0x06) == 0 -> "aac"
+                length >= 2 && u(0) == 0xFF && (u(1) and 0xE0) == 0xE0 && (u(1) and 0x06) != 0 -> "mp3"
+                else -> null
+            }
+        }
+
+        /** Where the audio begins after an ID3v2 tag at the start of [head]; null when there is none. */
+        private fun id3Size(head: ByteArray, length: Int): Long? {
+            if (length < 10 || head[0] != 'I'.code.toByte() || head[1] != 'D'.code.toByte() || head[2] != '3'.code.toByte()) return null
+            val size = (6..9).fold(0L) { acc, i -> (acc shl 7) or (head[i].toLong() and 0x7F) }
+            val footer = if (head[5].toInt() and 0x10 != 0) 10 else 0
+            return 10 + size + footer
+        }
+
+        private const val HEAD_BYTES = 64
 
         /** A file's name without its extension, as a title ("02 晴天.flac" → "02 晴天"). */
         fun nameOf(name: String?): String? = name?.substringAfterLast('/')?.let { n ->

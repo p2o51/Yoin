@@ -5,7 +5,7 @@
     <string name="settings_scroll_edge_tide_desc">Covers and text sink under two soft waves at the edge. Stays calm even when you scroll fast.</string>
     <string name="settings_scroll_edge_dots_desc">Covers break into a fine dot screen as they pass under the bar. Yoin\'s original look.</string>
     <string name="settings_scroll_edge_cookie_desc">Each cover\'s top edge turns into a scalloped wave that rolls to a soft point as it leaves.</string>
-    <string name="settings_scroll_edge_foot">This changes only the edge under a page\'s top bar; the bottom bar and status bar stay the same. Pop-up panels like Queue and Devices are mostly text, so they always use the tide line.</string>
+    <string name="settings_scroll_edge_foot">Applies only under fixed top bars, such as Library and album pages. Home and pop-up panels like Queue and Devices always keep the tide line; the bottom bar and status bar stay unchanged.</string>
     <string name="settings_scroll_edge_default">Default</string>
     <string name="settings_about_welcome_guide">Welcome guide</string>
     <string name="settings_about_welcome_guide_summary">Accounts, Home and scroll edge</string>

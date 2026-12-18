@@ -1,6 +1,8 @@
 package com.gpo.yoin.player.sing
 
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.shared.sing.SingGainCurve
+import com.gpo.yoin.shared.sing.SingRampCurve
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow

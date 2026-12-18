@@ -286,6 +286,7 @@ final class ShareElsewhereState {
     this.serviceQueries = const {},
     this.picks = const {},
     this.friends = const {},
+    this.unsearchable = const {},
   });
 
   final ShareSubject subject;
@@ -299,8 +300,13 @@ final class ShareElsewhereState {
   /// What the listener chose for a card; otherwise it shows its best match.
   final Map<MusicLinkService, ShareCandidate> picks;
 
-  /// The listener's friends' apps: their tiles come first, whatever their state.
+  /// The listener's friends' apps: their tiles come first among the services Yoin can search.
   final Set<MusicLinkService> friends;
+
+  /// Services Yoin can't search ([ShareElsewhereSearcher.canSearch] false when the panel opened): never searched,
+  /// they are full-width "去平台里搜" rows under every tile from the first frame, each opening the service's own
+  /// search ([rows]).
+  final Set<MusicLinkService> unsearchable;
 
   ShareElsewhereState copyWith({
     String? query,
@@ -317,6 +323,7 @@ final class ShareElsewhereState {
     serviceQueries: serviceQueries ?? this.serviceQueries,
     picks: picks ?? this.picks,
     friends: friends ?? this.friends,
+    unsearchable: unsearchable,
   );
 
   String queryFor(MusicLinkService service) => serviceQueries[service] ?? query;
@@ -331,37 +338,45 @@ final class ShareElsewhereState {
     return result is ServiceFound ? result.candidates.firstOrNull : null;
   }
 
-  /// The service tiles: the friends' apps first; then loaded ones (in panel
-  /// order), the ones still searching, the failed and the empty, so a tile
-  /// that is still loading never sits in front of one that can be sent.
+  /// Every service in the panel's fixed order: the services Yoin can search
+  /// first, the listener's friends' apps leading (in their order), then the
+  /// rest as [slots] hold them; after them every [unsearchable] service, in the
+  /// same relative order ("用不了就放到最底下", owner 2026-12-16). Only that order
+  /// decides where a service sits, never what it answered or when (YOI-99): a
+  /// tile fills in where it stands, and one that found nothing stays put as a
+  /// quiet tile of its own. [tiles] and [rows] split it.
   List<ServiceSlot> get cards {
-    int rank(ServiceResult r) => switch (r) {
-      ServiceFound() => 0,
-      ServiceLoading() => 1,
-      ServiceFailed() => 2,
-      _ => 3,
-    };
-    final indexed = [
-      for (final (i, s) in slots.indexed)
-        if (s.result is! ServiceSearchOnWeb) (i, s),
-    ];
+    final indexed = [...slots.indexed];
     // Stable, as Kotlin's sortedWith: the slots already hold the friends in the listener's order.
     indexed.sort((a, b) {
+      final bySearch = (unsearchable.contains(a.$2.service) ? 1 : 0).compareTo(unsearchable.contains(b.$2.service) ? 1 : 0);
+      if (bySearch != 0) return bySearch;
       final byFriend = (friends.contains(a.$2.service) ? 0 : 1).compareTo(friends.contains(b.$2.service) ? 0 : 1);
-      if (byFriend != 0) return byFriend;
-      final byState = rank(a.$2.result).compareTo(rank(b.$2.result));
-      if (byState != 0) return byState;
-      return a.$1.compareTo(b.$1);
+      return byFriend != 0 ? byFriend : a.$1.compareTo(b.$1);
     });
     return [for (final e in indexed) e.$2];
   }
+
+  /// The grid's tiles: the services Yoin searches, in [cards] order.
+  List<ServiceSlot> get tiles => [
+    for (final s in cards)
+      if (!unsearchable.contains(s.service)) s,
+  ];
+
+  /// The "去平台里搜" rows under the grid: the [unsearchable] services, in [cards] order.
+  List<ServiceSlot> get rows => [
+    for (final s in cards)
+      if (unsearchable.contains(s.service)) s,
+  ];
 
   /// The listener changed the search: song.link's page names the subject, not the new words, so it steps aside.
   bool get queryEdited => query != subject.defaultQuery;
 
   SharePhase get phase {
+    // The rows are never searched: loading is every searched service still out.
+    final searched = slots.where((s) => !unsearchable.contains(s.service));
     final pending = slots.where((s) => s.result is ServiceLoading).length;
-    if (slots.isNotEmpty && pending == slots.length) return SharePhase.loading;
+    if (searched.isNotEmpty && searched.every((s) => s.result is ServiceLoading)) return SharePhase.loading;
     if (pending > 0 || aggregate is AggregateLoading) return SharePhase.partial;
     return SharePhase.done;
   }
@@ -372,7 +387,7 @@ final class ShareElsewhereState {
     return a is AggregateReady && !queryEdited ? a : null;
   }
 
-  /// Services Yoin can't search, offered as "Search on …" rows.
+  /// Services Yoin can't search (their tiles open the service's own search).
   List<ServiceSlot> get webOnly => [
     for (final s in slots)
       if (s.result is ServiceSearchOnWeb) s,

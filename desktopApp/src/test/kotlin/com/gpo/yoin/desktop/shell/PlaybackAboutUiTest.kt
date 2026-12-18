@@ -195,6 +195,8 @@ class PlaybackAboutUiTest {
         for (dark in listOf(false, true)) {
             val native = FakeMacPlayerNative()
             val app = app(native)
+            // Settings › Backup and migration's one-time tip, seen: it would ring that section while this scrolls past.
+            app.store.settings { it.copy(backupTipShown = true) }
             runDesktopComposeUiTest((W * SCALE).toInt(), (H * SCALE).toInt()) {
                 mainClock.autoAdvance = false
                 setContent { Harness(app, dark, bar = false) { SettingsPage(app) } }
@@ -206,7 +208,11 @@ class PlaybackAboutUiTest {
                 app.player.play(listOf(tagged))
                 assertEquals(com.gpo.yoin.desktop.player.ReplayGainRules.dbToLinear(-5f), native.gains.last().getValue("al-0000-1"), 1e-5f)
                 val off = onNodeWithTag(SettingsTags.leveling("track"), useUnmergedTree = true)
+                // Below the fold: scrolling there needs the clock running.
+                mainClock.autoAdvance = true
                 off.performScrollTo()
+                waitForIdle()
+                mainClock.autoAdvance = false
                 frames(300)
                 shot("settings-volume-leveling-${if (dark) "dark" else "light"}", this)
                 // By track: kept, and the song playing follows at once (−3 dB + 4 dB = +1 dB: full scale, no mix).

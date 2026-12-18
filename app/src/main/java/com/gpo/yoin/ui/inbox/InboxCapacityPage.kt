@@ -58,8 +58,12 @@ import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.enableYoinEdgeToEdge
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressivePageBackground
+import com.gpo.yoin.ui.component.SeamTop
 import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.seamDissolve
+import com.gpo.yoin.ui.component.seamDissolveViewport
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.WidgetBackdropArtwork
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -120,6 +124,7 @@ internal fun InboxCapacityPage(
     val haptics = rememberYoinHaptics()
     val snackbar = remember { SnackbarHostState() }
     val unavailable = stringResource(R.string.inbox_full_unavailable)
+    val scroll = rememberScrollState()
     ExpressivePageBackground(modifier = modifier) {
         Column(Modifier.fillMaxSize().topBarsPadding().navigationBarsPadding()) {
             Row(Modifier.padding(start = 4.dp, top = 4.dp)) {
@@ -141,13 +146,20 @@ internal fun InboxCapacityPage(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    // Under the fixed back row, the page's scroll edge, as on Settings (only once it scrolls).
+                    .seamDissolveViewport(top = SeamTop.Chrome) { scroll.value.toFloat() }
+                    .verticalScroll(scroll)
                     .padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 val phase = rememberInboxDissolvePhase()
-                Box(Modifier.size(148.dp).inboxEdgeDissolve(amount = { InboxPageDissolve }, phase = phase)) {
+                Box(
+                    Modifier
+                        .size(148.dp)
+                        .seamDissolve()
+                        .inboxEdgeDissolve(amount = { InboxPageDissolve }, phase = phase),
+                ) {
                     WidgetBackdropArtwork(
                         model = oldest?.coverUrl,
                         kind = (oldest?.kind ?: InboxKind.Song).shapeKind(),
@@ -164,6 +176,7 @@ internal fun InboxCapacityPage(
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
+                    modifier = Modifier.seamFade(MaterialTheme.typography.headlineSmall.fontSize),
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
@@ -171,7 +184,7 @@ internal fun InboxCapacityPage(
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.widthIn(max = 420.dp),
+                    modifier = Modifier.widthIn(max = 420.dp).seamFade(),
                 )
                 if (showPurchase) {
                     Spacer(Modifier.height(8.dp))
@@ -180,13 +193,14 @@ internal fun InboxCapacityPage(
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.widthIn(max = 420.dp),
+                        modifier = Modifier.widthIn(max = 420.dp).seamFade(),
                     )
                     Spacer(Modifier.height(36.dp))
                     Text(
                         stringResource(R.string.inbox_full_price),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.seamFade(),
                     )
                     Spacer(Modifier.height(12.dp))
                     YoinButton(
@@ -202,11 +216,20 @@ internal fun InboxCapacityPage(
                             }
                         },
                         contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
-                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().heightIn(min = 56.dp).handPointer(),
+                        modifier = Modifier
+                            .widthIn(max = 360.dp)
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .handPointer()
+                            .seamDissolve(),
                     ) {
                         Icon(YoinSymbols.Sparkle, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.size(8.dp))
-                        Text(stringResource(R.string.inbox_full_unlock), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            stringResource(R.string.inbox_full_unlock),
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.seamFade(),
+                        )
                     }
                     Spacer(Modifier.height(8.dp))
                 } else {
@@ -218,14 +241,19 @@ internal fun InboxCapacityPage(
                         onBack()
                     },
                     shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().heightIn(min = 48.dp).handPointer(),
+                    modifier = Modifier
+                        .widthIn(max = 360.dp)
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .handPointer()
+                        .seamFade(),
                 ) {
                     Text(stringResource(R.string.inbox_full_ok), style = MaterialTheme.typography.titleSmall)
                 }
                 if (debugUnlimited != null) {
                     Spacer(Modifier.height(16.dp))
                     Row(
-                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().padding(horizontal = 8.dp),
+                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().padding(horizontal = 8.dp).seamFade(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(

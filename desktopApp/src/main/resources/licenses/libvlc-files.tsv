@@ -1,0 +1,63 @@
+# Every file Yoin's Windows app bundles from libVLC (desktopApp/build.gradle.kts fetchVlc keeps exactly these), with
+# the licenses it is used under (SPDX ids, comma-separated) and the third-party code built into it. The licenses view
+# (OssCatalog) and OssCatalogTest read this table: a bundled DLL missing here fails the build and the tests.
+# The VLC line must name the version fetchVlc downloads.
+#
+# file	licenses	third-party code inside
+vlc	3.0.24
+libvlc.dll	LGPL-2.1-or-later	-
+libvlccore.dll	LGPL-2.1-or-later	-
+plugins/access/libfilesystem_plugin.dll	LGPL-2.1-or-later	-
+plugins/access/libhttp_plugin.dll	LGPL-2.1-or-later	-
+plugins/access/libhttps_plugin.dll	LGPL-2.1-or-later	-
+plugins/demux/libaiff_plugin.dll	LGPL-2.1-or-later	-
+plugins/demux/libasf_plugin.dll	LGPL-2.1-or-later	-
+plugins/demux/libau_plugin.dll	LGPL-2.1-or-later	-
+plugins/demux/libcaf_plugin.dll	LGPL-2.1-or-later	-
+plugins/demux/libes_plugin.dll	LGPL-2.1-or-later	-
+plugins/demux/libflacsys_plugin.dll	LGPL-2.1-or-later	-
+plugins/demux/libmkv_plugin.dll	LGPL-2.1-or-later	libebml, libmatroska (LGPL-2.1+)
+plugins/demux/libmp4_plugin.dll	LGPL-2.1-or-later	-
+plugins/demux/libogg_plugin.dll	LGPL-2.1-or-later	libogg (BSD-3-Clause)
+plugins/demux/libtta_plugin.dll	LGPL-2.1-or-later	-
+plugins/demux/libwav_plugin.dll	LGPL-2.1-or-later	-
+plugins/packetizer/libpacketizer_a52_plugin.dll	LGPL-2.1-or-later	-
+plugins/packetizer/libpacketizer_copy_plugin.dll	LGPL-2.1-or-later	-
+plugins/packetizer/libpacketizer_dts_plugin.dll	LGPL-2.1-or-later	-
+plugins/packetizer/libpacketizer_flac_plugin.dll	LGPL-2.1-or-later	-
+plugins/packetizer/libpacketizer_mlp_plugin.dll	LGPL-2.1-or-later	-
+plugins/packetizer/libpacketizer_mpeg4audio_plugin.dll	LGPL-2.1-or-later	-
+plugins/packetizer/libpacketizer_mpegaudio_plugin.dll	LGPL-2.1-or-later	-
+plugins/codec/libadpcm_plugin.dll	LGPL-2.1-or-later	-
+plugins/codec/libaraw_plugin.dll	LGPL-2.1-or-later	-
+plugins/codec/libavcodec_plugin.dll	LGPL-2.1-or-later	FFmpeg libavcodec / libavformat / libavutil (LGPL-2.1+, no --enable-gpl)
+plugins/codec/libflac_plugin.dll	LGPL-2.1-or-later	libFLAC (BSD-3-Clause)
+plugins/codec/libg711_plugin.dll	LGPL-2.1-or-later	-
+plugins/codec/liblpcm_plugin.dll	LGPL-2.1-or-later	-
+plugins/codec/libmpg123_plugin.dll	LGPL-2.1-or-later	mpg123 (LGPL-2.1)
+plugins/codec/libopus_plugin.dll	LGPL-2.1-or-later	libopus (BSD-3-Clause), libogg (BSD-3-Clause)
+plugins/codec/libspeex_plugin.dll	LGPL-2.1-or-later	Speex (BSD-3-Clause)
+plugins/codec/libvorbis_plugin.dll	LGPL-2.1-or-later	libvorbis, libogg (BSD-3-Clause)
+plugins/audio_filter/libaudio_format_plugin.dll	LGPL-2.1-or-later	-
+plugins/audio_filter/libremap_plugin.dll	LGPL-2.1-or-later	-
+plugins/audio_filter/libscaletempo_plugin.dll	LGPL-2.1-or-later	-
+plugins/audio_filter/libsimple_channel_mixer_plugin.dll	LGPL-2.1-or-later	-
+plugins/audio_filter/libspeex_resampler_plugin.dll	LGPL-2.1-or-later	SpeexDSP (BSD-3-Clause)
+plugins/audio_filter/libtrivial_channel_mixer_plugin.dll	LGPL-2.1-or-later	-
+plugins/audio_filter/libugly_resampler_plugin.dll	LGPL-2.1-or-later	-
+plugins/audio_mixer/libfloat_mixer_plugin.dll	LGPL-2.1-or-later	-
+plugins/audio_mixer/libinteger_mixer_plugin.dll	LGPL-2.1-or-later	-
+plugins/audio_output/libadummy_plugin.dll	LGPL-2.1-or-later	-
+plugins/audio_output/libamem_plugin.dll	LGPL-2.1-or-later	-
+plugins/audio_output/libdirectsound_plugin.dll	LGPL-2.1-or-later	-
+plugins/audio_output/libmmdevice_plugin.dll	LGPL-2.1-or-later	-
+plugins/audio_output/libwasapi_plugin.dll	LGPL-2.1-or-later	-
+plugins/audio_output/libwaveout_plugin.dll	LGPL-2.1-or-later	-
+plugins/stream_filter/libcache_block_plugin.dll	LGPL-2.1-or-later	-
+plugins/stream_filter/libcache_read_plugin.dll	LGPL-2.1-or-later	-
+plugins/stream_filter/libinflate_plugin.dll	LGPL-2.1-or-later	zlib (zlib License)
+plugins/stream_filter/libprefetch_plugin.dll	LGPL-2.1-or-later	-
+plugins/stream_filter/libskiptags_plugin.dll	LGPL-2.1-or-later	-
+plugins/misc/libgnutls_plugin.dll	LGPL-2.1-or-later,LGPL-3.0-or-later	GnuTLS 3.8.13, libtasn1 4.20.0 (LGPL-2.1+); Nettle 3.10.2, GMP 6.3.0, libunistring parts (LGPL-3.0+ or GPL-2.0+, used under LGPL-3.0+)
+plugins/keystore/libmemory_keystore_plugin.dll	LGPL-2.1-or-later	-
+plugins/logger/libconsole_logger_plugin.dll	LGPL-2.1-or-later	-

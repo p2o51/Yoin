@@ -55,15 +55,13 @@ struct LibraryFavorites: Equatable {
 
 /// One cell of Library's collection (Android LibraryCell): the one grid every view shows, a chip being a
 /// filter over it. An artist, an album, a playlist or a song keeps its key from view to view. Wide cells
-/// take a whole line: the head row, Albums' kind tabs, Songs' Random mix, Favorites' section titles, a
-/// view's loading or empty state and Songs' foot.
+/// take a whole line: the head row, Favorites' section titles, a view's loading or empty state and Songs'
+/// foot. The views' own sub-views (Albums' kinds, Favorites' groups, By You) live in the chip row's split
+/// pill (YOI-92), not in the collection.
 enum LibraryCell: Identifiable, Equatable {
-    /// The order and the grid / list switch: every view's first line.
+    /// Every view's one tools line: the order (Songs as a random sample: Random mix and its reshuffle) and the
+    /// grid / list switch.
     case head
-    /// Albums' release-kind tabs, where the shelf holds two or more kinds.
-    case kindFilter
-    /// Songs as a random sample: says so, with the reshuffle.
-    case randomMix
     case section(LibraryFavoritesSection)
     /// The view's list hasn't come yet ([loading]), or came empty.
     case status(loading: Bool)
@@ -81,8 +79,6 @@ enum LibraryCell: Identifiable, Equatable {
     var key: String {
         switch self {
         case .head: "library-sort-row"
-        case .kindFilter: "library-kind-filter"
-        case .randomMix: "library-random-mix"
         case .section(let s): "library-section-\(s.rawValue)"
         // One key for every view's: a filter switch cross-fades the message in place.
         case .status(let loading): "library-status-\(loading ? "loading" : "empty")"
@@ -97,7 +93,7 @@ enum LibraryCell: Identifiable, Equatable {
     /// Takes a whole line of the grid.
     var isWide: Bool {
         switch self {
-        case .head, .kindFilter, .randomMix, .section, .status, .foot: true
+        case .head, .section, .status, .foot: true
         case .artist, .album, .playlist, .song: false
         }
     }
@@ -163,15 +159,16 @@ enum LibraryCollection {
     }
 
     /// The cells [state]'s view lists (Android libraryCollection): All its mixed items, Playlists under By
-    /// You, Albums narrowed to [kindFilter] (one of [kindFilters], Albums' tabs), Songs with its Random mix
-    /// and foot, Favorites in its three groups.
+    /// You, Albums narrowed to [kindFilter] (one of [kindFilters], Albums' split pill), Songs with its foot,
+    /// Favorites in its three groups or only [favoritesSection] (one of `favoritesSectionsOffered`,
+    /// Favorites' split pill). Every view opens on its head line.
     static func model(_ state: LibraryCollectionState, kindFilters: [ReleaseMarks.Filter],
-                      kindFilter: ReleaseMarks.Filter) -> LibraryCollectionModel {
+                      kindFilter: ReleaseMarks.Filter,
+                      favoritesSection: LibraryFavoritesSection? = nil) -> LibraryCollectionModel {
         let tab = state.tab
         var cells: [LibraryCell] = [.head]
         let activeKind = kindFilters.contains(kindFilter) ? kindFilter : .all
-        if tab == .albums && !kindFilters.isEmpty && state.albums != nil { cells.append(.kindFilter) }
-        if tab == .songs && state.canReshuffleSongs && state.songs != nil { cells.append(.randomMix) }
+        let activeSection = favoritesSection.flatMap { favoritesSectionsOffered(state.favorites).contains($0) ? $0 : nil }
         let leading = cells.count
         let items: [LibraryCell]? = switch tab {
         case .all: state.allItems?.map(Self.cell)
@@ -185,6 +182,13 @@ enum LibraryCollection {
         case .songs: state.songs.map { songCells($0, favorite: false) }
         case .favorites: state.favorites.map { starred in
             var out: [LibraryCell] = []
+            // One group picked: its items alone, no title over them.
+            switch activeSection {
+            case .artists?: return starred.artists.map(LibraryCell.artist)
+            case .albums?: return starred.albums.map { LibraryCell.album(albumItem($0)) }
+            case .songs?: return songCells(starred.songs, favorite: true)
+            case nil: break
+            }
             if !starred.artists.isEmpty {
                 out.append(.section(.artists))
                 out += starred.artists.map(LibraryCell.artist)
@@ -210,6 +214,24 @@ enum LibraryCollection {
         let sections = tab == .albums && activeKind != .all ? [] : state.scrollSections[tab] ?? []
         return LibraryCollectionModel(cells: cells, leadingItems: leading, itemCount: items?.count ?? 0,
                                       sections: sections)
+    }
+
+    /// Favorites' groups its split pill offers (Android favoritesSectionsOffered): those it holds, while it
+    /// holds two or more.
+    static func favoritesSectionsOffered(_ starred: LibraryFavorites?) -> [LibraryFavoritesSection] {
+        guard let starred else { return [] }
+        var held: [LibraryFavoritesSection] = []
+        if !starred.artists.isEmpty { held.append(.artists) }
+        if !starred.albums.isEmpty { held.append(.albums) }
+        if !starred.songs.isEmpty { held.append(.songs) }
+        return held.count >= 2 ? held : []
+    }
+
+    /// The Inbox's kinds its split pill offers (Android inboxKindsOffered): those its entries (listed or
+    /// archived) are, in the kinds' order, while two or more.
+    static func inboxKindsOffered(_ kinds: [InboxKind]) -> [InboxKind] {
+        let held = InboxKind.allCases.filter(kinds.contains)
+        return held.count >= 2 ? held : []
     }
 
     private static func cell(_ item: LibraryItem) -> LibraryCell {
@@ -248,23 +270,33 @@ enum LibraryCollection {
         var leading: [LibraryCell] = []
         var groups: [Group] = []
         var trailing: [LibraryCell] = []
+        /// Lightweight order/membership signature for grid animations (avoids allocating `[[String]]` per body pass).
+        var signature: Int = 0
     }
 
     static func groups(_ cells: [LibraryCell]) -> Groups {
         var out = Groups()
+        var hasher = Hasher()
         for cell in cells {
             switch cell {
-            case .head, .kindFilter, .randomMix:
+            case .head:
                 out.leading.append(cell)
             case .status, .foot:
                 out.trailing.append(cell)
             case .section(let s):
-                out.groups.append(.init(id: "library-section-\(s.rawValue)", title: s, cells: []))
+                let id = "library-section-\(s.rawValue)"
+                out.groups.append(.init(id: id, title: s, cells: []))
+                hasher.combine(id)
             case .artist, .album, .playlist, .song:
-                if out.groups.isEmpty { out.groups.append(.init(id: "library-items", title: nil, cells: [])) }
+                if out.groups.isEmpty {
+                    out.groups.append(.init(id: "library-items", title: nil, cells: []))
+                    hasher.combine("library-items")
+                }
                 out.groups[out.groups.count - 1].cells.append(cell)
+                hasher.combine(cell.key)
             }
         }
+        out.signature = hasher.finalize()
         return out
     }
 
@@ -418,13 +450,16 @@ struct LibraryMorphFade: ViewModifier, @preconcurrency Animatable {
 }
 
 /// [LibraryMorphLayout] with its parts: the artwork, the title, each layout's subtitle and the row's end
-/// marks. The layout not shown keeps its subtitle drawn (it fades) but out of the accessibility tree.
+/// marks. When settled (`morphing == false`), uses native `VStack` / `HStack` and mounts only the active
+/// layout's subtrees to eliminate custom `Layout` measurement and 4 `Animatable` fade modifiers per scroll cell.
 struct LibraryMorphCell<Art: View, Title: View, GridSub: View, ListSub: View, Trailing: View>: View {
     var progress: CGFloat
     var list: Bool
     var gridSide: CGFloat
     var rowWidth: CGFloat
     var centered = false
+    /// True only during the grid ↔ list morph transition; false while settled (scrolling / idle).
+    var morphing = true
     @ViewBuilder var art: Art
     @ViewBuilder var title: Title
     @ViewBuilder var gridSubtitle: GridSub
@@ -432,24 +467,49 @@ struct LibraryMorphCell<Art: View, Title: View, GridSub: View, ListSub: View, Tr
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        LibraryMorphLayout(progress: progress, list: list, gridSide: gridSide, rowWidth: rowWidth,
-                           centered: centered) {
-            art.layoutValue(key: LibraryMorphPartKey.self, value: .art)
-            title
-                .modifier(LibraryMorphFade(progress: progress, curve: .title))
-                .layoutValue(key: LibraryMorphPartKey.self, value: .title)
-            gridSubtitle
-                .modifier(LibraryMorphFade(progress: progress, curve: .gridOnly))
-                .accessibilityHidden(list)
-                .layoutValue(key: LibraryMorphPartKey.self, value: .gridSubtitle)
-            listSubtitle
-                .modifier(LibraryMorphFade(progress: progress, curve: .listOnly))
-                .accessibilityHidden(!list)
-                .layoutValue(key: LibraryMorphPartKey.self, value: .listSubtitle)
-            trailing
-                .modifier(LibraryMorphFade(progress: progress, curve: .listOnly))
-                .accessibilityHidden(!list)
-                .layoutValue(key: LibraryMorphPartKey.self, value: .trailing)
+        if !morphing {
+            if list {
+                HStack(spacing: LibraryMorph.listTextGap) {
+                    art.frame(width: LibraryMorph.listThumb, height: LibraryMorph.listThumb)
+                    VStack(alignment: .leading, spacing: 0) {
+                        title
+                        listSubtitle
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    trailing
+                }
+                .frame(width: rowWidth, height: LibraryMorph.listThumb, alignment: .leading)
+            } else {
+                VStack(alignment: centered ? .center : .leading, spacing: LibraryMorph.gridTextGap) {
+                    art.frame(width: gridSide, height: gridSide)
+                    VStack(alignment: centered ? .center : .leading, spacing: 0) {
+                        title
+                        gridSubtitle
+                    }
+                    .frame(width: gridSide, alignment: centered ? .center : .leading)
+                }
+                .frame(width: gridSide, alignment: .topLeading)
+            }
+        } else {
+            LibraryMorphLayout(progress: progress, list: list, gridSide: gridSide, rowWidth: rowWidth,
+                               centered: centered) {
+                art.layoutValue(key: LibraryMorphPartKey.self, value: .art)
+                title
+                    .modifier(LibraryMorphFade(progress: progress, curve: .title))
+                    .layoutValue(key: LibraryMorphPartKey.self, value: .title)
+                gridSubtitle
+                    .modifier(LibraryMorphFade(progress: progress, curve: .gridOnly))
+                    .accessibilityHidden(list)
+                    .layoutValue(key: LibraryMorphPartKey.self, value: .gridSubtitle)
+                listSubtitle
+                    .modifier(LibraryMorphFade(progress: progress, curve: .listOnly))
+                    .accessibilityHidden(!list)
+                    .layoutValue(key: LibraryMorphPartKey.self, value: .listSubtitle)
+                trailing
+                    .modifier(LibraryMorphFade(progress: progress, curve: .listOnly))
+                    .accessibilityHidden(!list)
+                    .layoutValue(key: LibraryMorphPartKey.self, value: .trailing)
+            }
         }
     }
 }
@@ -486,11 +546,24 @@ struct LibraryCover: View {
     /// The song playing now (YOI-72): a ring in [stroke] at full strength around the cover, so the
     /// playing cell stands out at a glance (Android turns its circle backdrop into the triangle).
     var current: Bool = false
+    /// Known settled square size: lets CoreAnimation use built-in hardware `RoundedRectangle` / `Circle`
+    /// cornerRadius + shadowPath instead of rasterizing custom `LibraryCoverShape` paths per cell.
+    var settledSide: CGFloat? = nil
+    var maxPixel: Int = CoverArtwork.gridMaxPixel
 
     var body: some View {
-        let shape = LibraryCoverShape(round: entity == .artist)
-        Color.clear
-            .overlay { CoverArt(palette: palette, cornerRadius: 0, seed: seed) }
+        if entity == .artist {
+            coverBody(shape: Circle())
+        } else if let side = settledSide {
+            coverBody(shape: RoundedRectangle(cornerRadius: EntityBackdrop.corner(side), style: .continuous))
+        } else {
+            coverBody(shape: LibraryCoverShape(round: false))
+        }
+    }
+
+    @ViewBuilder
+    private func coverBody<S: InsettableShape>(shape: S) -> some View {
+        let art = CoverArt(palette: palette, cornerRadius: 0, seed: seed, maxPixel: maxPixel)
             .clipShape(shape)
             .overlay {
                 // Not over Spotify artwork (CoverMarks).
@@ -498,16 +571,37 @@ struct LibraryCover: View {
                     shape.strokeBorder(stroke.opacity(0.08), lineWidth: 0.5)
                 }
             }
-            .padding(current ? 4 : 0)
-            .overlay {
-                if current {
-                    LibraryCoverShape(round: entity == .artist).strokeBorder(stroke, lineWidth: 2.5)
-                        .transition(.opacity)
+        if entity == .song {
+            art
+                .padding(current ? 4 : 0)
+                .overlay {
+                    if current {
+                        shape.strokeBorder(stroke, lineWidth: 2.5)
+                            .transition(.opacity)
+                    }
                 }
-            }
-            .animation(Yoin.spatial, value: current)
-            .background {
-                shape.fill(Yoin.surface).shadow(color: palette.a.opacity(0.22), radius: 8, y: 6)
-            }
+                .animation(Yoin.spatial, value: current)
+                .background {
+                    shape.fill(Yoin.surface).shadow(color: palette.a.opacity(0.22), radius: 8, y: 6)
+                }
+        } else {
+            art
+                .background {
+                    shape.fill(Yoin.surface).shadow(color: palette.a.opacity(0.22), radius: 8, y: 6)
+                }
+        }
     }
+}
+
+// MARK: Tab parts
+
+/// A view's own sub-views in Library's tab row (YOI-92, Android LibraryTabParts): Playlists' All | By You, Albums'
+/// kinds, Favorites' groups, the Inbox's kinds. The chip that is on grows into a split pill holding them
+/// (SegmentChipRow): its name, then the parts, the one in use in the ink. Part 0 is always All, which the ✕ goes
+/// back to. [keys] name the parts for the tips' demo touches.
+struct LibraryTabParts {
+    var labels: [String]
+    var selected: Int
+    var keys: [String]
+    var onSelect: (Int) -> Void
 }

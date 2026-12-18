@@ -64,6 +64,7 @@ class MacCloudSyncTest {
                 syncDir = tmp.resolve(name).resolve("sync"), backupDir = tmp.resolve(name).resolve("backups"),
                 oauth = oauth, driveBase = "${google.base}/", deviceName = name,
                 clock = { now ?: System.currentTimeMillis() },
+                loopback = false,
             )
         }
 
@@ -221,6 +222,7 @@ class MacCloudSyncTest {
             store = store, secrets = InMemorySecretStore(), scope = scope,
             openUrl = { url -> Thread { sync.handleCallback(FakeGoogleServer.follow(url)) }.start() },
             syncDir = tmp.resolve("old/sync"), backupDir = tmp.resolve("old/backups"), oauth = oauth, driveBase = "${google.base}/",
+            loopback = false,
         )
         sync.turnOn()
         sync.syncNow()
@@ -790,7 +792,7 @@ class MacCloudSyncTest {
         val again = MacCloudSync(
             store = mac.store, secrets = InMemorySecretStore(), scope = scope, openUrl = {},
             syncDir = tmp.resolve("Mac").resolve("sync"), backupDir = tmp.resolve("Mac").resolve("backups"),
-            oauth = oauth, driveBase = "${google.base}/",
+            oauth = oauth, driveBase = "${google.base}/", loopback = false,
         )
         again.core.initialize()
         assertTrue(again.core.isEnabledNow())

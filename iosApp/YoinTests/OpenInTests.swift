@@ -603,7 +603,7 @@ final class OpenInTests: XCTestCase {
         XCTAssertEqual(String(localized: "Shared \("Spotify") link", bundle: .main),
                        zh ? "分享的 Spotify 链接" : "Shared Spotify link")
         XCTAssertEqual(loc("Links open or search in your current service by default. You can switch to another account from the card's menu."),
-                       zh ? "默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。"
+                       zh ? "默认用当前的服务打开或搜索链接，也可以从卡片菜单换到其他账号。"
                           : "Links open or search in your current service by default. You can switch to another account from the card's menu.")
         // The share extension's confirmation (YoinShare/Share.xcstrings, bundled in the app for its QA shot).
         // Share to Yoin saves to the Inbox (Android #493 strings_share_inbox.xml).

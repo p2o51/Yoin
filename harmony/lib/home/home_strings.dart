@@ -98,7 +98,8 @@ class HomeStrings {
 
   // ---- Jump Back In signal cards ----
 
-  String get widgetRatingNa => _zh ? '暂无' : 'N/A'; // home_widget_rating_na
+  // N/A in both languages, as on Memories and album pages (YOI-101).
+  String get widgetRatingNa => 'N/A'; // home_widget_rating_na
   String widgetBasisTracks(int rated, int total) =>
       _zh ? '基于 $rated/$total 首曲目' : 'Based on $rated/$total tracks'; // home_widget_basis_tracks
 

@@ -41,26 +41,6 @@ final class LibraryHeadCell extends LibraryCell {
   int get hashCode => key.hashCode;
 }
 
-/// Albums' release-kind filter, where the shelf holds two or more kinds.
-final class LibraryKindFilterCell extends LibraryCell {
-  const LibraryKindFilterCell();
-
-  @override
-  String get key => 'library-kind-filter';
-
-  @override
-  bool get wide => true;
-
-  @override
-  bool operator ==(Object other) => other is LibraryKindFilterCell;
-
-  @override
-  int get hashCode => key.hashCode;
-}
-
-/// Favorites' groups, each under its title.
-enum LibraryFavoritesSection { artists, albums, songs }
-
 final class LibrarySectionCell extends LibraryCell {
   const LibrarySectionCell(this.section);
 
@@ -207,10 +187,8 @@ final class LibraryCollectionModel {
 LibraryCollectionModel libraryCollection(LibraryContent state) {
   final tab = state.selected;
   final cells = <LibraryCell>[const LibraryHeadCell()];
-  if (tab == LibraryTab.albums && state.albumKindFilters.isNotEmpty && state.sorted.albums != null) {
-    cells.add(const LibraryKindFilterCell());
-  }
   final leading = cells.length;
+  final section = state.activeFavoritesSection;
   List<LibraryCell>? itemCells(SortedView? view) => view?.items.map(_itemCell).toList();
   final List<LibraryCell>? items = switch (tab) {
     // All shows "empty" only once every list it mixes has been read.
@@ -226,6 +204,14 @@ LibraryCollectionModel libraryCollection(LibraryContent state) {
       null => null,
     },
     LibraryTab.favorites => switch (state.favorites) {
+      // One group picked in the split pill (YOI-92): its items alone, no title over them.
+      final f? when section != null => switch (section) {
+        LibraryFavoritesSection.artists => [for (final a in f.artists) LibraryArtistCell(a)],
+        LibraryFavoritesSection.albums => [for (final a in f.albums) LibraryAlbumCell(a)],
+        LibraryFavoritesSection.songs => [
+          for (final (i, t) in f.tracks.indexed) LibrarySongCell(t, i, favorite: true),
+        ],
+      },
       final f? => [
         if (f.artists.isNotEmpty) ...[
           const LibrarySectionCell(LibraryFavoritesSection.artists),

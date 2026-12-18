@@ -1,129 +1,88 @@
 package com.gpo.yoin.ui.shareelsewhere
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.shareelsewhere.ServiceResult
 import com.gpo.yoin.data.shareelsewhere.ServiceSlot
-import com.gpo.yoin.data.shareelsewhere.ShareCandidate
 import com.gpo.yoin.data.shareelsewhere.ShareElsewhereState
-import com.gpo.yoin.data.shareelsewhere.ShareFailure
 import com.gpo.yoin.data.shareelsewhere.ShareKind
-import com.gpo.yoin.data.shareelsewhere.SharePhase
-import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.MetaGroup
-import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
-import com.gpo.yoin.ui.component.sheetScrollEdge
 import com.gpo.yoin.ui.settings.settingsSegmentShape
-import com.gpo.yoin.ui.theme.YoinMotion
-import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.tips.demoTarget
 
-/* The rows under the carousel: services Yoin can't search, services with nothing, the hint, the nothing-found state. */
+/* Under the tiles: the services Yoin can't search, the hint, the nothing-found state. */
 
-/** Services Yoin can't search: one quiet group of "Search on …" rows that open the service's own search. */
+/**
+ * The services Yoin can't search, as one group of full-width rows under the tiles (owner 2026-12-16, YOI-99): each
+ * its mark, its name and "去平台里搜", opening the service's own search for the words. Final from the first frame.
+ */
 @Composable
-internal fun WebSearchGroup(slots: List<ServiceSlot>, actions: ShareElsewhereActions, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth()) {
-        Text(
-            text = stringResource(R.string.share_elsewhere_search_in_apps),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp).semantics { heading() },
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(SegmentGap)) {
-            slots.forEachIndexed { i, slot ->
-                val url = (slot.result as? ServiceResult.SearchOnWeb)?.url ?: return@forEachIndexed
-                Surface(
-                    onClick = { actions.onOpen(url) },
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = settingsSegmentShape(i, slots.size),
-                    modifier = Modifier.fillMaxWidth().handPointer(),
+internal fun WebSearchRows(slots: List<ServiceSlot>, actions: ShareElsewhereActions, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(SegmentGap)) {
+        slots.forEachIndexed { i, slot ->
+            val url = (slot.result as? ServiceResult.SearchOnWeb)?.url
+            val name = serviceName(slot.service)
+            Surface(
+                onClick = { url?.let(actions.onOpen) },
+                enabled = url != null,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = settingsSegmentShape(i, slots.size),
+                // The Tips demo and the stillness test find a row by its service.
+                modifier = Modifier.fillMaxWidth().handPointer().demoTarget("shareRow-${slot.service.name}"),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = TileInset, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ServiceBadge(slot.service, size = 26.dp)
-                        Spacer(Modifier.width(12.dp))
+                    ServiceBadge(slot.service, size = 32.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(R.string.share_elsewhere_search_on, serviceName(slot.service)),
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = name,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Icon(
-                            YoinSymbols.Launch,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
+                        Text(
+                            text = stringResource(R.string.share_elsewhere_search_in_apps),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    Spacer(Modifier.width(12.dp))
+                    Icon(
+                        YoinSymbols.Launch,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }
-    }
-}
-
-/** "No results  Qobuz  LINE MUSIC": the services that found nothing, on one quiet line. */
-@Composable
-internal fun NoResultsLine(services: List<YoinMusicLinkService>, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = stringResource(R.string.share_elsewhere_no_results),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(12.dp))
-        MetaLine(
-            groups = services.map { MetaGroup.Plain(serviceName(it), muted = true) },
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-        )
     }
 }
 
@@ -138,7 +97,7 @@ internal fun HoldHint(modifier: Modifier = Modifier) {
     )
 }
 
-/** Nothing anywhere: a short line, the text-only share, and where to change the words. */
+/** Nothing anywhere (under the tiles, each saying so): a short line, the text-only share, and where to change the words. */
 @Composable
 internal fun NothingFound(state: ShareElsewhereState, actions: ShareElsewhereActions, modifier: Modifier = Modifier) {
     Column(
@@ -167,9 +126,6 @@ internal fun NothingFound(state: ShareElsewhereState, actions: ShareElsewhereAct
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (state.empty.isNotEmpty()) {
-            NoResultsLine(state.empty, Modifier.padding(top = 8.dp).fillMaxWidth(0.9f))
-        }
     }
 }
 

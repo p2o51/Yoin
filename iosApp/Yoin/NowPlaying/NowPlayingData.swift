@@ -40,6 +40,13 @@ final class NowPlayingData {
             return Int(lyrics.lineIndexAt(positionMs: Int64((positionSec * 1000).rounded())))
         }
 
+        /// YOI-144: how far `positionSec` is through line `active` toward the next one (`LyricScrubFollow`).
+        func scrubFraction(active: Int, positionSec: Double) -> CGFloat? {
+            guard synced else { return nil }
+            return LyricScrubFollow.fraction(times: lyrics.lines.map { Int64($0.timeMs) }, active: active,
+                                             positionMs: Int64((positionSec * 1000).rounded()))
+        }
+
         static func == (a: LoadedLyrics, b: LoadedLyrics) -> Bool { a.lyrics === b.lyrics }
     }
 

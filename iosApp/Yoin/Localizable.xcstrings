@@ -12,6 +12,17 @@
         }
       }
     },
+    "Powered by Apple Intelligence": {
+      "comment": "Smart assist's sub-pages: the title over the Apple Intelligence switches (Android assist_powered_by_nano, owner YOI-90).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由 Apple 智能支持"
+          }
+        }
+      }
+    },
     "Release here to clear the rating": {
       "localizations": {
         "zh-Hans": {
@@ -114,7 +125,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@”现在登录了另一个账号。此前同步的笔记与评分将从此设备移除，后续将作为新账号同步。你的 Drive 与其他设备仍保留旧数据。"
+            "value": "“%@”现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的 Drive 和其他设备仍保留旧数据。"
           }
         }
       }
@@ -2403,7 +2414,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "从你的 Google Drive 中删除该设备的副本。若该设备仍在同步，下次同步时会重新上传。"
+            "value": "从你的 Google Drive 删除这台设备的副本。如果它还在同步，下次同步时会重新上传。"
           }
         }
       }
@@ -3238,7 +3249,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无效的 NeoDB 地址。请包含有效的主机名。"
+            "value": "NeoDB 地址无效，需要包含主机名。"
           }
         }
       }
@@ -6428,7 +6439,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spotify 只向本应用提供你创建或参与协作的歌单里的歌曲。要播放这个歌单，请在 Spotify 中打开。"
+            "value": "Spotify 只让 Yoin 读取你创建或协作的歌单里的歌。要播放这个歌单，请在 Spotify 中打开。"
           }
         }
       }
@@ -6859,7 +6870,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "之后要更改，长按首页即可。"
+            "value": "之后长按首页，可以再改。"
           }
         }
       }
@@ -8865,7 +8876,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请安装 Spotify 应用以播放 Spotify 曲目。"
+            "value": "播放 Spotify 的歌需要安装 Spotify 应用。"
           }
         }
       }
@@ -9455,22 +9466,22 @@
         }
       }
     },
-    "See all on NeoDB": {
+    "View on NeoDB": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 NeoDB 里看全部"
+            "value": "在 NeoDB 中查看"
           }
         }
       }
     },
-    "Douban": {
+    "More sites": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "豆瓣"
+            "value": "更多网站"
           }
         }
       }
@@ -11308,7 +11319,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选择云同步的存储位置。切换时将先导出校验、导入并核对数量，确认后再完成切换。"
+            "value": "选择云同步存在哪里。切换时会先导出并校验，再导入并核对数量，确认无误后才切换。"
           }
         }
       }
@@ -11818,7 +11829,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这会从你的 iCloud 中删除此设备的副本。如果该设备仍在同步，下次同步时会重新上传。"
+            "value": "这会从你的 iCloud 删除这台设备的副本。如果它还在同步，下次同步时会重新上传。"
           }
         }
       }
@@ -11848,7 +11859,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@”现在登录了另一个账号。此前同步的笔记与评分将从此设备移除，后续将作为新账号同步。你的云端副本与其他设备仍保留旧数据。"
+            "value": "“%@”现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的云端副本和其他设备仍保留旧数据。"
           }
         }
       }
@@ -12118,7 +12129,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在首页显示本机挑出的歌词，点按即可播放"
+            "value": "在首页显示本机挑出的歌词，轻点播放"
           }
         }
       }
@@ -12145,56 +12156,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "小技巧已读 %1$lld / %2$lld"
-          }
-        }
-      }
-    },
-    "Mention": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "提及"
-          }
-        }
-      }
-    },
-    "Searching…": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜索中…"
-          }
-        }
-      }
-    },
-    "Song: %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "歌曲：%@"
-          }
-        }
-      }
-    },
-    "Album: %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "专辑：%@"
-          }
-        }
-      }
-    },
-    "Artist: %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "艺术家：%@"
           }
         }
       }
@@ -12245,22 +12206,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "提及歌曲、专辑或艺术家"
-          }
-        }
-      }
-    },
-    "notes.mention.empty": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No results"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没有匹配结果"
           }
         }
       }
@@ -12988,7 +12933,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此设备未登录该账号，数据将保留在云端，登录后自动关联"
+            "value": "此设备没有登录这个账号，数据会留在云端，登录后自动关联"
           }
         }
       }
@@ -16704,7 +16649,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在其他应用的分享菜单里选择「在 Yoin 中打开」，即可直接传入歌曲或链接。"
+            "value": "在其他应用的分享菜单里选「在 Yoin 中打开」，歌曲或链接会直接发到 Yoin。"
           }
         }
       }
@@ -16737,7 +16682,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。"
+            "value": "默认用当前的服务打开或搜索链接，也可以从卡片菜单换到其他账号。"
           }
         }
       }
@@ -17704,7 +17649,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "歌名对不上时，由 %@ 查出原版发行名匹配歌词"
+            "value": "歌名对不上时，%@ 会查原版发行名来找歌词"
           }
         }
       }
@@ -17754,12 +17699,12 @@
       }
     },
     "%@ writes titles and lines for your album Memories": {
-      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_memories_body",
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca; YOI-90: a plain line at the top of the page). assist_memories_body",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "由 %@ 为专辑 Memories 拟标题与文案"
+            "value": "%@ 会给专辑 Memories 写标题和文案"
           }
         }
       }
@@ -17891,7 +17836,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "关闭后，不再识别该应用的剪贴板链接，也不会出现在「在 Yoin 中打开」里。"
+            "value": "关掉的应用，它的链接在剪贴板和「在 Yoin 中打开」里都不再识别。"
           }
         }
       }
@@ -18886,23 +18831,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "遇到想听的歌，都可以先留在这里"
-          }
-        }
-      }
-    },
-    "inbox.add_fab": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "添加"
           }
         }
       }
@@ -19976,7 +19904,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这位艺术家在另一个账号里，切换到该账号后即可打开。"
+            "value": "这位艺术家在另一个账号里，切换过去就能打开。"
           }
         }
       }
@@ -20019,13 +19947,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "The free Inbox holds %lld song. Once it's full, the oldest one quietly makes room for each new one."
+                  "value": "The free Inbox holds %lld song. Once it's full, each new one replaces the oldest."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "The free Inbox holds %lld songs. Once it's full, the oldest one quietly makes room for each new one."
+                  "value": "The free Inbox holds %lld songs. Once it's full, each new one replaces the oldest."
                 }
               }
             }
@@ -20034,7 +19962,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "免费的收件箱可以放 %lld 首。满了以后，每加入一首新的，最早的那一首会悄悄让出位置。"
+            "value": "免费的收件箱可以放 %lld 首。满了以后，每加一首新的，最早的那首会被移出。"
           }
         }
       }
@@ -22425,38 +22353,6 @@
         }
       }
     },
-    "notes_mention_expand": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search all"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "展开搜索"
-          }
-        }
-      }
-    },
-    "notes_mention_search_hint": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search your library"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜索资料库"
-          }
-        }
-      }
-    },
     "settings_sync_section_cloud_data": {
       "extractionState": "manual",
       "localizations": {
@@ -22520,7 +22416,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "每台设备保存一份完整副本。移除设备只会删除它的云端副本；若该设备仍在同步，下次会重新上传。"
+            "value": "每台设备保存一份完整副本。移除设备只会删除它的云端副本；如果那台设备还在同步，下次会重新上传。"
           }
         }
       }
@@ -23283,6 +23179,1348 @@
           "stringUnit": {
             "state": "translated",
             "value": "在「%1$@」的%2$@里被提到，另有 %3$lld 处"
+          }
+        }
+      }
+    },
+    "Attach lyrics": {
+      "comment": "The open Ask card's @ menu (YOI-94, Android np_ask_attach_lyrics)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加歌词"
+          }
+        }
+      }
+    },
+    "Attach notes": {
+      "comment": "The open Ask card's @ menu (YOI-94, Android np_ask_attach_notes)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加笔记"
+          }
+        }
+      }
+    },
+    "Attach lyrics or notes": {
+      "comment": "The open Ask card's @ button, for VoiceOver (YOI-94, Android np_ask_attach_cd)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附上歌词或笔记"
+          }
+        }
+      }
+    },
+    "Remove %@": {
+      "comment": "An attached item's chip on the open Ask card, for VoiceOver; %@ = Lyrics / Notes (Android np_ask_attached_remove_cd)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除%@"
+          }
+        }
+      }
+    },
+    "inbox.kind.image": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Picture"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片"
+          }
+        }
+      }
+    },
+    "library.part.images": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pictures"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片"
+          }
+        }
+      }
+    },
+    "inbox.source.picked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From your photos"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从相册选的"
+          }
+        }
+      }
+    },
+    "inbox.source.pasted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴的"
+          }
+        }
+      }
+    },
+    "inbox.drop.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop anything in here"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "什么都可以丢进来"
+          }
+        }
+      }
+    },
+    "inbox.drop.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screenshots, photos, links and songs you hear. Song names in a screenshot are found for you."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图、照片、链接，还有正在听的歌。截图里的歌名会自动找出来。"
+          }
+        }
+      }
+    },
+    "inbox.drop.paste": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴"
+          }
+        }
+      }
+    },
+    "inbox.drop.pick": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick pictures"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选图片"
+          }
+        }
+      }
+    },
+    "inbox.drop.listen": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identify song"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听歌识曲"
+          }
+        }
+      }
+    },
+    "inbox.drop.more": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More ways"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多方式"
+          }
+        }
+      }
+    },
+    "inbox.drop.kept_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't keep that picture."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能收下这张图片。"
+          }
+        }
+      }
+    },
+    "inbox.day.today": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天"
+          }
+        }
+      }
+    },
+    "inbox.day.yesterday": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yesterday"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "昨天"
+          }
+        }
+      }
+    },
+    "inbox.image.reading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading the words"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读图里的字"
+          }
+        }
+      }
+    },
+    "inbox.image.looking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looking for songs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在找歌"
+          }
+        }
+      }
+    },
+    "inbox.image.no_song": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No song found"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没找到歌"
+          }
+        }
+      }
+    },
+    "inbox.image.no_text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No words in it"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没认出文字"
+          }
+        }
+      }
+    },
+    "inbox.image.not_read": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not read yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没读"
+          }
+        }
+      }
+    },
+    "inbox.image.screenshot": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screenshot"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图"
+          }
+        }
+      }
+    },
+    "inbox.image.photo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "照片"
+          }
+        }
+      }
+    },
+    "inbox.image.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open picture"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开图片"
+          }
+        }
+      }
+    },
+    "inbox.image.privacy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Words are read on this device and never uploaded"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字在本机识别，不上传"
+          }
+        }
+      }
+    },
+    "inbox.image.privacy_cloud": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The words read here go to the AI service you set up"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别出的文字会发给你设置的 AI 服务"
+          }
+        }
+      }
+    },
+    "inbox.image.google_search": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search Google"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google 搜索"
+          }
+        }
+      }
+    },
+    "inbox.image.yoin_search": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search in Yoin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoin 搜索"
+          }
+        }
+      }
+    },
+    "inbox.image.pick_close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close word picking"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起选词"
+          }
+        }
+      }
+    },
+    "inbox.image.google_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No app here can open a web search."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法打开网页搜索。"
+          }
+        }
+      }
+    },
+    "inbox.image.section_found": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Songs in it"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "认出的歌"
+          }
+        }
+      }
+    },
+    "inbox.image.section_review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check these"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待确认"
+          }
+        }
+      }
+    },
+    "inbox.image.section_review_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The name matches, but it may be another song by that name."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名字对上了，但可能是同名的另一首。"
+          }
+        }
+      }
+    },
+    "inbox.image.section_not_found": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not found"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没找到"
+          }
+        }
+      }
+    },
+    "inbox.image.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save to library"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收进资料库"
+          }
+        }
+      }
+    },
+    "inbox.image.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In your library"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已收进资料库"
+          }
+        }
+      }
+    },
+    "inbox.image.tear_off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not this one"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不是这首"
+          }
+        }
+      }
+    },
+    "inbox.image.torn": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taken off"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已撕掉"
+          }
+        }
+      }
+    },
+    "inbox.image.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That's it"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "就是这首"
+          }
+        }
+      }
+    },
+    "inbox.image.fix": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fix"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改"
+          }
+        }
+      }
+    },
+    "inbox.image.fix_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick the right song"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选对的那首"
+          }
+        }
+      }
+    },
+    "inbox.image.fix_none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing found for these words."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些字没搜到歌。"
+          }
+        }
+      }
+    },
+    "inbox.image.tag_live": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现场"
+          }
+        }
+      }
+    },
+    "inbox.image.tag_cover": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cover"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻唱"
+          }
+        }
+      }
+    },
+    "inbox.image.tag_remix": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remix"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "混音"
+          }
+        }
+      }
+    },
+    "inbox.image.tools_words": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick words"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选词"
+          }
+        }
+      }
+    },
+    "inbox.image.tools_lens": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look up this picture"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用这张图搜"
+          }
+        }
+      }
+    },
+    "inbox.image.lens_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't hand the picture over."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能把图片交出去。"
+          }
+        }
+      }
+    },
+    "inbox.image.no_text_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No words in this picture. Another app can look at what's in it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这张图里没有字。可以交给别的应用看看画面里有什么。"
+          }
+        }
+      }
+    },
+    "inbox.image.failed_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't read it. Try Read again in the ⋯ menu."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没读出来。可以在 ⋯ 菜单里重新识别。"
+          }
+        }
+      }
+    },
+    "inbox.image.cleared_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What was read is cleared."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别结果已清除。"
+          }
+        }
+      }
+    },
+    "inbox.image.none_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No song names found in the words."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字里没找到歌名。"
+          }
+        }
+      }
+    },
+    "inbox.image.reread": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read again"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新识别"
+          }
+        }
+      }
+    },
+    "inbox.image.clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear what was read"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除识别结果"
+          }
+        }
+      }
+    },
+    "inbox.image.copy_text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy text"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制文字"
+          }
+        }
+      }
+    },
+    "inbox.image.copied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制"
+          }
+        }
+      }
+    },
+    "inbox.image.search_hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search for a song"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜一首歌"
+          }
+        }
+      }
+    },
+    "inbox.image.search": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索"
+          }
+        }
+      }
+    },
+    "inbox.image.no_account": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a music account to search."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加音乐账号后才能搜。"
+          }
+        }
+      }
+    },
+    "inbox.image.look_again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look again"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再找一次"
+          }
+        }
+      }
+    },
+    "inbox.image.more": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多"
+          }
+        }
+      }
+    },
+    "inbox.image.gone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This picture is no longer in your Inbox."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这张图已经不在收件箱里了。"
+          }
+        }
+      }
+    },
+    "inbox.image.save_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save it to your library."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能收进资料库。"
+          }
+        }
+      }
+    },
+    "inbox.bigbang.characters": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One by one"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "逐字"
+          }
+        }
+      }
+    },
+    "inbox.bigbang.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap words, or slide across them to join them."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点选词语，或者横着滑过去连起来。"
+          }
+        }
+      }
+    },
+    "inbox.bigbang.all": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select all"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全选"
+          }
+        }
+      }
+    },
+    "inbox.bigbang.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空"
+          }
+        }
+      }
+    },
+    "inbox.bigbang.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制"
+          }
+        }
+      }
+    },
+    "inbox.bigbang.field": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Words to search"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要搜的字"
+          }
+        }
+      }
+    },
+    "inbox.bigbang.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No words read in this picture."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这张图里没读出字。"
+          }
+        }
+      }
+    },
+    "inbox.image.screenshot_from %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ screenshot"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 截图"
+          }
+        }
+      }
+    },
+    "inbox.image.more_songs %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%lld"
+          }
+        }
+      }
+    },
+    "inbox.image.in_account %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 里"
+          }
+        }
+      }
+    },
+    "inbox.day.count %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld thing"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld things"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 样"
+          }
+        }
+      }
+    },
+    "inbox.image.found %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld song found"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld songs found"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找到 %lld 首"
+          }
+        }
+      }
+    },
+    "inbox.image.review_count %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld to check"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld to check"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 首待确认"
+          }
+        }
+      }
+    },
+    "inbox.image.elsewhere": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in Library search"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去资料库搜索"
           }
         }
       }

@@ -34,6 +34,9 @@ internal class SpotifyRemoteStartExecutor(
     ) {
         try {
             if (!isCurrentStart(start)) return
+            val generation = session.generation
+            fun connectionChanged() = session.current !== connected || session.generation != generation
+
             start.commandSent = true
             val accepted = startContextPlayback?.let { command ->
                 val target = webBridge.startTarget()
@@ -50,7 +53,7 @@ internal class SpotifyRemoteStartExecutor(
                 return
             }
             if (!isCurrentStart(start)) return
-            if (session.current !== connected) {
+            if (connectionChanged()) {
                 confirmOnReconnect(start)
                 return
             }
@@ -61,8 +64,12 @@ internal class SpotifyRemoteStartExecutor(
                 }.getOrNull()
             }
             if (!isCurrentStart(start)) return
-            webBridge.bringSpotifyHereIfIdleElsewhere(connected)
+            if (!connectionChanged()) webBridge.bringSpotifyHereIfIdleElsewhere(connected)
             if (!isCurrentStart(start)) return
+            if (connectionChanged()) {
+                confirmOnReconnect(start)
+                return
+            }
             val answered = withTimeoutOrNull(SPOTIFY_START_HEARD_TIMEOUT_MS) {
                 if (remoteContext != null) {
                     Log.d(tag, "App Remote start: ${remoteContext.contextUri} at ${remoteContext.index}")
@@ -79,7 +86,7 @@ internal class SpotifyRemoteStartExecutor(
                 playMode?.let { applyPlayMode(connected, it) }
                 queueSync.syncWithSpotify()
             } else if (isCurrentStart(start)) {
-                if (session.current !== connected) {
+                if (connectionChanged()) {
                     confirmOnReconnect(start)
                 } else {
                     error(applicationContext.getString(R.string.player_spotify_unavailable))
@@ -100,8 +107,9 @@ internal class SpotifyRemoteStartExecutor(
         if (!isCurrentStart(start)) return
         enqueueReconnectObserver { connected ->
             if (!isCurrentStart(start)) return@enqueueReconnectObserver
+            val generation = session.generation
             if (!awaitStart(start) && isCurrentStart(start)) {
-                if (session.current !== connected) {
+                if (session.current !== connected || session.generation != generation) {
                     confirmOnReconnect(start)
                 } else {
                     onRemoteError(

@@ -79,6 +79,7 @@ object YoinMotion {
     const val DESKTOP_SURFACE_EXIT = 8_000f
     const val DESKTOP_MORPH = 3_800f
     const val DESKTOP_AMBIENT = 380f
+    const val DESKTOP_SWAP = 500f
 
     /** The profile in use: [MotionProfile.DESKTOP] unless `-Dyoin.dev.motion=phone`. */
     var profile: MotionProfile =
@@ -130,6 +131,18 @@ object YoinMotion {
 
     /** The rail's hover morph (Bun → Triangle; owner: kept, without the bounce): ≈ 110 ms, critically damped. */
     fun <T> morphSpec(): FiniteAnimationSpec<T> = if (desktop) still(DESKTOP_MORPH) else fastSpatialSpring()
+
+    /**
+     * The Library panel folding / unfolding and going full screen (YOI-93): its edge glides — critically damped, ≈ 300 ms
+     * on the desktop (the window's largest change of shape, read as one move rather than a jump; nothing bounces), the slow spatial spring on
+     * the phone profile. Reduce motion: the rooms take their sizes at once and only the contents cross-fade on this spec
+     * (the shell reads [reduced]).
+     */
+    fun <T> swapSpec(): FiniteAnimationSpec<T> = when {
+        reduced -> if (desktop) still(DESKTOP_SLOW_EFFECTS) else s(YoinTokens.Motion.expressiveDefaultEffects)
+        desktop -> still(DESKTOP_SWAP)
+        else -> slowSpatialSpring()
+    }
 
     /** Ambient motion that follows the music, not a click (the lyrics' auto-scroll and line emphasis): a calm glide. */
     fun <T> ambientSpring(): FiniteAnimationSpec<T> = if (desktop) still(DESKTOP_AMBIENT) else spatialSpring()

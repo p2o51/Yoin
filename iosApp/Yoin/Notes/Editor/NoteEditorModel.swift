@@ -5,10 +5,10 @@ import YoinShared
 /**
  * One note editor's state (Android ui/notes/editor/NoteEditorState.kt): the stored text (light Markdown,
  * mentions as `[@Title](yoin:…)` links), the selection and the keyboard's marked text, all in UTF-16 offsets
- * into the stored text; the `@` being typed and the popup's rows and highlighted row. The text rules are
- * :shared's (YoinNoteEditor, the same ones Android runs): a keyboard edit passes [intercept] (Return at an
- * open popup picks its top row; a mention stays whole; Enter continues a list; `[] ` / `＃` shortcuts), the
- * editor's own actions (a row picked, a tool) write canonical text directly. The text view only shows it.
+ * into the stored text; and the @ picker (YOI-94: Library search as a picker, MentionPicker.swift), which an
+ * `@` being typed opens. The text rules are :shared's (YoinNoteEditor, the same ones Android runs): a keyboard
+ * edit passes [intercept] (a mention stays whole; Enter continues a list; `[] ` / `＃` shortcuts), the editor's
+ * own actions (an item picked, a tool) write canonical text directly. The text view only shows it.
  */
 @MainActor
 @Observable
@@ -23,40 +23,26 @@ final class NoteEditorModel {
     private(set) var revision = 0
     /// The text view holds the keyboard.
     var focused = false
-    /// The popup's highlighted row (↑ ↓ move it; Return picks it).
-    var highlighted = 0
-    private(set) var rows = MentionRows.empty
-    private(set) var loading = false
-    /// Full-height "Search all" sheet opened from the @ popup (Android MentionSearchSheet).
-    var searchSheetOpen = false
-    private(set) var searchSheetInitialQuery = ""
-    @ObservationIgnored private var searchSheetTrigger: MentionTrigger?
+    /// The @ picker is up (a full-height sheet over the editor).
+    private(set) var pickerOpen = false
+    /// The words typed after the `@` when the picker opened: its search starts from them.
+    private(set) var pickerQuery = ""
+    /// Bumps once the picker has gone: the text view takes the keyboard back, the caret where [selection] says.
+    private(set) var focusRequest = 0
+    /// The `@` the picker was opened for: a pick takes its place, wherever the text view's focus went meanwhile.
+    @ObservationIgnored private(set) var pickerTrigger: MentionTrigger?
 
-    /// Android SheetRowsPerKind.
-    static let sheetRowsPerKind = 12
-
-    /// The `@` the reader dismissed (Esc, a tap away): the popup stays shut until another `@`.
+    /// The `@` the reader dismissed the picker on: it stays shut for that `@` until another one.
     @ObservationIgnored private var dismissedAt: Int?
-    /// Every row this editor has been offered: each letter typed after the @ filters it at once.
-    @ObservationIgnored private var pool = MentionRows.empty
-    @ObservationIgnored private var queryTask: Task<Void, Never>?
-    @ObservationIgnored private var askedQuery: String?
+    /// What the picker offers before anything is typed (the account in use's playing song and recent plays).
     @ObservationIgnored let source: MentionRowSource
-    @ObservationIgnored let romanizer: YoinMentionRomanizer
-    @ObservationIgnored let debounce: Duration
     /// Told every new text (the host's binding).
     @ObservationIgnored var onChange: ((String) -> Void)?
 
-    /// Android PopupRowsPerKind.
-    static let rowsPerKind = 5
-
-    init(text: String = "", source: MentionRowSource, romanizer: YoinMentionRomanizer = PinyinRomanizer.shared,
-         debounce: Duration = .milliseconds(160)) {
+    init(text: String = "", source: MentionRowSource) {
         self.text = text
         self.selection = NSRange(location: text.utf16.count, length: 0)
         self.source = source
-        self.romanizer = romanizer
-        self.debounce = debounce
     }
 
     // MARK: Reading
@@ -76,17 +62,6 @@ final class NoteEditorModel {
         return t
     }
 
-    /// The popup shows: an `@` is being typed in the focused field (hidden while the full search sheet is up).
-    var popupOpen: Bool { focused && trigger != nil && !searchSheetOpen }
-
-    /// What Return picks while the popup is open (its highlighted row, the top one unless moved).
-    var enterPick: YoinNoteMention? {
-        guard popupOpen else { return nil }
-        let all = rows.all
-        guard all.indices.contains(highlighted) else { return all.first?.mention }
-        return all[highlighted].mention
-    }
-
     /// The tools that read as pressed at the caret.
     var activeTools: Set<NoteTool> {
         Set(YoinNoteEditor.shared.activeTools(text: text, selectionStart: Int32(selection.location),
@@ -103,16 +78,10 @@ final class NoteEditorModel {
         guard range.location >= 0, range.location + range.length <= original.length else { return nil }
         let edited = original.replacingCharacters(in: range, with: replacement)
         let caret = range.location + (replacement as NSString).length
-        let editor = YoinNoteEditor.shared
-        if replacement.contains("\n"), let pick = enterPick, let at = trigger,
-           let fix = editor.enterPicksMention(original: text, edited: edited, trigger: at, pick: pick) {
+        if let fix = YoinNoteEditor.shared.reconcile(original: text, edited: edited, editedSelectionStart: Int32(caret),
+                                                     editedSelectionEnd: Int32(caret)) {
             commit(fix)
-            highlighted = 0
-            return fix
-        }
-        if let fix = editor.reconcile(original: text, edited: edited, editedSelectionStart: Int32(caret),
-                                      editedSelectionEnd: Int32(caret)) {
-            commit(fix)
+            openPickerIfTyped()
             return fix
         }
         return nil
@@ -125,8 +94,8 @@ final class NoteEditorModel {
         self.selection = selection
         self.composing = composing
         syncDismissal()
-        refreshQuery()
         if changed { onChange?(value) }
+        openPickerIfTyped()
     }
 
     /// The caret or the marked text moved.
@@ -135,60 +104,51 @@ final class NoteEditorModel {
         self.selection = selection
         self.composing = composing
         syncDismissal()
-        refreshQuery()
     }
 
     func focusChanged(_ on: Bool) {
         guard on != focused else { return }
         focused = on
-        refreshQuery()
     }
 
     // MARK: The editor's own actions
 
-    /// [row] in place of the `@` being typed (or at the selection).
+    /// [row] picked in the picker: its mention in place of the `@` the picker was opened for (or at the
+    /// selection), then a space; the picker closes and the editor takes the keyboard back, the caret after it.
     func pick(_ row: MentionRow) {
-        guard let mention = row.mention else { return }
+        guard let mention = row.mention else { return dismissPicker() }
+        // The `@` the picker was opened for, with whatever words it has now.
+        let fresh = typedTrigger.flatMap { $0.start == pickerTrigger?.start ? $0 : nil }
+        let at = fresh ?? pickerTrigger ?? trigger
         let edit = YoinNoteEditor.shared.insertMention(text: text, selectionStart: Int32(selection.location),
                                                        selectionEnd: Int32(selection.location + selection.length),
-                                                       trigger: trigger, mention: mention)
+                                                       trigger: at, mention: mention)
+        closePicker()
         if let edit { commit(edit) }
-        highlighted = 0
     }
 
-    /// Opens the full-height MentionSearchSheet seeded with the current `@` query.
-    func openSearchSheet() {
-        searchSheetTrigger = trigger
-        searchSheetInitialQuery = trigger?.query ?? ""
-        searchSheetOpen = true
+    /// The picker dismissed without a pick: the `@` stays as typed, the caret after it, and the picker stays
+    /// shut for that `@` (another `@` opens it again).
+    func dismissPicker() {
+        guard pickerOpen else { return }
+        dismissedAt = (pickerTrigger ?? typedTrigger).map { Int($0.start) }
+        closePicker()
     }
 
-    /// Inserts [row] picked from MentionSearchSheet at the saved `@` trigger and closes the sheet.
-    func pickFromSearchSheet(_ row: MentionRow) {
-        guard let mention = row.mention else {
-            closeSearchSheet()
-            return
-        }
-        let activeTrigger = searchSheetTrigger ?? trigger
-        let edit = YoinNoteEditor.shared.insertMention(text: text, selectionStart: Int32(selection.location),
-                                                       selectionEnd: Int32(selection.location + selection.length),
-                                                       trigger: activeTrigger, mention: mention)
-        if let edit { commit(edit) }
-        highlighted = 0
-        closeSearchSheet()
+    /// The picker's sheet has gone (picked or dismissed): the editor takes the keyboard back.
+    func pickerGone() {
+        focusRequest &+= 1
     }
 
-    func closeSearchSheet() {
-        searchSheetOpen = false
-        searchSheetTrigger = nil
-    }
-
-    /// The formatting row's [tool] at the selection.
+    /// The formatting row's [tool] at the selection; @ opens the picker for the `@` it wrote.
     func apply(_ tool: NoteTool) {
         let edit = YoinNoteEditor.shared.apply(tool: tool, text: text, selectionStart: Int32(selection.location),
                                                selectionEnd: Int32(selection.location + selection.length))
         commit(edit)
-        if tool == .mention { dismissedAt = nil; refreshQuery() }
+        if tool == .mention {
+            dismissedAt = nil
+            openPicker()
+        }
     }
 
     /// Ticks or unticks the to-do on [line].
@@ -199,20 +159,6 @@ final class NoteEditorModel {
                         selectionEnd: Int32(selection.location + selection.length)))
     }
 
-    /// Esc, a tap away: the popup shuts until another `@`.
-    func dismissPopup() {
-        dismissedAt = trigger.map { Int($0.start) }
-        queryTask?.cancel()
-        askedQuery = nil
-    }
-
-    /// ↑ ↓ in the popup.
-    func moveHighlight(_ delta: Int) {
-        let count = rows.all.count
-        guard count > 0 else { return }
-        highlighted = (highlighted + delta + count) % count
-    }
-
     /// Replaces the words from outside (a draft cleared after saving, a note opened); caret at the end.
     func setText(_ value: String) {
         guard value != text else { return }
@@ -220,9 +166,8 @@ final class NoteEditorModel {
         selection = NSRange(location: value.utf16.count, length: 0)
         composing = nil
         dismissedAt = nil
-        highlighted = 0
+        closePicker()
         revision &+= 1
-        refreshQuery()
     }
 
     // MARK: Internals
@@ -236,43 +181,32 @@ final class NoteEditorModel {
         composing = nil
         revision &+= 1
         syncDismissal()
-        refreshQuery()
         onChange?(text)
+    }
+
+    /// An edit in the focused field that leaves the caret on an `@` and its words (one typed, pasted) opens the
+    /// picker (Android: typing @ opens Library search as a picker), unless it is the `@` the picker was dismissed
+    /// on. Only an edit does: putting the caret back on an old `@` or focusing the field doesn't.
+    private func openPickerIfTyped() {
+        guard focused, !pickerOpen, trigger != nil else { return }
+        openPicker()
+    }
+
+    private func openPicker() {
+        guard !pickerOpen, let at = trigger else { return }
+        pickerTrigger = at
+        pickerQuery = at.query
+        pickerOpen = true
+    }
+
+    private func closePicker() {
+        pickerOpen = false
+        pickerTrigger = nil
     }
 
     /// A dismissal ends once its `@` is gone or the caret has left it.
     private func syncDismissal() {
-        guard let at = dismissedAt else { return }
+        guard let at = dismissedAt, !pickerOpen else { return }
         if typedTrigger.map({ Int($0.start) }) != at { dismissedAt = nil }
-    }
-
-    /// Asks for rows when the words after the `@` change (Android NoteMarkupField's LaunchedEffect(query)).
-    private func refreshQuery() {
-        guard popupOpen, let query = trigger?.query else {
-            if askedQuery != nil { queryTask?.cancel(); askedQuery = nil; loading = false }
-            return
-        }
-        guard query != askedQuery else { return }
-        askedQuery = query
-        queryTask?.cancel()
-        loading = true
-        if !query.isEmpty {
-            rows = MentionRanking.whileSearching(query, pool: pool, romanizer: romanizer, cap: Self.rowsPerKind)
-            highlighted = 0
-        }
-        let source = source, romanizer = romanizer, debounce = debounce
-        queryTask = Task { [weak self] in
-            if !query.isEmpty {
-                try? await Task.sleep(for: debounce)
-                guard !Task.isCancelled else { return }
-            }
-            let found = await source.rows(query: query, limit: Self.rowsPerKind)
-            guard !Task.isCancelled, let self else { return }
-            self.pool = self.pool.merge(found)
-            self.rows = MentionRanking.afterSearch(query, found: found, pool: self.pool, romanizer: romanizer,
-                                                   cap: Self.rowsPerKind)
-            self.highlighted = 0
-            self.loading = false
-        }
     }
 }

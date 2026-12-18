@@ -1991,7 +1991,8 @@ private struct AlbumFlyingCover: View {
                 .clipShape(.rect(cornerRadius: now.corner, style: .continuous))
                 .labCoverShadow()
         }
-        .buttonStyle(.plain).pointerHighlight()
+        // The pointer's highlight in the cover's own rounded corners, not a square behind it (YOI-97).
+        .buttonStyle(.plain).contentShape(.hoverEffect, .rect(cornerRadius: now.corner, style: .continuous)).pointerHighlight()
         .allowsHitTesting(e > 0.5 && f < 0.5)
         .accessibilityLabel("Show cover")
         .rotationEffect(.degrees(now.tilt))

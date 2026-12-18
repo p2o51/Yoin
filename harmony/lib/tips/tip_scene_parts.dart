@@ -11,11 +11,13 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../data/model/model.dart';
 import '../data/release/release_marks.dart' show ReleaseKindFilter;
+import '../detail/detail_strings.dart';
+import '../detail/release_kind_labels.dart';
 import '../library/library_cells.dart';
 import '../library/library_filter_row.dart';
 import '../library/library_sort.dart';
 import '../library/library_strings.dart';
-import '../library/library_views.dart' show LibraryKindFilterRow;
+import '../library/library_tab_chip.dart';
 import '../nowplaying/now_playing_pill.dart';
 import '../offline/offline_strings.dart';
 import '../nowplaying/overlay_controller.dart';
@@ -586,28 +588,33 @@ class DemoLibraryPage extends StatelessWidget {
         ),
       ),
       const SizedBox(height: TipSceneTokens.titleGap),
-      LibraryFilterRow(
-        tabs: const [LibraryTab.all, LibraryTab.albums, LibraryTab.artists, LibraryTab.songs],
-        selected: LibraryTab.albums,
-        onSelect: (_) {},
-      ),
-      if (showKindFilter)
-        DemoTarget(
-          'kindFilterRow',
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(TipSceneTokens.pagePaddingH, 8, TipSceneTokens.pagePaddingH, 0),
-            child: LibraryKindFilterRow(
-              filters: const [
-                ReleaseKindFilter.all,
-                ReleaseKindFilter.albums,
-                ReleaseKindFilter.singlesAndEps,
-                ReleaseKindFilter.compilations,
-              ],
-              selected: kindFilter,
-              onSelect: onKindFilter ?? (_) {},
-            ),
-          ),
+      DemoTarget(
+        'kindFilterRow',
+        child: LibraryFilterRow(
+          tabs: const [LibraryTab.all, LibraryTab.albums, LibraryTab.artists, LibraryTab.songs],
+          selected: LibraryTab.albums,
+          onSelect: (_) {},
+          // Albums' kinds in its split pill (YOI-92).
+          parts: !showKindFilter
+              ? null
+              : (tab) {
+                  if (tab != LibraryTab.albums) return null;
+                  const kinds = [
+                    ReleaseKindFilter.all,
+                    ReleaseKindFilter.albums,
+                    ReleaseKindFilter.singlesAndEps,
+                    ReleaseKindFilter.compilations,
+                  ];
+                  final detail = DetailStrings.of(context);
+                  return LibraryTabParts(
+                    labels: [for (final k in kinds) releaseKindFilterLabel(detail, k)],
+                    selected: kinds.indexOf(kindFilter).clamp(0, kinds.length - 1),
+                    onSelect: (i) => onKindFilter?.call(kinds[i]),
+                    keys: [for (final k in kinds) 'library-kind-${k.name}'],
+                  );
+                },
         ),
+      ),
       Expanded(child: DemoTarget('libraryBody', child: body?.call(grid) ?? grid)),
     ],
   );

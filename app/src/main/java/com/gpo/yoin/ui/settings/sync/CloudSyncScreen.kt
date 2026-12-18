@@ -106,7 +106,9 @@ import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.LocalSettingsRowShape
 import com.gpo.yoin.ui.settings.SettingsBackButton
@@ -524,7 +526,7 @@ private fun CloudSyncHeadline(showLead: Boolean, titleModifier: Modifier = Modif
             text = stringResource(R.string.settings_sync_crumb),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).seamFade(),
         )
         Text(
             text = stringResource(R.string.settings_sync_title),
@@ -532,6 +534,7 @@ private fun CloudSyncHeadline(showLead: Boolean, titleModifier: Modifier = Modif
             color = MaterialTheme.colorScheme.onSurface,
             modifier = titleModifier
                 .padding(horizontal = 8.dp)
+                .seamFade(MaterialTheme.typography.displaySmall.fontSize)
                 .semantics { heading() },
         )
         AnimatedVisibility(
@@ -545,7 +548,7 @@ private fun CloudSyncHeadline(showLead: Boolean, titleModifier: Modifier = Modif
                 text = stringResource(R.string.settings_sync_lead),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp),
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp).seamFade(),
             )
         }
         Spacer(Modifier.height(36.dp))
@@ -671,7 +674,7 @@ private fun OffContent(
                     OutlinedButton(
                         onClick = onTurnOn,
                         enabled = !turningOn,
-                        modifier = Modifier.fillMaxWidth().handPointer(enabled = !turningOn),
+                        modifier = Modifier.fillMaxWidth().seamDissolve().handPointer(enabled = !turningOn),
                     ) {
                         Text(
                             stringResource(
@@ -681,6 +684,7 @@ private fun OffContent(
                                     R.string.settings_sync_try_again
                                 },
                             ),
+                            modifier = Modifier.seamFade(),
                         )
                     }
                 }
@@ -703,12 +707,14 @@ private fun TurnOnBlock(turningOn: Boolean, onTurnOn: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("cloud_sync_turn_on")
+                .seamDissolve()
                 .handPointer(enabled = !turningOn),
         ) {
             Text(
                 stringResource(
                     if (turningOn) R.string.settings_sync_waiting_turn_on else R.string.settings_sync_turn_on,
                 ),
+                modifier = Modifier.seamFade(),
             )
         }
     }
@@ -737,7 +743,7 @@ private fun BuildDetailsRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SettingsRowIcon(YoinSymbols.Code)
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.weight(1f).seamFade(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = stringResource(R.string.settings_sync_details),
                 style = MaterialTheme.typography.titleMedium,
@@ -797,7 +803,7 @@ private fun TextRow(icon: ImageVector, text: String, emphasized: Boolean = false
             text = text,
             style = if (emphasized) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
             color = if (emphasized) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).seamFade(),
         )
     }
 }

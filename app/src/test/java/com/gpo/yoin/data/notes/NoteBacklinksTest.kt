@@ -101,6 +101,24 @@ class NoteBacklinksTest {
     }
 
     @Test
+    fun should_notTakeAnotherServersSongOfTheSameId_forThisOne() {
+        fun accLink(id: String, title: String, account: String?) =
+            NoteMarkup.serializeMention(NoteMention(MentionKind.Track, sub, id, title, "Someone Else", account = account))
+        val writings = listOf(
+            songNoteWriting("mine", "t-1", "听 ${accLink("t-andromeda", "Andromeda", "s-home")}", at = 1L),
+            songNoteWriting("old", "t-2", "听 ${accLink("t-andromeda", "Andromeda", null)}", at = 2L),
+            // picked from the studio server's library (YOI-94): its t-andromeda is another song
+            songNoteWriting("studio", "t-3", "听 ${accLink("t-andromeda", "Low Tide", "s-studio")}", at = 3L),
+        )
+
+        val ids = findBacklinks(writings, titanic, accountKey = "s-home").map { (it.source as BacklinkSource.SongNote).noteId }
+        assertEquals(listOf("old", "mine"), ids)
+        // the studio song by its name is this album's song: then it counts
+        val named = songNoteWriting("named", "t-4", "听 ${accLink("t-x", "Andromeda", "s-studio").replace("Someone%20Else", "Weyes%20Blood")}", at = 4L)
+        assertEquals(listOf("named"), findBacklinks(listOf(named), titanic, accountKey = "s-home").map { (it.source as BacklinkSource.SongNote).noteId })
+    }
+
+    @Test
     fun should_markOnlyTheMentionThatPointsHere_notTheSameWordElsewhere() {
         val writing = songNoteWriting(
             "n1",
@@ -222,6 +240,109 @@ class NoteBacklinksTest {
             assertEquals(1, awaitItem().size)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    // ── YOI-100: writings from another account ──────────────────────────
+
+    private val charm = BacklinkTarget.Album(
+        id = MediaId.spotify("sp-charm"),
+        title = "Charm",
+        artist = "Clairo",
+        tracks = listOf(BacklinkTrack(MediaId.spotify("sp-juna"), "Juna", "Clairo")),
+    )
+
+    private fun accLink(kind: MentionKind, provider: String, id: String, title: String, account: String?) =
+        NoteMarkup.serializeMention(NoteMention(kind, provider, id, title, "Clairo", account = account))
+
+    private fun elsewhereWriting(id: String, text: String, at: Long, profile: String = "p-navidrome") = BacklinkWriting(
+        BacklinkSource.SongNote(id, MediaId.subsonic("t-$id"), "Song", "Artist", null, null, profileId = profile),
+        text,
+        at,
+    )
+
+    @Test
+    fun should_countAnotherAccountsNote_thatNamesThisAccountsAlbumOrItsSong() {
+        val writings = listOf(
+            elsewhereWriting("album", accLink(MentionKind.Album, "spotify", "sp-charm", "Charm", "sp-key"), at = 1L),
+            elsewhereWriting("song", accLink(MentionKind.Track, "spotify", "sp-juna", "Juna", "sp-key"), at = 2L),
+            // a Spotify id means the same album on every Spotify account, `acc` or not
+            elsewhereWriting("other-spotify", accLink(MentionKind.Album, "spotify", "sp-charm", "Charm", "sp-other"), at = 3L),
+            elsewhereWriting("no-acc", accLink(MentionKind.Album, "spotify", "sp-charm", "Charm", null), at = 4L),
+        )
+
+        val links = findBacklinks(writings, charm, accountKey = "sp-key")
+
+        assertEquals(listOf("no-acc", "other-spotify", "song", "album"), links.map { (it.source as BacklinkSource.SongNote).noteId })
+        assertTrue(links.all { it.source.profileId == "p-navidrome" })
+        assertEquals(listOf(0 until 5), links.last().marks)
+    }
+
+    @Test
+    fun should_notCountAnotherAccountsMention_ofItsOwnThings_byName() {
+        // the Navidrome account's own Charm (a Subsonic id), and one naming no server: they are not this Spotify album
+        val writings = listOf(
+            elsewhereWriting("own-album", accLink(MentionKind.Album, sub, "al-charm", "Charm", "nd-key"), at = 1L),
+            elsewhereWriting("old", accLink(MentionKind.Album, sub, "al-charm", "Charm", null), at = 2L),
+            elsewhereWriting("apple", accLink(MentionKind.Album, "applemusic", "1450", "Charm", null), at = 3L),
+        )
+
+        assertTrue(findBacklinks(writings, charm, accountKey = "sp-key").isEmpty())
+    }
+
+    @Test
+    fun should_countAnotherAccountsMention_ofThisServersSong_onlyWhenItsAccNamesThisServer() {
+        val writings = listOf(
+            elsewhereWriting("named", accLink(MentionKind.Album, sub, "al-weyes", "Titanic Rising", "s-home"), at = 1L, profile = "p-spotify"),
+            elsewhereWriting("studio", accLink(MentionKind.Album, sub, "al-weyes", "Titanic Rising", "s-studio"), at = 2L, profile = "p-spotify"),
+            elsewhereWriting("unnamed", accLink(MentionKind.Album, sub, "al-weyes", "Titanic Rising", null), at = 3L, profile = "p-spotify"),
+        )
+
+        val ids = findBacklinks(writings, titanic, accountKey = "s-home").map { (it.source as BacklinkSource.SongNote).noteId }
+
+        assertEquals(listOf("named"), ids)
+        // without this account's key nothing from another account is taken for a server's id
+        assertTrue(findBacklinks(writings, titanic, accountKey = null).isEmpty())
+    }
+
+    @Test
+    fun should_listANoteWrittenInAnotherAccount_onThisAccountsAlbum() = runTest {
+        // Written in the Navidrome account, naming the Spotify account's album; read on the Spotify account.
+        val mention = accLink(MentionKind.Album, "spotify", "sp-charm", "Charm", "sp-key")
+        database.songNoteDao().insert(songNote("nav-note", "t-1", "像 $mention 的夏天", profile = "p-navidrome", createdAt = 7L))
+        database.songNoteDao().insert(songNote("nav-plain", "t-1", "no link", profile = "p-navidrome"))
+        database.playHistoryDao().insert(play("t-1", "al-nav", "Navidrome Album", "Artist").copy(profileId = "p-navidrome", coverArtId = "nav-cover"))
+        val active = MutableStateFlow<String?>("p-spotify")
+
+        val links = NoteBacklinkRepository(database.noteMentionDao(), active) { if (it == "p-spotify") "sp-key" else null }
+            .observe(charm).first()
+
+        val note = links.single().source as BacklinkSource.SongNote
+        assertEquals("nav-note", note.noteId)
+        assertEquals("p-navidrome", note.profileId)
+        assertEquals(MediaId.subsonic("al-nav"), note.albumId)
+        assertEquals("nav-cover", note.coverKey)
+
+        // read in the Navidrome account itself, the same note is its own (no account marked)
+        active.value = "p-navidrome"
+        val own = NoteBacklinkRepository(database.noteMentionDao(), active).observe(
+            BacklinkTarget.Album(MediaId.spotify("sp-charm"), "Charm", "Clairo"),
+        ).first()
+        assertEquals(null, own.single().source.profileId)
+    }
+
+    @Test
+    fun should_findAnotherAccountsPlayedCover_byStoredOrLegacyId() = runTest {
+        val dao = database.noteMentionDao()
+        database.playHistoryDao().insert(play("t-1", "al-1", "Charm", "Clairo").copy(profileId = "p-navidrome", coverArtId = "c-1"))
+        database.playHistoryDao().insert(
+            play("subsonic:t-2", "subsonic:al-2", "Juna", "Clairo").copy(profileId = "p-navidrome", coverArtId = "c-2"),
+        )
+
+        assertEquals("c-1", dao.playedTrackCover("p-navidrome", sub, "t-1"))
+        assertEquals("c-1", dao.playedAlbumCover("p-navidrome", sub, "al-1"))
+        assertEquals("c-2", dao.playedTrackCover("p-navidrome", sub, "t-2"))
+        assertEquals("c-2", dao.playedAlbumCover("p-navidrome", sub, "al-2"))
+        assertEquals(null, dao.playedTrackCover("p-spotify", sub, "t-1"))
     }
 
     // ── fixtures ────────────────────────────────────────────────────────

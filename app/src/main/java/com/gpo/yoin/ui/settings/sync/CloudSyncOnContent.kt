@@ -66,6 +66,7 @@ import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.LocalSettingsRowShape
 import com.gpo.yoin.ui.settings.SettingsGroup
@@ -419,7 +420,7 @@ private fun LocationHero(who: String, onChange: () -> Unit) {
                 modifier = Modifier.size(26.dp),
             )
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.weight(1f).seamFade(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 stringResource(R.string.settings_sync_location_label),
                 style = MaterialTheme.typography.labelMedium,
@@ -498,7 +499,8 @@ private fun SyncStatusRow(state: CloudSyncState, now: Long, onSyncNow: () -> Uni
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .animateContentSize(YoinMotion.spatialSpring()),
+                    .animateContentSize(YoinMotion.spatialSpring())
+                    .seamFade(),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(text.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -545,7 +547,7 @@ internal fun ActionPanel(text: String, actions: @Composable () -> Unit) {
             .padding(start = SettingsRowTextInset, end = 16.dp, top = 14.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(text = text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(text = text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.seamFade())
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { actions() }
     }
 }
@@ -586,7 +588,7 @@ private fun CloudAccountCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AccountGlyph(account.provider)
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f).seamFade(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     TitleWithPill(
                         title = account.displayName,
                         pill = if (account.cloudOnly) {
@@ -890,7 +892,7 @@ internal fun DestructiveItem(
             Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f).seamFade(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(text = title, style = MaterialTheme.typography.titleMedium, color = color)
                 if (summary != null) {
                     Text(text = summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

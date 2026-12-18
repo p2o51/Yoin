@@ -92,7 +92,8 @@
     </plurals>
 
     <string name="home_widget_basis_tracks">Based on %1$d/%2$d tracks</string>
-    <string name="home_widget_rating_na">N/A</string>
+    <!-- A missing score reads N/A in every language, as on Memories and album pages (YOI-101). -->
+    <string name="home_widget_rating_na" translatable="false">N/A</string>
     <plurals name="home_unit_songs">
         <item quantity="one">song</item>
         <item quantity="other">songs</item>
@@ -311,7 +312,7 @@
     <string name="tip_done">Done</string>
     <string name="home_spotify_elsewhere_cd">Playing on Spotify: %1$s, %2$s. Switch to Spotify</string>
     <string name="home_tip_spotify_elsewhere_title">Switch to Spotify</string>
-    <string name="home_tip_spotify_elsewhere">While in another account, if Spotify is playing or paused on a song, tap the pill at the top of Home to switch to it</string>
+    <string name="home_tip_spotify_elsewhere">While in another account, if Spotify is playing or paused on a song, tap the pill at the top of Home to switch to that Spotify account</string>
     <string name="home_tip_ai_services_title">Online AI</string>
     <string name="home_tip_ai_services">Choose Gemini, DeepSeek, Qwen, or a Custom service in Settings &gt; Smart assist &gt; Online AI, switch between Good and Best, or tap Try a song to test it out</string>
     <!-- 2026-12-04: the Inbox (copy: Rebecca). -->
@@ -321,5 +322,5 @@
     <string name="tip_inbox_step_2">Paste a link, share from a music app, or scan an album barcode</string>
     <string name="tip_inbox_step_3">Tap an item to find it across your accounts</string>
     <string name="tip_inbox_step_4">Swipe left to add straight to Library</string>
-    <string name="tip_inbox_step_5">Swipe right to archive and keep things tidy</string>
+    <string name="tip_inbox_step_5">Swipe right to archive</string>
 </resources>

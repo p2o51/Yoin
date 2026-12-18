@@ -21,10 +21,10 @@ import '../library/library_screen.dart';
 import '../library/library_collection.dart' show LibraryLayout;
 import '../library/library_stores.dart' show libraryLayoutProvider, libraryOpenStoreProvider;
 import '../library/library_strings.dart';
+import '../library/library_tab_chip.dart';
 import '../library/library_view_model.dart';
 import '../shell/shell_state.dart';
 import '../shell/yoin_section.dart';
-import '../ui/component/expressive_segment_chip.dart';
 import 'demo_data.dart';
 import 'demo_phone.dart';
 import 'demo_steps.dart';
@@ -114,7 +114,7 @@ class _LibraryCollectionDemoState extends State<LibraryCollectionDemo> {
 
   /// The chip for [tab], as the row draws it.
   bool Function(Widget) _chip(LibraryStrings strings, LibraryTab tab) =>
-      (w) => w is ExpressiveSegmentChip && w.label == libraryTabLabel(strings, tab);
+      (w) => w is LibraryTabChip && w.label == libraryTabLabel(strings, tab);
 
   Future<void> _script(DemoFinger f) async {
     final strings = LibraryStrings.of(context);

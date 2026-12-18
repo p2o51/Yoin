@@ -229,7 +229,7 @@ final class SpotifyIssueTests: XCTestCase {
         XCTAssertEqual(SpotifyIssues.Issue.appMissing.label, zh ? "安装 Spotify" : "Install Spotify")
         XCTAssertEqual(SpotifyIssues.Issue.premiumRequired.label, zh ? "需要 Premium" : "Premium required")
         XCTAssertEqual(SpotifyIssues.Issue.appMissing.message,
-                       zh ? "请安装 Spotify 应用以播放 Spotify 曲目。" : "Install the Spotify app to play Spotify tracks.")
+                       zh ? "播放 Spotify 的歌需要安装 Spotify 应用。" : "Install the Spotify app to play Spotify tracks.")
         XCTAssertEqual(SpotifyIssues.Issue.premiumRequired.message,
                        zh ? "应用内播放需要 Spotify Premium。" : "Spotify Premium is required for in-app playback.")
     }
@@ -241,7 +241,7 @@ final class SpotifyIssueTests: XCTestCase {
         let table = try XCTUnwrap(NSDictionary(contentsOf: url) as? [String: String])
         XCTAssertEqual(table["Install Spotify"], "安装 Spotify")
         XCTAssertEqual(table["Premium required"], "需要 Premium")
-        XCTAssertEqual(table["Install the Spotify app to play Spotify tracks."], "请安装 Spotify 应用以播放 Spotify 曲目。")
+        XCTAssertEqual(table["Install the Spotify app to play Spotify tracks."], "播放 Spotify 的歌需要安装 Spotify 应用。")
     }
 
     nonisolated static func pixel() -> String {

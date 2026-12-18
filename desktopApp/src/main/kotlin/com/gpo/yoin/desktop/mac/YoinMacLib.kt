@@ -47,9 +47,39 @@ interface YoinMacLib : Library {
     // Accessibility.swift: System Settings › Accessibility › Display › Reduce motion (1 on, 0 off).
     fun yoin_reduce_motion(): Int
 
+    // BackgroundApp.swift: another app (the Spotify app) started and kept in the background (spotify/SpotifyBackground.kt).
+    fun yoin_app_installed(bundleId: String): Int
+    fun yoin_app_launch_hidden(bundleId: String, timeoutMs: Int): Int
+    fun yoin_app_state(bundleId: String): Int
+    fun yoin_app_hide(bundleId: String): Int
+    fun yoin_seconds_since_input(): Double
+
+    // Sing (Sing/ in the Swift package, player/sing/ here): Lyra-Sing-Lite on Core ML, the song's decoder, and the live tap
+    // that takes the vocal out of what the AV engine plays.
+    fun yoin_sing_model_open(packagePath: String, compiledDir: String, computeUnits: Int): Long
+    fun yoin_sing_model_run(handle: Long, input: FloatArray, output: FloatArray): Int
+    fun yoin_sing_model_close(handle: Long)
+    fun yoin_sing_decoder_open(url: String, startMs: Long): Long
+    fun yoin_sing_decoder_rate(handle: Long): Int
+    fun yoin_sing_decoder_estimated_frames(handle: Long): Long
+    fun yoin_sing_decoder_read(handle: Long, left: FloatArray, right: FloatArray, max: Int, startOut: LongArray): Int
+    fun yoin_sing_decoder_close(handle: Long)
+    fun yoin_sing_bind(url: String, path: String, sampleRate: Int, frames: Long): Long
+    fun yoin_sing_mark_ready(id: Long, from: Long, to: Long)
+    fun yoin_sing_unbind()
+    fun yoin_sing_set_armed(on: Int)
+    fun yoin_sing_set_level(gain: Float, rampMs: Int, curve: Int, cutIn: Int)
+    fun yoin_sing_status(): Int
+    fun yoin_sing_describe(timeout: Int): Pointer?
+
     fun yoin_am_developer_token(timeout: Int): Pointer?
     fun yoin_am_user_token(timeout: Int): Pointer?
     fun yoin_free(p: Pointer?)
+
+    // The Inbox's pictures (TextReading.swift): text read with Vision, word breaks, HEIC → JPEG. Blocking.
+    fun yoin_text_read(path: String, languages: String): Pointer?
+    fun yoin_text_words(text: String, language: String): Pointer?
+    fun yoin_image_to_jpeg(path: String, outPath: String, maxPixel: Int): Int
 
     // The spike's MusicKit calls (MusicKitSpike.swift): blocking, status codes + last message.
     fun yoin_mk_last_message(): String?

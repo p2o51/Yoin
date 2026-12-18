@@ -58,8 +58,8 @@ void main() {
       friends: const {_qq},
     );
     expect(state.cards.map((s) => s.service), [_qq, _apple, _netease]);
-    // Without friends: found first.
-    expect(state.copyWith(friends: const {}).cards.map((s) => s.service), [_apple, _qq, _netease]);
+    // Without friends: the panel's order, whatever each one found.
+    expect(state.copyWith(friends: const {}).cards.map((s) => s.service), [_qq, _apple, _netease]);
   });
 
   test('should_askOnce_onlyAfterTheLanding_andNeverAfterAnAnswerOrSkip', () {

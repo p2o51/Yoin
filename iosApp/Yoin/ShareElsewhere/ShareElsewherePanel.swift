@@ -5,13 +5,17 @@ import UIKit
  * Long-press Share's panel (docs/share-elsewhere.md; Android ui/shareelsewhere): the app-tiles direction the owner
  * chose (2026-12-02, direction C in its compact first form). From the top: a short title, the pinned reference (a tap
  * turns it into the search field), song.link's banner, then two columns of tiles (more on wide windows), one per
- * service: the services that found something, the ones still searching, the failed and the empty. Services Yoin
- * can't search are rows below; nothing found anywhere is one short line with "Share title and artist only".
+ * service in the listener's fixed order (their friends' apps first); nothing found anywhere adds one short line with
+ * "Share title and artist only" under them.
  *
  * A tile: its mark top-left with its two icon buttons on the mark's centre line top-right (Search outlined: re-pick;
  * Share filled: sends what the tile shows), its name, then the match (a small cover beside its title and length) at
- * the bottom and "N more" under it (its line kept even when empty). One 16 pt inset; tiles in a row take the taller
- * one's height, so the matches line up. Holding a tile: Copy link / Open in browser.
+ * the bottom and "N more" under it. One 16 pt inset. Holding a tile: Copy link / Open in browser.
+ *
+ * Steady while it fills (owner 2026-12-16, YOI-99): every tile is there from the first frame, in its place and at its
+ * final size, its skeleton holding the room of the tallest match (`sizer`). An answer cross-fades into the tile in
+ * place (`ShareTile.fill`; a plain swap under Reduce Motion); nothing moves, nothing grows, no tile overtakes another.
+ * A service with nothing, or one Yoin can't search, keeps its tile, quietly.
  */
 
 /// What the panel's controls do; the presenter wires them to the share sheet, the pasteboard and the browser.
@@ -42,6 +46,13 @@ enum ShareTile {
     static let staggerStep = 0.045
     static let maxStaggerSteps = 8
     static let staggerRise: CGFloat = 18
+    /// An answer's cross-fade into its tile (Android YoinMotion.FILL_IN_PLACE_MS): standard easing, ~200–250 ms.
+    static let fillDuration = 0.22
+
+    /// The cross-fade, or none under Reduce Motion (a plain swap).
+    static func fill(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .timingCurve(0.2, 0, 0, 1, duration: fillDuration)
+    }
 
     /// Two columns on a phone, more where a 168 pt tile fits.
     static func columns(width: CGFloat) -> Int {
@@ -78,38 +89,43 @@ struct ShareTilesLayout: View {
     var state: ShareElsewhereState
     var scheme: CoverScheme
     var actions: ShareElsewhereActions
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        // Nothing anywhere: no grid of empty tiles, one nothing-found line instead.
-        let slots = state.nothingFound ? [] : state.cards
+        let slots = state.tiles
+        // song.link's place is held while its page is read, so the grid doesn't drop when it lands.
+        let bannerHeld = !state.queryEdited && state.aggregate != .unavailable
         GeometryReader { geo in
             let columns = ShareTile.columns(width: geo.size.width)
             ScrollView {
                 VStack(spacing: ShareTile.gap) {
-                    var order = 0
-                    if let card = state.aggregateCard {
-                        AggregateBanner(url: card.url, serviceCount: card.serviceCount, scheme: scheme, actions: actions)
-                            .staggerIn(next(&order))
+                    if bannerHeld {
+                        AggregateBanner(card: state.aggregateCard, scheme: scheme, actions: actions)
+                            .staggerIn(0)
                             .padding(.bottom, 4)
+                            .transition(.opacity)
                     }
                     ForEach(Array(rows(slots, columns).enumerated()), id: \.offset) { r, row in
                         HStack(alignment: .top, spacing: ShareTile.gap) {
                             ForEach(Array(row.enumerated()), id: \.element.service) { c, slot in
                                 ServiceTile(slot: slot, state: state, scheme: scheme, actions: actions)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .staggerIn((state.aggregateCard == nil ? 0 : 1) + r * columns + c)
+                                    .staggerIn((bannerHeld ? 1 : 0) + r * columns + c)
                                     .demoTarget("shareTile.\(slot.service.storageName)")
                             }
                             ForEach(0..<(columns - row.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity) }
                         }
-                        // Every tile in a row takes the tallest one's height.
                         .fixedSize(horizontal: false, vertical: true)
                     }
-                    if state.nothingFound { ShareNothingFound(state: state, scheme: scheme, actions: actions) }
-                    if !state.webOnly.isEmpty {
-                        ShareWebSearchGroup(slots: state.webOnly, scheme: scheme, actions: actions).padding(.top, 8)
+                    // The services Yoin can't search: rows under the grid, already final, so they never move (YOI-99).
+                    if !state.rows.isEmpty {
+                        ShareWebRows(slots: state.rows, scheme: scheme, actions: actions)
+                            .staggerIn((bannerHeld ? 1 : 0) + slots.count)
+                            .padding(.top, 4)
                     }
-                    if state.phase == .done && state.cards.contains(where: { $0.result.candidates != nil }) {
+                    // What can only come at the end goes last, under everything that was already there.
+                    if state.nothingFound { ShareNothingFound(state: state, scheme: scheme, actions: actions) }
+                    if state.phase == .done && state.tiles.contains(where: { $0.result.candidates != nil }) {
                         Text("shareElsewhere.holdHint", comment: "Android share_elsewhere_hold_hint")
                             .yoinRole(Tokens.type.labelMedium)
                             .foregroundStyle(scheme.onSurfaceVariant.opacity(0.7))
@@ -121,15 +137,10 @@ struct ShareTilesLayout: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
                 .padding(.bottom, 24)
-                .animation(Yoin.spatial, value: state.cards.map(\.service))
+                .animation(ShareTile.fill(reduceMotion: reduceMotion), value: bannerHeld)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-    }
-
-    private func next(_ order: inout Int) -> Int {
-        defer { order += 1 }
-        return order
     }
 
     private func rows(_ slots: [ServiceSlot], _ columns: Int) -> [[ServiceSlot]] {
@@ -138,19 +149,21 @@ struct ShareTilesLayout: View {
 }
 
 /// song.link's page for every app, across the top: the pick for a group chat. View (outlined) and Share (filled).
+/// `card` nil: the page is still being read; the banner stands at its size with its link line as a skeleton and no
+/// buttons, and the link and buttons fade in when it lands.
 private struct AggregateBanner: View {
-    var url: String
-    var serviceCount: Int?
+    var card: (url: String, serviceCount: Int?)?
     var scheme: CoverScheme
     var actions: ShareElsewhereActions
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var host: String {
+    private func host(_ url: String) -> String {
         let s = url.hasPrefix("https://") ? String(url.dropFirst(8)) : url
         return String(s.split(separator: "/", maxSplits: 1).first ?? Substring(s))
     }
 
     var body: some View {
-        Button { actions.onShareAggregate(url) } label: {
+        Button { if let card { actions.onShareAggregate(card.url) } } label: {
             HStack(spacing: 12) {
                 YoinIcon("link", size: 20)
                     .frame(width: ShareTile.badge, height: ShareTile.badge)
@@ -164,36 +177,106 @@ private struct AggregateBanner: View {
                         .yoinRole(Tokens.type.bodySmall)
                         .foregroundStyle(scheme.onSecondaryContainer.opacity(0.8))
                         .lineLimit(2)
-                    HStack(alignment: .firstTextBaseline, spacing: Tokens.metaLine.GROUP_GAP.cg) {
-                        Text(verbatim: host).opacity(Tokens.metaLine.MUTED_ALPHA)
-                        if let serviceCount {
-                            HStack(alignment: .firstTextBaseline, spacing: Tokens.metaLine.INNER_GAP.cg) {
-                                Text(verbatim: "\(serviceCount)").monospacedDigit().fontWeight(.medium)
-                                Text("shareElsewhere.aggregateUnit", comment: "Android share_elsewhere_aggregate_unit")
-                                    .opacity(Tokens.metaLine.MUTED_ALPHA)
+                    // The link line's room, whatever fills it.
+                    Text(verbatim: " ")
+                        .yoinRole(Tokens.type.labelSmall)
+                        .hidden()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(alignment: .leading) {
+                            ZStack(alignment: .leading) {
+                                if let card {
+                                    linkLine(card).transition(.opacity)
+                                } else {
+                                    ShareSkeleton { alpha in
+                                        ShareSkeletonBlock(width: 96, height: 10, alpha: alpha, scheme: scheme)
+                                    }
+                                    .transition(.opacity)
+                                }
                             }
                         }
-                    }
-                    .yoinRole(Tokens.type.labelSmall)
-                    .lineLimit(1)
-                    .padding(.top, 2)
+                        .padding(.top, 2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                ShareIconPair(scheme: scheme,
-                              secondary: ("launch", String(localized: "shareElsewhere.view", defaultValue: "View")),
-                              onSecondary: { actions.onOpen(url) },
-                              primary: ("share", ShareElsewhereCopy.shareOn("song.link")),
-                              onPrimary: { actions.onShareAggregate(url) })
+                // The buttons' room is kept while there is nothing to press yet.
+                ZStack(alignment: .trailing) {
+                    if let card {
+                        ShareIconPair(scheme: scheme,
+                                      secondary: ("launch", String(localized: "shareElsewhere.view", defaultValue: "View")),
+                                      onSecondary: { actions.onOpen(card.url) },
+                                      primary: ("share", ShareElsewhereCopy.shareOn("song.link")),
+                                      onPrimary: { actions.onShareAggregate(card.url) })
+                            .transition(.opacity)
+                    }
+                }
+                .frame(width: ShareTile.button * 2 + 6, height: ShareTile.button, alignment: .trailing)
             }
             .foregroundStyle(scheme.onSecondaryContainer)
             .padding(ShareTile.inset)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(scheme.secondaryContainer, in: .rect(cornerRadius: ShareTile.radius, style: .continuous))
             .contentShape(.rect(cornerRadius: ShareTile.radius, style: .continuous))
+            .animation(ShareTile.fill(reduceMotion: reduceMotion), value: card?.url)
         }
-        .buttonStyle(PressScale())
-        .shareTargetMenu(url: url, actions: actions)
+        .buttonStyle(TilePress(enabled: card != nil))
+        .shareTargetMenu(url: card?.url, actions: actions)
         .accessibilityHint(Text("shareElsewhere.aggregateBody", comment: "Android share_elsewhere_aggregate_body"))
+    }
+
+    private func linkLine(_ card: (url: String, serviceCount: Int?)) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.metaLine.GROUP_GAP.cg) {
+            Text(verbatim: host(card.url)).opacity(Tokens.metaLine.MUTED_ALPHA)
+            if let serviceCount = card.serviceCount {
+                HStack(alignment: .firstTextBaseline, spacing: Tokens.metaLine.INNER_GAP.cg) {
+                    Text(verbatim: "\(serviceCount)").monospacedDigit().fontWeight(.medium)
+                    Text("shareElsewhere.aggregateUnit", comment: "Android share_elsewhere_aggregate_unit")
+                        .opacity(Tokens.metaLine.MUTED_ALPHA)
+                }
+            }
+        }
+        .yoinRole(Tokens.type.labelSmall)
+        .lineLimit(1)
+    }
+}
+
+/// A tile's or the banner's press: the dip only where a tap does something.
+private struct TilePress: ButtonStyle {
+    var enabled: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(enabled && configuration.isPressed ? 0.96 : 1)
+            .animation(Yoin.spatialFast, value: configuration.isPressed)
+            .pointerHighlight(.lift)
+    }
+}
+
+/// What a tile shows. The tile stays; its face cross-fades from one to the next.
+private enum TileFace: Hashable {
+    /// Still searching: the skeleton.
+    case searching
+    /// The match it shares (the listener's pick, else the best) and how many others there are.
+    case match(ShareCandidate, more: Int)
+    case failed(ShareFailure)
+    /// Searched, nothing came back.
+    case notFound
+    /// Yoin can't search it: the tile opens the service's own search.
+    case onWeb(String)
+
+    /// What a hold copies or opens: the match's link.
+    var shareURL: String? {
+        if case .match(let candidate, _) = self { return candidate.url }
+        return nil
+    }
+
+    /// Which face, whatever it holds: a new pick changes what Share sends, not the buttons.
+    var kind: Int {
+        switch self {
+        case .searching: 0
+        case .match: 1
+        case .failed: 2
+        case .notFound: 3
+        case .onWeb: 4
+        }
     }
 }
 
@@ -203,53 +286,110 @@ private struct ServiceTile: View {
     var scheme: CoverScheme
     var actions: ShareElsewhereActions
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var name: String { ShareElsewhereCopy.serviceName(slot.service) }
     private var searchLabel: String { String(localized: "shareElsewhere.search", defaultValue: "Search") }
 
-    var body: some View {
+    private var face: TileFace {
         switch slot.result {
-        case .found(let candidates):
-            if let shown = state.shown(slot.service) { found(shown, more: candidates.count - 1) } else { skeleton }
-        case .failed(let reason):
-            frame(wash: false) {
-                top {
-                    ShareIconPair(scheme: scheme, secondary: ("search", searchLabel), onSecondary: { actions.onRepick(slot.service) },
-                                  primary: ("replay", String(localized: "shareElsewhere.retry", defaultValue: "Retry")),
-                                  onPrimary: { actions.onRetry(slot.service) }, primaryTonal: true)
-                }
-                nameLine
-                Spacer(minLength: 12)
-                note(reason == .rateLimited ? String(localized: "shareElsewhere.rateLimited", defaultValue: "Busy, try again")
-                                            : String(localized: "shareElsewhere.failed", defaultValue: "Couldn't load"))
-            }
-        case .empty:
-            frame(wash: false) {
-                top {
-                    ShareIconPair(scheme: scheme, secondary: ("search", searchLabel), onSecondary: { actions.onRepick(slot.service) },
-                                  primary: nil, onPrimary: {})
-                }
-                nameLine
-                Spacer(minLength: 12)
-                note(String(localized: "shareElsewhere.noResults", defaultValue: "No results"))
-            }
-        default:
-            skeleton
+        case .loading: .searching
+        case .found(let candidates): state.shown(slot.service).map { .match($0, more: candidates.count - 1) } ?? .searching
+        case .failed(let reason): .failed(reason)
+        case .empty: .notFound
+        case .searchOnWeb(let url): .onWeb(url)
         }
     }
 
-    private func found(_ shown: ShareCandidate, more: Int) -> some View {
-        Button { actions.onShare(shown) } label: {
-            frame(wash: true) {
+    var body: some View {
+        let face = self.face
+        let fill = ShareTile.fill(reduceMotion: reduceMotion)
+        Button { tap(face) } label: {
+            frame(wash: face.kind == 1) {
                 top {
-                    ShareIconPair(scheme: scheme, secondary: ("search", searchLabel), onSecondary: { actions.onRepick(slot.service) },
-                                  primary: ("share", ShareElsewhereCopy.shareOn(name)),
-                                  onPrimary: { actions.onShare(shown) })
+                    ZStack(alignment: .trailing) {
+                        buttons(face).id(face.kind).transition(.opacity)
+                    }
+                    .animation(fill, value: face.kind)
                 }
                 nameLine
                 Spacer(minLength: 12)
+                ZStack(alignment: .bottomLeading) {
+                    sizer
+                    ZStack(alignment: .bottomLeading) {
+                        lower(face).id(face).transition(.opacity)
+                    }
+                    .animation(fill, value: face)
+                }
+            }
+            .animation(fill, value: face.kind == 1)
+        }
+        .buttonStyle(TilePress(enabled: tappable(face)))
+        .shareTargetMenu(url: face.shareURL, actions: actions)
+        .accessibilityElement(children: .contain)
+        .accessibilityRemoveTraits(tappable(face) ? [] : .isButton)
+    }
+
+    private func tappable(_ face: TileFace) -> Bool {
+        switch face {
+        case .match, .onWeb: true
+        default: false
+        }
+    }
+
+    private func tap(_ face: TileFace) {
+        switch face {
+        case .match(let candidate, _): actions.onShare(candidate)
+        case .onWeb(let url): actions.onOpen(url)
+        default: break
+        }
+    }
+
+    @ViewBuilder private func buttons(_ face: TileFace) -> some View {
+        switch face {
+        case .searching:
+            EmptyView()
+        case .match(let shown, _):
+            ShareIconPair(scheme: scheme, secondary: ("search", searchLabel), onSecondary: { actions.onRepick(slot.service) },
+                          primary: ("share", ShareElsewhereCopy.shareOn(name)),
+                          onPrimary: { actions.onShare(shown) })
+        case .failed:
+            ShareIconPair(scheme: scheme, secondary: ("search", searchLabel), onSecondary: { actions.onRepick(slot.service) },
+                          primary: ("replay", String(localized: "shareElsewhere.retry", defaultValue: "Retry")),
+                          onPrimary: { actions.onRetry(slot.service) }, primaryTonal: true)
+        case .notFound:
+            ShareIconPair(scheme: scheme, secondary: ("search", searchLabel), onSecondary: { actions.onRepick(slot.service) },
+                          primary: nil, onPrimary: {})
+        case .onWeb(let url):
+            ShareIconPair(scheme: scheme,
+                          secondary: ("launch", String(localized: "shareElsewhere.searchOn \(name)")),
+                          onSecondary: { actions.onOpen(url) }, primary: nil, onPrimary: {})
+        }
+    }
+
+    /// The tile's lower part, laid out from its bottom edge in the room `sizer` holds.
+    @ViewBuilder private func lower(_ face: TileFace) -> some View {
+        switch face {
+        case .searching:
+            VStack(alignment: .leading, spacing: 0) {
+                ShareSkeleton { alpha in
+                    HStack(spacing: ShareTile.coverGap) {
+                        ShareSkeletonBlock(width: ShareTile.cover, height: ShareTile.cover, alpha: alpha, scheme: scheme,
+                                           radius: Tokens.shape.THUMB.cg)
+                        VStack(alignment: .leading, spacing: 6) {
+                            ShareSkeletonBlock(width: 84, height: 12, alpha: alpha, scheme: scheme)
+                            ShareSkeletonBlock(width: 48, height: 10, alpha: alpha, scheme: scheme)
+                        }
+                    }
+                }
+                // "N more"'s line, so the bars sit where the match will.
+                Color.clear.frame(height: 8 + ShareTile.moreHeight)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: name))
+        case .match(let shown, let more):
+            VStack(alignment: .leading, spacing: 0) {
                 ShareTileMatch(candidate: shown, subject: state.subject, scheme: scheme)
-                // Always this one line's room, so the matches of a row sit at one height.
                 ZStack(alignment: .leading) {
                     if more > 0 {
                         Button { actions.onRepick(slot.service) } label: {
@@ -264,31 +404,38 @@ private struct ServiceTile: View {
                 .frame(height: ShareTile.moreHeight, alignment: .leading)
                 .padding(.top, 8)
             }
+        case .failed(let reason):
+            note(reason == .rateLimited ? String(localized: "shareElsewhere.rateLimited", defaultValue: "Busy, try again")
+                                        : String(localized: "shareElsewhere.failed", defaultValue: "Couldn't load"))
+        case .notFound:
+            note(String(localized: "shareElsewhere.noResults", defaultValue: "No results"))
+        case .onWeb:
+            note(String(localized: "shareElsewhere.searchInApps", defaultValue: "Search in the app"))
         }
-        .buttonStyle(PressScale())
-        .shareTargetMenu(url: shown.url, actions: actions)
-        .accessibilityElement(children: .contain)
-        .transition(.opacity)
     }
 
-    private var skeleton: some View {
-        frame(wash: false) {
-            top { EmptyView() }
-            nameLine
-            Spacer(minLength: 12)
-            ShareSkeleton { alpha in
-                HStack(spacing: ShareTile.coverGap) {
-                    ShareSkeletonBlock(width: ShareTile.cover, height: ShareTile.cover, alpha: alpha, scheme: scheme,
-                                  radius: Tokens.shape.THUMB.cg)
-                    VStack(alignment: .leading, spacing: 6) {
-                        ShareSkeletonBlock(width: 84, height: 12, alpha: alpha, scheme: scheme)
-                        ShareSkeletonBlock(width: 48, height: 10, alpha: alpha, scheme: scheme)
+    /// The room of the tallest lower part a tile can show (a two-line title over a meta line with its badge, and "N
+    /// more" under them), measured in the tile's own type and never drawn: every face lays out inside it, so a tile
+    /// is one height from its skeleton to its answer, at any text size.
+    private var sizer: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: ShareTile.coverGap) {
+                Color.clear.frame(width: ShareTile.cover, height: ShareTile.cover)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: " ")
+                        .font(.gsf(Tokens.type.bodyMedium.size.cg, .medium))
+                        .lineLimit(2, reservesSpace: true)
+                    HStack(spacing: 6) {
+                        Text(verbatim: " ").yoinRole(Tokens.type.bodySmall)
+                        ShareSameRecordingBadge(scheme: scheme, withIcon: false)
                     }
                 }
             }
+            Color.clear.frame(height: ShareTile.moreHeight).padding(.top, 8)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: name))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .hidden()
+        .accessibilityHidden(true)
     }
 
     /// The tile's surface (a faint wash of the service's colour once it has a match) and its one inset.
@@ -301,7 +448,6 @@ private struct ServiceTile: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(fill, in: .rect(cornerRadius: ShareTile.radius, style: .continuous))
             .contentShape(.rect(cornerRadius: ShareTile.radius, style: .continuous))
-            .animation(Yoin.effects, value: wash)
     }
 
     /// Row 1: the service's mark, and the tile's icon buttons on its centre line.
@@ -591,13 +737,16 @@ struct ShareFlow: Layout {
 
 extension View {
     /// Copy link and Open in browser behind a hold (the system's context menu; VoiceOver lists them as actions).
-    func shareTargetMenu(url: String, actions: ShareElsewhereActions) -> some View {
+    /// Nil: nothing to copy yet, no menu.
+    func shareTargetMenu(url: String?, actions: ShareElsewhereActions) -> some View {
         contextMenu {
-            Button { actions.onCopy(url) } label: {
-                Label { Text("shareElsewhere.copyLink", comment: "Android share_elsewhere_copy_link") } icon: { Image("yoin.copy") }
-            }
-            Button { actions.onOpen(url) } label: {
-                Label { Text("shareElsewhere.openWeb", comment: "Android share_elsewhere_open_web") } icon: { Image("yoin.launch") }
+            if let url {
+                Button { actions.onCopy(url) } label: {
+                    Label { Text("shareElsewhere.copyLink", comment: "Android share_elsewhere_copy_link") } icon: { Image("yoin.copy") }
+                }
+                Button { actions.onOpen(url) } label: {
+                    Label { Text("shareElsewhere.openWeb", comment: "Android share_elsewhere_open_web") } icon: { Image("yoin.launch") }
+                }
             }
         }
     }
@@ -730,50 +879,9 @@ struct ShareSourceReference: View {
     }
 }
 
-// MARK: - Rows under the tiles
+// MARK: - Under the tiles
 
-/// Services Yoin can't search: one quiet group of "Search on …" rows that open the service's own search.
-struct ShareWebSearchGroup: View {
-    var slots: [ServiceSlot]
-    var scheme: CoverScheme
-    var actions: ShareElsewhereActions
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("shareElsewhere.searchInApps", comment: "Android share_elsewhere_search_in_apps")
-                .yoinRole(Tokens.type.labelLarge)
-                .foregroundStyle(scheme.onSurfaceVariant)
-                .padding(.leading, 4)
-                .accessibilityAddTraits(.isHeader)
-            VStack(spacing: 2) {
-                ForEach(Array(slots.enumerated()), id: \.element.service) { i, slot in
-                    if case .searchOnWeb(let url) = slot.result {
-                        Button { actions.onOpen(url) } label: {
-                            HStack(spacing: 12) {
-                                ShareServiceBadge(service: slot.service, scheme: scheme, size: 26)
-                                Text("shareElsewhere.searchOn \(ShareElsewhereCopy.serviceName(slot.service))",
-                                     comment: "Android share_elsewhere_search_on")
-                                    .yoinRole(Tokens.type.bodyMedium)
-                                    .foregroundStyle(scheme.onSurface)
-                                    .lineLimit(1)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                YoinIcon("launch", size: 18).foregroundStyle(scheme.onSurfaceVariant)
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(scheme.surfaceContainer, in: SheetSurface.segment(i, slots.count))
-                            .contentShape(SheetSurface.segment(i, slots.count))
-                        }
-                        .buttonStyle(PressScale())
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// Nothing anywhere: a short line, the text-only share, and where to change the words.
+/// Nothing anywhere (under the tiles, each saying so): a short line, the text-only share, and where to change the words.
 struct ShareNothingFound: View {
     var state: ShareElsewhereState
     var scheme: CoverScheme
@@ -800,20 +908,58 @@ struct ShareNothingFound: View {
                 .yoinRole(Tokens.type.bodySmall)
                 .foregroundStyle(scheme.onSurfaceVariant)
                 .multilineTextAlignment(.center)
-            if !state.empty.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text("shareElsewhere.noResults", comment: "Android share_elsewhere_no_results")
-                    Text(verbatim: state.empty.map(ShareElsewhereCopy.serviceName).joined(separator: "  "))
-                        .opacity(Tokens.metaLine.MUTED_ALPHA)
-                        .lineLimit(2)
-                }
-                .yoinRole(Tokens.type.labelMedium)
-                .foregroundStyle(scheme.onSurfaceVariant)
-                .padding(.top, 8)
-            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 28)
+    }
+}
+
+// MARK: - Rows
+
+/// The services Yoin can't search, as one group of full-width rows under the tiles (owner 2026-12-16, YOI-99): each
+/// its mark, its name and "Search in the app", opening the service's own search for the words. Final from the first
+/// frame (Android `WebSearchRows`).
+struct ShareWebRows: View {
+    var slots: [ServiceSlot]
+    var scheme: CoverScheme
+    var actions: ShareElsewhereActions
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ForEach(Array(slots.enumerated()), id: \.element.service) { i, slot in
+                let name = ShareElsewhereCopy.serviceName(slot.service)
+                let url: String? = if case .searchOnWeb(let url) = slot.result { url } else { nil }
+                Button { if let url { actions.onOpen(url) } } label: {
+                    HStack(spacing: 12) {
+                        ShareServiceBadge(service: slot.service, scheme: scheme, size: 32)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(verbatim: name)
+                                .yoinRole(Tokens.type.titleSmall, weight: .semibold)
+                                .foregroundStyle(scheme.onSurface)
+                                .lineLimit(1)
+                            Text(verbatim: String(localized: "shareElsewhere.searchInApps", defaultValue: "Search in the app"))
+                                .yoinRole(Tokens.type.bodySmall)
+                                .foregroundStyle(scheme.onSurfaceVariant)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Image("yoin.launch")
+                            .font(.system(size: 18))
+                            .foregroundStyle(scheme.onSurfaceVariant)
+                    }
+                    .padding(.horizontal, ShareTile.inset)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity)
+                    .background(scheme.surfaceContainerHigh, in: SheetSurface.segment(i, slots.count))
+                    .contentShape(SheetSurface.segment(i, slots.count))
+                }
+                .buttonStyle(.plain)
+                .pointerHighlight()
+                .disabled(url == nil)
+                .accessibilityLabel(Text(verbatim: String(localized: "shareElsewhere.searchOn \(name)")))
+                .demoTarget("shareRow.\(slot.service.storageName)")
+            }
+        }
     }
 }
 

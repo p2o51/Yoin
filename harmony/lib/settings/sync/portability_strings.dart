@@ -131,7 +131,7 @@ class PortabilityStrings {
   String get importSameAccount =>
       _zh ? '合并到此设备上的同一账号' : 'Merges into the same account on this device'; // settings_sync_import_same_account
   String get importCloudOnlyNote => _zh
-      ? '此设备未登录该账号，数据将保留在云端，登录后自动关联'
+      ? '此设备没有登录这个账号，数据会留在云端，登录后自动关联'
       : 'Not signed in on this device: the data stays in the cloud and links up when you sign in'; // settings_sync_import_cloud_only_note
   String get importChoose => _zh ? '选择导入目标' : 'Import destination'; // settings_sync_import_choose
   String get importKeepCloud => _zh ? '仅留在云端' : 'Keep in the cloud only'; // settings_sync_import_keep_cloud

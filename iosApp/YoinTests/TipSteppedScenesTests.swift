@@ -87,7 +87,7 @@ final class TipSteppedScenesTests: XCTestCase {
         XCTAssertFalse(Set(artists.cells.map(\.key)).intersection(allKeys).subtracting(["library-sort-row"]).isEmpty)
 
         let albums = shelf.model(filter: .albums, kind: .all)
-        XCTAssertEqual(albums.cells.prefix(2), [.head, .kindFilter], "Albums' release-kind tabs under the head row")
+        XCTAssertEqual(albums.cells.first, .head, "Albums' release kinds are its split pill's, not a line of the grid")
         XCTAssertEqual(shelf.kindFilters, [.all, .albums, .singlesAndEps, .compilations])
         let singles = shelf.model(filter: .albums, kind: .singlesAndEps)
         let kinds = singles.cells.compactMap { cell -> ReleaseKind? in

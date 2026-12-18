@@ -3,11 +3,11 @@ package com.gpo.yoin.player.sing
 import com.gpo.yoin.player.sing.SingFixtures.buffer
 import com.gpo.yoin.player.sing.SingFixtures.maxAbsError
 import com.gpo.yoin.player.sing.SingFixtures.toArray
-import com.gpo.yoin.player.sing.dsp.ChunkPlan
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec
-import com.gpo.yoin.player.sing.dsp.SeparationModel
-import com.gpo.yoin.player.sing.dsp.Stft
-import com.gpo.yoin.player.sing.dsp.VocalSeparator
+import com.gpo.yoin.shared.sing.dsp.ChunkPlan
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec
+import com.gpo.yoin.shared.sing.dsp.SeparationModel
+import com.gpo.yoin.shared.sing.dsp.Stft
+import com.gpo.yoin.shared.sing.dsp.VocalSeparator
 import java.nio.FloatBuffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals

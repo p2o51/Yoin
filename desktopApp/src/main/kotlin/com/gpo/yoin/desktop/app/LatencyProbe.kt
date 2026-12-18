@@ -230,8 +230,8 @@ object LatencyProbe {
         repeat(rounds) { round ->
             inputNanos = 0L
             resetCaches()
-            // Through Library, so Home is composed (and read) afresh after the reset.
-            app.nav.root(Route.Library)
+            // Through Settings, so Home is composed (and read) afresh after the reset.
+            app.nav.root(Route.Settings)
             delay(800)
             app.nav.root(Route.Home)
             delay(1_500)

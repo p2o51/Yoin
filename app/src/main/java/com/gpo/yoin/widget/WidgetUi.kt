@@ -84,6 +84,7 @@ internal object WidgetIntents {
     const val EXTRA_ENTITY = "widget_entity"
     const val EXTRA_ID = "widget_id"
     const val EXTRA_SESSION = "widget_memory_session"
+    const val EXTRA_LEDGER_KEY = "widget_memory_ledger_key"
 
     fun openDetail(context: Context, entity: WidgetEntity, id: MediaId): Intent =
         Intent(ACTION_OPEN_DETAIL, Uri.parse("yoin-widget://detail/${entity.name}/${Uri.encode(id.toString())}"))
@@ -92,10 +93,15 @@ internal object WidgetIntents {
             .putExtra(EXTRA_ID, id.toString())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
-    fun openMemory(context: Context, sessionId: Long): Intent =
+    /**
+     * A memory's tap. With [ledgerKey] (its album's ledger key) the shell opens All Memories on that album's card,
+     * its deck open; without it (an intent from before, the previews) Home's Memories at [sessionId].
+     */
+    fun openMemory(context: Context, sessionId: Long, ledgerKey: String? = null): Intent =
         Intent(ACTION_OPEN_MEMORY, Uri.parse("yoin-widget://memory/$sessionId"))
             .setComponent(ComponentName(context, MainActivity::class.java))
             .putExtra(EXTRA_SESSION, sessionId)
+            .apply { ledgerKey?.let { putExtra(EXTRA_LEDGER_KEY, it) } }
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
     /** The Inbox widget's keys: Library's Inbox, its sheet opened on [launch]'s way in. */

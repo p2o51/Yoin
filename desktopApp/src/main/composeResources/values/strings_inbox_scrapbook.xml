@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Inbox as a scrapbook on desktop (YOI-97, Android strings_inbox_image.xml): the drop area, days, pictures. -->
+<resources>
+    <string name="inbox_drop_title">Drop anything in here</string>
+    <string name="inbox_drop_release">Let go to keep it</string>
+    <string name="inbox_drop_paste">Paste</string>
+    <string name="inbox_drop_pick">Pick pictures</string>
+    <string name="inbox_drop_kept_failed">Couldn't keep that picture.</string>
+    <string name="inbox_drop_not_kept">Only pictures and audio files can be kept.</string>
+    <string name="inbox_day_today">Today</string>
+    <string name="inbox_day_yesterday">Yesterday</string>
+    <string name="inbox_day_pattern">MMM d</string>
+    <string name="inbox_day_pattern_year">MMM d, y</string>
+    <plurals name="inbox_day_count">
+        <item quantity="one">%1$d thing</item>
+        <item quantity="other">%1$d things</item>
+    </plurals>
+    <string name="inbox_image_screenshot">Screenshot</string>
+    <string name="inbox_image_photo">Photo</string>
+    <string name="inbox_image_open">Open picture</string>
+    <string name="inbox_image_more_songs">+%1$d</string>
+    <plurals name="inbox_image_found">
+        <item quantity="one">%1$d song found</item>
+        <item quantity="other">%1$d songs found</item>
+    </plurals>
+    <string name="inbox_image_not_image">Yoin can't open this picture</string>
+    <string name="inbox_image_too_large">This picture is too large (40 MB at most)</string>
+    <string name="inbox_image_section_found">Songs in it</string>
+    <string name="inbox_image_save">Save to library</string>
+    <string name="inbox_image_saved">In your library</string>
+    <string name="inbox_image_save_failed">Couldn't save it to your library.</string>
+    <string name="inbox_image_tear_off">Not this one</string>
+    <string name="inbox_image_torn">Taken off</string>
+    <string name="inbox_image_confirm">That's it</string>
+    <string name="inbox_image_elsewhere">Open in Library search</string>
+    <string name="inbox_image_google_search">Search Google</string>
+    <string name="inbox_image_search_hint">Search for a song</string>
+    <string name="inbox_image_search_none">No songs found</string>
+    <string name="inbox_image_no_account">Add a music account to search.</string>
+    <string name="inbox_image_open_file">Open picture file</string>
+    <string name="inbox_piece_fold">Fold</string>
+    <!-- The words read off a picture on a Mac (Vision) and 选词. -->
+    <string name="inbox_image_reading">Reading the words</string>
+    <string name="inbox_image_looking">Looking for songs</string>
+    <string name="inbox_image_section_review">Check these</string>
+    <string name="inbox_image_section_not_found">Not found</string>
+    <string name="inbox_image_search_this">Search for it</string>
+    <string name="inbox_image_tools_words">Pick words</string>
+    <string name="inbox_image_failed_body">Couldn't read it. Try Read again in the ⋯ menu.</string>
+    <string name="inbox_image_reread">Read again</string>
+    <string name="inbox_image_clear">Clear what was read</string>
+    <string name="inbox_image_copy_text">Copy text</string>
+    <string name="inbox_image_copied">Text copied</string>
+    <string name="inbox_image_look_again">Look again</string>
+    <string name="inbox_image_unsupported">This kind of picture can't be opened here. Save it as PNG or JPEG and try again.</string>
+    <string name="inbox_bigbang_characters">One by one</string>
+    <string name="inbox_bigbang_all">Select all</string>
+    <string name="inbox_bigbang_none">Clear</string>
+    <string name="inbox_bigbang_copy">Copy</string>
+    <string name="inbox_bigbang_field">Words to search</string>
+    <string name="inbox_bigbang_empty">No words read in this picture.</string>
+    <string name="inbox_bigbang_close">Close Pick words</string>
+    <!-- YOI-97: the field finds what is in the Inbox too, pictures by the words in them; a picture's songs into a playlist. -->
+    <string name="inbox_image_add_all">Add all to a playlist</string>
+    <string name="inbox_image_add_all_none">These songs aren't in the account in use</string>
+    <plurals name="inbox_image_add_all_count">
+        <item quantity="one">%1$d song to add</item>
+        <item quantity="other">%1$d songs to add</item>
+    </plurals>
+    <plurals name="inbox_image_add_all_left_out">
+        <item quantity="one">%1$d song isn't in this account and won't be added</item>
+        <item quantity="other">%1$d songs aren't in this account and won't be added</item>
+    </plurals>
+</resources>

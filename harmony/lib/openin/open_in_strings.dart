@@ -71,21 +71,21 @@ class OpenInStrings {
 
   // settings_music_links_share_body
   String get shareBody => _zh
-      ? '在其他应用的分享菜单里选择「在 Yoin 中打开」，即可直接传入歌曲或链接。'
+      ? '在其他应用的分享菜单里选「在 Yoin 中打开」，歌曲或链接会直接发到 Yoin。'
       : 'Choose "Open in Yoin" from the share menu in other apps to send a song or link straight to Yoin.';
 
   String get crossTitle => _zh ? '跨服务打开与搜索' : 'Open or search across services'; // settings_music_links_cross_title
 
   // settings_music_links_cross_body
   String get crossBody => _zh
-      ? '默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。'
+      ? '默认用当前的服务打开或搜索链接，也可以从卡片菜单换到其他账号。'
       : "Links open or search in your current service by default. You can switch to another account from the card's menu.";
 
   String get linkServicesLabel => _zh ? '支持的应用' : 'Supported apps'; // assist_link_services_label
 
   // assist_link_services_note
   String get linkServicesNote => _zh
-      ? '关闭后，不再识别该应用的剪贴板链接，也不会出现在「在 Yoin 中打开」里。'
+      ? '关掉的应用，它的链接在剪贴板和「在 Yoin 中打开」里都不再识别。'
       : "Links from apps you turn off won't be detected from the clipboard or Open in Yoin.";
 
   // The Paste card before the tap, and after a paste with no supported link: iOS's copy (Rebecca,

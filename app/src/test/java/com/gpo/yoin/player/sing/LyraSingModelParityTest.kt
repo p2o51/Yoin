@@ -6,9 +6,9 @@ import com.gpo.yoin.player.sing.SingFixtures.peak
 import com.gpo.yoin.player.sing.SingFixtures.slice
 import com.gpo.yoin.player.sing.SingFixtures.snrDb
 import com.gpo.yoin.player.sing.SingFixtures.toArray
-import com.gpo.yoin.player.sing.dsp.FullBandSeparator
-import com.gpo.yoin.player.sing.dsp.LiveVocalSeparator
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec
+import com.gpo.yoin.shared.sing.dsp.FullBandSeparator
+import com.gpo.yoin.shared.sing.dsp.LiveVocalSeparator
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec
 import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue

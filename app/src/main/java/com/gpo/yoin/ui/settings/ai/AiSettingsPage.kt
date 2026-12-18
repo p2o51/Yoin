@@ -90,6 +90,8 @@ import com.gpo.yoin.ui.component.ExpressiveTextField
 import com.gpo.yoin.ui.component.keepInViewAboveKeyboard
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
+import com.gpo.yoin.ui.component.seamDissolve
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.SecretTextField
 import com.gpo.yoin.ui.settings.answerLanguageName
@@ -190,7 +192,7 @@ internal fun AiSettingsPageBody(
                                 IconButton(onClick = {
                                     haptics.performClick()
                                     onOpenTiers()
-                                }, modifier = Modifier.handPointer()) {
+                                }, modifier = Modifier.handPointer().seamFade()) {
                                     Icon(
                                         YoinSymbols.Info,
                                         contentDescription = stringResource(R.string.ai_cd_tier_details),
@@ -224,7 +226,7 @@ internal fun AiSettingsPageBody(
                             modifier = Modifier.fillMaxWidth().keepInViewAboveKeyboard(),
                         )
                         val (linkText, url) = keyLink(provider)
-                        TextButton(onClick = { onOpenLink(url) }, modifier = Modifier.handPointer()) {
+                        TextButton(onClick = { onOpenLink(url) }, modifier = Modifier.handPointer().seamFade()) {
                             Text(linkText)
                             Spacer(Modifier.width(4.dp))
                             Icon(YoinSymbols.Launch, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -243,11 +245,11 @@ internal fun AiSettingsPageBody(
                 haptics.performClick()
                 onOpenTry()
             },
-            modifier = Modifier.fillMaxWidth().height(52.dp).then(tryModifier).handPointer(),
+            modifier = Modifier.fillMaxWidth().height(52.dp).then(tryModifier).seamDissolve().handPointer(),
         ) {
-            Icon(YoinSymbols.PlayCircle, contentDescription = null, modifier = Modifier.size(20.dp))
+            Icon(YoinSymbols.PlayCircle, contentDescription = null, modifier = Modifier.size(20.dp).seamFade())
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.ai_try))
+            Text(stringResource(R.string.ai_try), modifier = Modifier.seamFade())
         }
     }
 }
@@ -280,7 +282,7 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
         text = text,
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(start = 4.dp),
+        modifier = modifier.padding(start = 4.dp).seamFade(),
     )
 }
 
@@ -315,11 +317,12 @@ private fun ChoiceChip(
         contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
         modifier = modifier
             .height(height.dp)
+            .seamDissolve()
             .semantics { this.selected = selected; role = Role.RadioButton }
             .handPointer(),
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = horizontalPadding.dp)) {
-            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.seamFade())
         }
     }
 }
@@ -364,11 +367,13 @@ private fun TierCard(tier: AiTier, selected: Boolean, onClick: () -> Unit, modif
         contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
         modifier = modifier
             .height(84.dp)
+            .seamDissolve()
             .semantics { this.selected = selected; role = Role.RadioButton }
             .handPointer(),
     ) {
         Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.padding(horizontal = 18.dp)) {
-            Text(tierName(tier), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            val style = MaterialTheme.typography.headlineMedium
+            Text(tierName(tier), style = style, fontWeight = FontWeight.Bold, modifier = Modifier.seamFade(style.fontSize))
         }
     }
 }
@@ -508,7 +513,8 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
     val iconTurn by animateFloatAsState(turns * 180f, YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive), label = "flipTurn")
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(200.dp)) {
+        // The plot is a graphic (its labels are drawn on the canvas): under the bar it breaks up whole.
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(200.dp).seamDissolve()) {
             val density = LocalDensity.current
             val plot = density.chartPlot(Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()))
             // The names are measured here, not while drawing: where each goes depends on its size.
@@ -644,7 +650,7 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                         fade.using(SizeTransform { _, _ -> sizeSpring })
                     },
                     label = "chartLegend",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).seamFade(),
                 ) { shownSet ->
                     Legend(set = shownSet, dark = dark)
                 }
@@ -657,11 +663,11 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                     shape = CircleShape,
                     color = scheme.surfaceBright,
                     contentColor = scheme.onSurface,
-                    modifier = Modifier.handPointer(),
+                    modifier = Modifier.seamDissolve().handPointer(),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.height(36.dp).padding(horizontal = if (showText) 12.dp else 9.dp),
+                        modifier = Modifier.height(36.dp).padding(horizontal = if (showText) 12.dp else 9.dp).seamFade(),
                     ) {
                         Icon(
                             YoinSymbols.Refresh,
@@ -687,7 +693,7 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                 text = stringResource(R.string.ai_search_chart_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp).seamFade(),
             )
         }
     }
@@ -836,7 +842,7 @@ private fun CustomSection(state: AiSettingsState, actions: AiSettingsActions, on
                         stringResource(R.string.ai_models_error, error),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp),
+                        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp).seamFade(),
                     )
                 }
                 if (chips.isNotEmpty()) {
@@ -922,7 +928,7 @@ private fun CustomSection(state: AiSettingsState, actions: AiSettingsActions, on
                             modifier = Modifier.fillMaxWidth().keepInViewAboveKeyboard(),
                         )
                     }
-                    TextButton(onClick = { onOpenLink(searchKeyUrl(keyService)) }, modifier = Modifier.handPointer()) {
+                    TextButton(onClick = { onOpenLink(searchKeyUrl(keyService)) }, modifier = Modifier.handPointer().seamFade()) {
                         Text(searchKeyLink(keyService))
                         Spacer(Modifier.width(4.dp))
                         Icon(YoinSymbols.Launch, contentDescription = null, modifier = Modifier.size(16.dp))

@@ -33,9 +33,11 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -468,6 +470,17 @@ private fun QueryField(query: String, onSearch: (String) -> Unit) {
 }
 
 // ── Loading ────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Battery saver or low RAM (the reduced motion profile), or the system's "remove animations": a tile's result swaps
+ * in without its fade.
+ */
+@Composable
+internal fun rememberShareReducedMotion(): Boolean {
+    val profile = LocalMotionProfile.current
+    val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor
+    return profile == MotionProfile.AdaptiveReduced || scale == 0f
+}
 
 /** The skeleton's breathing alpha, shared so every placeholder pulses together. */
 @Composable

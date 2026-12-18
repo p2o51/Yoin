@@ -25,7 +25,7 @@
     <string name="player_spotify_unavailable">Spotify playback is unavailable.</string>
     <string name="player_spotify_asleep">Can\'t reach Spotify. Open it, come back, and this song plays.</string>
     <string name="player_spotify_opened">Spotify wasn\'t answering, so it\'s open now. Come back and this song plays.</string>
-    <string name="player_spotify_track_only_fallback">Spotify playback fell back to track-only mode. Open Settings → Spotify and reconnect to restore album / playlist context.</string>
+    <string name="player_spotify_track_only_fallback">Spotify can only play single songs right now. Reconnect in Settings → Spotify to play albums and playlists again.</string>
     <string name="player_spotify_needs_permission">Spotify needs permission in the Spotify app. Open Spotify, approve access if prompted, and try again.</string>
     <string name="player_spotify_needs_authorization">Spotify needs authorization in the Spotify app. Open Spotify and try again.</string>
     <string name="player_init_failed">Unable to initialize playback</string>

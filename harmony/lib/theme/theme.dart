@@ -22,21 +22,32 @@ ThemeData yoinTheme(Brightness brightness, {Color seed = yoinSeed}) {
     fontFamily: _family,
     textTheme: textTheme,
     splashFactory: InkSparkle.splashFactory,
+    // No shadow on hover or press anywhere (YOI-97; Android YoinButtons.kt): a filled button's hover lift, a FAB's
+    // rise from 6 to 8, a chip's press elevation, all held at rest.
+    filledButtonTheme: const FilledButtonThemeData(style: ButtonStyle(elevation: WidgetStatePropertyAll(0))),
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      elevation: 6,
+      focusElevation: 6,
+      hoverElevation: 6,
+      highlightElevation: 6,
+    ),
+    chipTheme: const ChipThemeData(pressElevation: 0),
   );
 }
 
 const String _family = 'GoogleSansFlex';
 const List<String> _cjkFallback = ['HarmonyOS Sans SC', 'HarmonyOS Sans', 'sans-serif'];
 
-/// Google Sans Flex at one weight, with opsz following the size (Type.kt).
+/// Google Sans Flex at one weight, with opsz following the size (Type.kt). [display] marks a title (D2,
+/// Type.kt GoogleSansFlexDisplay): at [TypeTokens.displayMinSize] and up it takes the display optical size.
 TextStyle gsf(
   double size, {
   int weight = 400,
   double? height,
   double letterSpacing = TypeTokens.letterSpacing,
   double round = 0,
+  bool display = false,
 }) {
-  final opsz = size.clamp(TypeTokens.opticalSizeMin, TypeTokens.opticalSizeMax);
   return TextStyle(
     fontFamily: _family,
     fontFamilyFallback: _cjkFallback,
@@ -47,19 +58,33 @@ TextStyle gsf(
       orElse: () => FontWeight.w400,
     ),
     letterSpacing: letterSpacing,
-    fontVariations: [
-      FontVariation.weight(weight.toDouble()),
-      FontVariation('opsz', opsz.toDouble()),
-      if (round > 0) FontVariation('ROND', round),
-    ],
+    fontVariations: gsfVariations(size, weight: weight, round: round, display: display),
   );
 }
 
+/// Whether [size] is a display title's size (D2): [TypeTokens.displayMinSize] and up.
+bool isDisplaySize(double size) => size >= TypeTokens.displayMinSize;
+
+/// [gsf]'s variable axes at [size]: wght, opsz (the size, or the display optical size for a [display] title
+/// 24 and up), ROND. For a role restyled at another size or weight, whose copyWith would keep the old axes.
+List<FontVariation> gsfVariations(double size, {int weight = 400, double round = 0, bool display = false}) {
+  final opsz = display && isDisplaySize(size)
+      ? TypeTokens.displayOpticalSize
+      : size.clamp(TypeTokens.opticalSizeMin, TypeTokens.opticalSizeMax);
+  return [
+    FontVariation.weight(weight.toDouble()),
+    FontVariation('opsz', opsz.toDouble()),
+    if (round > 0) FontVariation('ROND', round),
+  ];
+}
+
+/// The display / headline roles (24 and up) are cut at the display optical size (Type.kt YoinTypography).
 TextStyle _style(TypeStyleToken t) => gsf(
       t.size,
       weight: t.weight,
       height: t.lineHeight / t.size,
       letterSpacing: t.letterSpacing,
+      display: isDisplaySize(t.size),
     );
 
 TextTheme yoinTextTheme() => TextTheme(

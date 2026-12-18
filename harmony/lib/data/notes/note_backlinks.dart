@@ -13,6 +13,7 @@ import '../memory/memory_store.dart';
 import '../memory/track_album_links.dart';
 import '../model/model.dart';
 import 'mention_matcher.dart';
+import 'mention_resolver.dart';
 import 'note_markup.dart';
 
 /// What a 被提及 section is for.
@@ -133,11 +134,16 @@ final class BacklinkReview extends BacklinkSource {
 /// One writing as the backlink query reads it.
 @immutable
 final class BacklinkWriting {
-  const BacklinkWriting(this.source, this.text, this.at);
+  const BacklinkWriting(this.source, this.text, this.at, {this.profileId});
 
   final BacklinkSource source;
   final String text;
   final int at;
+
+  /// The account it was written in when that isn't the account in use
+  /// (YOI-100): its cover is that account's and a tap switches there first.
+  /// Null: the account in use.
+  final String? profileId;
 }
 
 /// One 被提及 clipping: the writing, a one-line [snippet] (plain words, " · "
@@ -153,6 +159,7 @@ final class NoteBacklink {
     required this.at,
     required this.mentions,
     this.marks = const [],
+    this.profileId,
   });
 
   final BacklinkSource source;
@@ -161,14 +168,24 @@ final class NoteBacklink {
   final int at;
   final List<NoteMention> mentions;
   final List<(int, int)> marks;
+
+  /// Written in another account (YOI-100, [BacklinkWriting.profileId]); null: the account in use.
+  final String? profileId;
 }
 
 /// The writings among [writings] that mention [target], newest first. Pure.
-List<NoteBacklink> findBacklinks(List<BacklinkWriting> writings, BacklinkTarget target) {
+/// A writing from another account ([BacklinkWriting.profileId], YOI-100)
+/// counts only for a mention that names this account's item
+/// ([countsAcrossAccounts]; [accountKey]: the account in use's key); one on the
+/// target's own page is left out only when it is this account's.
+List<NoteBacklink> findBacklinks(List<BacklinkWriting> writings, BacklinkTarget target, {String? accountKey}) {
   final out = <NoteBacklink>[];
   for (final writing in writings) {
-    if (_owns(target, writing.source)) continue;
-    final hits = NoteMarkup.mentions(writing.text).where((m) => isMentionedBy(target, m)).toList();
+    final elsewhere = writing.profileId != null;
+    if (!elsewhere && _owns(target, writing.source)) continue;
+    bool points(NoteMention m) =>
+        (!elsewhere || countsAcrossAccounts(target, m, accountKey)) && isMentionedBy(target, m);
+    final hits = NoteMarkup.mentions(writing.text).where(points).toList();
     if (hits.isEmpty) continue;
     final snippet = NoteMarkup.snippetWithMentions(writing.text);
     out.add(
@@ -180,16 +197,34 @@ List<NoteBacklink> findBacklinks(List<BacklinkWriting> writings, BacklinkTarget 
         mentions: hits,
         marks: [
           for (final span in snippet.mentions)
-            if (isMentionedBy(target, span.mention)) (span.start, span.end),
+            if (points(span.mention)) (span.start, span.end),
         ],
+        profileId: writing.profileId,
       ),
     );
   }
   out.sort((a, b) {
     final at = b.at.compareTo(a.at);
-    return at != 0 ? at : a.source.sortKey.compareTo(b.source.sortKey);
+    return at != 0 ? at : '${a.profileId ?? ''}|${a.source.sortKey}'.compareTo('${b.profileId ?? ''}|${b.source.sortKey}');
   });
   return out;
+}
+
+/// Whether [mention], written in another account on this device, names an
+/// item of the target's account (YOI-100, Android countsAcrossAccounts): the
+/// target's service, and an id that is the same item on every account
+/// (Spotify, an Apple Music catalogue id) or an `acc` naming this account
+/// ([accountKey]). A Subsonic id without `acc` meant the writer's own server;
+/// another service's item is another account's, never matched by name.
+bool countsAcrossAccounts(BacklinkTarget target, NoteMention mention, String? accountKey) {
+  final id = switch (target) {
+    BacklinkAlbum(:final id) => id,
+    BacklinkTrackTarget(:final id) => id,
+    BacklinkArtist(:final id) => id,
+  };
+  if (mention.provider != id.provider) return false;
+  if (MentionAccounts.idIsGlobal(mention.provider, mention.id)) return true;
+  return accountKey != null && mention.account == accountKey;
 }
 
 /// Services whose same-service mentions with another id are also matched by
@@ -245,7 +280,12 @@ bool _owns(BacklinkTarget target, BacklinkSource source) => switch (target) {
 /// The account's writings that hold a mention (Android backlinkWritings over
 /// NoteMentionDao): song notes, album notes and reviews, blank ones dropped,
 /// each with the cover, album and names Yoin's plays (and track→album links) know.
-Future<List<BacklinkWriting>> backlinkWritings(MemoryStore store, {TrackAlbumLinkStore? links}) async {
+/// [profileId]: another account's store (YOI-100), each writing marked with it.
+Future<List<BacklinkWriting>> backlinkWritings(
+  MemoryStore store, {
+  TrackAlbumLinkStore? links,
+  String? profileId,
+}) async {
   final trackPlays = {for (final t in await store.trackPlays()) t.trackId: t};
   final albumPlays = {for (final a in await store.albumPlays()) a.albumId: a};
   final albumNotes = await store.allAlbumNotes();
@@ -269,6 +309,7 @@ Future<List<BacklinkWriting>> backlinkWritings(MemoryStore store, {TrackAlbumLin
         ),
         note.content,
         note.createdAt,
+        profileId: profileId,
       ),
     );
   }
@@ -286,6 +327,7 @@ Future<List<BacklinkWriting>> backlinkWritings(MemoryStore store, {TrackAlbumLin
         ),
         note.content,
         note.createdAt,
+        profileId: profileId,
       ),
     );
   }
@@ -311,6 +353,7 @@ Future<List<BacklinkWriting>> backlinkWritings(MemoryStore store, {TrackAlbumLin
         ),
         review,
         row.reviewUpdatedAt ?? row.updatedAt,
+        profileId: profileId,
       ),
     );
   }

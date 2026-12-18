@@ -10,13 +10,14 @@ struct SectionTitle: View {
     }
 }
 
-/// Spring press feedback for solid content; under an iPad pointer (and on a Mac) the card lifts toward it.
+/// Spring press feedback for solid content; under an iPad pointer the card grows a touch toward it (on a Mac it
+/// lights up a step), never with a shadow (YOI-97: the system's lift cast one in the card's square bounds).
 struct PressScale: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(Yoin.spatialFast, value: configuration.isPressed)
-            .pointerHighlight(.lift)
+            .pointerGrow()
     }
 }
 

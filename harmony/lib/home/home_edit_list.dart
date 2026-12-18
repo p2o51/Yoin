@@ -741,15 +741,7 @@ class _HomeEditStrip extends StatelessWidget {
                 decoration: ShapeDecoration(
                   color: m == null ? plate : Colors.transparent,
                   shape: shape,
-                  shadows: lift <= 0 || m != null
-                      ? null
-                      : [
-                          BoxShadow(
-                            color: colors.shadow.withValues(alpha: HomeEditMetrics.liftShadowAlpha * lift),
-                            blurRadius: HomeEditMetrics.liftShadow * 2 * lift,
-                            offset: Offset(0, HomeEditMetrics.liftShadow / 2 * lift),
-                          ),
-                        ],
+                  // No lift shadow (YOI-97): the lifted plate's tint says it is carried.
                 ),
                 child: Opacity(
                   opacity: m == null ? 1 : _smoothstep(HomeEditListTokens.morphContentIn, 1, m.e),

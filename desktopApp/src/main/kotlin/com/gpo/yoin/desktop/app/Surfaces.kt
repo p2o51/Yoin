@@ -27,12 +27,21 @@ object Anchors {
     const val ALBUM_REVIEW = "album.review"
     const val ALBUM_SCRAP_REVIEW = "album.scrap.review"
 
-    /** Library's sort key (its menu hangs under it) and the filter row (the one-time tip rings it). */
+    /** Library's sort key (its menu hangs under it). */
     const val LIBRARY_SORT = "library.sort"
-    const val LIBRARY_CHIPS = "library.chips"
+
+    /** An opened Inbox picture's ⋯ key (its menu hangs under it). */
+    const val INBOX_PICTURE_MORE = "inbox.picture.more"
+
+    /** An opened Inbox picture's Add all to a playlist key (the Add to playlist popover hangs under it). */
+    const val INBOX_PICTURE_ADD_ALL = "inbox.picture.addAll"
 
     /** Where a context menu was opened (a popover started from it hangs there). */
     const val MENU_POINT = "menu.point"
+
+    /** The lyric tools' Find lyrics key: in the right panel, and in Focus (Find / Edit lyrics and the card hang there). */
+    const val LYRICS_TOOLS_PANEL = "lyrics.tools.panel"
+    const val LYRICS_TOOLS_FOCUS = "lyrics.tools.focus"
 }
 
 /**
@@ -64,6 +73,18 @@ sealed interface Popover {
      * Rate and comment (Android's album rate sheet): your score on the lying rating bar and your review. [average] /
      * [ratedCount] / [trackCount] are the album's song scores, for the emblem while the album has no score of its own.
      */
+    /**
+     * Find lyrics (Android's lyrics search sheet): a query (the song's title and artist to start), each provider's results,
+     * click one to apply it to [item] — kept for that song. Paste lyrics… opens [EditLyrics].
+     */
+    data class FindLyrics(val item: TrackItem, override val anchor: String = Anchors.LYRICS_TOOLS_PANEL) : Popover
+
+    /** Edit lyrics (Android's LRC editor): [item]'s lyrics as text, pasted or fixed by hand, applied and kept for it. */
+    data class EditLyrics(val item: TrackItem, override val anchor: String = Anchors.LYRICS_TOOLS_PANEL) : Popover
+
+    /** A lyrics card of the picked lines (Android's share sheet, lyrics tab): a preview, Copy image and Save image…. */
+    data class LyricsCard(val card: LyricsCardContent, override val anchor: String = Anchors.LYRICS_TOOLS_PANEL) : Popover
+
     data class RateAlbum(
         val album: com.gpo.yoin.desktop.data.LibraryItem,
         val average: Float? = null,
@@ -73,6 +94,9 @@ sealed interface Popover {
         /** Dev screenshots: the review field focused at once. */
         val focusReview: Boolean = false,
     ) : Popover
+
+    /** Share (Android's share sheet): Copy link, song.link, and the song's or album's images (shell/SharePopover.kt). */
+    data class Share(val subject: com.gpo.yoin.desktop.share.ShareSubject, override val anchor: String = Anchors.MENU_POINT) : Popover
 }
 
 /**
@@ -84,14 +108,16 @@ data class PlaylistTarget(
     val subtitle: String,
     val coverUrl: String?,
     val single: TrackItem?,
+    /** A short line under the header, said by whoever opened it (an Inbox picture's Add all: songs left out). */
+    val note: String? = null,
     val load: suspend () -> List<TrackItem>,
 ) {
     companion object {
         fun of(item: TrackItem) = PlaylistTarget(
             item.track.title,
             listOfNotNull(item.track.title, item.track.artist.ifBlank { null }).joinToString(" · "),
-            item.track.coverUrl, item, { listOf(item) },
-        )
+            item.track.coverUrl, item,
+        ) { listOf(item) }
     }
 }
 
@@ -124,22 +150,14 @@ data class Snack(
     val id: Long = System.nanoTime(),
     /** How long it shows; null = the usual 4 s (6 s with an action). */
     val holdMs: Long? = null,
+    /** A score badge in the cover's place (D8: a rating's toast is the badge and the song's title). */
+    val badge: ScoreBadge? = null,
 ) {
     val showMs: Long get() = holdMs ?: if (action != null) 6_000L else 4_000L
 }
 
-/** A first-run rich tip, anchored to what it explains (a ring on it). */
-data class RichTipSpec(
-    val anchor: String,
-    val eyebrow: String,
-    val title: String,
-    val rows: List<Pair<String, String>>,
-    val footer: String,
-    val gotIt: String,
-    /** The ring's height when the anchor is only the first row (the tip rings the first rows). */
-    val ringRows: Int = 3,
-    val onDismiss: () -> Unit = {},
-)
+/** A toast's score badge: the score cookie with [score]; null draws the empty (unrated) mould. */
+data class ScoreBadge(val score: Float?)
 
 /** A key the open surface may take (from AWT's dispatch, before Compose; [com.gpo.yoin.desktop.shell.handleShortcut]). */
 enum class PopKey { UP, DOWN, LEFT, RIGHT, HOME, END, ENTER, CMD_ENTER, SPACE, ESCAPE, TAB, SHIFT_TAB, CHAR }
@@ -150,3 +168,16 @@ data class KeyPress(val key: PopKey, val char: Char? = null)
 fun interface KeyLayer {
     fun onKey(k: KeyPress): Boolean
 }
+
+/**
+ * What a lyrics card shows, frozen when it opens (Android `LyricsShareSnapshot`): the picked lines with their translations
+ * (when they showed), where the pick skips part of the song, and the song.
+ */
+data class LyricsCardContent(
+    val lines: List<String>,
+    val translations: List<String?>,
+    val passageStarts: Set<Int>,
+    val title: String,
+    val artist: String,
+    val coverUrl: String?,
+)

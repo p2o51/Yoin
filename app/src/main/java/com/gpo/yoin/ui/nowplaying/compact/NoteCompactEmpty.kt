@@ -197,7 +197,7 @@ private fun MentionedHint(first: NoteBacklink, more: Int) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ExpressiveMediaArtwork(
-            model = controller?.coverUrl(first.source.coverKey),
+            model = controller?.sourceCoverUrl(first.source),
             contentDescription = null,
             shape = YoinArtworkShapes.Thumb,
             fallbackIcon = YoinSymbols.At,

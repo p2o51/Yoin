@@ -6,6 +6,7 @@ import '../data/ai/ai_settings.dart';
 import '../library/library_cells.dart' show libraryCoverUrl;
 import '../nowplaying/haptics.dart';
 import '../theme/motion.dart';
+import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../ui/component/song_list_item.dart';
 import '../ui/component/yoin_loading_indicator.dart';
@@ -128,7 +129,7 @@ class _TierFacts extends StatelessWidget {
               style: theme.textTheme.headlineSmall!.copyWith(
                 color: content,
                 fontWeight: FontWeight.w700,
-                fontVariations: const [FontVariation.weight(700)],
+                fontVariations: gsfVariations(TypeTokens.headlineSmall.size, weight: 700, display: true),
               ),
             ),
             for (final (label, value) in [

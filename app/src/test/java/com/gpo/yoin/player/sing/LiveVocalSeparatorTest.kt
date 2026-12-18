@@ -3,14 +3,15 @@ package com.gpo.yoin.player.sing
 import com.gpo.yoin.player.sing.SingFixtures.buffer
 import com.gpo.yoin.player.sing.SingFixtures.maxAbsError
 import com.gpo.yoin.player.sing.SingFixtures.toArray
-import com.gpo.yoin.player.sing.dsp.FullBandSeparator
-import com.gpo.yoin.player.sing.dsp.LiveVocalSeparator
-import com.gpo.yoin.player.sing.dsp.SeparationModel
+import com.gpo.yoin.shared.sing.SingVocalTrack
+import com.gpo.yoin.shared.sing.dsp.FullBandSeparator
+import com.gpo.yoin.shared.sing.dsp.LiveVocalSeparator
+import com.gpo.yoin.shared.sing.dsp.SeparationModel
+import kotlin.math.tanh
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.tanh
 
 class LiveVocalSeparatorTest {
     /**

@@ -24,6 +24,7 @@ internal class PlayHistoryScrobbleTracker(
     private val activeBackend: () -> PlaybackBackend,
     private val isSpotifyContextSettled: () -> Boolean,
     private val currentActivityContext: () -> ActivityContext,
+    private val currentTrackOwnerProfileId: () -> String? = { null },
 ) {
     private var lastRecordedTrackId: MediaId? = null
 
@@ -56,11 +57,25 @@ internal class PlayHistoryScrobbleTracker(
      * [Capability.PLAY_REPORTING] (Subsonic); returns null for Spotify and Apple Music.
      */
     fun scrobbleSnapshotOf(state: PlaybackState): ScrobbleSnapshot? {
-        if (activeBackend() != PlaybackBackend.LOCAL) return null
+        val backend = activeBackend()
         val track = state.currentTrack ?: return null
-        if (track.isTemporary || track.id.provider != repository.currentProviderId()) return null
-        if (Capability.PLAY_REPORTING !in repository.currentCapabilities()) return null
-        val profileId = repository.currentProfileId() ?: return null
+        if (track.isTemporary) return null
+        val profileId = when (backend) {
+            PlaybackBackend.LOCAL -> {
+                if (track.id.provider != repository.currentProviderId()) return null
+                if (Capability.PLAY_REPORTING !in repository.currentCapabilities()) return null
+                repository.currentProfileId() ?: return null
+            }
+
+            PlaybackBackend.BLEND -> {
+                if (track.id.provider != MediaId.PROVIDER_SUBSONIC) return null
+                state.currentTrackProfileId ?: currentTrackOwnerProfileId() ?: return null
+            }
+
+            PlaybackBackend.NONE,
+            PlaybackBackend.SPOTIFY_REMOTE,
+            -> return null
+        }
         val entry = state.queueEntryIds.getOrNull(state.currentIndex) ?: "i${state.currentIndex}"
         return ScrobbleSnapshot(
             profileId = profileId,
@@ -85,15 +100,27 @@ internal class PlayHistoryScrobbleTracker(
         lastRecordedTrackId = track.id
         val fallbackDurationSec = track.durationSec ?: lastKnownDurationSecById[track.id]
         val activityContext = currentActivityContext()
+        val ownerProfileId = state.currentTrackProfileId ?: currentTrackOwnerProfileId()
         scope.launch {
             runSuspendCatching {
-                repository.recordPlay(
-                    track = track,
-                    durationMs = state.duration.coerceAtLeast(0L).takeIf { it > 0L }
-                        ?: ((fallbackDurationSec ?: 0) * 1_000L),
-                    completedPercent = 0f,
-                    activityContext = activityContext,
-                )
+                val durationMs = state.duration.coerceAtLeast(0L).takeIf { it > 0L }
+                    ?: ((fallbackDurationSec ?: 0) * 1_000L)
+                if (ownerProfileId != null) {
+                    repository.recordPlay(
+                        track = track,
+                        durationMs = durationMs,
+                        completedPercent = 0f,
+                        activityContext = activityContext,
+                        targetProfileId = ownerProfileId,
+                    )
+                } else {
+                    repository.recordPlay(
+                        track = track,
+                        durationMs = durationMs,
+                        completedPercent = 0f,
+                        activityContext = activityContext,
+                    )
+                }
             }.onFailure { error ->
                 Log.w(TAG, "recordPlay failed for ${track.id}", error)
             }

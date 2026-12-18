@@ -388,6 +388,8 @@ private class DemoShareSearch(
             },
             aggregate = AggregateState.Ready("https://song.link/demo", 14),
             friends = friends.toSet(),
+            // The apps with no search of their own: "去平台里搜" rows under the tiles, as the session lays them.
+            unsearchable = services.filterTo(mutableSetOf()) { it !in results },
         )
     }
 }
@@ -406,7 +408,7 @@ private fun demoShareSearch(covers: List<String>): DemoShareSearch {
         coverUrl = covers[1],
         sourceName = "music.home", // i18n-allow: demo server name
     )
-    fun c(service: YoinMusicLinkService, album: String, cover: Int, isrc: String? = null, seconds: Int = duration, via: Boolean = false) =
+    fun c(service: YoinMusicLinkService, album: String, cover: Int, isrc: String? = null, seconds: Int = duration) =
         ShareCandidate(
             service = service,
             kind = ShareKind.Track,
@@ -417,7 +419,6 @@ private fun demoShareSearch(covers: List<String>): DemoShareSearch {
             durationSec = seconds,
             isrc = isrc,
             artworkUrl = covers[cover],
-            viaAggregate = via,
         )
     fun found(vararg candidates: ShareCandidate) =
         ServiceResult.Found(ShareElsewhereMatcher.rank(subject, candidates.toList()))
@@ -433,8 +434,6 @@ private fun demoShareSearch(covers: List<String>): DemoShareSearch {
         ),
         YoinMusicLinkService.NetEaseMusic to found(c(YoinMusicLinkService.NetEaseMusic, album.name, 1)),
         YoinMusicLinkService.Deezer to found(c(YoinMusicLinkService.Deezer, album.name, 1, DemoIsrc)),
-        YoinMusicLinkService.Tidal to found(c(YoinMusicLinkService.Tidal, album.name, 1, via = true)),
-        YoinMusicLinkService.AmazonMusic to found(c(YoinMusicLinkService.AmazonMusic, album.name, 1, via = true)),
     )
     return DemoShareSearch(subject, results)
 }

@@ -84,6 +84,7 @@ internal data class WidgetResumePoint(
                 is ActivityContext.Playlist -> Triple(Kind.Playlist, activityContext.playlistId, activityContext.playlistName)
                 is ActivityContext.Artist -> Triple(Kind.Artist, activityContext.artistId, activityContext.artistName)
                 is ActivityContext.LikedSongs -> Triple(Kind.LikedSongs, null, activityContext.name)
+                is ActivityContext.Blend -> Triple(Kind.None, null, activityContext.blendName)
             }
             return WidgetResumePoint(
                 profileId = profileId,

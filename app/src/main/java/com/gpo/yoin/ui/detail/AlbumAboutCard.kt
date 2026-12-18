@@ -5,6 +5,10 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -152,6 +156,9 @@ internal fun AlbumAboutCard(
     modifier: Modifier = Modifier,
     leaving: Boolean = false,
     onLeft: () -> Unit = {},
+    // Share as image (YOI-94): the glyph on the header, and a long-press's sheet. Null: neither.
+    onShare: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val reduced = rememberAboutReducedMotion()
     // Only a card the AI starts on while it is in view grows in; a cached one is simply there.
@@ -184,7 +191,14 @@ internal fun AlbumAboutCard(
                 )
             }
             AboutPaperForm.Empty -> EmptyAboutMark(colors = colors, onClick = onClick)
-            AboutPaperForm.Card -> AboutParagraphCard(piece = shown, albumName = albumName, colors = colors, onClick = onClick)
+            AboutPaperForm.Card -> AboutParagraphCard(
+                piece = shown,
+                albumName = albumName,
+                colors = colors,
+                onClick = onClick,
+                onShare = onShare,
+                onLongClick = onLongClick,
+            )
         }
     }
 }
@@ -204,12 +218,16 @@ private fun AboutParagraphCard(
     albumName: String,
     colors: ScrapbookColors,
     onClick: () -> Unit,
+    onShare: (() -> Unit)?,
+    onLongClick: (() -> Unit)?,
 ) {
     val text = piece.text
     val description = stringResource(R.string.detail_scrap_cd_about, albumName, text.orEmpty())
     val readAll = stringResource(R.string.detail_scrap_cd_read_all)
+    val shareLabel = stringResource(R.string.album_share_about)
+    val haptics = rememberYoinHaptics()
     var overflowing by remember(text) { mutableStateOf(false) }
-    Column(
+    Box(
         modifier = Modifier
             // The masonry hands a full-line piece the whole row: let go of that minimum first.
             .wrapContentWidth(Alignment.Start)
@@ -220,80 +238,107 @@ private fun AboutParagraphCard(
             .background(colors.about)
             .semantics(mergeDescendants = true) { if (text != null) contentDescription = description }
             .handPointer(enabled = text != null)
-            .clickable(enabled = text != null, role = Role.Button, onClickLabel = readAll, onClick = onClick)
+            .combinedClickable(
+                enabled = text != null,
+                role = Role.Button,
+                onClickLabel = readAll,
+                onLongClickLabel = shareLabel.takeIf { onLongClick != null },
+                onLongClick = onLongClick?.let { hold ->
+                    {
+                        haptics.performLongPress()
+                        hold()
+                    }
+                },
+                onClick = onClick,
+            )
+            .testTag(AlbumAboutCardTag)
             .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // The sparkle marks generated text; Apple's own notes go without it. While the AI writes, it is
-            // the loading indicator's morph (the Ask bar's mark).
-            if (!piece.fromService) {
-                AboutWorkingMark(working = text == null, color = colors.onAbout, size = AboutMarkSize) {
-                    Icon(
-                        imageVector = YoinSymbols.Sparkle,
-                        contentDescription = null,
-                        tint = colors.onAbout,
-                        modifier = Modifier.size(14.dp),
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // The sparkle marks generated text; Apple's own notes go without it. While the AI writes, it is
+                // the loading indicator's morph (the Ask bar's mark).
+                if (!piece.fromService) {
+                    AboutWorkingMark(working = text == null, color = colors.onAbout, size = AboutMarkSize) {
+                        Icon(
+                            imageVector = YoinSymbols.Sparkle,
+                            contentDescription = null,
+                            tint = colors.onAbout,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    text = stringResource(R.string.detail_scrap_about),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
+                    color = colors.onAbout,
+                )
+                if (piece.fromService) {
+                    // Apple Music's own notes say whose they are, on the paper too.
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(R.string.settings_service_name_apple),
+                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp),
+                        color = colors.onAbout.copy(alpha = 0.8f),
                     )
                 }
-                Spacer(Modifier.width(4.dp))
             }
-            Text(
-                text = stringResource(R.string.detail_scrap_about),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
-                color = colors.onAbout,
-            )
-            if (piece.fromService) {
-                // Apple Music's own notes say whose they are, on the paper too.
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = stringResource(R.string.settings_service_name_apple),
-                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp),
-                    color = colors.onAbout.copy(alpha = 0.8f),
-                )
-            }
-        }
-        val paragraphStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 1.55.em)
-        val readAllStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp)
-        AboutReveal(
-            generating = text == null,
-            placeholder = {
-                // The card's final size: four lines and the Read all line under them (a paragraph this long
-                // nearly always runs on), so nothing jumps when the text lands.
-                Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                    AboutPlaceholderLines(
-                        lines = AlbumAboutCardLines,
+            val paragraphStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 1.55.em)
+            val readAllStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp)
+            AboutReveal(
+                generating = text == null,
+                placeholder = {
+                    // The card's final size: four lines and the Read all line under them (a paragraph this long
+                    // nearly always runs on), so nothing jumps when the text lands.
+                    Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                        AboutPlaceholderLines(
+                            lines = AlbumAboutCardLines,
+                            style = paragraphStyle,
+                            color = colors.onAbout,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = stringResource(R.string.detail_scrap_read_all),
+                            style = readAllStyle,
+                            color = Color.Transparent,
+                            modifier = Modifier.padding(top = 6.dp).clearAndSetSemantics {},
+                        )
+                    }
+                },
+            ) {
+                Column {
+                    Text(
+                        text = text.orEmpty(),
                         style = paragraphStyle,
                         color = colors.onAbout,
-                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = AlbumAboutCardLines,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { overflowing = it.hasVisualOverflow },
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     )
-                    Text(
-                        text = stringResource(R.string.detail_scrap_read_all),
-                        style = readAllStyle,
-                        color = Color.Transparent,
-                        modifier = Modifier.padding(top = 6.dp).clearAndSetSemantics {},
-                    )
-                }
-            },
-        ) {
-            Column {
-                Text(
-                    text = text.orEmpty(),
-                    style = paragraphStyle,
-                    color = colors.onAbout,
-                    maxLines = AlbumAboutCardLines,
-                    overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { overflowing = it.hasVisualOverflow },
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                )
-                if (overflowing || piece.asks.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.detail_scrap_read_all),
-                        style = readAllStyle,
-                        color = colors.onAbout,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
+                    if (overflowing || piece.asks.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.detail_scrap_read_all),
+                            style = readAllStyle,
+                            color = colors.onAbout,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
                 }
             }
+        }
+        if (onShare != null && text != null) {
+            // Over the header's end, in the card's own ink: the card keeps its size (YOI-94 A).
+            AlbumShareGlyph(
+                label = shareLabel,
+                tint = colors.onAbout,
+                onClick = onShare,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 8.dp, y = (-12).dp)
+                    .testTag(AlbumAboutShareGlyphTag),
+            )
         }
     }
 }
