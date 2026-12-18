@@ -2,6 +2,7 @@ package com.gpo.yoin.shared.inbox.image
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -52,11 +53,92 @@ class SongNamePromptTest {
     }
 
     @Test
-    fun should_putTheModelsNamesFirst_then_fillWithTheRules() {
-        val candidates = SongNamePrompt.candidates(weibo, listOf(AiSongName("アイドル", "YOASOBI", "THE BOOK 3")))
-        assertEquals(listOf("アイドル", "さよーならまたいつか！"), candidates.map { it.title })
+    fun should_useOnlyTheModelsNames_when_theModelAnswered() {
+        // The rules would add 《さよーならまたいつか！》: what the model says stands on its own (the Fold's wrong names).
+        val candidates = SongNamePrompt.candidates(weibo, listOf(AiSongName("晚风吹过的耳机", "YOASOBI", "THE BOOK 3")))
+        assertEquals(listOf("晚风吹过的耳机"), candidates.map { it.title })
         assertEquals(CandidateRule.Model, candidates.first().rule)
         assertEquals("THE BOOK 3", candidates.first().album)
+        assertTrue(SongNamePrompt.candidates(weibo, emptyList()).isEmpty(), "no song named is no song, not the rules'")
+    }
+
+    @Test
+    fun should_dropATitleTheTextDoesNotHave_andKeepOnesNearlyThere() {
+        val names = listOf(
+            AiSongName("EEG3I", "Elena", null),
+            AiSongName("さよーならまたいつか!", "米津玄師", null),
+            AiSongName("さよならまたいつか", "米津玄師", null),
+        )
+        assertEquals(
+            listOf("さよーならまたいつか!", "さよならまたいつか"),
+            SongNamePrompt.candidates(weibo, names).map { it.title },
+        )
+    }
+
+    @Test
+    fun should_tellATitleWrittenInTheText_fromOneThatIsNot() {
+        val text = "Night Ferry - Kiri Ono\n周杰伦《晴天》\nJAY-Z\nラーメン"
+        assertTrue(SongNamePrompt.writtenIn(text, "night ferry"))
+        assertTrue(SongNamePrompt.writtenIn(text, "晴天"))
+        assertTrue(SongNamePrompt.writtenIn(text, "Jay Z"))
+        assertTrue(SongNamePrompt.writtenIn(text, "Night Ferrv"), "one letter misread")
+        assertFalse(SongNamePrompt.writtenIn(text, "EEG3I"))
+        assertFalse(SongNamePrompt.writtenIn(text, "雨"))
+        assertFalse(SongNamePrompt.writtenIn(text, "Lemon"))
+    }
+
+    @Test
+    fun should_keepAWholePlaylist_upToTwelve() {
+        val names = (1..15).map { AiSongName("Song $it", "Artist $it", null) }
+        assertEquals(names.take(12), SongNamePrompt.tidy(names))
+        assertTrue(SongNamePrompt.systemInstruction().contains("at most 12"))
+        assertTrue(SongNamePrompt.systemInstruction().contains("in the order the text names them"))
+        assertEquals(640, SongNamePrompt.MAX_OUTPUT_TOKENS)
+        val text = OcrText(
+            names.mapIndexed { i, n -> OcrLine("${n.title} - ${n.artist}", 40, 100 + i * 60, 600, 140 + i * 60) },
+        )
+        assertEquals(12, SongNamePrompt.candidates(text, names).size)
+    }
+
+    // ---- The question ----
+
+    /** A two-line playlist: each song's title over its artist, the rows a little apart (the Fold's 東京). */
+    private val playlist = OcrText(
+        listOf(
+            OcrLine("東京", 160, 300, 400, 340),
+            OcrLine("米津玄師", 160, 348, 420, 378),
+            OcrLine("3:52", 900, 310, 980, 340),
+            OcrLine("晴天", 160, 440, 400, 480),
+            OcrLine("周杰伦", 160, 488, 420, 518),
+            OcrLine("4:29", 900, 450, 980, 480),
+        ).let(OcrMerge::readingOrder),
+    )
+
+    @Test
+    fun should_keepTheRowsApart_when_layingOutAPlaylist() {
+        val laid = SongNamePrompt.layout(playlist)
+        assertEquals("東京 | 3:52\n米津玄師\n\n晴天 | 4:29\n周杰伦", laid)
+        assertTrue(SongNamePrompt.userPrompt(laid).startsWith("Text:\n東京 | 3:52\n米津玄師\n\n晴天"))
+        assertEquals("", SongNamePrompt.layout(OcrText(listOf(OcrLine("  ", 0, 0, 10, 10)))))
+    }
+
+    @Test
+    fun should_tellTheModelATitleAndItsArtistShareARow() {
+        val system = SongNamePrompt.systemInstruction()
+        assertTrue(system.contains("artist on the line directly under it"))
+        assertTrue(system.contains("same row or block"))
+        assertTrue(system.contains("blank line"))
+        assertTrue(SongNamePrompt.prompt(SongNamePrompt.layout(playlist)).endsWith("晴天 | 4:29\n周杰伦"))
+    }
+
+    @Test
+    fun should_layOutTheText_andPutMisreadDashesRight_throughTheFacade() {
+        val lines = playlist.lines.map { YoinInboxPictures.line(it.text, it.left, it.top, it.right, it.bottom, 1f) }
+        assertEquals("東京 | 3:52\n米津玄師\n\n晴天 | 4:29\n周杰伦", YoinInboxPictures.modelText(lines))
+        val dashed = listOf(YoinInboxPictures.line("海阔天空 一 Beyond", 40, 100, 600, 140, 1f))
+        assertEquals("海阔天空 - Beyond", YoinInboxPictures.modelText(dashed))
+        assertEquals(640, YoinInboxPictures.modelMaxOutputTokens)
+        assertEquals(12, YoinInboxPictures.maxCandidates)
     }
 
     @Test

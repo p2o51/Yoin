@@ -5,13 +5,15 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlin.math.abs
 
 /*
  * Song names out of a picture's text by a language model (YOI-97, 51's 2026-12-16 call): the text read on the device
  * goes to a model, never the picture. The question and the reading of the answer, as Android's app module asks it
  * (data/inbox/image/SongNameModels.kt), here so iOS asks Apple's on-device model, or the AI service set up in
  * Settings, the same question and reads the answer the same way. What a model names is only a candidate, looked for
- * in the accounts like any other ([ImageSongJudge]). Android still keeps its own copy for now.
+ * in the accounts like any other ([ImageSongJudge]). Android still keeps its own copy for now; the two ask and read
+ * the same (YOI-142: the picture's layout, the model's answer alone, made-up titles dropped, up to twelve songs).
  */
 
 /** One song a model says the text names. */
@@ -22,7 +24,8 @@ object SongNamePrompt {
     /** Text past this is left out: a screenshot's song names are near its top, and a device model's window is small. */
     const val MAX_TEXT_CHARS = 2_500
     const val MAX_SONGS = CombinedExtractor.MAX_CANDIDATES
-    const val MAX_OUTPUT_TOKENS = 320
+    /** Room for [MAX_SONGS] songs' JSON (about 40 tokens each with CJK titles). */
+    const val MAX_OUTPUT_TOKENS = 640
     const val TEMPERATURE = 0.1f
     const val TOP_K = 8
 
@@ -36,12 +39,68 @@ object SongNamePrompt {
     fun systemInstruction(): String =
         "You find song names in text that was read off a phone screenshot (a social post, a music player, a playlist, " +
             "a chat). The text may be Chinese, Japanese, Korean or English and may contain reading mistakes, buttons, " +
-            "counts and usernames. List only songs the text actually names; copy titles and artists exactly as " +
-            "written, without quotes or brackets; leave artist or album empty when the text doesn't say. Never " +
-            "invent a song. At most $MAX_SONGS, most likely first. Answer with JSON only: " +
+            "counts and usernames. It keeps the screenshot's layout: one line per line on screen, top to bottom; " +
+            "pieces side by side on one row are joined by \" | \"; a blank line is a gap between blocks. In lists " +
+            "and playlists each song is one row or block: the title, and its artist on the line directly under it " +
+            "(or beside it). A title and its artist always come from the same row or block; never pair a title " +
+            "with an artist from the row above or below. List only songs the text actually names; copy titles and " +
+            "artists exactly as written, without quotes or brackets; leave artist or album empty when the text " +
+            "doesn't say. Never invent a song. List every song, in the order the text names them, at most " +
+            "$MAX_SONGS. Answer with JSON only: " +
             "{\"songs\":[{\"title\":\"…\",\"artist\":\"…\",\"album\":\"…\"}]}"
 
+    /** [text] is the picture's text as [layout] lays it out. */
     fun userPrompt(text: String): String = "Text:\n" + text.take(MAX_TEXT_CHARS)
+
+    /**
+     * The picture's lines as the model reads them (YOI-97: Nano paired 東京 with the next row's artist): one line per
+     * row on screen, top to bottom; lines side by side on one row joined by " | "; a blank line where the picture
+     * leaves a gap taller than [BLOCK_GAP] of a line, so a playlist's rows read as blocks of title over artist.
+     */
+    fun layout(text: OcrText): String {
+        val lines = text.lines.filter { it.text.isNotBlank() }
+        if (lines.isEmpty()) return ""
+        val line = lines.map { it.height }.sorted()[lines.size / 2]
+        val rows = ArrayList<MutableList<OcrLine>>()
+        for (l in lines) {
+            val row = rows.lastOrNull()
+            if (row != null && row.any { abs(it.centerY - l.centerY) <= minOf(it.height, l.height) / 2f }) {
+                row.add(l)
+            } else {
+                rows += mutableListOf(l)
+            }
+        }
+        return buildString {
+            rows.forEachIndexed { i, row ->
+                if (i > 0) {
+                    val gap = row.minOf { it.top } - rows[i - 1].maxOf { it.bottom }
+                    append(if (gap > line * BLOCK_GAP) "\n\n" else "\n")
+                }
+                append(row.sortedBy { it.left }.joinToString(" | ") { it.text.trim() })
+            }
+        }
+    }
+
+    /** A gap this many lines tall (the median line's height) or more ends a block. */
+    private const val BLOCK_GAP = 0.8f
+
+    /**
+     * Whether [title] is written in [text], or nearly: the same letters and digits (case, width and spacing aside),
+     * or at least half of its letter pairs there (a model that mended a misread character or two). A title made up
+     * (the Fold's "EEG3I") isn't.
+     */
+    fun writtenIn(text: String, title: String): Boolean {
+        val t = lettersOf(title)
+        if (t.isEmpty()) return false
+        val h = lettersOf(text)
+        if (t in h) return true
+        if (t.length < 2) return false
+        val pairs = t.windowed(2)
+        val there = h.windowed(2).toHashSet()
+        return pairs.count { it in there } * 2 >= pairs.size
+    }
+
+    private fun lettersOf(text: String): String = ImageNoise.fold(text).filter(Char::isLetterOrDigit)
 
     /** One prompt for models with no system instruction. */
     fun prompt(text: String): String = systemInstruction() + "\n\n" + userPrompt(text)
@@ -85,11 +144,13 @@ object SongNamePrompt {
         .take(MAX_SONGS)
 
     /**
-     * The candidates a model's [names] make in [text]: the model's first (each marked with the lines it was read
-     * from), then the rules' to fill the rest, each title once, at most [CombinedExtractor.MAX_CANDIDATES].
+     * The candidates a model's [names] make in [text]: the model's and only the model's, even when it names none (the
+     * rules topped up on top of it were most of the wrong names on the Fold, YOI-97), each marked with the lines it
+     * was read from, each title once, at most [CombinedExtractor.MAX_CANDIDATES]. A title nowhere in the text (not
+     * even nearly: a misread letter or two, [writtenIn]) was made up, not read, and is left out.
      */
-    fun candidates(text: OcrText, names: List<AiSongName>, rules: SongCandidateExtractor = RuleSongExtractor): List<SongCandidate> {
-        val byModel = names.map { name ->
+    fun candidates(text: OcrText, names: List<AiSongName>): List<SongCandidate> {
+        val byModel = names.filter { writtenIn(text.text, it.title) }.map { name ->
             SongCandidate(
                 title = name.title,
                 artist = name.artist,
@@ -98,7 +159,7 @@ object SongNamePrompt {
                 album = name.album,
             )
         }
-        return (byModel + rules.extract(text)).distinctBy { it.key }.take(CombinedExtractor.MAX_CANDIDATES)
+        return byModel.distinctBy { it.key }.take(CombinedExtractor.MAX_CANDIDATES)
     }
 
     /** The lines the title (and the artist) were read from, for the opened picture's marks. */

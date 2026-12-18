@@ -302,6 +302,102 @@ final class InboxImagesTests: XCTestCase {
         XCTAssertEqual(read.by, .rules)
     }
 
+    // MARK: The model's question and answer, as Android's (YOI-142; Android ImageNameReaderTest)
+
+    /// What a model was asked: its user prompt and its one-string prompt.
+    @MainActor final class Asked { var user = ""; var prompt = ""; var instructions = "" }
+
+    private struct RecordingModel: SongNameModel {
+        var reply: SongNameAnswer?
+        var asked: Asked
+        func answer(instructions: String, userPrompt: String, prompt: String) async -> SongNameAnswer? {
+            await MainActor.run {
+                asked.user = userPrompt
+                asked.prompt = prompt
+                asked.instructions = instructions
+            }
+            return reply
+        }
+    }
+
+    /// A two-line playlist: each song's title over its artist, the rows a little apart (the Fold's 東京).
+    private static let playlist = [InboxImageLine(text: "東京", left: 160, top: 300, right: 400, bottom: 340),
+                                   InboxImageLine(text: "3:52", left: 900, top: 310, right: 980, bottom: 340),
+                                   InboxImageLine(text: "米津玄師", left: 160, top: 348, right: 420, bottom: 378),
+                                   InboxImageLine(text: "晴天", left: 160, top: 440, right: 400, bottom: 480),
+                                   InboxImageLine(text: "4:29", left: 900, top: 450, right: 980, bottom: 480),
+                                   InboxImageLine(text: "周杰伦", left: 160, top: 488, right: 420, bottom: 518)]
+
+    func test_should_askTheModelWithThePicturesLayout_rowsBesideAndBlocksApart() async {
+        let asked = Asked()
+        let device = RecordingModel(reply: .names([]), asked: asked)
+        _ = await InboxNameReader(device: { device }, cloud: { nil }).read(Self.playlist)
+        XCTAssertEqual(asked.user, "Text:\n東京 | 3:52\n米津玄師\n\n晴天 | 4:29\n周杰伦")
+        XCTAssertTrue(asked.prompt.hasSuffix("晴天 | 4:29\n周杰伦"))
+        XCTAssertTrue(asked.instructions.contains("artist on the line directly under it"))
+        XCTAssertTrue(asked.instructions.contains("same row or block"))
+        XCTAssertTrue(asked.instructions.contains("blank line"))
+    }
+
+    func test_should_askTheModelWithMisreadDashesPutRight() async {
+        let asked = Asked()
+        let device = RecordingModel(reply: .names([SongNameGuess(title: "海阔天空", artist: "Beyond")]), asked: asked)
+        let line = InboxImageLine(text: "海阔天空 一 Beyond", left: 40, top: 100, right: 600, bottom: 140)
+        let read = await InboxNameReader(device: { device }, cloud: { nil }).read([line])
+        XCTAssertEqual(asked.user, "Text:\n海阔天空 - Beyond")
+        XCTAssertEqual(read.candidates.map(\.title), ["海阔天空"])
+        XCTAssertEqual(read.candidates.first?.lines, [0])
+    }
+
+    func test_should_useOnlyTheModelsAnswer_evenWhenItNamesNone() async {
+        // The rules would add 晴天 - 周杰伦: what the model says stands on its own (the Fold's wrong names).
+        let device = FakeModel(reply: .names([SongNameGuess(title: "夜航星", artist: "不才", album: "Album")]))
+        let read = await InboxNameReader(device: { device }, cloud: { nil }).read(Self.lines)
+        XCTAssertEqual(read.by, .device)
+        XCTAssertEqual(read.candidates.map(\.title), ["夜航星"])
+        XCTAssertEqual(read.candidates.first?.album, "Album")
+
+        let none = await InboxNameReader(device: { FakeModel(reply: .text("{\"songs\":[]}")) }, cloud: { nil })
+            .read(Self.lines)
+        XCTAssertEqual(none.by, .device)
+        XCTAssertTrue(none.candidates.isEmpty, "no song named is no song, not the rules'")
+
+        let byCloud = await InboxNameReader(device: { nil }, cloud: { FakeModel(reply: .names([])) }).read(Self.lines)
+        XCTAssertEqual(byCloud.by, .cloud)
+        XCTAssertTrue(byCloud.candidates.isEmpty)
+    }
+
+    func test_should_dropATitleTheTextDoesNotHave_andKeepOnesNearlyThere() async {
+        let device = FakeModel(reply: .names([SongNameGuess(title: "EEG3I", artist: "Elena"),
+                                              SongNameGuess(title: "夜航星", artist: "不才"),
+                                              SongNameGuess(title: "晴夭", artist: "周杰伦")]))
+        let read = await InboxNameReader(device: { device }, cloud: { nil }).read(
+            [InboxImageLine(text: "Night Ferry - Kiri Ono 推荐《夜航星》不才", left: 0, top: 0, right: 10, bottom: 10)])
+        XCTAssertEqual(read.by, .device)
+        XCTAssertEqual(read.candidates.map(\.title), ["夜航星"])
+
+        let nearly = FakeModel(reply: .names([SongNameGuess(title: "Night Ferrv", artist: nil)]))
+        let mended = await InboxNameReader(device: { nearly }, cloud: { nil }).read(
+            [InboxImageLine(text: "Night Ferry - Kiri Ono", left: 0, top: 0, right: 10, bottom: 10)])
+        XCTAssertEqual(mended.candidates.map(\.title), ["Night Ferrv"], "one letter mended still counts")
+    }
+
+    func test_should_keepAWholePlaylist_upToTwelve() async throws {
+        let lines = (1...15).map { i in
+            InboxImageLine(text: "Song \(i) - Artist \(i)", left: 40, top: 100 + i * 60, right: 600, bottom: 140 + i * 60)
+        }
+        let guesses = (1...15).map { SongNameGuess(title: "Song \($0)", artist: "Artist \($0)") }
+        let read = await InboxNameReader(device: { FakeModel(reply: .names(guesses)) }, cloud: { nil }).read(lines)
+        XCTAssertEqual(read.candidates.map(\.title), (1...12).map { "Song \($0)" })
+        XCTAssertEqual(YoinInboxPictures.shared.maxCandidates, 12)
+        XCTAssertEqual(YoinInboxPicturesConstants.maxOutputTokens, 640)
+        XCTAssertEqual(InboxNameReader(device: { nil }, cloud: { nil }).deviceTimeout, .seconds(40))
+        XCTAssertTrue(YoinInboxPictures.shared.modelInstructions().contains("at most 12"))
+        // The guided schema's list holds as many as `:shared` keeps.
+        let schema = String(decoding: try JSONEncoder().encode(SongNamesSchema.generationSchema), as: UTF8.self)
+        XCTAssertTrue(schema.contains("\"maxItems\":\(YoinInboxPictures.shared.maxCandidates)"), schema)
+    }
+
     // MARK: Vision for real
 
     func test_should_readTheWordsInAPicture_withVision() async throws {
