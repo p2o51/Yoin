@@ -3,7 +3,9 @@
 /// - what the clipboard says without being read ([probe]): its change count
 ///   and whether it holds a URL;
 /// - the system Paste button over the Paste card ([showPaste] / [hidePaste]),
-///   whose tap reads the clipboard once ([pasted]).
+///   whose tap reads the clipboard once ([pasted]);
+/// - the Inbox drop area's own Paste button ([showInboxPaste] /
+///   [hideInboxPaste]), whose tap reads pictures or text ([inboxPasted]).
 ///
 /// HarmonyOS: `yoin/open_in` (ohos/entry/src/main/ets/yoin/openin/
 /// OpenInPlugin.ets): Share Kit's `systemShare.getSharedData` in onCreate /
@@ -28,6 +30,26 @@ final class SharedFiles {
   final String? appBundle;
 }
 
+/// What the Inbox drop area's Paste button read (YOI-97): pictures already
+/// copied in by the ArkTS side (one intake map each, as a share's), else the
+/// text, else nothing ([denied] when the tap wasn't granted).
+final class InboxPaste {
+  const InboxPaste({this.images = const [], this.text = '', this.denied = false});
+
+  final List<Map<Object?, Object?>> images;
+  final String text;
+  final bool denied;
+
+  static InboxPaste fromArguments(Object? args) {
+    if (args is! Map) return const InboxPaste();
+    return InboxPaste(
+      images: [for (final f in (args['images'] as List?) ?? const []) if (f is Map) f.cast<Object?, Object?>()],
+      text: args['text'] is String ? args['text'] as String : '',
+      denied: args['denied'] == true,
+    );
+  }
+}
+
 /// The clipboard as far as it can be known without reading it.
 final class ClipboardProbe {
   const ClipboardProbe({required this.changeCount, required this.hasUrl});
@@ -50,6 +72,9 @@ abstract interface class OpenInHost {
   /// The Paste button's text, empty when the clipboard held none (or the tap wasn't granted).
   Stream<String> get pasted;
 
+  /// What the Inbox drop area's Paste button read, once each.
+  Stream<InboxPaste> get inboxPasted;
+
   /// Dart listens: a share that started the app comes now.
   Future<void> ready();
 
@@ -59,6 +84,11 @@ abstract interface class OpenInHost {
   Future<void> showPaste(Rect rect, {required Color background, required Color foreground});
 
   Future<void> hidePaste();
+
+  /// The Inbox drop area's own Paste button at [rect] (YOI-97), beside the card's.
+  Future<void> showInboxPaste(Rect rect, {required Color background, required Color foreground});
+
+  Future<void> hideInboxPaste();
 }
 
 const _openInChannel = MethodChannel('yoin/open_in');
@@ -73,8 +103,13 @@ final class ChannelOpenInHost implements OpenInHost {
   final _shared = StreamController<String>.broadcast();
   final _sharedFiles = StreamController<SharedFiles>.broadcast();
   final _pasted = StreamController<String>.broadcast();
+  final _inboxPasted = StreamController<InboxPaste>.broadcast();
 
   Future<Object?> _onCall(MethodCall call) async {
+    if (call.method == 'inboxPasted') {
+      _inboxPasted.add(InboxPaste.fromArguments(call.arguments));
+      return null;
+    }
     if (call.method == 'sharedFiles') {
       final args = call.arguments;
       if (args is Map) {
@@ -109,6 +144,9 @@ final class ChannelOpenInHost implements OpenInHost {
   Stream<String> get pasted => _pasted.stream;
 
   @override
+  Stream<InboxPaste> get inboxPasted => _inboxPasted.stream;
+
+  @override
   Future<void> ready() => _invoke('ready');
 
   @override
@@ -138,6 +176,19 @@ final class ChannelOpenInHost implements OpenInHost {
 
   @override
   Future<void> hidePaste() => _invoke('hidePaste');
+
+  @override
+  Future<void> showInboxPaste(Rect rect, {required Color background, required Color foreground}) =>
+      _invoke('showInboxPaste', {
+        'x': rect.left,
+        'y': rect.top,
+        'height': rect.height,
+        'background': background.toARGB32(),
+        'foreground': foreground.toARGB32(),
+      });
+
+  @override
+  Future<void> hideInboxPaste() => _invoke('hideInboxPaste');
 
   Future<void> _invoke(String method, [Object? arguments]) async {
     try {
@@ -177,6 +228,15 @@ final class NoOpenInHost implements OpenInHost {
 
   @override
   Future<void> hidePaste() async {}
+
+  @override
+  Stream<InboxPaste> get inboxPasted => const Stream.empty();
+
+  @override
+  Future<void> showInboxPaste(Rect rect, {required Color background, required Color foreground}) async {}
+
+  @override
+  Future<void> hideInboxPaste() async {}
 }
 
 /// main() puts the channel host in on HarmonyOS; everywhere else there is none.

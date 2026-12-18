@@ -23,6 +23,7 @@ import '../ui/adaptive/edge_split.dart';
 import '../data/inbox/inbox_audio_files.dart';
 import '../data/inbox/inbox_models.dart';
 import '../data/inbox/inbox_providers.dart';
+import '../inbox/image/inbox_image_keep.dart';
 import '../inbox/inbox_strings.dart';
 import '../playback/playback_controller.dart';
 import '../inbox/inbox_texts.dart';
@@ -82,13 +83,24 @@ class _OpenInCardHostState extends ConsumerState<OpenInCardHost> {
     await showShareToInboxSheet(navigator, ProviderScope.containerOf(context, listen: false), text);
   }
 
-  /// Audio files shared to Yoin (already copied in by the platform) kept in the Inbox.
+  /// Audio files and pictures shared to Yoin (already copied in by the platform) kept in the Inbox.
   Future<void> _shareFilesToInbox(SharedFiles shared) async {
     final navigator = await _navigatorContext();
     if (navigator == null || !navigator.mounted || !mounted) return;
     final zh = Localizations.maybeLocaleOf(navigator)?.languageCode == 'zh';
-    final files = [for (final f in shared.files) ?SharedAudio.fromMap(f)];
-    if (files.isEmpty) return;
+    // Pictures (YOI-97): kept at once, each an image entry whose songs are found in the background.
+    final pictures = [for (final f in shared.files) if (isSharedImage(f)) f];
+    if (pictures.isNotEmpty) {
+      final result = await keepInboxImages(
+        ref.read(inboxImagesProvider),
+        pictures,
+        origin: InboxOrigin.shared,
+        appName: inboxAppName(shared.appBundle, zh: zh),
+      );
+      if (mounted && navigator.mounted) showImagesKept(ref, navigator, result);
+    }
+    final files = [for (final f in shared.files) if (!isSharedImage(f)) ?SharedAudio.fromMap(f)];
+    if (files.isEmpty || !navigator.mounted || !mounted) return;
     _clearCovering();
     await showShareFilesToInboxSheet(
       navigator,
