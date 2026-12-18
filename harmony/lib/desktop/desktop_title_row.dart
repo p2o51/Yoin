@@ -13,21 +13,20 @@ final class DesktopTitleRowState {
     required this.canGoBack,
     required this.canGoForward,
     required this.homeSelected,
-    required this.librarySelected,
     this.greeting,
   });
 
   final bool canGoBack;
   final bool canGoForward;
   final bool homeSelected;
-  final bool librarySelected;
 
   /// The small greeting beside the account (Home has no title in the desktop shell).
   final String? greeting;
 }
 
 /// The window's one title row (owner 2026-12-03, Spotify macOS; Android DesktopTitleRow): Back and
-/// Forward at the start, Home, Library and search centred on the window, and the greeting, Keyboard
+/// Forward at the start, Home and search centred on the window (one Home key: the Library is the panel beside
+/// the page, YOI-93), and the greeting, Keyboard
 /// shortcuts, Settings and the account at the end, before the window's own buttons — every key on the
 /// caption strip's centre line. The search field narrows with the window, down to a round key. The row's
 /// bare ground is the window's drag handle ([dragArea]).
@@ -38,20 +37,23 @@ class DesktopTitleRow extends StatelessWidget {
     required this.onBack,
     required this.onForward,
     required this.onHome,
-    required this.onLibrary,
     required this.onSearch,
     required this.onShortcuts,
     required this.onSettings,
     this.account,
     this.captionInsets = EdgeInsets.zero,
     this.dragArea,
+    this.searchField,
   });
+
+  /// The search field at [width] (the shell's typing field, [DesktopSearchField]); null: a key-like field
+  /// that only runs [onSearch].
+  final Widget Function(double width)? searchField;
 
   final DesktopTitleRowState state;
   final VoidCallback onBack;
   final VoidCallback onForward;
   final VoidCallback onHome;
-  final VoidCallback onLibrary;
   final VoidCallback onSearch;
   final VoidCallback onShortcuts;
   final VoidCallback onSettings;
@@ -107,21 +109,15 @@ class DesktopTitleRow extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         DesktopRoundKey(
+                          key: const ValueKey('desktop-title-home'),
                           icon: state.homeSelected ? YoinSymbols.homeFilled : YoinSymbols.home,
                           label: strings.home,
                           selected: state.homeSelected,
                           onTap: onHome,
                         ),
                         const SizedBox(width: DesktopShellTokens.toolGap),
-                        DesktopRoundKey(
-                          icon: state.librarySelected ? YoinSymbols.libraryFilled : YoinSymbols.library,
-                          label: strings.library,
-                          selected: state.librarySelected,
-                          onTap: onLibrary,
-                        ),
-                        const SizedBox(width: DesktopShellTokens.toolGap),
                         if (searchWidth != null)
-                          _SearchField(width: searchWidth, onTap: onSearch)
+                          searchField?.call(searchWidth) ?? _SearchField(width: searchWidth, onTap: onSearch)
                         else
                           DesktopRoundKey(icon: YoinSymbols.search, label: strings.search, onTap: onSearch),
                       ],
@@ -187,10 +183,14 @@ class DesktopRoundKey extends StatelessWidget {
     this.quiet = false,
     this.dense = false,
     this.iconSize = DesktopShellTokens.toolIconSize,
+    this.size = DesktopShellTokens.toolSize,
   });
 
   /// The glyph's size (the bar's Focus key is a little smaller, as on the Mac).
   final double iconSize;
+
+  /// The key's side (the Library panel's head keys are a little smaller).
+  final double size;
 
   final IconData icon;
   final String label;
@@ -216,10 +216,7 @@ class DesktopRoundKey extends StatelessWidget {
       tooltip: shortcut == null ? label : '$label  ·  $shortcut',
       isSelected: selected,
       iconSize: iconSize,
-      constraints: const BoxConstraints.tightFor(
-        width: DesktopShellTokens.toolSize,
-        height: DesktopShellTokens.toolSize,
-      ),
+      constraints: BoxConstraints.tightFor(width: size, height: size),
       padding: EdgeInsets.zero,
       style: IconButton.styleFrom(
         backgroundColor: selected ? colors.secondaryContainer : Colors.transparent,

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
+import '../app/providers.dart' show keyValueStoreProvider;
 import '../data/model/model.dart';
 import '../detail/detail_routes.dart';
 import '../home/home_account_switcher.dart';
@@ -16,17 +17,20 @@ import '../home/home_strings.dart';
 import '../home/home_ui_state.dart';
 import '../home/home_view_model.dart';
 import '../library/add_to_playlist_flow.dart';
+import '../library/library_view_model.dart' show libraryViewModelProvider, LibraryContent;
+import '../library/library_search.dart' show librarySearchProvider;
+import '../library/library_search_view.dart' show DesktopLibrarySearchRoute, openDesktopLibrarySearch;
 import '../memories/memories_reveal_scope.dart';
 import '../nowplaying/devices/devices_sheet.dart';
 import '../nowplaying/note_logic.dart';
 import '../nowplaying/now_playing_view_model.dart';
 import '../nowplaying/overlay_controller.dart' show NowPlayingHostWindowScope;
 import '../nowplaying/queue_sheet.dart';
+import '../platform/storage/stores.dart';
 import '../platform/window/window_caption.dart';
 import '../settings/settings_screen.dart';
 import '../shell/bar_edit_pose.dart';
 import '../shell/chrome_back.dart';
-import '../shell/desktop_shortcuts.dart' show openLibrarySearchShortcut;
 import '../shell/detail_chrome.dart';
 import '../shell/shell_library.dart';
 import '../shell/shell_state.dart';
@@ -34,12 +38,15 @@ import '../shell/yoin_bottom_bar.dart' show BarExtraButton, BarPlaySplit;
 import '../shell/yoin_section.dart';
 import '../theme/tokens.dart';
 import '../ui/adaptive/yoin_window_info.dart';
+import '../ui/component/desktop_context_menu.dart' show ContextMenuOrigin;
 import '../ui/component/yoin_dialog.dart';
 import 'desktop_history.dart';
+import 'desktop_item_menu.dart';
 import 'desktop_layout.dart';
 import 'desktop_now_playing.dart';
 import 'desktop_player_bar.dart';
 import 'desktop_rail.dart';
+import 'desktop_search.dart';
 import 'desktop_shell_frame.dart';
 import 'desktop_strings.dart';
 import 'desktop_title_row.dart';
@@ -49,7 +56,10 @@ import 'desktop_title_row.dart';
 class DesktopShellControls extends ChangeNotifier {
   bool _panelOpen = false;
   bool _focusOpen = false;
-  bool _railExpanded = false;
+  bool _libraryOpen = false;
+  double _libraryWidth = DesktopShellTokens.libraryDefaultWidth;
+  double? _libraryDragWidth;
+  bool _libraryTouched = false;
   NowPlayingDetailPage _page = NowPlayingDetailPage.lyrics;
   int _writeRequest = 0;
 
@@ -61,9 +71,74 @@ class DesktopShellControls extends ChangeNotifier {
   bool get focusOpen => _focusOpen;
   set focusOpen(bool value) => _set(() => _focusOpen = value, _focusOpen != value);
 
-  /// The rail opened into a list (Ctrl+B or its key).
-  bool get railExpanded => _railExpanded;
-  set railExpanded(bool value) => _set(() => _railExpanded = value, _railExpanded != value);
+  /// The Library panel open (names, chips, its search) rather than the rail of covers (YOI-93). Kept.
+  bool get libraryOpen => _libraryOpen;
+  set libraryOpen(bool value) {
+    if (_libraryOpen == value) return;
+    _libraryTouched = true;
+    _libraryOpen = value;
+    notifyListeners();
+    onLibraryChanged?.call(_libraryOpen, _libraryWidth);
+  }
+
+  /// The open panel's width as last dragged (folding keeps it for next time). Kept.
+  double get libraryWidth => _libraryWidth;
+
+  /// The width the gutter is being dragged to; null while no drag is under way.
+  double? get libraryDragWidth => _libraryDragWidth;
+
+  /// Where the open state and width are kept ([keepDesktopLibrary]).
+  static const libraryOpenKey = 'desktop_library_open';
+  static const libraryWidthKey = 'desktop_library_width';
+
+  /// The open state and width to keep (the window stores them; AppChrome).
+  void Function(bool open, double width)? onLibraryChanged;
+
+  /// The stored open state and width, unless the user changed them meanwhile.
+  void restoreLibrary({bool? open, double? width}) {
+    if (_libraryTouched) return;
+    _libraryOpen = open ?? _libraryOpen;
+    _libraryWidth = width ?? _libraryWidth;
+    notifyListeners();
+  }
+
+  /// The Library fills the content area now (the shell says; its section and pages decide it).
+  ValueGetter<bool> libraryFullScreen = _never;
+
+  /// Gives the content area back from the full-screen Library (the shell sets it).
+  VoidCallback exitLibraryFullScreen = _nothing;
+
+  static bool _never() => false;
+  static void _nothing() {}
+
+  /// Ctrl+B, the panel's Collapse key, the rail's handle, a double-click on the gutter: the panel opens or
+  /// folds to the rail; over the full-screen Library it gives the content area back first.
+  void toggleLibrary() {
+    if (libraryFullScreen()) {
+      exitLibraryFullScreen();
+      return;
+    }
+    libraryOpen = !libraryOpen;
+  }
+
+  /// The gutter is being dragged: the panel follows [width] (already the rail or within the open range).
+  void dragLibrary(double width) => _set(() => _libraryDragWidth = width, _libraryDragWidth != width);
+
+  /// The drag ends: at the rail the panel folds (its open width kept for next time), else that width is kept.
+  void endLibraryDrag() {
+    final width = _libraryDragWidth;
+    if (width == null) return;
+    _libraryDragWidth = null;
+    _libraryTouched = true;
+    if (width <= DesktopShellTokens.railWidth) {
+      _libraryOpen = false;
+    } else {
+      _libraryOpen = true;
+      _libraryWidth = width;
+    }
+    notifyListeners();
+    onLibraryChanged?.call(_libraryOpen, _libraryWidth);
+  }
 
   /// The panel's page.
   NowPlayingDetailPage get page => _page;
@@ -80,7 +155,6 @@ class DesktopShellControls extends ChangeNotifier {
 
   void toggleFocus() => focusOpen = !focusOpen;
   void togglePanel() => panelOpen = !panelOpen;
-  void toggleRail() => railExpanded = !railExpanded;
 
   /// Opens the panel (the bar's song, Ctrl+Shift+P, a system request to show Now Playing).
   void openPanel() {
@@ -113,10 +187,35 @@ class DesktopShellControls extends ChangeNotifier {
   bool get ownsBack => _focusOpen || _panelOpen;
 }
 
+/// Keeps the Library panel's open state and width in [store] (the Mac's settings `railExpanded` and
+/// `libraryWidth`): what was stored comes back, and every change is written.
+void keepDesktopLibrary(DesktopShellControls controls, KeyValueStore store) {
+  controls.onLibraryChanged = (open, width) {
+    unawaited(store.write(DesktopShellControls.libraryOpenKey, open ? '1' : '0').catchError((Object _) {}));
+    unawaited(store.write(DesktopShellControls.libraryWidthKey, width.toStringAsFixed(1)).catchError((Object _) {}));
+  };
+  Future<void> restore() async {
+    try {
+      final open = await store.read(DesktopShellControls.libraryOpenKey);
+      final width = double.tryParse(await store.read(DesktopShellControls.libraryWidthKey) ?? '');
+      controls.restoreLibrary(open: open == null ? null : open == '1', width: width);
+    } catch (_) {
+      // Kept for this session.
+    }
+  }
+
+  unawaited(restore());
+}
+
 /// The desktop shell (docs/design.md「桌面外壳」; prototype V1 with the owner's 2026-12-03 changes;
-/// Android DesktopShellHost) around the app's own pages: [navigator] is the app Navigator — Home or
-/// Library as the touch shell shows them, and every page pushed over them (album, artist, playlist,
-/// Settings, search) — here filling the stage.
+/// Android DesktopShellHost) around the app's own pages: [navigator] is the app Navigator — Home, and every
+/// page pushed over it (album, artist, playlist, Settings, search) — here filling the stage.
+///
+/// The Library (YOI-93, the Mac's #591) is the panel beside the stage, never a page of the title row: the rail
+/// or the open panel, resized by the gutter. Its Full screen is the shell's Library section with no page over
+/// it — so it belongs to that place in the history: a page opened from it shows beside the panel, and Back
+/// brings the full-screen Library again. Home (the title row's key, Ctrl+1) or its exit key gives the content
+/// area back.
 class DesktopShellHost extends ConsumerStatefulWidget {
   const DesktopShellHost({super.key, required this.controls, required this.navigator});
 
@@ -139,12 +238,28 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
   );
   WindowCaptionScope? _caption;
 
+  /// The title row's search field (Ctrl+K focuses it) and the search page it brought up, while it is up.
+  final FocusNode _searchFocus = FocusNode(debugLabel: 'desktop search field');
+  DesktopLibrarySearchRoute? _searchRoute;
+
   @override
   void initState() {
     super.initState();
+    // Right clicks open the desktop menu at the pointer (YOI-93): the pointer's secondary presses are watched.
+    ContextMenuOrigin.ensureInstalled();
+    DesktopSearch.register(_search);
     _controls.addListener(_syncBack);
     _history.addListener(_syncBack);
-    _history.sectionShown(ref.read(shellSectionProvider));
+    _controls.libraryFullScreen = _libraryFullScreen;
+    _controls.exitLibraryFullScreen = _exitLibraryFullScreen;
+    // The Library panel comes back as it was left (open or the rail, its width), once per window.
+    if (_controls.onLibraryChanged == null) {
+      try {
+        keepDesktopLibrary(_controls, ref.read(keyValueStoreProvider));
+      } catch (_) {
+        // No store (a test without one): kept for this session.
+      }
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncBack());
   }
 
@@ -181,9 +296,22 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
 
   @override
   void dispose() {
+    DesktopSearch.unregister(_search);
+    // The window left the desktop shell: its search page (typed into from the title row) goes with it.
+    final search = _searchRoute;
+    if (search != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (search.isActive) search.navigator?.removeRoute(search);
+      });
+    }
+    _searchFocus.dispose();
     _releaseStrip();
     _controls.removeListener(_syncBack);
     _history.removeListener(_syncBack);
+    if (_controls.libraryFullScreen == _libraryFullScreen) {
+      _controls.libraryFullScreen = DesktopShellControls._never;
+      _controls.exitLibraryFullScreen = DesktopShellControls._nothing;
+    }
     _back.dispose();
     super.dispose();
   }
@@ -199,17 +327,64 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
     _select(YoinSection.home);
   }
 
-  void _goLibrary() {
+  /// The Library fills the content area: its section, with no page over the shell.
+  bool _libraryFullScreen() => ref.read(shellSectionProvider) == YoinSection.library && _history.stageDepth == 0;
+
+  /// The panel's Full screen key: the Library fills the content area, or gives it back.
+  void _toggleLibraryFullScreen() => _libraryFullScreen() ? _exitLibraryFullScreen() : _enterLibraryFullScreen();
+
+  void _enterLibraryFullScreen() {
     _controls.focusOpen = false;
     openLibraryFromShell(ref);
   }
 
-  void _search() {
+  void _exitLibraryFullScreen() => _select(YoinSection.home);
+
+  /// The page depth the full-screen state was last read at: a change with it is a page change (it snaps).
+  int _depthSeen = 0;
+
+  /// The search (the title row's field or key, Ctrl+K, Open in Yoin): the results come up in the stage
+  /// under the field, which takes the keyboard unless [focusField] is false (YOI-93; the Mac's search).
+  void _search({bool focusField = true}) {
+    _showSearchPage();
+    if (focusField && _searchFocus.context != null) _searchFocus.requestFocus();
+  }
+
+  /// The search page, once: on top already, back to it from a page opened over it, or pushed — fading
+  /// down from the stage's top edge. Where the window has no room for the field, the page has its own.
+  void _showSearchPage() {
+    final navigator = _navigator;
+    if (navigator == null) return;
+    final open = _searchRoute;
+    if (open != null && open.isActive) {
+      if (!open.isCurrent) navigator.popUntil((route) => route == open);
+      return;
+    }
     _controls.focusOpen = false;
     ref.read(homeEditProvider.notifier).exit();
     final reveal = ref.read(memoriesRevealHandleProvider).controller;
     if (reveal != null && reveal.ownsBack) reveal.close();
-    openLibrarySearchShortcut(ProviderScope.containerOf(context, listen: false));
+    _searchRoute = openDesktopLibrarySearch(
+      navigator,
+      showField: _searchFocus.context == null,
+      tapGroup: desktopSearchTapGroup,
+    );
+  }
+
+  /// Esc in the field (or a press outside with nothing typed): the search page goes, and its query with it.
+  void _closeSearch() {
+    final navigator = _navigator;
+    final open = _searchRoute;
+    _searchRoute = null;
+    if (navigator != null && open != null && open.isActive) {
+      if (open.isCurrent) {
+        navigator.pop();
+      } else {
+        navigator.removeRoute(open);
+      }
+    } else {
+      ref.read(librarySearchProvider.notifier).clear();
+    }
   }
 
   void _settings() {
@@ -226,6 +401,33 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
     _controls.focusOpen = false;
     if (_history.detailOnTopId == item.key) return;
     openHomeTarget(navigator, ref, item.target);
+  }
+
+  /// A rail cover's right click: its menu at the pointer (YOI-93).
+  void _railMenu(DesktopRailItem item, Offset at) {
+    final MediaId? artistId = switch (item.target) {
+      HomeOpenAlbum(:final album) => album.artistId,
+      _ => null,
+    };
+    unawaited(
+      showDesktopItemMenu(
+        context,
+        position: at,
+        item: DesktopMenuItem(
+          kind: switch (item.kind) {
+            DesktopRailKind.album => DesktopItemKind.album,
+            DesktopRailKind.playlist => DesktopItemKind.playlist,
+            DesktopRailKind.artist => DesktopItemKind.artist,
+          },
+          id: item.key,
+          title: item.title,
+          subtitle: item.subtitle.isEmpty ? null : item.subtitle,
+          cover: item.cover,
+          artistId: artistId,
+          onOpen: () => _openRail(item),
+        ),
+      ),
+    );
   }
 
   void _queue() {
@@ -246,7 +448,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(shellSectionProvider, (_, section) => _history.sectionShown(section));
+    final section = ref.watch(shellSectionProvider);
     final caption = _caption?.caption ?? WindowCaption.none;
     final captionActive = caption.active && caption.height > 0;
     final captionEnd = captionActive ? caption.buttonsRight + caption.buttonsWidth + DesktopShellTokens.gap : 0.0;
@@ -254,61 +456,86 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
     return DesktopShellScope(
       active: true,
       child: ListenableBuilder(
-        listenable: _controls,
-        builder: (context, _) => DesktopShellFrame(
-          panelOpen: _controls.panelOpen && !_controls.focusOpen,
-          focusOpen: _controls.focusOpen,
-          railExpanded: _controls.railExpanded,
-          captionHeight: captionActive ? caption.height : 0,
-          captionButtonsCentre: captionActive ? caption.buttonsCentre : null,
-          captionEndInset: captionEnd,
-          titleRow: (context, insets) => ListenableBuilder(
-            listenable: _history,
-            builder: (context, _) => _TitleRow(
-              history: _history,
-              insets: insets,
-              dragArea: captionActive ? WindowCaptionDragArea(host: _caption!.host) : null,
-              onBack: () {
-                final nav = _navigator;
-                if (nav != null) _history.back(nav, _select);
-              },
-              onForward: () {
-                final nav = _navigator;
-                if (nav != null) _history.forward(nav, _select);
-              },
-              onHome: _goHome,
-              onLibrary: _goLibrary,
-              onSearch: _search,
-              onShortcuts: _shortcuts,
-              onSettings: _settings,
-            ),
-          ),
-          rail: (context, expanded) => ListenableBuilder(
-            listenable: _history,
-            builder: (context, _) => _Rail(
-              expanded: expanded,
-              openKey: _history.detailOnTopId is MediaId ? _history.detailOnTopId as MediaId : null,
-              onOpen: _openRail,
-              onToggleExpanded: _controls.toggleRail,
-            ),
-          ),
-          stage: (context, resting) => _Stage(resting: resting, history: _history, child: widget.navigator),
-          panel: DesktopNowPlayingPanel(
-            page: _controls.page,
-            onPageChange: (page) => _controls.page = page,
-            onClose: () => _controls.panelOpen = false,
-            writeRequest: _controls.writeRequest,
-          ),
-          focus: DesktopFocus(
-            onExit: () => _controls.focusOpen = false,
+        listenable: Listenable.merge([_controls, _history]),
+        builder: (context, _) {
+          final depth = _history.stageDepth;
+          final fullScreen = section == YoinSection.library && depth == 0;
+          final pageChanged = depth != _depthSeen;
+          _depthSeen = depth;
+          return DesktopShellFrame(
+            panelOpen: _controls.panelOpen && !_controls.focusOpen,
+            focusOpen: _controls.focusOpen,
+            libraryOpen: _controls.libraryOpen,
+            libraryWidth: _controls.libraryWidth,
+            libraryDragWidth: _controls.libraryDragWidth,
+            libraryFullScreen: fullScreen,
+            libraryFullScreenAnimates: !pageChanged,
+            onLibraryDrag: _controls.dragLibrary,
+            onLibraryDragEnd: _controls.endLibraryDrag,
+            onLibraryToggle: _controls.toggleLibrary,
+            captionHeight: captionActive ? caption.height : 0,
+            captionButtonsCentre: captionActive ? caption.buttonsCentre : null,
             captionEndInset: captionEnd,
-            topInset: topInset,
-          ),
-          bar: _Bar(controls: _controls, onQueue: _queue, onDevices: _devices),
-        ),
+            titleRow: (context, insets) => ListenableBuilder(
+              listenable: _history,
+              builder: (context, _) => _TitleRow(
+                history: _history,
+                insets: insets,
+                dragArea: captionActive ? WindowCaptionDragArea(host: _caption!.host) : null,
+                onBack: () {
+                  final nav = _navigator;
+                  if (nav != null) _history.back(nav);
+                },
+                onForward: () {
+                  final nav = _navigator;
+                  if (nav != null) _history.forward(nav);
+                },
+                onHome: _goHome,
+                onSearch: _search,
+                onShortcuts: _shortcuts,
+                onSettings: _settings,
+                searchField: (width) => DesktopSearchField(
+                  width: width,
+                  focusNode: _searchFocus,
+                  onOpen: _showSearchPage,
+                  onClose: _closeSearch,
+                ),
+              ),
+            ),
+            rail: _Rail(openKey: _openKey, onOpen: _openRail, onMenu: _railMenu, onExpand: _controls.toggleLibrary),
+            libraryPanel: _LibraryPanel(
+              openKey: _openKey,
+              onOpen: _openRail,
+              onMenu: _railMenu,
+              onFullScreen: _toggleLibraryFullScreen,
+              onCollapse: _controls.toggleLibrary,
+            ),
+            stage: (context, resting) => _Stage(
+              resting: resting,
+              history: _history,
+              onExitFullScreen: fullScreen ? _exitLibraryFullScreen : null,
+              child: widget.navigator,
+            ),
+            panel: DesktopNowPlayingPanel(
+              page: _controls.page,
+              onPageChange: (page) => _controls.page = page,
+              onClose: () => _controls.panelOpen = false,
+              writeRequest: _controls.writeRequest,
+            ),
+            focus: DesktopFocus(
+              onExit: () => _controls.focusOpen = false,
+              captionEndInset: captionEnd,
+              topInset: topInset,
+            ),
+            bar: _Bar(controls: _controls, onQueue: _queue, onDevices: _devices),
+          );
+        },
       ),
     );
   }
+
+  /// The detail page on top's id (the Library marks its cover or row).
+  MediaId? get _openKey => _history.detailOnTopId is MediaId ? _history.detailOnTopId as MediaId : null;
 }
 
 class _TitleRow extends ConsumerWidget {
@@ -319,19 +546,19 @@ class _TitleRow extends ConsumerWidget {
     required this.onBack,
     required this.onForward,
     required this.onHome,
-    required this.onLibrary,
     required this.onSearch,
     required this.onShortcuts,
     required this.onSettings,
+    required this.searchField,
   });
 
   final DesktopHistory history;
+  final Widget Function(double width) searchField;
   final EdgeInsets insets;
   final Widget? dragArea;
   final VoidCallback onBack;
   final VoidCallback onForward;
   final VoidCallback onHome;
-  final VoidCallback onLibrary;
   final VoidCallback onSearch;
   final VoidCallback onShortcuts;
   final VoidCallback onSettings;
@@ -342,13 +569,13 @@ class _TitleRow extends ConsumerWidget {
     final home = ref.watch(homeViewModelProvider);
     final accountTitle = home is HomeContent ? home.accountTitle : null;
     final greeting = HomeStrings.of(context).greeting(ref.watch(homeGreetingProvider));
-    final onShell = history.pageDepth == 0;
+    final onShell = history.stageDepth == 0;
     return DesktopTitleRow(
       state: DesktopTitleRowState(
         canGoBack: history.canGoBack,
         canGoForward: history.canGoForward,
+        // One Home key (YOI-93): lit on Home, not under the full-screen Library or a page.
         homeSelected: onShell && section == YoinSection.home,
-        librarySelected: onShell && section == YoinSection.library,
         greeting: accountTitle == null ? null : greeting,
       ),
       captionInsets: insets,
@@ -356,10 +583,10 @@ class _TitleRow extends ConsumerWidget {
       onBack: onBack,
       onForward: onForward,
       onHome: onHome,
-      onLibrary: onLibrary,
       onSearch: onSearch,
       onShortcuts: onShortcuts,
       onSettings: onSettings,
+      searchField: searchField,
       account: accountTitle == null
           ? null
           : HomeAccountButton(
@@ -374,28 +601,69 @@ class _TitleRow extends ConsumerWidget {
   }
 }
 
-class _Rail extends ConsumerWidget {
-  const _Rail({required this.expanded, required this.openKey, required this.onOpen, required this.onToggleExpanded});
+/// The album playing now (the Library's dot).
+MediaId? _playingAlbum(WidgetRef ref) =>
+    ref.watch(nowPlayingViewModelProvider.select((s) => s is NowPlayingContent ? s.track.albumId : null));
 
-  final bool expanded;
+/// The rail's covers: Home's shelf (what was played lately, then the playlists).
+class _Rail extends ConsumerWidget {
+  const _Rail({required this.openKey, required this.onOpen, required this.onMenu, required this.onExpand});
+
   final MediaId? openKey;
   final ValueChanged<DesktopRailItem> onOpen;
-  final VoidCallback onToggleExpanded;
+  final void Function(DesktopRailItem item, Offset position) onMenu;
+  final VoidCallback onExpand;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final home = ref.watch(homeViewModelProvider);
     final items = home is HomeContent ? desktopRailItems(home) : const <DesktopRailItem>[];
-    final playing = ref.watch(
-      nowPlayingViewModelProvider.select((s) => s is NowPlayingContent ? s.track.albumId : null),
-    );
     return DesktopRail(
       items: items,
       openKey: openKey,
-      playingKey: playing,
+      playingKey: _playingAlbum(ref),
       onOpen: onOpen,
-      expanded: expanded,
-      onToggleExpanded: onToggleExpanded,
+      onMenu: onMenu,
+      onExpand: onExpand,
+    );
+  }
+}
+
+/// The open panel's rows: the rail's shelf first, then the library's playlists, albums and artists as read.
+class _LibraryPanel extends ConsumerWidget {
+  const _LibraryPanel({
+    required this.openKey,
+    required this.onOpen,
+    required this.onMenu,
+    required this.onFullScreen,
+    required this.onCollapse,
+  });
+
+  final MediaId? openKey;
+  final ValueChanged<DesktopRailItem> onOpen;
+  final void Function(DesktopRailItem item, Offset position) onMenu;
+  final VoidCallback onFullScreen;
+  final VoidCallback onCollapse;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final home = ref.watch(homeViewModelProvider);
+    final library = ref.watch(libraryViewModelProvider);
+    final shelf = home is HomeContent
+        ? desktopRailItems(home)
+        : const <DesktopRailItem>[];
+    final rest = library is LibraryContent
+        ? desktopLibraryPanelRest(playlists: library.playlists, albums: library.albums, artists: library.artists)
+        : const <DesktopRailItem>[];
+    return DesktopLibraryPanel(
+      items: [...shelf, ...rest],
+      loaded: library is LibraryContent && library.allSettled,
+      openKey: openKey,
+      playingKey: _playingAlbum(ref),
+      onOpen: onOpen,
+      onMenu: onMenu,
+      onFullScreen: onFullScreen,
+      onCollapse: onCollapse,
     );
   }
 }
@@ -404,11 +672,14 @@ class _Rail extends ConsumerWidget {
 /// move, never mid-spring), with no system insets (a room is not a screen edge), and the page's Play ▾ /
 /// Shuffle at its top end while a detail page is on top (the touch bar's detail pose).
 class _Stage extends ConsumerWidget {
-  const _Stage({required this.resting, required this.history, required this.child});
+  const _Stage({required this.resting, required this.history, required this.child, this.onExitFullScreen});
 
   final Size resting;
   final DesktopHistory history;
   final Widget child;
+
+  /// The full-screen Library's Exit full screen key, at the head's end (null: not full screen).
+  final VoidCallback? onExitFullScreen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -425,6 +696,20 @@ class _Stage extends ConsumerWidget {
             fit: StackFit.expand,
             children: [
               child,
+              if (onExitFullScreen case final exit?)
+                PositionedDirectional(
+                  top: (DesktopShellTokens.libraryPageHead - DesktopShellTokens.toolSize) / 2,
+                  end: DesktopShellTokens.pageActionsEnd,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: DesktopRoundKey(
+                      key: const ValueKey('desktop-library-exit-full-screen'),
+                      icon: YoinSymbols.closeFullscreen,
+                      label: DesktopStrings.of(context).libraryExitFullScreen,
+                      onTap: exit,
+                    ),
+                  ),
+                ),
               ListenableBuilder(
                 listenable: history,
                 builder: (context, _) {
@@ -564,7 +849,7 @@ Future<void> showDesktopShortcuts(BuildContext navigator) {
               const SizedBox(height: DesktopShellTokens.shortcutListGap),
               row('Ctrl L', strings.focus),
               row('Ctrl N', strings.writeNote),
-              row('Ctrl B', strings.library),
+              row('Ctrl B', strings.libraryToggle),
             ],
           ),
         ),

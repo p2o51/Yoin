@@ -18,6 +18,7 @@ import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/about_generating.dart';
 import '../ui/component/ai_service_scope.dart';
+import '../ui/component/desktop_context_menu.dart';
 import '../ui/component/spring_cross_fade.dart';
 import 'about_logic.dart';
 import 'haptics.dart';
@@ -1267,6 +1268,19 @@ Future<void> showAboutEntrySheet(
     if (!entry.isOwn && share != null)
       (strings.shareSheetTitle, YoinSymbols.share, () => share(ShareRequest(ShareTab.about, aboutFocus: entry))),
   ];
+  // A right click in the desktop shell: the same rows as a compact menu at the pointer (YOI-93).
+  if (desktopContextMenuAnchor(context) case final at?) {
+    return showDesktopContextMenu(
+      context,
+      position: at,
+      builder: (_) => DesktopMenu(
+        header: DesktopMenuHeader(title: label, subtitle: entry.answerText.replaceAll('**', '')),
+        groups: [
+          [for (final (text, icon, run) in rows) DesktopMenuAction(label: text, icon: icon, onTap: run)],
+        ],
+      ),
+    );
+  }
   return showModalBottomSheet<void>(
     context: context,
     useSafeArea: false,
