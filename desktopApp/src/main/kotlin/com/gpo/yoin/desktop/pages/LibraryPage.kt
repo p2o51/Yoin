@@ -103,7 +103,7 @@ import com.gpo.yoin.desktop.res.filter_songs
 import com.gpo.yoin.desktop.res.library_empty
 import com.gpo.yoin.desktop.res.library_search
 import com.gpo.yoin.desktop.res.library_title
-import com.gpo.yoin.desktop.shell.Chip
+import com.gpo.yoin.desktop.shell.TabChip
 import com.gpo.yoin.desktop.shell.FailedState
 import com.gpo.yoin.desktop.shell.Load
 import com.gpo.yoin.desktop.shell.LoadingState
@@ -276,7 +276,7 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
                 // Downloaded only where the account can download.
                 LibraryFilter.entries.filter { it != LibraryFilter.DOWNLOADED || canDownload }.forEach { f ->
                     Box(Modifier.testTag(LibraryTags.chip(f))) {
-                        Chip(filterLabel(f), filter == f) {
+                        TabChip(filterLabel(f), filter == f) {
                             filter = f
                             app.store.settings { it.copy(libraryFilter = f.name) }
                         }

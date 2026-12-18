@@ -51,6 +51,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gpo.yoin.desktop.app.ConfirmSpec
@@ -327,9 +329,13 @@ fun MemoryWall(app: YoinApp, grid: MemoryGrid, picked: Int?, modifier: Modifier 
                 val side = (w - gap * (perRow - 1)) / perRow
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     grid.cells.forEachIndexed { i, c ->
-                        Column(Modifier.width(side)) {
+                        // Android's wall (MemoryGridView): the month's short name only ("12月" / "Dec"), the year in its
+                        // description; a year label never fits a sixth of the wall.
+                        val label = remember(c.start) { c.start.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) }
+                        val described = remember(c.start) { WallMonthDescription.format(c.start) }
+                        Column(Modifier.width(side).semantics { contentDescription = described }) {
                             WallCell(app, c, grid.capacity, i, picked == i, Modifier.size(side), onPick)
-                            Text(monthTitle(YearMonth.from(c.start), today).take(12), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 4.dp), maxLines = 1)
+                            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(if (c.isEmpty) "—" else pluralStringResource(Res.plurals.memory_ledger_month_count, c.entries, c.entries), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         }
                     }
@@ -357,6 +363,9 @@ fun MemoryWall(app: YoinApp, grid: MemoryGrid, picked: Int?, modifier: Modifier 
         }
     }
 }
+
+/** A wall month's description, Android's ("2026 December"). */
+private val WallMonthDescription: java.time.format.DateTimeFormatter = java.time.format.DateTimeFormatter.ofPattern("yyyy MMMM")
 
 @Composable
 private fun WallCell(app: YoinApp, c: MemoryGridCell, capacity: Int, index: Int, picked: Boolean, modifier: Modifier, onPick: ((Int) -> Unit)?) {

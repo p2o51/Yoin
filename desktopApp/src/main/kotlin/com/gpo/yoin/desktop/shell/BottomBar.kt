@@ -295,7 +295,7 @@ fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifie
                 Spacer(Modifier.width((12 + RateGeometry.HEART).dp))
             }
             TitleBlock(app, item, m.barTitleWidth.dp)
-            CoverKey(app, item?.track?.coverUrl, m.panelOpen)
+            CoverKey(app, item?.track?.coverUrl, m.panelOpen, playing = item != null)
         }
     }
 }
@@ -979,7 +979,7 @@ private fun TitleBlock(app: YoinApp, item: TrackItem?, maxWidth: Dp) {
  * (Lyrics / About / Note); the arrow points left while it's closed and turns to point right once open.
  */
 @Composable
-private fun CoverKey(app: YoinApp, coverUrl: String?, panelOpen: Boolean) {
+private fun CoverKey(app: YoinApp, coverUrl: String?, panelOpen: Boolean, playing: Boolean) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val turn by animateFloatAsState(if (panelOpen) 180f else 0f, YoinMotion.spatialSpring())
@@ -1003,9 +1003,10 @@ private fun CoverKey(app: YoinApp, coverUrl: String?, panelOpen: Boolean) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val coverModifier = Modifier.size(ShellLayout.BAR_COVER.dp)
+            // Nothing playing: no cover and no empty square standing in for one; the arrow alone keeps the key.
             if (coverUrl != null) {
                 CoverImage(coverUrl, coverModifier, RoundedCornerShape(8.dp), requestSize = 112.dp)
-            } else {
+            } else if (playing) {
                 Box(coverModifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest))
             }
             Box(Modifier.size(22.dp, ShellLayout.BAR_COVER.dp), contentAlignment = Alignment.Center) {

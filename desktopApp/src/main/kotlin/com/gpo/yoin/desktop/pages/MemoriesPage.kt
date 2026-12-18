@@ -249,9 +249,17 @@ fun MemoriesPage(app: YoinApp, route: Route.Memories) {
             ) { (key, _) ->
                 val m = remember(store, key, state.pool) { state.resolve(store, key, language) } ?: return@AnimatedContent
                 if (spread) {
-                    Row(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-                        Box(Modifier.weight(1f).fillMaxHeight()) { MemoryCard(app, m, spread = true, onDiary = {}) }
-                        Box(Modifier.weight(1f).fillMaxHeight()) { MemoryDiary(app, m, header = false, onClose = {}) }
+                    // Card and diary scroll as one page under one scroll bar (not a bar per column).
+                    val spreadScroll = rememberScrollState()
+                    Box(Modifier.fillMaxSize()) {
+                        Row(
+                            Modifier.fillMaxSize().verticalScroll(spreadScroll).padding(start = 32.dp, end = 32.dp, bottom = 24.dp),
+                            horizontalArrangement = Arrangement.spacedBy(40.dp),
+                        ) {
+                            Box(Modifier.weight(1f)) { MemoryCard(app, m, spread = true, onDiary = {}, ownScroll = false) }
+                            Box(Modifier.weight(1f)) { MemoryDiary(app, m, header = false, onClose = {}, ownScroll = false) }
+                        }
+                        PageScrollbar(spreadScroll)
                     }
                 } else {
                     AnimatedContent(
@@ -390,15 +398,15 @@ fun TonalPill(label: String, icon: androidx.compose.ui.graphics.vector.ImageVect
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MemoryCard(app: YoinApp, m: MacMemory, spread: Boolean, onDiary: () -> Unit) {
+private fun MemoryCard(app: YoinApp, m: MacMemory, spread: Boolean, onDiary: () -> Unit, ownScroll: Boolean = true) {
     val cover = app.memories.coverUrl(m)
     val colors = rememberBackdropColors(cover)
     val labels = menuLabels()
     val scope = rememberCoroutineScope()
     val item = app.memories.item(m)
     val pageScroll = rememberScrollState()
-    Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().verticalScroll(pageScroll)) {
+    Box(if (ownScroll) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
+    Column(if (ownScroll) Modifier.fillMaxSize().verticalScroll(pageScroll) else Modifier.fillMaxWidth()) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val side = minOf(maxWidth - 40.dp, if (spread) 340.dp else 300.dp).coerceAtLeast(160.dp)
             Box(Modifier.padding(top = 8.dp, bottom = 22.dp)) {
@@ -436,7 +444,7 @@ private fun MemoryCard(app: YoinApp, m: MacMemory, spread: Boolean, onDiary: () 
         m.otherAccount?.let { FromLine(it, Modifier.padding(top = 10.dp)) }
         Spacer(Modifier.height(24.dp))
     }
-    PageScrollbar(pageScroll)
+    if (ownScroll) PageScrollbar(pageScroll)
     }
 }
 
@@ -688,13 +696,13 @@ private fun SmallTextKey(label: String, modifier: Modifier = Modifier, onClick: 
  * their notes (a click plays from there) — and the foot: plays and days since you first heard it, Go to album.
  */
 @Composable
-private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: () -> Unit) {
+private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: () -> Unit, ownScroll: Boolean = true) {
     val c = MaterialTheme.colorScheme
     val cover = app.memories.coverUrl(m, 120)
     val colors = rememberBackdropColors(cover)
     val pageScroll = rememberScrollState()
-    Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().testTag(MemoriesTags.DIARY).verticalScroll(pageScroll)) {
+    Box(if (ownScroll) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
+    Column(if (ownScroll) Modifier.fillMaxSize().testTag(MemoriesTags.DIARY).verticalScroll(pageScroll) else Modifier.fillMaxWidth().testTag(MemoriesTags.DIARY)) {
         if (header) {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).pointerHoverIcon(PointerIcon.Hand)
@@ -737,10 +745,6 @@ private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: ()
                 color = c.onSurface,
             )
             Spacer(Modifier.height(22.dp))
-        }
-        val liner = m.diaryAlbumNotes.isNotEmpty() || m.diaryTracks.isNotEmpty()
-        if (liner && (m.review != null || m.paragraph != null)) {
-            Text("•  •  •", style = MaterialTheme.typography.titleMedium, color = c.onSurfaceVariant.copy(alpha = 0.5f), modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
         }
         m.diaryAlbumNotes.forEach { n ->
             Column(Modifier.padding(vertical = 8.dp)) {
@@ -788,7 +792,7 @@ private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: ()
         }
         Spacer(Modifier.height(32.dp))
     }
-    PageScrollbar(pageScroll)
+    if (ownScroll) PageScrollbar(pageScroll)
     }
 }
 

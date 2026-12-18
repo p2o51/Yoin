@@ -167,7 +167,7 @@ fun AlbumPage(app: YoinApp, route: Route.Album) {
     if (shown != null) {
         CollectionPage(app, shown, focusTrackId = route.focusTrackId, openScrapbook = route.scrapbook, waiting = load.takeIf { it !is Load.Ready }, onRetry = retry)
     } else if (load is Load.Failed) {
-        FailedState(load.error, retry)
+        DetailFailedState(app, load.error, retry)
     } else {
         LoadingState()
     }
@@ -197,7 +197,7 @@ fun PlaylistPage(app: YoinApp, route: Route.Playlist) {
         )
         CollectionPage(app, shown, focusTrackId = null, rowIndex = { t -> rowIndexIn(c, hidden, t) }, waiting = load.takeIf { it !is Load.Ready }, onRetry = retry)
     } else if (load is Load.Failed) {
-        FailedState(load.error, retry)
+        DetailFailedState(app, load.error, retry)
     } else {
         LoadingState()
     }
