@@ -34,6 +34,8 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.SliderDecrement
+import com.gpo.yoin.desktop.SliderIncrement
 import com.gpo.yoin.desktop.app.PanelTab
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.InMemorySecretStore
@@ -189,14 +191,14 @@ class SingUiTest {
             assertEquals("$start%", state())
             assertEquals(listOf("Vocal volume"), capsule.fetchSemanticsNode().config[SemanticsProperties.ContentDescription])
 
-            // VoiceOver's increment / decrement (the slider's actions 0 and 1).
-            capsule.performSemanticsAction(SemanticsActions.OnClick)
+            // VoiceOver's increment / decrement (AXIncrement / AXDecrement, see sliderSteps).
+            capsule.performSemanticsAction(SliderIncrement)
             test.frames(200)
             assertEquals(start + 5, range().current.toInt())
             assertEquals("${start + 5}%", state())
-            capsule.performSemanticsAction(SemanticsActions.OnLongClick)
+            capsule.performSemanticsAction(SliderDecrement)
             test.frames(200)
-            capsule.performSemanticsAction(SemanticsActions.OnLongClick)
+            capsule.performSemanticsAction(SliderDecrement)
             test.frames(200)
             // Back to 12 %, then on past the snap around it in one press.
             assertEquals(start - 10, range().current.toInt())

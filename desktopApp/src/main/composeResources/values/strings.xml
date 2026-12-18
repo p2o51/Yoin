@@ -52,6 +52,9 @@
     <string name="about_server_rating">Server rating</string>
     <string name="bar_score">Your score %1$s · long-press to rate or clear</string>
     <string name="bar_not_rated">Not rated · long-press to rate</string>
+    <!-- The ring's name for VoiceOver when its value is read as words of its own (YOI-140): no number in it. -->
+    <string name="bar_score_name">Your score · long-press to rate or clear</string>
+    <string name="bar_score_name_unrated">Your score · long-press to rate</string>
     <string name="bar_ring_hint">Long-press the ring, then drag up into the bar to rate</string>
     <string name="bar_panel_open">Open lyrics, About and Note</string>
     <string name="bar_panel_close">Close lyrics, About and Note</string>
@@ -634,7 +637,9 @@
     <string name="a11y_playing">Playing</string>
     <string name="a11y_position">Song position</string>
     <string name="a11y_position_value">%1$s of %2$s</string>
-    <string name="a11y_score">Score</string>
+    <string name="a11y_album_score">Album score</string>
+    <string name="a11y_not_rated">Not rated</string>
+    <string name="a11y_named_value">%1$s, %2$s</string>
     <string name="kc_space">Space</string>
     <string name="kc_click">Click</string>
     <string name="kc_double_click">Double-click</string>

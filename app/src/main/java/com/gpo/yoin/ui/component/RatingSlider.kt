@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -183,6 +184,17 @@ fun RatingSlider(
                     steps = 99,
                 )
                 stateDescription = ratingState
+                // Adjustable (YOI-140): TalkBack's swipe up / down and volume keys (scroll forward / backward, a tenth
+                // from the steps above) and a set value land on the 0.1 grid and commit like a tap: a press of its own.
+                setProgress { value ->
+                    latestOnInteractionChange(true)
+                    try {
+                        latestOnRatingChange(snap(value.coerceIn(0f, 10f) / 10f))
+                    } finally {
+                        latestOnInteractionChange(false)
+                    }
+                    true
+                }
                 // The drop zone is a drag: TalkBack and Switch Access get the same clear as an action.
                 if (onClear != null && rating != null) {
                     customActions = listOf(

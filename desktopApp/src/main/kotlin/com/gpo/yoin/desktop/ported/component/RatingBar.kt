@@ -3,7 +3,8 @@
  * capsule fill, two-tone label split) and ui/component/RatingFormat.kt (Android).
  * Changes: the bar is split into the drawing ([RatingColumnBar], driven by a fraction) and a
  * vertical pointer slider ([RatingSlider]); the bottom bar's hold-the-heart gesture drives the
- * drawing directly. No haptics, no clear drop zone, no accessibility custom actions yet.
+ * drawing directly. No haptics, no clear drop zone. Accessibility: [ratingSemantics] (YOI-140), Android's
+ * progress range / state plus a setter, and on the Mac a slider VoiceOver steps and reads as the exact score.
  */
 package com.gpo.yoin.desktop.ported.component
 
@@ -52,18 +53,29 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gpo.yoin.desktop.MacSliderValues
+import com.gpo.yoin.desktop.ScreenReader
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
+import com.gpo.yoin.desktop.sliderSteps
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.a11y_album_score
+import com.gpo.yoin.desktop.res.a11y_named_value
+import com.gpo.yoin.desktop.res.a11y_not_rated
+import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
 /** The bar's number: one decimal, a full 10 as "10"; null when unrated (never "0.0" for unrated). */
@@ -80,6 +92,57 @@ fun ratingFillFraction(rating: Float?): Float = ((rating ?: 0f) / 10f).coerceIn(
 /** A pointer at [y] on a standing bar [heightPx] tall → the score it sets, in 0.1 steps. */
 fun ratingAt(y: Float, heightPx: Float): Float =
     ((1f - y / heightPx).coerceIn(0f, 1f) * 100).roundToInt() / 10f
+
+/** [v] on the score's grid: tenths within 0..10, what a pointer, a step or a screen reader's set value commits. */
+fun ratingSnapped(v: Float): Float = (v.coerceIn(0f, 10f) * 10f).roundToInt() / 10f
+
+/**
+ * One screen-reader step from [rating] toward [direction] (+1 up, -1 down): a tenth, the bar's own pointer step,
+ * held in 0..10. Unrated counts from 0.0: up gives 0.1, down 0.0 (a score, as the bar's bottom end).
+ */
+fun ratingStepped(rating: Float?, direction: Int): Float {
+    val tenths = ((rating ?: 0f).coerceIn(0f, 10f) * 10f).roundToInt() + direction.coerceIn(-1, 1)
+    return tenths.coerceIn(0, 100) / 10f
+}
+
+/**
+ * Screen readers (YOI-140): a score control as an adjustable 0–10 in tenths, read as [state] ("8.5", the bar's own
+ * number, or "Not rated"); setting it, increment / decrement ([onRate] with the snapped or stepped score) and the
+ * pointer commit through the same path. [rating] null: unrated, at 0. A leaf: the number drawn inside isn't a node of
+ * its own.
+ *
+ * On the Mac: an AXSlider whose AXIncrement / AXDecrement step a tenth ([sliderSteps]; no press, so VO-Space does
+ * nothing) and whose value VoiceOver reads as [state] through [MacSliderValues] (else it says "73%" for 7.3), named
+ * [name]. Without that hook (another JBR, Windows, tests) it's named [nameWithValue] instead, carrying the score, and
+ * each change from a screen reader is spoken ([spoken]: the words for a new score) through [ScreenReader]. Android-style
+ * range, state and setProgress serve tests and Windows (Java Access Bridge hands NVDA the exact number). [more]: the
+ * node's other semantics (it clears the rest of its node's and its children's).
+ */
+fun Modifier.ratingSemantics(
+    name: String,
+    nameWithValue: String,
+    rating: Float?,
+    state: String,
+    spoken: (Float) -> String? = ::ratingLabel,
+    more: SemanticsPropertyReceiver.() -> Unit = {},
+    onRate: (Float) -> Unit,
+): Modifier = this.clearAndSetSemantics {
+    val wordsHooked = MacSliderValues.active
+    fun rate(v: Float): Boolean {
+        onRate(v)
+        // With the hook VoiceOver reads the new value's words itself (on Compose's value change); otherwise say them.
+        if (!wordsHooked) spoken(v)?.let(ScreenReader::announce)
+        return true
+    }
+    if (wordsHooked) MacSliderValues.set(name, state)
+    contentDescription = if (wordsHooked) name else nameWithValue
+    // 0.1-step control: 99 discrete values between the endpoints (Android RatingSlider).
+    progressBarRangeInfo = ProgressBarRangeInfo((rating ?: 0f).coerceIn(0f, 10f), 0f..10f, steps = 99)
+    stateDescription = state
+    setProgress { v -> rate(ratingSnapped(v)) }
+    sliderSteps { d -> rate(ratingStepped(rating, d)) }
+    more()
+}
 
 val ColumnBarThickness = 48.dp
 
@@ -168,7 +231,8 @@ fun RatingSlider(
  * The lying rating bar (Android `RatingSlider` with `Orientation.Horizontal`, the album's Rate and comment): the same
  * track, capsule fill and two-tone number, filling from the start; a press or a drag along it sets the score in 0.1
  * steps ([onChange] as it moves), [onInteraction] is true while held and false on release — where the caller commits.
- * Unrated ([rating] null): empty, no number. Accessibility: an adjustable 0–10 in tenths (each change also commits).
+ * Unrated ([rating] null): empty, no number. Accessibility: [ratingSemantics] named [name] with the score ("Album score,
+ * 8.5"); a set value or a step is a press and release of its own (onInteraction true, onChange, false), so it commits.
  */
 @Composable
 fun RatingSliderHorizontal(
@@ -180,6 +244,7 @@ fun RatingSliderHorizontal(
     labelStyle: TextStyle = MaterialTheme.typography.titleLarge,
     trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     fillColor: Color = MaterialTheme.colorScheme.primary,
+    name: String = stringResource(Res.string.a11y_album_score),
 ) {
     var widthPx by remember { mutableIntStateOf(1) }
     val change by rememberUpdatedState(onChange)
@@ -189,18 +254,20 @@ fun RatingSliderHorizontal(
     val last = remember { mutableStateOf("") }
     SideEffect { if (label != null) last.value = label }
     val labelAlpha by animateFloatAsState(if (label != null) 1f else 0f, YoinMotion.defaultEffectsSpec())
+    val notRated = stringResource(Res.string.a11y_not_rated)
+    val state = label ?: notRated
+    val a11yName = stringResource(Res.string.a11y_named_value, name, state)
     fun at(x: Float): Float = ((x / widthPx).coerceIn(0f, 1f) * 100).roundToInt() / 10f
     Box(
         modifier.fillMaxWidth().height(thickness).clip(YoinShapeTokens.Full).background(trackColor)
             .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
-            .semantics {
-                progressBarRangeInfo = ProgressBarRangeInfo((rating ?: 0f).coerceIn(0f, 10f), 0f..10f, steps = 99)
-                setProgress { v ->
-                    val snapped = (v.coerceIn(0f, 10f) * 10f).roundToInt() / 10f
-                    interaction(true)
-                    change(snapped)
+            // The caller's 0 is unrated (the album's clear): spoken as such.
+            .ratingSemantics(name, a11yName, rating, state, spoken = { v -> if (v > 0f) ratingLabel(v) else notRated }) { v ->
+                interaction(true)
+                try {
+                    change(v)
+                } finally {
                     interaction(false)
-                    true
                 }
             }
             // A control you press and drag: the hand, as every Yoin control (YOI-61 phase 2).

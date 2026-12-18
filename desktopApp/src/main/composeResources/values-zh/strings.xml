@@ -52,6 +52,9 @@
     <string name="about_server_rating">服务器评分</string>
     <string name="bar_score">你的评分 %1$s · 长按评分或清除</string>
     <string name="bar_not_rated">未评分 · 长按评分</string>
+    <!-- The ring's name for VoiceOver when its value is read as words of its own (YOI-140): no number in it. -->
+    <string name="bar_score_name">你的评分 · 长按评分或清除</string>
+    <string name="bar_score_name_unrated">你的评分 · 长按评分</string>
     <string name="bar_ring_hint">长按评分圈，再向上拖进评分条</string>
     <string name="bar_panel_open">打开歌词、关于和笔记</string>
     <string name="bar_panel_close">关闭歌词、关于和笔记</string>
@@ -619,7 +622,9 @@
     <string name="a11y_playing">正在播放</string>
     <string name="a11y_position">播放位置</string>
     <string name="a11y_position_value">%1$s，共 %2$s</string>
-    <string name="a11y_score">评分</string>
+    <string name="a11y_album_score">专辑评分</string>
+    <string name="a11y_not_rated">未评分</string>
+    <string name="a11y_named_value">%1$s，%2$s</string>
     <string name="kc_space">空格</string>
     <string name="kc_click">点按</string>
     <string name="kc_double_click">双击</string>

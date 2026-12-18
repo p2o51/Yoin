@@ -50,8 +50,6 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -70,6 +68,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gpo.yoin.desktop.data.LibraryException
+import com.gpo.yoin.desktop.sliderSteps
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.error_unavailable_win
@@ -315,11 +314,12 @@ fun Modifier.focusRing(shape: Shape): Modifier {
  * VoiceOver: a slider named [label] over [range] at [value]; VoiceOver's increment / decrement step it through [onStep]
  * (+1 / -1) and setting the value comes back through [onSet] (Mac 0.8 WP9: volume, the song's position, the score, Sing).
  *
- * What macOS gets from Compose desktop (1.13): the name, and the value as a whole number, so [range] should be in units
- * that read well as one (percent, seconds; 0..1 reads as 0 or 1). [state] ("45%", "1:23 of 3:45") is the semantics'
- * stateDescription, which Compose desktop doesn't pass on to the Mac. JBR's slider performs increment / decrement as
- * the node's first and second actions, which Compose desktop lists as click then long click, so that's where [onStep]
- * goes; the value's own setter isn't wired on the desktop, so [onSet] serves setProgress (tests, other platforms).
+ * What macOS gets from Compose desktop (1.13): the name, and the value as a number VoiceOver reads as a percentage of
+ * [range], so [range] should be one where that reads well (percent; 0..1 reads as 0 % or 100 %). [state] ("45%", "1:23
+ * of 3:45") is the semantics' stateDescription, which Compose desktop doesn't pass on to the Mac. The steps go through
+ * [sliderSteps]; the value's own setter isn't wired on the desktop, so [onSet] serves setProgress (tests, other
+ * platforms). A value VoiceOver must read exactly (a score of 7.3, not "73%") uses `ratingSemantics`
+ * (ported/component/RatingBar.kt) instead, with its words through [com.gpo.yoin.desktop.MacSliderValues].
  */
 fun Modifier.sliderSemantics(
     label: String,
@@ -337,10 +337,7 @@ fun Modifier.sliderSemantics(
         onSet(v.coerceIn(range.start, range.endInclusive))
         true
     }
-    if (onStep != null) {
-        onClick { onStep(+1); true }
-        onLongClick { onStep(-1); true }
-    }
+    if (onStep != null) sliderSteps { d -> onStep(d); true }
 }
 
 /** A keyboard key cap (prototype kbd). */
