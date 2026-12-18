@@ -501,11 +501,13 @@ private fun MonthSection(
         Column {
             Text(
                 text = breakAtDashOnly(m.label),
+                // a section header in the sans (owner 2026-12-18: the serif is for the listener's words only)
                 style = style(
-                    deck.serif,
+                    GoogleSansFlex,
                     FontWeight.SemiBold,
                     if (big) (if (long) 28f else 34f) else (if (long) 21f else 27f),
                     1.2f,
+                    -0.2f,
                 ),
                 color = onSurface,
             )
@@ -828,7 +830,7 @@ private fun OpenBar(
         Spacer(Modifier.width(8.dp))
         Text(
             text = m.label,
-            style = style(deck.serif, FontWeight.SemiBold, if (l.wide) 26f else 22f, 1.2f),
+            style = style(GoogleSansFlex, FontWeight.SemiBold, if (l.wide) 26f else 22f, 1.2f, -0.2f),
             color = tint.text,
         )
         Spacer(Modifier.width(8.dp))
