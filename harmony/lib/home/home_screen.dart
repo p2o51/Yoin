@@ -439,7 +439,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
     ref.listen(homeViewModelProvider, (_, next) => _onState(next));
     final state = ref.watch(homeViewModelProvider);
     final info = YoinWindowInfo.of(context);
-    final twoColumn = homeFeedTwoColumn(info);
+    // The desktop shell picks by the page's width beside the Library (YOI-93, the Mac's): one column beside an
+    // open Library is the phone's Home.
+    final twoColumn = DesktopShellScope.of(context) ? desktopHomeTwoColumns(info.width) : homeFeedTwoColumn(info);
     _twoColumn = twoColumn;
     // Edits are made on what the feed shows at its width (the draft follows a width change: homeDraftAtWidth).
     ref.read(homeEditProvider.notifier).twoColumn = twoColumn;
