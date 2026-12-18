@@ -141,6 +141,7 @@ object PlaylistTags {
     const val CANCEL = "playlists.cancel"
     const val CLOSE = "playlists.close"
     const val SUMMARY = "playlists.summary"
+    const val NOTE = "playlists.note"
     fun row(id: String) = "playlists.row.$id"
     fun created(name: String) = "playlists.created.$name"
 }
@@ -406,6 +407,13 @@ fun PlaylistPopoverContent(app: YoinApp, state: PlaylistPopoverState, maxList: D
             Column(Modifier.weight(1f)) {
                 Text(stringResource(Res.string.playlist_sheet_title), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = c.onSurface)
                 Text(state.target.subtitle, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Said in the popover, not on a snack under it (YOI-97: one shown as it opens went unseen).
+                state.target.note?.let { note ->
+                    Text(
+                        note, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp).testTag(PlaylistTags.NOTE),
+                    )
+                }
             }
             RoundKey(YoinSymbols.Close, stringResource(Res.string.action_close), { close(false) }, keys = "Esc", size = 32.dp, iconSize = 18.dp, modifier = Modifier.testTag(PlaylistTags.CLOSE))
         }
@@ -694,8 +702,9 @@ private fun Footer(state: PlaylistPopoverState, close: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).testTag(PlaylistTags.SUMMARY), verticalAlignment = Alignment.CenterVertically) {
             if (n > 0) {
-                Text(pluralStringResource(Res.plurals.playlist_changes, n, n) + " · ", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                Kbd("⌘ ↩")
+                Text(pluralStringResource(Res.plurals.playlist_changes, n, n), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
+                Kbd("$CMD $RETURN_KEY")
             } else {
                 Text(stringResource(Res.string.playlist_toggle_hint), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

@@ -22,6 +22,7 @@
     <string name="inbox_source_shared">分享自 %1$s</string>
     <string name="inbox_source_link">%1$s 链接</string>
 
+    <string name="inbox_time_now">刚刚</string>
     <string name="inbox_time_minutes">%1$d 分钟前</string>
     <string name="inbox_time_hours">%1$d 小时前</string>
     <string name="inbox_time_yesterday">昨天</string>

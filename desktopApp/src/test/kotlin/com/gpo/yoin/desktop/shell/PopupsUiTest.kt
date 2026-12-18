@@ -309,7 +309,7 @@ class PopupsUiTest {
             assertTrue(key(sc, KeyEvent.VK_ENTER), "↩ stages it")
             assertTrue(exists(PlaylistTags.created("Nightcap")), "staged, checked, pending")
             assertTrue(subsonic.playlistWrites.isEmpty(), "nothing made before Done")
-            onNodeWithText("1 change · ").assertExists()
+            onNodeWithText("1 change").assertExists()
             assertTrue(key(sc, KeyEvent.VK_ENTER, meta = true), "⌘↩ = Done")
             eventually("made and filled") { subsonic.playlists.values.any { it.name == "Nightcap" && it.songs == listOf(SONG) } }
             eventually("the toast") { sc.app.snack?.text == "Added to Nightcap" }
@@ -326,18 +326,18 @@ class PopupsUiTest {
             assertTrue(checked(PlaylistTags.row("pl-has")), "a playlist that holds the song is checked")
             assertTrue(checked(PlaylistTags.LIKED), "Liked Songs follows the heart")
             assertTrue(!exists(PlaylistTags.DONE), "no Done before a change")
-            onNodeWithText("Click to toggle · several at once").assertExists()
+            onNodeWithText("Click to toggle (multi-select)").assertExists()
             click(PlaylistTags.row("pl-rain"))
             click(PlaylistTags.row("pl-late"))
             click(PlaylistTags.row("pl-has"))
             frames(500)
             assertTrue(exists(PlaylistTags.DONE), "Done slid in on the first change")
-            onNodeWithText("3 changes · ").assertExists()
+            onNodeWithText("3 changes").assertExists()
             assertTrue(checked(PlaylistTags.row("pl-rain")) && checked(PlaylistTags.row("pl-late")) && !checked(PlaylistTags.row("pl-has")))
             shoot("popup-playlist-toggled-light")
             // A second click on a toggled row takes it back out.
             click(PlaylistTags.row("pl-rain"))
-            onNodeWithText("2 changes · ").assertExists()
+            onNodeWithText("2 changes").assertExists()
             click(PlaylistTags.row("pl-rain"))
             click(PlaylistTags.DONE)
             eventually("written") { subsonic.playlistWrites.size >= 3 }
@@ -509,7 +509,7 @@ class PopupsUiTest {
         var confirmed = 0
         val spec = ConfirmSpec(
             "Clear album scores?", "The 6 song scores on this album go back to unrated, here and on your other devices. Notes stay.",
-            "Clear 6 scores", "Cancel", icon = com.gpo.yoin.symbols.YoinSymbols.Delete, objectTitle = "夜航", objectSubtitle = "林间 · 6 of 10 songs rated · avg. 8.5",
+            "Clear 6 scores", "Cancel", icon = com.gpo.yoin.symbols.YoinSymbols.Delete, objectTitle = "夜航", objectSubtitle = "林间 · 6 of 10 songs rated, avg. 8.5",
         ) { confirmed++ }
         for (dark in listOf(false, true)) {
             run(dark = dark, sc = sc) {

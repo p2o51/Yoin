@@ -22,9 +22,8 @@
     <string name="album_play">Play</string>
     <string name="album_shuffle">Shuffle</string>
     <string name="apple_denied">Apple Music wasn't allowed. Allow Yoin in System Settings › Privacy &amp; Security › Media &amp; Apple Music.</string>
-    <string name="apple_unavailable">Apple Music needs Yoin's Mac player library, which isn't loaded in this build.</string>
+    <string name="apple_unavailable">Apple Music playback isn't included in this build.</string>
     <string name="apple_unavailable_win">Apple Music isn't available in Yoin for Windows yet.</string>
-    <string name="artist_albums">Albums</string>
     <string name="artist_top">Top songs</string>
     <string name="bar_devices">Devices</string>
     <string name="bar_focus">Focus</string>
@@ -44,8 +43,6 @@
     <string name="bar_mute">Mute</string>
     <string name="bar_unmute">Unmute</string>
     <string name="bar_volume_apple_music">Apple Music follows the Mac's volume</string>
-    <string name="bar_like_menu">Like · right-click to add to a playlist</string>
-    <string name="bar_unlike_menu">Unlike · right-click to add to a playlist</string>
     <string name="heart_save_failed">Couldn't save to favorites</string>
     <string name="heart_remove_failed">Couldn't remove from favorites</string>
     <string name="library_added">Added to Apple Music library</string>
@@ -69,7 +66,6 @@
     <string name="snack_rating_cleared">Rating cleared</string>
     <string name="snack_rating_restored">Rating restored</string>
     <string name="snack_undo">Undo</string>
-    <string name="devices_note">AirPlay picks the speaker for the whole Mac; Yoin follows it.</string>
     <string name="devices_note_win">Yoin follows Windows' default audio output.</string>
     <string name="devices_this_mac">This Mac</string>
     <string name="devices_this_mac_win">This PC</string>
@@ -97,7 +93,6 @@
     <string name="greeting_night">Up late</string>
     <string name="home_activities">Activities</string>
     <string name="home_jump_back_in">Jump Back In</string>
-    <string name="home_memories">Memories</string>
     <string name="home_memories_empty">Songs you play, rate and write about come back here.</string>
     <string name="home_playlists">Your Playlists</string>
     <string name="home_recently_added">Recently Added</string>
@@ -110,8 +105,6 @@
     <string name="library_title">Library</string>
     <string name="lyrics_loading">Finding lyrics…</string>
     <string name="lyrics_none">No lyrics for this one</string>
-    <string name="memories_played">Played %1$s</string>
-    <string name="memories_rated">You rated it %1$s</string>
     <string name="menu_copy_title">Copy title</string>
     <string name="menu_go_album">Go to album</string>
     <string name="menu_go_artist">Go to artist</string>
@@ -124,12 +117,12 @@
     <string name="menu_view_scrapbook">View in scrapbook</string>
     <string name="menu_write_note">Write a note</string>
     <string name="mouse_double">Play a track from here</string>
-    <string name="mouse_hold_heart">Hold the heart: add to a playlist</string>
+    <string name="mouse_hold_heart">The heart: add to a playlist</string>
     <string name="mouse_cover">Click a cover: open it</string>
     <string name="mouse_rail_double">Play from the Library on the left</string>
     <string name="mouse_hover">Tooltips name the shortcut</string>
     <string name="mouse_move">Wake Focus controls</string>
-    <string name="mouse_right">Track and record menu</string>
+    <string name="mouse_right">Song and album menu</string>
     <string name="n_albums">%1$d albums</string>
     <string name="n_minutes">%1$d min</string>
     <string name="n_plays">%1$d plays</string>
@@ -154,7 +147,7 @@
     <string name="library_resize">Resize the library</string>
     <string name="rail_expand">Expand Library</string>
     <string name="retry">Try again</string>
-    <string name="sc_esc">Back out one layer</string>
+    <string name="sc_esc">Go back or close</string>
     <string name="sc_focus">Focus</string>
     <string name="sc_home_lib">Home / Library / Memories / All Memories</string>
     <string name="sc_like">Like</string>
@@ -167,15 +160,15 @@
     <string name="sc_rail">Collapse / expand the library</string>
     <string name="sc_search">Search</string>
     <string name="sc_seek">Back / forward 5 s</string>
-    <string name="sc_sheet">This sheet</string>
+    <string name="sc_sheet">Show keyboard shortcuts</string>
     <string name="sc_window">Window</string>
-    <string name="scrap_album_note">Stick an album note</string>
+    <string name="scrap_album_note">Write an album note</string>
     <string name="scrap_close">Close scrapbook</string>
     <string name="scrap_open">Open scrapbook</string>
     <string name="scrap_title">Scrapbook</string>
     <string name="scrap_track_empty">Nothing on this one yet. Play it and press ⌘N to write at a second.</string>
     <string name="search_best">Best match</string>
-    <string name="search_empty">Search songs, albums, artists and your notes</string>
+    <string name="search_empty">Search songs, albums, artists, your notes and your Inbox</string>
     <string name="search_hint">Search songs, albums, notes</string>
     <string name="search_no_results">No results for “%1$s”</string>
     <string name="search_notes">Your notes and memories</string>
@@ -185,9 +178,10 @@
     <string name="search_your_memory">Your memory</string>
     <string name="search_no_memories">Nothing you've written matches.</string>
     <string name="search_show_all">Show all</string>
+    <string name="search_inbox">Inbox</string>
     <string name="settings">Settings</string>
-    <string name="settings_about_mac">Yoin for Mac · preview build on Compose Multiplatform</string>
-    <string name="settings_about_win">Yoin for Windows · preview build on Compose Multiplatform</string>
+    <string name="settings_about_mac">Yoin for Mac (Preview)</string>
+    <string name="settings_about_win">Yoin for Windows (Preview)</string>
     <string name="settings_accounts">Accounts</string>
     <string name="settings_active">In use</string>
     <string name="settings_add_account">Add an account</string>
@@ -196,10 +190,10 @@
     <string name="settings_keychain_note">Yoin keeps Subsonic tokens and Spotify's sign-in in your login Keychain, never your password.</string>
     <string name="settings_keychain_note_win">Yoin keeps Subsonic tokens and Spotify's sign-in encrypted with Windows on this PC, never your password.</string>
     <string name="settings_no_accounts">No accounts yet.</string>
-    <string name="settings_player_fake">Player: silent preview (the Mac player library isn't loaded)</string>
-    <string name="settings_player_fake_win">Player: silent preview (the VLC engine isn't loaded)</string>
-    <string name="settings_player_real">Player: Apple Music and streams through the Mac player</string>
-    <string name="settings_player_real_win">Player: streams through the built-in VLC engine</string>
+    <string name="settings_player_fake">Audio engine unavailable (silent mode)</string>
+    <string name="settings_player_fake_win">Audio engine unavailable (silent mode)</string>
+    <string name="settings_player_real">Audio engine: native macOS</string>
+    <string name="settings_player_real_win">Audio engine: built-in VLC</string>
     <string name="settings_reload">Reload library</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_theme">Appearance</string>
@@ -237,7 +231,7 @@
     <string name="queue_playing_from">Playing from</string>
     <string name="queue_clear">Clear</string>
     <string name="queue_remove">Remove from queue</string>
-    <string name="queue_move">Drag to move</string>
+    <string name="queue_move">Drag to reorder</string>
     <string name="queue_hint_shuffle">Shuffle is on: turn it off to reorder songs.</string>
     <plurals name="queue_added">
         <item quantity="one">Added %1$d song to the queue</item>
@@ -282,13 +276,11 @@
     <string name="spotify_cancel">Cancel</string>
     <string name="spotify_copy">Copy</string>
     <string name="spotify_copied">Copied</string>
-    <string name="spotify_save_failed">Couldn't save the Spotify account</string>
     <string name="spotify_sign_in_again">Sign in again</string>
     <string name="spotify_reconnect_body">Sign in again to keep using this account.</string>
     <string name="spotify_plan_premium_required">Premium required</string>
     <string name="devices_spotify_subtitle">Spotify Connect</string>
     <string name="devices_spotify_empty">No Spotify devices found.</string>
-    <string name="devices_spotify_note">Sonos and other speakers, through Spotify. Yoin keeps control.</string>
     <string name="devices_refresh">Refresh devices</string>
     <string name="devices_current">Current device</string>
     <!-- Cloud sync (Android's Cloud sync page copy, values/strings_settings.xml settings_sync_*; Mac-only lines marked) -->
@@ -302,7 +294,6 @@
     <string name="sync_know_secrets">Only server addresses and usernames sync; passwords, sign-ins and API keys stay on this device.</string>
     <string name="sync_know_history">Listening history stays on each device.</string>
     <string name="sync_turn_on">Turn on with Google</string>
-    <string name="sync_waiting">Waiting for Google…</string>
     <string name="sync_waiting_browser">Finish signing in to Google in your browser. Yoin opens again when you're done.</string>
     <string name="sync_cancel">Cancel</string>
     <string name="sync_reset_on_device">Cloud sync was turned off and its Drive data deleted on %1$s. Turn it on again to start fresh from this device.</string>
@@ -397,14 +388,19 @@
     </plurals>
     <string name="bar_like">Like</string>
     <string name="bar_unlike">Unlike</string>
+    <!-- YOI-141: the heart's tooltip, under Like / Unlike (the add-to-playlist menu is the heart's secondary click, YOI-61). -->
+    <string name="bar_heart_menu_hint">Secondary-click to add to a playlist</string>
+    <string name="bar_heart_menu_hint_win">Right-click to add to a playlist</string>
+    <!-- YOI-141: joins instead of " · " in tooltips and status lines. -->
+    <string name="text_with_state">%1$s: %2$s</string>
+    <string name="text_with_detail">%1$s, %2$s</string>
+    <string name="text_with_aside">%1$s (%2$s)</string>
     <string name="bar_library_add">Add to Apple Music library</string>
     <string name="bar_library_added">In Apple Music library</string>
     <string name="bar_library_pending">Check library addition</string>
     <string name="mouse_hold_ring">Hold the score ring, drag: rate · back onto it: clear</string>
     <string name="playlist_sheet_title">Add to playlist</string>
-    <string name="playlist_create_row">Create new playlist…</string>
     <string name="playlist_name_label">Name</string>
-    <string name="playlist_create">Create</string>
     <string name="playlist_cancel">Cancel</string>
     <string name="playlist_loading">Loading playlists…</string>
     <string name="playlist_none">No playlists you can add to yet</string>
@@ -427,9 +423,9 @@
     <string name="playlist_section">Playlists</string>
     <string name="playlist_liked_songs">Liked Songs</string>
     <string name="playlist_liked_pinned">Pinned</string>
-    <string name="playlist_new_pending">New · made when you’re done</string>
+    <string name="playlist_new_pending">New, made when you’re done</string>
     <string name="playlist_no_match">No playlist called “%1$s”.</string>
-    <string name="playlist_toggle_hint">Click to toggle · several at once</string>
+    <string name="playlist_toggle_hint">Click to toggle (multi-select)</string>
     <string name="playlist_updated_today">Updated today</string>
     <string name="playlist_updated_yesterday">Updated yesterday</string>
     <string name="playlist_updated_days">Updated %1$d days ago</string>
@@ -445,9 +441,9 @@
     <string name="menu_add_to_playlist">Add to playlist</string>
     <string name="menu_clear_score">Clear score</string>
     <string name="menu_clear_album_scores">Clear album scores…</string>
-    <string name="snack_score_cleared_title">Score cleared · %1$s</string>
+    <string name="snack_score_cleared_title">Cleared score for %1$s</string>
     <string name="album_scores_none">No scores on this album yet</string>
-    <string name="album_scores_facts">%1$d of %2$d songs rated · avg. %3$s</string>
+    <string name="album_scores_facts">%1$d of %2$d songs rated, avg. %3$s</string>
     <string name="album_scores_clear_title">Clear album scores?</string>
     <string name="dialog_cancel">Cancel</string>
     <string name="dialog_esc_hint">cancel</string>
@@ -478,8 +474,8 @@
     <string name="devices_open_spotify_sub_win">Adds this PC as a Spotify device</string>
     <string name="devices_volume">Volume</string>
     <string name="shortcuts_title">Keyboard &amp; mouse</string>
-    <string name="shortcuts_lead">Everything Yoin answers to on the Mac</string>
-    <string name="shortcuts_lead_win">Everything Yoin answers to on Windows</string>
+    <string name="shortcuts_lead">Shortcuts and mouse controls in Yoin for Mac</string>
+    <string name="shortcuts_lead_win">Shortcuts and mouse controls in Yoin for Windows</string>
     <string name="shortcuts_filter">Type to filter</string>
     <string name="sc_add_to_playlist">Add to playlist…</string>
     <string name="sc_back_forward">Back / forward</string>
@@ -545,7 +541,7 @@
     <string name="playback_stopped">Couldn't play %1$d songs in a row, so playback stopped.</string>
     <string name="playback_stopped_one">Couldn't play “%1$s”.</string>
     <string name="playback_restricted">Your Apple account's content restrictions block “%1$s” in other apps. Allow explicit content under Parental Controls at music.apple.com, then try again.</string>
-    <string name="playback_unavailable_region">“%1$s” isn't available in the Apple Music catalogue for your region (%2$s).</string>
+    <string name="playback_unavailable_region">“%1$s” isn't available in the Apple Music catalog for your region (%2$s).</string>
     <string name="playback_reconnecting">Connection lost. “%1$s” carries on from here when it's back.</string>
     <string name="album_about">About</string>
     <string name="album_about_read_all">Read all</string>
@@ -612,7 +608,6 @@
     <string name="mb_licenses">Open-Source Licenses</string>
     <string name="mb_report_problem">Show Error Log in Finder</string>
     <string name="mb_report_problem_win">Show Error Log in File Explorer</string>
-    <string name="mb_play_pause">Play / Pause</string>
     <string name="app_about_title">About Yoin</string>
     <string name="app_about_version">Version %1$s (%2$s)</string>
     <string name="app_about_tagline">A local-first music player for your own server, Apple Music and Spotify.</string>
@@ -651,7 +646,6 @@
     <string name="kc_right_click">Secondary-click</string>
     <string name="kc_right_click_win">Right-click</string>
     <string name="kc_hold_ring">Hold ◯</string>
-    <string name="kc_hold_heart">Hold ♥</string>
     <string name="kc_hover">Hover</string>
     <string name="kc_move">Move</string>
     <string name="a11y_close">Close</string>
@@ -722,8 +716,8 @@
         <item quantity="other">%1$d plays that day</item>
     </plurals>
     <plurals name="echoes_card_eyebrow">
-        <item quantity="one">%1$d year ago today · you wrote</item>
-        <item quantity="other">%1$d years ago today · you wrote</item>
+        <item quantity="one">%1$d year ago today, you wrote</item>
+        <item quantity="other">%1$d years ago today, you wrote</item>
     </plurals>
     <string name="echoes_card_footer">%1$s · %2$d</string>
     <string name="echoes_open_album">Open album</string>
@@ -760,11 +754,11 @@
     <string name="home_section_recently_played_supporting">Albums you played lately, on any device</string>
     <string name="home_section_your_playlists_supporting">Playlists in your library</string>
     <string name="home_section_other_profiles_supporting">Albums and playlists your other accounts play most</string>
-    <string name="home_section_lyric_highlight_supporting">Lyrics picked from your songs, tap to play</string>
+    <string name="home_section_lyric_highlight_supporting">Lyrics picked from your songs, click to play</string>
     <string name="home_section_made_for_you_supporting">Playlists Spotify and Apple Music make for you</string>
     <string name="edit_home_shown">On Home</string>
     <string name="edit_home_hidden">Hidden</string>
-    <string name="edit_home_phone_only">Shows on your phone</string>
+    <string name="edit_home_phone_only">phone only</string>
     <string name="edit_home_reset">Restore default</string>
     <string name="edit_home_move_up">Move up</string>
     <string name="edit_home_move_down">Move down</string>
@@ -798,7 +792,6 @@
     <string name="mem_topbar_memories">Memories</string>
     <string name="mem_topbar_last_heard">Last heard %1$s</string>
     <string name="mem_card_diary">Diary</string>
-    <string name="mem_cd_open_diary">Open the diary</string>
     <string name="mem_cd_close_diary">Close the diary, back to the card</string>
     <string name="mem_card_go_album">Go to album</string>
     <string name="mem_album_fallback">Album</string>
@@ -807,7 +800,7 @@
     <string name="mem_note_yours">Your note</string>
     <string name="mem_review_today">Today</string>
     <string name="mem_cd_write_review">Write a review</string>
-    <string name="mem_review_placeholder">Write</string>
+    <string name="mem_review_placeholder">Write a review</string>
     <string name="mem_emblem_unrated">Unrated</string>
     <string name="mem_emblem_average">Avg.</string>
     <string name="mem_cd_emblem_album">Album rating %1$s</string>
@@ -865,11 +858,7 @@
     <string name="memory_ledger_quiet_one">Nothing written in %1$s</string>
     <string name="memory_ledger_quiet_range">Nothing written from %1$s to %2$s</string>
     <string name="memory_ledger_range_empty">Nothing kept in this stretch.</string>
-    <string name="memory_ledger_kind_album_note">Album note</string>
     <string name="memory_ledger_kind_song_note">Song note</string>
-    <string name="memory_ledger_kind_review">Review</string>
-    <string name="memory_ledger_kind_title">Memory title</string>
-    <string name="memory_ledger_kind_album_rating">Album score</string>
     <string name="memory_ledger_kind_track_rating">Song score</string>
     <string name="memory_ledger_unknown_album">Album unknown</string>
     <string name="memory_ledger_from">From %1$s</string>
@@ -961,7 +950,6 @@
     <string name="lyrics_none_actions">Find them from a lyrics service, or paste your own.</string>
     <string name="lyrics_select_hint">Click lines to pick them</string>
     <string name="lyrics_select_count">%1$d / %2$d</string>
-    <string name="lyrics_copy">Copy</string>
     <string name="lyrics_copy_tip">Copy picked lines</string>
     <string name="lyrics_card">Lyrics card</string>
     <string name="lyrics_done">Done</string>
@@ -987,11 +975,11 @@
     <string name="lyrics_applied">Lyrics applied</string>
     <string name="lyrics_applied_from">Lyrics applied from %1$s</string>
     <string name="lyrics_apply_failed">Couldn't apply lyrics</string>
-    <string name="provider_manual">you</string>
+    <string name="provider_manual">Manual</string>
     <string name="mb_find_lyrics">Find Lyrics…</string>
     <string name="mb_edit_lyrics">Edit Lyrics…</string>
     <string name="mb_select_lyrics">Select Lyrics</string>
     <string name="sc_pick_lyrics">Pick lyric lines</string>
-    <string name="sc_pick_lyrics_keys">⇧ click · drag</string>
+    <string name="sc_pick_lyrics_keys">⇧ click&#160;or&#160;drag</string>
     <string name="sc_copy_lyrics">Copy picked lines</string>
 </resources>

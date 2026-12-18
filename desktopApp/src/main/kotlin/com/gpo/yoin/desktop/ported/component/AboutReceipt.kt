@@ -90,7 +90,7 @@ fun AboutReceipt(
                     )
                     if (!expanded) {
                         Text(
-                            otherCredits.take(3).joinToString("、") { it.role } + "…",
+                            otherCredits.take(3).joinToString(if (java.util.Locale.getDefault().language == "zh") "、" else ", ") { it.role } + "…",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

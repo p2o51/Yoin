@@ -149,8 +149,6 @@ import com.gpo.yoin.desktop.data.InboxPasted
 import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.inbox_add_file
 import com.gpo.yoin.desktop.res.inbox_archived
-import com.gpo.yoin.desktop.res.inbox_archived_empty
-import com.gpo.yoin.desktop.res.inbox_archived_search
 import com.gpo.yoin.desktop.res.inbox_field_hint
 import com.gpo.yoin.desktop.res.inbox_footnote_count_unlimited
 import com.gpo.yoin.desktop.res.inbox_kind_artist
@@ -203,7 +201,6 @@ object InboxTags {
     const val TEXT_LIST_SAVE = "inbox.textList.save"
     const val TEXT_LIST_SWAP_ALL = "inbox.textList.swapAll"
     const val ARCHIVED = "inbox.archived"
-    const val ARCHIVED_SEARCH = "inbox.archived.search"
     const val DROP = "inbox.drop"
     const val PICK = "inbox.pick"
     fun day(key: Long) = "inbox.day.$key"
@@ -220,6 +217,7 @@ object InboxTags {
     fun pictureConfirm(id: String, key: String) = "inbox.picture.$id.confirm.$key"
     fun pictureFind(id: String, key: String) = "inbox.picture.$id.find.$key"
     fun pictureWords(id: String) = "inbox.picture.$id.words"
+    fun pictureAddAll(id: String) = "inbox.picture.$id.addAll"
     fun pictureStatus(id: String) = "inbox.picture.$id.status"
     fun tile(id: String, i: Int) = "inbox.picture.$id.tile.$i"
     fun tilesCharacters(id: String) = "inbox.picture.$id.tiles.characters"
@@ -327,10 +325,6 @@ fun InboxPane(app: YoinApp) {
     val fileTitle = stringResource(Res.string.inbox_add_file)
     val pickTitle = stringResource(Res.string.inbox_drop_pick)
     val archived = remember(store.inbox, unlimited) { if (unlimited) InboxEntries.archived(store.inbox) else emptyList() }
-    var archiveQuery by remember { mutableStateOf("") }
-    val archivedShown = remember(archived, archiveQuery) {
-        if (archiveQuery.isBlank()) archived else InboxEntries.searchArchived(store.inbox, archiveQuery)
-    }
     val days = remember(entries, app.zone) { inboxDays(entries, app.zone) }
     if (openedId != null && entries.none { it.id == openedId }) openedId = null
     val listState = rememberLazyListState()
@@ -344,6 +338,19 @@ fun InboxPane(app: YoinApp) {
         if (item == null || item.offset > fold) {
             val index = scrapItemIndex(days, openedId) ?: return@LaunchedEffect
             listState.animateScrollToItem(index)
+        }
+    }
+    // An entry Search found (YOI-97: the Inbox is searched there, with everything else): opened where it is listed, or
+    // the archive gone to.
+    LaunchedEffect(app.inboxReveal, entries, archived) {
+        val id = app.inboxReveal ?: return@LaunchedEffect
+        app.inboxReveal = null
+        when {
+            entries.any { it.id == id } -> openedId = id
+            archived.any { it.id == id } -> {
+                androidx.compose.runtime.withFrameNanos { }
+                listState.animateScrollToItem(archiveHeaderIndex(days, openedId, full = !unlimited && entries.size >= InboxEntries.FREE_LIMIT))
+            }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().dragAndDropTarget({ true }, dropTarget)) {
@@ -454,18 +461,17 @@ fun InboxPane(app: YoinApp) {
                 }
             }
             if (archived.isNotEmpty()) {
-                item(key = "archived.header") { ArchivedHeader(archiveQuery) { archiveQuery = it } }
-                if (archivedShown.isEmpty()) {
-                    item(key = "archived.empty") {
-                        Text(stringResource(Res.string.inbox_archived_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
-                    }
-                }
-                items(archivedShown, key = { "archived." + it.id }) { e -> ArchivedRow(app, e, Modifier.widthIn(max = 560.dp)) }
+                item(key = "archived.header") { ArchivedHeader() }
+                items(archived, key = { "archived." + it.id }) { e -> ArchivedRow(app, e, Modifier.widthIn(max = 560.dp)) }
             }
         }
         FittedScrollbar(listState)
     }
 }
+
+/** Where the archive's header is in the list: after the drop area, each day's header and segments, and the full note. */
+internal fun archiveHeaderIndex(days: List<InboxDay>, openedId: String?, full: Boolean): Int =
+    1 + days.sumOf { 1 + scrapSegments(it.entries, openedId).size } + (if (full) 1 else 0)
 
 /** Where the opened piece [id] is in the list (after the drop area and, per day, its header and segments). */
 internal fun scrapItemIndex(days: List<InboxDay>, id: String?): Int? {
@@ -866,25 +872,11 @@ private fun MatchesPanel(app: YoinApp, e: InboxEntryRecord) {
 
 /** The unlimited Inbox's Archived heading, with its search. */
 @Composable
-private fun ArchivedHeader(query: String, onQuery: (String) -> Unit) {
+private fun ArchivedHeader() {
     val c = MaterialTheme.colorScheme
+    // No field of its own (YOI-97): Search finds what is archived too, with everything else.
     Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 4.dp).testTag(InboxTags.ARCHIVED), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(Res.string.inbox_archived), style = MaterialTheme.typography.titleMedium, color = c.onSurface, modifier = Modifier.weight(1f))
-        Row(
-            Modifier.width(260.dp).height(36.dp).clip(YoinShapeTokens.Full).background(c.surfaceContainerHigh).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(YoinSymbols.Search, null, Modifier.size(16.dp), tint = c.onSurfaceVariant)
-            Box(Modifier.padding(start = 8.dp).weight(1f)) {
-                if (query.isEmpty()) Text(stringResource(Res.string.inbox_archived_search), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                BasicTextField(
-                    query, onQuery, singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(color = c.onSurface),
-                    cursorBrush = SolidColor(c.primary),
-                    modifier = Modifier.fillMaxWidth().testTag(InboxTags.ARCHIVED_SEARCH),
-                )
-            }
-        }
     }
 }
 

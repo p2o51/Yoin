@@ -44,6 +44,7 @@ import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.downloads_empty_body
+import com.gpo.yoin.desktop.res.downloads_empty_body_win
 import com.gpo.yoin.desktop.res.downloads_empty_title
 import com.gpo.yoin.desktop.res.downloads_kind_song
 import com.gpo.yoin.desktop.res.downloads_on_computer
@@ -273,7 +274,7 @@ fun DownloadsPane(app: YoinApp) {
                 Text(stringResource(Res.string.downloads_empty_title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    stringResource(Res.string.downloads_empty_body), style = MaterialTheme.typography.bodyMedium,
+                    stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.downloads_empty_body, Res.string.downloads_empty_body_win)), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 420.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )

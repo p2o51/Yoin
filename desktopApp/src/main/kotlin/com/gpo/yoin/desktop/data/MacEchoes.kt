@@ -355,7 +355,7 @@ object MacEchoes {
         override suspend fun yearsAgo(years: Int) = if (years == 1) "1 year ago" else "$years years ago"
         override suspend fun turns(years: Int) = "Turns $years"
         override suspend fun plays(count: Int) = if (count == 1) "1 play that day" else "$count plays that day"
-        override suspend fun cardEyebrow(years: Int) = if (years == 1) "1 year ago today · you wrote" else "$years years ago today · you wrote"
+        override suspend fun cardEyebrow(years: Int) = if (years == 1) "1 year ago today, you wrote" else "$years years ago today, you wrote"
         override suspend fun cardFooter(kind: String, year: Int) = "$kind · $year"
         override suspend fun kindReview() = "Review"
         override suspend fun kindNote() = "Note"

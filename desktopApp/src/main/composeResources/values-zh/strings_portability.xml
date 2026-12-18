@@ -8,7 +8,7 @@
     <string name="port_import_title">从备份文件导入</string>
     <string name="port_import_summary">合并任意设备上 Yoin 的备份，或从其他云服务迁移</string>
     <string name="port_xfer_title">转移 Memories</string>
-    <string name="port_xfer_summary">将笔记、评分与乐评复制到另一个账号，原数据保留</string>
+    <string name="port_xfer_summary">将笔记、评分与评论复制到另一个账号，原数据保留</string>
     <string name="port_save_dialog">保存备份</string>
     <string name="port_open_dialog">选择 Yoin 备份</string>
     <string name="port_done">完成</string>
@@ -32,7 +32,7 @@
     <string name="port_export_lossless">可无损还原</string>
     <string name="port_export_lossless_summary">通过「从备份文件导入」合并，不会产生重复</string>
     <string name="port_export_offline">脱机可读</string>
-    <string name="port_export_offline_summary">每张专辑对应一份 Markdown，含评分、乐评与笔记</string>
+    <string name="port_export_offline_summary">每张专辑对应一份 Markdown，含评分、评论与笔记</string>
     <string name="port_export_private">不含隐私凭据</string>
     <string name="port_export_private_summary">密码、登录凭据、API 密钥、播放记录与音频缓存均不导出</string>
     <string name="port_export_read_failures">部分数据无法从此电脑读取，已改用上次同步的副本：%1$s</string>
@@ -60,7 +60,7 @@
     <string name="port_import_rule_add_summary">备份中缺失的笔记不会被删除</string>
     <string name="port_import_rule_rating">评分取较新值</string>
     <string name="port_import_rule_rating_summary">取消评分也会按修改时间覆盖</string>
-    <string name="port_import_rule_review">乐评双向保留</string>
+    <string name="port_import_rule_review">评论双向保留</string>
     <string name="port_import_rule_review_summary">两边内容不同时合并保留，并标注设备与日期</string>
     <string name="port_import_confirm">合并导入</string>
     <string name="port_import_running">正在导入</string>
@@ -80,7 +80,7 @@
     <string name="port_read_failed">无法读取此备份文件。</string>
     <string name="port_kind_notes">笔记</string>
     <string name="port_kind_ratings">评分</string>
-    <string name="port_kind_reviews">乐评</string>
+    <string name="port_kind_reviews">评论</string>
     <string name="port_kind_titles">Memories 标题</string>
     <string name="port_kind_other">其他数据</string>
     <string name="port_xfer_step">第 %1$d 步，共 %2$d 步：%3$s</string>
@@ -110,7 +110,7 @@
     <string name="port_xfer_total">共 %1$s 条</string>
     <string name="port_xfer_row_notes">笔记</string>
     <string name="port_xfer_row_song_ratings">单曲评分</string>
-    <string name="port_xfer_row_albums">专辑评分与乐评</string>
+    <string name="port_xfer_row_albums">专辑评分与评论</string>
     <string name="port_xfer_row_custom_titles">自定义 Memories 标题</string>
     <string name="port_xfer_row_ai_titles">AI Memories 标题与文案</string>
     <string name="port_xfer_row_links">曲目与专辑归属</string>
@@ -119,16 +119,16 @@
     <string name="port_xfer_method_direct">直接复制</string>
     <string name="port_xfer_method_direct_summary">%1$s 的曲目 ID 跨账号通用，无需匹配。</string>
     <string name="port_xfer_method_partial">大部分直接复制，其余需匹配</string>
-    <string name="port_xfer_method_partial_summary">目录曲目直接复制；仅限原资料库的私有曲目将按歌名与艺人重新匹配。</string>
+    <string name="port_xfer_method_partial_summary">目录曲目直接复制；仅限原资料库的私有曲目将按歌名与艺术家重新匹配。</string>
     <string name="port_xfer_direct_songs">%1$s 首直接复制</string>
     <string name="port_xfer_match_songs">%1$s 首需匹配</string>
     <string name="port_xfer_method_match">先匹配曲目</string>
-    <string name="port_xfer_method_match_summary">按歌名、艺人与时长匹配；待确认项由你核对，未匹配项保留在 %1$s。</string>
+    <string name="port_xfer_method_match_summary">按歌名、艺术家与时长匹配；待确认项由你核对，未匹配项保留在 %1$s。</string>
     <string name="port_xfer_duplicates">重复处理</string>
     <string name="port_xfer_dup_notes">笔记双向保留</string>
     <string name="port_xfer_dup_notes_summary">同一首歌的笔记按时间合并展示</string>
     <string name="port_xfer_dup_ratings">评分取较新值</string>
-    <string name="port_xfer_dup_reviews">乐评合并保留</string>
+    <string name="port_xfer_dup_reviews">评论合并保留</string>
     <string name="port_xfer_dup_reviews_summary">以「— 来自 %1$s」分隔</string>
     <string name="port_xfer_copy_only">仅复制不移动，%1$s 的原有数据保持不变。</string>
     <string name="port_xfer_start_copy">开始复制</string>
@@ -144,7 +144,7 @@
     <string name="port_xfer_filter_not_found">未找到</string>
     <string name="port_xfer_stays">保留原账号</string>
     <string name="port_xfer_choose_match">选择匹配项</string>
-    <string name="port_xfer_albums_note">专辑评分与乐评：共 %1$d 张，已匹配 %2$d 张，其余 %3$d 张保留在 %4$s。</string>
+    <string name="port_xfer_albums_note">专辑评分与评论：共 %1$d 张，已匹配 %2$d 张，其余 %3$d 张保留在 %4$s。</string>
     <string name="port_xfer_left_note">未找到或未勾选的条目将保留在 %1$s，日后可随时重试。</string>
     <string name="port_xfer_copying">正在复制到 %1$s</string>
     <string name="port_xfer_done_title">已复制到 %1$s</string>
@@ -183,7 +183,7 @@
         <item quantity="other">%1$d 条笔记</item>
     </plurals>
     <plurals name="port_count_albums">
-        <item quantity="other">%1$d 条专辑评分与乐评</item>
+        <item quantity="other">%1$d 条专辑评分与评论</item>
     </plurals>
     <plurals name="port_count_song_ratings">
         <item quantity="other">%1$d 条单曲评分</item>
@@ -192,7 +192,7 @@
         <item quantity="other">%1$d 个 Memories 标题</item>
     </plurals>
     <plurals name="port_count_backups">
-        <item quantity="other">%1$d 份歌单备份</item>
+        <item quantity="other">%1$d 份播放列表备份</item>
     </plurals>
     <plurals name="port_count_translations">
         <item quantity="other">%1$d 条歌词翻译</item>

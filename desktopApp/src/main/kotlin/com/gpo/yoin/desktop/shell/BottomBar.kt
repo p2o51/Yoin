@@ -122,7 +122,8 @@ import com.gpo.yoin.desktop.res.sc_add_to_playlist
 import com.gpo.yoin.desktop.theme.LocalYoinDark
 import com.gpo.yoin.desktop.res.bar_devices
 import com.gpo.yoin.desktop.res.bar_focus
-import com.gpo.yoin.desktop.res.bar_like_menu
+import com.gpo.yoin.desktop.res.bar_heart_menu_hint
+import com.gpo.yoin.desktop.res.bar_heart_menu_hint_win
 import com.gpo.yoin.desktop.res.bar_like
 import com.gpo.yoin.desktop.res.bar_unlike
 import com.gpo.yoin.desktop.res.bar_library_add
@@ -146,7 +147,7 @@ import com.gpo.yoin.desktop.res.bar_previous
 import com.gpo.yoin.desktop.res.bar_queue
 import com.gpo.yoin.desktop.res.bar_ring_hint
 import com.gpo.yoin.desktop.res.bar_score
-import com.gpo.yoin.desktop.res.bar_unlike_menu
+import com.gpo.yoin.desktop.res.text_with_state
 import com.gpo.yoin.desktop.res.bar_unmute
 import com.gpo.yoin.desktop.res.bar_volume
 import com.gpo.yoin.desktop.res.bar_volume_apple_music
@@ -287,7 +288,7 @@ fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifie
             // Apple Music plays on this Mac only (prototype: no Devices key for an Apple Music account).
             if (accountKind != com.gpo.yoin.desktop.data.AccountKind.APPLE_MUSIC) {
                 RoundKey(
-                    YoinSymbols.Devices, stringResource(Res.string.bar_devices) + (s.playingOn?.let { " · $it" } ?: ""), { app.togglePopover(Popover.Devices()) },
+                    YoinSymbols.Devices, s.playingOn?.let { stringResource(Res.string.text_with_state, stringResource(Res.string.bar_devices), it) } ?: stringResource(Res.string.bar_devices), { app.togglePopover(Popover.Devices()) },
                     selected = app.popover is Popover.Devices, tipAbove = true, size = ToolKey, iconSize = 22.dp, fire = ClickFire.Press,
                     modifier = Modifier.popAnchor(app, Anchors.DEVICES),
                 )
@@ -472,7 +473,7 @@ private fun PlayModeKey(mode: PlayMode, onClick: () -> Unit) {
     )
     val dot by animateFloatAsState(if (lit) 1f else 0f, YoinMotion.fastSpatialSpring())
     BarKey(
-        rememberPlayModeSymbolPainter(mode.toSymbol()), "${stringResource(Res.string.bar_play_mode)} · $state", onClick,
+        rememberPlayModeSymbolPainter(mode.toSymbol()), stringResource(Res.string.text_with_state, stringResource(Res.string.bar_play_mode), state), onClick,
         tint = tint, width = 32.dp, height = 32.dp,
     ) {
         if (dot > 0.01f) {
@@ -927,20 +928,19 @@ private fun HeartKey(heart: Heart, onToggle: () -> Unit, addsToPlaylist: Boolean
         },
         YoinMotion.defaultEffectsSpec(),
     )
-    val label = stringResource(
+    val action = stringResource(
         when (heart) {
             is Heart.Library -> when (heart.membership) {
                 LibraryMembership.ADDED -> Res.string.bar_library_added
                 LibraryMembership.PENDING -> Res.string.bar_library_pending
                 else -> Res.string.bar_library_add
             }
-            else -> when {
-                !addsToPlaylist -> if (liked) Res.string.bar_unlike else Res.string.bar_like
-                liked -> Res.string.bar_unlike_menu
-                else -> Res.string.bar_like_menu
-            }
+            else -> if (liked) Res.string.bar_unlike else Res.string.bar_like
         },
     )
+    // YOI-141: two lines, as Android's desktop heart (Like / the menu's gesture), no " · ".
+    val menuHint = stringResource(osRes(Res.string.bar_heart_menu_hint, Res.string.bar_heart_menu_hint_win))
+    val label = if (heart !is Heart.Library && addsToPlaylist) "$action\n$menuHint" else action
     Tip(label, if (heart is Heart.Favorite) "$CMD D" else null, above = true) {
         Box(
             modifier.testTag(BarTags.HEART).size(RateGeometry.HEART.dp)

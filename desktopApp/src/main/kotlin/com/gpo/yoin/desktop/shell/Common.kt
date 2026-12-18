@@ -223,7 +223,7 @@ fun TipBubble(label: String, keys: String?) {
             .padding(start = 10.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = c.inverseOnSurface)
+        Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium, color = c.inverseOnSurface)
         if (!keys.isNullOrBlank()) {
             Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 platformKeys(keys).split(" ").filter { it.isNotBlank() }.forEach { k ->
