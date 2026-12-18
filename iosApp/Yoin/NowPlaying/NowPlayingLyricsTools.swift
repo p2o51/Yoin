@@ -144,17 +144,28 @@ private struct ActiveLyricLineWatcher: View {
     @Environment(NowPlayingScrubPreview.self) private var scrubPreview: NowPlayingScrubPreview?
     var loaded: NowPlayingData.LoadedLyrics
     @Binding var active: Int
+    /// YOI-144: while the progress bar is dragged, the finger's share of the active line (nil otherwise).
+    @Binding var scrub: CGFloat?
 
-    var body: some View {
+    /// The time the lyrics show: the song's, or the finger's while the progress bar is dragged.
+    @MainActor static func shownSec(_ model: AppModel, _ scrubPreview: NowPlayingScrubPreview?) -> Double {
         let live = model.player.currentTrack != nil
             ? model.player.progress.positionSec
             : Double(model.mockPlayback.positionSec)
-        let sec = scrubPreview?.shownSec(live) ?? live
+        return scrubPreview?.shownSec(live) ?? live
+    }
+
+    var body: some View {
+        let sec = Self.shownSec(model, scrubPreview)
         let index = loaded.activeIndex(positionSec: sec)
+        let fraction = scrubPreview?.holdsTime == true ? loaded.scrubFraction(active: index, positionSec: sec) : nil
         Color.clear
             .allowsHitTesting(false)
             .onChange(of: index, initial: true) { _, now in
                 if now != active { active = now }
+            }
+            .onChange(of: fraction, initial: true) { _, now in
+                if now != scrub { scrub = now }
             }
     }
 }
@@ -266,12 +277,15 @@ struct ExpandedLyricsList: View {
     static func rowPadding(lineSize: CGFloat) -> CGFloat { max(6, (lineSize / 4).rounded()) }
 
     @Environment(AppModel.self) private var model
+    @Environment(NowPlayingScrubPreview.self) private var scrubPreview: NowPlayingScrubPreview?
 
     var synced: Bool { loaded?.synced ?? false }
     /// The playhead's active line (-1 = before the first line, or unsynced).
     /// Updated by `ActiveLyricLineWatcher` only when the line index actually changes so
     /// the 4 Hz playback position tick never rebuilds the entire lyric list 4×/sec.
     @State private var active: Int = -1
+    /// YOI-144: a progress-bar drag's share of the active line (`ActiveLyricLineWatcher`); nil without a drag.
+    @State private var scrub: CGFloat?
     @State private var cachedLyricScript: YoinCJKScript? = nil
     @State private var cachedTranslationScript: YoinCJKScript? = nil
     /// The lines' arrival under a card that holds still (Android linesArrivalAlpha / RisePx): 0 while the
@@ -296,6 +310,11 @@ struct ExpandedLyricsList: View {
         var settledSeatFraction: CGFloat?
         /// The seat waiting out its frame: cancelled by the reader's scroll and by any newer seat.
         var seating: Task<Void, Never>?
+        /// YOI-144: the list hasn't been seated since it appeared. The first seat lands in place, without
+        /// animation, once the active row and the window have been measured (the page opens with the line
+        /// already at its seat): seating it on a spring from the top — or from where an unmeasured list fell —
+        /// showed other lines first and then jumped to the current one.
+        var firstSeatPending = true
     }
     /// The window's top fade (the mask) and bottom fade (LyricsEdgeFade).
     nonisolated static let fadeTop: CGFloat = 16
@@ -331,7 +350,10 @@ struct ExpandedLyricsList: View {
                                 statusRow
                             case .line(let i):
                                 row(i, lyricScript: lyricScript, translationScript: translationScript).id(i)
-                                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: { offset.rows[i] = $0 }
+                                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: {
+                                        offset.rows[i] = $0
+                                        if i == active { seatFirstIfReady() }
+                                    }
                                     // The lines arriving under the card that stays put.
                                     .animation(Yoin.effects) { $0.opacity(arrival) }
                                     .animation(Yoin.spatial) { $0.offset(y: (1 - arrival) * pageHeight / Self.arrivalRiseDivisor) }
@@ -347,12 +369,16 @@ struct ExpandedLyricsList: View {
                     .coordinateSpace(.named(Self.contentSpace))
                 }
                 .scrollPosition($position)
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { offset.windowTop = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
+                    offset.windowTop = $0
+                    seatFirstIfReady()
+                }
                 .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, g in
                     let resized = offset.viewport > 0 && abs(offset.viewport - g.containerSize.height) > 1
                     offset.y = g.contentOffset.y
                     offset.viewport = g.containerSize.height
                     offset.contentHeight = g.contentSize.height
+                    seatFirstIfReady()
                     if resized && reseatOnResize { reseatWhenSettled() }
                 }
                 // A quick flick can go from tracking straight to decelerating, never reporting
@@ -367,14 +393,19 @@ struct ExpandedLyricsList: View {
                 }
                 .mask(NowPlayingAboutView.fade(top: edges.top, bottom: edges.bottom))
                 .background {
-                    if let loaded { ActiveLyricLineWatcher(loaded: loaded, active: $active) }
+                    if let loaded { ActiveLyricLineWatcher(loaded: loaded, active: $active, scrub: $scrub) }
                 }
                 .onAppear {
                     // A list opened while its song's lyrics load waits for them (they rise in under the card).
                     if lines.isEmpty { arrival = 0 }
                     cachedLyricScript = YoinCJKScript.detect(forLines: lines)
                     cachedTranslationScript = YoinCJKScript.detect(forLines: translations.compactMap { $0 })
-                    seat(animated: false)
+                    // The playhead's line now, not on the watcher's first tick: the list opens on it (YOI-144).
+                    if let loaded {
+                        active = loaded.activeIndex(positionSec: ActiveLyricLineWatcher.shownSec(model, scrubPreview))
+                    }
+                    offset.firstSeatPending = true
+                    seatFirstIfReady()
                 }
                 .onChange(of: lines) { _, newLines in
                     // Loading → lyrics arriving: the rows were laid out at 0 a frame ago; now they rise and fade
@@ -389,8 +420,12 @@ struct ExpandedLyricsList: View {
                     reseatForTranslations()
                 }
                 .onChange(of: active) { _, line in
-                    seat(animated: true)
+                    if scrub != nil { seatScrub() } else { seat(animated: true) }
                     onActiveLine?(line)
+                }
+                // YOI-144: a progress-bar drag moves the list with the finger; letting go springs the line home.
+                .onChange(of: scrub) { _, now in
+                    if now != nil { seatScrub() } else { seat(animated: true) }
                 }
                 // Recenter (and a tapped line) also catches a list still coasting from a fling.
                 .onChange(of: recenterTick) { seat(animated: true, halt: true) }
@@ -408,6 +443,8 @@ struct ExpandedLyricsList: View {
     /// scroll away, so Recenter did nothing and, following again, stayed greyed out. Pinning
     /// the offset where it is first stops the coast (Android: stopScroll, then animate).
     private func seat(animated: Bool, halt: Bool = false) {
+        // Not yet seated since it appeared: that first seat lands in place once the rows are measured.
+        if offset.firstSeatPending { return seatFirstIfReady() }
         offset.seating?.cancel()
         offset.seating = nil
         guard follow, active >= firstSeat, active < lines.count else { return }
@@ -435,6 +472,48 @@ struct ExpandedLyricsList: View {
                 else { position.scrollTo(id: target, anchor: .center) }
             }
         }
+    }
+
+    /// YOI-144: the list's first seat since it appeared, in place (no animation, whatever transaction the page
+    /// opened in), as soon as the active row and the window are measured. Before a line (or not following): the
+    /// list rests at its top, as laid out.
+    private func seatFirstIfReady() {
+        guard offset.firstSeatPending else { return }
+        guard follow, active >= firstSeat, active < lines.count else {
+            // Nothing to seat yet (the intro, lyrics loading): the next line to light springs in as usual.
+            if offset.viewport > 0 { offset.firstSeatPending = false }
+            return
+        }
+        guard offset.viewport > 0, offset.rows[active] != nil else { return }
+        let share = Self.screenSeatFraction(windowTop: offset.windowTop, window: offset.viewport,
+                                            screen: Self.screenHeight, stepped: false, edges: edges)
+        guard let y = seatY(active, seatShare: share) else { return }
+        offset.firstSeatPending = false
+        offset.seating?.cancel()
+        offset.seating = nil
+        offset.settledSeatFraction = share
+        offset.seatWindowTop = offset.windowTop
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { position.scrollTo(y: y) }
+    }
+
+    /// YOI-144: the list under a progress-bar drag, between the active line's seat and the next one's by the
+    /// finger's share of the line, in place (each drag tick moves it; nothing springs).
+    private func seatScrub() {
+        guard !offset.firstSeatPending else { return seatFirstIfReady() }
+        offset.seating?.cancel()
+        offset.seating = nil
+        guard follow, active >= firstSeat, active < lines.count else { return }
+        let share = offset.settledSeatFraction
+            ?? Self.screenSeatFraction(windowTop: offset.windowTop, window: offset.viewport,
+                                       screen: Self.screenHeight, stepped: false, edges: edges)
+        guard let from = seatY(active, seatShare: share) else { return }
+        let to = active + 1 < lines.count ? seatY(active + 1, seatShare: share) : nil
+        let y = LyricScrubFollow.between(from, to, fraction: scrub)
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { position.scrollTo(y: y) }
     }
 
     /// Android LyricsSeatSettleMs: a window that moves every frame (a stage

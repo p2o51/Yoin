@@ -177,7 +177,11 @@ extension AppModel {
         guard let lists = store.homeLists else { return }
         var ids: [String] = []
         for a in lists.newest + lists.recent + lists.random where !ids.contains(a.id.rawId) { ids.append(a.id.rawId) }
-        let lines = [
+        // `-lyricHighlightSeedLines "a/b|c/d"`: the cards' own passages ("|" between cards, "/" between lines).
+        let custom = UserDefaults.standard.string(forKey: "lyricHighlightSeedLines").map {
+            $0.components(separatedBy: "|").map { $0.replacingOccurrences(of: "/", with: "\n") }
+        }
+        let lines = custom ?? [
             "Leave the porch light on,\nI'm walking home the long way",
             "We drew a map in the frost\nand followed it till morning",
             "Every station on the dial\nis playing something blue",
