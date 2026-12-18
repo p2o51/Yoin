@@ -156,6 +156,8 @@ import com.gpo.yoin.desktop.res.sync_deleted
 import com.gpo.yoin.desktop.sync.MacCloudSync
 import com.gpo.yoin.desktop.portability.startTransfer
 import com.gpo.yoin.desktop.res.port_xfer_from_cloud_key
+import com.gpo.yoin.desktop.res.text_with_aside
+import com.gpo.yoin.desktop.res.text_with_detail
 import com.gpo.yoin.shared.sync.CloudSyncPhase
 import com.gpo.yoin.shared.sync.CloudSyncState
 import com.gpo.yoin.shared.sync.SyncAccountRow
@@ -323,7 +325,7 @@ private fun ColumnScope.OnContent(app: YoinApp, state: CloudSyncState, working: 
                 }
             }
             is CloudSyncPhase.NeedsReview -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(pluralStringResource(Res.plurals.sync_review_row_title, phase.count, phase.count) + " · " + phase.accountName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(Res.string.text_with_aside, pluralStringResource(Res.plurals.sync_review_row_title, phase.count, phase.count), phase.accountName), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     YoinTonalButton(onClick = { scope.launch { sync.resolveReview(restore = true) } }, enabled = !working, modifier = Modifier.handCursor(!working)) { Text(stringResource(Res.string.sync_review_restore)) }
                     YoinOutlinedButton(onClick = { scope.launch { sync.resolveReview(restore = false) } }, enabled = !working, modifier = Modifier.handCursor(!working)) { Text(stringResource(Res.string.sync_review_delete_all)) }
@@ -377,7 +379,7 @@ private fun ColumnScope.OnContent(app: YoinApp, state: CloudSyncState, working: 
                 val last = d.lastSyncAt?.let { stringResource(Res.string.sync_device_last_synced, relativeTime(it, now)) } ?: stringResource(Res.string.sync_device_never)
                 TwoLine(
                     if (d.isThisDevice) YoinSymbols.Computer else YoinSymbols.Devices, d.name,
-                    if (d.isThisDevice) stringResource(Res.string.sync_this_device) + " · " + last else last,
+                    if (d.isThisDevice) stringResource(Res.string.text_with_detail, stringResource(Res.string.sync_this_device), last) else last,
                     Modifier.testTag(CloudSyncTags.device(d.deviceId)),
                     // Another device's copy can be removed (Android 从同步中移除); this one's can't.
                     trailing = if (d.isThisDevice) null else ({ RemoveDeviceKey(app, sync, d.deviceId, d.name, working) }),
@@ -626,11 +628,11 @@ fun cloudSyncSummary(state: CloudSyncState, now: Long): String = when (val phase
     is CloudSyncPhase.Misconfigured, is CloudSyncPhase.Unavailable -> stringResource(Res.string.sync_summary_misconfigured)
     CloudSyncPhase.UpToDate -> when {
         state.pendingChanges -> stringResource(Res.string.sync_status_pending)
-        state.lastSyncAt != null -> stringResource(Res.string.sync_summary_on) + " · " + stringResource(Res.string.sync_summary_synced, relativeTime(state.lastSyncAt!!, now))
+        state.lastSyncAt != null -> stringResource(Res.string.text_with_detail, stringResource(Res.string.sync_summary_on), stringResource(Res.string.sync_summary_synced, relativeTime(state.lastSyncAt!!, now)))
         else -> stringResource(Res.string.sync_summary_on)
     }
     else -> statusText(state)
-}.let { line -> state.account?.email?.takeIf { state.enabled }?.let { "$line · $it" } ?: line }
+}.let { line -> state.account?.email?.takeIf { state.enabled }?.let { stringResource(Res.string.text_with_aside, line, it) } ?: line }
 
 /** "just now" / "2 min ago" / "3 hr ago" / "yesterday" / "4 days ago" / a date (Android `formatRelativeTime`). */
 @Composable

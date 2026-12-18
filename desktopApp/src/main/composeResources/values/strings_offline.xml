@@ -17,7 +17,8 @@
     <!-- Library › Downloaded -->
     <string name="filter_downloaded">Downloaded</string>
     <string name="downloads_empty_title">Nothing downloaded yet</string>
-    <string name="downloads_empty_body">Right-click an album, playlist or song and choose Download. Downloaded music plays without a connection.</string>
+    <string name="downloads_empty_body">Secondary-click an album, playlist or song and choose Download. Downloaded music plays without a connection.</string>
+    <string name="downloads_empty_body_win">Right-click an album, playlist or song and choose Download. Downloaded music plays without a connection.</string>
     <string name="downloads_on_computer">%1$s on this computer</string>
     <string name="downloads_kind_song">Song</string>
     <string name="downloads_waiting">Waiting to download</string>

@@ -13,11 +13,11 @@
     <string name="share_tab_review">Review</string>
     <string name="share_format_card">Card</string>
     <string name="share_format_story">Story</string>
-    <string name="share_tone_soft">Soft colours</string>
-    <string name="share_tone_deep">Deep colours</string>
-    <string name="share_tone_vivid">Vivid colours</string>
-    <string name="share_tone_mist">Mist colours</string>
-    <string name="share_tone_paper">Paper colours</string>
+    <string name="share_tone_soft">Soft colors</string>
+    <string name="share_tone_deep">Deep colors</string>
+    <string name="share_tone_vivid">Vivid colors</string>
+    <string name="share_tone_mist">Mist colors</string>
+    <string name="share_tone_paper">Paper colors</string>
     <string name="share_copy_image">Copy image</string>
     <string name="share_save_image">Save image…</string>
     <string name="share_image_copied">Image copied</string>
