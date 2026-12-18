@@ -1,6 +1,6 @@
 package com.gpo.yoin.ui.memories.decks
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.navigation.back.MemoryDeckPredictiveBack
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -48,7 +49,9 @@ import kotlin.math.roundToInt
  * frames' own: the spatial spring for place and size, emphasized decelerate for colour and fades); the stream
  * snaps one card at a time on the spatial spring; pulled up past the last card the hint arms at [CollapseAt]
  * and letting go folds the cards back into the deck at its place in the list. Back, or the bar's back button,
- * folds too, carrying the finger's speed (back uses a default). A deck sinks under the finger while it is pressed;
+ * folds too, carrying the finger's speed (the button uses a default). System back previews the fold: over the
+ * first half of the gesture the cards around the one in view draw in toward it (MemoryDeckPredictiveBack); let go,
+ * the fold leaves from there; called off, they spring back. A deck sinks under the finger while it is pressed;
  * the arm point gives the app's threshold haptic.
  */
 
@@ -107,6 +110,8 @@ internal fun MemoryDecksPage(
         var settle by remember { mutableStateOf<Job?>(null) }
         var dragFrom by remember { mutableFloatStateOf(0f) }
         var pressed by remember { mutableStateOf<Int?>(null) }
+        // system back's preview of the fold, 0..1 (held through the fold it starts)
+        val backShrink = remember { Animatable(0f) }
 
         // the cards changed under an open deck (a write elsewhere, an account gone): back to the list. (The snap's
         // spring overshoots the last card by a hair: that is not a card gone.)
@@ -120,13 +125,12 @@ internal fun MemoryDecksPage(
         var focused by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(focusKey, all) {
             if (focused || focusKey == null || all.isEmpty()) return@LaunchedEffect
-            val index = all.indexOfFirst { m -> m.cards.any { it.key == focusKey } }
-            if (index < 0) return@LaunchedEffect
+            val (index, card) = focusedCard(all, focusKey) ?: return@LaunchedEffect
             focused = true
             listScroll = with(density) { (all[index].y - l.listTop).toPx() }.coerceIn(0f, maxScroll)
             if (OpenFocusedDeckExpanded) {
                 open = index
-                position = all[index].cards.indexOfFirst { it.key == focusKey }.toFloat()
+                position = card.toFloat()
                 t = 1f
             }
         }
@@ -142,6 +146,7 @@ internal fun MemoryDecksPage(
             closing = false
             busy = true
             scope.launch {
+                backShrink.snapTo(0f)
                 animate(0f, 1f, animationSpec = tween(OpenMillis, easing = LinearEasing)) { v, _ -> t = v }
                 busy = false
             }
@@ -173,6 +178,7 @@ internal fun MemoryDecksPage(
                 closing = false
                 position = 0f
                 busy = false
+                backShrink.snapTo(0f)
             }
         }
 
@@ -191,7 +197,12 @@ internal fun MemoryDecksPage(
             }
         }
 
-        BackHandler(enabled = open != null) { fold() }
+        // back's own fold leaves from the preview's pose, which already moves down the page: no upward kick
+        MemoryDeckPredictiveBack(
+            enabled = open != null,
+            shrink = backShrink,
+            canPreview = !closing,
+        ) { gesture -> if (gesture) fold(upward = 0f) else fold() }
 
         val n = open?.let { all.getOrNull(it)?.cards?.size } ?: 0
         val haptics = rememberYoinHaptics()
@@ -290,7 +301,7 @@ internal fun MemoryDecksPage(
                 )
             }
 
-        val motion = MemoryDeckMotion(t = t, position = position, pull = pull.dp, closing = closing)
+        val motion = MemoryDeckMotion(t = t, position = position, pull = pull.dp, closing = closing, back = backShrink.value)
         val actions = remember(all, onBack, onOpenCard) {
             MemoryDecksActions(
                 back = onBack,
@@ -327,6 +338,22 @@ internal fun MemoryDecksPage(
 
 /**
  * Opened on a card (the Memories widget's memory): true opens its deck at that card; false shows the list
- * collapsed, scrolled to its deck. (Not settled with the owner yet: one switch.)
+ * collapsed, scrolled to its deck. Owner 2026-12-18: open (option A).
  */
 internal const val OpenFocusedDeckExpanded = true
+
+/**
+ * The deck and the card in it that [focusKey] names: a card's own [MemoryCard.key], else the newest card of that
+ * album (the widget sends an album's ledger key, and an album with only song scores is a card per song). Null when
+ * no card is of it.
+ */
+internal fun focusedCard(all: List<Month>, focusKey: String): Pair<Int, Int>? {
+    fun find(match: (MemoryCard) -> Boolean): Pair<Int, Int>? {
+        all.forEachIndexed { i, m ->
+            val k = m.cards.indexOfFirst(match)
+            if (k >= 0) return i to k
+        }
+        return null
+    }
+    return find { it.key == focusKey } ?: find { it.album.key == focusKey }
+}

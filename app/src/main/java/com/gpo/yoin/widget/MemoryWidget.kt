@@ -330,7 +330,7 @@ private fun MemoryAnchor(size: DpSize, shown: MemoryShown) {
     val layout = MemoryAnchorLayout.of(card.coverTakesOverlay)
     Box(
         modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetSurface(ink.bg)
-            .clickable(actionStartActivity(WidgetIntents.openMemory(context, card.sessionId))),
+            .clickable(actionStartActivity(WidgetIntents.openMemory(context, card.sessionId, card.ledgerKey))),
         contentAlignment = Alignment.Center,
     ) {
         Box(modifier = GlanceModifier.size(s)) {
@@ -391,7 +391,7 @@ private fun MemoryWide(size: DpSize, shown: MemoryShown) {
     val excerpt = card.excerptFor(textWidth, 12.5f, excerptLines)
     Box(
         modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetSurface(ink.bg)
-            .clickable(actionStartActivity(WidgetIntents.openMemory(context, card.sessionId))),
+            .clickable(actionStartActivity(WidgetIntents.openMemory(context, card.sessionId, card.ledgerKey))),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
@@ -435,7 +435,7 @@ private fun MemoryLarge(size: DpSize, shown: MemoryShown) {
     val hasTimeline = shown.ui.timeline.size > 1
     val cover = min((size.width.value - 36f) * 0.42f, size.height.value * if (hasTimeline) 0.36f else 0.42f)
         .coerceIn(88f, 144f).dp
-    val open = actionStartActivity(WidgetIntents.openMemory(context, card.sessionId))
+    val open = actionStartActivity(WidgetIntents.openMemory(context, card.sessionId, card.ledgerKey))
     val excerptLines = if (hasTimeline && size.height < 340.dp) 2 else 3
     Column(
         modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetSurface(ink.bg).padding(16.dp),

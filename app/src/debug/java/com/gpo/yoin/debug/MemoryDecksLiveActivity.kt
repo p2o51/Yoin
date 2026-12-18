@@ -50,7 +50,8 @@ import kotlinx.coroutines.withContext
  * /sdcard/Android/data/com.gpo.yoin/files/yoi96-covers/ first; without them the cards draw on their fallback
  * colour. The page is Chinese (the decks' labels are) and full screen, so the recording is the page alone.
  * `--ez touches true` draws the finger (the system's show-touches skips injected `input` events, so a screen
- * recording driven by adb would otherwise show none).
+ * recording driven by adb would otherwise show none). `--es focus <card key>` opens on that card as the Memories
+ * widget does (its deck open at it), e.g. `--es focus 'me|subsonic|al-tuno'`.
  */
 class MemoryDecksLiveActivity : ComponentActivity() {
     private var previousLocale: Locale? = null
@@ -87,6 +88,7 @@ class MemoryDecksLiveActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         showTouches = intent.getBooleanExtra("touches", false)
+        val focus = intent.getStringExtra("focus")
         val covers = File(getExternalFilesDir(null), "yoi96-covers")
         setContent {
             var deck by remember { mutableStateOf<MemoryCardSet?>(null) }
@@ -96,7 +98,7 @@ class MemoryDecksLiveActivity : ComponentActivity() {
             CompositionLocalProvider(LocalMotionProfile provides MotionProfile.Full) {
                 YoinTheme {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-                        deck?.let { MemoryDecksPage(it, onBack = ::finish, onOpenCard = {}) }
+                        deck?.let { MemoryDecksPage(it, onBack = ::finish, onOpenCard = {}, focusKey = focus) }
                         if (showTouches) Finger(finger.value, fingerDown.value)
                     }
                 }

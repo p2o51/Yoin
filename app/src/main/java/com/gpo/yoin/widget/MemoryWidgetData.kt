@@ -6,6 +6,7 @@ import com.gpo.yoin.data.memory.AlbumMemoryCandidate
 import com.gpo.yoin.data.memory.AlbumMemoryTitleSource
 import com.gpo.yoin.data.memory.memoryEligible
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.shared.memory.ledgerAlbumKey
 import com.gpo.yoin.ui.component.ScoreEmblemKind
 import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.ui.memories.MemoryProfileSource
@@ -48,6 +49,11 @@ internal data class MemoryCard(
      * ([excerptFor]) — never an ellipsis.
      */
     val excerpts: List<String>,
+    /**
+     * Its album's key in All Memories' ledger (`profileId|provider|albumId`, [ledgerAlbumKey]): a tap opens All
+     * Memories with this album's deck open at its card. Null (the previews) opens Home's Memories instead.
+     */
+    val ledgerKey: String? = null,
 ) {
     /**
      * The first excerpt that fits [lines] lines of [widthDp] at [fontSp] (a Han character counts one em, a Latin
@@ -176,6 +182,7 @@ internal class MemoryWidgetPool(
             trackRated = trackRated,
             lastHeardAt = candidate.lastPlayedFromHistoryAt,
             excerpts = excerpts,
+            ledgerKey = ledgerAlbumKey(candidate.profileId, albumId.provider, albumId.rawId),
         )
     }
 
