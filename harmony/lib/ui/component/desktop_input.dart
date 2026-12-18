@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 
 import '../../theme/motion.dart';
 import '../../theme/tokens.dart';
+import 'desktop_context_menu.dart' show ContextMenuOrigin;
 
 /// Wraps a tappable [child] for desktop input. [onTap] is what Enter (or the
 /// platform's activate key) does while the target has keyboard focus;
@@ -125,7 +126,17 @@ class _YoinHoverState extends State<YoinHover> with SingleTickerProviderStateMix
         actions: {
           if (onTap != null) ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => onTap()),
           if (onSecondary != null)
-            ContextMenuIntent: CallbackAction<ContextMenuIntent>(onInvoke: (_) => onSecondary()),
+            ContextMenuIntent: CallbackAction<ContextMenuIntent>(
+              onInvoke: (_) {
+                // The desktop shell's menu opens under the focused target, as a right click opens at the pointer.
+                final box = context.findRenderObject();
+                if (box is RenderBox && box.hasSize && box.attached) {
+                  ContextMenuOrigin.markKeyboard(box.localToGlobal(box.size.bottomLeft(Offset.zero)));
+                }
+                onSecondary();
+                return null;
+              },
+            ),
         },
         child: MouseRegion(
           opaque: false,

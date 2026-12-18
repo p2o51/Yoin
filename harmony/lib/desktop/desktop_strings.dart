@@ -73,4 +73,6 @@ class DesktopStrings {
   String get done => _zh ? '完成' : 'Done'; // cmp_bar_label_done
   String get memories => 'Memories'; // home_cd_memories (not translated)
   String get shuffle => _zh ? '随机播放' : 'Shuffle play'; // cmp_play_menu_shuffle
+  String get play => _zh ? '播放' : 'Play'; // menu_play (desktopApp)
+  String get open => _zh ? '打开' : 'Open'; // menu_open (desktopApp)
 }

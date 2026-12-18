@@ -7,6 +7,7 @@ import '../home/home_ui_state.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/cover_art.dart';
+import '../ui/component/desktop_context_menu.dart' show ContextMenuOrigin;
 import 'desktop_strings.dart';
 import 'desktop_title_row.dart';
 
@@ -95,7 +96,11 @@ class DesktopRail extends StatelessWidget {
     required this.onOpen,
     required this.expanded,
     required this.onToggleExpanded,
+    this.onMenu,
   });
+
+  /// A cover's right click: its menu at the pointer (global).
+  final void Function(DesktopRailItem item, Offset position)? onMenu;
 
   final List<DesktopRailItem> items;
   final MediaId? openKey;
@@ -140,6 +145,7 @@ class DesktopRail extends StatelessWidget {
                 playing: item.key == playingKey,
                 expanded: expanded,
                 onTap: () => onOpen(item),
+                onMenu: onMenu == null ? null : (at) => onMenu!(item, at),
               );
             },
           ),
@@ -157,6 +163,7 @@ class _RailCover extends StatefulWidget {
     required this.playing,
     required this.expanded,
     required this.onTap,
+    this.onMenu,
   });
 
   final DesktopRailItem item;
@@ -164,6 +171,7 @@ class _RailCover extends StatefulWidget {
   final bool playing;
   final bool expanded;
   final VoidCallback onTap;
+  final ValueChanged<Offset>? onMenu;
 
   @override
   State<_RailCover> createState() => _RailCoverState();
@@ -255,6 +263,9 @@ class _RailCoverState extends State<_RailCover> with TickerProviderStateMixin {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
+          onSecondaryTapUp: widget.onMenu == null
+              ? null
+              : (details) => widget.onMenu!(ContextMenuOrigin.take() ?? details.globalPosition),
           child: SizedBox(
             height: widget.expanded ? DesktopShellTokens.railRowExpanded : DesktopShellTokens.railRow,
             child: Stack(
