@@ -10,6 +10,7 @@ import java.nio.file.Path
 import java.time.Duration
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
 
 /** Fetches one song's stream into a file. */
 fun interface AudioFetcher {
@@ -33,7 +34,9 @@ class JdkAudioFetcher : AudioFetcher {
 
     override suspend fun fetch(url: String, dest: Path, onProgress: (bytes: Long, total: Long?) -> Unit): String? {
         val request = HttpRequest.newBuilder(URI(url)).GET().timeout(Duration.ofMinutes(10)).build()
-        val response = client.send(request, HttpResponse.BodyHandlers.ofInputStream())
+        // Interruptible: a cancelled download (removed, or the app quitting) drops the request at once instead of
+        // holding a download slot until the server answers, then writing the part file a new download may be using.
+        val response = runInterruptible { client.send(request, HttpResponse.BodyHandlers.ofInputStream()) }
         val type = response.headers().firstValue("Content-Type").orElse(null)
         response.body().use { body ->
             if (response.statusCode() !in 200..299) throw IOException("HTTP ${response.statusCode()}")
