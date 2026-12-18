@@ -7,7 +7,6 @@
     <string name="devices_dlna_empty">No devices found.</string>
     <string name="devices_switch_back">Switch back to this Mac</string>
     <string name="devices_switch_back_win">Switch back to this PC</string>
-    <string name="devices_this_mac_sub_win">Windows sound output</string>
     <string name="devices_play_here_win">Play on this PC</string>
     <string name="dlna_error_discovery">Unable to find speakers. Connect to the same Wi-Fi network and try again.</string>
     <string name="dlna_error_group">Unable to connect to the Sonos group. Check the speaker connection and try again.</string>

@@ -9,6 +9,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
@@ -18,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
+import com.gpo.yoin.desktop.DesktopOs
 import com.gpo.yoin.desktop.app.ScoreBadge
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Account
@@ -44,6 +48,8 @@ import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -83,11 +89,11 @@ class D8ShotsUiTest {
         override suspend fun userToken(): String? = null
     }
 
-    private fun app(panel: Boolean = false): YoinApp {
+    private fun app(panel: Boolean = false, albumTipShown: Boolean = true): YoinApp {
         val store = LocalStore(null)
         val secrets = InMemorySecretStore().apply { put("nav", SubsonicSecret("token", "salt").encode()) }
         store.update { it.copy(accounts = listOf(Account("nav", AccountKind.SUBSONIC, "Navidrome · demo", subsonic.url, "demo")), activeAccountId = "nav") }
-        store.settings { it.copy(volume = 0f, albumTipShown = true, libraryTipShown = true, panelOpen = panel) }
+        store.settings { it.copy(volume = 0f, albumTipShown = albumTipShown, libraryTipShown = true, panelOpen = panel) }
         // As a real Navidrome album looks: your score and a review, and Download (songs kept on this computer).
         store.setAlbumRating("nav", "subsonic", "al-0000", 9.2f, now = NOW)
         store.setAlbumReview("nav", "subsonic", "al-0000", "Late-night ferry songs; the B-side is the reason to stay.", now = NOW)
@@ -126,6 +132,17 @@ class D8ShotsUiTest {
     }
 
     private fun DesktopComposeUiTest.exists(tag: String) = runCatching { onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode() }.isSuccess
+
+    private fun DesktopComposeUiTest.texts(tag: String): String =
+        onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().let { n ->
+            buildList {
+                fun walk(x: SemanticsNode) {
+                    x.config.getOrNull(SemanticsProperties.Text)?.forEach { add(it.text) }
+                    x.children.forEach(::walk)
+                }
+                walk(n)
+            }.joinToString(" | ")
+        }
 
     private fun shot(name: String, test: DesktopComposeUiTest) =
         ImageIO.write(test.onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage(), "png", File(shots, "$name.png"))
@@ -173,6 +190,41 @@ class D8ShotsUiTest {
                 until("the toast") { exists(ToastTags.BADGE) }
                 frames(700)
                 shot("d8-1-mac-rating-toast-$mode", this)
+            }
+        }
+    }
+
+    /** One-time 3-second bottom pill hint on the desktop album page (Android `AlbumDesktopHint` parity). */
+    @Test
+    fun albumOneTimeHintShowsForThreeSecondsAndNeverRepeats() {
+        val cases = listOf(
+            Locale.SIMPLIFIED_CHINESE to if (DesktopOs.isMac) "轻点以查看剪贴簿，双击以播放，辅助点按以查看更多" else "轻点以查看剪贴簿，双击以播放，右键点按以查看更多",
+            Locale.ENGLISH to if (DesktopOs.isMac) "Click to open the scrapbook, double-click to play, secondary-click for more" else "Click to open the scrapbook, double-click to play, right-click for more",
+        )
+        for ((locale, expectedCopy) in cases) {
+            Locale.setDefault(locale)
+            val app = app(albumTipShown = false)
+            runDesktopComposeUiTest((1280 * SCALE).toInt(), (H * SCALE).toInt()) {
+                mainClock.autoAdvance = false
+                setContent { Theme(dark = false) { YoinShell(app) } }
+                app.open(harbor)
+                until("the album's songs and one-time hint") { exists(PageTags.row(0)) && exists(PageTags.HINT) }
+                assertTrue(app.store.data.value.settings.albumTipShown, "opening the first album marks albumTipShown")
+                assertEquals(expectedCopy, texts(PageTags.HINT))
+                // Still visible well inside the 3-second window, then disappears automatically after 3,000 ms.
+                frames(1_000)
+                assertTrue(exists(PageTags.HINT), "hint remains visible before 3 s")
+                mainClock.advanceTimeBy(2_500)
+                frames(500)
+                assertFalse(exists(PageTags.HINT), "hint auto-dismisses after 3 s")
+
+                // Re-opening the album must not show the hint again.
+                app.nav.back()
+                frames(300)
+                app.open(harbor)
+                until("re-opened album songs") { exists(PageTags.row(0)) }
+                frames(1_000)
+                assertFalse(exists(PageTags.HINT), "hint never repeats on re-opening an album")
             }
         }
     }

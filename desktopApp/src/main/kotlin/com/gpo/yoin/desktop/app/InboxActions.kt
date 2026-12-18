@@ -610,6 +610,25 @@ private fun YoinApp.updateImage(entryId: String, change: (List<InboxImageSongRec
     }
 }
 
+/**
+ * Yoin's one Search for what was typed or picked on a picture (YOI-97: the Inbox has no search of its own): the words in
+ * the top row's field, the Search page searching them. False (and nothing happens) for blank words.
+ */
+fun YoinApp.searchFromInbox(words: String): Boolean {
+    val q = words.trim().takeIf(String::isNotEmpty) ?: return false
+    search(q)
+    return true
+}
+
+/**
+ * An Inbox entry Search found, shown where it is kept (YOI-97): the Library full screen on its Inbox, the entry opened
+ * there (an archived one: the archive, gone to). The Inbox takes [YoinApp.inboxReveal] and clears it.
+ */
+fun YoinApp.revealInInbox(entryId: String) {
+    inboxReveal = entryId
+    showInbox()
+}
+
 /** A web search for what was typed on a picture (Android's 「Google 搜索」), in the browser. */
 fun YoinApp.inboxWebSearch(query: String) {
     val q = query.trim().takeIf(String::isNotEmpty) ?: return

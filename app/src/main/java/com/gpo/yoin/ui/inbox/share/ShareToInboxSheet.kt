@@ -146,7 +146,7 @@ private fun KeptBody(kept: ShareToInboxState.Kept?, onOpen: () -> Unit, onDone: 
                 }
                 val subtitle = when {
                     reading -> stringResource(R.string.share_inbox_reading)
-                    kept?.kind == InboxKind.Image -> stringResource(R.string.share_inbox_image_body)
+                    kept?.kind == InboxKind.Image -> null
                     else -> kept?.artist
                 }
                 if (!subtitle.isNullOrBlank()) {

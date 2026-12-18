@@ -1,6 +1,5 @@
 package com.gpo.yoin.desktop.offline
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -43,7 +41,6 @@ import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.dialog_cancel
-import com.gpo.yoin.desktop.res.downloads_empty_body
 import com.gpo.yoin.desktop.res.downloads_empty_title
 import com.gpo.yoin.desktop.res.downloads_kind_song
 import com.gpo.yoin.desktop.res.downloads_on_computer
@@ -64,11 +61,9 @@ import com.gpo.yoin.desktop.res.offline_retry
 import com.gpo.yoin.desktop.res.settings_cache
 import com.gpo.yoin.desktop.res.settings_cache_clear
 import com.gpo.yoin.desktop.res.settings_cache_cleared
-import com.gpo.yoin.desktop.res.settings_cache_note
 import com.gpo.yoin.desktop.res.settings_cache_size
 import com.gpo.yoin.desktop.res.settings_cache_used
 import com.gpo.yoin.desktop.res.settings_download_quality
-import com.gpo.yoin.desktop.res.settings_download_quality_note
 import com.gpo.yoin.desktop.res.settings_downloads
 import com.gpo.yoin.desktop.res.settings_downloads_none
 import com.gpo.yoin.desktop.res.settings_downloads_remove_all
@@ -90,7 +85,9 @@ import com.gpo.yoin.desktop.shell.MenuHeader
 import com.gpo.yoin.desktop.shell.MenuSpec
 import com.gpo.yoin.desktop.shell.PageScrollbar
 import com.gpo.yoin.desktop.shell.RoundKey
-import com.gpo.yoin.desktop.shell.SectionTitle
+import com.gpo.yoin.desktop.shell.SettingsChoices
+import com.gpo.yoin.desktop.shell.SettingsGroup
+import com.gpo.yoin.desktop.shell.SettingsRow
 import com.gpo.yoin.desktop.shell.YoinOutlinedButton
 import com.gpo.yoin.desktop.shell.contextMenu
 import com.gpo.yoin.desktop.shell.desktopClickable
@@ -271,12 +268,6 @@ fun DownloadsPane(app: YoinApp) {
                 Icon(YoinSymbols.Download, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(Res.string.downloads_empty_title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(Res.string.downloads_empty_body), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 420.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
             }
             return@Column
         }
@@ -395,85 +386,88 @@ fun StorageSettings(app: YoinApp) {
     val progress by app.downloads.progress.collectAsState()
     val cacheBytes by app.downloads.cacheBytes.collectAsState()
     val downloadBytes = remember(idx) { app.downloads.downloadBytes(idx) }
-    Column(Modifier.testTag(DownloadTags.SETTINGS), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionTitle(stringResource(Res.string.settings_storage))
+    val downloading = idx.songs.count { it.state == DownloadState.QUEUED || it.state == DownloadState.DOWNLOADING }
+    val removeAll = stringResource(Res.string.settings_downloads_remove_all)
+    val removeTitle = stringResource(Res.string.settings_downloads_remove_all_title)
+    val removeBody = stringResource(Res.string.settings_downloads_remove_all_body)
+    val removeConfirm = stringResource(Res.string.settings_downloads_remove_all_confirm)
+    val cancel = stringResource(Res.string.dialog_cancel)
+    val downloadValue = when {
+        downloading > 0 -> stringResource(Res.string.offline_downloading, idx.songs.count { it.state == DownloadState.DONE }, idx.songs.count { it.state != DownloadState.FAILED })
+        idx.songs.isEmpty() -> stringResource(Res.string.settings_downloads_none)
+        else -> sizeLabel(downloadBytes)
+    }
+    val limit = idx.settings.cacheLimitMb
+    val cacheValue = stringResource(Res.string.settings_cache_used, sizeLabel(cacheBytes), sizeLabel(limit * 1024L * 1024L))
+    val qualityTitle = stringResource(Res.string.settings_download_quality)
+    val downloadsTitle = stringResource(Res.string.settings_downloads)
+    val cacheTitle = stringResource(Res.string.settings_cache)
+    val cacheSizeTitle = stringResource(Res.string.settings_cache_size)
+    val clearCache = stringResource(Res.string.settings_cache_clear)
+    SettingsGroup(stringResource(Res.string.settings_storage), Modifier.testTag(DownloadTags.SETTINGS)) {
         if (app.downloads.available) {
-            Text(stringResource(Res.string.settings_download_quality), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                com.gpo.yoin.desktop.player.MacStreams.choices.forEach { q ->
-                    val label = q.maxBitRateKbps?.let { stringResource(Res.string.settings_stream_quality_kbps, it) }
-                        ?: stringResource(Res.string.settings_stream_quality_original)
-                    Box(Modifier.testTag(DownloadTags.quality(q.key))) {
-                        Chip(label, idx.settings.downloadQuality == q) { app.downloads.setQuality(q) }
+            item {
+                SettingsChoices(qualityTitle, icon = YoinSymbols.Download) {
+                    com.gpo.yoin.desktop.player.MacStreams.choices.forEach { q ->
+                        val label = q.maxBitRateKbps?.let { stringResource(Res.string.settings_stream_quality_kbps, it) }
+                            ?: stringResource(Res.string.settings_stream_quality_original)
+                        Box(Modifier.testTag(DownloadTags.quality(q.key))) {
+                            Chip(label, idx.settings.downloadQuality == q) { app.downloads.setQuality(q) }
+                        }
                     }
                 }
             }
-            Text(
-                stringResource(Res.string.settings_download_quality_note), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 560.dp),
-            )
-            Spacer(Modifier.height(4.dp))
-            val downloading = idx.songs.count { it.state == DownloadState.QUEUED || it.state == DownloadState.DOWNLOADING }
-            StorageRow(
-                icon = YoinSymbols.Download,
-                title = stringResource(Res.string.settings_downloads),
-                value = when {
-                    downloading > 0 -> stringResource(Res.string.offline_downloading, idx.songs.count { it.state == DownloadState.DONE }, idx.songs.count { it.state != DownloadState.FAILED })
-                    idx.songs.isEmpty() -> stringResource(Res.string.settings_downloads_none)
-                    else -> sizeLabel(downloadBytes)
-                },
-                where = app.downloads.downloadsDir,
-                app = app,
-                progress = if (downloading > 0) progressOf(idx, progress) else null,
-            ) {
-                val removeAll = stringResource(Res.string.settings_downloads_remove_all)
-                val title = stringResource(Res.string.settings_downloads_remove_all_title)
-                val body = stringResource(Res.string.settings_downloads_remove_all_body)
-                val confirm = stringResource(Res.string.settings_downloads_remove_all_confirm)
-                val cancel = stringResource(Res.string.dialog_cancel)
-                YoinOutlinedButton(
-                    onClick = {
-                        app.dialog = com.gpo.yoin.desktop.app.ConfirmSpec(title, body, confirm, cancel, icon = YoinSymbols.DeleteSweep) {
-                            app.downloads.removeAll()
-                            app.launch { app.showSnack(getString(Res.string.settings_downloads_removed_all)) }
-                        }
-                    },
-                    enabled = idx.songs.isNotEmpty(),
-                    modifier = Modifier.handCursor().testTag(DownloadTags.REMOVE_ALL),
-                ) { Text(removeAll) }
+            item {
+                StorageRow(
+                    icon = YoinSymbols.Folder,
+                    title = downloadsTitle,
+                    value = downloadValue,
+                    where = app.downloads.downloadsDir,
+                    app = app,
+                    progress = if (downloading > 0) progressOf(idx, progress) else null,
+                ) {
+                    YoinOutlinedButton(
+                        onClick = {
+                            app.dialog = com.gpo.yoin.desktop.app.ConfirmSpec(removeTitle, removeBody, removeConfirm, cancel, icon = YoinSymbols.DeleteSweep) {
+                                app.downloads.removeAll()
+                                app.launch { app.showSnack(getString(Res.string.settings_downloads_removed_all)) }
+                            }
+                        },
+                        enabled = idx.songs.isNotEmpty(),
+                        modifier = Modifier.handCursor().testTag(DownloadTags.REMOVE_ALL),
+                    ) { Text(removeAll) }
+                }
             }
         }
         if (app.downloads.cacheDir != null) {
-            Spacer(Modifier.height(4.dp))
-            val limit = idx.settings.cacheLimitMb
-            StorageRow(
-                icon = YoinSymbols.Storage,
-                title = stringResource(Res.string.settings_cache),
-                value = stringResource(Res.string.settings_cache_used, sizeLabel(cacheBytes), sizeLabel(limit * 1024L * 1024L)),
-                where = app.downloads.cacheDir,
-                app = app,
-            ) {
-                YoinOutlinedButton(
-                    onClick = {
-                        app.downloads.clearCache()
-                        app.launch { app.showSnack(getString(Res.string.settings_cache_cleared)) }
-                    },
-                    enabled = cacheBytes > 0,
-                    modifier = Modifier.handCursor().testTag(DownloadTags.CLEAR_CACHE),
-                ) { Text(stringResource(Res.string.settings_cache_clear)) }
-            }
-            Text(stringResource(Res.string.settings_cache_size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DownloadSettings.CACHE_CHOICES_MB.forEach { mb ->
-                    Box(Modifier.testTag(DownloadTags.cacheSize(mb))) {
-                        Chip(sizeLabel(mb * 1024L * 1024L), limit == mb) { app.downloads.setCacheLimit(mb) }
+            item {
+                Column {
+                    StorageRow(
+                        icon = YoinSymbols.Storage,
+                        title = cacheTitle,
+                        value = cacheValue,
+                        where = app.downloads.cacheDir,
+                        app = app,
+                    ) {
+                        YoinOutlinedButton(
+                            onClick = {
+                                app.downloads.clearCache()
+                                app.launch { app.showSnack(getString(Res.string.settings_cache_cleared)) }
+                            },
+                            enabled = cacheBytes > 0,
+                            modifier = Modifier.handCursor().testTag(DownloadTags.CLEAR_CACHE),
+                        ) { Text(clearCache) }
+                    }
+                    // The cache's size belongs to the cache: same segment, under its text.
+                    SettingsChoices(cacheSizeTitle, Modifier.padding(start = 52.dp)) {
+                        DownloadSettings.CACHE_CHOICES_MB.forEach { mb ->
+                            Box(Modifier.testTag(DownloadTags.cacheSize(mb))) {
+                                Chip(sizeLabel(mb * 1024L * 1024L), limit == mb) { app.downloads.setCacheLimit(mb) }
+                            }
+                        }
                     }
                 }
             }
-            Text(
-                stringResource(Res.string.settings_cache_note), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 560.dp),
-            )
         }
     }
 }
@@ -486,7 +480,7 @@ private fun progressOf(idx: OfflineIndex, progress: Map<String, Float>): Float {
     return (done / todo.size).toFloat().coerceIn(0f, 1f)
 }
 
-/** One storage row: an icon, what it is and what it takes, where it is on disk (Show in Finder), and its action. */
+/** One storage row (a segment): an icon, what it is and what it takes, where it is on disk (Show in Finder), and its action. */
 @Composable
 private fun StorageRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -497,26 +491,19 @@ private fun StorageRow(
     progress: Float? = null,
     action: @Composable () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().widthIn(max = 720.dp).clip(com.gpo.yoin.desktop.ported.theme.YoinContainerShapes.Card)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-        Column(Modifier.weight(1f).padding(start = 14.dp, end = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 10.dp))
-            }
+    SettingsRow(
+        title, icon = icon,
+        summaryContent = {
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (progress != null) {
                 LinearProgressIndicator(
-                    progress = { progress }, modifier = Modifier.padding(top = 6.dp).width(220.dp).height(4.dp),
+                    progress = { progress }, modifier = Modifier.padding(top = 4.dp).width(220.dp).height(4.dp),
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, strokeCap = StrokeCap.Round,
                 )
             }
             if (where != null) {
                 val show = stringResource(osRes(Res.string.store_show_file, Res.string.store_show_file_win))
-                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         stringResource(Res.string.settings_downloads_where, where.toString()), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
@@ -532,7 +519,6 @@ private fun StorageRow(
                     )
                 }
             }
-        }
-        action()
-    }
+        },
+    ) { action() }
 }

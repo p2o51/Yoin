@@ -1,11 +1,15 @@
 package com.gpo.yoin.data.inbox.image
 
 import com.gpo.yoin.data.inbox.InboxAccounts
+import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.model.CoverRef
+import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.transfer.TrackMatcher
+import com.gpo.yoin.shared.inbox.image.CandidateRule
 import com.gpo.yoin.shared.inbox.image.ImageSongJudge
 import com.gpo.yoin.shared.inbox.image.ImageSongMatching
+import com.gpo.yoin.shared.inbox.image.ImageVerdict
 import com.gpo.yoin.shared.inbox.image.SongCandidate
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.Serializable
@@ -51,6 +55,13 @@ data class ImageSong(
         const val REVIEW = "review"
         const val NOT_FOUND = "not_found"
 
+        /** A name picked out but not looked for yet: no account could be asked ([InboxImageRow.SONGS_UNREACHED]). */
+        const val UNLOOKED = "unlooked"
+
+        /** [candidate] as a name not looked for yet. */
+        fun unlooked(candidate: SongCandidate) =
+            ImageSong(candidate.key, candidate.title, candidate.artist, UNLOOKED, candidate.lines)
+
         private val json = Json { ignoreUnknownKeys = true }
         private val serializer = ListSerializer(serializer())
 
@@ -58,6 +69,43 @@ data class ImageSong(
 
         fun decode(raw: String?): List<ImageSong> =
             raw?.let { runCatching { json.decodeFromString(serializer, it) }.getOrNull() }.orEmpty()
+    }
+}
+
+/**
+ * A name picked out of a picture's words, as it is kept ([InboxImageRow.namesJson]): what a model (or the rules) said,
+ * so a look-up that failed is tried again without asking the model again.
+ */
+@Serializable
+data class ImageName(
+    val title: String,
+    val artist: String? = null,
+    val album: String? = null,
+    val rule: String,
+    val lines: List<Int> = emptyList(),
+    val swappable: Boolean = false,
+) {
+    fun candidate() = SongCandidate(
+        title = title,
+        artist = artist,
+        rule = CandidateRule.entries.firstOrNull { it.name == rule } ?: CandidateRule.Model,
+        lines = lines,
+        swappable = swappable,
+        album = album,
+    )
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true }
+        private val serializer = ListSerializer(serializer())
+
+        fun of(candidate: SongCandidate) =
+            ImageName(candidate.title, candidate.artist, candidate.album, candidate.rule.name, candidate.lines, candidate.swappable)
+
+        fun encode(candidates: List<SongCandidate>): String = json.encodeToString(serializer, candidates.map(::of))
+
+        /** The names kept; null when none were (not picked out yet, or kept before there was a place for them). */
+        fun decode(raw: String?): List<SongCandidate>? =
+            raw?.let { runCatching { json.decodeFromString(serializer, it) }.getOrNull() }?.map { it.candidate() }
     }
 }
 
@@ -72,14 +120,18 @@ data class ImageSongChoice(val profileId: String, val track: Track) {
  * [TrackMatcher]. Stops at the first account that finds it for sure. Throws only on cancellation; an account that
  * can't be reached counts as no answer, and when no account answered at all the whole check is left for later (null).
  */
-class ImageSongFinder(private val accounts: InboxAccounts) {
+class ImageSongFinder(
+    private val accounts: InboxAccounts,
+    /** How long one account gets for one name before it counts as not reached ([ImageSongJudge.find]). */
+    private val accountTimeoutMs: Long = ImageSongJudge.ACCOUNT_TIMEOUT_MS,
+) {
 
     /** A search hit in one account: the [track] and the service it came from. */
     private data class Hit(val track: Track, val provider: String)
 
     suspend fun find(candidates: List<SongCandidate>, readText: String): List<ImageSong>? {
         val profiles = accounts.profiles()
-        val found = judge.find(candidates, profiles) { profile, candidate ->
+        val found = judge.find(candidates, profiles, accountTimeoutMs) { profile, candidate ->
             accounts.withSource(profile.id) { source ->
                 judge.judge(
                     candidate = candidate,
@@ -90,14 +142,40 @@ class ImageSongFinder(private val accounts: InboxAccounts) {
                 )
             }
         } ?: return null
-        return candidates.zip(found) { candidate, best ->
+        return candidates.zip(found).mapNotNull { (candidate, best) ->
             val judged = best?.second
             val hit = judged?.hit
+            // A weak name (big letters alone, one Latin word: "qhe" off a keyboard) shows only once a search finds it.
+            if (!judge.keeps(candidate, judged?.takeIf { hit != null }?.verdict)) return@mapNotNull null
             if (judged == null || hit == null) {
                 ImageSong(candidate.key, candidate.title, candidate.artist, ImageSong.NOT_FOUND, candidate.lines)
             } else {
                 songOf(candidate, judged.verdict.code, hit.track, best.first.id, hit.provider, judged.title, judged.artist)
             }
+        }
+    }
+
+    /**
+     * [song] in [profileId]'s account (全部收进歌单 adds to the account in use): its own id when it was found there, else
+     * the first of that account's search hits sure to be it (the shared verdict: found, with the artist the song has,
+     * or one [readText] names). Null when that account hasn't it, or couldn't be asked. Throws only on cancellation.
+     */
+    suspend fun idIn(profileId: String, song: ImageSong, readText: String): MediaId? {
+        val provider = song.provider
+        val mediaId = song.mediaId
+        if (song.profileId == profileId && provider != null && mediaId != null) return MediaId(provider, mediaId)
+        val title = song.title ?: return null
+        return try {
+            accounts.withSource(profileId) { source ->
+                source.library().search(listOfNotNull(title, song.artist).joinToString(" ")).tracks
+                    .take(SEARCH_DEPTH)
+                    .firstOrNull { judge.verdict(title, song.artist, readText, it.title, it.artist) == ImageVerdict.Found }
+                    ?.id
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            null
         }
     }
 

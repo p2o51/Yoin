@@ -103,7 +103,7 @@ import com.gpo.yoin.desktop.res.filter_songs
 import com.gpo.yoin.desktop.res.library_empty
 import com.gpo.yoin.desktop.res.library_search
 import com.gpo.yoin.desktop.res.library_title
-import com.gpo.yoin.desktop.shell.Chip
+import com.gpo.yoin.desktop.shell.TabChip
 import com.gpo.yoin.desktop.shell.FailedState
 import com.gpo.yoin.desktop.shell.Load
 import com.gpo.yoin.desktop.shell.LoadingState
@@ -239,7 +239,6 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
     val offered = LibrarySorting.options(filter, albumsDated, playlistsDated)
     val sortKey = "${slice.activeAccountId}/${filter.name}"
     val sort = LibrarySorting.resolve(slice.librarySortName, offered)
-    LibraryTip(app)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 24.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(Res.string.library_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold))
@@ -273,11 +272,11 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.popAnchor(app, Anchors.LIBRARY_CHIPS), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Downloaded only where the account can download.
                 LibraryFilter.entries.filter { it != LibraryFilter.DOWNLOADED || canDownload }.forEach { f ->
                     Box(Modifier.testTag(LibraryTags.chip(f))) {
-                        Chip(filterLabel(f), filter == f) {
+                        TabChip(filterLabel(f), filter == f) {
                             filter = f
                             app.store.settings { it.copy(libraryFilter = f.name) }
                         }
@@ -389,35 +388,6 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
             }
         }
     }
-}
-
-/**
- * Library's one-time tip (Mac tips, Android `HomeBubbleTip` LibraryCollection / Inbox): a card under the filter row with a
- * ring on it — Inbox, Sort, List / grid; Got it or Esc closes it for good.
- */
-@Composable
-private fun LibraryTip(app: YoinApp) {
-    val tip = com.gpo.yoin.desktop.app.RichTipSpec(
-        anchor = Anchors.LIBRARY_CHIPS,
-        eyebrow = stringResource(Res.string.tip_eyebrow),
-        title = stringResource(Res.string.tip_library_title),
-        rows = listOf(
-            stringResource(Res.string.tip_library_inbox) to stringResource(Res.string.tip_library_inbox_body),
-            stringResource(Res.string.tip_library_sort) to stringResource(Res.string.tip_library_sort_body),
-            stringResource(Res.string.tip_library_view) to stringResource(Res.string.tip_library_view_body),
-        ),
-        footer = stringResource(Res.string.tip_also_in),
-        gotIt = stringResource(Res.string.tip_got_it),
-        ringRows = 1,
-        onDismiss = { app.store.settings { it.copy(libraryTipShown = true) } },
-    )
-    LaunchedEffect(Unit) {
-        if (!app.store.data.value.settings.libraryTipShown) {
-            kotlinx.coroutines.delay(600)
-            if (app.tip == null) app.tip = tip
-        }
-    }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (app.tip?.anchor == Anchors.LIBRARY_CHIPS) app.tip = null } }
 }
 
 /** The quiet line beside the search field: updating, a failed update over the kept lists, or albums so far. */

@@ -8,7 +8,8 @@ struct InboxImagePageRequest: Identifiable, Hashable {
 /// The opened picture (YOI-97; Android InboxImageScreen), as a sheet: the picture with the lines its songs came from
 /// underlined, where reading got and whether the text left the device, the songs in three groups (认出的歌, 待确认,
 /// 没找到), 选词 (a pill that opens into the word picker, in place) with Google Lens beside it, and a search field at
-/// the foot. When a model named the songs they lead; when only the rules did, picking words comes first.
+/// the foot that hands its words to Yoin's one Search (the page goes). When a model named the songs they lead; when
+/// only the rules did, picking words comes first.
 struct InboxImagePage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
@@ -67,7 +68,7 @@ struct InboxImagePage: View {
         }
         .safeAreaBar(edge: .top) { topRow(image, listed: listed) }
         .safeAreaInset(edge: .bottom) {
-            // While picking words, the picker's own field and results stand in for the dock.
+            // While picking words, the picker's own field and Yoin 搜索 stand in for the dock.
             if image != nil, listed, page.words == nil { dock }
         }
         .overlay(alignment: .bottom) {
@@ -298,7 +299,7 @@ struct InboxImagePage: View {
         .transition(.opacity)
     }
 
-    /// A name read but not found: the words, 改 (search them here) and Library search.
+    /// A name read but not found: the words, 改 (pick the song for it here) and Yoin's Search.
     private func notFoundRow(_ song: ImageSong) -> some View {
         HStack(spacing: 0) {
             YoinIcon("music_note", size: 18)
@@ -372,13 +373,12 @@ struct InboxImagePage: View {
 
     // MARK: The dock
 
+    /// The search field: sent, its words open in Yoin's Search and the page goes (no results here).
     private var dock: some View {
-        VStack(spacing: 0) {
-            InboxImageResults(search: page.search, page: page, scheme: scheme, onPick: nil)
-            InboxLightField(text: Binding(get: { page.search.query }, set: { page.search.query = $0 }),
-                            placeholder: InboxImageCopy.searchHint, scheme: scheme, focused: $dockFocused) {
-                page.runSearch()
-            }
+        InboxLightField(text: $page.dockQuery, placeholder: InboxImageCopy.searchHint, scheme: scheme,
+                        focused: $dockFocused) {
+            dockFocused = false
+            page.submitDock(model: model)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -493,12 +493,13 @@ struct InboxLightField: View {
     }
 }
 
-/// The top few songs a search found, each with play (its cover) and 收进资料库; [onPick] instead for 改.
+/// The songs 改's search found, each with play (its cover); a tap on its words picks it. Nothing found: the words in
+/// Yoin's Search instead.
 struct InboxImageResults: View {
     var search: ImageSearchUI
     var page: InboxImagePageModel
     var scheme: CoverScheme
-    var onPick: ((ImageHitUI) -> Void)?
+    var onPick: (ImageHitUI) -> Void
 
     @Environment(AppModel.self) private var model
 
@@ -511,7 +512,7 @@ struct InboxImageResults: View {
                     quiet(InboxImageCopy.noAccount)
                 } else if search.hits.isEmpty {
                     HStack {
-                        quiet(onPick != nil ? InboxImageCopy.fixNone : InboxImageCopy.searchNone)
+                        quiet(InboxImageCopy.fixNone)
                         Spacer(minLength: 8)
                         InboxSmallAction(label: InboxImageCopy.elsewhere, scheme: scheme) {
                             page.searchElsewhere(search.query, model: model)
@@ -519,14 +520,6 @@ struct InboxImageResults: View {
                     }
                 } else {
                     ForEach(search.hits) { hitRow($0) }
-                    if onPick == nil {
-                        HStack {
-                            Spacer()
-                            InboxSmallAction(label: InboxImageCopy.elsewhere, scheme: scheme) {
-                                page.searchElsewhere(search.query, model: model)
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -570,15 +563,10 @@ struct InboxImageResults: View {
             }
             .buttonStyle(PressScale())
             .accessibilityLabel(title.isEmpty ? InboxOriginalCopy.play : "\(InboxOriginalCopy.play) \(title)")
-            if let onPick {
-                Button { onPick(hit) } label: {
-                    info.contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-            } else {
-                info
-                InboxSaveButton(saved: hit.saved, scheme: scheme) { page.saveHit(hit) }
+            Button { onPick(hit) } label: {
+                info.contentShape(.rect)
             }
+            .buttonStyle(.plain)
         }
         .frame(minHeight: 56)
         .padding(.vertical, 2)
