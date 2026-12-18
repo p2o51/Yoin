@@ -24166,23 +24166,6 @@
         }
       }
     },
-    "inbox.image.search_none": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No songs found"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没搜到歌"
-          }
-        }
-      }
-    },
     "inbox.image.no_account": {
       "extractionState": "manual",
       "localizations": {

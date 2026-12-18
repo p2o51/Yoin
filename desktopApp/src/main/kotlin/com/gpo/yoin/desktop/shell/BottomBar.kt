@@ -120,7 +120,6 @@ import com.gpo.yoin.desktop.res.sc_add_to_playlist
 import com.gpo.yoin.desktop.theme.LocalYoinDark
 import com.gpo.yoin.desktop.res.bar_devices
 import com.gpo.yoin.desktop.res.bar_focus
-import com.gpo.yoin.desktop.res.bar_like_menu
 import com.gpo.yoin.desktop.res.bar_like
 import com.gpo.yoin.desktop.res.bar_unlike
 import com.gpo.yoin.desktop.res.bar_library_add
@@ -144,14 +143,11 @@ import com.gpo.yoin.desktop.res.bar_previous
 import com.gpo.yoin.desktop.res.bar_queue
 import com.gpo.yoin.desktop.res.bar_ring_hint
 import com.gpo.yoin.desktop.res.bar_score
-import com.gpo.yoin.desktop.res.bar_unlike_menu
+import com.gpo.yoin.desktop.res.text_with_state
 import com.gpo.yoin.desktop.res.bar_unmute
 import com.gpo.yoin.desktop.res.bar_volume
 import com.gpo.yoin.desktop.res.bar_volume_apple_music
 import com.gpo.yoin.desktop.res.nothing_playing
-import com.gpo.yoin.desktop.res.rate_drag_up
-import com.gpo.yoin.desktop.res.rate_release
-import com.gpo.yoin.desktop.res.rate_release_clear
 import com.gpo.yoin.desktop.res.snack_rating_cleared
 import com.gpo.yoin.desktop.res.snack_rating_restored
 import com.gpo.yoin.desktop.res.snack_undo
@@ -217,7 +213,6 @@ object BarTags {
     const val HEART = "bar.heart"
     const val RING = "bar.ring"
     const val RATE_BAR = "bar.rateBar"
-    const val RATE_LABEL = "bar.rateLabel"
     const val COVER = "bar.cover"
     const val TITLE = "bar.title"
 }
@@ -285,7 +280,7 @@ fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifie
             // Apple Music plays on this Mac only (prototype: no Devices key for an Apple Music account).
             if (accountKind != com.gpo.yoin.desktop.data.AccountKind.APPLE_MUSIC) {
                 RoundKey(
-                    YoinSymbols.Devices, stringResource(Res.string.bar_devices) + (s.playingOn?.let { " · $it" } ?: ""), { app.togglePopover(Popover.Devices()) },
+                    YoinSymbols.Devices, s.playingOn?.let { stringResource(Res.string.text_with_state, stringResource(Res.string.bar_devices), it) } ?: stringResource(Res.string.bar_devices), { app.togglePopover(Popover.Devices()) },
                     selected = app.popover is Popover.Devices, tipAbove = true, size = ToolKey, iconSize = 22.dp, fire = ClickFire.Press,
                     modifier = Modifier.popAnchor(app, Anchors.DEVICES),
                 )
@@ -300,7 +295,7 @@ fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifie
                 Spacer(Modifier.width((12 + RateGeometry.HEART).dp))
             }
             TitleBlock(app, item, m.barTitleWidth.dp)
-            CoverKey(app, item?.track?.coverUrl, m.panelOpen)
+            CoverKey(app, item?.track?.coverUrl, m.panelOpen, playing = item != null)
         }
     }
 }
@@ -470,7 +465,7 @@ private fun PlayModeKey(mode: PlayMode, onClick: () -> Unit) {
     )
     val dot by animateFloatAsState(if (lit) 1f else 0f, YoinMotion.fastSpatialSpring())
     BarKey(
-        rememberPlayModeSymbolPainter(mode.toSymbol()), "${stringResource(Res.string.bar_play_mode)} · $state", onClick,
+        rememberPlayModeSymbolPainter(mode.toSymbol()), stringResource(Res.string.text_with_state, stringResource(Res.string.bar_play_mode), state), onClick,
         tint = tint, width = 32.dp, height = 32.dp,
     ) {
         if (dot > 0.01f) {
@@ -681,7 +676,7 @@ fun RateStack(
                 HoldRing(score, hold, { armed }, { over }, onRingClick, onRelease, onSetScore)
             }
             HeartKey(
-                heart, onToggleLike, addsToPlaylist = heartMenu != null, heartLit,
+                heart, onToggleLike, heartLit,
                 if (heartMenu != null) heartModifier.contextMenu(onOpenMenu, heartMenu) else heartModifier,
             )
         }
@@ -710,25 +705,6 @@ fun RateStack(
                         value, Modifier.fillMaxHeight(), labelRidesFill = true,
                         labelStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         trackColor = if (LocalYoinDark.current) lerp(c.onPrimary, c.surfaceContainerLowest, 0.38f) else c.primaryContainer,
-                    )
-                }
-                val label = stringResource(
-                    when {
-                        hit.clear -> Res.string.rate_release_clear
-                        hit.inBar -> Res.string.rate_release
-                        else -> Res.string.rate_drag_up
-                    },
-                )
-                Box(
-                    Modifier.testTag(BarTags.RATE_LABEL).floatAbove((RateGeometry.BAR_GAP + RateGeometry.BAR_HEIGHT + 6f).dp)
-                        .graphicsLayer { alpha = shown.coerceIn(0f, 1f) }
-                        .semantics { contentDescription = label }
-                        .clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.inverseSurface)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                    Text(
-                        label, color = MaterialTheme.colorScheme.inverseOnSurface, maxLines = 1, softWrap = false,
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                     )
                 }
             }
@@ -900,7 +876,7 @@ private class ClearMorphShape(private val armed: () -> Float, private val over: 
  * library / pending).
  */
 @Composable
-private fun HeartKey(heart: Heart, onToggle: () -> Unit, addsToPlaylist: Boolean, lit: Boolean = false, modifier: Modifier = Modifier) {
+private fun HeartKey(heart: Heart, onToggle: () -> Unit, lit: Boolean = false, modifier: Modifier = Modifier) {
     val liked = heart.on
     val c = MaterialTheme.colorScheme
     // Liked: the vivid tertiary (prototype --vivid: tertiary in dark, the bright tertiaryContainer in light).
@@ -921,28 +897,24 @@ private fun HeartKey(heart: Heart, onToggle: () -> Unit, addsToPlaylist: Boolean
         },
         YoinMotion.defaultEffectsSpec(),
     )
-    val label = stringResource(
+    val action = stringResource(
         when (heart) {
             is Heart.Library -> when (heart.membership) {
                 LibraryMembership.ADDED -> Res.string.bar_library_added
                 LibraryMembership.PENDING -> Res.string.bar_library_pending
                 else -> Res.string.bar_library_add
             }
-            else -> when {
-                !addsToPlaylist -> if (liked) Res.string.bar_unlike else Res.string.bar_like
-                liked -> Res.string.bar_unlike_menu
-                else -> Res.string.bar_like_menu
-            }
+            else -> if (liked) Res.string.bar_unlike else Res.string.bar_like
         },
     )
-    Tip(label, if (heart is Heart.Favorite) "$CMD D" else null, above = true) {
+    Tip(action, if (heart is Heart.Favorite) "$CMD D" else null, above = true) {
         Box(
             modifier.testTag(BarTags.HEART).size(RateGeometry.HEART.dp)
                 // While its popover is open the heart keeps a primary halo (the popover's anchor, no scrim).
                 .then(if (lit) Modifier.drawBehind { drawCircle(c.primary.copy(alpha = 0.55f), radius = size.minDimension / 2 + 3.dp.toPx()) } else Modifier)
                 .clip(CircleShape).background(bg)
-                .desktopClickable(onClickLabel = label, onClick = onToggle)
-                .semantics { contentDescription = label },
+                .desktopClickable(onClickLabel = action, onClick = onToggle)
+                .semantics { contentDescription = action },
             contentAlignment = Alignment.Center,
         ) {
             when {
@@ -1007,7 +979,7 @@ private fun TitleBlock(app: YoinApp, item: TrackItem?, maxWidth: Dp) {
  * (Lyrics / About / Note); the arrow points left while it's closed and turns to point right once open.
  */
 @Composable
-private fun CoverKey(app: YoinApp, coverUrl: String?, panelOpen: Boolean) {
+private fun CoverKey(app: YoinApp, coverUrl: String?, panelOpen: Boolean, playing: Boolean) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val turn by animateFloatAsState(if (panelOpen) 180f else 0f, YoinMotion.spatialSpring())
@@ -1031,9 +1003,10 @@ private fun CoverKey(app: YoinApp, coverUrl: String?, panelOpen: Boolean) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val coverModifier = Modifier.size(ShellLayout.BAR_COVER.dp)
+            // Nothing playing: no cover and no empty square standing in for one; the arrow alone keeps the key.
             if (coverUrl != null) {
                 CoverImage(coverUrl, coverModifier, RoundedCornerShape(8.dp), requestSize = 112.dp)
-            } else {
+            } else if (playing) {
                 Box(coverModifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest))
             }
             Box(Modifier.size(22.dp, ShellLayout.BAR_COVER.dp), contentAlignment = Alignment.Center) {

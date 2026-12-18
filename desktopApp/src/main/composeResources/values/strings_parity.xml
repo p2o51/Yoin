@@ -21,14 +21,12 @@
     <string name="sync_remove_device_body">Deletes this device's copy from your Google Drive. If it's still syncing, it uploads again the next time it syncs.</string>
     <string name="sync_device_removed">Removed %1$s's copy</string>
     <string name="sync_delete_title">Delete cloud data…</string>
-    <string name="sync_delete_summary">Deletes Yoin's data in your Google Drive for every device</string>
     <string name="sync_delete_dialog_title">Delete cloud data?</string>
     <string name="sync_delete_dialog_body">Deletes Yoin's data from your Google Drive for all devices, and turns sync off on them. Data on this computer stays.</string>
     <string name="sync_delete_confirm">Delete</string>
     <string name="sync_deleted">Deleted Yoin's data from your Google Drive</string>
 
     <string name="inbox_field_hint">Song, album or artist, or paste a link or a list</string>
-    <string name="inbox_paste">Paste link</string>
     <string name="inbox_paste_add_link">Add this link to the Inbox</string>
     <string name="inbox_paste_add_share">Add this Navidrome share to the Inbox</string>
     <string name="inbox_paste_split">Make a song list from this text</string>
@@ -50,7 +48,6 @@
     <string name="inbox_source_text">From text</string>
     <string name="inbox_source_added">Added in Yoin</string>
     <string name="inbox_source_file">From this computer</string>
-    <string name="inbox_kind_song">Song</string>
     <string name="inbox_kind_playlist">Playlist</string>
     <string name="inbox_kind_artist">Artist</string>
     <string name="inbox_link_unread">Not read yet</string>
@@ -62,7 +59,6 @@
     <string name="inbox_match_found">Found</string>
     <string name="inbox_match_not_looked">Not looked for yet</string>
     <string name="inbox_match_look">Look for it</string>
-    <string name="inbox_artist_other_account">This artist is in another account. Switch to it to open the page.</string>
     <string name="inbox_text_list_title">Make a playlist from text</string>
     <string name="inbox_text_list_name">Playlist name</string>
     <string name="inbox_text_list_default_name">Pasted list (%1$s)</string>
@@ -75,7 +71,5 @@
     <string name="inbox_text_list_save">Save to Inbox</string>
     <string name="inbox_unarchive">Back to Inbox</string>
     <string name="inbox_unarchived">Back in your Inbox</string>
-    <string name="inbox_archived_search">Search archived</string>
-    <string name="inbox_archived_empty">Nothing archived matches</string>
     <string name="inbox_footnote_count_unlimited">%1$d in your Inbox</string>
 </resources>

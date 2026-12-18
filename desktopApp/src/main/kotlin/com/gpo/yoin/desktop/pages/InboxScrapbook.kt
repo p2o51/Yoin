@@ -51,28 +51,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.Anchors
-import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.app.copyToClipboard
 import com.gpo.yoin.desktop.app.inboxArchive
@@ -85,6 +80,7 @@ import com.gpo.yoin.desktop.app.inboxImagePlay
 import com.gpo.yoin.desktop.app.inboxImageSave
 import com.gpo.yoin.desktop.app.inboxImageSearch
 import com.gpo.yoin.desktop.app.inboxImageStick
+import com.gpo.yoin.desktop.app.searchFromInbox
 import com.gpo.yoin.desktop.app.inboxImageTearOff
 import com.gpo.yoin.desktop.app.inboxLookAgain
 import com.gpo.yoin.desktop.app.inboxOpenImageFile
@@ -113,22 +109,18 @@ import com.gpo.yoin.desktop.res.inbox_bigbang_close
 import com.gpo.yoin.desktop.res.inbox_bigbang_copy
 import com.gpo.yoin.desktop.res.inbox_bigbang_empty
 import com.gpo.yoin.desktop.res.inbox_bigbang_field
-import com.gpo.yoin.desktop.res.inbox_bigbang_hint
 import com.gpo.yoin.desktop.res.inbox_bigbang_none
 import com.gpo.yoin.desktop.res.inbox_day_count
 import com.gpo.yoin.desktop.res.inbox_day_pattern
 import com.gpo.yoin.desktop.res.inbox_day_pattern_year
 import com.gpo.yoin.desktop.res.inbox_day_today
 import com.gpo.yoin.desktop.res.inbox_day_yesterday
-import com.gpo.yoin.desktop.res.inbox_drop_body
 import com.gpo.yoin.desktop.res.inbox_drop_release
 import com.gpo.yoin.desktop.res.inbox_drop_title
 import com.gpo.yoin.desktop.res.inbox_image_clear
-import com.gpo.yoin.desktop.res.inbox_image_cleared_body
 import com.gpo.yoin.desktop.res.inbox_image_confirm
 import com.gpo.yoin.desktop.res.inbox_image_copy_text
 import com.gpo.yoin.desktop.res.inbox_image_elsewhere
-import com.gpo.yoin.desktop.res.inbox_image_empty_body
 import com.gpo.yoin.desktop.res.inbox_image_failed_body
 import com.gpo.yoin.desktop.res.inbox_image_found
 import com.gpo.yoin.desktop.res.inbox_image_google_search
@@ -136,12 +128,9 @@ import com.gpo.yoin.desktop.res.inbox_image_look_again
 import com.gpo.yoin.desktop.res.inbox_image_looking
 import com.gpo.yoin.desktop.res.inbox_image_more_songs
 import com.gpo.yoin.desktop.res.inbox_image_no_account
-import com.gpo.yoin.desktop.res.inbox_image_no_text_body
-import com.gpo.yoin.desktop.res.inbox_image_none_body
 import com.gpo.yoin.desktop.res.inbox_image_open
 import com.gpo.yoin.desktop.res.inbox_image_open_file
 import com.gpo.yoin.desktop.res.inbox_image_photo
-import com.gpo.yoin.desktop.res.inbox_image_privacy
 import com.gpo.yoin.desktop.res.inbox_image_reading
 import com.gpo.yoin.desktop.res.inbox_image_reread
 import com.gpo.yoin.desktop.res.inbox_image_save
@@ -149,13 +138,11 @@ import com.gpo.yoin.desktop.res.inbox_image_saved
 import com.gpo.yoin.desktop.res.inbox_image_screenshot
 import com.gpo.yoin.desktop.res.inbox_image_search_hint
 import com.gpo.yoin.desktop.res.inbox_image_search_none
-import com.gpo.yoin.desktop.res.inbox_image_search_prompt
 import com.gpo.yoin.desktop.res.inbox_image_search_this
 import com.gpo.yoin.desktop.res.inbox_image_add_all
 import com.gpo.yoin.desktop.res.inbox_image_section_found
 import com.gpo.yoin.desktop.res.inbox_image_section_not_found
 import com.gpo.yoin.desktop.res.inbox_image_section_review
-import com.gpo.yoin.desktop.res.inbox_image_section_review_body
 import com.gpo.yoin.desktop.res.inbox_image_tear_off
 import com.gpo.yoin.desktop.res.inbox_image_tools_words
 import com.gpo.yoin.desktop.res.inbox_piece_fold
@@ -171,7 +158,6 @@ import com.gpo.yoin.desktop.shell.desktopClickable
 import com.gpo.yoin.desktop.shell.popAnchor
 import com.gpo.yoin.shared.inbox.image.ImageVerdict
 import com.gpo.yoin.shared.inbox.image.WordTiles
-import com.gpo.yoin.shared.search.SearchFragment
 import com.gpo.yoin.symbols.YoinSymbols
 import java.time.Instant
 import java.time.LocalDate
@@ -298,9 +284,9 @@ internal fun InboxDayHeader(label: String, count: Int, modifier: Modifier = Modi
 }
 
 /**
- * 什么都可以丢进来 (Android `InboxDropArea`): the drop area on top of the Inbox, a dashed panel the whole pane drops into.
+ * 什么都可以丢进来 (Android `InboxDropArea`): the drop area on top of the Inbox; the whole pane takes drops.
  * [field] is the search / link field (the phone's 更多方式 sheet, inline here), then Paste, Pick pictures, Add an audio
- * file; [count] the free Inbox's "7/10". While something is dragged over the Inbox the outline goes solid.
+ * file; [count] the free Inbox's "7/10". No box at rest; while something is dragged over the Inbox it is tinted and outlined.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -312,38 +298,29 @@ internal fun InboxDropArea(
     modifier: Modifier = Modifier,
 ) {
     val c = MaterialTheme.colorScheme
-    val ink = if (dragging) c.primary else c.outline.copy(alpha = 0.7f)
     Column(
         modifier
             .fillMaxWidth()
-            .clip(YoinContainerShapes.Panel)
-            .background(if (dragging) c.primaryContainer.copy(alpha = 0.45f) else Color.Transparent)
+            // No box at rest: the whole pane takes drops, and the area lines up with the page. Only while a file is over
+            // it does it light up — drawn 16 dp outside its text so nothing moves.
             .drawBehind {
-                val stroke = 1.5.dp.toPx()
-                val radius = YoinPanelRadius.toPx()
-                drawRoundRect(
-                    ink,
-                    topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
-                    size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
-                    cornerRadius = CornerRadius(radius),
-                    style = Stroke(
-                        stroke,
-                        pathEffect = if (dragging) null else PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())),
-                    ),
-                )
+                if (dragging) {
+                    val out = 16.dp.toPx()
+                    val radius = CornerRadius(YoinPanelRadius.toPx())
+                    val topLeft = androidx.compose.ui.geometry.Offset(-out, 0f)
+                    val area = androidx.compose.ui.geometry.Size(size.width + out * 2, size.height)
+                    drawRoundRect(c.primaryContainer.copy(alpha = 0.45f), topLeft, area, radius)
+                    drawRoundRect(c.primary, topLeft, area, radius, style = Stroke(1.5.dp.toPx()))
+                }
             }
             .testTag(InboxTags.DROP)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .padding(vertical = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(if (dragging) Res.string.inbox_drop_release else Res.string.inbox_drop_title),
-                    style = MaterialTheme.typography.titleMedium, color = c.onSurface,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(stringResource(Res.string.inbox_drop_body), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(if (dragging) Res.string.inbox_drop_release else Res.string.inbox_drop_title),
+                style = MaterialTheme.typography.titleMedium, color = c.onSurface, modifier = Modifier.weight(1f),
+            )
             count()
         }
         Spacer(Modifier.height(12.dp))
@@ -448,15 +425,7 @@ internal fun InboxSongSticker(app: YoinApp, e: InboxEntryRecord, lean: ScrapLean
  * A photo sits like a Polaroid. A click opens it.
  */
 @Composable
-internal fun InboxImagePiece(
-    app: YoinApp,
-    e: InboxEntryRecord,
-    image: InboxImageRecord,
-    lean: ScrapLean,
-    onOpen: () -> Unit,
-    menu: (androidx.compose.ui.geometry.Offset) -> MenuSpec?,
-    snippet: SearchFragment? = null,
-) {
+internal fun InboxImagePiece(app: YoinApp, e: InboxEntryRecord, image: InboxImageRecord, lean: ScrapLean, onOpen: () -> Unit, menu: (androidx.compose.ui.geometry.Offset) -> MenuSpec?) {
     val c = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
@@ -482,7 +451,6 @@ internal fun InboxImagePiece(
             )
             Spacer(Modifier.height(if (polaroid) 10.dp else 7.dp))
             ImageCaption(app, e, image, name)
-            if (snippet != null) ImageSnippet(snippet)
         }
         if (lean.tape) ScrapTape(e.id, Modifier.align(Alignment.TopCenter).offset(y = (-10).dp))
         if (image.stuck.isNotEmpty()) ImageStickers(app, image, Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-8).dp))
@@ -505,41 +473,24 @@ private fun ImageCaption(app: YoinApp, e: InboxEntryRecord, image: InboxImageRec
         Spacer(Modifier.width(6.dp))
         Text(inboxAge(e.listedAt, app.clock()), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant.copy(alpha = 0.75f), maxLines = 1)
     }
+    val reading = e.id in app.inboxReadingIds
+    val looking = e.id in app.inboxLookingIds
     val stuck = image.stuck.size
     val toCheck = image.songs.count { it.verdict == ImageVerdict.Review && !it.dismissed }
     val found = stuck > 0
-    Text(
-        when {
-            e.id in app.inboxReadingIds -> stringResource(Res.string.inbox_image_reading)
-            e.id in app.inboxLookingIds -> stringResource(Res.string.inbox_image_looking)
-            found -> pluralStringResource(Res.plurals.inbox_image_found, stuck, stuck)
-            toCheck > 0 -> stringResource(Res.string.inbox_image_section_review)
-            else -> stringResource(Res.string.inbox_image_search_prompt)
-        },
-        style = MaterialTheme.typography.labelSmall,
-        color = if (found || toCheck > 0) c.primary else c.onSurfaceVariant.copy(alpha = 0.75f),
-        maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(start = 2.dp, top = 2.dp),
-    )
-}
-
-/** Under a picture the search found by its words: the line that holds them, the words lit (Android `ImageSnippet`). */
-@Composable
-private fun ImageSnippet(snippet: SearchFragment) {
-    val c = MaterialTheme.colorScheme
-    val text = remember(snippet, c) {
-        buildAnnotatedString {
-            append(snippet.text)
-            val hit = snippet.highlight
-            if (!hit.isEmpty() && hit.last < snippet.text.length) {
-                addStyle(SpanStyle(color = c.onTertiaryContainer, background = c.tertiaryContainer, fontWeight = FontWeight.SemiBold), hit.first, hit.last + 1)
-            }
-        }
-    }
-    Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(start = 2.dp, top = 6.dp)) {
-        Icon(YoinSymbols.Article, null, Modifier.padding(top = 1.dp).size(14.dp), tint = c.onSurfaceVariant)
-        Spacer(Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    if (reading || looking || found || toCheck > 0) {
+        Text(
+            when {
+                reading -> stringResource(Res.string.inbox_image_reading)
+                looking -> stringResource(Res.string.inbox_image_looking)
+                found -> pluralStringResource(Res.plurals.inbox_image_found, stuck, stuck)
+                else -> stringResource(Res.string.inbox_image_section_review)
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = if (found || toCheck > 0) c.primary else c.onSurfaceVariant.copy(alpha = 0.75f),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+        )
     }
 }
 
@@ -601,18 +552,21 @@ private const val PICTURE_PX = 1024
 /**
  * An opened picture (Android's picture page, in place here, spanning the day): the picture large; on a Mac the words read
  * off it (Vision, on this Mac) and the songs they name, as on the phone — Songs in it (play, save to the library, ✕ Not
- * this one with Undo), Check these (That's it, ✕), Not found (Search for it) — and Pick words (选词) over the words read.
- * Then the search: the account in use's songs in place ("That's it" sticks one on the picture), Search Google, Library
- * search. ⋯ has Open picture file, Copy text, Read again, Clear what was read, Look again and Archive. Off the Mac there's
+ * this one with Undo), Check these (That's it, ✕), Not found (Search for it: the account in use's songs for that name, in
+ * place, "That's it" sticking one on the picture — the phone's 改) — and Pick words (选词) over the words read. Then the
+ * search field and Search Google: what is typed or picked goes to Yoin's one Search (YOI-97), the Inbox has none of its
+ * own. ⋯ has Open picture file, Copy text, Read again, Clear what was read, Look again and Archive. Off the Mac there's
  * no reader: the search is the way.
  */
 @Composable
 internal fun InboxPicturePanel(app: YoinApp, e: InboxEntryRecord, image: InboxImageRecord, onFold: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val name = imageName(image)
-    // The search's words, which Pick words and a name not found fill in too.
+    // The search field's words, which Pick words fills in too.
     val search = remember(e.id) { PictureSearchState() }
     var picking by remember(e.id) { mutableStateOf(false) }
+    // The name not found whose songs are looked for in place (its key), to stick the right one on.
+    var fixing by remember(e.id) { mutableStateOf<String?>(null) }
     val reading = e.id in app.inboxReadingIds || (app.readsPictures && image.textState == null)
     val looking = e.id in app.inboxLookingIds
     LaunchedEffect(e.id) { app.inboxReadPictures() }
@@ -636,28 +590,33 @@ internal fun InboxPicturePanel(app: YoinApp, e: InboxEntryRecord, image: InboxIm
             val stuck = image.stuck
             val review = image.songs.filter { it.verdict == ImageVerdict.Review && !it.dismissed }
             val notFound = image.songs.filter { it.verdict == ImageVerdict.NotFound && !it.dismissed }
-            Row(verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.weight(1f)) { PictureSection(stringResource(Res.string.inbox_image_section_found)) }
-                // 全部收进歌单 (YOI-97): only with songs found, and where the account in use's playlists take songs. As tall
-                // as the title's line (40), so its coming never moves the rows below.
-                if (stuck.isNotEmpty() && app.playlistWritesHere) {
-                    val subtitle = pluralStringResource(Res.plurals.inbox_image_found, stuck.size, stuck.size)
-                    TonalPill(
-                        stringResource(Res.string.inbox_image_add_all), YoinSymbols.Playlist,
-                        Modifier.popAnchor(app, Anchors.INBOX_PICTURE_ADD_ALL).testTag(InboxTags.pictureAddAll(e.id)),
-                    ) { app.inboxImageAddAll(e, name, subtitle, Anchors.INBOX_PICTURE_ADD_ALL) }
+            if (stuck.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Box(Modifier.weight(1f)) { PictureSection(stringResource(Res.string.inbox_image_section_found)) }
+                    // 全部收进歌单 (YOI-97): only with songs found, and where the account in use's playlists take songs. As tall
+                    // as the title's line (40), so its coming never moves the rows below.
+                    if (app.playlistWritesHere) {
+                        val subtitle = pluralStringResource(Res.plurals.inbox_image_found, stuck.size, stuck.size)
+                        TonalPill(
+                            stringResource(Res.string.inbox_image_add_all), YoinSymbols.Playlist,
+                            Modifier.popAnchor(app, Anchors.INBOX_PICTURE_ADD_ALL).testTag(InboxTags.pictureAddAll(e.id)),
+                        ) { app.inboxImageAddAll(e, name, subtitle, Anchors.INBOX_PICTURE_ADD_ALL) }
+                    }
                 }
+                stuck.forEach { song -> PictureSongRow(app, e, song) }
+            } else if (!reading && !looking && image.textState == InboxImageRecord.TEXT_FAILED) {
+                PictureNote(stringResource(Res.string.inbox_image_failed_body))
             }
-            if (stuck.isEmpty()) PictureNote(pictureEmptyNote(app, image, reading || looking))
-            stuck.forEach { song -> PictureSongRow(app, e, song) }
             if (review.isNotEmpty()) {
                 PictureSection(stringResource(Res.string.inbox_image_section_review))
-                PictureNote(stringResource(Res.string.inbox_image_section_review_body))
                 review.forEach { song -> PictureSongRow(app, e, song) }
             }
             if (notFound.isNotEmpty()) {
                 PictureSection(stringResource(Res.string.inbox_image_section_not_found))
-                notFound.forEach { song -> PictureUnfoundRow(e, song) { search.ask(song.query) } }
+                notFound.forEach { song ->
+                    PictureUnfoundRow(e, song) { fixing = if (fixing == song.key) null else song.key }
+                    if (fixing == song.key) PictureFixHits(app, e, image, song.query)
+                }
             }
             if (image.textState == InboxImageRecord.TEXT_READ) {
                 Row(Modifier.padding(top = 14.dp)) {
@@ -671,7 +630,7 @@ internal fun InboxPicturePanel(app: YoinApp, e: InboxEntryRecord, image: InboxIm
                 if (picking) PickWords(app, e, search, onClose = { picking = false })
             }
             // While picking words, the picker's field and ways out stand in for the search's (one field, as on the phone).
-            PictureSearch(app, e, image, search, field = !(picking && image.textState == InboxImageRecord.TEXT_READ))
+            if (!(picking && image.textState == InboxImageRecord.TEXT_READ)) PictureSearch(app, e, search)
         }
     }
 }
@@ -726,43 +685,19 @@ private fun PictureHeader(app: YoinApp, e: InboxEntryRecord, image: InboxImageRe
     }
 }
 
-/** Reading the words / Looking for songs while it works, then (on a Mac) where the words were read. */
+/** Reading the words / Looking for songs while it works. */
 @Composable
 private fun PictureStatus(app: YoinApp, e: InboxEntryRecord, image: InboxImageRecord, reading: Boolean, looking: Boolean) {
-    if (!app.readsPictures) return
+    if (!app.readsPictures || (!reading && !looking)) return
     val c = MaterialTheme.colorScheme
     Row(Modifier.padding(top = 6.dp).testTag(InboxTags.pictureStatus(e.id)), verticalAlignment = Alignment.CenterVertically) {
-        if (reading || looking) {
-            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-        } else {
-            Icon(YoinSymbols.Lock, null, Modifier.size(14.dp), tint = c.onSurfaceVariant)
-        }
+        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
         Text(
-            stringResource(
-                when {
-                    reading -> Res.string.inbox_image_reading
-                    looking -> Res.string.inbox_image_looking
-                    else -> Res.string.inbox_image_privacy
-                },
-            ),
+            stringResource(if (reading) Res.string.inbox_image_reading else Res.string.inbox_image_looking),
             style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp),
         )
     }
 }
-
-/** Why there are no songs yet: still working, no words, not read, cleared, no names in the words, or search for them. */
-@Composable
-private fun pictureEmptyNote(app: YoinApp, image: InboxImageRecord, working: Boolean): String = stringResource(
-    when {
-        !app.readsPictures -> Res.string.inbox_image_empty_body
-        working -> Res.string.inbox_image_looking
-        image.textState == InboxImageRecord.TEXT_NONE -> Res.string.inbox_image_no_text_body
-        image.textState == InboxImageRecord.TEXT_FAILED -> Res.string.inbox_image_failed_body
-        image.textState == InboxImageRecord.TEXT_CLEARED -> Res.string.inbox_image_cleared_body
-        image.songsChecked && image.songs.none { it.verdict != ImageVerdict.Found } -> Res.string.inbox_image_none_body
-        else -> Res.string.inbox_image_empty_body
-    },
-)
 
 @Composable
 private fun PictureSection(title: String) {
@@ -802,7 +737,7 @@ private fun PictureSongRow(app: YoinApp, e: InboxEntryRecord, song: InboxImageSo
     }
 }
 
-/** A name read but not found in any account: the words, and Search for it (into the picture's search). */
+/** A name read but not found in any account: the words, and Search for it (its songs under it, to pick the right one). */
 @Composable
 private fun PictureUnfoundRow(e: InboxEntryRecord, song: InboxImageSongRecord, onSearch: () -> Unit) {
     val c = MaterialTheme.colorScheme
@@ -821,7 +756,7 @@ private fun PictureUnfoundRow(e: InboxEntryRecord, song: InboxImageSongRecord, o
  * Mac, ICU underneath as on Android). A click picks a word, Shift-click every word from the last one picked (the phone's
  * slide across them); One by one splits Chinese and Japanese into characters. The picked words join into the field as
  * the phone joins them; that field is the picture's search field while the picker is open (the phone's picker stands in
- * for its search dock), so Search, Search Google and Library search all take what it holds.
+ * for its search dock), so Search (Yoin's one Search, YOI-97) and Search Google take what it holds.
  */
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -838,15 +773,14 @@ private fun PickWords(app: YoinApp, e: InboxEntryRecord, search: PictureSearchSt
         search.query = WordTiles.join(text, tiles, next)
     }
     Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surfaceContainer).padding(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.inbox_bigbang_hint), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.weight(1f))
-            RoundKey(YoinSymbols.Close, stringResource(Res.string.inbox_bigbang_close), onClose, size = 32.dp, iconSize = 16.dp)
-        }
         if (tiles.isEmpty()) {
-            PictureNote(stringResource(Res.string.inbox_bigbang_empty))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { PictureNote(stringResource(Res.string.inbox_bigbang_empty)) }
+                RoundKey(YoinSymbols.Close, stringResource(Res.string.inbox_bigbang_close), onClose, size = 32.dp, iconSize = 16.dp)
+            }
             return@Column
         }
-        FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             tiles.forEach { tile ->
                 val on = tile.index in picked
                 Box(
@@ -868,7 +802,7 @@ private fun PickWords(app: YoinApp, e: InboxEntryRecord, search: PictureSearchSt
                 }
             }
         }
-        FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             TonalPill(
                 stringResource(Res.string.inbox_bigbang_characters), null, Modifier.testTag(InboxTags.tilesCharacters(e.id)),
                 container = if (characters) c.secondaryContainer else c.surfaceContainerHigh,
@@ -884,6 +818,7 @@ private fun PickWords(app: YoinApp, e: InboxEntryRecord, search: PictureSearchSt
             TonalPill(stringResource(Res.string.inbox_bigbang_copy), YoinSymbols.Copy, container = c.surfaceContainerHigh, content = c.onSurface) {
                 if (query.isNotBlank()) copyToClipboard(query)
             }
+            RoundKey(YoinSymbols.Close, stringResource(Res.string.inbox_bigbang_close), onClose, size = 32.dp, iconSize = 16.dp)
         }
         Row(
             Modifier.padding(top = 10.dp).fillMaxWidth().height(44.dp).clip(YoinShapeTokens.Full).background(c.surfaceContainerHigh).padding(start = 16.dp, end = 4.dp),
@@ -896,54 +831,30 @@ private fun PickWords(app: YoinApp, e: InboxEntryRecord, search: PictureSearchSt
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.onSurface),
                     cursorBrush = SolidColor(c.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { search.ask(query) }, onDone = { search.ask(query) }),
+                    keyboardActions = KeyboardActions(onSearch = { app.searchFromInbox(query) }, onDone = { app.searchFromInbox(query) }),
                     modifier = Modifier.fillMaxWidth().testTag(InboxTags.tilesField(e.id)).onFocusChanged { app.typing = it.isFocused },
                 )
             }
-            RoundKey(YoinSymbols.Search, stringResource(Res.string.inbox_image_search_hint), { if (query.isNotBlank()) search.ask(query) }, Modifier.testTag(InboxTags.tilesSearch(e.id)), size = 36.dp, iconSize = 18.dp)
+            RoundKey(YoinSymbols.Search, stringResource(Res.string.inbox_image_search_hint), { app.searchFromInbox(query) }, Modifier.testTag(InboxTags.tilesSearch(e.id)), size = 36.dp, iconSize = 18.dp)
         }
-        SearchElsewhere(app, e, query)
+        SearchGoogle(app, e, query)
     }
 }
 
-/** The picture's search field and what it has been asked: Pick words and a name not found ask it too. */
+/** The picture's search field's words: Pick words fills them in too. */
 @Stable
 private class PictureSearchState {
     var query by mutableStateOf("")
-    var asked by mutableStateOf("")
-
-    fun ask(words: String) {
-        query = words.trim()
-        asked = words.trim()
-    }
 }
 
 /**
- * An opened picture's search (the phone's light field and 选词's two ways out): the account in use's songs in place, each
- * with That's it; Search Google; Library search.
+ * An opened picture's search (the phone's light field and 选词's two ways out): what is typed goes to Yoin's one Search
+ * (YOI-97: the Inbox has no search of its own); Search Google.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PictureSearch(app: YoinApp, e: InboxEntryRecord, image: InboxImageRecord, state: PictureSearchState, field: Boolean = true) {
-    val c = MaterialTheme.colorScheme
-    val query = state.query
-    val asked = state.asked
-    val hasAccount = app.library.value != null
-    val hits by produceState<List<TrackItem>?>(null, asked, app.library.value) {
-        value = null
-        if (asked.isBlank()) return@produceState
-        value = app.inboxImageSearch(asked) ?: emptyList()
-    }
-    if (field) {
-        PictureSearchField(app, e, state)
-        SearchElsewhere(app, e, query)
-    }
-    if (!hasAccount) {
-        Text(stringResource(Res.string.inbox_image_no_account), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
-        return
-    }
-    if (asked.isBlank()) return
-    PictureSearchHits(app, e, image, hits)
+private fun PictureSearch(app: YoinApp, e: InboxEntryRecord, state: PictureSearchState) {
+    PictureSearchField(app, e, state)
+    SearchGoogle(app, e, state.query)
 }
 
 @Composable
@@ -962,33 +873,47 @@ private fun PictureSearchField(app: YoinApp, e: InboxEntryRecord, state: Picture
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.onSurface),
                 cursorBrush = SolidColor(c.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { state.ask(query) }, onDone = { state.ask(query) }),
+                keyboardActions = KeyboardActions(onSearch = { app.searchFromInbox(query) }, onDone = { app.searchFromInbox(query) }),
                 modifier = Modifier.fillMaxWidth().testTag(InboxTags.pictureField(e.id)).onFocusChanged { app.typing = it.isFocused },
             )
         }
-        if (query.isNotEmpty()) RoundKey(YoinSymbols.Close, stringResource(Res.string.queue_clear), { state.ask("") }, size = 28.dp, iconSize = 16.dp)
-        RoundKey(YoinSymbols.Search, stringResource(Res.string.inbox_image_search_hint), { state.ask(query) }, Modifier.testTag(InboxTags.pictureSearch(e.id)), size = 36.dp, iconSize = 18.dp)
+        if (query.isNotEmpty()) RoundKey(YoinSymbols.Close, stringResource(Res.string.queue_clear), { state.query = "" }, size = 28.dp, iconSize = 16.dp)
+        RoundKey(YoinSymbols.Search, stringResource(Res.string.inbox_image_search_hint), { app.searchFromInbox(query) }, Modifier.testTag(InboxTags.pictureSearch(e.id)), size = 36.dp, iconSize = 18.dp)
     }
 }
 
-/** The search's two ways out of the app: Search Google, Library search. */
-@OptIn(ExperimentalLayoutApi::class)
+/** The search's way out of the app: Search Google (Search itself is Yoin's, the field's key). */
 @Composable
-private fun SearchElsewhere(app: YoinApp, e: InboxEntryRecord, query: String) {
+private fun SearchGoogle(app: YoinApp, e: InboxEntryRecord, query: String) {
     val c = MaterialTheme.colorScheme
-    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.padding(top = 10.dp)) {
         TonalPill(stringResource(Res.string.inbox_image_google_search), YoinSymbols.Launch, Modifier.testTag(InboxTags.pictureGoogle(e.id)), container = c.surfaceContainerHigh, content = c.onSurface) {
             app.inboxWebSearch(query)
         }
-        TonalPill(stringResource(Res.string.inbox_image_elsewhere), YoinSymbols.Search, Modifier.testTag(InboxTags.pictureLibrary(e.id)), container = c.surfaceContainerHigh, content = c.onSurface) {
-            if (query.isNotBlank()) app.nav.go(Route.Search(query.trim()))
-        }
     }
 }
 
-/** What the search found in the account in use, each with That's it (a tick once it's on the picture). */
+/**
+ * Search for it, on a name not found (the phone's 改): the account in use's songs for [words], each with That's it (it
+ * goes on the picture); nothing found, the words in Yoin's Search instead.
+ */
 @Composable
-private fun PictureSearchHits(app: YoinApp, e: InboxEntryRecord, image: InboxImageRecord, hits: List<TrackItem>?) {
+private fun PictureFixHits(app: YoinApp, e: InboxEntryRecord, image: InboxImageRecord, words: String) {
+    val c = MaterialTheme.colorScheme
+    if (app.library.value == null) {
+        Text(stringResource(Res.string.inbox_image_no_account), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+        return
+    }
+    val hits by produceState<List<TrackItem>?>(null, words, app.library.value) {
+        value = null
+        value = app.inboxImageSearch(words) ?: emptyList()
+    }
+    PictureSearchHits(app, e, image, hits, words)
+}
+
+/** What Search for it found in the account in use, each with That's it (a tick once it's on the picture). */
+@Composable
+private fun PictureSearchHits(app: YoinApp, e: InboxEntryRecord, image: InboxImageRecord, hits: List<TrackItem>?, words: String) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surfaceContainer).padding(8.dp)) {
         val list = hits
@@ -996,7 +921,12 @@ private fun PictureSearchHits(app: YoinApp, e: InboxEntryRecord, image: InboxIma
             list == null -> Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             }
-            list.isEmpty() -> Text(stringResource(Res.string.inbox_image_search_none), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(12.dp))
+            list.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(Res.string.inbox_image_search_none), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(12.dp).weight(1f))
+                TonalPill(stringResource(Res.string.inbox_image_elsewhere), YoinSymbols.Search, Modifier.testTag(InboxTags.pictureLibrary(e.id)), container = c.surfaceContainerHigh, content = c.onSurface) {
+                    app.searchFromInbox(words)
+                }
+            }
             else -> list.forEachIndexed { i, hit ->
                 val active = app.store.data.value.activeAccount?.id
                 val stuck = image.stuck.any { it.mediaId == hit.track.id && it.accountId == active }

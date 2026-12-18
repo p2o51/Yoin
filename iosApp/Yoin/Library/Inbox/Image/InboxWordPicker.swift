@@ -3,9 +3,10 @@ import SwiftUI
 /// 选词 (51's call, 2026-12-16; Android WordPicker): a wide pill that grows, in place, into the word picker. Open: the
 /// picture's words as tiles (`:shared`'s word breaker; 逐字 makes every character one), tap to pick, slide across to
 /// pick the run; the words picked joined in an editable field; then 「Google 搜索」 (a web search, out of the app) or
-/// 「Yoin 搜索」 (the top songs, shown right here).
+/// 「Yoin 搜索」 (Yoin's one Search, the words in it and searched; the page goes).
 struct InboxWordPicker: View {
     @Bindable var page: InboxImagePageModel
+    @Environment(AppModel.self) private var model
     var scheme: CoverScheme
     /// The pill in the primary colour: no model read the names, or none was found (picking words leads).
     var primary: Bool
@@ -84,7 +85,8 @@ struct InboxWordPicker: View {
                 .fixedSize(horizontal: false, vertical: true)
             InboxLightField(text: Binding(get: { page.words?.query ?? "" }, set: { page.setWordsQuery($0) }),
                             placeholder: InboxImageCopy.pickField, scheme: scheme, focused: $fieldFocused, send: false) {
-                page.runSearch(page.words?.query, fromWords: true)
+                fieldFocused = false
+                page.searchPicked(model: model)
             }
             .padding(.top, 10)
             // The picked words' own actions on one line, the two searches on the next, each half the width.
@@ -103,14 +105,10 @@ struct InboxWordPicker: View {
                 }
                 searchButton(InboxImageCopy.yoinSearch, primary: true, enabled: ready) {
                     fieldFocused = false
-                    page.runSearch(words.query, fromWords: true)
+                    page.searchPicked(model: model)
                 }
             }
             .padding(.top, 8)
-            if page.searchFromWords {
-                InboxImageResults(search: page.search, page: page, scheme: scheme, onPick: nil)
-                    .padding(.top, 6)
-            }
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)

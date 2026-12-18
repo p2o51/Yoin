@@ -2,17 +2,16 @@ import SwiftUI
 import UIKit
 import YoinShared
 
-/// A song a search turned up on the picture's page (Android ImageHitUi): the hit, its account's name, the version
-/// words its title spells ("live", "remix"), and whether it was saved from here.
+/// A song 改's search turned up (Android ImageHitUi): the hit, its account's name and the version words its title
+/// spells ("live", "remix").
 struct ImageHitUI: Identifiable, Hashable {
     var hit: ImageSearchHit
     var accountName: String?
     var tags: [String]
-    var saved: Bool
     var id: String { hit.key }
 }
 
-/// The search field's (or 改's) state (Android ImageSearchUi).
+/// 改's search (Android ImageSearchUi).
 struct ImageSearchUI: Equatable {
     var query = ""
     var running = false
@@ -44,26 +43,26 @@ struct ImageFixUI: Identifiable, Equatable {
 }
 
 /// The opened picture's page (Android InboxImageViewModel): what it shows beyond the store's own record, and what it
-/// does: play and save a song, confirm, tear off (with Undo), 改, search, 选词, archive.
+/// does: play and save a song, confirm, tear off (with Undo), 改, 选词, archive. Searching for a song is Yoin's one
+/// Search: the dock and 选词's Yoin 搜索 hand their words to it and the page goes (YOI-97, 51 2026-12-18).
 @MainActor
 @Observable
 final class InboxImagePageModel {
     let entryId: String
     var highlight: String?
-    var search = ImageSearchUI()
-    /// True when [search] was started from 选词, so closing 选词 clears it instead of leaking results to the dock.
-    var searchFromWords = false
+    /// The dock's words, handed to Search when sent.
+    var dockQuery = ""
     var words: ImageWordsUI?
     var fix: ImageFixUI?
-    /// The page should go (archived, handed to Library search).
+    /// The page should go (archived, handed to Search).
     var leave = false
 
-    @ObservationIgnored private var savedHits: Set<String> = []
     /// `:shared`'s tiles for the open picker, to join the picked ones as they were written.
     @ObservationIgnored private var kotlinTiles: [WordTile] = []
     @ObservationIgnored private var highlightTask: Task<Void, Never>?
     @ObservationIgnored private var fixTask: Task<Void, Never>?
-    @ObservationIgnored private var searchTask: Task<Void, Never>?
+    /// How long the sheet takes to go down before Search opens over the shell.
+    @ObservationIgnored var sheetDownDelay: Duration = .milliseconds(350)
 
     @ObservationIgnored var images: InboxImages = .shared
     @ObservationIgnored var playback: InboxPlayback = .shared
@@ -153,14 +152,32 @@ final class InboxImagePageModel {
         }
     }
 
-    /// 去资料库搜索: the words in Yoin's own search; the page goes.
-    func searchElsewhere(_ query: String, model: AppModel) {
+    // MARK: Search (Yoin's one)
+
+    /// The words to hand to Search: trimmed, nil when there are none.
+    static func searchWords(_ query: String) -> String? {
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty else { return }
+        return words.isEmpty ? nil : words
+    }
+
+    /// The dock sent: its words in Yoin's Search.
+    @discardableResult
+    func submitDock(model: AppModel) -> Task<Void, Never>? { searchElsewhere(dockQuery, model: model) }
+
+    /// 选词's Yoin 搜索 (or the picker field's search key): the words picked in Yoin's Search.
+    @discardableResult
+    func searchPicked(model: AppModel) -> Task<Void, Never>? { searchElsewhere(words?.query ?? "", model: model) }
+
+    /// The words in Yoin's own Search, searched at once (the field holds them, as Open in Yoin's text does); the page
+    /// goes. Blank words do nothing. The dock, 选词's Yoin 搜索, a name not found and 改's nothing-found all come here.
+    @discardableResult
+    func searchElsewhere(_ query: String, model: AppModel) -> Task<Void, Never>? {
+        guard let words = Self.searchWords(query) else { return nil }
         leave = true
-        Task {
+        let delay = sheetDownDelay
+        return Task {
             // The sheet is down first: Search opens over the shell, not under a sheet.
-            try? await Task.sleep(for: .milliseconds(350))
+            try? await Task.sleep(for: delay)
             model.searchStartQuery = words
             model.searchStartMetadata = nil
             model.searchUnresolvedURL = nil
@@ -190,7 +207,7 @@ final class InboxImagePageModel {
         }
         fix?.search.running = true
         fixTask = Task {
-            let result = await run(query, limit: 8)
+            let result = await run(query)
             guard !Task.isCancelled, fix?.key == current.key, fix?.search.query == query else { return }
             fix?.search = result
         }
@@ -222,7 +239,7 @@ final class InboxImagePageModel {
         return s
     }
 
-    // MARK: Search (the field, 选词, 改)
+    // MARK: 改's search
 
     /// Version words as catalogues spell them, mapped strictly to the three badges we show (Android `tagsOf`).
     static func tagsOf(_ raw: [String]) -> [String] {
@@ -240,62 +257,23 @@ final class InboxImagePageModel {
         return out
     }
 
-    private func run(_ query: String, limit: Int) async -> ImageSearchUI {
+    private func run(_ query: String, limit: Int = 8) async -> ImageSearchUI {
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return ImageSearchUI(query: query) }
         if coordinator.accounts().isEmpty { return ImageSearchUI(query: query, searched: true, noAccount: true) }
         let found = await images.choices(words)
         let shown = found.prefix(limit).map { hit in
             ImageHitUI(hit: hit, accountName: accountName(hit.profileId),
-                       tags: Self.tagsOf(YoinInboxPictures.shared.versionTags(title: hit.title)),
-                       saved: savedHits.contains(hit.key))
+                       tags: Self.tagsOf(YoinInboxPictures.shared.versionTags(title: hit.title)))
         }
         return ImageSearchUI(query: query, searched: true, hits: Array(shown))
     }
 
-    /// The field's search, or 选词's Yoin 搜索 (the top three, right here).
-    func runSearch(_ query: String? = nil, fromWords: Bool = false) {
-        searchTask?.cancel()
-        let q = query ?? search.query
-        search.query = q
-        searchFromWords = fromWords
-        guard !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            search.running = false
-            return
-        }
-        search.running = true
-        searchTask = Task {
-            let result = await run(q, limit: 3)
-            guard !Task.isCancelled, search.query == q else { return }
-            search = result
-        }
-    }
-
+    /// A 改 hit's cover: plays it.
     func playHit(_ hit: ImageHitUI) {
         Task {
             if !(await playback.playMatch(hit.hit.profileId, .song, hit.hit.provider, hit.hit.mediaId, hit.hit.title ?? "")) {
                 notify(InboxOriginalCopy.playFailed, nil)
-            }
-        }
-    }
-
-    /// A song found by hand, saved: into the library, and onto the picture as found (it shows on the wall).
-    func saveHit(_ hit: ImageHitUI) {
-        let query = words.map(\.query).flatMap { $0.isEmpty ? nil : $0 } ?? search.query
-        Task {
-            do {
-                try await coordinator.write(hit.hit.profileId, .song, hit.hit.provider, hit.hit.mediaId)
-            } catch {
-                notify(InboxImageCopy.saveFailed, nil)
-                return
-            }
-            savedHits.insert(hit.id)
-            if let i = search.hits.firstIndex(where: { $0.id == hit.id }) { search.hits[i].saved = true }
-            let key = "hand|" + YoinInboxPictures.shared.key(text: hit.hit.title ?? "")
-            images.updateSong(entryId, key: key) { existing in
-                var s = Self.into(existing ?? ImageSong(key: key, candidateTitle: query, state: .found), hit.hit)
-                s.saved = true
-                return s
             }
         }
     }
@@ -310,11 +288,6 @@ final class InboxImagePageModel {
     func closeWords() {
         withAnimation(Yoin.spatial) { words = nil }
         kotlinTiles = []
-        if searchFromWords {
-            searchTask?.cancel()
-            search = ImageSearchUI()
-            searchFromWords = false
-        }
     }
 
     func setCharacters(_ on: Bool) { retile(characters: on) }
@@ -368,11 +341,6 @@ final class InboxImagePageModel {
         kotlinTiles = []
         fix = nil
         highlight = nil
-        if searchFromWords {
-            searchTask?.cancel()
-            search = ImageSearchUI()
-            searchFromWords = false
-        }
         images.clear(entryId)
     }
     func lookAgain() { images.recheck(entryId) }
