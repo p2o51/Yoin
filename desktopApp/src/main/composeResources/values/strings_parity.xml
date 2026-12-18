@@ -71,7 +71,5 @@
     <string name="inbox_text_list_save">Save to Inbox</string>
     <string name="inbox_unarchive">Back to Inbox</string>
     <string name="inbox_unarchived">Back in your Inbox</string>
-    <string name="inbox_archived_search">Search archived</string>
-    <string name="inbox_archived_empty">Nothing archived matches</string>
     <string name="inbox_footnote_count_unlimited">%1$d in your Inbox</string>
 </resources>

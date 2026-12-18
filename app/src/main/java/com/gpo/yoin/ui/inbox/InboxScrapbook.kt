@@ -40,16 +40,12 @@ import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import coil3.compose.AsyncImage
-import com.gpo.yoin.shared.search.SearchFragment
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.symbols.YoinSymbols
@@ -150,12 +146,6 @@ internal fun InboxDropArea(
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         Text(stringResource(R.string.inbox_drop_title), style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-        Spacer(Modifier.height(2.dp))
-        Text(
-            stringResource(R.string.inbox_drop_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-        )
         Spacer(Modifier.height(12.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             DropPill(YoinSymbols.Copy, stringResource(R.string.inbox_drop_paste), primary = true) {
@@ -344,7 +334,6 @@ internal fun InboxImagePiece(
     dissolve: () -> Float,
     dissolvePhase: () -> Float,
     modifier: Modifier = Modifier,
-    snippet: SearchFragment? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val polaroid = image.reading == InboxImageReading.NoText || !image.screenshot
@@ -377,7 +366,6 @@ internal fun InboxImagePiece(
             )
             Spacer(Modifier.height(if (polaroid) 10.dp else 7.dp))
             ImageCaption(row, image, now)
-            if (snippet != null) ImageSnippet(snippet)
         }
         if (lean.tape) ScrapTape(row.id, Modifier.align(Alignment.TopCenter).offset(y = (-10).dp))
         if (image.stickers.isNotEmpty()) {
@@ -440,12 +428,13 @@ private fun ImageStickers(image: InboxImageUi, modifier: Modifier = Modifier) {
 private fun ImageCaption(row: InboxRowUi, image: InboxImageUi, now: Long) {
     val scheme = MaterialTheme.colorScheme
     val state = when (image.reading) {
-        InboxImageReading.Working -> stringResource(
-            if (image.stickers.isEmpty() && image.reviewCount == 0) R.string.inbox_image_reading else R.string.inbox_image_looking,
-        )
+        InboxImageReading.Reading -> stringResource(R.string.inbox_image_reading)
+        InboxImageReading.Looking -> stringResource(R.string.inbox_image_looking)
         InboxImageReading.Downloading -> stringResource(R.string.inbox_image_downloading)
         InboxImageReading.NoText -> stringResource(R.string.inbox_image_no_text)
         InboxImageReading.NotRead -> stringResource(R.string.inbox_image_not_read)
+        // The names read, not looked for yet (no account could be asked): the page has them and Look again.
+        InboxImageReading.Unreached -> image.names.joinToString(" · ").ifEmpty { stringResource(R.string.inbox_image_no_song) }
         InboxImageReading.Done -> when {
             image.stickers.isNotEmpty() -> pluralStringResource(R.plurals.inbox_image_found, image.stickers.size, image.stickers.size)
             image.reviewCount > 0 -> pluralStringResource(R.plurals.inbox_image_review_count, image.reviewCount, image.reviewCount)
@@ -487,47 +476,6 @@ private fun ImageCaption(row: InboxRowUi, image: InboxImageUi, now: Long) {
     )
 }
 
-/**
- * The words the search found in a picture (YOI-97): the line they were on, the words lit, on a soft highlighter strip
- * as if marked on the print.
- */
-@Composable
-private fun ImageSnippet(snippet: SearchFragment) {
-    val scheme = MaterialTheme.colorScheme
-    val text = remember(snippet, scheme) {
-        buildAnnotatedString {
-            append(snippet.text)
-            val hit = snippet.highlight
-            if (!hit.isEmpty() && hit.last < snippet.text.length) {
-                addStyle(
-                    SpanStyle(color = scheme.onTertiaryContainer, background = scheme.tertiaryContainer, fontWeight = FontWeight.SemiBold),
-                    hit.first,
-                    hit.last + 1,
-                )
-            }
-        }
-    }
-    Row(
-        verticalAlignment = Alignment.Top,
-        modifier = Modifier.padding(start = 2.dp, top = 6.dp),
-    ) {
-        Icon(
-            YoinSymbols.Article,
-            contentDescription = null,
-            tint = scheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 1.dp).size(14.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text,
-            style = MaterialTheme.typography.labelMedium,
-            color = scheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
 /** "微博截图", "截图", "照片". */
 @Composable
 internal fun imageName(image: InboxImageUi): String = when {
@@ -562,8 +510,6 @@ internal fun InboxPiece(
     onSavePlaylist: (profileId: String) -> Unit,
     actions: InboxOriginalActions,
     modifier: Modifier = Modifier,
-    // The search found this picture by its words (YOI-97): the line they were on, under it.
-    snippet: SearchFragment? = null,
     landing: InboxLanding? = null,
     landingTarget: InboxLandingTarget? = null,
     onLandingShown: () -> Unit = {},
@@ -619,7 +565,6 @@ internal fun InboxPiece(
                 onOpen = onOpenImage,
                 dissolve = { dissolve },
                 dissolvePhase = dissolvePhase,
-                snippet = snippet,
             )
         } else {
             InboxSongSticker(

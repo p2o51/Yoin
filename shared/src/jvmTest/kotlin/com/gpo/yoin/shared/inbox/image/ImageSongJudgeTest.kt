@@ -91,4 +91,119 @@ class ImageSongJudgeTest {
         assertEquals(listOf("YOASOBI", "の", "夜"), oneByOne.map { it.text })
         assertEquals("周杰伦晴天", WordTiles.join("周杰伦晴天", WordTiles.words("周杰伦晴天", characters = true), (0..4).toSet()))
     }
+
+    @Test
+    fun should_stopWaitingOnAnAccount_thatDoesNotAnswer() = runTest {
+        // The Fold: an account that couldn't be reached kept 查找歌曲 going forever.
+        val names = listOf("Lemon", "晴天", "海阔天空").map { SongCandidate(it, null, CandidateRule.Bracketed) }
+        val asked = mutableMapOf<String, Int>()
+        val found = judge.find(names, listOf("hung", "nav"), timeoutMs = 1_000) { account, candidate ->
+            asked[account] = (asked[account] ?: 0) + 1
+            if (account == "hung") kotlinx.coroutines.awaitCancellation()
+            JudgedSong(ImageVerdict.Found, Song(candidate.title, "x"), candidate.title, null)
+        }!!
+        assertEquals(listOf("nav", "nav", "nav"), found.map { it?.first })
+        assertEquals(1, asked["hung"], "the hung account is given up on after its first name")
+    }
+
+    @Test
+    fun should_leaveTheLookUpForLater_when_noAccountAnswersInTime() = runTest {
+        val names = listOf(SongCandidate("Lemon", null, CandidateRule.Bracketed))
+        assertNull(judge.find<String, Song>(names, listOf("hung"), timeoutMs = 1_000) { _, _ -> kotlinx.coroutines.awaitCancellation() })
+        assertNull(judge.find<String, Song>(names, listOf("signed out"), timeoutMs = 1_000) { _, _ -> null })
+        assertNull(judge.find<String, Song>(names, emptyList(), timeoutMs = 1_000) { _, _ -> null })
+    }
+
+    // ---- Two singers, one title (the Fold: a playlist's rows resolved to the 周杰伦 named further down) ----
+
+    private val playlist = "我的歌单\n长街之后\n王菲\n在风筝\n陈奕迅\n晴天\n周杰伦\n花火\n米津玄師\nFirst Love\n宇多田ヒカル"
+
+    @Test
+    fun should_findTheRowsOwnArtist_notOneTheListNamesElsewhere() = runTest {
+        assertEquals(ImageVerdict.Review, judge.verdict("长街之后", "王菲", playlist, "长街之后", "周杰伦"))
+        assertEquals(ImageVerdict.Found, judge.verdict("长街之后", "王菲", playlist, "长街之后", "王菲"))
+        for ((name, theirs, others) in listOf(
+            Triple(Song("长街之后", "王菲"), "王菲", "周杰伦"),
+            Triple(Song("在风筝", "陈奕迅"), "陈奕迅", "周杰伦"),
+            Triple(Song("花火", "米津玄師"), "米津玄師", "宇多田ヒカル"),
+        )) {
+            val judged = judge.judge(
+                candidate = SongCandidate(name.title, name.artist, CandidateRule.Model),
+                readText = playlist,
+                search = { listOf(Song(name.title, others), Song(name.title, theirs)) },
+                titleOf = Song::title,
+                artistOf = Song::artist,
+            )
+            assertEquals(ImageVerdict.Found, judged.verdict, name.toString())
+            assertEquals(theirs, judged.hit!!.artist, name.toString())
+        }
+    }
+
+    @Test
+    fun should_stillFindByAnArtistThePictureNames_when_theNameSaysNoOne() {
+        assertEquals(ImageVerdict.Found, judge.verdict("花火", null, playlist, "花火", "宇多田ヒカル"))
+    }
+
+    @Test
+    fun should_checkForAnotherSinger_when_theNamesOwnIsNotThere() = runTest {
+        val judged = judge.judge(
+            candidate = SongCandidate("花火", "米津玄師", CandidateRule.Model),
+            readText = playlist,
+            search = { listOf(Song("花火", "宇多田ヒカル")) },
+            titleOf = Song::title,
+            artistOf = Song::artist,
+        )
+        assertEquals(ImageVerdict.Review, judged.verdict)
+    }
+
+    // ---- A title-only search (the Fold: 微光 by 周杰伦 tenth in a search for 微光) ----
+
+    @Test
+    fun should_lookDeeperIntoATitleOnlySearch_forTheSongItself() = runTest {
+        val searched = mutableListOf<String>()
+        val others = (1..9).map { Song("微光", "Singer $it") }
+        val judged = judge.judge(
+            candidate = SongCandidate("微光", "周杰伦", CandidateRule.Model),
+            readText = "微光\n周杰伦",
+            search = { q ->
+                searched += q
+                if (q == "微光") others + Song("微光", "周杰伦") + (10..40).map { Song("微光", "Singer $it") } else emptyList()
+            },
+            titleOf = Song::title,
+            artistOf = Song::artist,
+        )
+        assertEquals(ImageVerdict.Found, judged.verdict)
+        assertEquals("周杰伦", judged.hit!!.artist)
+        assertEquals(listOf("微光 周杰伦", "微光"), searched)
+    }
+
+    @Test
+    fun should_searchTheTitleAlone_when_titleAndArtistTurnUpOnlyOtherSongs() = runTest {
+        val searched = mutableListOf<String>()
+        val judged = judge.judge(
+            candidate = SongCandidate("微光", "周杰伦", CandidateRule.Model),
+            readText = "微光\n周杰伦",
+            search = { q ->
+                searched += q
+                if (q == "微光") listOf(Song("微光", "周杰伦")) else listOf(Song("晴天", "周杰伦"))
+            },
+            titleOf = Song::title,
+            artistOf = Song::artist,
+        )
+        assertEquals(ImageVerdict.Found, judged.verdict)
+        assertEquals(listOf("微光 周杰伦", "微光"), searched)
+    }
+
+    @Test
+    fun should_searchOnce_when_titleAndArtistFindTheSong() = runTest {
+        val searched = mutableListOf<String>()
+        judge.judge(
+            candidate = SongCandidate("微光", "周杰伦", CandidateRule.Model),
+            readText = "",
+            search = { q -> searched += q; listOf(Song("微光", "周杰伦")) },
+            titleOf = Song::title,
+            artistOf = Song::artist,
+        )
+        assertEquals(listOf("微光 周杰伦"), searched)
+    }
 }

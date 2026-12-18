@@ -108,9 +108,7 @@ interface InboxImageActions {
     fun pickFix(hit: ImageHitUi) {}
     fun searchElsewhere(query: String) {}
     fun setQuery(query: String) {}
-    fun search(query: String? = null) {}
     fun playHit(hit: ImageHitUi) {}
-    fun saveHit(hit: ImageHitUi) {}
     fun openBigBang() {}
     fun closeBigBang() {}
     fun setCharacters(characters: Boolean) {}
@@ -118,11 +116,11 @@ interface InboxImageActions {
     fun pickRange(from: Int, to: Int, adding: Boolean) {}
     fun pickAll() {}
     fun setBigBangQuery(query: String) {}
-    fun searchBigBang() {}
     fun dismissClipboard() {}
     fun clearReading() {}
     fun reread() {}
     fun lookAgain() {}
+    fun reconnect() {}
     fun archive() {}
     fun addAllToPlaylist() {}
 }
@@ -199,9 +197,9 @@ private fun Workbench(
                 Spacer(Modifier.height(24.dp))
             }
         }
-        // While picking words, the picker's own field and results stand in for the dock.
+        // While picking words, the picker's own field stands in for the dock.
         if (state.bigBang == null) {
-            SearchDock(state.search, actions, modifier = Modifier.imePadding().navigationBarsPadding())
+            SearchDock(state.query, actions, modifier = Modifier.imePadding().navigationBarsPadding())
         } else {
             Spacer(Modifier.imePadding().navigationBarsPadding())
         }
@@ -246,13 +244,13 @@ private fun TopRow(state: InboxImageScreenState, actions: InboxImageActions, onB
                     YoinDropdownMenuItem(
                         text = stringResource(R.string.inbox_image_reread),
                         leadingIcon = { Icon(YoinSymbols.Refresh, contentDescription = null) },
-                        enabled = state.reading != InboxImageReading.Working,
+                        enabled = !state.reading.working,
                         onClick = {
                             menu = false
                             actions.reread()
                         },
                     )
-                    if (!state.cleared && state.reading != InboxImageReading.Working && state.reading != InboxImageReading.Downloading) {
+                    if (!state.cleared && !state.reading.working && state.reading != InboxImageReading.Downloading) {
                         YoinDropdownMenuItem(
                             text = stringResource(R.string.inbox_image_clear),
                             leadingIcon = { Icon(YoinSymbols.DeleteSweep, contentDescription = null) },
@@ -352,10 +350,10 @@ private fun OcrLine.scaled(scale: Float) = Rect(left * scale, top * scale, right
 @Composable
 private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageActions, tools: ImageTools) {
     val scheme = MaterialTheme.colorScheme
-    PrivacyLine(state)
+    StatusLine(state)
     state.clipboardPrompt?.let { words ->
         Spacer(Modifier.height(10.dp))
-        ClipboardPrompt(words, onSearch = { actions.search(words) }, onDismiss = actions::dismissClipboard)
+        ClipboardPrompt(words, onSearch = { actions.searchElsewhere(words) }, onDismiss = actions::dismissClipboard)
     }
     val wordsFirst = !state.modelRead
     if (wordsFirst) {
@@ -375,12 +373,6 @@ private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageA
     }
     if (review.isNotEmpty()) {
         SectionTitle(stringResource(R.string.inbox_image_section_review))
-        Text(
-            stringResource(R.string.inbox_image_section_review_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 4.dp),
-        )
         review.forEach { song -> SongRow(song, actions) }
     }
     if (notFound.isNotEmpty()) {
@@ -399,9 +391,30 @@ private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageA
         Spacer(Modifier.height(12.dp))
         Text(quiet, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
     }
-    if (state.reading == InboxImageReading.Done && state.songs.isNotEmpty() && found.isEmpty()) {
-        Spacer(Modifier.height(4.dp))
-        QuietButton(YoinSymbols.Refresh, stringResource(R.string.inbox_image_look_again), onClick = actions::lookAgain)
+    // The names read but not looked for (no account could be asked): the names, then the way on.
+    val unlooked = state.unlooked
+    if (unlooked.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        unlooked.forEach { song -> NotFoundRow(song, actions) }
+    }
+    when (state.lookupTrouble) {
+        ImageLookupTrouble.NoAccount -> {
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.inbox_image_no_account), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        }
+        ImageLookupTrouble.Reconnect -> {
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.home_account_reconnect_needed), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            QuietButton(YoinSymbols.Refresh, stringResource(R.string.home_account_reconnect), onClick = actions::reconnect)
+        }
+        ImageLookupTrouble.Unreachable -> {
+            Spacer(Modifier.height(4.dp))
+            QuietButton(YoinSymbols.Refresh, stringResource(R.string.inbox_image_look_again), onClick = actions::lookAgain)
+        }
+        null -> if (state.reading == InboxImageReading.Done && state.songs.isNotEmpty() && found.isEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            QuietButton(YoinSymbols.Refresh, stringResource(R.string.inbox_image_look_again), onClick = actions::lookAgain)
+        }
     }
     if (!wordsFirst) {
         Spacer(Modifier.height(16.dp))
@@ -468,30 +481,32 @@ private val PickHeight = 56.dp
 /** About how long the word picker takes to grow open. */
 private const val OPEN_SETTLE_MS = 450L
 
-/** 文字在本机识别，不上传; or, when the names were asked of the AI service in Settings, that the text went there. */
+/**
+ * Where reading got while it works, and, when the names were asked of the AI service in Settings, that the text went
+ * there. Nothing at all otherwise (reading on the device is the rule, not news).
+ */
 @Composable
-private fun PrivacyLine(state: InboxImageScreenState) {
+private fun StatusLine(state: InboxImageScreenState) {
     val scheme = MaterialTheme.colorScheme
+    val working = state.reading.working || state.reading == InboxImageReading.Downloading
+    if (!state.textSent && !working) return
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-        Icon(
-            if (state.textSent) YoinSymbols.Send else YoinSymbols.Lock,
-            contentDescription = null,
-            tint = scheme.onSurfaceVariant,
-            modifier = Modifier.size(14.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            stringResource(if (state.textSent) R.string.inbox_image_privacy_cloud else R.string.inbox_image_privacy),
-            style = MaterialTheme.typography.labelMedium,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        if (state.reading == InboxImageReading.Working || state.reading == InboxImageReading.Downloading) {
+        if (state.textSent) {
+            Icon(YoinSymbols.Send, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                stringResource(R.string.inbox_image_privacy_cloud),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (working || state.reading == InboxImageReading.Downloading) {
             Text(
                 stringResource(
-                    when {
-                        state.reading == InboxImageReading.Downloading -> R.string.inbox_image_downloading
-                        state.text == null -> R.string.inbox_image_reading
+                    when (state.reading) {
+                        InboxImageReading.Downloading -> R.string.inbox_image_downloading
+                        InboxImageReading.Reading -> R.string.inbox_image_reading
                         else -> R.string.inbox_image_looking
                     },
                 ),
@@ -752,10 +767,11 @@ private fun ClipboardPrompt(words: String, onSearch: () -> Unit, onDismiss: () -
     }
 }
 
-// ---- Search: the light field at the bottom, and what it finds in place ----
+// ---- Search: the light field at the bottom (Yoin's one search, YOI-97), and 改's in place ----
 
+/** The light field: its words go to Library search, as every search in Yoin does, and the page goes. */
 @Composable
-private fun SearchDock(search: ImageSearchUi, actions: InboxImageActions, modifier: Modifier = Modifier) {
+private fun SearchDock(query: String, actions: InboxImageActions, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Column(
         modifier
@@ -763,19 +779,18 @@ private fun SearchDock(search: ImageSearchUi, actions: InboxImageActions, modifi
             .background(scheme.surfaceContainerLow)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        SearchResults(search, actions, onPick = null)
         LightField(
-            value = search.query,
+            value = query,
             onValueChange = actions::setQuery,
             placeholder = stringResource(R.string.inbox_image_search_hint),
-            onSearch = { actions.search() },
+            onSearch = { actions.searchElsewhere(query) },
         )
     }
 }
 
-/** The top few songs a search found, each with play (its cover) and 收进资料库; [onPick] instead for 改. */
+/** 改's songs: the top few found for the words, each with play (its cover); a tap picks it ([onPick]). */
 @Composable
-private fun SearchResults(search: ImageSearchUi, actions: InboxImageActions, onPick: ((ImageHitUi) -> Unit)?) {
+private fun FixResults(search: ImageSearchUi, actions: InboxImageActions, onPick: (ImageHitUi) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     AnimatedVisibility(
         visible = search.running || search.searched,
@@ -787,20 +802,10 @@ private fun SearchResults(search: ImageSearchUi, actions: InboxImageActions, onP
                 search.running -> Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) { YoinLoadingIndicator(size = 28.dp) }
                 search.noAccount -> QuietLine(stringResource(R.string.inbox_image_no_account))
                 search.hits.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
-                        QuietLine(stringResource(if (onPick != null) R.string.inbox_image_fix_none else R.string.inbox_image_search_none))
-                    }
+                    Box(Modifier.weight(1f)) { QuietLine(stringResource(R.string.inbox_image_fix_none)) }
                     SmallAction(stringResource(R.string.inbox_image_elsewhere)) { actions.searchElsewhere(search.query) }
                 }
-                else -> {
-                    search.hits.forEach { hit -> HitRow(hit, actions, onPick) }
-                    if (onPick == null) {
-                        Row {
-                            Spacer(Modifier.weight(1f))
-                            SmallAction(stringResource(R.string.inbox_image_elsewhere)) { actions.searchElsewhere(search.query) }
-                        }
-                    }
-                }
+                else -> search.hits.forEach { hit -> HitRow(hit, actions, onPick) }
             }
         }
     }
@@ -817,14 +822,14 @@ private fun QuietLine(text: String) {
 }
 
 @Composable
-private fun HitRow(hit: ImageHitUi, actions: InboxImageActions, onPick: ((ImageHitUi) -> Unit)?) {
+private fun HitRow(hit: ImageHitUi, actions: InboxImageActions, onPick: (ImageHitUi) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberYoinHaptics()
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .then(if (onPick != null) Modifier.squeezeClick { onPick(hit) } else Modifier)
+            .squeezeClick { onPick(hit) }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -869,12 +874,6 @@ private fun HitRow(hit: ImageHitUi, actions: InboxImageActions, onPick: ((ImageH
             }
             val line = listOfNotNull(hit.artist, hit.album, hit.accountName?.let { stringResource(R.string.inbox_image_in_account, it) })
             Text(line.joinToString("  "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (onPick == null) {
-            SaveButton(saved = hit.saved, onSave = {
-                haptics.performConfirm()
-                actions.saveHit(hit)
-            })
         }
     }
 }
@@ -962,7 +961,7 @@ private fun FixPanel(fix: ImageFixUi, actions: InboxImageActions) {
             )
             Spacer(Modifier.height(8.dp))
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                SearchResults(fix.search, actions, onPick = actions::pickFix)
+                FixResults(fix.search, actions, onPick = actions::pickFix)
             }
         }
     }
@@ -974,7 +973,7 @@ private fun FixPanel(fix: ImageFixUi, actions: InboxImageActions) {
  * 选词: a wide pill that grows, in place, into the word picker (the container itself morphs: its size on the
  * spatial spring, its colour and corners with it). Open: the picture's words as tiles (noise left out; 逐字 makes
  * every character one), tap to pick, slide across to pick the run; the words picked joined in an editable field;
- * then 「Google 搜索」 (a web search, out of the app) or 「Yoin 搜索」 (the top songs, shown right here).
+ * then 「Google 搜索」 (a web search, out of the app) or 「Yoin 搜索」 (Yoin's one search: Library search, YOI-97).
  */
 @Composable
 private fun WordPicker(
@@ -1032,13 +1031,13 @@ private fun WordPicker(
                 Text(stringResource(R.string.inbox_image_tools_words), style = MaterialTheme.typography.titleMedium, color = content)
             }
         } else {
-            WordPickerOpen(state, bang, actions, tools)
+            WordPickerOpen(bang, actions, tools)
         }
     }
 }
 
 @Composable
-private fun WordPickerOpen(state: InboxImageScreenState, bang: BigBangUi, actions: InboxImageActions, tools: ImageTools) {
+private fun WordPickerOpen(bang: BigBangUi, actions: InboxImageActions, tools: ImageTools) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1055,12 +1054,16 @@ private fun WordPickerOpen(state: InboxImageScreenState, bang: BigBangUi, action
                 Icon(YoinSymbols.Close, contentDescription = stringResource(R.string.inbox_image_pick_close), tint = scheme.onSurfaceVariant)
             }
         }
-        Text(
-            stringResource(if (bang.tiles.isEmpty()) R.string.inbox_bigbang_empty else R.string.inbox_bigbang_hint),
-            style = MaterialTheme.typography.labelMedium,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.padding(end = 8.dp, bottom = 8.dp),
-        )
+        if (bang.tiles.isEmpty()) {
+            Text(
+                stringResource(R.string.inbox_bigbang_empty),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 8.dp, bottom = 8.dp),
+            )
+        } else {
+            Spacer(Modifier.height(4.dp))
+        }
         TilePool(bang, actions, Modifier.heightIn(max = 300.dp).padding(end = 8.dp))
         Spacer(Modifier.height(10.dp))
         Box(Modifier.padding(end = 8.dp)) {
@@ -1068,7 +1071,7 @@ private fun WordPickerOpen(state: InboxImageScreenState, bang: BigBangUi, action
                 value = bang.query,
                 onValueChange = actions::setBigBangQuery,
                 placeholder = stringResource(R.string.inbox_bigbang_field),
-                onSearch = actions::searchBigBang,
+                onSearch = { actions.searchElsewhere(bang.query) },
                 send = false,
             )
         }
@@ -1100,11 +1103,7 @@ private fun WordPickerOpen(state: InboxImageScreenState, bang: BigBangUi, action
                 primary = true,
                 enabled = ready,
                 modifier = Modifier.weight(1f),
-                onClick = actions::searchBigBang,
-            )
-        }
-        Box(Modifier.padding(end = 8.dp, top = 6.dp)) {
-            SearchResults(state.search, actions, onPick = null)
+            ) { actions.searchElsewhere(bang.query) }
         }
     }
 }

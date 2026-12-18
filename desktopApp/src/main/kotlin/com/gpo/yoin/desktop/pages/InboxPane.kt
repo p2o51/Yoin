@@ -122,7 +122,6 @@ import com.gpo.yoin.desktop.shell.MenuHeader
 import com.gpo.yoin.desktop.shell.MenuSpec
 import com.gpo.yoin.desktop.shell.RoundKey
 import com.gpo.yoin.desktop.shell.contextMenu
-import com.gpo.yoin.shared.search.SearchFragment
 import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -148,8 +147,6 @@ import com.gpo.yoin.desktop.data.InboxPasted
 import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.inbox_add_file
 import com.gpo.yoin.desktop.res.inbox_archived
-import com.gpo.yoin.desktop.res.inbox_archived_empty
-import com.gpo.yoin.desktop.res.inbox_archived_search
 import com.gpo.yoin.desktop.res.inbox_field_hint
 import com.gpo.yoin.desktop.res.inbox_footnote_count_unlimited
 import com.gpo.yoin.desktop.res.inbox_kind_artist
@@ -183,8 +180,6 @@ import com.gpo.yoin.desktop.res.inbox_text_list_swap
 import com.gpo.yoin.desktop.res.inbox_text_list_swap_all
 import com.gpo.yoin.desktop.res.inbox_text_list_title
 import com.gpo.yoin.desktop.res.inbox_unarchive
-import com.gpo.yoin.desktop.res.inbox_search_none
-import com.gpo.yoin.desktop.res.inbox_search_none_anywhere
 import com.gpo.yoin.shared.openin.YoinTextSong
 import com.gpo.yoin.shared.openin.YoinTextSongList
 import com.gpo.yoin.shared.openin.swapped
@@ -203,8 +198,6 @@ object InboxTags {
     const val TEXT_LIST_SAVE = "inbox.textList.save"
     const val TEXT_LIST_SWAP_ALL = "inbox.textList.swapAll"
     const val ARCHIVED = "inbox.archived"
-    const val SEARCH_NONE = "inbox.search.none"
-    const val ARCHIVED_SEARCH = "inbox.archived.search"
     const val DROP = "inbox.drop"
     const val PICK = "inbox.pick"
     fun day(key: Long) = "inbox.day.$key"
@@ -329,23 +322,8 @@ fun InboxPane(app: YoinApp) {
     val fileTitle = stringResource(Res.string.inbox_add_file)
     val pickTitle = stringResource(Res.string.inbox_drop_pick)
     val archived = remember(store.inbox, unlimited) { if (unlimited) InboxEntries.archived(store.inbox) else emptyList() }
-    var archiveQuery by remember { mutableStateOf("") }
-    val archivedShown = remember(archived, archiveQuery) {
-        if (archiveQuery.isBlank()) archived else InboxEntries.searchArchived(store.inbox, archiveQuery)
-    }
-    // The field finds what is in the Inbox too (YOI-97): the scrapbook narrows to the entries that hold what's typed,
-    // a picture by the words read in it, with the line that holds them under it.
-    val searched = query.trim().takeIf { it.isNotEmpty() && pasted == null && draft == null }
-    val found = remember(store.inbox, searched) { searched?.let { InboxEntries.search(store.inbox, it) } }
-    val snippets = remember(found, searched) {
-        if (searched == null) emptyMap() else found.orEmpty().mapNotNull { e -> InboxEntries.snippet(e, searched)?.let { e.id to it } }.toMap()
-    }
-    val shown = found ?: entries
-    // One "nothing" line, not the search card's and the Inbox's stacked (YOI-97).
-    val libraryNone = hits?.let { it.songs.isEmpty() && it.albums.isEmpty() } == true && query.trim().length >= 2 && pasted == null
-    val note = searchNote(libraryNone = libraryNone, inboxNone = searched != null && found.isNullOrEmpty(), hasEntries = entries.isNotEmpty())
-    val days = remember(shown, app.zone) { inboxDays(shown, app.zone) }
-    if (openedId != null && shown.none { it.id == openedId }) openedId = null
+    val days = remember(entries, app.zone) { inboxDays(entries, app.zone) }
+    if (openedId != null && entries.none { it.id == openedId }) openedId = null
     val listState = rememberLazyListState()
     // An opened piece spans the day below the lanes, which can drop it under the fold: bring it up (Android YOI-97).
     LaunchedEffect(openedId) {
@@ -357,6 +335,19 @@ fun InboxPane(app: YoinApp) {
         if (item == null || item.offset > fold) {
             val index = scrapItemIndex(days, openedId) ?: return@LaunchedEffect
             listState.animateScrollToItem(index)
+        }
+    }
+    // An entry Search found (YOI-97: the Inbox is searched there, with everything else): opened where it is listed, or
+    // the archive gone to.
+    LaunchedEffect(app.inboxReveal, entries, archived) {
+        val id = app.inboxReveal ?: return@LaunchedEffect
+        app.inboxReveal = null
+        when {
+            entries.any { it.id == id } -> openedId = id
+            archived.any { it.id == id } -> {
+                androidx.compose.runtime.withFrameNanos { }
+                listState.animateScrollToItem(archiveHeaderIndex(days, openedId, full = !unlimited && entries.size >= InboxEntries.FREE_LIMIT))
+            }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().dragAndDropTarget({ true }, dropTarget)) {
@@ -414,7 +405,7 @@ fun InboxPane(app: YoinApp) {
                             }
                         },
                     )
-                    AnimatedVisibility(draft == null && query.trim().length >= 2 && (pasted != null || !libraryNone || note == SearchNote.Library), enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                    AnimatedVisibility(draft == null && query.trim().length >= 2, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                         if (pasted != null) {
                             PasteOffer(app, pasted) { scope.launch { onPasted(app.inboxPaste(query)) } }
                         } else {
@@ -441,7 +432,7 @@ fun InboxPane(app: YoinApp) {
                 scrapSegments(day.entries, openedId).forEachIndexed { i, segment ->
                     when (segment) {
                         is ScrapSegment.Lanes -> item(key = "lanes-${day.key}-$i") {
-                            ScrapLanesRow(app, segment.entries, lanes, laneWidth, snippets) { id -> openedId = id }
+                            ScrapLanesRow(app, segment.entries, lanes, laneWidth) { id -> openedId = id }
                         }
                         is ScrapSegment.Opened -> item(key = segment.entry.id) {
                             val image = segment.entry.image
@@ -454,33 +445,23 @@ fun InboxPane(app: YoinApp) {
                     }
                 }
             }
-            if (searched != null && (note == SearchNote.Inbox || note == SearchNote.Both)) {
-                item(key = "search.none") {
-                    Text(
-                        stringResource(if (note == SearchNote.Both) Res.string.inbox_search_none_anywhere else Res.string.inbox_search_none, searched),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 16.dp).testTag(InboxTags.SEARCH_NONE),
-                    )
-                }
-            }
-            if (searched == null && !unlimited && entries.size >= InboxEntries.FREE_LIMIT) {
+            if (!unlimited && entries.size >= InboxEntries.FREE_LIMIT) {
                 item(key = "full") {
                     Text(stringResource(Res.string.inbox_full_body, InboxEntries.FREE_LIMIT), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
                 }
             }
             if (archived.isNotEmpty()) {
-                item(key = "archived.header") { ArchivedHeader(archiveQuery) { archiveQuery = it } }
-                if (archivedShown.isEmpty()) {
-                    item(key = "archived.empty") {
-                        Text(stringResource(Res.string.inbox_archived_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
-                    }
-                }
-                items(archivedShown, key = { "archived." + it.id }) { e -> ArchivedRow(app, e, Modifier.widthIn(max = 560.dp)) }
+                item(key = "archived.header") { ArchivedHeader() }
+                items(archived, key = { "archived." + it.id }) { e -> ArchivedRow(app, e, Modifier.widthIn(max = 560.dp)) }
             }
         }
         FittedScrollbar(listState)
     }
 }
+
+/** Where the archive's header is in the list: after the drop area, each day's header and segments, and the full note. */
+internal fun archiveHeaderIndex(days: List<InboxDay>, openedId: String?, full: Boolean): Int =
+    1 + days.sumOf { 1 + scrapSegments(it.entries, openedId).size } + (if (full) 1 else 0)
 
 /** Where the opened piece [id] is in the list (after the drop area and, per day, its header and segments). */
 internal fun scrapItemIndex(days: List<InboxDay>, id: String?): Int? {
@@ -495,40 +476,9 @@ internal fun scrapItemIndex(days: List<InboxDay>, id: String?): Int? {
     return null
 }
 
-/** What the Inbox's field says when a search finds nothing: one line, wherever it found nothing. */
-internal enum class SearchNote {
-    /** Something was found, or nothing searched. */
-    None,
-
-    /** The search card's "No results": songs and albums, nothing (the Inbox is empty, so it has nothing to say). */
-    Library,
-
-    /** Under the scrapbook: nothing in the Inbox has it (the card shows what the library has). */
-    Inbox,
-
-    /** Nowhere: one line under the field ("Nothing found for …"), the card left out. */
-    Both,
-}
-
-internal fun searchNote(libraryNone: Boolean, inboxNone: Boolean, hasEntries: Boolean): SearchNote = when {
-    !hasEntries -> if (libraryNone) SearchNote.Library else SearchNote.None
-    libraryNone && inboxNone -> SearchNote.Both
-    inboxNone -> SearchNote.Inbox
-    // Else the scrapbook shows what the Inbox has; with the library's nothing, a "No results" card above would contradict it
-    // (the card is left out whenever the library found nothing and this isn't Library).
-    else -> SearchNote.None
-}
-
 /** One stretch of a day in lanes: each piece in the shortest lane so far (a staggered grid's rule). */
 @Composable
-private fun ScrapLanesRow(
-    app: YoinApp,
-    entries: List<InboxEntryRecord>,
-    lanes: Int,
-    laneWidth: androidx.compose.ui.unit.Dp,
-    snippets: Map<String, SearchFragment>,
-    onOpen: (String) -> Unit,
-) {
+private fun ScrapLanesRow(app: YoinApp, entries: List<InboxEntryRecord>, lanes: Int, laneWidth: androidx.compose.ui.unit.Dp, onOpen: (String) -> Unit) {
     val placed = remember(entries, lanes, laneWidth) { scrapLanes(entries.map { scrapHeight(it, laneWidth.value) }, lanes) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ScrapLaneGap), verticalAlignment = Alignment.Top) {
         placed.forEach { lane ->
@@ -540,7 +490,7 @@ private fun ScrapLanesRow(
                     val image = e.image
                     val menu = inboxMenu(app, e) { onOpen(e.id) }
                     if (image != null) {
-                        InboxImagePiece(app, e, image, lean, { onOpen(e.id) }, menu, snippets[e.id])
+                        InboxImagePiece(app, e, image, lean, { onOpen(e.id) }, menu)
                     } else {
                         InboxSongSticker(app, e, lean, { onOpen(e.id) }, menu)
                     }
@@ -912,25 +862,11 @@ private fun MatchesPanel(app: YoinApp, e: InboxEntryRecord) {
 
 /** The unlimited Inbox's Archived heading, with its search. */
 @Composable
-private fun ArchivedHeader(query: String, onQuery: (String) -> Unit) {
+private fun ArchivedHeader() {
     val c = MaterialTheme.colorScheme
+    // No field of its own (YOI-97): Search finds what is archived too, with everything else.
     Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 4.dp).testTag(InboxTags.ARCHIVED), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(Res.string.inbox_archived), style = MaterialTheme.typography.titleMedium, color = c.onSurface, modifier = Modifier.weight(1f))
-        Row(
-            Modifier.width(260.dp).height(36.dp).clip(YoinShapeTokens.Full).background(c.surfaceContainerHigh).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(YoinSymbols.Search, null, Modifier.size(16.dp), tint = c.onSurfaceVariant)
-            Box(Modifier.padding(start = 8.dp).weight(1f)) {
-                if (query.isEmpty()) Text(stringResource(Res.string.inbox_archived_search), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                BasicTextField(
-                    query, onQuery, singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(color = c.onSurface),
-                    cursorBrush = SolidColor(c.primary),
-                    modifier = Modifier.fillMaxWidth().testTag(InboxTags.ARCHIVED_SEARCH),
-                )
-            }
-        }
     }
 }
 

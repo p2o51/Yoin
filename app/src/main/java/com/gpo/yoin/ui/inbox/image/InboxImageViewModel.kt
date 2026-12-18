@@ -19,7 +19,6 @@ import com.gpo.yoin.data.playlist.PlaylistPickerBackend
 import com.gpo.yoin.data.playlist.RepositoryPlaylistPickerBackend
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MusicSource
-import com.gpo.yoin.shared.inbox.image.ImageNoise
 import com.gpo.yoin.shared.inbox.image.OcrText
 import com.gpo.yoin.shared.inbox.image.WordTiles
 import com.gpo.yoin.ui.common.AppNotice
@@ -27,6 +26,7 @@ import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.inbox.InboxPlayback
+import com.gpo.yoin.ui.inbox.imageReadingOf
 import com.gpo.yoin.ui.nowplaying.NowPlayingPlaylistPickerController
 import com.gpo.yoin.ui.nowplaying.PlaylistNotice
 import com.gpo.yoin.ui.nowplaying.PlaylistPickerActions
@@ -49,7 +49,9 @@ import kotlinx.coroutines.launch
 /**
  * An Inbox picture opened (YOI-97): the workbench. Its songs in three groups (found, to check, not found), each
  * with play, save, ✕ and 改; 选词搜索 over its words; Google Lens for what has none; a light search field. All
- * reading happened on the device ([InboxImages]); a search goes to the listener's own accounts only on their tap.
+ * reading happened on the device ([InboxImages]). Its searches (the field, 选词's 「Yoin 搜索」, the words copied in
+ * Lens) are Yoin's one search: the words go to Library search and the page goes ([searchElsewhere]); only 改 looks
+ * in place, to pick the right song for one name.
  */
 class InboxImageViewModel internal constructor(
     private val entryId: String,
@@ -63,6 +65,10 @@ class InboxImageViewModel internal constructor(
     private val searchInYoin: (String) -> Unit,
     private val archiveEntry: suspend () -> Boolean,
     private val notices: AppNotices,
+    /** The account in use needs signing in again (Home's Reconnect). */
+    needsReconnect: StateFlow<Boolean> = MutableStateFlow(false),
+    /** One more try at the account in use (Home's Reconnect); true when it works now. */
+    private val retryAccount: suspend () -> Boolean = { false },
     /** The account in use's playlists (全部收进歌单 opens the app's Add to playlist sheet); null: none here. */
     pickerBackend: PlaylistPickerBackend? = null,
     /** Where the sheet's writes and Undo run: outlives this page (the app's scope). */
@@ -82,6 +88,8 @@ class InboxImageViewModel internal constructor(
         searchInYoin = container.openInCoordinator::searchLibrary,
         archiveEntry = { container.inboxCoordinator.archive(entryId) != null },
         notices = container.appNotices,
+        needsReconnect = container.profileManager.activeNeedsReconnect,
+        retryAccount = container.profileManager::retryActiveSource,
         pickerBackend = RepositoryPlaylistPickerBackend(container.repository),
         playlistWriteScope = container.backgroundScope,
         onPlaylistMutated = container::notifyPlaylistMutation,
@@ -89,11 +97,11 @@ class InboxImageViewModel internal constructor(
 
     private data class Local(
         val highlight: String? = null,
-        val search: ImageSearchUi = ImageSearchUi(),
+        /** The light field's words. */
+        val query: String = "",
         val bigBang: BigBangUi? = null,
         val fix: ImageFixUi? = null,
         val clipboardPrompt: String? = null,
-        val savedHits: Set<String> = emptySet(),
         val addingAll: Boolean = false,
     )
 
@@ -109,9 +117,9 @@ class InboxImageViewModel internal constructor(
         repository.observeImage(entryId),
         profiles,
         activeProfileId,
-        activeSource,
+        combine(activeSource, needsReconnect, ::Pair),
         local,
-    ) { image, accounts, active, source, l ->
+    ) { image, accounts, active, (source, reconnect), l ->
         row = image
         if (image == null) return@combine InboxImageScreenState(loaded = true, gone = true)
         val names = accounts.associate { it.id to it.displayName }
@@ -122,6 +130,7 @@ class InboxImageViewModel internal constructor(
                 state = when (song.state) {
                     ImageSong.FOUND -> ImageSongState.Found
                     ImageSong.REVIEW -> ImageSongState.Review
+                    ImageSong.UNLOOKED -> ImageSongState.Unlooked
                     else -> ImageSongState.NotFound
                 },
                 candidate = song.query,
@@ -135,14 +144,7 @@ class InboxImageViewModel internal constructor(
                 lines = song.lines,
             )
         }
-        val reading = when (image.textState) {
-            InboxImageRow.TEXT_PENDING -> InboxImageReading.Working
-            InboxImageRow.TEXT_WAITING -> InboxImageReading.Downloading
-            InboxImageRow.TEXT_NONE -> InboxImageReading.NoText
-            InboxImageRow.TEXT_FAILED, InboxImageRow.TEXT_CLEARED -> InboxImageReading.NotRead
-            else -> if (image.songsState == InboxImageRow.SONGS_PENDING) InboxImageReading.Working else InboxImageReading.Done
-        }
-        fun ImageSearchUi.marked() = copy(hits = hits.map { it.copy(saved = it.key in l.savedHits) })
+        val reading = imageReadingOf(image)
         InboxImageScreenState(
             loaded = true,
             filePath = image.filePath,
@@ -158,11 +160,12 @@ class InboxImageViewModel internal constructor(
             lines = OcrText.decode(image.linesJson),
             songs = songs,
             highlight = l.highlight,
-            search = l.search.marked(),
+            query = l.query,
             bigBang = l.bigBang,
-            fix = l.fix?.let { it.copy(search = it.search.marked()) },
+            fix = l.fix,
             clipboardPrompt = l.clipboardPrompt,
             namesBy = NamesBy.of(image.namesBy),
+            lookupTrouble = if (reading == InboxImageReading.Unreached) lookupTrouble(accounts.isEmpty(), reconnect) else null,
             addingAll = l.addingAll,
             canAddAll = canAddAll(pickerBackend != null, source),
         )
@@ -240,9 +243,16 @@ class InboxImageViewModel internal constructor(
         }
     }
 
-    /** 在 Yoin 里搜 (换一首): the words read, in Yoin's own search; the page goes. */
+    /**
+     * Yoin's one search (YOI-97): [query] in Library search, searched at once, and the page goes. What the light
+     * field, 选词's 「Yoin 搜索」, the words copied in Lens and a name not found all hand over; nothing searches here
+     * but 改. Blank words do nothing.
+     */
     override fun searchElsewhere(query: String) {
-        searchInYoin(query)
+        val words = query.trim()
+        if (words.isEmpty()) return
+        local.update { it.copy(clipboardPrompt = null) }
+        searchInYoin(words)
         _leave.tryEmit(Unit)
     }
 
@@ -342,7 +352,7 @@ class InboxImageViewModel internal constructor(
         }
     }
 
-    // ---- Search (the field, 选词搜索, 改) ----
+    // ---- 改's search (the rest go to Library search) ----
 
     private val choices = HashMap<String, ImageSongChoice>()
 
@@ -383,45 +393,13 @@ class InboxImageViewModel internal constructor(
 
     private fun noAccounts(): Boolean = profilesNow.isEmpty()
 
-    override fun setQuery(query: String) = local.update { it.copy(search = it.search.copy(query = query)) }
-
-    private var searchJob: Job? = null
-
-    /** Searches [query] (the field's words when null) in the listener's accounts: the top few, in place. */
-    override fun search(query: String?) {
-        val words = (query ?: local.value.search.query).trim()
-        if (words.isEmpty()) return
-        searchJob?.cancel()
-        local.update { it.copy(search = it.search.copy(query = words, running = true), clipboardPrompt = null) }
-        searchJob = viewModelScope.launch {
-            val found = search(words, MAX_HITS)
-            local.update { it.copy(search = found) }
-        }
-    }
+    override fun setQuery(query: String) = local.update { it.copy(query = query) }
 
     override fun playHit(hit: ImageHitUi) {
         val choice = choices[hit.key] ?: return
         viewModelScope.launch {
             if (!playSong(choice.profileId, choice.track.id, choice.track.title.orEmpty())) {
                 notices.post(AppNotice(UiText.Res(R.string.inbox_original_play_failed)))
-            }
-        }
-    }
-
-    /** A song found by hand, saved: into the library, and onto the picture as found (it shows on the wall). */
-    override fun saveHit(hit: ImageHitUi) {
-        val choice = choices[hit.key] ?: return
-        val query = local.value.bigBang?.query?.takeIf(String::isNotBlank) ?: local.value.search.query
-        viewModelScope.launch {
-            val done = addSong(choice.profileId, choice.track.id)
-            if (done.isFailure) {
-                notices.post(AppNotice(UiText.Res(R.string.inbox_image_save_failed)))
-                return@launch
-            }
-            local.update { it.copy(savedHits = it.savedHits + hit.key) }
-            val key = "hand|" + ImageNoise.fold(choice.track.title.orEmpty())
-            images.updateSong(entryId, key) { existing ->
-                choice.into(existing ?: ImageSong(key = key, candidateTitle = query, state = ImageSong.FOUND)).copy(saved = true)
             }
         }
     }
@@ -479,14 +457,9 @@ class InboxImageViewModel internal constructor(
 
     override fun setBigBangQuery(query: String) = local.update { l -> l.copy(bigBang = l.bigBang?.copy(query = query)) }
 
-    override fun searchBigBang() {
-        val query = local.value.bigBang?.query?.trim().orEmpty()
-        if (query.isNotEmpty()) search(query)
-    }
-
     // ---- Google Lens, and back ----
 
-    /** Back from Lens with [text] on the clipboard: offered as a search, once. */
+    /** Back from Lens with [text] on the clipboard: offered as a search (Library search's), once. */
     fun onClipboard(text: String?) {
         val words = text?.trim()?.replace(Regex("\\s+"), " ")?.take(MAX_CLIP)?.takeIf(String::isNotEmpty) ?: return
         local.update { it.copy(clipboardPrompt = words) }
@@ -510,6 +483,22 @@ class InboxImageViewModel internal constructor(
         viewModelScope.launch { images.recheck(entryId) }
     }
 
+    private val _openAccount = MutableSharedFlow<Profile>(extraBufferCapacity = 1)
+
+    /** Reconnect didn't fix the account in use: its own page opens (as Home's Reconnect does). */
+    val openAccount: SharedFlow<Profile> = _openAccount.asSharedFlow()
+
+    override fun reconnect() {
+        viewModelScope.launch {
+            if (retryAccount()) {
+                images.recheck(entryId)
+            } else {
+                val active = activeProfileId.value
+                profilesNow.firstOrNull { it.id == active }?.let(_openAccount::tryEmit)
+            }
+        }
+    }
+
     override fun archive() {
         viewModelScope.launch {
             if (archiveEntry()) {
@@ -527,7 +516,6 @@ class InboxImageViewModel internal constructor(
     internal companion object {
         const val COVER_PX = 256
         const val HIGHLIGHT_MS = 1_800L
-        const val MAX_HITS = 3
         const val FIX_HITS = 8
         const val MAX_CLIP = 60
 
@@ -535,6 +523,13 @@ class InboxImageViewModel internal constructor(
          * 全部收进歌单 shows only where the account in use writes playlists — the rule every Add to playlist uses
          * (DetailMenu, the song sheet, the player bar): Apple Music here reads playlists but can't add to them.
          */
+        /** Why the names couldn't be looked for: no account here, the one in use needs signing in again, or else. */
+        fun lookupTrouble(noAccount: Boolean, needsReconnect: Boolean): ImageLookupTrouble = when {
+            noAccount -> ImageLookupTrouble.NoAccount
+            needsReconnect -> ImageLookupTrouble.Reconnect
+            else -> ImageLookupTrouble.Unreachable
+        }
+
         fun canAddAll(hasPicker: Boolean, source: MusicSource?): Boolean =
             hasPicker && source != null && Capability.PLAYLISTS_WRITE in source.capabilities
 
