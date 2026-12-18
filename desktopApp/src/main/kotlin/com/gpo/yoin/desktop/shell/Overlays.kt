@@ -70,11 +70,9 @@ import com.gpo.yoin.shared.home.HomeSection
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
-import com.gpo.yoin.desktop.res.shortcuts_lead_win
 import com.gpo.yoin.desktop.res.action_close
 import com.gpo.yoin.desktop.res.done
 import com.gpo.yoin.desktop.res.edit_home
-import com.gpo.yoin.desktop.res.edit_home_body
 import com.gpo.yoin.desktop.res.edit_home_beside_previous
 import com.gpo.yoin.desktop.res.edit_home_drag
 import com.gpo.yoin.desktop.res.edit_home_fewer_rows
@@ -97,22 +95,10 @@ import com.gpo.yoin.desktop.res.home_lyric_highlight
 import com.gpo.yoin.desktop.res.home_made_for_you
 import com.gpo.yoin.desktop.res.home_other_profiles
 import com.gpo.yoin.desktop.res.home_recently_played
-import com.gpo.yoin.desktop.res.home_section_activities_supporting
-import com.gpo.yoin.desktop.res.home_section_echoes_supporting
-import com.gpo.yoin.desktop.res.home_section_jump_back_in_supporting
-import com.gpo.yoin.desktop.res.home_section_lyric_highlight_supporting
-import com.gpo.yoin.desktop.res.home_section_made_for_you_supporting
-import com.gpo.yoin.desktop.res.home_section_memory_grid_supporting
-import com.gpo.yoin.desktop.res.home_section_other_profiles_supporting
-import com.gpo.yoin.desktop.res.home_section_recently_added_supporting
-import com.gpo.yoin.desktop.res.home_section_recently_played_supporting
-import com.gpo.yoin.desktop.res.home_section_your_playlists_supporting
 import com.gpo.yoin.desktop.res.mouse_click
 import com.gpo.yoin.desktop.res.mouse_double
 import com.gpo.yoin.desktop.res.mouse_hold_heart
 import com.gpo.yoin.desktop.res.mouse_hold_ring
-import com.gpo.yoin.desktop.res.mouse_hover
-import com.gpo.yoin.desktop.res.mouse_move
 import com.gpo.yoin.desktop.res.mouse_right
 import com.gpo.yoin.desktop.res.sc_add_to_playlist
 import com.gpo.yoin.desktop.res.sc_back_forward
@@ -142,21 +128,11 @@ import com.gpo.yoin.desktop.res.kc_double_click
 import com.gpo.yoin.desktop.res.kc_right_click
 import com.gpo.yoin.desktop.res.kc_right_click_win
 import com.gpo.yoin.desktop.res.kc_hold_ring
-import com.gpo.yoin.desktop.res.kc_hold_heart
-import com.gpo.yoin.desktop.res.kc_hover
-import com.gpo.yoin.desktop.res.mouse_cover
 import com.gpo.yoin.desktop.res.mouse_rail_double
-import com.gpo.yoin.desktop.res.kc_move
 import com.gpo.yoin.desktop.res.sc_settings
 import com.gpo.yoin.desktop.res.sc_close_window
-import com.gpo.yoin.desktop.res.shortcuts_choose
 import com.gpo.yoin.desktop.res.shortcuts_filter
-import com.gpo.yoin.desktop.res.shortcuts_footer
-import com.gpo.yoin.desktop.res.shortcuts_lead
-import com.gpo.yoin.desktop.res.shortcuts_move
-import com.gpo.yoin.desktop.res.shortcuts_submenu
 import com.gpo.yoin.desktop.res.shortcuts_title
-import com.gpo.yoin.desktop.res.shortcuts_type
 import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -282,9 +258,9 @@ private fun ShortcutsSheet(app: YoinApp) {
             Shortcut(Res.string.sc_settings, "$CMD ,"), Shortcut(Res.string.sc_close_window, "$CMD W"),
         ),
         Res.string.sc_mouse to listOf(
-            Shortcut(Res.string.mouse_click, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_cover, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_rail_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_right, stringResource(osRes(Res.string.kc_right_click, Res.string.kc_right_click_win))),
-            Shortcut(Res.string.mouse_hold_ring, stringResource(Res.string.kc_hold_ring)), Shortcut(Res.string.mouse_hold_heart, stringResource(Res.string.kc_hold_heart)), Shortcut(Res.string.mouse_hover, stringResource(Res.string.kc_hover)),
-            Shortcut(Res.string.mouse_move, stringResource(Res.string.kc_move)), Shortcut(Res.string.sc_pick_lyrics, stringResource(Res.string.sc_pick_lyrics_keys)),
+            Shortcut(Res.string.mouse_click, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_rail_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_right, stringResource(osRes(Res.string.kc_right_click, Res.string.kc_right_click_win))),
+            Shortcut(Res.string.mouse_hold_ring, stringResource(Res.string.kc_hold_ring)), Shortcut(Res.string.mouse_hold_heart, stringResource(osRes(Res.string.kc_right_click, Res.string.kc_right_click_win)) + " ♥"),
+            Shortcut(Res.string.sc_pick_lyrics, stringResource(Res.string.sc_pick_lyrics_keys)),
         ),
     )
     var filter by remember { mutableStateOf("") }
@@ -293,10 +269,7 @@ private fun ShortcutsSheet(app: YoinApp) {
     val c = MaterialTheme.colorScheme
     LargeDialogCard(880.dp, Modifier.testTag(OverlayTags.SHEET), PaddingValues(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(Res.string.shortcuts_title), color = c.onSurface, style = MaterialTheme.typography.headlineSmall)
-                Text(stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.shortcuts_lead, Res.string.shortcuts_lead_win)), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-            }
+            Text(stringResource(Res.string.shortcuts_title), color = c.onSurface, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
             var focused by remember { mutableStateOf(false) }
             Row(
                 Modifier.width(240.dp).height(36.dp).clip(YoinShapeTokens.Full).background(c.surfaceContainerHighest)
@@ -350,16 +323,6 @@ private fun ShortcutsSheet(app: YoinApp) {
                 }
             }
         }
-        Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            val small = MaterialTheme.typography.bodySmall
-            Text(stringResource(Res.string.shortcuts_footer), style = small, color = c.onSurfaceVariant)
-            Kbd("↑"); Kbd("↓")
-            Text(stringResource(Res.string.shortcuts_move) + " ·", style = small, color = c.onSurfaceVariant)
-            Kbd("→")
-            Text(stringResource(Res.string.shortcuts_submenu) + " ·", style = small, color = c.onSurfaceVariant)
-            Kbd(RETURN_KEY)
-            Text(stringResource(Res.string.shortcuts_choose) + " · " + stringResource(Res.string.shortcuts_type), style = small, color = c.onSurfaceVariant)
-        }
     }
 }
 
@@ -378,10 +341,10 @@ private fun markMatch(text: String, q: String): androidx.compose.ui.text.Annotat
 }
 
 /** Every Edit Home row is this tall, so a drag reads its slot from its offset alone. */
-private val EditHomeRowHeight = 68.dp
+private val EditHomeRowHeight = 48.dp
 
 /** A shown section's row: its size and width keys under the words. */
-private val EditHomeShownRowHeight = 92.dp
+private val EditHomeShownRowHeight = 72.dp
 
 /**
  * A shown section's size and width (Android's Edit Home: the row's resize handle, Place beside previous and Make full
@@ -470,19 +433,6 @@ private fun sectionTitle(s: HomeSection) = when (s) {
     HomeSection.MadeForYou -> Res.string.home_made_for_you
 }
 
-private fun sectionSupporting(s: HomeSection) = when (s) {
-    HomeSection.Activities -> Res.string.home_section_activities_supporting
-    HomeSection.JumpBackIn -> Res.string.home_section_jump_back_in_supporting
-    HomeSection.RecentlyAdded -> Res.string.home_section_recently_added_supporting
-    HomeSection.Rediscover -> Res.string.home_section_echoes_supporting
-    HomeSection.RecentlyPlayed -> Res.string.home_section_recently_played_supporting
-    HomeSection.YourPlaylists -> Res.string.home_section_your_playlists_supporting
-    HomeSection.OtherProfiles -> Res.string.home_section_other_profiles_supporting
-    HomeSection.LyricHighlight -> Res.string.home_section_lyric_highlight_supporting
-    HomeSection.MemoryGrid -> Res.string.home_section_memory_grid_supporting
-    HomeSection.MadeForYou -> Res.string.home_section_made_for_you_supporting
-}
-
 /**
  * Edit Home (Mac 0.8 WP13): the account's layout as Home shows it at its width — Android's sections, order and switches,
  * the same edits (:shared HomeLayout.moved / withEnabled / reset), kept per account and synced with the phone. On Home:
@@ -563,12 +513,12 @@ private fun EditHomeSheet(app: YoinApp) {
             }
             Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
                 Text(stringResource(sectionTitle(section)), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
-                val supporting = stringResource(sectionSupporting(section))
-                val line = if (section in HomeLayouts.DRAWN) supporting else supporting + " · " + stringResource(Res.string.edit_home_phone_only)
-                Text(
-                    line, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-                    maxLines = if (index != null) 1 else 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
+                if (section !in HomeLayouts.DRAWN) {
+                    Text(
+                        stringResource(Res.string.edit_home_phone_only), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
                 if (index != null) EditHomeShape(app, layout, section, index, two)
             }
             if (index != null) {
@@ -592,8 +542,7 @@ private fun EditHomeSheet(app: YoinApp) {
             Text(stringResource(Res.string.edit_home), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
             RoundKey(YoinSymbols.Close, stringResource(Res.string.action_close), { app.overlay = null }, keys = "Esc", size = 32.dp, iconSize = 18.dp)
         }
-        Text(stringResource(Res.string.edit_home_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()).testTag(EditHomeTags.LIST)) {
+        Column(Modifier.padding(top = 8.dp).heightIn(max = 520.dp).verticalScroll(rememberScrollState()).testTag(EditHomeTags.LIST)) {
             Text(stringResource(Res.string.edit_home_shown), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 6.dp))
             shown.forEachIndexed { i, section -> row(section, i) }
             if (hidden.isNotEmpty()) {

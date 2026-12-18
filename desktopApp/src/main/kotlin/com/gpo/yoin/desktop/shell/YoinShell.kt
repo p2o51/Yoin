@@ -260,7 +260,6 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
             app.popover != null -> done { app.popover = null }
             app.dialog != null -> done { app.dialog = null }
             app.overlay != null -> done { app.overlay = null }
-            app.tip != null -> done { app.dismissTip() }
             app.lyricTools.selecting -> done { app.lyricTools.exitSelect() }
             app.focusMode -> done { app.focusMode = false }
             app.typing -> false

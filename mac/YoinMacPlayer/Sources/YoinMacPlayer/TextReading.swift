@@ -9,7 +9,9 @@ import Vision
 // thread. Strings come back as UTF-8 the caller frees with yoin_free.
 
 /// Reads the text in the picture at [path] with Vision's accurate recognizer in [languages] (comma-separated BCP 47
-/// tags, most wanted first: one script's recognizer, as Android runs one ML Kit recognizer per script). Returns JSON:
+/// tags, most wanted first). With more than one, Vision detects each line's language itself, in one pass (as the iPhone
+/// reads): forced passes per script, merged, let a Korean pass write Chinese lines as Hangul. No language correction:
+/// it "corrects" names and titles into dictionary words. Returns JSON:
 /// {"width":w,"height":h,"lines":[{"text":…,"left":…,"top":…,"right":…,"bottom":…,"confidence":…}]} in the picture's
 /// pixels, top-left origin, the picture's orientation applied. nil when the picture can't be opened or Vision fails
 /// (yoin_mk_last_message says why).
@@ -24,10 +26,7 @@ public func yoin_text_read(_ path: UnsafePointer<CChar>?, _ languages: UnsafePoi
         return nil
     }
     let width = image.width, height = image.height
-    let request = VNRecognizeTextRequest()
-    request.recognitionLevel = .accurate
-    request.usesLanguageCorrection = true
-    if !langs.isEmpty { request.recognitionLanguages = langs }
+    let request = textRequest(langs)
     do {
         try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
     } catch {
@@ -51,6 +50,16 @@ public func yoin_text_read(_ path: UnsafePointer<CChar>?, _ languages: UnsafePoi
     guard let data = try? JSONSerialization.data(withJSONObject: result),
           let json = String(data: data, encoding: .utf8) else { return nil }
     return strdup(json)
+}
+
+/// Vision's accurate recognizer for [languages]: one pass that detects the language when given several (or none).
+func textRequest(_ languages: [String]) -> VNRecognizeTextRequest {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = false
+    request.automaticallyDetectsLanguage = languages.count != 1
+    if !languages.isEmpty { request.recognitionLanguages = languages }
+    return request
 }
 
 /// The languages Vision's accurate recognizer reads on this Mac, comma-separated.

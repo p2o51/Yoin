@@ -489,7 +489,7 @@ final class InboxImagesTests: XCTestCase {
         XCTAssertEqual(store.image(id)?.songs.first?.dismissed, true)
         XCTAssertEqual(notices, [InboxImageCopy.torn])
         page.fix = ImageFixUI(key: key, search: ImageSearchUI(query: "晴天"))
-        page.pickFix(ImageHitUI(hit: Self.hit("p2", "晴天 (Live)", "周杰伦"), accountName: nil, tags: ["live"], saved: false))
+        page.pickFix(ImageHitUI(hit: Self.hit("p2", "晴天 (Live)", "周杰伦"), accountName: nil, tags: ["live"]))
         let fixed = try XCTUnwrap(store.image(id)?.songs.first)
         XCTAssertEqual(fixed.state, .found)
         XCTAssertTrue(fixed.fixed)
@@ -520,12 +520,8 @@ final class InboxImagesTests: XCTestCase {
         let page = InboxImagePageModel(entryId: id)
         page.images = images
         page.openWords()
-        page.runSearch("晴天", fromWords: true)
-        XCTAssertTrue(page.searchFromWords)
         page.closeWords()
         XCTAssertNil(page.words)
-        XCTAssertFalse(page.searchFromWords)
-        XCTAssertEqual(page.search, ImageSearchUI())
 
         page.openWords()
         page.highlight = "k"
@@ -534,5 +530,71 @@ final class InboxImagesTests: XCTestCase {
         XCTAssertNil(page.words)
         XCTAssertNil(page.fix)
         XCTAssertNil(page.highlight)
+    }
+
+    // MARK: Searching is Yoin's one Search (51, 2026-12-18)
+
+    private func pageOnChat() async throws -> InboxImagePageModel {
+        let store = makeStore()
+        let images = makeImages(store, reader: CannedReader(lines: ["推荐《夜航星》不才"]))
+        guard case .kept(let id, _) = await images.importData(Self.png(), name: nil, origin: .pasted) else {
+            struct NotKept: Error {}
+            throw NotKept()
+        }
+        await images.idle()
+        let page = InboxImagePageModel(entryId: id)
+        page.images = images
+        page.sheetDownDelay = .zero
+        return page
+    }
+
+    func test_should_handPickedWordsToSearch_andLeave_when_yoinSearchIsTapped() async throws {
+        let page = try await pageOnChat()
+        let model = AppModel()
+        page.openWords()
+        let tiles = try XCTUnwrap(page.words?.tiles)
+        page.pickRange(from: tiles[0].index, to: tiles[tiles.count - 1].index, adding: true, base: [])
+        page.setWordsQuery("  夜航星 不才 \n")
+        let task = try XCTUnwrap(page.searchPicked(model: model))
+        XCTAssertTrue(page.leave)
+        await task.value
+        XCTAssertEqual(model.searchStartQuery, "夜航星 不才")
+        XCTAssertTrue(model.searchActive, "Search opens, its field holding the words")
+    }
+
+    func test_should_handTheDocksWordsToSearch_andLeave_when_sent() async throws {
+        let page = try await pageOnChat()
+        let model = AppModel()
+        page.dockQuery = " 晴天 周杰伦  "
+        let task = try XCTUnwrap(page.submitDock(model: model))
+        XCTAssertTrue(page.leave)
+        await task.value
+        XCTAssertEqual(model.searchStartQuery, "晴天 周杰伦")
+        XCTAssertTrue(model.searchActive)
+    }
+
+    func test_should_tellAnOpenSearchToTakeTheWords_when_searchIsAlreadyUp() async throws {
+        let page = try await pageOnChat()
+        let model = AppModel()
+        model.searchActive = true
+        let told = expectation(forNotification: .yoinSearchStartQuery, object: nil)
+        page.dockQuery = "Creep"
+        await page.submitDock(model: model)?.value
+        await fulfillment(of: [told], timeout: 1)
+        XCTAssertEqual(model.searchStartQuery, "Creep")
+    }
+
+    func test_should_doNothing_when_theWordsAreBlank() async throws {
+        let page = try await pageOnChat()
+        let model = AppModel()
+        page.dockQuery = "   \n"
+        XCTAssertNil(page.submitDock(model: model))
+        page.openWords()
+        XCTAssertNil(page.searchPicked(model: model), "nothing picked")
+        XCTAssertFalse(page.leave)
+        XCTAssertNil(model.searchStartQuery)
+        XCTAssertFalse(model.searchActive)
+        XCTAssertNil(InboxImagePageModel.searchWords(" \t "))
+        XCTAssertEqual(InboxImagePageModel.searchWords(" 晴天 "), "晴天")
     }
 }

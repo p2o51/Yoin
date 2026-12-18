@@ -65,7 +65,11 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -519,12 +523,12 @@ internal class FeatureGraph(
                 },
             ),
             // The names in a picture's text: Gemini Nano where this device has it ready, else the AI service set up
-            // in Settings (the text only), else the rules.
+            // in Settings (the text only), else the rules. Nano answers only the app in front: a picture read while
+            // Yoin is off screen waits for Nano until Yoin is back (onScreen), it doesn't fall to the rules.
             names = com.gpo.yoin.data.inbox.image.ImageNameReader(
                 device = {
-                    val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-                    if (foreground && geminiNanoModel.status() == com.gpo.yoin.data.highlight.NanoStatus.AVAILABLE) {
-                        com.gpo.yoin.data.inbox.image.NanoSongNameModel(geminiNanoModel)
+                    if (geminiNanoModel.status() == com.gpo.yoin.data.highlight.NanoStatus.AVAILABLE) {
+                        com.gpo.yoin.data.inbox.image.NanoSongNameModel(geminiNanoModel, onScreen = ::yoinOnScreen)
                     } else {
                         null
                     }
@@ -537,8 +541,22 @@ internal class FeatureGraph(
                     }
                 },
             ),
+            onScreen = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
+                .map { it.isAtLeast(Lifecycle.State.STARTED) },
+            // A look-up no account answered, tried again: the network back (and Yoin back on screen, as artwork is),
+            // the account in use switched or reconnected, its credentials renewed, an account added or removed.
+            lookupsAgain = merge(
+                com.gpo.yoin.ui.component.ArtworkRetrySignal.generation.drop(1),
+                profiles.activeSource.map { it != null }.distinctUntilChanged().drop(1),
+                profiles.activeProfileId.drop(1),
+                profiles.credentialsRevision.drop(1),
+                profiles.profiles.map { list -> list.map { it.id }.toSet() }.distinctUntilChanged().drop(1),
+            ),
         ).also { it.start(scope) }
     }
+
+    private fun yoinOnScreen(): Boolean =
+        ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
     /** The Open in Yoin card's 加入收件箱. */
     val openInInbox: com.gpo.yoin.data.inbox.OpenInInbox by lazy {

@@ -59,7 +59,6 @@ enum InboxImageCopy {
     static var copied: String { String(localized: "inbox.image.copied", defaultValue: "Copied") }
     static var searchHint: String { String(localized: "inbox.image.search_hint", defaultValue: "Search for a song") }
     static var search: String { String(localized: "inbox.image.search", defaultValue: "Search") }
-    static var searchNone: String { String(localized: "inbox.image.search_none", defaultValue: "No songs found") }
     static var noAccount: String { String(localized: "inbox.image.no_account", defaultValue: "Add a music account to search.") }
     static var lookAgain: String { String(localized: "inbox.image.look_again", defaultValue: "Look again") }
     static var more: String { String(localized: "inbox.image.more", defaultValue: "More") }
