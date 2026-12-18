@@ -72,8 +72,6 @@
     <string name="inbox_bigbang_empty">No words read in this picture.</string>
     <string name="inbox_bigbang_close">Close Pick words</string>
     <!-- YOI-97: the field finds what is in the Inbox too, pictures by the words in them; a picture's songs into a playlist. -->
-    <string name="inbox_search_none">Nothing in your Inbox has “%1$s”</string>
-    <string name="inbox_search_none_anywhere">Nothing found for “%1$s”</string>
     <string name="inbox_image_add_all">Add all to a playlist</string>
     <string name="inbox_image_add_all_none">These songs aren't in the account in use</string>
     <plurals name="inbox_image_add_all_count">

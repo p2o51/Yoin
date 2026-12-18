@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
@@ -230,7 +231,7 @@ class InboxViewModel internal constructor(
 
     private data class Quintuple<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)
 
-    /** What is typed in the Inbox's search (YOI-97). */
+    /** What is typed in Library search (YOI-97): the Inbox is searched there, with everything else. */
     private val searchQuery = MutableStateFlow("")
 
     /** The query and the pictures whose words hold it (the full-text index's answer), a moment after typing stops. */
@@ -259,14 +260,32 @@ class InboxViewModel internal constructor(
         )
     }
 
-    val state: StateFlow<InboxUiState> = combine(unsearched, searchText) { list, (query, text) ->
-        list.copy(search = inboxSearch(query, list.rows, list.archived, text))
-    }.distinctUntilChanged()
+    val state: StateFlow<InboxUiState> = unsearched.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxUiState())
 
-    /** The Inbox's search: [query] narrows the list and the archive (blank: everything again). */
+    /** What Library search's [search] found in the Inbox; null while nothing is searched. */
+    val found: StateFlow<InboxFoundUi?> = combine(unsearched, searchText) { list, (query, text) ->
+        inboxSearch(query, list.rows, list.archived, text)
+    }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Library search's query (YOI-97): what it holds is looked for in the Inbox too ([found]); blank, nothing. */
     fun search(query: String) {
         searchQuery.value = query
+    }
+
+    private val _reveal = MutableStateFlow<String?>(null)
+
+    /** An entry Library search found, to be opened in the Inbox (listed: in place; archived: the archive). */
+    val reveal: StateFlow<String?> = _reveal.asStateFlow()
+
+    /** Library search's Inbox hit [id] tapped (not a picture: those open their own page): the Inbox shows it. */
+    fun reveal(id: String) {
+        _reveal.value = id
+    }
+
+    fun onRevealed() {
+        _reveal.value = null
     }
 
     private val _sheet = MutableStateFlow(InboxSheetState())

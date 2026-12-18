@@ -68,7 +68,6 @@
     <string name="inbox_image_copied">已复制</string>
     <string name="inbox_image_search_hint">搜一首歌</string>
     <string name="inbox_image_search">搜索</string>
-    <string name="inbox_image_search_none">没搜到歌</string>
     <string name="inbox_image_no_account">添加音乐账号后才能搜。</string>
     <string name="inbox_image_clip_prompt">搜索刚复制的「%1$s」</string>
     <string name="inbox_image_clip_dismiss">先不用</string>
@@ -88,11 +87,7 @@
     </plurals>
     <string name="share_inbox_not_image">不是图片</string>
     <string name="share_inbox_not_image_body">能收截图和照片。</string>
-    <!-- YOI-97: searching the Inbox, pictures by the words in them; all of a picture's songs into a playlist. -->
-    <string name="inbox_search">搜索</string>
-    <string name="inbox_search_hint">歌名、艺人、图片里的字</string>
-    <string name="inbox_search_close">关闭搜索</string>
-    <string name="inbox_search_none">收件箱里没有「%1$s」</string>
+    <!-- YOI-97: all of a picture's songs into a playlist. -->
     <string name="inbox_image_add_all">全部收进歌单</string>
     <string name="inbox_image_add_all_none">这些歌不在当前账号里</string>
     <plurals name="inbox_image_add_all_left_out">

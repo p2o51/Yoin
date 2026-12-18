@@ -88,6 +88,7 @@ import com.gpo.yoin.desktop.res.search_empty
 import com.gpo.yoin.desktop.res.search_hint
 import com.gpo.yoin.desktop.res.search_no_results
 import com.gpo.yoin.desktop.res.search_notes
+import com.gpo.yoin.desktop.res.search_inbox
 import com.gpo.yoin.desktop.res.search_no_memories
 import com.gpo.yoin.desktop.res.search_show_all
 import com.gpo.yoin.shared.search.SearchFilter
@@ -346,7 +347,7 @@ fun SongRows(app: YoinApp, songs: List<TrackItem>, query: String? = null) {
 
 /** [text] with the words [q] met lit, folded as :shared search folds them (Björk for "bjork", full-width for plain). */
 @Composable
-private fun highlight(text: String, q: String?) = buildAnnotatedString {
+internal fun highlight(text: String, q: String?) = buildAnnotatedString {
     append(text)
     val range = highlightRange(text, q)
     if (!range.isEmpty()) addStyle(SpanStyle(color = MaterialTheme.colorScheme.primary), range.first, range.last + 1)
@@ -439,7 +440,8 @@ fun mergeSearchHits(local: SearchHits, remote: SearchHits): SearchHits {
 /**
  * Search (prototype dkSearch): the top row's field drives it (or this page's own field when the row only
  * has the round search key); Android's type chips (All, Songs, Albums, Memories, Artists, Playlists), then best match,
- * songs, your notes and memories, albums, artists, playlists.
+ * songs, what the Inbox keeps (YOI-97: the one search, the Inbox has none of its own), your notes and memories, albums,
+ * artists, playlists.
  *
  * YOI-61 phase 4: matches the in-memory [LibraryContents] synchronously at 0 ms on every keystroke, then
  * seamlessly merges server results once the debounced remote search returns. YOI-81: notes and memories are :shared's
@@ -469,6 +471,8 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
     val ledger = rememberMemoryLedger(app)
     val aiTitles = remember(store.memoryCopies) { memoryAiTitles(store) }
     val activeId = store.activeAccount?.id
+    // The Inbox's entries that hold the query (in memory, at 0 ms like the local library).
+    val inboxHits = remember(trimmed, store.inbox) { inboxSearchHits(store.inbox, trimmed) }
     Column(Modifier.fillMaxSize()) {
         if (m.search == ShellLayout.Search.ICON) {
             val focus = remember { FocusRequester() }
@@ -520,7 +524,8 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
             searchMemories(trimmed, allRows, ledger.orEmpty(), aiTitles, activeId).memories
         }
         val showMemories = filter == SearchFilter.All || filter == SearchFilter.Memories
-        val hasAny = !r.isEmpty || (showMemories && memoryTiles.isNotEmpty())
+        val showInbox = filter == SearchFilter.All && inboxHits.isNotEmpty()
+        val hasAny = !r.isEmpty || (showMemories && memoryTiles.isNotEmpty()) || showInbox
         val stillLoading = if (filter == SearchFilter.Memories) ledger == null else !remoteSettled
         when {
             !hasAny && filter != SearchFilter.Memories && remoteLoad is Load.Failed -> FailedState(remoteLoad.error, retry)
@@ -536,11 +541,12 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
             }
             else -> {
                 val scroll = rememberScrollState()
-                val hitCount = r.songs.size + r.albums.size + r.artists.size + r.playlists.size + if (showMemories) memoryTiles.size else 0
+                val hitCount = r.songs.size + r.albums.size + r.artists.size + r.playlists.size + (if (showMemories) memoryTiles.size else 0) +
+                    (if (showInbox) inboxHits.size else 0)
                 Box(Modifier.fillMaxSize().latencyMark("search.results", "$trimmed:$hitCount")) {
                 Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     when (filter) {
-                        SearchFilter.All -> SearchAll(app, r, trimmed, memoryTiles, allRows, activeId) { filter = SearchFilter.Memories }
+                        SearchFilter.All -> SearchAll(app, r, trimmed, memoryTiles, allRows, activeId, inboxHits) { filter = SearchFilter.Memories }
                         SearchFilter.Songs -> SongRows(app, r.songs, trimmed)
                         SearchFilter.Memories -> MemoryHitRows(app, memoryTiles, allRows, activeId, Modifier.padding(horizontal = 12.dp))
                         SearchFilter.Albums, SearchFilter.Artists, SearchFilter.Playlists ->
@@ -566,6 +572,7 @@ private fun SearchAll(
     memoryTiles: List<com.gpo.yoin.shared.search.SearchPageTile>,
     rows: SearchHits,
     activeId: String?,
+    inboxHits: List<com.gpo.yoin.desktop.data.InboxEntryRecord>,
     onShowAllMemories: () -> Unit,
 ) {
     val best = r.albums.firstOrNull() ?: r.artists.firstOrNull()
@@ -595,6 +602,26 @@ private fun SearchAll(
                 SectionTitle(stringResource(Res.string.filter_songs), Modifier.padding(start = 12.dp, bottom = 8.dp))
                 SongRows(app, r.songs.take(6), trimmed)
             }
+        }
+    }
+    if (inboxHits.isNotEmpty()) {
+        // The Inbox has no chip: Show all lists the rest here.
+        var inboxAll by remember(trimmed) { mutableStateOf(false) }
+        Column {
+            SectionTitle(
+                stringResource(Res.string.search_inbox), Modifier.padding(start = 12.dp, bottom = 8.dp),
+                trailing = if (!inboxAll && inboxHits.size > SEARCH_ALL_INBOX) {
+                    {
+                        Text(
+                            stringResource(Res.string.search_show_all), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clip(YoinShapeTokens.Full).testTag(SearchTags.SHOW_ALL_INBOX)
+                                .desktopClickable(role = androidx.compose.ui.semantics.Role.Button, focusShape = YoinShapeTokens.Full) { inboxAll = true }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                } else null,
+            )
+            InboxHitRows(app, if (inboxAll) inboxHits else inboxHits.take(SEARCH_ALL_INBOX), trimmed, Modifier.padding(horizontal = 12.dp))
         }
     }
     if (memoryTiles.isNotEmpty()) {
