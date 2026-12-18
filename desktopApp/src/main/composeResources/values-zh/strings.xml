@@ -157,6 +157,7 @@
     <string name="search_filter_memories">Memories</string>
     <string name="search_no_memories">没有匹配你写过的内容。</string>
     <string name="search_show_all">显示全部</string>
+    <string name="search_inbox">收件箱</string>
     <string name="settings">设置</string>
     <string name="settings_accounts">账号</string>
     <string name="settings_active">使用中</string>

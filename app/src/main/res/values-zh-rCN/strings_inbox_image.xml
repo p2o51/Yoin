@@ -6,7 +6,6 @@
     <string name="inbox_source_picked">从相册选的</string>
     <string name="inbox_source_pasted">粘贴的</string>
     <string name="inbox_drop_title">什么都可以丢进来</string>
-    <string name="inbox_drop_body">截图、照片、链接，还有正在听的歌。截图里的歌名会自动找出来。</string>
     <string name="inbox_drop_paste">粘贴</string>
     <string name="inbox_drop_pick">选图片</string>
     <string name="inbox_drop_listen">听歌识曲</string>
@@ -34,7 +33,6 @@
     <string name="inbox_image_screenshot_from">%1$s截图</string>
     <string name="inbox_image_open">打开图片</string>
     <string name="inbox_image_more_songs">+%1$d</string>
-    <string name="inbox_image_privacy">文字在本机识别，不上传</string>
     <string name="inbox_image_privacy_cloud">识别出的文字会发给你设置的 AI 服务</string>
     <string name="inbox_image_google_search">Google 搜索</string>
     <string name="inbox_image_yoin_search">Yoin 搜索</string>
@@ -42,7 +40,6 @@
     <string name="inbox_image_google_failed">没有能打开网页搜索的应用</string>
     <string name="inbox_image_section_found">认出的歌</string>
     <string name="inbox_image_section_review">待确认</string>
-    <string name="inbox_image_section_review_body">名字对上了，但可能是同名的另一首。</string>
     <string name="inbox_image_section_not_found">没找到</string>
     <string name="inbox_image_save">收进资料库</string>
     <string name="inbox_image_saved">已收进资料库</string>
@@ -71,7 +68,6 @@
     <string name="inbox_image_copied">已复制</string>
     <string name="inbox_image_search_hint">搜一首歌</string>
     <string name="inbox_image_search">搜索</string>
-    <string name="inbox_image_search_none">没搜到歌</string>
     <string name="inbox_image_no_account">添加音乐账号后才能搜。</string>
     <string name="inbox_image_clip_prompt">搜索刚复制的「%1$s」</string>
     <string name="inbox_image_clip_dismiss">先不用</string>
@@ -81,7 +77,6 @@
     <string name="inbox_image_save_failed">没能收进资料库。</string>
     <string name="inbox_image_in_account">在 %1$s 里</string>
     <string name="inbox_bigbang_characters">逐字</string>
-    <string name="inbox_bigbang_hint">点选词语，或者横着滑过去连起来。</string>
     <string name="inbox_bigbang_all">全选</string>
     <string name="inbox_bigbang_none">清空</string>
     <string name="inbox_bigbang_copy">复制</string>
@@ -90,14 +85,9 @@
     <plurals name="share_inbox_images_kept">
         <item quantity="other">收进了 %d 张图片</item>
     </plurals>
-    <string name="share_inbox_image_body">图里的歌名会在本机找出来。</string>
     <string name="share_inbox_not_image">不是图片</string>
     <string name="share_inbox_not_image_body">能收截图和照片。</string>
-    <!-- YOI-97: searching the Inbox, pictures by the words in them; all of a picture's songs into a playlist. -->
-    <string name="inbox_search">搜索</string>
-    <string name="inbox_search_hint">歌名、艺人、图片里的字</string>
-    <string name="inbox_search_close">关闭搜索</string>
-    <string name="inbox_search_none">收件箱里没有「%1$s」</string>
+    <!-- YOI-97: all of a picture's songs into a playlist. -->
     <string name="inbox_image_add_all">全部收进歌单</string>
     <string name="inbox_image_add_all_none">这些歌不在当前账号里</string>
     <plurals name="inbox_image_add_all_left_out">
