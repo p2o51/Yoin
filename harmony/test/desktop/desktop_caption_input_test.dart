@@ -32,12 +32,11 @@ void main() {
   testWidgets('should_letEveryTitleKeyTakeItsPress_when_drawnInTheCaptionStrip', (tester) async {
     final host = _RecordingCaptionHost();
     final app = await pumpDesktopApp(tester, mode: DesktopLayoutMode.auto, caption: host);
-    expect(find.byTooltip('Library'), findsOneWidget, reason: 'the shell in a captioned 2-in-1 window');
+    expect(find.byKey(const ValueKey('desktop-rail')), findsOneWidget, reason: 'the shell in a captioned 2-in-1 window');
     final keys = [
       find.byTooltip('Back'),
       find.byTooltip('Forward'),
       find.byTooltip('Home'),
-      find.byTooltip('Library'),
       find.text('Search songs, albums, notes'),
       find.byTooltip('Keyboard shortcuts'),
       find.byTooltip('Settings'),
@@ -51,10 +50,9 @@ void main() {
     }
     expect(host.moves, 0, reason: 'no key hands its press to the window drag');
 
-    // A click on a key does the key's thing.
-    await tester.tap(find.byTooltip('Library'));
+    // A click on a key does the key's thing (Home leaves the full-screen Library).
+    app.container.read(shellSectionProvider.notifier).select(YoinSection.library);
     await desktopFrames(tester, 20);
-    expect(app.container.read(shellSectionProvider), YoinSection.library);
     await tester.tap(find.byTooltip('Home'));
     await desktopFrames(tester, 20);
     expect(app.container.read(shellSectionProvider), YoinSection.home);

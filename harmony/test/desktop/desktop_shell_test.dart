@@ -323,7 +323,7 @@ void main() {
       }
 
       await chord(LogicalKeyboardKey.keyB);
-      expect(_controls(tester).railExpanded, isTrue);
+      expect(_controls(tester).libraryOpen, isTrue);
       await chord(LogicalKeyboardKey.keyL);
       expect(_controls(tester).focusOpen, isTrue);
       await chord(LogicalKeyboardKey.keyL);
