@@ -70,12 +70,28 @@ struct MemoriesPageShape: Shape {
     }
 }
 
-/// The feed's scroll distance, read by the arrow only (a scroll frame must
-/// not re-render Home).
+/// The feed's scroll distance, clamped/deadbanded to the top arrow-fade zone (`0...arrowScrollFade`)
+/// so scrolling down Home (`y = 50...3000+`) triggers zero `MemoryBubbleOverlay` invalidations.
 @MainActor
 @Observable
 final class HomeScrollState {
-    var scrolled: CGFloat = 0
+    /// Raw scroll offset (unobserved; used by imperative geometry guards).
+    @ObservationIgnored private(set) var rawScrolled: CGFloat = 0
+    /// Observed scroll distance clamped to `0...(arrowScrollFade + 1)` for the arrow's fade.
+    private(set) var arrowScrolled: CGFloat = 0
+    /// Observed boolean: true once scrolled past `arrowScrollFade` (48 pt).
+    private(set) var pastArrowZone = false
+
+    func update(_ y: CGFloat) {
+        rawScrolled = y
+        let past = y > BubbleMetrics.arrowScrollFade
+        if past != pastArrowZone { pastArrowZone = past }
+        let cap = BubbleMetrics.arrowScrollFade + 1
+        let clamped = min(max(y, 0), cap)
+        if clamped != arrowScrolled && (clamped == 0 || clamped == cap || abs(clamped - arrowScrolled) >= 0.5) {
+            arrowScrolled = clamped
+        }
+    }
 }
 
 /// Home's pull toward Memories, on the feed's own UIScrollView pan: at the

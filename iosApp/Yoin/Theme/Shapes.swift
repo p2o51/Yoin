@@ -30,12 +30,18 @@ struct CoverArt: View {
     var palette: CoverPalette
     var cornerRadius: CGFloat = 6
     var seed: Int = 0
+    var maxPixel: Int = CoverArtwork.defaultMaxPixel
 
     var body: some View {
         if let cover = palette.cover {
             // A server cover: the real image (placeholder color until it loads).
-            RemoteCover(ref: cover, placeholder: palette.b.mix(with: palette.a, by: 0.25, in: .perceptual))
-                .clipShape(.rect(cornerRadius: cornerRadius))
+            let remote = RemoteCover(ref: cover, placeholder: palette.b.mix(with: palette.a, by: 0.25, in: .perceptual),
+                                     maxPixel: maxPixel)
+            if cornerRadius > 0 {
+                remote.clipShape(.rect(cornerRadius: cornerRadius))
+            } else {
+                remote
+            }
         } else {
             mesh
         }

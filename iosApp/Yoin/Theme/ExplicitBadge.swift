@@ -14,7 +14,26 @@ import SwiftUI
  */
 
 /// The square with its knocked-out E, filling the size it is given.
+/// When [side] is provided, renders a cached pre-rasterized alpha-knockout image so scroll cells
+/// avoid per-cell Canvas drawLayer + CoreText resolution.
 struct ExplicitBadgeShape: View {
+    var color: Color
+    var side: CGFloat? = nil
+
+    var body: some View {
+        if let side, side > 0, let cached = ExplicitBadgeImageCache.image(side: side, color: color) {
+            Image(uiImage: cached)
+                .resizable()
+                .interpolation(.high)
+                .accessibilityHidden(true)
+        } else {
+            ExplicitBadgeCanvas(color: color)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct ExplicitBadgeCanvas: View {
     var color: Color
 
     var body: some View {
@@ -35,7 +54,24 @@ struct ExplicitBadgeShape: View {
                            anchor: UnitPoint(x: 0.5, y: measured.height > 0 ? baseline / measured.height : 1))
             }
         }
-        .accessibilityHidden(true)
+    }
+}
+
+@MainActor
+private enum ExplicitBadgeImageCache {
+    private static var images: [String: UIImage] = [:]
+
+    static func image(side: CGFloat, color: Color) -> UIImage? {
+        let q = Int((side * 10).rounded())
+        let key = "\(q)/\(color.description)"
+        if let hit = images[key] { return hit }
+        let renderer = ImageRenderer(content: ExplicitBadgeCanvas(color: color).frame(width: side, height: side))
+        renderer.scale = 3
+        renderer.isOpaque = false
+        guard let img = renderer.uiImage else { return nil }
+        if images.count >= 64 { images.removeAll(keepingCapacity: true) }
+        images[key] = img
+        return img
     }
 }
 
@@ -50,7 +86,7 @@ struct ExplicitBadge: View {
 
     var body: some View {
         let side = ReleaseMarks.badgeSide(fontSize: fontSize, hero: hero)
-        ExplicitBadgeShape(color: color)
+        ExplicitBadgeShape(color: color, side: side)
             .frame(width: side, height: side)
             .alignmentGuide(.firstTextBaseline) { $0.height }
             .alignmentGuide(.lastTextBaseline) { $0.height }
@@ -76,10 +112,11 @@ struct ExplicitTitle<Title: View>: View {
 
     var body: some View {
         if explicit {
-            ExplicitTitleLayout(side: ReleaseMarks.badgeSide(fontSize: fontSize, hero: hero),
+            let side = ReleaseMarks.badgeSide(fontSize: fontSize, hero: hero)
+            ExplicitTitleLayout(side: side,
                                 gap: ReleaseMarks.badgeGap(fontSize: fontSize, hero: hero)) {
                 title()
-                ExplicitBadgeShape(color: color)
+                ExplicitBadgeShape(color: color, side: side)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: text) + Text(verbatim: ", ") + Text("Explicit"))
@@ -95,31 +132,63 @@ struct ExplicitTitleLayout: Layout {
     var side: CGFloat
     var gap: CGFloat
 
-    private struct Plan {
+    struct Cache {
+        var natural: CGSize?
+        var lastProposal: ProposedViewSize?
+        var lastPlan: Plan?
+    }
+
+    struct Plan {
         var title: CGSize
         var fits: Bool
     }
 
-    private func plan(_ proposal: ProposedViewSize, _ subviews: Subviews) -> Plan {
-        let natural = subviews[0].sizeThatFits(.unspecified)
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache.natural = nil
+        cache.lastProposal = nil
+        cache.lastPlan = nil
+    }
+
+    private func plan(_ proposal: ProposedViewSize, _ subviews: Subviews, cache: inout Cache) -> Plan {
+        if let lastProposal = cache.lastProposal, lastProposal == proposal, let lastPlan = cache.lastPlan {
+            return lastPlan
+        }
+        let natural: CGSize
+        if let cached = cache.natural {
+            natural = cached
+        } else {
+            natural = subviews[0].sizeThatFits(.unspecified)
+            cache.natural = natural
+        }
+        let result: Plan
         guard let width = proposal.width, width.isFinite else {
-            return Plan(title: natural, fits: true)
+            result = Plan(title: natural, fits: true)
+            cache.lastProposal = proposal
+            cache.lastPlan = result
+            return result
         }
         let room = width - side - gap
         let fits = ReleaseMarks.badgeFits(maxWidth: width, titleRoom: room, naturalTitle: natural.width)
         let titleWidth = min(natural.width, max(0, fits ? room : width))
-        return Plan(title: subviews[0].sizeThatFits(ProposedViewSize(width: titleWidth, height: proposal.height)),
-                    fits: fits)
+        let sized = (titleWidth >= natural.width - 0.5 && proposal.height == nil)
+            ? natural
+            : subviews[0].sizeThatFits(ProposedViewSize(width: titleWidth, height: proposal.height))
+        result = Plan(title: sized, fits: fits)
+        cache.lastProposal = proposal
+        cache.lastPlan = result
+        return result
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let p = plan(proposal, subviews)
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let p = plan(proposal, subviews, cache: &cache)
         let width = p.title.width + (p.fits ? gap + side : 0)
         return CGSize(width: width, height: max(p.title.height, p.fits ? side : 0))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let p = plan(ProposedViewSize(width: bounds.width, height: bounds.height), subviews)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let p = plan(ProposedViewSize(width: bounds.width, height: bounds.height), subviews, cache: &cache)
         let titleProposal = ProposedViewSize(p.title)
         subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY), proposal: titleProposal)
         let baseline = subviews[0].dimensions(in: titleProposal)[VerticalAlignment.firstTextBaseline]
@@ -130,9 +199,9 @@ struct ExplicitTitleLayout: Layout {
     }
 
     func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
-                           subviews: Subviews, cache: inout ()) -> CGFloat? {
+                           subviews: Subviews, cache: inout Cache) -> CGFloat? {
         guard guide == .firstTextBaseline || guide == .lastTextBaseline else { return nil }
-        let p = plan(ProposedViewSize(width: bounds.width, height: bounds.height), subviews)
+        let p = plan(ProposedViewSize(width: bounds.width, height: bounds.height), subviews, cache: &cache)
         return bounds.minY + subviews[0].dimensions(in: ProposedViewSize(p.title))[guide]
     }
 }

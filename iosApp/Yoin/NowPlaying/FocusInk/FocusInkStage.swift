@@ -1098,8 +1098,8 @@ struct FocusInkStageView: UIViewRepresentable {
         if engine.dark != dark || engine.reduced != reduceMotion {
             engine.dark = dark
             engine.reduced = reduceMotion
+            engine.wake()
         }
-        engine.wake()
     }
 
     static func dismantleUIView(_ view: FocusInkMetalView, coordinator: Coordinator) {
@@ -1109,6 +1109,6 @@ struct FocusInkStageView: UIViewRepresentable {
         coordinator.engine = nil
     }
 
-    /// One renderer (device, pipelines, tiles) for the app's life; nil where Metal can't build the shaders.
-    @MainActor static let sharedRenderer: FocusInkRenderer? = FocusInkRenderer.make()
+    /// One renderer (device, pipelines, tiles) for the app's life; loaded asynchronously off-main via `FocusInkRendererStore`.
+    @MainActor static var sharedRenderer: FocusInkRenderer? { FocusInkRendererStore.shared.renderer }
 }

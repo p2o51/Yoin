@@ -26,8 +26,7 @@ struct HomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var intro: HomeIntro { .shared }
     @State private var scroll = HomeScrollState()
-    /// How far the window runs past Home's frame (status bar above, bottom bar below): Memories covers it.
-    @State private var pageBleed = EdgeInsets()
+    @State private var marqueeScrollGate = MarqueeScrollGate()
     /// The header avatar's target in the window: the account card grows out of it.
     /// Kept in a non-observed box so global-frame updates during scroll never invalidate `HomeView.body`.
     @State private var accountFrameBox = FrameBox()
@@ -118,35 +117,14 @@ struct HomeView: View {
                 .background(pageBackground)
                 .modifier(MemoriesHomeBehind(presentation: memories))
             // Spotify's pill has the header for its 5 s: the bubble keeps quiet.
-            MemoryBubbleOverlay(bubble: bubble, memories: memories, pill: pill, scheme: scheme, scroll: scroll,
-                                extraCovered: spotifyElsewhereUp, edit: edit)
-            if memories.mounted {
-                MemoriesView(presentation: memories)
-                    // The whole window: under the status bar and the bottom bar too
-                    // (Home's frame stops short of both, and no safe area reaches it).
-                    // The same band comes back as safe area, so the deck lays out where
-                    // it did and only the aurora runs on to the edges.
-                    .safeAreaPadding(.top, pageBleed.top)
-                    .safeAreaPadding(.bottom, pageBleed.bottom)
-                    .padding(.top, -pageBleed.top)
-                    .padding(.bottom, -pageBleed.bottom)
-                    .modifier(MemoriesPagePose(presentation: memories, bleed: pageBleed))
-                    .zIndex(2)
-                    .transition(.identity)
-            }
-        }
-        // Memories' page runs the window's height, and travels it.
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-            let window = MemoriesView.windowHeight
-            let top = max(frame.minY, 0)
-            let bottom = max(window - frame.maxY, 0)
-            if abs(top - pageBleed.top) > 0.5 || abs(bottom - pageBleed.bottom) > 0.5 {
-                pageBleed = EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0)
-            }
-            let nextHeight = frame.height + top + bottom
-            if abs(nextHeight - memories.containerHeight) > 0.5 {
-                memories.containerHeight = nextHeight
-            }
+            // `pill` (which reads `store.memories` & `store.noteCount`) is computed inside
+            // `HomeMemoryBubbleHost` so memory hydration never invalidates `HomeView.body` or `feedScroll`.
+            HomeMemoryBubbleHost(bubble: bubble, memories: memories, scheme: scheme, scroll: scroll,
+                                 extraCovered: spotifyElsewhereUp, edit: edit)
+            // Measures Home's global bleed & hosts Memories outside `HomeView.body` so 120 Hz
+            // `WorldRecede` scaling during Now Playing morph / sheets never invalidates `HomeView`.
+            HomeMemoriesOverlayHost(memories: memories)
+                .zIndex(2)
         }
         .environment(\.homeScheme, scheme)
         .environment(\.homeEdit, edit)
@@ -372,6 +350,35 @@ struct HomeView: View {
             })
         }
         .accessibilityIdentifier("home.feed")
+        .environment(\.homeMargin, density.margin)
+        .environment(\.marqueeScrollGate, marqueeScrollGate)
+        .contentMargins(.bottom, 24, for: .scrollContent)
+        // `-screen home-bottom` opens scrolled to the end (screenshots).
+        .defaultScrollAnchor(LaunchConfig.screen == "home-bottom" ? .bottom : .top)
+        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+        .onScrollGeometryChange(for: HomeFeedScrollMetrics.self) {
+            HomeFeedScrollMetrics(
+                y: $0.contentOffset.y + $0.contentInsets.top,
+                maxY: max(0, $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom - $0.containerSize.height)
+            )
+        } action: { old, now in
+            scroll.update(now.y)
+            if abs(now.y - old.y) > 0.5 { marqueeScrollGate.noteScrollActivity() }
+            // Only the crossing is written: a scroll frame mustn't re-render the shell's band.
+            if (now.y > 1) != model.homeScrolledUnder { model.homeScrolledUnder = now.y > 1 }
+            model.barScrollHide.handleScrollOffsetChange(oldOffset: old.y, newOffset: now.y, maxOffset: now.maxY)
+        }
+        .onScrollPhaseChange { oldPhase, newPhase in
+            model.barScrollHide.handleScrollPhaseChange(oldPhase: oldPhase, newPhase: newPhase)
+            marqueeScrollGate.setScrolling(newPhase == .interacting || newPhase == .decelerating)
+        }
+        .refreshable {
+            if model.store.isReal {
+                await model.store.loadHome(force: true)
+                await model.store.loadMadeForYou(force: true)
+                await loadSpotifyMadeForYou()
+            }
+        }
         // The header's Add: the tray, a little below the top.
         .onChange(of: edit.trayRequest) {
             guard !edit.list.on else { return }
@@ -387,37 +394,12 @@ struct HomeView: View {
         }
         #endif
         }
-        .environment(\.homeMargin, density.margin)
-        .contentMargins(.bottom, 24, for: .scrollContent)
-        // `-screen home-bottom` opens scrolled to the end (screenshots).
-        .defaultScrollAnchor(LaunchConfig.screen == "home-bottom" ? .bottom : .top)
-        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-        .onScrollGeometryChange(for: HomeFeedScrollMetrics.self) {
-            HomeFeedScrollMetrics(
-                y: $0.contentOffset.y + $0.contentInsets.top,
-                maxY: max(0, $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom - $0.containerSize.height)
-            )
-        } action: { old, now in
-            scroll.scrolled = now.y
-            // Only the crossing is written: a scroll frame mustn't re-render the shell's band.
-            if (now.y > 1) != model.homeScrolledUnder { model.homeScrolledUnder = now.y > 1 }
-            model.barScrollHide.handleScrollOffsetChange(oldOffset: old.y, newOffset: now.y, maxOffset: now.maxY)
-        }
-        .onScrollPhaseChange { oldPhase, newPhase in
-            model.barScrollHide.handleScrollPhaseChange(oldPhase: oldPhase, newPhase: newPhase)
-        }
-        .refreshable {
-            if model.store.isReal {
-                await model.store.loadHome(force: true)
-                await model.store.loadMadeForYou(force: true)
-                await loadSpotifyMadeForYou()
-            }
-        }
         .onAppear { model.barScrollHide.show() }
         // Home comes back at its top (Library in between makes a new feed), so its band starts out.
         .onDisappear {
             model.homeScrolledUnder = false
             model.barScrollHide.showUnseen()
+            marqueeScrollGate.scrolling = false
         }
     }
 
@@ -617,16 +599,10 @@ struct HomeView: View {
     }
 
     /// The account in use's lyric cards, the next to show first (Android nextToShow, up to four).
+    /// Memoized inside `LyricHighlightStore.topCards` per revision so `HomeView.body` never sorts per pass.
     private var lyricCards: [LyricHighlightRow] {
-        let store = LyricHighlightStore.shared
-        _ = store.revision
         guard model.store.isReal, let a = model.profiles.active.flatMap(MemoryLedgerSource.account(of:)) else { return [] }
-        // Never shown first, then the longest ago (Android nextToShow, without its random draw so the pager
-        // keeps its order while Home is open).
-        return store.cards(provider: a.provider, scope: a.scope).sorted {
-            ($0.lastShownAt ?? .min, $0.id) < ($1.lastShownAt ?? .min, $1.id)
-        }
-        .prefix(4).map { $0 }
+        return LyricHighlightStore.shared.topCards(provider: a.provider, scope: a.scope, limit: 4)
     }
 
     private var otherAccounts: [OtherAccountItem] { HomeOtherAccounts.items(model: model) }
@@ -770,8 +746,9 @@ struct HomeView: View {
                 .modifier(BubbleTitleShift(bubble: bubble))
                 // Where the title rests (outside the shift, so the bubble's own push doesn't move it).
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
+                    guard !model.np.mounted && SheetRise.shared.progress <= 0.01 else { return }
                     let prev = bubble.titleFrame
-                    let nearTop = scroll.scrolled < 60 || bubble.composed || prev == .zero
+                    let nearTop = scroll.rawScrolled < 60 || bubble.composed || prev == .zero
                     guard nearTop else { return }
                     if abs(prev.minX - rect.minX) > 0.5 || abs(prev.minY - rect.minY) > 0.5
                         || abs(prev.width - rect.width) > 0.5 || abs(prev.height - rect.height) > 0.5 {
@@ -823,6 +800,7 @@ struct HomeView: View {
                 .accountQuickSwitch(accounts: model.quickSwitchAccounts, shapes: model.profiles.avatarShapes) { model.quickSwitch(to: $0) }
             }
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { x in
+                guard !model.np.mounted && SheetRise.shared.progress <= 0.01 else { return }
                 if abs(bubble.freeEnd - x) > 0.5 { bubble.freeEnd = x }
             }
         }
@@ -2042,7 +2020,7 @@ private struct HomeCardBackdrop<S: InsettableShape>: View {
                         }
                     }
                     .opacity(strength)
-                    .task(id: ref.key) { await CoverArtwork.shared.load(ref) }
+                    .task(id: ref.key) { await CoverArtwork.shared.load(ref, needCardImage: true) }
             } else {
                 LinearGradient(colors: [palette.a, palette.b, palette.c],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -2136,5 +2114,74 @@ private struct HomePullBridge: View {
 
     var body: some View {
         ScrollPullObserver(presentation: memories, enabled: !edit.isEditing && !covered, onEngage: onEngage)
+    }
+}
+
+/// Computes `HomeMemoryPill` inside its own view scope so `LibraryStore.memories` / `noteCount`
+/// updates (e.g. background memory hydration, Spotify library pagination) only refresh
+/// `MemoryBubbleOverlay` without invalidating `HomeView.body` or `feedScroll`.
+private struct HomeMemoryBubbleHost: View {
+    @Environment(AppModel.self) private var model
+    var bubble: MemoryBubbleController
+    var memories: MemoriesPresentation
+    var scheme: CoverScheme
+    var scroll: HomeScrollState
+    var extraCovered: Bool
+    var edit: HomeEditController
+
+    private var pill: HomeMemoryPill? {
+        let store = model.store
+        if store.isReal {
+            let provider = store.provider
+            return HomeMemories.pill(store.memories, noteCount: store.noteCount, scope: store.homeScope) {
+                AlbumMemoryStore.shared.memoryTitle(provider: provider, albumId: $0.albumId)
+            }
+        }
+        guard LaunchConfig.demoContent else { return nil }
+        return HomeMemories.pill(MemoryDeck.mockMemories(), noteCount: MemoryDeck.mockNotes.values.map(\.count).reduce(0, +),
+                                 scope: "mock") { MemoryDeck.mockTitles[$0.albumId] }
+    }
+
+    var body: some View {
+        MemoryBubbleOverlay(bubble: bubble, memories: memories, pill: pill, scheme: scheme, scroll: scroll,
+                            extraCovered: extraCovered, edit: edit)
+    }
+}
+
+/// Hosts `MemoriesView` and measures Home's global bleed outside `HomeView.body` so 120 Hz
+/// `WorldRecede` scaling during Now Playing morph or sheets never invalidates `HomeView.body`.
+private struct HomeMemoriesOverlayHost: View {
+    @Environment(AppModel.self) private var model
+    var memories: MemoriesPresentation
+    @State private var pageBleed = EdgeInsets()
+
+    var body: some View {
+        ZStack {
+            Color.clear
+                .allowsHitTesting(false)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    // Ignore transient global-frame shifts caused by WorldRecede scaling under NP / sheets.
+                    guard !model.np.mounted && SheetRise.shared.progress <= 0.01 else { return }
+                    let window = MemoriesView.windowHeight
+                    let top = max(frame.minY, 0)
+                    let bottom = max(window - frame.maxY, 0)
+                    if abs(top - pageBleed.top) > 0.5 || abs(bottom - pageBleed.bottom) > 0.5 {
+                        pageBleed = EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0)
+                    }
+                    let nextHeight = frame.height + top + bottom
+                    if abs(nextHeight - memories.containerHeight) > 0.5 {
+                        memories.containerHeight = nextHeight
+                    }
+                }
+            if memories.mounted {
+                MemoriesView(presentation: memories)
+                    .safeAreaPadding(.top, pageBleed.top)
+                    .safeAreaPadding(.bottom, pageBleed.bottom)
+                    .padding(.top, -pageBleed.top)
+                    .padding(.bottom, -pageBleed.bottom)
+                    .modifier(MemoriesPagePose(presentation: memories, bleed: pageBleed))
+                    .transition(.identity)
+            }
+        }
     }
 }
