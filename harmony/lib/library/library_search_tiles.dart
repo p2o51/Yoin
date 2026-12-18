@@ -699,7 +699,10 @@ class _TileFrame extends StatelessWidget {
         ),
       ),
     );
-    if (onLongPress != null) content = GestureDetector(onLongPress: onLongPress, child: content);
+    // A right click is the long press (the song menu; at the pointer in the desktop shell), as on every other row.
+    if (onLongPress != null) {
+      content = GestureDetector(onLongPress: onLongPress, onSecondaryTap: onLongPress, child: content);
+    }
     return content;
   }
 
