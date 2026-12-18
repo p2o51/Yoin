@@ -113,10 +113,18 @@ internal class ContinueOnPauseServer(
         runCatching { server.close() }
     }
 
+    private fun isOpen(server: ServerSocket) = synchronized(lock) { socket === server }
+
     private suspend fun acceptLoop(server: ServerSocket, secret: String) {
         var wrong = 0
         while (!server.isClosed) {
             val client = runCatching { server.accept() }.getOrNull() ?: break
+            // close() returns before an accept() already waiting has woken, and the JDK still hands that accept() a
+            // connection the kernel let in meanwhile: a closed listener never answers it.
+            if (!isOpen(server)) {
+                runCatching { client.close() }
+                break
+            }
             val outcome = client.use { serve(it, secret) }
             when (outcome) {
                 Outcome.Paused -> break
