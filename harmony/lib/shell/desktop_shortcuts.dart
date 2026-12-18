@@ -19,7 +19,7 @@
 /// | Ctrl+Shift+P | open / close Now Playing (over the shell, Memories and Home edit mode close first) |
 /// | Ctrl+L | Now Playing panel ⇄ full window (opens it first) |
 /// | Ctrl+F | Now Playing focus (opens it first; where the cover can focus) |
-/// | Ctrl+K | Library search |
+/// | Ctrl+K | Library search (the desktop shell: its title row's search field) |
 /// | Ctrl+, | Settings |
 /// | Ctrl+1 / Ctrl+2 | Home / Library (back to the shell; Memories closes) |
 /// | Ctrl+3 | All Memories (not while Home is being edited) |
@@ -40,8 +40,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart' show activeSourceProvider;
 import '../data/source/music_source.dart' show Capability;
+import '../desktop/desktop_search.dart' show DesktopSearch;
 import '../desktop/desktop_shell_host.dart' show DesktopShellControls;
 import '../home/home_edit.dart';
+import '../library/library_search.dart' show librarySearchProvider;
 import '../library/library_search_view.dart' show librarySearchRouteName;
 import '../memories/memories_reveal_scope.dart';
 import '../nowplaying/overlay_controller.dart';
@@ -167,8 +169,11 @@ final librarySearchRequestsProvider = NotifierProvider<LibrarySearchRequests, in
 
 /// Library's search from anywhere in the shell (Ctrl+K, a long-press on
 /// Library in the bar; Android LibraryViewModel.openSearchShortcut): Library
-/// comes up, then opens its search from its pill once it has laid out.
+/// comes up, then opens its search from its pill once it has laid out. The
+/// desktop shell has one search, in its title row (YOI-93): its results come
+/// up under the field instead, Library staying where it was.
 void openLibrarySearchShortcut(ProviderContainer container) {
+  if (DesktopSearch.open(focusField: !container.read(librarySearchProvider).keyboardAway)) return;
   container.read(shellSectionProvider.notifier).select(YoinSection.library);
   WidgetsBinding.instance.addPostFrameCallback((_) => container.read(librarySearchRequestsProvider.notifier).request());
 }
@@ -227,11 +232,18 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
   }
 
   /// No primary focus = no key events at all: hold it on the anchor (an
-  /// ancestor of every route), until a route or a field takes it.
+  /// ancestor of every route), until a route or a field takes it. A scope
+  /// above the anchor (the view's, where a field outside every route — the
+  /// desktop shell's title row search — hands the focus back) reaches no
+  /// shortcut either.
   void _ensureFocus() {
     if (!mounted) return;
     final primary = FocusManager.instance.primaryFocus;
-    if (primary == null || primary == FocusManager.instance.rootScope) _anchor.requestFocus();
+    if (primary == null ||
+        primary == FocusManager.instance.rootScope ||
+        (primary is FocusScopeNode && _anchor.ancestors.contains(primary))) {
+      _anchor.requestFocus();
+    }
   }
 
   NowPlayingOverlayController get _np => widget.controller;

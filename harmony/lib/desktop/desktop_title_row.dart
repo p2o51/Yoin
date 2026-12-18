@@ -45,7 +45,12 @@ class DesktopTitleRow extends StatelessWidget {
     this.account,
     this.captionInsets = EdgeInsets.zero,
     this.dragArea,
+    this.searchField,
   });
+
+  /// The search field at [width] (the shell's typing field, [DesktopSearchField]); null: a key-like field
+  /// that only runs [onSearch].
+  final Widget Function(double width)? searchField;
 
   final DesktopTitleRowState state;
   final VoidCallback onBack;
@@ -121,7 +126,7 @@ class DesktopTitleRow extends StatelessWidget {
                         ),
                         const SizedBox(width: DesktopShellTokens.toolGap),
                         if (searchWidth != null)
-                          _SearchField(width: searchWidth, onTap: onSearch)
+                          searchField?.call(searchWidth) ?? _SearchField(width: searchWidth, onTap: onSearch)
                         else
                           DesktopRoundKey(icon: YoinSymbols.search, label: strings.search, onTap: onSearch),
                       ],
