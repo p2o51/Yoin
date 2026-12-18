@@ -1570,8 +1570,11 @@ struct NowPlayingView: View, Equatable {
         .frame(width: min(stageWidth, size.width))
         // Its pager's neighbours wait beside the column, where the phone's
         // wait off screen: the column's sides cut them (top and foot stay open).
-        // (not under Focus v15: the title moves out to the ink lines' left edge, past the column's side)
-        .modifier(SideClip(on: enlargedColumn != nil && !inkFocus, reach: size.height))
+        // Under Focus v15, the title moves out to the ink lines' left edge past the leading side,
+        // while the trailing side stays clipped so the fading About neighbour never peeks on the right.
+        .modifier(SideClip(leading: enlargedColumn != nil && !inkFocus,
+                           trailing: enlargedColumn != nil,
+                           reach: max(size.width, size.height)))
         .frame(maxWidth: .infinity)
     }
 
@@ -5463,16 +5466,22 @@ nonisolated private struct FocusDissolve: ViewModifier, Animatable {
 }
 
 /// Cuts a column at its sides only (its top and foot stay open for shadows
-/// and the cover's flight). Off: the view as it is.
-private struct SideClip: ViewModifier {
-    var on: Bool
+/// and the cover's flight). Off: widens the mask past the window rather than
+/// branching, so toggling `leading` / `trailing` preserves the column's structural identity.
+struct SideClip: ViewModifier {
+    var leading: Bool
+    var trailing: Bool
     var reach: CGFloat
 
+    var leadingPadding: CGFloat { leading ? 0 : -reach }
+    var trailingPadding: CGFloat { trailing ? 0 : -reach }
+
     func body(content: Content) -> some View {
-        if on {
-            content.mask { Rectangle().padding(.vertical, -reach) }
-        } else {
-            content
+        content.mask {
+            Rectangle()
+                .padding(.vertical, -reach)
+                .padding(.leading, leadingPadding)
+                .padding(.trailing, trailingPadding)
         }
     }
 }

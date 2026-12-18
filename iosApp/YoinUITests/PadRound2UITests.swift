@@ -108,6 +108,45 @@ final class PadRound2UITests: XCTestCase {
         XCTAssertTrue(app.buttons["Queue"].firstMatch.exists)
     }
 
+    /// YOI-21: entering and leaving Focus on iPad portrait keeps SideClip's mask mounted so the column keeps its
+    /// structural identity (no duplicate Pause/rating ghosting or title tear) and the trailing edge stays clipped.
+    func test_should_enterAndLeaveFocusCleanly_when_fullNowPlayingPortrait() throws {
+        launch("np", .portrait)
+        let pause = app.buttons["Pause"].firstMatch
+        XCTAssertTrue(pause.waitForExistence(timeout: 20))
+        sleep(2)
+        let w = window
+        try XCTSkipIf(w.width > w.height, "the simulator didn't turn")
+        let cover = app.buttons["Focus artwork"].firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 5))
+        let restTitle = app.staticTexts["余韻"].firstMatch
+        XCTAssertTrue(restTitle.exists)
+        let restTitleX = restTitle.frame.minX
+        let restPauseCount = app.buttons.matching(identifier: "Pause").count
+        shot("np-portrait-focus-rest")
+
+        // Enter Focus: Pause button count stays unchanged (no structural-identity rebuild ghost), title shifts left.
+        cover.tap()
+        usleep(250_000)
+        shot("np-portrait-focus-enter-mid")
+        sleep(2)
+        shot("np-portrait-focus-settled")
+        XCTAssertEqual(app.buttons.matching(identifier: "Pause").count, restPauseCount,
+                       "entering Focus must not duplicate Pause controls")
+        XCTAssertLessThan(restTitle.frame.minX, restTitleX - 20, "title shifts left to the Focus ink column")
+
+        // Leave Focus by tapping the floating cover area at top-center.
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
+        usleep(250_000)
+        shot("np-portrait-focus-exit-mid")
+        sleep(2)
+        shot("np-portrait-focus-exit-settled")
+        XCTAssertEqual(app.buttons.matching(identifier: "Pause").count, restPauseCount,
+                       "leaving Focus must not duplicate Pause controls")
+        XCTAssertTrue(app.buttons["Queue"].firstMatch.exists)
+        XCTAssertEqual(restTitle.frame.minX, restTitleX, accuracy: 2, "title returns to its resting column x")
+    }
+
     // MARK: Popovers
 
     func test_should_popTheQueueOverFromItsButton_when_regularWidth() {
