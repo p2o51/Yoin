@@ -1,0 +1,3 @@
+/* The Mac's permission prompts in Chinese (YOI-141); the English ones are in build.gradle.kts (infoPlist). patchMacInfoPlist copies this into Yoin.app/Contents/Resources/zh-Hans.lproj. */
+"NSAppleMusicUsageDescription" = "Yoin 需要访问你的 Apple Music 资料库以展示并播放音乐。";
+"NSLocalNetworkUsageDescription" = "Yoin 需要访问本地网络以发现 DLNA 音响并播放你的 Navidrome 音乐。";

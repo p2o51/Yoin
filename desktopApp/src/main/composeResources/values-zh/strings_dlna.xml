@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- DLNA 投播（Android 设备面板的 Subsonic 部分：cmp_devices_*、np_device_*、player_dlna_*），以及“播放到”弹层的 Windows 用词。 -->
+    <!-- DLNA 投播（Android 设备面板的 Subsonic 部分：cmp_devices_*、np_device_*、player_dlna_*），以及「播放到」弹层的 Windows 用词。 -->
     <string name="devices_dlna_section">同一网络中的音响</string>
     <string name="devices_dlna_casting">正在投播</string>
     <string name="devices_dlna_empty">未找到设备。</string>

@@ -115,7 +115,6 @@ import com.gpo.yoin.desktop.res.mem_cd_edit_title
 import com.gpo.yoin.desktop.res.mem_cd_emblem_album
 import com.gpo.yoin.desktop.res.mem_cd_emblem_average
 import com.gpo.yoin.desktop.res.mem_cd_emblem_unrated
-import com.gpo.yoin.desktop.res.mem_cd_open_diary
 import com.gpo.yoin.desktop.res.mem_cd_page
 import com.gpo.yoin.desktop.res.mem_cd_title_field
 import com.gpo.yoin.desktop.res.mem_emblem_average

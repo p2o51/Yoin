@@ -6,7 +6,7 @@
     <string name="mention_searching">Searching…</string>
     <string name="mention_type_to_search">Type a name to search %1$s</string>
     <string name="mention_none">Nothing in %1$s matches “%2$s”</string>
-    <string name="mention_keys">↑ ↓ to choose · ↩ to mention · Esc to close</string>
+    <string name="mention_keys">↑ ↓ choose&#8195;↵ mention&#8195;Esc close</string>
     <string name="mention_no_album">Couldn't find the album for %1$s</string>
     <string name="mention_switch_body">%1$s is in %2$s. To open it, Yoin switches to that account first. What's playing now stops.</string>
     <string name="mention_open">Open %1$s</string>
