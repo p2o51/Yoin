@@ -65,6 +65,12 @@ class _RecordingHost implements OpenInHost {
   Future<void> showPaste(Rect rect, {required Color background, required Color foreground}) async => shown.add(rect);
   @override
   Future<void> hidePaste() async => hides++;
+  @override
+  Stream<InboxPaste> get inboxPasted => const Stream.empty();
+  @override
+  Future<void> showInboxPaste(Rect rect, {required Color background, required Color foreground}) async {}
+  @override
+  Future<void> hideInboxPaste() async {}
 }
 
 Future<void> _loadFonts() async {

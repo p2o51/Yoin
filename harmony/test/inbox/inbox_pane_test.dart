@@ -95,7 +95,8 @@ void main() {
     c.read(libraryInboxOnProvider.notifier).set(true);
     await _settle(tester);
     expect(find.text('Song 9'), findsOneWidget);
-    expect(tester.getTopLeft(find.text('Song 9')).dy, lessThan(tester.getTopLeft(find.text('Song 8')).dy));
+    // The scrapbook's lanes read across: the newest first, at the start of the day's first line.
+    expect(tester.getTopLeft(find.text('Song 9')).dx, lessThan(tester.getTopLeft(find.text('Song 8')).dx));
     expect(find.bySemanticsLabel('Inbox is full'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('10/10'), 300, scrollable: find.byType(Scrollable).last);
     expect(find.text('Learn more about Yoin Inbox capacity'), findsOneWidget);
@@ -124,7 +125,7 @@ void main() {
     final c = await _pump(tester, _repository());
     c.read(libraryInboxOnProvider.notifier).set(true);
     await _settle(tester);
-    await tester.tap(find.byTooltip('Add'));
+    await tester.tap(find.byKey(const ValueKey('inbox-drop-more')));
     await _settle(tester);
     expect(find.text('Add to Inbox'), findsOneWidget);
     expect(find.text('Scan album barcode'), findsOneWidget);
@@ -142,7 +143,7 @@ void main() {
     final c = await _pump(tester, _repository());
     c.read(libraryInboxOnProvider.notifier).set(true);
     await _settle(tester);
-    await tester.tap(find.byTooltip('Add'));
+    await tester.tap(find.byKey(const ValueKey('inbox-drop-more')));
     await _settle(tester);
     await tester.tap(find.text('Scan album barcode'));
     await _settle(tester);

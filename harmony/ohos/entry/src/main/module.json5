@@ -57,6 +57,11 @@
                 "scheme": "file",
                 "utd": "general.audio",
                 "maxFileSupported": 9
+              },
+              {
+                "scheme": "file",
+                "utd": "general.image",
+                "maxFileSupported": 10
               }
             ]
           }
