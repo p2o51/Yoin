@@ -328,7 +328,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
   }
 
   /// The Library fills the content area: its section, with no page over the shell.
-  bool _libraryFullScreen() => ref.read(shellSectionProvider) == YoinSection.library && _history.pageDepth == 0;
+  bool _libraryFullScreen() => ref.read(shellSectionProvider) == YoinSection.library && _history.stageDepth == 0;
 
   /// The panel's Full screen key: the Library fills the content area, or gives it back.
   void _toggleLibraryFullScreen() => _libraryFullScreen() ? _exitLibraryFullScreen() : _enterLibraryFullScreen();
@@ -458,7 +458,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
       child: ListenableBuilder(
         listenable: Listenable.merge([_controls, _history]),
         builder: (context, _) {
-          final depth = _history.pageDepth;
+          final depth = _history.stageDepth;
           final fullScreen = section == YoinSection.library && depth == 0;
           final pageChanged = depth != _depthSeen;
           _depthSeen = depth;
@@ -569,7 +569,7 @@ class _TitleRow extends ConsumerWidget {
     final home = ref.watch(homeViewModelProvider);
     final accountTitle = home is HomeContent ? home.accountTitle : null;
     final greeting = HomeStrings.of(context).greeting(ref.watch(homeGreetingProvider));
-    final onShell = history.pageDepth == 0;
+    final onShell = history.stageDepth == 0;
     return DesktopTitleRow(
       state: DesktopTitleRowState(
         canGoBack: history.canGoBack,

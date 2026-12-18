@@ -37,6 +37,10 @@ class DesktopHistory extends NavigatorObserver with ChangeNotifier {
   /// Pages pushed over the shell (the app Navigator's routes above the first).
   int get pageDepth => _stack.length <= 1 ? 0 : _stack.length - 1;
 
+  /// The pages over the shell without the sheets, dialogs and pickers above them: a sheet opened over the
+  /// full-screen Library (the Inbox's add sheet, Paste, a song's sheet) must not bring the panel back behind it.
+  int get stageDepth => _stack.skip(1).where((route) => route is! PopupRoute).length;
+
   /// The top route is a detail page (album, artist, playlist).
   bool get detailOnTop => _stack.isNotEmpty && _stack.last.settings.name == detailRouteName;
 
