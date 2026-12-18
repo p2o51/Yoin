@@ -27,4 +27,28 @@ final class MarqueeTextTests: XCTestCase {
     func test_should_leaveAGapOfAThirdOfTheBox() {
         XCTAssertEqual(MarqueeText.spacing(150), 50)
     }
+
+    func test_should_pauseActivity_when_notOverflowingOrObscuredOrScrolling() {
+        XCTAssertTrue(MarqueeText.isActive(overflow: true, reduceMotion: false, paused: false,
+                                           envPaused: false, scrollVisible: true, scrolling: false))
+        XCTAssertFalse(MarqueeText.isActive(overflow: false, reduceMotion: false, paused: false,
+                                            envPaused: false, scrollVisible: true, scrolling: false))
+        XCTAssertFalse(MarqueeText.isActive(overflow: true, reduceMotion: true, paused: false,
+                                            envPaused: false, scrollVisible: true, scrolling: false))
+        XCTAssertFalse(MarqueeText.isActive(overflow: true, reduceMotion: false, paused: true,
+                                            envPaused: false, scrollVisible: true, scrolling: false))
+        XCTAssertFalse(MarqueeText.isActive(overflow: true, reduceMotion: false, paused: false,
+                                            envPaused: true, scrollVisible: true, scrolling: false))
+        XCTAssertFalse(MarqueeText.isActive(overflow: true, reduceMotion: false, paused: false,
+                                            envPaused: false, scrollVisible: false, scrolling: false))
+        XCTAssertFalse(MarqueeText.isActive(overflow: true, reduceMotion: false, paused: false,
+                                            envPaused: false, scrollVisible: true, scrolling: true))
+    }
+
+    func test_should_computeLapDuration_fromTravelAndVelocity() {
+        // 300 + 50 = 350 pt at 30 pt/s = 11.6667 s
+        XCTAssertEqual(MarqueeText.lapDuration(natural: 300, box: 150, velocity: 30), 350.0 / 30.0, accuracy: 0.0001)
+        XCTAssertEqual(MarqueeText.lapDuration(natural: 0, box: 0, velocity: 30), 0)
+        XCTAssertEqual(MarqueeText.lapDuration(natural: 300, box: 150, velocity: 0), 0)
+    }
 }

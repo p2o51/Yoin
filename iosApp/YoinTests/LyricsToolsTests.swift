@@ -334,6 +334,35 @@ final class LyricsToolsTests: XCTestCase {
         )
     }
 
+    func test_should_cacheCJKScriptDetection_forShortAndLongInputs() {
+        YoinCJKScript.clearDetectCache()
+        let jpFirst = ["ja-JP", "zh-Hant-TW", "zh-Hans-CN", "en-US"]
+        let before = YoinCJKScript.detectCacheCounts()
+        XCTAssertEqual(before.short, 0)
+        XCTAssertEqual(before.hanTransform, 0)
+
+        let first = YoinCJKScript.detect(forLines: ["羅大佑，音樂工廠", "時間都去哪兒了"],
+                                         bundleLocalizations: ["zh-Hans"], preferredLanguages: jpFirst)
+        XCTAssertEqual(first, .traditionalChinese)
+        let afterShort = YoinCJKScript.detectCacheCounts()
+        XCTAssertEqual(afterShort.short, 1)
+        XCTAssertEqual(afterShort.hanTransform, 1)
+
+        // Repeated call hits the short cache with identical output and no new cache entries.
+        let second = YoinCJKScript.detect(forLines: ["羅大佑，音樂工廠", "時間都去哪兒了"],
+                                          bundleLocalizations: ["zh-Hans"], preferredLanguages: jpFirst)
+        XCTAssertEqual(second, .traditionalChinese)
+        XCTAssertEqual(YoinCJKScript.detectCacheCounts().short, 1)
+
+        // Long lyric sheet (> 512 UTF-8 bytes) bypasses short cache and hits Han transform cache.
+        let longLines = Array(repeating: "我不问 我不吵 我没情绪 记忆里的画面那么清晰", count: 20)
+        let longFirst = YoinCJKScript.detect(forLines: longLines, bundleLocalizations: ["en"], preferredLanguages: jpFirst)
+        let longSecond = YoinCJKScript.detect(forLines: longLines, bundleLocalizations: ["en"], preferredLanguages: jpFirst)
+        XCTAssertEqual(longFirst, .simplifiedChinese)
+        XCTAssertEqual(longSecond, .simplifiedChinese)
+        XCTAssertEqual(YoinCJKScript.detectCacheCounts().hanTransform, 2)
+    }
+
     func test_should_resolveUniformCJKCascadeFont_forVariableAndStaticGoogleSansFlex() {
         func resolvedFamily(_ font: UIFont, for sample: String) -> String {
             let ct = CTFontCreateForString(font as CTFont, sample as CFString, CFRange(location: 0, length: sample.utf16.count))

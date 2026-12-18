@@ -19,8 +19,44 @@ struct FocusInkPoolFrame {
     let stamp: Double
 }
 
+/// Loads the shared Focus Metal renderer (4 render pipelines + 2 procedural noise textures)
+/// off the main thread so opening Now Playing never freezes frame 1 waiting on Metal compilation.
+@MainActor
+@Observable
+final class FocusInkRendererStore {
+    static let shared = FocusInkRendererStore()
+    private(set) var renderer: FocusInkRenderer?
+    @ObservationIgnored private var started = false
+
+    func ensureLoaded() {
+        guard !started else { return }
+        started = true
+        Task.detached(priority: .userInitiated) {
+            let prepared = FocusInkRenderer.prepareBackground()
+            await MainActor.run {
+                if let prepared {
+                    self.renderer = FocusInkRenderer(prepared)
+                }
+            }
+        }
+    }
+}
+
 @MainActor
 final class FocusInkRenderer {
+    struct Prepared: @unchecked Sendable {
+        let device: MTLDevice
+        let queue: MTLCommandQueue
+        let pool: MTLRenderPipelineState
+        let base: MTLRenderPipelineState
+        let cover: MTLRenderPipelineState
+        let line: MTLRenderPipelineState
+        let grain: MTLTexture
+        let gran: MTLTexture
+        let blank: MTLTexture
+        let loader: MTKTextureLoader
+    }
+
     let device: MTLDevice
     let queue: MTLCommandQueue
     private let pool: MTLRenderPipelineState
@@ -39,64 +75,76 @@ final class FocusInkRenderer {
     private var ringSize = (0, 0)
 
     /// The drawable's pixel format (the MTKView's).
-    static let colorFormat: MTLPixelFormat = .bgra8Unorm
+    nonisolated static let colorFormat: MTLPixelFormat = .bgra8Unorm
 
     static func make() -> FocusInkRenderer? {
+        prepareBackground().map(FocusInkRenderer.init)
+    }
+
+    init(_ p: Prepared) {
+        device = p.device
+        queue = p.queue
+        pool = p.pool
+        base = p.base
+        cover = p.cover
+        line = p.line
+        grain = p.grain
+        gran = p.gran
+        blank = p.blank
+        loader = p.loader
+    }
+
+    nonisolated static func prepareBackground() -> Prepared? {
         guard let device = MTLCreateSystemDefaultDevice() else { return nil }
         do {
-            return try FocusInkRenderer(device: device)
+            guard let queue = device.makeCommandQueue(), let library = device.makeDefaultLibrary() else {
+                throw FocusInkError.setup
+            }
+            func pipe(_ vertex: String, _ fragment: String, format: MTLPixelFormat, blend: Bool) throws -> MTLRenderPipelineState {
+                let d = MTLRenderPipelineDescriptor()
+                guard let v = library.makeFunction(name: vertex), let f = library.makeFunction(name: fragment) else {
+                    throw FocusInkError.setup
+                }
+                d.vertexFunction = v
+                d.fragmentFunction = f
+                let c = d.colorAttachments[0]!
+                c.pixelFormat = format
+                if blend {
+                    // the passes return premultiplied colour, laid over what is there
+                    c.isBlendingEnabled = true
+                    c.rgbBlendOperation = .add
+                    c.alphaBlendOperation = .add
+                    c.sourceRGBBlendFactor = .one
+                    c.sourceAlphaBlendFactor = .one
+                    c.destinationRGBBlendFactor = .oneMinusSourceAlpha
+                    c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+                }
+                return try device.makeRenderPipelineState(descriptor: d)
+            }
+            let pool = try pipe("focusInkFullVertex", "focusInkPool", format: .rgba8Unorm, blend: false)
+            let base = try pipe("focusInkFullVertex", "focusInkBase", format: Self.colorFormat, blend: true)
+            let cover = try pipe("focusInkRectVertex", "focusInkCover", format: Self.colorFormat, blend: true)
+            let line = try pipe("focusInkRectVertex", "focusInkLine", format: Self.colorFormat, blend: true)
+            let loader = MTKTextureLoader(device: device)
+            func r8(_ bytes: [UInt8], _ size: Int) throws -> MTLTexture {
+                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: size, height: size, mipmapped: false)
+                d.usage = .shaderRead
+                guard let t = device.makeTexture(descriptor: d) else { throw FocusInkError.setup }
+                bytes.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0,
+                                                  withBytes: $0.baseAddress!, bytesPerRow: size) }
+                return t
+            }
+            let grain = try r8(focusGrainTile(), focusGrainTileSize)
+            let gran = try r8(focusGranTile(), focusGranTileSize)
+            guard let blank = Self.rgba(device: device, argb: [UInt32](repeating: 0xFF00_0000, count: 4), size: 2) else {
+                throw FocusInkError.setup
+            }
+            return Prepared(device: device, queue: queue, pool: pool, base: base, cover: cover, line: line,
+                            grain: grain, gran: gran, blank: blank, loader: loader)
         } catch {
             FocusInkLog.log.error("Focus v15 shaders did not build: \(String(describing: error), privacy: .public)")
             return nil
         }
-    }
-
-    private init(device: MTLDevice) throws {
-        self.device = device
-        guard let queue = device.makeCommandQueue(), let library = device.makeDefaultLibrary() else {
-            throw FocusInkError.setup
-        }
-        self.queue = queue
-        func pipe(_ vertex: String, _ fragment: String, format: MTLPixelFormat, blend: Bool) throws -> MTLRenderPipelineState {
-            let d = MTLRenderPipelineDescriptor()
-            guard let v = library.makeFunction(name: vertex), let f = library.makeFunction(name: fragment) else {
-                throw FocusInkError.setup
-            }
-            d.vertexFunction = v
-            d.fragmentFunction = f
-            let c = d.colorAttachments[0]!
-            c.pixelFormat = format
-            if blend {
-                // the passes return premultiplied colour, laid over what is there
-                c.isBlendingEnabled = true
-                c.rgbBlendOperation = .add
-                c.alphaBlendOperation = .add
-                c.sourceRGBBlendFactor = .one
-                c.sourceAlphaBlendFactor = .one
-                c.destinationRGBBlendFactor = .oneMinusSourceAlpha
-                c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-            }
-            return try device.makeRenderPipelineState(descriptor: d)
-        }
-        pool = try pipe("focusInkFullVertex", "focusInkPool", format: .rgba8Unorm, blend: false)
-        base = try pipe("focusInkFullVertex", "focusInkBase", format: Self.colorFormat, blend: true)
-        cover = try pipe("focusInkRectVertex", "focusInkCover", format: Self.colorFormat, blend: true)
-        line = try pipe("focusInkRectVertex", "focusInkLine", format: Self.colorFormat, blend: true)
-        loader = MTKTextureLoader(device: device)
-        func r8(_ bytes: [UInt8], _ size: Int) throws -> MTLTexture {
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: size, height: size, mipmapped: false)
-            d.usage = .shaderRead
-            guard let t = device.makeTexture(descriptor: d) else { throw FocusInkError.setup }
-            bytes.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0,
-                                              withBytes: $0.baseAddress!, bytesPerRow: size) }
-            return t
-        }
-        grain = try r8(focusGrainTile(), focusGrainTileSize)
-        gran = try r8(focusGranTile(), focusGranTileSize)
-        guard let b = Self.rgba(device: device, argb: [UInt32](repeating: 0xFF00_0000, count: 4), size: 2) else {
-            throw FocusInkError.setup
-        }
-        blank = b
     }
 
     // MARK: Textures

@@ -1004,6 +1004,9 @@ struct NowPlayingView: View, Equatable {
         .statusBarLight(focusInkMounted && focusInk.ownsCover && focusInk.lightStatusBar && colorScheme == .light)
         .onChange(of: focusIdle) { _, _ in reportFocusInkControls() }
         .onChange(of: inkFocus) { _, _ in reportFocusInkControls() }
+        .onAppear {
+            if demo == nil { FocusInkRendererStore.shared.ensureLoaded() }
+        }
     }
 
     // MARK: Focus v15 glue

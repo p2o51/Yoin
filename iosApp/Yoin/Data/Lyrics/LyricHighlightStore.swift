@@ -36,11 +36,19 @@ final class LyricHighlightStore {
     nonisolated static let userPick = "user"
     nonisolated static let maxUserPickLines = 4
 
-    private(set) var rows: [String: LyricHighlightRow] = [:]
+    @ObservationIgnored private(set) var rows: [String: LyricHighlightRow] = [:]
     /// Bumped on each new card, so Home refreshes.
     private(set) var revision = 0
+    @ObservationIgnored private var topCardsCache: [TopCardsKey: [LyricHighlightRow]] = [:]
+    @ObservationIgnored private var topCardsCacheRevision = -1
     @ObservationIgnored private let fileURL: URL?
     @ObservationIgnored private let defaults: UserDefaults
+
+    private struct TopCardsKey: Hashable {
+        var provider: String
+        var scope: String?
+        var limit: Int
+    }
 
     /// The listener turned the beta on (owner 2026-11-08: the model runs only after an opt-in). Kept lines
     /// stay either way.
@@ -91,6 +99,24 @@ final class LyricHighlightStore {
         rows.values.filter { $0.provider == provider && $0.scope == scope && $0.text != nil }
     }
 
+    /// Top [limit] cards ordered next-to-show (never shown first, then longest ago), memoized per [revision]
+    /// so `HomeView.body` never re-filters or re-sorts on every render pass.
+    func topCards(provider: String, scope: String?, limit: Int = 4) -> [LyricHighlightRow] {
+        let rev = revision
+        if topCardsCacheRevision != rev {
+            topCardsCache.removeAll(keepingCapacity: true)
+            topCardsCacheRevision = rev
+        }
+        let key = TopCardsKey(provider: provider, scope: scope, limit: limit)
+        if let hit = topCardsCache[key] { return hit }
+        let sorted = rows.values
+            .filter { $0.provider == provider && $0.scope == scope && $0.text != nil }
+            .sorted { ($0.lastShownAt ?? .min, $0.id) < ($1.lastShownAt ?? .min, $1.id) }
+        let result = Array(sorted.prefix(limit))
+        topCardsCache[key] = result
+        return result
+    }
+
     /// Songs not to queue again: picked under this prompt, a user pick, or tried and unusable lately.
     func settled(provider: String, scope: String?, retryAfter: Int64) -> Set<String> {
         Set(rows.values.filter { r in
@@ -129,10 +155,13 @@ final class LyricHighlightStore {
 
     private func persist() {
         guard let fileURL else { return }
-        let all = rows.values.sorted { $0.id < $1.id }
-        guard let data = try? JSONEncoder().encode(all) else { return }
-        try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: fileURL, options: .atomic)
+        let snapshot = Array(rows.values)
+        Task.detached(priority: .utility) {
+            let all = snapshot.sorted { $0.id < $1.id }
+            guard let data = try? JSONEncoder().encode(all) else { return }
+            try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: fileURL, options: .atomic)
+        }
     }
 }
 
