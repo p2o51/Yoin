@@ -523,31 +523,46 @@ final class LibraryStore {
     /// What the Memories deck reads: the memories, each album's notes (by the
     /// plays' and loaded track lists' song → album), reviews, titles, ratings.
     /// Signed out: the mock deck.
+    /// Memoized via `withObservationTracking` like `home` and `memories` so
+    /// frequent readers (`WidgetPublisher`, `MemoriesView`) never rebuild
+    /// `historyInputs` and `HomeHistory.memories` on every pass.
     func memoryDeckInputs() -> MemoryDeck.Inputs {
-        guard isReal else { return LaunchConfig.demoContent ? MemoryDeck.mockInputs() : MemoryDeck.Inputs(memories: []) }
-        let provider = provider
-        let inputs = historyInputs(extra: homeListAlbums)
-        var songAlbum: [String: String] = [:]
-        for p in inputs.plays { if let a = p.albumId { songAlbum[p.songId] = a } }
-        for (id, album) in inputs.details { for t in album.tracks where songAlbum[t.id.rawId] == nil { songAlbum[t.id.rawId] = id } }
-        var byAlbum: [String: [SongNote]] = [:]
-        for n in inputs.notes { if let a = songAlbum[n.trackId] { byAlbum[a, default: []].append(n) } }
-        let memoryStore = AlbumMemoryStore.shared
-        let ratings = ratings
-        return MemoryDeck.Inputs(
-            memories: HomeHistory.memories(inputs), notes: byAlbum,
-            review: { id in
-                guard let r = memoryStore.album(provider: provider, albumId: id), let text = r.review else { return nil }
-                return (text, r.reviewUpdatedAt ?? r.updatedAt)
-            },
-            title: { id in
-                if let t = memoryStore.userTitle(provider: provider, albumId: id) { return (t, true) }
-                return memoryStore.memoryTitle(provider: provider, albumId: id).map { ($0, false) }
-            },
-            rating: { ratings.rating(provider: provider, songId: $0) },
-            yoinTitle: { memoryStore.memory(provider: provider, entityId: $0)?.title },
-            copy: { memoryStore.memory(provider: provider, entityId: $0)?.copy })
+        let revision = memoryDeckRevision
+        if let cached = memoryDeckCache, cached.revision == revision { return cached.value }
+        let value: MemoryDeck.Inputs = withObservationTracking {
+            guard isReal else { return LaunchConfig.demoContent ? MemoryDeck.mockInputs() : MemoryDeck.Inputs(memories: []) }
+            let provider = provider
+            let inputs = historyInputs(extra: homeListAlbums)
+            var songAlbum: [String: String] = [:]
+            songAlbum.reserveCapacity(inputs.plays.count)
+            for p in inputs.plays { if let a = p.albumId { songAlbum[p.songId] = a } }
+            for (id, album) in inputs.details { for t in album.tracks where songAlbum[t.id.rawId] == nil { songAlbum[t.id.rawId] = id } }
+            var byAlbum: [String: [SongNote]] = [:]
+            for n in inputs.notes { if let a = songAlbum[n.trackId] { byAlbum[a, default: []].append(n) } }
+            let memoryStore = AlbumMemoryStore.shared
+            let ratings = ratings
+            return MemoryDeck.Inputs(
+                memories: self.memories, notes: byAlbum,
+                review: { id in
+                    guard let r = memoryStore.album(provider: provider, albumId: id), let text = r.review else { return nil }
+                    return (text, r.reviewUpdatedAt ?? r.updatedAt)
+                },
+                title: { id in
+                    if let t = memoryStore.userTitle(provider: provider, albumId: id) { return (t, true) }
+                    return memoryStore.memoryTitle(provider: provider, albumId: id).map { ($0, false) }
+                },
+                rating: { ratings.rating(provider: provider, songId: $0) },
+                yoinTitle: { memoryStore.memory(provider: provider, entityId: $0)?.title },
+                copy: { memoryStore.memory(provider: provider, entityId: $0)?.copy })
+        } onChange: { [weak self] in
+            DispatchQueue.main.async { self?.memoryDeckRevision &+= 1 }
+        }
+        memoryDeckCache = (revision, value)
+        return value
     }
+
+    private var memoryDeckRevision = 0
+    @ObservationIgnored private var memoryDeckCache: (revision: Int, value: MemoryDeck.Inputs)?
 
     @MainActor
     private final class HydrationMonitor {
@@ -646,7 +661,7 @@ final class LibraryStore {
         let records = history.recentActivities(scope: historyScope, provider: provider, limit: 40)
         if inputs.plays.isEmpty && records.isEmpty && inputs.notes.isEmpty && ratings.ratings.isEmpty
             && inputs.ratedAlbumIds.isEmpty { return nil }
-        let memories = HomeHistory.memories(inputs)
+        let memories = self.memories
         var o = HomeOverlay(hasHistory: !inputs.plays.isEmpty, now: inputs.now)
         o.activities = HomeHistory.activityPicks(records, resolve: inputs.resolve)
         // A memory or noted-track card hidden for now makes way for the next one (Android's pickers skip it).
@@ -1099,11 +1114,17 @@ final class LibraryStore {
         await cachedLoad("albums", kind: .list, id: "albums", force: force, inMemory: { !self.albums.isEmpty },
                          restore: { (d: [DetailCacheDTO.Album], c) in self.albums = d.map(c.album) }) { [self] in
             if let apple {
-                // Nothing on screen yet: each page shows as it comes (a library of 1,600
-                // albums is 17 pages, a minute on a phone).
+                // Nothing on screen yet: first page shows immediately, subsequent intermediate pages
+                // publish at most every 600 ms so pagination doesn't thrash Home/Library observers.
                 let progressive = albums.isEmpty
+                var lastPartialAt: ContinuousClock.Instant? = nil
                 let all = try await apple.libraryAlbums(onPage: { [self] partial in
-                    if progressive, (try? ensureLive()) != nil { albums = partial }
+                    guard progressive, (try? ensureLive()) != nil else { return }
+                    let now = ContinuousClock.now
+                    if lastPartialAt == nil || now - lastPartialAt! >= .milliseconds(600) {
+                        lastPartialAt = now
+                        albums = partial
+                    }
                 })
                 try ensureLive()
                 albums = all
@@ -1111,8 +1132,14 @@ final class LibraryStore {
             }
             if let spotify {
                 let progressive = albums.isEmpty
+                var lastPartialAt: ContinuousClock.Instant? = nil
                 let all = try await spotify.libraryAlbums(onPage: { [self] partial in
-                    if progressive, (try? ensureLive()) != nil { albums = partial }
+                    guard progressive, (try? ensureLive()) != nil else { return }
+                    let now = ContinuousClock.now
+                    if lastPartialAt == nil || now - lastPartialAt! >= .milliseconds(600) {
+                        lastPartialAt = now
+                        albums = partial
+                    }
                 })
                 try ensureLive()
                 // A save or removal of the last minute stands over what Spotify listed (audit 11-15 #71).
@@ -2427,7 +2454,9 @@ final class LibraryStore {
     func historyInputs(extra: [Album] = []) -> HomeHistory.Inputs {
         let provider = provider
         var known: [String: Album] = [:]
-        for a in albums + extra where known[a.id.rawId] == nil { known[a.id.rawId] = a }
+        known.reserveCapacity(albums.count + extra.count)
+        for a in albums where known[a.id.rawId] == nil { known[a.id.rawId] = a }
+        for a in extra where known[a.id.rawId] == nil { known[a.id.rawId] = a }
         let details = albumDetails
         let ratings = ratings
         let albumRecords = AlbumMemoryStore.shared.albums.values.filter { $0.provider == provider }

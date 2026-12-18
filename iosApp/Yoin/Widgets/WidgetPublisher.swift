@@ -26,6 +26,9 @@ final class WidgetPublisher {
     static let debounce: Duration = .seconds(2)
     /// Play, pause and a song change alone: the keys on the home screen answer almost at once.
     static let playbackDebounce: Duration = .milliseconds(300)
+    /// Coalesces rapid `@Observable` store mutations (hydration, library paging, cover colors)
+    /// before recomputing `input(_:)` on `@MainActor`.
+    static let observeCoalesce: Duration = .milliseconds(250)
     /// Cover files' side: a large widget's cover is 96 pt; 3× is plenty.
     static let coverPixels: CGFloat = 288
 
@@ -71,6 +74,7 @@ final class WidgetPublisher {
     private weak var model: AppModel?
     private var last: Input?
     private var pending: Task<Void, Never>?
+    private var observePending: Task<Void, Never>?
     /// The resume point the last snapshot carried: kept while the player holds nothing (a fresh launch).
     private var keptResume: (resume: WidgetSnapshot.Resume, cover: String?)?
 
@@ -86,10 +90,22 @@ final class WidgetPublisher {
         observe()
     }
 
+    private func scheduleObserve() {
+        guard observePending == nil else { return }
+        observePending = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.observeCoalesce)
+            guard !Task.isCancelled, let self else { return }
+            self.observePending = nil
+            self.observe()
+        }
+    }
+
     private func observe() {
         guard let model else { return }
+        observePending?.cancel()
+        observePending = nil
         var input = withObservationTracking { Self.input(model) } onChange: {
-            Task { @MainActor [weak self] in self?.observe() }
+            Task { @MainActor [weak self] in self?.scheduleObserve() }
         }
         // Where in the song, read untracked: the 4 Hz playhead never wakes the widgets.
         input.playback?.resume.positionSec = model.player.progress.positionSec.rounded(.down)
@@ -253,15 +269,16 @@ final class WidgetPublisher {
     private func publish(_ input: Input) async {
         guard let folder = WidgetStore.folder else { return }
         let covers = WidgetStore.coversURL(in: folder)
+        // Snapshot the covers directory once off-main instead of ~150 sequential fileExists hops.
+        var existingFiles: Set<String> = await Task.detached(priority: .utility) {
+            Set((try? FileManager.default.contentsOfDirectory(atPath: covers.path)) ?? [])
+        }.value
         var used = Set<String>()
         func file(_ ref: CoverRef?) async -> String? {
             guard let ref else { return nil }
             let name = Self.coverName(ref)
-            let url = covers.appendingPathComponent(name)
-            let exists = await Task.detached(priority: .utility) {
-                FileManager.default.fileExists(atPath: url.path)
-            }.value
-            if !exists {
+            if !existingFiles.contains(name) {
+                let url = covers.appendingPathComponent(name)
                 await CoverArtwork.shared.load(ref)
                 guard let image = CoverArtwork.shared.image(ref) else { return nil }
                 let maxPixels = Self.coverPixels
@@ -276,24 +293,27 @@ final class WidgetPublisher {
                     }
                 }.value
                 guard wrote else { return nil }
+                existingFiles.insert(name)
             }
             used.insert(name)
             return name
         }
-        /// The memory's ScoreEmblem as a PNG (drawn here: the emblem needs the app's fonts and colours).
+        /// The memory's ScoreEmblem as a PNG (SwiftUI renders CGImage on main; PNG zlib compression + I/O run off-main).
         func emblemFile(_ m: MemorySource, dark: Bool) async -> String? {
             let name = Self.emblemName(m.emblem, palette: m.palette, dark: dark)
-            let url = covers.appendingPathComponent(name)
-            let exists = await Task.detached(priority: .utility) {
-                FileManager.default.fileExists(atPath: url.path)
-            }.value
-            if !exists {
-                guard let data = Self.emblemPNG(m.emblem, palette: m.palette, dark: dark) else { return nil }
+            if !existingFiles.contains(name) {
+                // Yield before rendering each missing emblem so cold-start bursts don't bunch into a main-thread hitch.
+                await Task.yield()
+                guard !Task.isCancelled,
+                      let cgImage = Self.emblemCGImage(m.emblem, palette: m.palette, dark: dark) else { return nil }
+                let url = covers.appendingPathComponent(name)
                 let wrote = await Task.detached(priority: .utility) { () -> Bool in
+                    guard let data = UIImage(cgImage: cgImage, scale: 3, orientation: .up).pngData() else { return false }
                     try? FileManager.default.createDirectory(at: covers, withIntermediateDirectories: true)
                     return (try? data.write(to: url, options: .atomic)) != nil
                 }.value
                 guard wrote else { return nil }
+                existingFiles.insert(name)
             }
             used.insert(name)
             return name
@@ -328,9 +348,7 @@ final class WidgetPublisher {
         } else if let kept = keptResume, kept.resume.provider == input.play.first?.item.provider ?? kept.resume.provider {
             resume = kept.resume
             func keep(_ c: String?) -> String? {
-                guard let c, let folder = WidgetStore.folder,
-                      FileManager.default.fileExists(atPath: WidgetStore.coversURL(in: folder).appendingPathComponent(c).path)
-                else { return nil }
+                guard let c, existingFiles.contains(c) else { return nil }
                 used.insert(c)
                 return c
             }
@@ -371,8 +389,8 @@ final class WidgetPublisher {
         return "emblem-" + digest.prefix(10).map { String(format: "%02x", $0) }.joined() + ".png"
     }
 
-    /// The app's ScoreEmblem at rest, transparent around it.
-    static func emblemPNG(_ e: Emblem, palette: CoverPalette, dark: Bool) -> Data? {
+    /// Renders the app's ScoreEmblem at rest into a CGImage on `@MainActor` (PNG encoding runs off-main).
+    static func emblemCGImage(_ e: Emblem, palette: CoverPalette, dark: Bool) -> CGImage? {
         let view = ScoreEmblem(score: e.score ?? 0, kind: e.score == nil ? .unrated : e.kind, rated: e.rated,
                                palette: palette, size: emblemPoints, onCover: e.onCover)
             .environment(\.colorScheme, dark ? .dark : .light)
@@ -380,7 +398,13 @@ final class WidgetPublisher {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 3
         renderer.isOpaque = false
-        return renderer.uiImage?.pngData()
+        return renderer.cgImage
+    }
+
+    /// The app's ScoreEmblem at rest, transparent around it.
+    static func emblemPNG(_ e: Emblem, palette: CoverPalette, dark: Bool) -> Data? {
+        guard let cg = emblemCGImage(e, palette: palette, dark: dark) else { return nil }
+        return UIImage(cgImage: cg, scale: 3, orientation: .up).pngData()
     }
 
     nonisolated private static func thumbnail(_ image: UIImage, maxPixels: CGFloat) -> UIImage? {
