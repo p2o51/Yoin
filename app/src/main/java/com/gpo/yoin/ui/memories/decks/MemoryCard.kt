@@ -166,7 +166,7 @@ class CardArt(
     val palette: MemoryPalette,
 )
 
-/** Everything the page draws: the cards newest first, their art, the day and the serif for titles and quotes. */
+/** Everything the page draws: the cards newest first, their art, the day and the serif (for the listener's words only). */
 @Immutable
 class MemoryCardSet(
     val memories: List<MemoryCard>,

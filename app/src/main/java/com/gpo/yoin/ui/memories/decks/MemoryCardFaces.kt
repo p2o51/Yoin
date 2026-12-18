@@ -356,7 +356,7 @@ private fun ColumnScope.CardWords(
 @Composable
 private fun TitleRow(memory: MemoryCard, deck: MemoryCardSet, colors: CardColors, spec: CardSpec) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { CardTitle(memory, deck, colors, spec.title, spec.titleLines) }
+        Box(Modifier.weight(1f)) { CardTitle(memory, colors, spec.title, spec.titleLines) }
         if (memory.scoreKind != GrooveKind.Unrated) {
             Spacer(Modifier.width(12.dp))
             ScoreBadge(memory, deck, colors, spec)
@@ -426,16 +426,12 @@ private fun CardCover(
 }
 
 @Composable
-private fun CardTitle(memory: MemoryCard, deck: MemoryCardSet, colors: CardColors, size: Float, maxLines: Int) {
-    val written = memory.titleSource != CardTitleSource.None
+private fun CardTitle(memory: MemoryCard, colors: CardColors, size: Float, maxLines: Int) {
     Text(
         text = memory.headline,
+        // every title in the sans, written or not (owner 2026-12-18: the serif is for the listener's words only);
         // balanced lines (no lone last character: 小城女孩的 / 笨拙勇气, not 小城女孩的笨拙勇 / 气)
-        style = if (written) {
-            style(deck.serif, FontWeight.SemiBold, size, 1.28f)
-        } else {
-            style(GoogleSansFlex, FontWeight.SemiBold, size, 1.22f, -0.2f)
-        }.copy(lineBreak = LineBreak.Heading),
+        style = style(GoogleSansFlex, FontWeight.SemiBold, size, 1.22f, -0.2f).copy(lineBreak = LineBreak.Heading),
         color = colors.text,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,

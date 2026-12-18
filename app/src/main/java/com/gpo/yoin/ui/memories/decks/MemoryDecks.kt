@@ -112,6 +112,11 @@ internal data class MemoryDeckMotion(
      * the fill shrinks back into the deck and lets go.
      */
     val closing: Boolean = false,
+    /**
+     * System back's preview, 0..1 (MemoryDeckPredictiveBack): the cards around the one in view draw in toward it
+     * ([backPose]). Held through a fold that back started, so the fold leaves from that pose.
+     */
+    val back: Float = 0f,
 )
 
 internal class DeckLayout(
@@ -496,11 +501,13 @@ private fun MonthSection(
         Column {
             Text(
                 text = breakAtDashOnly(m.label),
+                // a section header in the sans (owner 2026-12-18: the serif is for the listener's words only)
                 style = style(
-                    deck.serif,
+                    GoogleSansFlex,
                     FontWeight.SemiBold,
                     if (big) (if (long) 28f else 34f) else (if (long) 21f else 27f),
                     1.2f,
+                    -0.2f,
                 ),
                 color = onSurface,
             )
@@ -531,11 +538,8 @@ private fun MonthSection(
                 Column {
                     Text(
                         text = memory.headline,
-                        style = if (memory.title != null) {
-                            style(deck.serif, FontWeight.SemiBold, if (big) 17f else 13.5f, 1.25f)
-                        } else {
-                            style(GoogleSansFlex, FontWeight.SemiBold, if (big) 16f else 13f, 1.25f)
-                        },
+                        // written or not, a title is in the sans (the serif is for the listener's words)
+                        style = style(GoogleSansFlex, FontWeight.SemiBold, if (big) 16f else 13f, 1.25f),
                         color = onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -672,12 +676,15 @@ private fun OpenDeck(
             val gone = clamp01(-d)
             // the stream shrinks the next card a little; a card leaving shrinks more and fades, unless the page shows
             // both neighbours, where the one before waits like the one after
-            val ss = if (l.peekBoth) 1f - 0.06f * min(kotlin.math.abs(d), 1f) else 1f - 0.06f * min(ahead, 1f) - 0.1f * gone
+            val ss0 = if (l.peekBoth) 1f - 0.06f * min(kotlin.math.abs(d), 1f) else 1f - 0.06f * min(ahead, 1f) - 0.1f * gone
+            // back's preview: the cards around the one in view draw in toward it, never up the page
+            val pose = backPose(d, motion.back, l.fh * ss0, l.gap)
+            val ss = ss0 * pose.scale
             val sw = l.fw * ss
             val sh = l.fh * ss
             val sx = l.fx + (l.fw - sw) / 2
             // a card leaving the top shrinks toward its own foot
-            val inStream = l.top + (l.fh + l.gap) * d - motion.pull + if (d < 0f) l.fh - sh else 0.dp
+            val inStream = l.top + (l.fh + l.gap) * d - motion.pull + (if (d < 0f) l.fh - l.fh * ss0 else 0.dp) + pose.drop
             // folding, a card far above the screen starts from just above it (it was out of sight either way)
             val sy = if (closing) max(inStream, -l.fh) else inStream
             // fan: each card a beat after the one above; folding, the one in focus goes first and the rest a beat
@@ -823,7 +830,7 @@ private fun OpenBar(
         Spacer(Modifier.width(8.dp))
         Text(
             text = m.label,
-            style = style(deck.serif, FontWeight.SemiBold, if (l.wide) 26f else 22f, 1.2f),
+            style = style(GoogleSansFlex, FontWeight.SemiBold, if (l.wide) 26f else 22f, 1.2f, -0.2f),
             color = tint.text,
         )
         Spacer(Modifier.width(8.dp))
@@ -914,6 +921,39 @@ private fun EndHint(m: Month, l: DeckLayout, tint: CardColors, motion: MemoryDec
 }
 
 internal val CollapseAt = 56.dp
+
+/** Back's preview at its fullest: the cards before and after the one in view scale to 1 − this. */
+internal const val BackNeighbourShrink = 0.16f
+
+/** ... and the one in view, a hair (about its foot, so it only gives downward). */
+internal const val BackFocusShrink = 0.03f
+
+/** How much of the gap to the card in view a card above it closes. */
+internal const val BackGapClose = 0.75f
+
+/** A stream card's pose under back's preview: its scale, and how far it moves down. */
+internal data class BackPose(val scale: Float, val drop: Dp)
+
+/**
+ * Back's preview ([MemoryDeckMotion.back] = [back], 0..1) for a stream card [d] cards from the one in view, whose
+ * height in the stream is [h] and whose gap to the next is [gap]. The one in view shrinks a hair about its foot;
+ * the cards after it shrink about their top (toward it) and stay where they start; the cards before it shrink
+ * about their foot and come down to close most of the gap. Nothing moves up the page: [BackPose.drop] is never
+ * negative, and a card's top only goes up where it shrinks below a card that stays.
+ */
+internal fun backPose(d: Float, back: Float, h: Dp, gap: Dp): BackPose {
+    val b = clamp01(back)
+    if (b == 0f) return BackPose(1f, 0.dp)
+    val near = min(kotlin.math.abs(d), 1f)
+    val shrink = b * lerp(BackFocusShrink, BackNeighbourShrink, near)
+    // what goes from the height: taken off the top for the card in view and those before it (their foot stays),
+    // off the foot for those after it (their top stays); between the two, a mix
+    val footPivot = if (d <= 0f) 1f else clamp01(1f - d)
+    val fromTop = h * shrink * footPivot
+    // the cards before come down onto the one in view, which itself sinks a hair
+    val above = if (d < 0f) (gap * BackGapClose + h * BackFocusShrink) * b * near else 0.dp
+    return BackPose(1f - shrink, fromTop + above)
+}
 
 /** The hint's size for a pull: 1 at rest, 1.12 at [CollapseAt] (eased in), then a rubber band toward 1.18. */
 internal fun hintScale(pull: Dp): Float {
