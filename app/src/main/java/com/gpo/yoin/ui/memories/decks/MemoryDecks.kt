@@ -60,10 +60,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
+import coil3.compose.AsyncImage
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.SeamTop
+import com.gpo.yoin.ui.component.seamDissolve
+import com.gpo.yoin.ui.component.seamDissolveViewport
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.detail.DetailBackButton
 import com.gpo.yoin.ui.detail.DetailBackButtonFace
 import com.gpo.yoin.ui.theme.ContinuousRoundedCornerShape
@@ -353,8 +359,9 @@ internal fun MemoryDecksFrame(
     pressed: Int? = null,
     actions: MemoryDecksActions? = null,
 ) {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
+    BoxWithConstraints(Modifier.fillMaxSize().background(scheme.surface)) {
         val width = maxWidth
         val l = remember(width, maxHeight) { deckLayout(width, maxHeight) }
         val locale = LocalConfiguration.current.locales[0]
@@ -364,7 +371,7 @@ internal fun MemoryDecksFrame(
         val window by remember(screen) { derivedStateOf { (listScroll() / screen).toInt() } }
         val opened = open?.let(all::get)
         val t = if (opened == null) 0f else motion.t
-        val first = opened?.let { cardColors(deck.art(it.cards.first()).palette, dark) }
+        val first = opened?.let { stageColors(deck.art(it.cards.first()).palette, dark, scheme) }
 
         // opening, the list fades under the growing fill; folding, it comes back (a fade and a short rise) only as
         // the deck lands. The open deck's own cards are drawn in flight.
@@ -386,19 +393,27 @@ internal fun MemoryDecksFrame(
                 // a deck open, the list under it is out of reach
                 .then(if (opened != null) Modifier.clearAndSetSemantics {} else Modifier),
         ) {
-            Box(Modifier.fillMaxSize().graphicsLayer { translationY = -listScroll() }) {
-                val density = LocalDensity.current
-                all.forEachIndexed { i, m ->
-                    val top = with(density) { m.y.toPx() }
-                    val bottom = with(density) { (m.y + l.deckHeight(m.cards.size)).toPx() }
-                    if (bottom < (window - 1) * screen || top > (window + 2) * screen) return@forEachIndexed
-                    key(m.label, m.cards.first().key) {
-                        MonthSection(
-                            m, deck, l, dark,
-                            cardsHidden = m === opened && t > 0f,
-                            pressed = pressed == i,
-                            onOpen = actions?.let { a -> { a.openDeck(i) } },
-                        )
+            // the bar is see-through: the decks meet it at the app's scroll edge (Settings › Motion › Scroll
+            // edge, as Library and Settings do), not under a band of page colour
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .seamDissolveViewport(top = SeamTop.Chrome, topInset = listBarHeight(l)) { listScroll() },
+            ) {
+                Box(Modifier.fillMaxSize().graphicsLayer { translationY = -listScroll() }) {
+                    val density = LocalDensity.current
+                    all.forEachIndexed { i, m ->
+                        val top = with(density) { m.y.toPx() }
+                        val bottom = with(density) { (m.y + l.deckHeight(m.cards.size)).toPx() }
+                        if (bottom < (window - 1) * screen || top > (window + 2) * screen) return@forEachIndexed
+                        key(m.label, m.cards.first().key) {
+                            MonthSection(
+                                m, deck, l, dark,
+                                cardsHidden = m === opened && t > 0f,
+                                pressed = pressed == i,
+                                onOpen = actions?.let { a -> { a.openDeck(i) } },
+                            )
+                        }
                     }
                 }
             }
@@ -413,15 +428,11 @@ internal fun MemoryDecksFrame(
     }
 }
 
+/** Where the list's scroll edge runs: just under the bar's back button (the decks start below it at rest). */
+private fun listBarHeight(l: DeckLayout): Dp = if (l.wide) 88.dp else 76.dp
+
 @Composable
 private fun ListBar(deck: MemoryCardSet, l: DeckLayout, onBack: (() -> Unit)?) {
-    val surface = MaterialTheme.colorScheme.surface
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(if (l.wide) 104.dp else 80.dp)
-            .background(Brush.verticalGradient(0f to surface, 0.75f to surface, 1f to surface.copy(alpha = 0f))),
-    )
     Row(
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 24.dp, top = if (l.wide) 28.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -481,6 +492,7 @@ private fun MonthSection(
                         }
                     }
                 }
+                .seamDissolve()
                 .graphicsLayer {
                     val s = 1f - 0.05f * press
                     scaleX = s
@@ -499,23 +511,19 @@ private fun MonthSection(
         // a long name (a range across years, a week) steps down a size and may take two lines
         val long = m.label.length > 7
         Column {
+            val nameSize = if (big) (if (long) 28f else 34f) else (if (long) 21f else 27f)
             Text(
                 text = breakAtDashOnly(m.label),
                 // a section header in the sans (owner 2026-12-18: the serif is for the listener's words only)
-                style = style(
-                    GoogleSansFlex,
-                    FontWeight.SemiBold,
-                    if (big) (if (long) 28f else 34f) else (if (long) 21f else 27f),
-                    1.2f,
-                    -0.2f,
-                ),
+                style = style(GoogleSansFlex, FontWeight.SemiBold, nameSize, 1.2f, -0.2f),
                 color = onSurface,
+                modifier = Modifier.seamFade(nameSize.sp),
             )
             Text(
                 text = pluralStringResource(R.plurals.memory_decks_cards, m.cards.size, m.cards.size),
                 style = style(GoogleSansFlex, FontWeight.Medium, if (big) 15f else 13f, 1.2f),
                 color = variant,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = 4.dp).seamFade(),
             )
         }
         Spacer(Modifier.height(if (big) 24.dp else 18.dp))
@@ -525,14 +533,27 @@ private fun MonthSection(
                 Modifier.padding(bottom = if (big) 14.dp else 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val bitmap = deck.art(memory).cover
+                val art = deck.art(memory)
                 Box(
                     Modifier
                         .size(l.thumb)
+                        .seamDissolve()
                         .clip(ContinuousRoundedCornerShape(if (big) 10.dp else 8.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 ) {
-                    if (bitmap != null) Image(bitmap, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    // the decoded cover (samples, renders), else the cover's URL as the deck's own cards load it
+                    // (the live page only has the URL: a bitmap-only thumbnail stayed an empty square)
+                    val bitmap = art.cover
+                    if (bitmap != null) {
+                        Image(bitmap, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    } else if (art.url != null) {
+                        AsyncImage(
+                            model = art.url,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
                 Spacer(Modifier.width(if (big) 14.dp else 10.dp))
                 Column {
@@ -543,6 +564,7 @@ private fun MonthSection(
                         color = onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.seamFade(),
                     )
                     Text(
                         text = memory.album.artist,
@@ -550,6 +572,7 @@ private fun MonthSection(
                         color = variant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.seamFade(),
                     )
                 }
             }
@@ -559,6 +582,7 @@ private fun MonthSection(
                 text = stringResource(R.string.memory_decks_more, rest.size - 3),
                 style = style(GoogleSansFlex, FontWeight.Medium, if (big) 14f else 12f, 1.2f),
                 color = variant,
+                modifier = Modifier.seamFade(),
             )
         }
         if (rest.isEmpty()) {
@@ -566,6 +590,7 @@ private fun MonthSection(
                 text = dayLabel(dateOf(m.cards.first().at, deck), deck.today),
                 style = style(GoogleSansFlex, FontWeight.Medium, if (big) 15f else 13f, 1.2f),
                 color = variant,
+                modifier = Modifier.seamFade(),
             )
         }
     }
@@ -758,7 +783,7 @@ private fun OpenDeck(
                     // the full face stays solid underneath; the small face fades off on top of it (never see-through)
                     if (small < 1f) {
                         FaceIn(l.fw, l.fh, w, h) {
-                            MemoryStreamCard(memory, deck, colors, l.full, l.fw, l.fh, l.wide)
+                            MemoryStreamCard(memory, deck, streamColors(memory, colors), l.full, l.fw, l.fh, l.wide)
                             DeckVeil(veilDepth, colors, l.full, l.fw, l.fh, dark, tint.page)
                         }
                     }
@@ -774,7 +799,8 @@ private fun OpenDeck(
         val chrome = if (closing) 1f - emphasized(phase(u, 0f, 0.2f)) else emphasized(phase(t, 0.68f, 0.32f))
         if (chrome > 0f) {
             // folding, the bar fades under the cards (never over them: they would look cut at the top)
-            OpenBar(m, deck, l, tint, p, chrome, z = if (closing) -50f else 30f, onBack = actions?.fold?.takeIf { !closing })
+            OpenBar(m, l, tint, chrome, z = if (closing) -50f else 30f, onBack = actions?.fold?.takeIf { !closing })
+            PageRail(m, l, tint, p, chrome, z = if (closing) -50f else 30f, width = width)
             // the hint is the gesture's; the fold is each card's action and the bar's back button
             Box(Modifier.clearAndSetSemantics {}) { EndHint(m, l, tint, motion, chrome, width) }
         }
@@ -798,14 +824,12 @@ private fun FaceIn(fw: Dp, fh: Dp, w: Dp, h: Dp, alpha: Float = 1f, content: @Co
     ) { content() }
 }
 
-/** The open month's bar: close, the month and its count, and a dot for each card. */
+/** The open month's bar: close, the month and its count. */
 @Composable
 private fun OpenBar(
     m: Month,
-    deck: MemoryCardSet,
     l: DeckLayout,
     tint: CardColors,
-    position: Float,
     alpha: Float,
     z: Float,
     onBack: (() -> Unit)?,
@@ -840,18 +864,50 @@ private fun OpenBar(
             color = tint.ink.copy(alpha = 0.72f),
             modifier = Modifier.weight(1f),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            m.cards.indices.forEach { i ->
-                val near = clamp01(1f - kotlin.math.abs(i - position))
-                Box(
-                    Modifier
-                        .size(width = 6.dp + 12.dp * near, height = 6.dp)
-                        .background(lerp(tint.muted.copy(alpha = 0.55f), tint.ink, near), CircleShape),
-                )
-            }
+    }
+}
+
+/**
+ * Where the stream is in the open month: a dot per card down the page's end edge, centred on the card in focus,
+ * the one in view drawn long. The stream runs down the page, so its marker does too (owner 2026-12-19: not a row
+ * in the bar's corner). A long month packs its dots closer so the rail stays within the card's height.
+ */
+@Composable
+private fun PageRail(m: Month, l: DeckLayout, tint: CardColors, position: Float, alpha: Float, z: Float, width: Dp) {
+    val n = m.cards.size
+    if (n < 2) return
+    // a dot and the gap after it; the one in view is two units longer
+    val unit = min(RailUnit, (l.fh - RailUnit * 2) / (n + 1))
+    val dot = unit / 2
+    val length = dot * n + dot * (n - 1) + unit * 2
+    // in the margin beside the card, at most [RailInset] from the page's edge
+    val margin = width - (l.fx + l.fw)
+    val x = width - min(margin / 2, RailInset) - dot / 2
+    val y = l.top + l.fh / 2 - length / 2
+    Column(
+        Modifier
+            .zIndex(z)
+            .offset(x = x, y = y)
+            .graphicsLayer { this.alpha = alpha }
+            .clearAndSetSemantics {},
+        verticalArrangement = Arrangement.spacedBy(dot),
+    ) {
+        m.cards.indices.forEach { i ->
+            val near = clamp01(1f - kotlin.math.abs(i - position))
+            Box(
+                Modifier
+                    .size(width = dot, height = dot + unit * 2 * near)
+                    .background(lerp(tint.muted.copy(alpha = 0.55f), tint.ink, near), CircleShape),
+            )
         }
     }
 }
+
+/** The rail's dot plus the gap after it, for a month that fits; a longer one packs them closer. */
+private val RailUnit = 12.dp
+
+/** How far the rail sits in from the page's end edge, at most (a phone's margin is narrower: it centres in it). */
+private val RailInset = 24.dp
 
 /**
  * Under the month's last card: the way back to the list. Pulled past [CollapseAt] it turns solid and says

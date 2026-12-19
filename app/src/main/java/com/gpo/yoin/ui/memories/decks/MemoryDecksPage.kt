@@ -313,7 +313,7 @@ internal fun MemoryDecksPage(
         Box(Modifier.fillMaxSize().then(if (open == null) listModifier else streamModifier)) {
             // the open deck's fill runs on up behind the status bar (the frame draws the rest of it)
             open?.let(all::getOrNull)?.takeIf { t > 0f }?.let { m ->
-                val fill = cardColors(deck.art(m.cards.first()).palette, dark).page
+                val fill = stageColors(deck.art(m.cards.first()).palette, dark, MaterialTheme.colorScheme).page
                 val grow = fillGrow(motion, m.cards.size)
                 Box(
                     Modifier
