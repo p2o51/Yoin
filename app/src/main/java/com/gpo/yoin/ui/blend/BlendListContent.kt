@@ -2,6 +2,18 @@
 
 package com.gpo.yoin.ui.blend
 
+import androidx.compose.ui.platform.LocalFocusManager
+import com.gpo.yoin.ui.newname.NewNameCover
+import com.gpo.yoin.ui.newname.NewNameDraftEffects
+import com.gpo.yoin.ui.newname.NewNameDraftState
+import com.gpo.yoin.ui.newname.NewNameDraftTitle
+import com.gpo.yoin.ui.newname.NewNameEntry
+import com.gpo.yoin.ui.newname.NewNameKind
+import com.gpo.yoin.ui.newname.NewNameVariant
+import com.gpo.yoin.ui.newname.newNameDraftBounds
+import com.gpo.yoin.ui.newname.newNameTapAway
+import com.gpo.yoin.ui.newname.rememberNewNameDraftState
+import com.gpo.yoin.ui.newname.rememberNewNameVariant
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -102,6 +114,17 @@ internal fun BlendListContent(
     modifier: Modifier = Modifier,
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
+    // YOI-146 prototypes (a debug build's Labs switch; release = the dialog): how New Blend is named.
+    val newNameVariant = rememberNewNameVariant()
+    val draft = rememberNewNameDraftState()
+    val startCreate: () -> Unit = {
+        if (newNameVariant == NewNameVariant.InPlace) {
+            draft.start()
+        } else {
+            showCreateDialog = true
+        }
+    }
+    NewNameDraftEffects(state = draft, listKey = (state as? BlendListUiState.Ready)?.blends)
     var renameTarget by remember { mutableStateOf<BlendSummary?>(null) }
     var deleteTarget by remember { mutableStateOf<BlendSummary?>(null) }
 
@@ -113,9 +136,9 @@ internal fun BlendListContent(
         }
 
         is BlendListUiState.Ready -> {
-            if (state.blends.isEmpty()) {
+            if (state.blends.isEmpty() && !draft.shown) {
                 BlendListEmptyState(
-                    onCreateClick = { showCreateDialog = true },
+                    onCreateClick = startCreate,
                     modifier = modifier,
                 )
             } else {
@@ -124,7 +147,9 @@ internal fun BlendListContent(
                     coverResolver = coverResolver,
                     nowMs = nowMs,
                     onBlendClick = onBlendClick,
-                    onCreateClick = { showCreateDialog = true },
+                    onCreateClick = startCreate,
+                    draft = draft,
+                    onCreateDraft = onCreateBlend,
                     onRenameRequest = { renameTarget = it },
                     onDeleteRequest = { deleteTarget = it },
                     modifier = modifier,
@@ -133,7 +158,16 @@ internal fun BlendListContent(
         }
     }
 
-    if (showCreateDialog) {
+    NewNameEntry(
+        kind = NewNameKind.Blend,
+        variant = newNameVariant,
+        open = showCreateDialog,
+        onDismiss = { showCreateDialog = false },
+        onCreate = { title ->
+            showCreateDialog = false
+            onCreateBlend(title)
+        },
+    ) {
         BlendTitleDialog(
             title = stringResource(R.string.blend_create_title),
             confirmLabel = stringResource(R.string.blend_create_confirm),
@@ -244,10 +278,16 @@ private fun BlendListBody(
     onRenameRequest: (BlendSummary) -> Unit,
     onDeleteRequest: (BlendSummary) -> Unit,
     modifier: Modifier = Modifier,
+    draft: NewNameDraftState? = null,
+    onCreateDraft: (String) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     val haptics = rememberYoinHaptics()
     val bottomPadding = floatingBottomGroupContentPadding()
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(draft?.drafting) {
+        if (draft?.drafting == true) listState.animateScrollToItem(0)
+    }
 
     LazyColumn(
         state = listState,
@@ -255,7 +295,8 @@ private fun BlendListBody(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier
             .fillMaxSize()
-            .seamDissolveViewport(top = SeamTop.Chrome) { listState.seamScrolledPx() },
+            .seamDissolveViewport(top = SeamTop.Chrome) { listState.seamScrolledPx() }
+            .then(if (draft != null) Modifier.newNameTapAway(draft, onTapAway = focusManager::clearFocus) else Modifier),
     ) {
         item(key = "blend-list-header") {
             Row(
@@ -290,6 +331,19 @@ private fun BlendListBody(
             }
         }
 
+        if (draft?.shown == true) {
+            item(key = "blend-new-draft") {
+                BlendDraftCard(
+                    state = draft,
+                    onCreate = { title ->
+                        haptics.performConfirm()
+                        onCreateDraft(title)
+                    },
+                    modifier = Modifier.animateItem().seamDissolve(),
+                )
+            }
+        }
+
         items(items = blends, key = { it.id }) { summary ->
             BlendSummaryCard(
                 summary = summary,
@@ -302,6 +356,44 @@ private fun BlendListBody(
                 onRename = { onRenameRequest(summary) },
                 onDelete = { onDeleteRequest(summary) },
                 modifier = Modifier.seamDissolve(),
+            )
+        }
+    }
+}
+
+/**
+ * YOI-146 B: the new Blend on a card of its own at the top of the list, as its summary card will look: the cover
+ * its name makes and the name typed where the title sits. Done or a tap elsewhere creates it (and opens it, as
+ * creating always has), back or an empty name takes it away.
+ */
+@Composable
+private fun BlendDraftCard(
+    state: NewNameDraftState,
+    onCreate: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = YoinContainerShapes.Card,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 0.dp,
+        modifier = modifier.fillMaxWidth().newNameDraftBounds(state),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NewNameCover(
+                name = state.pendingName ?: state.name,
+                kind = NewNameKind.Blend,
+                modifier = Modifier.size(64.dp),
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+            NewNameDraftTitle(
+                state = state,
+                kind = NewNameKind.Blend,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                onCreate = onCreate,
+                modifier = Modifier.weight(1f),
             )
         }
     }

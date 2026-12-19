@@ -15,7 +15,16 @@ import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.enableYoinEdgeToEdge
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
+import com.gpo.yoin.data.blend.BlendCoverRef
+import com.gpo.yoin.data.blend.BlendSummary
+import com.gpo.yoin.ui.blend.BlendCoverResolver
+import com.gpo.yoin.ui.blend.BlendListContent
+import com.gpo.yoin.ui.blend.BlendListUiState
+import com.gpo.yoin.ui.library.LibraryBlendChip
+import com.gpo.yoin.ui.library.LibraryBlendSlot
 import com.gpo.yoin.ui.library.LibraryContent
+import com.gpo.yoin.ui.newname.LocalNewNameVariantOverride
+import com.gpo.yoin.ui.newname.NewNameVariant
 import com.gpo.yoin.ui.library.LibrarySort
 import com.gpo.yoin.ui.library.LibrarySorter
 import com.gpo.yoin.ui.library.LibraryTab
@@ -40,6 +49,10 @@ import java.util.Locale
  *   adb shell am start -n com.gpo.yoin/com.gpo.yoin.debug.LibraryScreenshotActivity --es tab Albums
  * Chips, the ✕ and the sort menu work on the fake data (no network), so the
  * reorder springs can be watched.
+ * YOI-146: "newname" (Dialog / Sheet / InPlace / Page) fixes the naming prototype; New playlist then adds a
+ * fake playlist here (no account is written). "blend" true adds the Blend chip, on, with fake Blends whose New
+ * Blend adds one here too:
+ *   adb shell am start -n com.gpo.yoin/com.gpo.yoin.debug.LibraryScreenshotActivity --es tab Playlists --es newname Sheet
  */
 class LibraryScreenshotActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,13 +62,50 @@ class LibraryScreenshotActivity : ComponentActivity() {
             ?.let { raw -> LibraryTab.entries.firstOrNull { it.name == raw } }
             ?: LibraryTab.All
         val initial = fakeState(tab)
+        val newName = intent.getStringExtra("newname")
+            ?.let { raw -> NewNameVariant.entries.firstOrNull { it.name == raw } }
+        val withBlend = intent.getBooleanExtra("blend", false)
         setContent {
             // 对齐生产环境：QA 台也提供窗口信息，Medium/Wide 分支才可验。
             val windowInfo = rememberYoinWindowInfo()
             var state by remember { mutableStateOf(initial.sorted()) }
-            CompositionLocalProvider(LocalYoinWindowInfo provides windowInfo) {
+            var blends by remember { mutableStateOf(fakeBlends()) }
+            var blendOn by remember { mutableStateOf(withBlend) }
+            val blendResolver = remember { BlendCoverResolver { _, ref, _ -> (ref as? CoverRef.Url)?.url } }
+            val blendSlot = if (!withBlend) {
+                null
+            } else {
+                LibraryBlendSlot(LibraryBlendChip(selected = blendOn, onSelectedChange = { blendOn = it })) { modifier ->
+                    BlendListContent(
+                        state = BlendListUiState.Ready(blends),
+                        coverResolver = blendResolver,
+                        nowMs = System.currentTimeMillis(),
+                        onBlendClick = {},
+                        onCreateBlend = { title -> blends = listOf(fakeBlend("new-${blends.size}", title, 0)) + blends },
+                        onRenameBlend = { _, _ -> },
+                        onDeleteBlend = { _, _ -> },
+                        modifier = modifier,
+                    )
+                }
+            }
+            CompositionLocalProvider(
+                LocalYoinWindowInfo provides windowInfo,
+                LocalNewNameVariantOverride provides newName,
+            ) {
                 YoinTheme {
                     LibraryContent(
+                        blend = blendSlot,
+                        onCreatePlaylist = { name ->
+                            val made = Playlist(
+                                id = MediaId.subsonic("new-${state.playlists.orEmpty().size}"),
+                                name = name,
+                                owner = "51",
+                                coverArt = null,
+                                songCount = 0,
+                                durationSec = 0,
+                            )
+                            state = state.copy(playlists = listOf(made) + state.playlists.orEmpty()).sorted()
+                        },
                         uiState = state,
                         onTabSelected = { picked -> state = state.copy(selectedTab = picked) },
                         onSortSelected = { view, sort ->
@@ -224,6 +274,29 @@ class LibraryScreenshotActivity : ComponentActivity() {
                 .filterKeys { it != LibraryTab.Songs && it != LibraryTab.Favorites }
         )
     }
+
+    private fun fakeBlend(id: String, title: String, i: Int): BlendSummary = BlendSummary(
+        id = id,
+        title = title,
+        blockCount = if (i == 0) 0 else 2 + i,
+        trackCount = if (i == 0) 0 else 24 + i * 7,
+        coverRefs = if (i == 0) {
+            emptyList()
+        } else {
+            (0 until 4).map { k ->
+                BlendCoverRef(MediaId.PROVIDER_SUBSONIC, null, swatchCover("blend$i$k", 0xFF378ADD.toInt() + k * 0x221100))
+            }
+        },
+        providers = if (i == 0) emptySet() else setOf(MediaId.PROVIDER_SUBSONIC, MediaId.PROVIDER_APPLE_MUSIC),
+        createdAt = 0L,
+        updatedAt = 0L,
+        lastRefreshedAt = 0L,
+    )
+
+    private fun fakeBlends(): List<BlendSummary> = listOf(
+        fakeBlend("b1", "Late night mix", 1),
+        fakeBlend("b2", "通勤", 2),
+    )
 
     private fun libraryDate(month: Int, day: Int): String =
         String.format(Locale.ROOT, "2026-%02d-%02dT00:00:00Z", month, day)
