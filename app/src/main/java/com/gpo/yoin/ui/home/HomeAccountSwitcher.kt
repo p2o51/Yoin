@@ -1155,7 +1155,9 @@ internal fun HomeAccountSwitcherDialog(
     onAvatarTaken: () -> Unit = {},
     onAvatarHandedBack: (landedInHeader: Boolean) -> Unit = {},
     // The picked row's selection: the card's own springs, which its close waits on.
-    selection: HomeAccountSelection = remember { HomeAccountSelection() }
+    selection: HomeAccountSelection = remember { HomeAccountSelection() },
+    // A picker's card (YOI-146, the @ and Blend pickers): the accounts alone, nothing that leaves the picker.
+    pickOnly: Boolean = false,
 ) {
     // The card closes the way it opened: the profile it opened under holds
     // until the window goes. It can flip while the card is up — Home's
@@ -1392,6 +1394,7 @@ internal fun HomeAccountSwitcherDialog(
                     needsReconnect = needsReconnect,
                     reconnecting = reconnecting,
                     onReconnect = onReconnect,
+                    pickOnly = pickOnly,
                     // The big avatar stays hidden while its twin flies in, and reports where it is.
                     // A switch's flight is the picked row's: the big one (the old account) goes with the contents.
                     avatarModifier = Modifier
@@ -1524,7 +1527,9 @@ private fun HomeAccountCard(
     // The account in use needs its owner: Reconnect beside Manage accounts.
     needsReconnect: Boolean = false,
     reconnecting: Boolean = false,
-    onReconnect: () -> Unit = {}
+    onReconnect: () -> Unit = {},
+    // The accounts alone: no Manage accounts, Add account, Settings or Feedback.
+    pickOnly: Boolean = false,
 ) {
     // Taken only while the card takes input.
     fun gated(action: () -> Unit): () -> Unit = { if (enabled) action() }
@@ -1578,7 +1583,8 @@ private fun HomeAccountCard(
             // use needs its owner: it opens and closes its width on the
             // spatial spring and fades on the effects spring. A row that wraps
             // under a large font rather than clip.
-            FlowRow(
+            if (pickOnly) Spacer(Modifier.size(16.dp))
+            if (!pickOnly) FlowRow(
                 modifier = Modifier.padding(top = 12.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1623,14 +1629,17 @@ private fun HomeAccountCard(
                         }
                     }
                 }
-                item(key = "add") {
-                    SettingsItem(
-                        icon = YoinSymbols.Add,
-                        title = stringResource(R.string.home_account_add),
-                        onClick = gated(onAddAccount),
-                    )
+                if (!pickOnly) {
+                    item(key = "add") {
+                        SettingsItem(
+                            icon = YoinSymbols.Add,
+                            title = stringResource(R.string.home_account_add),
+                            onClick = gated(onAddAccount),
+                        )
+                    }
                 }
             }
+            if (pickOnly) return@Column
             Spacer(Modifier.size(12.dp))
             SettingsSegments {
                 item(key = "settings") {

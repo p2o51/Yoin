@@ -60,8 +60,12 @@ private val SearchChipOrder = listOf(
  * Full bleed — it scrolls under the surface's edges with the scroll-aware fade — while its resting first chip sits
  * on the results' left edge.
  *
+ * The pickers that search the same library (YOI-146: the note's @ picker, Blend's add sources) use this row too,
+ * with the chips that name what they can pick.
+ *
  * @param showInbox whether the Inbox has a chip (it does wherever Library has its Inbox).
  * @param showBlend whether Blend has a chip (Labs Blend on, as in Library).
+ * @param clearable whether no chip on (All) is a choice: false keeps one on (Blend's Playlists | Songs), no ✕.
  */
 @Composable
 internal fun LibrarySearchChipRow(
@@ -77,12 +81,13 @@ internal fun LibrarySearchChipRow(
     modifier: Modifier = Modifier,
     showInbox: Boolean = false,
     showBlend: Boolean = false,
+    clearable: Boolean = true,
 ) {
     val haptics = rememberYoinHaptics()
     // The search surface is a step brighter than Library's page (M3's surfaceContainerHigh), so the chips at rest
     // are too: the same step up from what is under them as Library's.
     val rest = MaterialTheme.colorScheme.surfaceContainerHighest
-    val filtered = extra != null || selectedFilter != LibrarySearchFilter.All
+    val filtered = clearable && (extra != null || selectedFilter != LibrarySearchFilter.All)
     val clear = {
         haptics.performTick()
         if (extra != null) onExtraSelected(null)
@@ -175,9 +180,11 @@ internal fun LibrarySearchChipRow(
                                 label = filter.searchChipLabel(),
                                 selected = on,
                                 onClick = {
-                                    haptics.performTick()
-                                    if (extra != null) onExtraSelected(null)
-                                    onFilterSelected(if (on) LibrarySearchFilter.All else filter)
+                                    if (!on || clearable) {
+                                        haptics.performTick()
+                                        if (extra != null) onExtraSelected(null)
+                                        onFilterSelected(if (on) LibrarySearchFilter.All else filter)
+                                    }
                                 },
                                 restContainer = rest,
                             )

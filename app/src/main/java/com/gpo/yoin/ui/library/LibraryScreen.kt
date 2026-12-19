@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,7 +44,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -64,7 +64,6 @@ import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Composable
@@ -161,8 +160,6 @@ import com.gpo.yoin.ui.component.ExpressiveBackdropArtwork
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.ExpressivePageBackground
 import com.gpo.yoin.ui.component.ExpressiveSectionPanel
-import com.gpo.yoin.ui.component.ExpressiveSegmentChip
-import com.gpo.yoin.ui.component.ExpressiveSegmentRow
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.durationMetaGroup
 import com.gpo.yoin.ui.component.MetaLine
@@ -1722,95 +1719,6 @@ private fun LibraryFilterChips(
     )
 }
 
-/**
- * The search surface's one filter row: the scope pair (catalog | library,
- * only where the provider searches a catalog), a hairline, then the result
- * types. Full bleed — it scrolls under the surface's edges with the
- * scroll-aware fade — while its resting first chip sits on the results'
- * left edge.
- */
-@Composable
-internal fun LibrarySearchFilterRow(
-    catalogScope: LibrarySearchScope?,
-    selectedScope: LibrarySearchScope,
-    onScopeSelected: (LibrarySearchScope) -> Unit,
-    filters: List<LibrarySearchFilter>,
-    selectedFilter: LibrarySearchFilter,
-    onFilterSelected: (LibrarySearchFilter) -> Unit,
-    fillCanvas: Boolean,
-    modifier: Modifier = Modifier
-) {
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        // Where libraryPageWidth puts the results column, plus the rows' own 16dp.
-        val columnStart = if (fillCanvas) 16.dp else ((maxWidth - YoinPageWidths.Feed) / 2).coerceAtLeast(0.dp)
-        ExpressiveSegmentRow(contentPadding = PaddingValues(horizontal = columnStart + 16.dp)) {
-            if (catalogScope != null) {
-                Row(
-                    modifier = Modifier.selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(catalogScope, LibrarySearchScope.CurrentLibrary).forEach { scope ->
-                        ExpressiveSegmentChip(
-                            label = scope.chipLabel(),
-                            selected = scope == selectedScope,
-                            onClick = { onScopeSelected(scope) }
-                        )
-                    }
-                }
-                VerticalDivider(
-                    modifier = Modifier
-                        .height(SearchFilterDividerHeight)
-                        .align(Alignment.CenterVertically),
-                    thickness = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant
-                )
-            }
-            Row(
-                modifier = Modifier.selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                filters.forEach { filter ->
-                    ExpressiveSegmentChip(
-                        label = filter.chipLabel(),
-                        selected = filter == selectedFilter,
-                        onClick = { onFilterSelected(filter) }
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** The hairline between the scope pair and the type chips: about the chips' label height. */
-private val SearchFilterDividerHeight = 24.dp
-
-@Preview(showBackground = true, backgroundColor = 0xFF1C1B1F, widthDp = 400)
-@Composable
-private fun LibrarySearchFilterRowPreview() {
-    YoinTheme {
-        LibrarySearchFilterRow(
-            catalogScope = LibrarySearchScope.SpotifyGlobal,
-            selectedScope = LibrarySearchScope.SpotifyGlobal,
-            onScopeSelected = {},
-            filters = LibrarySearchFilter.entries,
-            selectedFilter = LibrarySearchFilter.Songs,
-            onFilterSelected = {},
-            fillCanvas = false,
-            modifier = Modifier.padding(vertical = 8.dp)
-        )
-    }
-}
-
-@Composable
-private fun LibrarySearchFilter.chipLabel(): String = when (this) {
-    LibrarySearchFilter.All -> stringResource(R.string.library_search_filter_all)
-    LibrarySearchFilter.Artists -> stringResource(R.string.library_search_section_artists)
-    LibrarySearchFilter.Albums -> stringResource(R.string.library_search_section_albums)
-    LibrarySearchFilter.Songs -> stringResource(R.string.library_search_section_songs)
-    LibrarySearchFilter.Playlists -> stringResource(R.string.library_search_section_playlists)
-    LibrarySearchFilter.Memories -> stringResource(R.string.library_search_filter_memories)
-}
-
 // Wide 桌面头排的搜索 pill 宽度上限(mockup 360px 直译;M3 搜索栏本身的
 // min width 也是 360dp,两者相等 → pill 恒为 360dp)。
 private val LibraryWideSearchBarMaxWidth = 360.dp
@@ -1921,13 +1829,6 @@ private fun LibrarySearchScope.placeholder(): String = when (this) {
     LibrarySearchScope.SpotifyGlobal -> stringResource(R.string.library_search_placeholder_spotify)
     LibrarySearchScope.AppleMusicGlobal -> stringResource(R.string.library_search_placeholder_apple_music)
     LibrarySearchScope.CurrentLibrary -> stringResource(R.string.library_search_placeholder_library)
-}
-
-@Composable
-private fun LibrarySearchScope.chipLabel(): String = when (this) {
-    LibrarySearchScope.SpotifyGlobal -> stringResource(R.string.library_search_scope_spotify)
-    LibrarySearchScope.AppleMusicGlobal -> stringResource(R.string.library_search_scope_apple_music)
-    LibrarySearchScope.CurrentLibrary -> stringResource(R.string.library_search_scope_library)
 }
 
 // ── Tab content composables ─────────────────────────────────────────────
@@ -2055,16 +1956,20 @@ internal fun CreatePlaylistDialog(
     )
 }
 
+/** One playlist as Library and Search list it; [trailingContent] at the row's end (a picker's add button). */
 @Composable
-private fun PlaylistListItem(
+internal fun PlaylistListItem(
     playlist: Playlist,
     onClick: () -> Unit,
     coverArtUrl: String?,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    trailingContent: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().handPointer(),
+        enabled = enabled,
+        modifier = modifier.fillMaxWidth().handPointer(enabled = enabled),
         shape = YoinContainerShapes.ListRow,
         color = androidx.compose.ui.graphics.Color.Transparent,
         tonalElevation = 0.dp,
@@ -2101,6 +2006,7 @@ private fun PlaylistListItem(
                 )
                 PlaylistMeta(playlist)
             }
+            trailingContent?.invoke(this)
         }
     }
 }
