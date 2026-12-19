@@ -15,10 +15,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * YOI-146 prototype: how a new playlist / Blend is named. [Dialog] is today's MD3 dialog (and the only one a
- * release build shows); A / B / C are the three prototypes 51 picks from, switched in a debug build's Labs page.
- * The creation itself (LibraryMutationCoordinator.createPlaylist, BlendListViewModel.createBlend) is the same for
- * all four: only how the name is typed differs. Delete the file set ui/newname/ to throw the prototypes away.
+ * YOI-146: how a new Blend is named. Playlists settled on A ([NewNameSheet], Library and 加入播放列表 alike); Blend
+ * is still open, so it keeps the switch: [Dialog] is today's MD3 dialog (and the only one a release build shows),
+ * A / B / C the prototypes, switched in a debug build's Labs page. The creation itself
+ * (BlendListViewModel.createBlend) is the same for all four: only how the name is typed differs.
  */
 enum class NewNameVariant {
     /** Today's AlertDialog with an outlined field. */
@@ -39,7 +39,7 @@ enum class NewNameKind { Playlist, Blend }
 
 /**
  * The debug switch, kept in this device's preferences. A release build never reads it ([variant] is always
- * [NewNameVariant.Dialog]); one store per process, so the Labs page repaints Library at once.
+ * [NewNameVariant.Dialog]); one store per process, so the Labs page repaints the Blend list at once.
  */
 class NewNameLabStore private constructor(private val prefs: SharedPreferences?, private val debug: Boolean) {
     private val _variant = MutableStateFlow(

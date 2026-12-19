@@ -446,7 +446,7 @@
     <string name="labs_blend_title" translatable="false">Yoin Blend</string>
     <string name="labs_blend_summary">Combine songs and playlists from Apple Music and self-hosted servers (Navidrome / Subsonic) in a standalone Blend tab in Library.</string>
     <string name="labs_blend_note">Spotify is not supported yet due to client playback restrictions.</string>
-    <string name="labs_debug_new_name_title">Debug: naming a new playlist or Blend</string>
+    <string name="labs_debug_new_name_title">Debug: naming a new Blend</string>
     <string name="labs_debug_new_name_dialog">Dialog</string>
     <string name="labs_debug_new_name_sheet">A: Sheet</string>
     <string name="labs_debug_new_name_in_place">B: In place</string>

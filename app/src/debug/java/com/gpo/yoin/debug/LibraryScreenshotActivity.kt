@@ -25,6 +25,12 @@ import com.gpo.yoin.ui.library.LibraryBlendSlot
 import com.gpo.yoin.ui.library.LibraryContent
 import com.gpo.yoin.ui.newname.LocalNewNameVariantOverride
 import com.gpo.yoin.ui.newname.NewNameVariant
+import com.gpo.yoin.shared.playlist.PlaylistPicks
+import com.gpo.yoin.ui.nowplaying.PickerLikedKind
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerActions
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerRow
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerSheet
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerUiState
 import com.gpo.yoin.ui.library.LibrarySort
 import com.gpo.yoin.ui.library.LibrarySorter
 import com.gpo.yoin.ui.library.LibraryTab
@@ -49,10 +55,11 @@ import java.util.Locale
  *   adb shell am start -n com.gpo.yoin/com.gpo.yoin.debug.LibraryScreenshotActivity --es tab Albums
  * Chips, the ✕ and the sort menu work on the fake data (no network), so the
  * reorder springs can be watched.
- * YOI-146: "newname" (Dialog / Sheet / InPlace / Page) fixes the naming prototype; New playlist then adds a
- * fake playlist here (no account is written). "blend" true adds the Blend chip, on, with fake Blends whose New
- * Blend adds one here too:
- *   adb shell am start -n com.gpo.yoin/com.gpo.yoin.debug.LibraryScreenshotActivity --es tab Playlists --es newname Sheet
+ * YOI-146: New playlist (sheet A) adds a fake playlist here (no account is written). "blend" true adds the
+ * Blend chip, on, with fake Blends whose New Blend adds one here too; "newname" (Dialog / Sheet / InPlace /
+ * Page) fixes Blend's naming prototype. "picker" true opens a fake 加入播放列表 sheet over Library, whose New
+ * playlist stages the new playlist with the song, as the real one does (closing it writes nothing):
+ *   adb shell am start -n com.gpo.yoin/com.gpo.yoin.debug.LibraryScreenshotActivity --es tab Playlists --ez picker true
  */
 class LibraryScreenshotActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,12 +72,14 @@ class LibraryScreenshotActivity : ComponentActivity() {
         val newName = intent.getStringExtra("newname")
             ?.let { raw -> NewNameVariant.entries.firstOrNull { it.name == raw } }
         val withBlend = intent.getBooleanExtra("blend", false)
+        val withPicker = intent.getBooleanExtra("picker", false)
         setContent {
             // 对齐生产环境：QA 台也提供窗口信息，Medium/Wide 分支才可验。
             val windowInfo = rememberYoinWindowInfo()
             var state by remember { mutableStateOf(initial.sorted()) }
             var blends by remember { mutableStateOf(fakeBlends()) }
             var blendOn by remember { mutableStateOf(withBlend) }
+            var picker by remember { mutableStateOf(if (withPicker) fakePicker() else null) }
             val blendResolver = remember { BlendCoverResolver { _, ref, _ -> (ref as? CoverRef.Url)?.url } }
             val blendSlot = if (!withBlend) {
                 null
@@ -121,9 +130,49 @@ class LibraryScreenshotActivity : ComponentActivity() {
                         onRetry = {},
                         coverArtUrlBuilder = null
                     )
+                    picker?.let { shown ->
+                        fun edit(change: (PlaylistPickerUiState) -> PlaylistPickerUiState) {
+                            picker = picker?.let(change)
+                        }
+                        PlaylistPickerSheet(
+                            state = shown,
+                            actions = PlaylistPickerActions(
+                                onToggle = { key -> edit { it.copy(picks = it.picks.toggle(key)) } },
+                                onToggleLiked = { edit { it.copy(picks = it.picks.toggleLiked()) } },
+                                onNewPlaylist = { name -> edit { it.copy(picks = it.picks.stageCreate(name), query = "") } },
+                                onUnstageNew = { name -> edit { it.copy(picks = it.picks.unstageCreate(name)) } },
+                                onQuery = { query -> edit { it.copy(query = query) } },
+                                onSort = { sort -> edit { it.copy(sort = sort) } },
+                                onDismiss = { picker = null },
+                            ),
+                        )
+                    }
                 }
             }
         }
+    }
+
+    /** A song's 加入播放列表 over fake playlists (the real sheet; only its state is fake). */
+    private fun fakePicker(): PlaylistPickerUiState {
+        val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        val rows = listOf(
+            PlaylistPickerRow("s:1", MediaId.subsonic("p1"), "Late drives", 27, null, now, 0, false),
+            PlaylistPickerRow("s:2", MediaId.subsonic("p2"), "玉山公园", 6, null, now - day * 3, 1, false),
+            PlaylistPickerRow("s:3", MediaId.subsonic("p3"), "Road Trip", 18, null, now - day * 9, 2, false),
+            PlaylistPickerRow("s:4", MediaId.subsonic("p4"), "Rainy Sunday", 41, null, now - day * 40, 3, false),
+        )
+        return PlaylistPickerUiState(
+            targets = listOf(MediaId.subsonic("t")),
+            songTitle = "blade bird",
+            songArtist = "Oklou",
+            likedKind = PickerLikedKind.Favorites,
+            rows = rows.associateBy { it.key },
+            order = rows.map { it.key },
+            list = PlaylistPickerUiState.ListState.Ready,
+            picks = PlaylistPicks(holding = mapOf("s:2" to true), likedInitial = false),
+            canCreate = true,
+        )
     }
 
     /** The fake lists in each view's order, as the ViewModel would hand them over. */

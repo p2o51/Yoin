@@ -1864,37 +1864,6 @@ private fun AlbumGridItem(
 }
 
 @Composable
-internal fun CreatePlaylistDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (name: String) -> Unit,
-) {
-    var name by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.library_playlist_dialog_title)) },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.library_playlist_name_label)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(name.trim()) },
-                enabled = name.trim().isNotEmpty(),
-                modifier = Modifier.handPointer(enabled = name.trim().isNotEmpty()),
-            ) { Text(stringResource(R.string.library_playlist_create)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.handPointer()) { Text(stringResource(R.string.library_playlist_cancel)) }
-        },
-    )
-}
-
-@Composable
 private fun PlaylistListItem(
     playlist: Playlist,
     onClick: () -> Unit,

@@ -60,12 +60,6 @@ internal sealed interface LibraryCell {
         override val contentType: Any get() = "album"
     }
 
-    /** YOI-146 B (debug prototype): the new playlist being named on its own card, first in Playlists. */
-    data object Draft : LibraryCell {
-        override val key: Any = "library-new-playlist-draft"
-        override val contentType: Any = key
-    }
-
     data class PlaylistCell(val playlist: Playlist) : LibraryCell {
         override val key: Any get() = "playlist:${playlist.id}"
         override val contentType: Any get() = "playlist"
@@ -177,17 +171,6 @@ internal fun libraryCollection(
         itemCount = items?.size ?: 0,
         sections = sections,
     )
-}
-
-/**
- * [LibraryCell.Draft] first after the head lines (YOI-146 B), in place of the empty view's message: the cells,
- * and how many lines now come before the first real item (the fast scroller's sections start after it).
- */
-internal fun LibraryCollectionModel.withDraft(): LibraryCollectionModel {
-    val withDraft = cells.toMutableList()
-    withDraft.removeAll { it is LibraryCell.Status && !it.loading }
-    withDraft.add(leadingItems, LibraryCell.Draft)
-    return copy(cells = withDraft, leadingItems = leadingItems + 1, itemCount = itemCount + 1)
 }
 
 /** Favorites' groups its split pill offers: those it holds, while it holds two or more (else none). */

@@ -1,19 +1,12 @@
 package com.gpo.yoin.ui.newname
 
-import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.model.Playlist
-import com.gpo.yoin.ui.library.LibraryCell
-import com.gpo.yoin.ui.library.LibraryTab
-import com.gpo.yoin.ui.library.LibraryUiState
-import com.gpo.yoin.ui.library.libraryCollection
-import com.gpo.yoin.ui.library.withDraft
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** YOI-146's naming prototypes: the debug switch, B's card, and where B's card goes in Library. */
+/** YOI-146's naming: Blend's debug switch, B's card, and the cover's colour. */
 class NewNameLabTest {
 
     @Test
@@ -63,34 +56,9 @@ class NewNameLabTest {
     }
 
     @Test
-    fun should_putTheCardFirstInPlaceOfTheEmptyMessage_when_drafting() {
-        val playlist = Playlist(MediaId.subsonic("p"), "Mine", "me", null, null, null)
-        val empty = libraryCollection(state(emptyList()), emptyList(), com.gpo.yoin.ui.component.ReleaseKindFilter.All)
-        val drafted = empty.withDraft()
-        assertEquals(listOf(LibraryCell.Head, LibraryCell.Draft), drafted.cells)
-
-        val full = libraryCollection(state(listOf(playlist)), emptyList(), com.gpo.yoin.ui.component.ReleaseKindFilter.All)
-        val withCard = full.withDraft()
-        assertEquals(listOf(LibraryCell.Head, LibraryCell.Draft, LibraryCell.PlaylistCell(playlist)), withCard.cells)
-        assertEquals(full.leadingItems + 1, withCard.leadingItems)
-    }
-
-    @Test
     fun should_keepTodaysEmptyCover_when_thereIsNoName() {
         assertEquals(0, newNameTone(""))
         assertTrue(newNameTone("L") in 1..3)
         assertEquals(newNameTone("L"), newNameTone("l"))
     }
-
-    private fun state(playlists: List<Playlist>) = LibraryUiState.Content(
-        selectedTab = LibraryTab.Playlists,
-        artists = emptyList(),
-        albums = emptyList(),
-        songs = emptyList(),
-        playlists = playlists,
-        favorites = null,
-        searchQuery = "",
-        searchResults = null,
-        isSearching = false,
-    )
 }

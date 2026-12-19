@@ -2,18 +2,10 @@
 
 package com.gpo.yoin.ui.library
 
-import com.gpo.yoin.ui.newname.NewNameCover
-import com.gpo.yoin.ui.newname.NewNameDraftEffects
-import com.gpo.yoin.ui.newname.NewNameDraftState
-import com.gpo.yoin.ui.newname.NewNameDraftTitle
-import com.gpo.yoin.ui.newname.NewNameEntry
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import com.gpo.yoin.ui.newname.NewNameKind
-import com.gpo.yoin.ui.newname.NewNameVariant
-import com.gpo.yoin.ui.newname.newNameDraftBounds
-import com.gpo.yoin.ui.newname.newNameTapAway
-import com.gpo.yoin.ui.newname.rememberNewNameDraftState
-import com.gpo.yoin.ui.newname.rememberNewNameVariant
-import androidx.compose.ui.platform.LocalFocusManager
+import com.gpo.yoin.ui.newname.NewNameSheet
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -175,17 +167,11 @@ internal fun LibraryCollection(
     val kindFilters = remember(state.albums) {
         state.albums?.let { albums -> ReleaseKindFilter.offeredFor(albums.map { it.releaseType }) }.orEmpty()
     }
-    val baseModel = remember(
+    val model = remember(
         tab, state.allItems, state.playlists, state.playlistsByYou, state.artists, state.albums,
         state.songs, state.favorites, state.canReshuffleSongs, state.songsMore, state.scrollSections,
         kindFilters, kindFilter, favoritesSection,
     ) { libraryCollection(state, kindFilters, kindFilter, favoritesSection) }
-    // YOI-146 prototypes (a debug build's Labs switch; release = the dialog): how New playlist is named.
-    val newNameVariant = rememberNewNameVariant()
-    val draft = rememberNewNameDraftState()
-    val drafting = tab == LibraryTab.Playlists && draft.shown
-    val model = remember(baseModel, drafting) { if (drafting) baseModel.withDraft() else baseModel }
-    NewNameDraftEffects(state = draft, listKey = state.playlists)
 
     KeepEachViewsPlace(gridState = gridState, tab = tab, cells = model.cells)
     LoadMoreSongsEffect(
@@ -223,15 +209,12 @@ internal fun LibraryCollection(
             }
         }
     }
-    var showCreateDialog by remember { mutableStateOf(false) }
+    var showCreateSheet by remember { mutableStateOf(false) }
 
-    val focusManager = LocalFocusManager.current
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .nestedScroll(fabScroll)
-            .newNameTapAway(draft, onTapAway = focusManager::clearFocus),
-    ) {
+    // Where focus goes back to when New playlist's sheet closes (a keyboard's Enter or Esc), not Library search.
+    val newPlaylistFocus = remember { FocusRequester() }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize().nestedScroll(fabScroll)) {
         val windowInfo = LocalYoinWindowInfo.current
         val viewportHeight = if (constraints.hasBoundedHeight) maxHeight - 8.dp - bottomPadding else Dp.Unspecified
         // One decode size for a cover in either layout (a grid cell's, about): the switch then finds every
@@ -303,17 +286,6 @@ internal fun LibraryCollection(
                             } else {
                                 null
                             },
-                        )
-                        LibraryCell.Draft -> LibraryDraftCell(
-                            state = draft,
-                            progress = cellProgress,
-                            list = shownList,
-                            metrics = metrics,
-                            onCreate = { name ->
-                                haptics.performConfirm()
-                                onCreatePlaylist?.invoke(name)
-                            },
-                            modifier = itemModifier,
                         )
                         is LibraryCell.Section -> SectionHeader(
                             title = stringResource(
@@ -459,7 +431,7 @@ internal fun LibraryCollection(
             modifier = Modifier.matchParentSize(),
             )
         }
-        val canCreate = tab == LibraryTab.Playlists && onCreatePlaylist != null && state.playlists != null && !drafting
+        val canCreate = tab == LibraryTab.Playlists && onCreatePlaylist != null && state.playlists != null
         AnimatedVisibility(
             visible = canCreate,
             enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
@@ -473,12 +445,7 @@ internal fun LibraryCollection(
             YoinExtendedFloatingActionButton(
                 onClick = {
                     haptics.performTick()
-                    if (newNameVariant == NewNameVariant.InPlace) {
-                        draft.start()
-                        scope.launch { gridState.animateScrollToItem(0) }
-                    } else {
-                        showCreateDialog = true
-                    }
+                    showCreateSheet = true
                 },
                 // An empty list has nothing to scroll: a drag over it (a pull to refresh) doesn't fold the label.
                 expanded = fabExpanded || state.playlists.isNullOrEmpty(),
@@ -488,31 +455,22 @@ internal fun LibraryCollection(
                 text = { Text(stringResource(R.string.library_playlist_fab)) },
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.handPointer(),
+                modifier = Modifier.handPointer().focusRequester(newPlaylistFocus),
             )
         }
     }
 
-    if (onCreatePlaylist != null) {
-        NewNameEntry(
+    // New playlist (YOI-146, 51 picked A): the name in large type on a sheet, with the cover it makes.
+    if (showCreateSheet && onCreatePlaylist != null) {
+        NewNameSheet(
             kind = NewNameKind.Playlist,
-            variant = newNameVariant,
-            open = showCreateDialog,
-            onDismiss = { showCreateDialog = false },
+            onDismiss = { showCreateSheet = false },
             onCreate = { name ->
-                showCreateDialog = false
+                showCreateSheet = false
                 onCreatePlaylist(name)
             },
-        ) {
-            CreatePlaylistDialog(
-                onDismiss = { showCreateDialog = false },
-                onConfirm = { name ->
-                    haptics.performConfirm()
-                    showCreateDialog = false
-                    onCreatePlaylist(name)
-                },
-            )
-        }
+            returnFocus = newPlaylistFocus,
+        )
     }
 }
 
@@ -767,46 +725,6 @@ private fun AlbumCell(
     )
 }
 
-/**
- * YOI-146 B: the new playlist on its own tile, first in Playlists: the cover its name makes and the name typed
- * where a playlist's title sits. Done or a tap elsewhere creates it, back or an empty name takes it away.
- */
-@Composable
-private fun LibraryDraftCell(
-    state: NewNameDraftState,
-    progress: () -> Float,
-    list: Boolean,
-    metrics: LibraryMorphMetrics,
-    onCreate: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    LibraryMorphCell(
-        progress = progress,
-        list = list,
-        metrics = metrics,
-        interactionSource = interactionSource,
-        onClick = {},
-        artwork = {
-            NewNameCover(
-                name = state.pendingName ?: state.name,
-                kind = NewNameKind.Playlist,
-                modifier = Modifier.fillMaxSize(),
-            )
-        },
-        title = {
-            NewNameDraftTitle(
-                state = state,
-                kind = NewNameKind.Playlist,
-                style = MaterialTheme.typography.titleSmall,
-                onCreate = onCreate,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        modifier = modifier.newNameDraftBounds(state),
-    )
-}
-
 /** Home's Ghostish behind the cover (Recents' playlists). */
 @Composable
 private fun PlaylistCell(
@@ -983,3 +901,4 @@ private fun SongCell(
         modifier = modifier,
     )
 }
+

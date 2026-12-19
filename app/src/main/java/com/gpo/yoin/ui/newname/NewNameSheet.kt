@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.newname
 
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,10 +21,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -30,20 +34,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.detail.findActivityOrNull
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import kotlinx.coroutines.launch
 
 /**
- * A (YOI-146): naming in a sheet that rises like Yoin's other sheets. The name is the sheet's title, typed in
- * large borderless type (its placeholder, 新建播放列表 / 新建 Blend, is the only heading); under it the cover the
- * name makes ([NewNameCover]) and 创建. The keyboard opens with the sheet; Done creates as the button does.
+ * A (YOI-146; 51 picked it for playlists): naming in a sheet that rises like Yoin's other sheets. The name is the
+ * sheet's title, typed in large borderless type (its placeholder, 新建播放列表 / 新建 Blend, is the only heading);
+ * under it the cover the name makes ([NewNameCover]) and 创建. The keyboard opens with the sheet; Done creates as
+ * the button does. [initialName]: what the field starts with (加入播放列表 passes what was typed in its search).
+ *
+ * Focus: a key typed on a hardware keyboard takes every window out of touch mode, and a window that leaves
+ * touch mode with nothing focused focuses its first field: under this sheet, that is Library's search (which
+ * opens on focus) or 加入播放列表's. So while the sheet is up the window under it takes no focus, and when it
+ * closes in keyboard mode focus goes back to [returnFocus], the control that opened it. In touch mode nothing
+ * is focused, as before.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,11 +64,29 @@ internal fun NewNameSheet(
     kind: NewNameKind,
     onDismiss: () -> Unit,
     onCreate: (name: String) -> Unit,
+    initialName: String = "",
+    returnFocus: FocusRequester? = null,
 ) {
+    // Read in the window that opened the sheet (the sheet's own content is a window of its own). Under 加入播放列表
+    // there are two: the picker's and, under it, the page's (Library's search).
+    val hostView = LocalView.current
+    val latestReturn by rememberUpdatedState(returnFocus)
+    val holds = remember(hostView) {
+        val host = hostView.rootView as? ViewGroup
+        val page = hostView.context.findActivityOrNull()?.window?.decorView as? ViewGroup
+        listOfNotNull(
+            HostFocusHold(host, limited = true) { runCatching { latestReturn?.requestFocus() } },
+            page?.takeIf { it !== host }?.let { HostFocusHold(it, limited = false) {} },
+        )
+    }
+    DisposableEffect(holds) {
+        holds.forEach { it.hold() }
+        onDispose { holds.forEach { it.releaseWhenBack() } }
+    }
     val haptics = rememberYoinHaptics()
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var name by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf(initialName) }
     val trimmed = name.trim()
     val focus = remember { FocusRequester() }
     val wide = LocalYoinWindowInfo.current.isWidthAtLeastMedium
@@ -106,6 +137,55 @@ internal fun NewNameSheet(
     }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
+
+/**
+ * Keeps a window under the sheet from taking focus (see [NewNameSheet]). After the sheet is gone the hold
+ * lasts until that window has focus again (it learns it has left touch mode only then), and is let go a
+ * message later; if the window is out of touch mode by then, [giveBack] focuses the control that opened the
+ * sheet. The window right under the sheet ([limited]) is let go a second later whatever happens; the page
+ * under 加入播放列表 only once it has focus again (the picker may stay up for a while).
+ */
+private class HostFocusHold(
+    private val root: ViewGroup?,
+    private val limited: Boolean,
+    private val giveBack: () -> Unit,
+) {
+    private var before: Int? = null
+    private var waiting: ViewTreeObserver.OnWindowFocusChangeListener? = null
+
+    fun hold() {
+        if (root == null || before != null) return
+        before = root.descendantFocusability
+        root.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+    }
+
+    fun releaseWhenBack() {
+        val host = root ?: return
+        if (before == null) return
+        if (host.hasWindowFocus()) {
+            host.post(::release)
+        } else {
+            val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused -> if (focused) host.post(::release) }
+            waiting = listener
+            host.viewTreeObserver.addOnWindowFocusChangeListener(listener)
+        }
+        if (limited) host.postDelayed(::release, HostFocusHoldLimitMs)
+    }
+
+    private fun release() {
+        val host = root ?: return
+        waiting?.let { listener ->
+            waiting = null
+            if (host.viewTreeObserver.isAlive) host.viewTreeObserver.removeOnWindowFocusChangeListener(listener)
+        }
+        val restore = before ?: return
+        before = null
+        host.descendantFocusability = restore
+        if (!host.isInTouchMode) giveBack()
+    }
+}
+
+private const val HostFocusHoldLimitMs = 1_000L
 
 private val NewNameSheetCover = 132.dp
 private val NewNameSheetWideWidth = 560.dp

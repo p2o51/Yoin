@@ -32,7 +32,6 @@
 
     <string name="library_playlist_fab">新建播放列表</string>
     <string name="library_playlist_dialog_title">新建播放列表</string>
-    <string name="library_playlist_name_label">名称</string>
     <string name="library_playlist_create">创建</string>
     <string name="library_playlist_cancel">取消</string>
     <string name="library_playlist_fallback">播放列表</string>

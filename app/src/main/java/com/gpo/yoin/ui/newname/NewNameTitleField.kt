@@ -8,6 +8,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -16,9 +20,11 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 
 /**
@@ -40,10 +46,17 @@ internal fun NewNameTitleField(
 ) {
     val scheme = MaterialTheme.colorScheme
     val shown = style.copy(color = scheme.onSurface, textAlign = textAlign)
+    // A name handed in (加入播放列表's search) is typed on from its end, not before its first letter.
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val current = if (field.text == value) field else TextFieldValue(value, TextRange(value.length))
     BasicTextField(
-        value = value,
+        value = current,
         // A line break never goes into a name (a paste); Enter is caught below.
-        onValueChange = { typed -> onValueChange(typed.replace('\n', ' ')) },
+        onValueChange = { typed ->
+            val clean = typed.copy(text = typed.text.replace('\n', ' '))
+            field = clean
+            if (clean.text != value) onValueChange(clean.text)
+        },
         enabled = enabled,
         textStyle = shown,
         cursorBrush = SolidColor(scheme.primary),
