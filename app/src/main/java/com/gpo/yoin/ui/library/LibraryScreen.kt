@@ -54,6 +54,7 @@ import androidx.compose.material3.ExpandedFullScreenSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SearchBar
@@ -1703,6 +1704,11 @@ private fun LibraryWideHeaderRow(
                     onNavigateToSettings()
                 },
                 modifier = Modifier.minimumTouchTarget().handPointer(),
+                // The tint M3's AppBarWithSearch gave its actions (a phone's header used it before YOI-146): without
+                // it the gear took whatever content colour was around it, near-black on a dark page.
+                colors = IconButtonDefaults.iconButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
             ) {
                 Icon(
                     imageVector = YoinSymbols.Settings,
