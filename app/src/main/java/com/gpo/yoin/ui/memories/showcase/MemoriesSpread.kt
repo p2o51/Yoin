@@ -44,7 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -517,6 +517,8 @@ private fun SpreadExhibit(
 /**
  * The right page: the diary from your entry on, in the measure (40 in from the left page, ≥ 24 at the end),
  * placed by [spreadRightTop]. Only this column scrolls; the tide line and the 40dp fade as on the phone.
+ * The NeoDB row ("See what others say") rests at the bottom of the page while the diary leaves room for it
+ * (owner, 2026-12-19: not straight under a short diary), else it follows the diary.
  */
 @Composable
 private fun SpreadDiary(
@@ -540,54 +542,81 @@ private fun SpreadDiary(
     BoxWithConstraints(modifier) {
         val end = max(SpreadRightEndMin, maxWidth - SpreadRightStart - layout.measure)
         val bottom = SpreadRightBottom + navBottom
-        Column(
+        val neoDb = diaryHasNeoDbRow(memory, host)
+        val neoDbGap = diaryNeoDbRowGap(diaryFooterStats(memory.playsInYoin, memory.firstHeardAt, zone, today), false)
+        Layout(
+            content = {
+                Column(modifier = Modifier.padding(start = SpreadRightStart, end = end)) {
+                    if (paragraph != null) {
+                        YoinParagraphText(
+                            paragraph = paragraph,
+                            modifier = Modifier.padding(bottom = SpreadLandscapeParagraphGap),
+                        )
+                    }
+                    DiaryBlocks(
+                        memory = memory,
+                        tones = tones,
+                        today = today,
+                        zone = zone,
+                        interactive = interactive,
+                        settled = settled,
+                        host = host,
+                        haptics = haptics,
+                        onOpenAlbum = {},
+                        firstBlock = 0,
+                        block = { Modifier },
+                        optical = null,
+                        showGo = false,
+                        neoDbInFoot = false,
+                    )
+                }
+                if (neoDb) {
+                    DiaryNeoDbRow(
+                        memory = memory,
+                        host = host,
+                        interactive = interactive,
+                        modifier = Modifier.padding(start = SpreadRightStart, end = end),
+                    )
+                }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .imePadding()
                 .seamDissolveViewport(top = SeamTop.Chrome) { scroll.value.toFloat() }
                 .verticalEdgeFadeOnScroll(scroll, bottom = MemoryDiaryTokens.BottomFade)
-                .verticalScroll(scroll, enabled = interactive, overscrollEffect = null)
-                .spreadRightPlacement(viewHeight, coverTop, goBottom, bottom)
-                .padding(start = SpreadRightStart, end = end, bottom = bottom),
-        ) {
-            if (paragraph != null) {
-                YoinParagraphText(
-                    paragraph = paragraph,
-                    modifier = Modifier.padding(bottom = SpreadLandscapeParagraphGap),
+                .verticalScroll(scroll, enabled = interactive, overscrollEffect = null),
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minHeight = 0)
+            val diary = measurables[0].measure(loose)
+            val row = measurables.getOrNull(1)?.measure(loose)
+            val top = spreadRightTop(diary.height.toDp().value, viewHeight.value, coverTop.value, goBottom.value)
+                .dp.roundToPx()
+            val rowY = row?.let {
+                spreadNeoDbRowY(
+                    diaryBottom = top + diary.height,
+                    gap = neoDbGap.roundToPx(),
+                    rowHeight = it.height,
+                    viewport = constraints.minHeight,
+                    bottom = bottom.roundToPx(),
                 )
             }
-            DiaryBlocks(
-                memory = memory,
-                tones = tones,
-                today = today,
-                zone = zone,
-                interactive = interactive,
-                settled = settled,
-                host = host,
-                haptics = haptics,
-                onOpenAlbum = {},
-                firstBlock = 0,
-                block = { Modifier },
-                optical = null,
-                showGo = false,
-            )
+            val last = if (row != null && rowY != null) rowY + row.height else top + diary.height
+            // never report less than the viewport's min height: a smaller size would be centred in it again
+            val height = maxOf(last + bottom.roundToPx(), constraints.minHeight)
+            layout(constraints.maxWidth, height) {
+                diary.place(0, top)
+                if (row != null && rowY != null) row.place((constraints.maxWidth - row.width) / 2, rowY)
+            }
         }
     }
 }
 
 /**
- * Places the right page's content at [spreadRightTop] of its own height (without the [bottom] padding):
- * centred on the left page's optical line when it fits the [viewHeight], else level with the cover.
+ * The NeoDB row's top on the right page: on the page's bottom line ([bottom] above the [viewport]'s end) while
+ * that leaves at least [gap] under the diary, else [gap] under it (the page then scrolls to it).
  */
-private fun Modifier.spreadRightPlacement(viewHeight: Dp, coverTop: Dp, goBottom: Dp, bottom: Dp): Modifier =
-    layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints.copy(minHeight = 0))
-        val content = placeable.height.toDp() - bottom
-        val top = spreadRightTop(content.value, viewHeight.value, coverTop.value, goBottom.value).dp.roundToPx()
-        // never report less than the viewport's min height: a smaller size would be centred in it again
-        val height = maxOf(placeable.height + top, constraints.minHeight)
-        layout(placeable.width, height) { placeable.place(0, top) }
-    }
+internal fun spreadNeoDbRowY(diaryBottom: Int, gap: Int, rowHeight: Int, viewport: Int, bottom: Int): Int =
+    maxOf(diaryBottom + gap, viewport - bottom - rowHeight)
 
 // ---------------------------------------------------------------- spread type (prototype `.ts-cite`)
 

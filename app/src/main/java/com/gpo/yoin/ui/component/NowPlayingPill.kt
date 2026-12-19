@@ -8,7 +8,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -306,7 +305,7 @@ fun NowPlayingPill(
                         Modifier
                     }
                     val marqueeTitleModifier = if (shown.title != null) {
-                        titleModifier.basicMarquee(
+                        titleModifier.fadingMarquee(
                             iterations = Int.MAX_VALUE,
                             repeatDelayMillis = 2000,
                             initialDelayMillis = 1500,
@@ -353,7 +352,7 @@ fun NowPlayingPill(
                         Modifier
                     }
                     val marqueeArtistModifier = if (shown.artist != null) {
-                        artistModifier.basicMarquee(
+                        artistModifier.fadingMarquee(
                             iterations = Int.MAX_VALUE,
                             repeatDelayMillis = 2000,
                             initialDelayMillis = 2500,
@@ -566,7 +565,7 @@ fun NowPlayingPillVertical(
                         // As the bar's pill: a track title scrolls (YOI-71); the idle / error status ends in "…".
                         overflow = if (shown.title != null) TextOverflow.Clip else TextOverflow.Ellipsis,
                         modifier = if (shown.title != null) {
-                            Modifier.basicMarquee(
+                            Modifier.fadingMarquee(
                                 iterations = Int.MAX_VALUE,
                                 repeatDelayMillis = 2000,
                                 initialDelayMillis = 1500,
@@ -586,7 +585,7 @@ fun NowPlayingPillVertical(
                         softWrap = false,
                         overflow = if (shown.artist != null) TextOverflow.Clip else TextOverflow.Ellipsis,
                         modifier = if (shown.artist != null) {
-                            Modifier.basicMarquee(
+                            Modifier.fadingMarquee(
                                 iterations = Int.MAX_VALUE,
                                 repeatDelayMillis = 2000,
                                 initialDelayMillis = 2500,
