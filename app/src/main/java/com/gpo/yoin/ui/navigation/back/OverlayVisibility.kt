@@ -51,6 +51,7 @@ fun OverlayPlayerVisibility(
     expanded: Boolean,
     modifier: Modifier = Modifier,
     fromEnd: Boolean = false,
+    alreadyOffscreen: Boolean = false,
     endTravel: (fullWidth: Int) -> Int = { it },
     content: @Composable AnimatedVisibilityScope.() -> Unit,
 ) {
@@ -68,7 +69,9 @@ fun OverlayPlayerVisibility(
             YoinMotion.slideInVertically(role = YoinMotionRole.Expressive) { it } +
                 YoinMotion.fadeIn(role = YoinMotionRole.Standard)
         },
-        exit = if (fromEnd) {
+        exit = if (alreadyOffscreen) {
+            ExitTransition.None
+        } else if (fromEnd) {
             YoinMotion.slideOutHorizontally(role = YoinMotionRole.Standard, targetOffsetX = towardEnd)
         } else {
             YoinMotion.slideOutVertically(role = YoinMotionRole.Standard) { it } +

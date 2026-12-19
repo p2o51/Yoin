@@ -20,6 +20,15 @@ class FocusCoverCutTest {
     }
 
     @Test
+    fun should_softenOnlyTheOverlapAndKeepFacesClear() {
+        val none = FocusCoverSubjects.None
+        assertEquals(band, focusRightBand(none, 720f, 680f, 0.96f), 0f)
+        assertTrue(focusRightBand(none, 520f, 680f, 0.96f) > 0.30f)
+        val portrait = FocusCoverSubjects(listOf(FocusFace(0.75f, 0.42f, 0.06f)), FloatArray(0))
+        assertEquals(0.15f, focusRightBand(portrait, 520f, 680f, 0.96f), 1e-4f)
+    }
+
+    @Test
     fun should_keepTheBandNarrowAtTheEdge_whenNothingIsKnownOfTheCover() {
         val cut = focusCoverCut(FocusCoverSubjects.None)
         assertEquals(FocusCutDefault, cut.k, 0.006f)

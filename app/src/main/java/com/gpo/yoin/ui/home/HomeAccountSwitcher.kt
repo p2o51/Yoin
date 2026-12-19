@@ -326,6 +326,17 @@ internal suspend fun ProfileManager.switchFromHome(profileId: String): HomeSwitc
     return if (activeProfileId.value == profileId) HomeSwitchOutcome.Landed else HomeSwitchOutcome.TurnedAway
 }
 
+/**
+ * A switcher whose picks wait (YOI-146, Library search's avatar): an account picked is only remembered
+ * ([onPick]) and shown as the one chosen ([target]); the switch itself comes later, from whoever hosts it.
+ * Null [target]: the account in use.
+ */
+@Immutable
+internal class HomeAccountDeferredPick(
+    val target: String?,
+    val onPick: (ProfileCard) -> Unit,
+)
+
 /** What Home's header gets from its account switcher ([HomeAccountSwitcherHost]). */
 @Immutable
 internal data class HomeAccountChrome(
@@ -381,6 +392,8 @@ internal fun HomeAccountSwitcherHost(
     // Home's own entry; null where the card opens elsewhere (Library), which leaves it out.
     onEditHome: (() -> Unit)?,
     onOpenAccountPage: (ProfileCard) -> Unit = rememberAccountPageOpener(),
+    // Picks wait instead of switching (Library search's avatar); null = a pick switches at once.
+    deferred: HomeAccountDeferredPick? = null,
     content: @Composable (HomeAccountChrome) -> Unit
 ) {
     val accountCards by (accountSwitcher?.cards ?: remember { MutableStateFlow(emptyList()) }).collectAsState()
@@ -391,7 +404,17 @@ internal fun HomeAccountSwitcherHost(
     val activeAccount = accountCards.firstOrNull { it.isActive }
     // The account the header shows: a switch's target from the tap on (the
     // pick shows at once), the one in use again if the switch fails.
-    val displayAccount = pendingTarget?.let { id -> accountCards.firstOrNull { it.id == id } } ?: activeAccount
+    val deferredAccount = deferred?.target?.let { id -> accountCards.firstOrNull { it.id == id } }
+    val displayAccount = deferredAccount
+        ?: pendingTarget?.let { id -> accountCards.firstOrNull { it.id == id } }
+        ?: activeAccount
+    // A deferred pick leads the card as the account chosen; the one in use is among the others until the switch.
+    val switcherCards = if (deferredAccount != null) {
+        accountCards.map { it.copy(isActive = it.id == deferredAccount.id) }
+    } else {
+        accountCards
+    }
+    val currentDeferred by rememberUpdatedState(deferred)
     // Shown = the dialog window exists; open = its card is in (it animates out before the window goes).
     var switcherShown by rememberSaveable { mutableStateOf(false) }
     var switcherOpen by rememberSaveable { mutableStateOf(false) }
@@ -431,7 +454,7 @@ internal fun HomeAccountSwitcherHost(
         HomeAccountSwitcherDialog(
             visible = switcherOpen,
             anchor = accountAnchor,
-            cards = accountCards,
+            cards = switcherCards,
             onRequestClose = { switcherOpen = false },
             onCardHome = {
                 afterSwitcherDismissed?.let { action ->
@@ -451,8 +474,13 @@ internal fun HomeAccountSwitcherHost(
             },
             onSwitch = { card, avatar ->
                 // An account that can't be used right now is recovered in Settings.
+                val waits = currentDeferred
                 if (card.unavailableReason != null) {
                     closeSwitcherThen(onNavigateToSettings)
+                } else if (waits != null) {
+                    // Remembered, not switched: the card goes back into the avatar, which shows the pick.
+                    waits.onPick(card)
+                    switcherOpen = false
                 } else {
                     // Same frame: the switch's target is pending (the header
                     // shows it) and the card hands its avatar up from the row.
@@ -460,7 +488,7 @@ internal fun HomeAccountSwitcherHost(
                     switcherOpen = false
                 }
             },
-            pendingTarget = pendingTarget,
+            pendingTarget = pendingTarget.takeIf { deferred == null },
             closeFrom = switchFrom,
             closeInto = switchFrom?.let { displayAccount },
             onManageAccounts = { closeSwitcherThen(onNavigateToSettings) },
@@ -476,7 +504,7 @@ internal fun HomeAccountSwitcherHost(
                     }
                 }
             },
-            needsReconnect = needsReconnect,
+            needsReconnect = needsReconnect && deferredAccount == null,
             reconnecting = reconnecting,
             onReconnect = { accountSwitcher.reconnect() }
         )
@@ -497,9 +525,12 @@ internal fun HomeAccountSwitcherHost(
     val goToSettings by rememberUpdatedState(onNavigateToSettings)
     val quickPick = remember(accountSwitcher) {
         { card: ProfileCard ->
+            val waits = currentDeferred
             if (card.unavailableReason != null) {
                 // As on the card: an account that can't be used now is recovered in Settings.
                 goToSettings()
+            } else if (waits != null) {
+                waits.onPick(card)
             } else if (accountSwitcher?.switchTo(card.id) == true) {
                 // Nothing flew: Home's stand-in is up at once, as it is where a flight landed.
                 landed = true
@@ -522,7 +553,7 @@ internal fun HomeAccountSwitcherHost(
             switchPending = pendingTarget != null,
             landed = landed,
             // Through a switch the header shows its target, not the account in use.
-            needsReconnect = needsReconnect && pendingTarget == null,
+            needsReconnect = needsReconnect && pendingTarget == null && deferredAccount == null,
             quickSwitch = quickSwitch
         )
     )
@@ -1124,7 +1155,9 @@ internal fun HomeAccountSwitcherDialog(
     onAvatarTaken: () -> Unit = {},
     onAvatarHandedBack: (landedInHeader: Boolean) -> Unit = {},
     // The picked row's selection: the card's own springs, which its close waits on.
-    selection: HomeAccountSelection = remember { HomeAccountSelection() }
+    selection: HomeAccountSelection = remember { HomeAccountSelection() },
+    // A picker's card (YOI-146, the @ and Blend pickers): the accounts alone, nothing that leaves the picker.
+    pickOnly: Boolean = false,
 ) {
     // The card closes the way it opened: the profile it opened under holds
     // until the window goes. It can flip while the card is up — Home's
@@ -1361,6 +1394,7 @@ internal fun HomeAccountSwitcherDialog(
                     needsReconnect = needsReconnect,
                     reconnecting = reconnecting,
                     onReconnect = onReconnect,
+                    pickOnly = pickOnly,
                     // The big avatar stays hidden while its twin flies in, and reports where it is.
                     // A switch's flight is the picked row's: the big one (the old account) goes with the contents.
                     avatarModifier = Modifier
@@ -1493,7 +1527,9 @@ private fun HomeAccountCard(
     // The account in use needs its owner: Reconnect beside Manage accounts.
     needsReconnect: Boolean = false,
     reconnecting: Boolean = false,
-    onReconnect: () -> Unit = {}
+    onReconnect: () -> Unit = {},
+    // The accounts alone: no Manage accounts, Add account, Settings or Feedback.
+    pickOnly: Boolean = false,
 ) {
     // Taken only while the card takes input.
     fun gated(action: () -> Unit): () -> Unit = { if (enabled) action() }
@@ -1547,7 +1583,8 @@ private fun HomeAccountCard(
             // use needs its owner: it opens and closes its width on the
             // spatial spring and fades on the effects spring. A row that wraps
             // under a large font rather than clip.
-            FlowRow(
+            if (pickOnly) Spacer(Modifier.size(16.dp))
+            if (!pickOnly) FlowRow(
                 modifier = Modifier.padding(top = 12.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1592,14 +1629,17 @@ private fun HomeAccountCard(
                         }
                     }
                 }
-                item(key = "add") {
-                    SettingsItem(
-                        icon = YoinSymbols.Add,
-                        title = stringResource(R.string.home_account_add),
-                        onClick = gated(onAddAccount),
-                    )
+                if (!pickOnly) {
+                    item(key = "add") {
+                        SettingsItem(
+                            icon = YoinSymbols.Add,
+                            title = stringResource(R.string.home_account_add),
+                            onClick = gated(onAddAccount),
+                        )
+                    }
                 }
             }
+            if (pickOnly) return@Column
             Spacer(Modifier.size(12.dp))
             SettingsSegments {
                 item(key = "settings") {
