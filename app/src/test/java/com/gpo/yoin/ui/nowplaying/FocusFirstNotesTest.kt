@@ -14,6 +14,13 @@ import org.junit.Test
 /** 51's first-version notes on Focus (YOI-47). */
 class FocusFirstNotesTest {
 
+    @Test
+    fun previewKeepsHiddenControlsOffTheInkUntilCommit() {
+        assertEquals(1f, focusIdleAmount(1f, 0.768f), 1e-5f)
+        assertEquals(0f, focusIdleAmount(0f, 0.9f), 0f)
+        assertEquals(0f, focusIdleAmount(1f, 0f), 0f)
+    }
+
     // ---- 1. the controls first ----
 
     @Test
@@ -70,6 +77,16 @@ class FocusFirstNotesTest {
         assertEquals(419.5f, half.focusStageWidth.value, 0.01f)
         assertEquals(with, blendStageColumnBudget(none, with, 1f))
         assertEquals(none, blendStageColumnBudget(none, with, 0f))
+    }
+
+    @Test
+    fun should_onlyBleedLeftAndRight_whenTheCoverFillsTheHeight() {
+        val base = FocusInkLayout.wide(345f, 915f, 412f)
+        val full = focusFloatingLayout(base, 1f, fullHeight = 1f)
+        assertTrue(full.edges.contentEquals(floatArrayOf(1f, 0f, 1f, 0f)))
+        assertTrue(full.far.contentEquals(floatArrayOf(0f, 1f, 0f, 1f)))
+        assertEquals(.5f, focusFloatingLayout(base, 1f, fullHeight = .5f).edges[3], .001f)
+        assertEquals(base, focusFloatingLayout(base, 0f, fullHeight = 1f))
     }
 
     @Test
