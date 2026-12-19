@@ -40,7 +40,6 @@ import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.experience.resolveYoinWindowInfo
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.time.Duration
-import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -85,7 +84,7 @@ class NowPlayingTwoColumnTest {
 
     @Config(qualifiers = "w915dp-h412dp-land")
     @Test
-    fun should_fadeTheControlsInPlace_when_focusIsLeftAtEase() {
+    fun should_growTheCoverAndLowerTheTitle_when_landscapeFocusIsLeftAtEase() {
         setPlayer(915, 412, NowPlayingPresentation.Landscape, stage = NowPlayingStageMode.Compact)
         val rest = rule.onNodeWithTag(TwoColumnCoverTag).getBoundsInRoot()
         setPlayer(915, 412, NowPlayingPresentation.Landscape, stage = NowPlayingStageMode.Immersive, settle = false)
@@ -99,11 +98,12 @@ class NowPlayingTwoColumnTest {
         rule.mainClock.advanceTimeBy(5_000L)
         val ease = rule.onNodeWithTag(TwoColumnCoverTag).getBoundsInRoot()
         assertTrue("focus ${focus.height} < rest ${rest.height}", focus.height >= rest.height - 0.5.dp)
-        // Layout v4: the controls fade where they are; the cover and the title stay put.
-        assertTrue("at ease ${ease.height} moved from focus ${focus.height}", abs((ease.height - focus.height).value) <= 0.5f)
+        // The transport gives its room to the artwork. The title stays below the enlarged cover.
+        assertTrue("at ease ${ease.height} moved from focus ${focus.height}", ease.height > focus.height + 1.dp)
         val title = rule.onAllNodesWithText("Goodnight, Tokyo").fetchSemanticsNodes().map { it.boundsDp() }
         assertTrue("no title", title.isNotEmpty())
-        assertTrue("title moved", abs((title.minOf { it.top } - titleInFocus.minOf { it.top }).value) <= 0.5f)
+        assertTrue("title did not descend", title.minOf { it.top } > titleInFocus.minOf { it.top })
+        assertTrue("title overlaps artwork", title.minOf { it.top } >= ease.bottom - 0.5.dp)
     }
 
     @Config(qualifiers = "w740dp-h360dp-land")

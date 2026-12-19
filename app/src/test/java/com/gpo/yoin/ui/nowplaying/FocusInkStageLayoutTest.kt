@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -13,7 +14,9 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
+import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import com.gpo.yoin.ui.theme.YoinTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,6 +41,7 @@ class FocusInkStageLayoutTest {
     @Config(qualifiers = "w411dp-h914dp")
     fun should_handFocusToTheStage_when_aPhone() {
         setPlayer(411, 914, NowPlayingPresentation.Phone, enlarged = false)
+        rule.runOnIdle { assertEquals(0f, host.portraitInsetFraction, 0f) }
         rule.onNodeWithTag(FocusInkStageTag).assertExists()
     }
 
@@ -62,12 +66,51 @@ class FocusInkStageLayoutTest {
         rule.onNodeWithTag(FocusInkStageTag).assertExists()
     }
 
-    private fun setPlayer(width: Int, height: Int, presentation: NowPlayingPresentation, enlarged: Boolean) {
+    @Test
+    @Config(qualifiers = "w915dp-h412dp")
+    fun should_useTheFloatingCover_whenLandscapeLyricsHaveNoTimestamps() {
+        val plain = playing().lyrics.map { it.copy(startMs = null) }
+        setPlayer(915, 412, NowPlayingPresentation.Landscape, enlarged = false, lyrics = plain)
+        rule.runOnIdle { assertEquals(0f, host.lyricsLaid, 0f) }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp")
+    fun should_insetCover_whenPortraitLyricsHaveNoTimestamps() {
+        val plain = playing().lyrics.map { it.copy(startMs = null) }
+        setPlayer(411, 914, NowPlayingPresentation.Phone, enlarged = false, lyrics = plain)
+        rule.onNodeWithTag(FocusInkStageTag).assertExists()
+        rule.runOnIdle {
+            assertEquals(1f, host.lyricsLaid, 0f)
+            assertEquals(0.08f, host.portraitInsetFraction, 0.001f)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp")
+    fun should_insetCover_whenPortraitHasNoLyrics() {
+        setPlayer(411, 914, NowPlayingPresentation.Phone, enlarged = false, lyrics = emptyList())
+        rule.onNodeWithTag(FocusInkStageTag).assertExists()
+        rule.runOnIdle {
+            assertEquals(1f, host.lyricsLaid, 0f)
+            assertEquals(0.08f, host.portraitInsetFraction, 0.001f)
+        }
+    }
+
+    private val host = FocusInkHost()
+
+    private fun setPlayer(
+        width: Int,
+        height: Int,
+        presentation: NowPlayingPresentation,
+        enlarged: Boolean,
+        lyrics: List<LyricLine> = playing().lyrics,
+    ) {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             Frame(width, height) {
                 NowPlayingScreen(
-                    uiState = playing(),
+                    uiState = playing().copy(lyrics = lyrics),
                     positionMs = { 147_000L },
                     bufferedMs = { 180_000L },
                     hasAudioSpectrum = false,
@@ -99,7 +142,7 @@ class FocusInkStageLayoutTest {
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
                         .padding(top = 24.dp, bottom = 16.dp),
-                ) { content() }
+                ) { CompositionLocalProvider(LocalFocusInkHost provides host) { content() } }
             }
         }
     }

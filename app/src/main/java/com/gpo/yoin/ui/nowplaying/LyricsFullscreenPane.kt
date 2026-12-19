@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -513,6 +514,28 @@ private fun LyricsFullscreenList(
     // dismiss drag or the back preview moves it every frame, and the line
     // must not chase that.
     var windowGeometry by remember { mutableStateOf(LyricsWindowGeometry.Unknown) }
+    // The hidden list is still laid out. Read the current row only during a committed
+    // return, so a wrapped line, a translation or the end of a song has a real target.
+    val inkHost = LocalFocusInkHost.current
+    if (inkHost != null && inkHost.twoColumn && isSynced) {
+        DisposableEffect(inkHost, listState, lyrics, headerOffset) {
+            val center = { relative: Int ->
+                val info = listState.layoutInfo
+                val target = focusItem + relative
+                val row = info.visibleItemsInfo.firstOrNull { it.index == target }
+                if (row == null || windowGeometry == LyricsWindowGeometry.Unknown) {
+                    Float.NaN
+                } else {
+                    windowGeometry.topPx + row.offset - info.viewportStartOffset + row.size / 2f
+                }
+            }
+            inkHost.listLineCenterPx = center
+            onDispose {
+                if (inkHost.listLineCenterPx === center) inkHost.listLineCenterPx = null
+            }
+        }
+    }
+
     var seatFraction by remember { mutableFloatStateOf(Float.NaN) }
     val seatSlopPx = with(LocalDensity.current) { LyricsSeatSlop.toPx() }
     LaunchedEffect(edgeFadePx) {
