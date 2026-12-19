@@ -70,7 +70,6 @@ class NowPlayingViewModel(
     private val spotifyDeviceMemory: SpotifyDeviceMemory = SpotifyDeviceMemory.InMemory(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val linkedSongRatings: LinkedSongRatings = LinkedSongRatings.None,
-    private val panelPreference: NowPlayingPanelPreference = NowPlayingPanelPreference.InMemory(),
     /** The app's shared lyrics loader; null builds one for this model alone (tests). */
     private val lyricsLoader: LyricsLoadCoordinator? = null,
     /** Where Add to playlist's writes run: the app's scope, so they outlive this window. */
@@ -98,20 +97,11 @@ class NowPlayingViewModel(
 
     private val keyboardSeek = KeyboardSeek(SystemClock::uptimeMillis)
 
-    // Medium / Wide windows: side panel (false) or the Full state (true —
-    // the enlarged phone on Medium, the two columns on Wide), 断点交接 §3.4.
-    // Held here — not in the composition — so a detail Activity recreated by
-    // rotation keeps the user's choice (MainActivity never recreates; the
-    // model survives either way).
-    // Starts where an open lands (full window unless the user keeps the panel), so a cold first open
-    // never shows a panel frame before resetFullscreenForOpen() runs.
-    private val _mediumFullscreen = MutableStateFlow(!panelPreference.panelPreferred())
-    val mediumFullscreen: StateFlow<Boolean> = _mediumFullscreen.asStateFlow()
-
-    // The user keeps the side panel (its corner toggle); off by default, so Now
-    // Playing opens full window (layout v4).
-    private val _panelPreferred = MutableStateFlow(panelPreference.panelPreferred())
-    val panelPreferred: StateFlow<Boolean> = _panelPreferred.asStateFlow()
+    // The two-column player's About hint (「点击此处以展开关于/笔记」, YOI-146): at most once per open.
+    // The song it showed for, so a rotation keeps it without fading it in again.
+    private var shelfHintClaimed = false
+    private val _shelfHintSongId = MutableStateFlow<String?>(null)
+    val shelfHintSongId: StateFlow<String?> = _shelfHintSongId.asStateFlow()
 
     /**
      * Note draft held in Compose snapshot state (not a StateFlow) so IME composition reads it
@@ -597,20 +587,21 @@ class NowPlayingViewModel(
     /** Emits a one-line confirmation message from the player UI. */
     fun showMessage(message: String) = playlistController.postMessage(message)
 
-    fun setMediumFullscreen(fullscreen: Boolean) {
-        _mediumFullscreen.value = fullscreen
+    /**
+     * Claims this open's single About hint on the two-column player for [songId]: true the first time
+     * after an open, false after that (YOI-146: it fades in once per open, only while the user is idle).
+     */
+    fun claimShelfHint(songId: String): Boolean {
+        if (shelfHintClaimed) return false
+        shelfHintClaimed = true
+        _shelfHintSongId.value = songId
+        return true
     }
 
-    /** A fresh open: the panel only where the user keeps it. */
-    fun resetFullscreenForOpen() {
-        _mediumFullscreen.value = !_panelPreferred.value
-    }
-
-    /** The panel's corner toggle: switches Panel ⇄ Full and remembers the choice. */
-    fun togglePanel(toPanel: Boolean) {
-        _mediumFullscreen.value = !toPanel
-        _panelPreferred.value = toPanel
-        panelPreference.setPanelPreferred(toPanel)
+    /** A fresh open: the About hint may show again. */
+    fun resetShelfHintForOpen() {
+        shelfHintClaimed = false
+        _shelfHintSongId.value = null
     }
 
     /** Claims today's single "tap to expand" lyric hint; persists immediately across windows. */
@@ -621,6 +612,9 @@ class NowPlayingViewModel(
     }
 
     fun onAboutOpened() = aboutController.onAboutOpened()
+
+    /** The two-column player's resting slot shows About (its facts or page): load it as the About page would. */
+    fun setAboutShownAtRest(shown: Boolean) = aboutController.setAboutShownAtRest(shown)
 
     fun retryFetchSongInfo() = aboutController.retryFetchSongInfo()
 
@@ -650,7 +644,6 @@ class NowPlayingViewModel(
                 spatialAudio = container.spatialAudio.state,
                 spotifyDeviceMemory = container.spotifyDeviceMemory,
                 linkedSongRatings = container.linkedSongRatings,
-                panelPreference = container.nowPlayingPanelPreference,
                 lyricsLoader = container.lyricsLoader,
                 playlistWriteScope = container.backgroundScope,
                 temporaryKeep = com.gpo.yoin.ui.inbox.InboxTemporaryKeep(container),

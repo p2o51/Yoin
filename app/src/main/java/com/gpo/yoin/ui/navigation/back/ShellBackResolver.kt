@@ -28,8 +28,8 @@ enum class ShellBackOwner {
  * edit mode comes next (cards are disabled while editing — the column was
  * open first, and closing it would re-tier the shell mid-edit).
  *
- * Surfaces that sit SIDE BY SIDE — the Now Playing side panel, the detail
- * column, Memories over the shell column — close in reverse order of opening
+ * Surfaces that sit SIDE BY SIDE — the detail column, Memories over the
+ * shell column — close in reverse order of opening
  * (owner 2026-11-12: 「返回是进入的反序」): [recency] lists them oldest first
  * as the shell saw them open, and the latest one still open answers. Going
  * further inside an open one — another page shown in the column, the
@@ -43,16 +43,12 @@ fun resolveShellBackOwner(
     selectedSection: YoinSection,
     homeSurface: HomeSurface,
     detailPaneOpen: Boolean = false,
-    nowPlayingIsPanel: Boolean = false,
     recency: List<ShellBackOwner> = emptyList(),
 ): ShellBackOwner {
-    if (showNowPlaying && !nowPlayingIsPanel) return ShellBackOwner.NowPlaying
+    if (showNowPlaying) return ShellBackOwner.NowPlaying
     val home = selectedSection == YoinSection.HOME
-    if (home && homeSurface == HomeSurface.Edit) {
-        return if (showNowPlaying) ShellBackOwner.NowPlaying else ShellBackOwner.HomeEdit
-    }
+    if (home && homeSurface == HomeSurface.Edit) return ShellBackOwner.HomeEdit
     val open = buildList {
-        if (showNowPlaying) add(ShellBackOwner.NowPlaying)
         if (detailPaneOpen) add(ShellBackOwner.DetailPane)
         if (home && homeSurface == HomeSurface.Memories) add(ShellBackOwner.Memories)
     }

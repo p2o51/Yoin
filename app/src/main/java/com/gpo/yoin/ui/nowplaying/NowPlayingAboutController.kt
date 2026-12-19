@@ -95,14 +95,24 @@ internal class NowPlayingAboutController(
         }
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), AboutUiState.Idle)
 
+    /** The two-column player's resting slot shows the song's About (its facts, or the page itself). */
+    private val aboutAtRest = MutableStateFlow(false)
+
+    fun setAboutShownAtRest(shown: Boolean) {
+        aboutAtRest.value = shown
+    }
+
     /**
-     * Triggers lazy canonical fetching whenever the About page is visible (including across track
-     * changes while remaining on About) and cancels stale fetches from the previous song.
+     * Triggers lazy canonical fetching whenever About is visible — the About page, or the two-column
+     * player's resting slot that shows its facts (YOI-146: without it that slot never had any) — including
+     * across track changes, and cancels stale fetches from the previous song.
      */
     fun startObservingPage() {
         scope.launch {
             var aboutSongId: MediaId? = null
-            combine(currentSongId, detailPage) { songId, page -> songId to page }
+            combine(currentSongId, detailPage, aboutAtRest) { songId, page, atRest ->
+                songId to if (atRest) NowPlayingDetailPage.About else page
+            }
                 .distinctUntilChanged()
                 .collect { (songId, page) ->
                     if (songId != aboutSongId) {
