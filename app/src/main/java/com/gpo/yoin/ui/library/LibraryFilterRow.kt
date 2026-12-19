@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -325,7 +327,11 @@ private fun rememberRevealOnArrival(
 }
 
 @Composable
-private fun LibraryClearFilterChip(onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun LibraryClearFilterChip(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    restContainer: Color = Color.Unspecified,
+) {
     val interactionSource = remember { MutableInteractionSource() }
     FilledTonalIconButton(
         onClick = onClick,
@@ -335,7 +341,7 @@ private fun LibraryClearFilterChip(onClick: () -> Unit, modifier: Modifier = Mod
             .handPointer(),
         interactionSource = interactionSource,
         colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = restContainer.takeOrElse { MaterialTheme.colorScheme.surfaceContainerHigh },
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
         )
     ) {

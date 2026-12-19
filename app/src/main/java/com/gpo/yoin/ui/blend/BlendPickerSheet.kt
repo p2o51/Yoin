@@ -3,37 +3,46 @@
 
 package com.gpo.yoin.ui.blend
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
+import com.gpo.yoin.YoinApplication
+import com.gpo.yoin.data.profile.ProviderKind
+import com.gpo.yoin.ui.component.SongListItem
+import com.gpo.yoin.ui.component.doodle.EmptyDoodle
+import com.gpo.yoin.ui.library.EmptyState
+import com.gpo.yoin.ui.library.LibrarySearchChipRow
+import com.gpo.yoin.ui.library.LibrarySearchFilter
+import com.gpo.yoin.ui.library.LibrarySearchPickerBar
+import com.gpo.yoin.ui.library.LibrarySearchScope
+import com.gpo.yoin.ui.library.PlaylistListItem
+import com.gpo.yoin.ui.settings.ProfileCard
+import com.gpo.yoin.ui.settings.profileCardsFlow
+import kotlinx.coroutines.flow.flowOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -44,13 +53,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.blend.BlendAddResult
@@ -59,21 +64,18 @@ import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
-import com.gpo.yoin.ui.component.ExpressiveSegmentChip
-import com.gpo.yoin.ui.component.ExpressiveSegmentRow
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
-import com.gpo.yoin.ui.theme.YoinArtworkShapes
-import com.gpo.yoin.ui.theme.YoinContainerShapes
 
 /**
  * Cross-source modal picker letting the user choose any supported account from
  * [ProfileManager.profiles], browse/search its Playlists or Songs via `withSourceFor`
  * (without switching `activeProfileId`), and tap to add into the current Blend.
- * Spotify accounts are displayed grayed out / disabled with an explicit explanation.
+ * Search's own top and rows (YOI-146): its pill, the account avatar at its end (its card lists
+ * the accounts Blend can add from; Spotify's, which it can't, are left out with a line saying so),
+ * its chip row, Library's playlist and song rows.
  */
 @Composable
 internal fun BlendPickerSheet(
@@ -93,6 +95,19 @@ internal fun BlendPickerSheet(
         )
     }
     val state by controller.state.collectAsState()
+    // The accounts Blend can add from, as Search's avatar draws them (their cards: name, picture, shape).
+    val container = (LocalContext.current.applicationContext as? YoinApplication)?.container
+    val cards by remember(container) { container?.let(::profileCardsFlow) ?: flowOf(emptyList()) }
+        .collectAsState(initial = emptyList())
+    val accountCards = state.accounts.filter { it.isSupported }.map { account ->
+        cards.firstOrNull { it.id == account.profile.id } ?: ProfileCard(
+            id = account.profile.id,
+            displayName = account.profile.displayName.ifBlank { providerLabel(account.profile.provider) },
+            subtitle = null,
+            provider = ProviderKind.fromKeyOrSubsonic(account.profile.provider),
+            isActive = false,
+        )
+    }
 
     YoinModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -104,6 +119,7 @@ internal fun BlendPickerSheet(
     ) {
         BlendPickerSheetBody(
             state = state,
+            accountCards = accountCards,
             onSelectAccount = controller::selectAccount,
             onSelectTab = controller::selectTab,
             onQueryChange = controller::updateQuery,
@@ -118,6 +134,7 @@ internal fun BlendPickerSheet(
 @Composable
 private fun BlendPickerSheetBody(
     state: BlendPickerUiState,
+    accountCards: List<ProfileCard>,
     onSelectAccount: (String) -> Unit,
     onSelectTab: (BlendPickerTab) -> Unit,
     onQueryChange: (String) -> Unit,
@@ -162,57 +179,54 @@ private fun BlendPickerSheetBody(
             }
         }
 
-        if (state.accounts.isNotEmpty()) {
-            ExpressiveSegmentRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp)
-                    .selectableGroup(),
-            ) {
-                state.accounts.forEach { account ->
-                    val selected = account.profile.id == state.selectedProfileId
-                    val label = account.profile.displayName.ifBlank { providerLabel(account.profile.provider) }
-                    FilterChip(
-                        selected = selected,
-                        onClick = {
-                            if (account.isSupported) {
-                                haptics.performTick()
-                                onSelectAccount(account.profile.id)
-                            }
-                        },
-                        enabled = account.isSupported,
-                        label = {
-                            Text(
-                                text = label,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = providerGlyph(account.profile.provider),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        },
-                        elevation = null,
-                        border = null,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
-                            disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                            disabledLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                        ),
-                        modifier = Modifier
-                            .alpha(if (account.isSupported) 1f else 0.58f)
-                            .handPointer(enabled = account.isSupported),
-                    )
-                }
+        // Search's own top (YOI-146): its pill, the account avatar at its end, its chip row.
+        val field = rememberTextFieldState(state.query)
+        val currentQuery by rememberUpdatedState(state.query)
+        val currentOnQueryChange by rememberUpdatedState(onQueryChange)
+        LaunchedEffect(field) {
+            snapshotFlow { field.text.toString() }.collect { typed ->
+                if (typed != currentQuery) currentOnQueryChange(typed)
             }
+        }
+        LibrarySearchPickerBar(
+            field = field,
+            placeholder = stringResource(
+                if (state.selectedTab == BlendPickerTab.PLAYLISTS) {
+                    R.string.blend_picker_search_playlists
+                } else {
+                    R.string.blend_picker_search_songs
+                },
+            ),
+            searching = state.isLoading && state.selectedTab == BlendPickerTab.SONGS && state.query.isNotBlank(),
+            accounts = accountCards,
+            selectedAccount = state.selectedProfileId,
+            onSelectAccount = onSelectAccount,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+
+        if (state.selectedProfileId != null) {
+            LibrarySearchChipRow(
+                catalogScope = null,
+                selectedScope = LibrarySearchScope.CurrentLibrary,
+                onScopeSelected = {},
+                filters = BlendPickerFilters,
+                selectedFilter = when (state.selectedTab) {
+                    BlendPickerTab.PLAYLISTS -> LibrarySearchFilter.Playlists
+                    BlendPickerTab.SONGS -> LibrarySearchFilter.Songs
+                },
+                onFilterSelected = { filter ->
+                    when (filter) {
+                        LibrarySearchFilter.Playlists -> onSelectTab(BlendPickerTab.PLAYLISTS)
+                        LibrarySearchFilter.Songs -> onSelectTab(BlendPickerTab.SONGS)
+                        else -> Unit
+                    }
+                },
+                extra = null,
+                onExtraSelected = {},
+                fillCanvas = false,
+                clearable = false,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
         }
 
         if (state.hasUnsupportedSpotify) {
@@ -255,67 +269,7 @@ private fun BlendPickerSheetBody(
             return
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ExpressiveSegmentChip(
-                label = stringResource(R.string.blend_picker_tab_playlists),
-                selected = state.selectedTab == BlendPickerTab.PLAYLISTS,
-                onClick = {
-                    haptics.performTick()
-                    onSelectTab(BlendPickerTab.PLAYLISTS)
-                },
-            )
-            ExpressiveSegmentChip(
-                label = stringResource(R.string.blend_picker_tab_songs),
-                selected = state.selectedTab == BlendPickerTab.SONGS,
-                onClick = {
-                    haptics.performTick()
-                    onSelectTab(BlendPickerTab.SONGS)
-                },
-            )
-        }
-
-        OutlinedTextField(
-            value = state.query,
-            onValueChange = onQueryChange,
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            leadingIcon = { Icon(YoinSymbols.Search, contentDescription = null) },
-            trailingIcon = if (state.query.isNotEmpty()) {
-                {
-                    IconButton(
-                        onClick = { onQueryChange("") },
-                        modifier = Modifier.handPointer(),
-                    ) {
-                        Icon(YoinSymbols.Close, contentDescription = stringResource(R.string.blend_cancel))
-                    }
-                }
-            } else {
-                null
-            },
-            placeholder = {
-                Text(
-                    text = stringResource(
-                        if (state.selectedTab == BlendPickerTab.PLAYLISTS) {
-                            R.string.blend_picker_search_playlists
-                        } else {
-                            R.string.blend_picker_search_songs
-                        },
-                    ),
-                )
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
+        // Search's rows: Library's playlist row and song row, an add button at their end.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -323,7 +277,7 @@ private fun BlendPickerSheetBody(
         ) {
             when {
                 state.isLoading -> {
-                    Box(modifier = Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         YoinLoadingIndicator()
                     }
                 }
@@ -351,30 +305,26 @@ private fun BlendPickerSheetBody(
                 state.selectedTab == BlendPickerTab.PLAYLISTS -> {
                     val items = state.filteredPlaylists
                     if (items.isEmpty()) {
-                        PickerEmptyNote(stringResource(R.string.blend_picker_empty_playlists))
+                        EmptyState(
+                            message = stringResource(R.string.blend_picker_empty_playlists),
+                            doodle = EmptyDoodle.NoResults,
+                        )
                     } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
+                        LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
                             items(items = items, key = { it.playlist.id.toString() }) { item ->
                                 val key = playlistPickerKey(state.selectedProfileId, item.playlist.id)
-                                val songCount = item.playlist.songCount ?: 0
-                                val subtitle = if (songCount > 0) {
-                                    pluralStringResource(R.plurals.blend_track_count, songCount, songCount)
-                                } else {
-                                    item.playlist.owner.orEmpty()
+                                val adding = key in state.addingKeys
+                                val add = {
+                                    haptics.performContextClick()
+                                    onAddPlaylist(item.playlist)
                                 }
-                                PickerItemRow(
-                                    title = item.playlist.name,
-                                    subtitle = subtitle,
-                                    coverUrl = item.coverUrl,
-                                    fallbackIcon = YoinSymbols.Playlist,
-                                    isAdding = key in state.addingKeys,
-                                    isAdded = key in state.addedKeys,
-                                    onAdd = {
-                                        haptics.performContextClick()
-                                        onAddPlaylist(item.playlist)
+                                PlaylistListItem(
+                                    playlist = item.playlist,
+                                    onClick = add,
+                                    coverArtUrl = item.coverUrl,
+                                    enabled = !adding,
+                                    trailingContent = {
+                                        PickerAddButton(adding, isAdded = key in state.addedKeys, onAdd = add)
                                     },
                                 )
                             }
@@ -384,25 +334,33 @@ private fun BlendPickerSheetBody(
 
                 else -> {
                     if (state.songs.isEmpty()) {
-                        PickerEmptyNote(stringResource(R.string.blend_picker_empty_songs))
+                        EmptyState(
+                            message = stringResource(R.string.blend_picker_empty_songs),
+                            doodle = EmptyDoodle.NoResults,
+                        )
                     } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
+                        LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
                             items(items = state.songs, key = { it.track.id.toString() }) { item ->
                                 val key = trackPickerKey(state.selectedProfileId, item.track.id)
-                                PickerItemRow(
-                                    title = item.track.title.orEmpty(),
-                                    subtitle = item.track.artist.orEmpty()
-                                        .ifBlank { stringResource(R.string.blend_unknown_artist) },
-                                    coverUrl = item.coverUrl,
-                                    fallbackIcon = YoinSymbols.MusicNote,
-                                    isAdding = key in state.addingKeys,
-                                    isAdded = key in state.addedKeys,
-                                    onAdd = {
+                                val adding = key in state.addingKeys
+                                val add = {
+                                    if (!adding) {
                                         haptics.performContextClick()
                                         onAddTrack(item.track)
+                                    }
+                                }
+                                SongListItem(
+                                    title = item.track.title.orEmpty(),
+                                    artist = item.track.artist.orEmpty()
+                                        .ifBlank { stringResource(R.string.blend_unknown_artist) },
+                                    album = item.track.album.orEmpty(),
+                                    durationSeconds = item.track.durationSec,
+                                    coverArtUrl = item.coverUrl,
+                                    onClick = add,
+                                    extractBackdropColors = false,
+                                    isExplicit = item.track.isExplicit,
+                                    trailingContent = {
+                                        PickerAddButton(adding, isAdded = key in state.addedKeys, onAdd = add)
                                     },
                                 )
                             }
@@ -414,102 +372,28 @@ private fun BlendPickerSheetBody(
     }
 }
 
-@Composable
-private fun PickerEmptyNote(text: String) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 40.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
+/** The picker's types: Search's Playlists and Songs chips. */
+private val BlendPickerFilters = listOf(LibrarySearchFilter.Playlists, LibrarySearchFilter.Songs)
 
+/** A row's add: + until it is in the Blend (✓), a spinner while it goes in. Search's library button's size. */
 @Composable
-private fun PickerItemRow(
-    title: String,
-    subtitle: String,
-    coverUrl: String?,
-    fallbackIcon: androidx.compose.ui.graphics.vector.ImageVector,
-    isAdding: Boolean,
-    isAdded: Boolean,
-    onAdd: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(YoinContainerShapes.ListRow)
-            .clickable(enabled = !isAdding, onClick = onAdd)
-            .handPointer(enabled = !isAdding)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun PickerAddButton(isAdding: Boolean, isAdded: Boolean, onAdd: () -> Unit) {
+    IconButton(
+        onClick = onAdd,
+        enabled = !isAdding && !isAdded,
+        modifier = Modifier.handPointer(enabled = !isAdding && !isAdded),
     ) {
-        ExpressiveMediaArtwork(
-            model = coverUrl,
-            contentDescription = null,
-            modifier = Modifier.size(48.dp),
-            shape = YoinArtworkShapes.Thumb,
-            fallbackIcon = fallbackIcon,
-            tonalElevation = 0.dp,
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        when {
+            isAdding -> CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+            isAdded -> Icon(
+                imageVector = YoinSymbols.Check,
+                contentDescription = stringResource(R.string.blend_picker_added_cd),
+                tint = MaterialTheme.colorScheme.primary,
             )
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Surface(
-            shape = RoundedCornerShape(percent = 50),
-            color = if (isAdded) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            contentColor = if (isAdded) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.size(34.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                when {
-                    isAdding -> CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                    )
-                    isAdded -> Icon(
-                        imageVector = YoinSymbols.Check,
-                        contentDescription = stringResource(R.string.blend_picker_added_cd),
-                        modifier = Modifier.size(18.dp),
-                    )
-                    else -> Icon(
-                        imageVector = YoinSymbols.Add,
-                        contentDescription = stringResource(R.string.blend_picker_add_cd),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+            else -> Icon(
+                imageVector = YoinSymbols.Add,
+                contentDescription = stringResource(R.string.blend_picker_add_cd),
+            )
         }
     }
 }

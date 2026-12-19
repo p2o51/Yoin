@@ -77,6 +77,11 @@ sealed interface LibraryUiState {
         val searchProfileId: String? = null,
         /** The service searched, by name ("Spotify"): the "less relevant" line's; null hides that line. */
         val searchProviderName: String? = null,
+        /**
+         * Another account picked on the search surface's avatar (YOI-146): searched through a borrowed source, the
+         * app still on the account in use until search is left ([LibrarySearchAccount]). Null: the account in use.
+         */
+        val searchAccount: LibrarySearchAccount? = null,
         /** Type chips for the active provider and [searchScope] ([searchFiltersFor]). */
         val availableSearchFilters: List<LibrarySearchFilter> = LibrarySearchFilter.entries,
         /**
@@ -177,6 +182,16 @@ enum class LibrarySongsMore {
 }
 
 enum class LibrarySearchScope { CurrentLibrary, SpotifyGlobal, AppleMusicGlobal }
+
+/**
+ * An account other than the one in use that search looks in (YOI-146, owner: switching from search waits until the
+ * search is over, so what plays isn't stopped): its id, its service and what that service can do.
+ */
+data class LibrarySearchAccount(
+    val id: String,
+    val providerId: String,
+    val capabilities: Set<Capability>,
+)
 
 /** One-shot navigation when a pasted music link resolves directly to a detail page. */
 sealed interface LibrarySearchNavigation {

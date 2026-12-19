@@ -371,6 +371,14 @@ class OpenInCoordinator(
      * Shared text opened at once (the share sheet's 在 Yoin 中打开 / 在 Yoin 中搜索): its music link through
      * [open], any other text (or a link that leads nowhere, or one from a service turned off) into Library search.
      */
+    /**
+     * Search itself, empty, as the shell's Ctrl+F / Ctrl+K opens it (YOI-146): what those keys do in a window over
+     * the shell (a detail page, Settings, All Memories), which brings the shell forward for it.
+     */
+    fun openSearch() {
+        scope.launch { requestChannel.send(OpenInRequest.SearchLibrary("")) }
+    }
+
     /** Yoin's own Library search for [query] (换一首, 在 Yoin 里搜 on an Inbox picture, YOI-97). */
     fun searchLibrary(query: String) {
         val trimmed = query.trim()
