@@ -127,7 +127,9 @@ internal object MemoryCardSamples {
         // December
         entry(
             MemoryLedgerKind.SongNote, at(12, 12), illit,
-            text = "有时候想到和海海在神户走去宜家，有时候想到打工的时候包快递(っ'-')",
+            // a note that mentions another album: the card draws the mention, never its link
+            text = "有时候想到和海海在神户走去宜家，有时候想到打工的时候包快递(っ'-') " +
+                "[@Get Up](yoin:album/subsonic:al-newjeans?a=NewJeans)也在同一个歌单里",
             track = "GRWM (Get Ready With Me)", positionMs = 132_000,
         ),
         entry(MemoryLedgerKind.TrackRating, at(12, 12, 20), illit, track = "GRWM (Get Ready With Me)", score = 7.3f),
@@ -293,7 +295,7 @@ internal object MemoryCardSamples {
      * the way the deck reads it ([memoryCoverColors] over the playback theme's 200px pass, then
      * [MemoryPalette.fromBackdrop]).
      */
-    fun deck(coversDir: File?, serifDir: File?): MemoryCardSet {
+    fun deck(coversDir: File?, serifDir: File?, urlsOnly: Boolean = false): MemoryCardSet {
         val art = samples.mapNotNull { sample ->
             val file = coversDir?.let { File(it, "${sample.cover}-512.png") }?.takeIf { it.isFile } ?: return@mapNotNull null
             val bitmap = BitmapFactory.decodeFile(file.path) ?: return@mapNotNull null
@@ -304,7 +306,9 @@ internal object MemoryCardSamples {
                 true,
             )
             val colors = memoryCoverColors(CoverSeedExtractor.palette(small)) ?: return@mapNotNull null
-            sample.album.key to CardArt(bitmap.asImageBitmap(), null, MemoryPalette.fromBackdrop(colors.seed, colors.accent))
+            // [urlsOnly]: as the live page has them, a URL and no decoded cover (the thumbnails and cards load it)
+            val cover = if (urlsOnly) null else bitmap.asImageBitmap()
+            sample.album.key to CardArt(cover, file.path, MemoryPalette.fromBackdrop(colors.seed, colors.accent))
         }.toMap()
         return MemoryCardSet(memories(), art, today, zone, serif(serifDir))
     }
