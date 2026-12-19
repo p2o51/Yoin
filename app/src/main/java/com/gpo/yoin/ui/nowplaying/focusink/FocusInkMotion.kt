@@ -903,7 +903,9 @@ internal inline fun focusReturnLines(
     }
 }
 
-internal fun focusReturnInkShare(e: Float): Float = sstep(0.22, 0.42, e.toDouble()).toFloat()
+// Hand the lines to the list only once they have landed on its rows (lyricReturnProgress is 1 from
+// e .40 down). The two layouts wrap a long line differently, so a long cross-fade showed both at once.
+internal fun focusReturnInkShare(e: Float): Float = sstep(0.31, 0.40, e.toDouble()).toFloat()
 
 /** Interpolate between player ticks, but never sing a new line on a stalled player. */
 internal fun FocusSongClock.interpolatedTime(reported: Double, estimate: Double): Double {

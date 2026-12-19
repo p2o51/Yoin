@@ -64,6 +64,14 @@ class FocusBackPreviewTest {
     }
 
     @Test
+    fun theListTakesOverOnlyAfterTheLinesHaveLanded() {
+        for (i in 100 downTo 0) {
+            val en = focusEntry(i / 100f, outward = true)
+            if (focusReturnInkShare(en.e) < 1f) assertEquals(1f, en.lyricReturnProgress(), 0f)
+        }
+    }
+
+    @Test
     fun aFullBackGesture_onlyPreviewsTheFirstFifthOfFocusExit() {
         assertTrue(FocusBackScrubDepth <= 0.2f)
         val h = inFocus()
