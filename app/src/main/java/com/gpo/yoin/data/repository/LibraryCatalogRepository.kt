@@ -156,6 +156,10 @@ internal class LibraryCatalogRepository(
     suspend fun getSpotifyLocalSearchSnapshot(): SpotifyLibrarySyncCoordinator.SpotifyLocalSearchSnapshot? =
         if (isSpotifyActive()) activeProfileId.value?.let { spotifyCoordinator().readLocalSearchSnapshot(it) } else null
 
+    /** [profileId]'s synced Spotify library as last kept on this device, in use or not; null when never synced. */
+    suspend fun getSpotifyLocalSearchSnapshot(profileId: String): SpotifyLibrarySyncCoordinator.SpotifyLocalSearchSnapshot? =
+        spotifyLibrarySyncCoordinator?.readLocalSearchSnapshot(profileId)
+
     suspend fun isSpotifyLibraryCacheFresh(): Boolean =
         isSpotifyActive() && activeProfileId.value?.let { spotifyCoordinator().isCacheFresh(it) } == true
 

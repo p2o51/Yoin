@@ -325,7 +325,7 @@ private fun rememberRevealOnArrival(
 }
 
 @Composable
-private fun LibraryClearFilterChip(onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun LibraryClearFilterChip(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interactionSource = remember { MutableInteractionSource() }
     FilledTonalIconButton(
         onClick = onClick,
