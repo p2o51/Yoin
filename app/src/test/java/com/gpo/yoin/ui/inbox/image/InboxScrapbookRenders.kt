@@ -298,7 +298,6 @@ class InboxScrapbookRenders {
                         onCapacityClick = {},
                         modifier = modifier,
                         now = InboxRenders.NOW,
-                        onListen = {},
                     )
                 },
             )

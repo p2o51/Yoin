@@ -37,10 +37,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -157,7 +159,22 @@ fun NowPlayingOverlayHost(
     val aboutUiState by viewModel.aboutUiState.collectAsState()
     val askState by viewModel.askState.collectAsState()
     val queueSheetOpen by viewModel.queueSheetOpen.collectAsState()
-    val stageMode by viewModel.stageMode.collectAsState()
+    val requestedMode by viewModel.stageMode.collectAsState()
+    // Keep the departing stage alive for the flight to the pill. Even if that flight reverses
+    // before disposal, a new open must never inherit its ink clock or its immersive spring.
+    var lastHost by remember { mutableStateOf<FocusInkHost?>(null) }
+    val focusInkHost = remember(expanded) {
+        if (expanded) FocusInkHost() else lastHost ?: FocusInkHost()
+    }
+    val reopening = remember(expanded, requestedMode) {
+        expanded && lastHost != null && lastHost !== focusInkHost
+    }
+    SideEffect { lastHost = focusInkHost }
+    val stageMode = if (reopening && requestedMode == NowPlayingStageMode.Immersive) {
+        NowPlayingStageMode.Compact
+    } else {
+        requestedMode
+    }
     val panelPreferred by viewModel.panelPreferred.collectAsState()
     val detailPage by viewModel.detailPage.collectAsState()
     val notesState by viewModel.notesState.collectAsState()
@@ -289,10 +306,6 @@ fun NowPlayingOverlayHost(
     val expandedNow by rememberUpdatedState(expanded)
     var dismissDragPx by remember { mutableStateOf(0f) }
     var predictiveBackProgress by remember { mutableStateOf(0f) }
-    // YOI-65: Focus's pull-down shows only a preview of the close while the finger is down
-    // (FocusPullDown); a committed pull plays the rest of the stage's fade on this spring.
-    val focusCloseCommit = remember { Animatable(0f) }
-    val focusCloseSpec = YoinMotion.fastEffectsSpec<Float>(role = YoinMotionRole.Standard)
     // Expanded-collapse (and enlarged → panel) predictive back drives a
     // uniform SCALE-down preview (below) instead of scrubbing a layout
     // reshape — a partial reshape freezes a half-built, truncated stage; a
@@ -301,9 +314,13 @@ fun NowPlayingOverlayHost(
     // event, sprung home only on release (StageBackPreview).
     val stageBack = remember { StageBackPreview() }
     // Focus v15's stage host, shared with the screen: the stage's back gesture is driven from here (YOI-47)
-    val focusInkHost = remember { FocusInkHost() }
+    val focusBack = remember(focusInkHost) { Animatable(0f) }
+    // Moving the whole live layer first keeps the expensive change to the mini player off
+    // the release frame. A fresh open always owns a fresh translation, even on reversal.
+    val inkDeparture = remember(focusInkHost) { Animatable(0f).apply { updateBounds(0f, 1f) } }
+    val departureSpec = YoinMotion.slowSpatialSpec<Float>(role = YoinMotionRole.Standard)
     val stageBackScope = rememberCoroutineScope()
-    val stageProgress = rememberNowPlayingStageProgress(initialMode = stageMode)
+    val stageProgress = key(focusInkHost) { rememberNowPlayingStageProgress(initialMode = stageMode) }
     val dragResetSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
     // A fresh open starts full window, or in the panel where the user keeps
     // it (layout v4). (The flag is also reset once a closed player's exit has
@@ -313,7 +330,6 @@ fun NowPlayingOverlayHost(
     LaunchedEffect(expanded) {
         if (expanded) {
             predictiveBackProgress = 0f
-            focusCloseCommit.snapTo(0f)
             if (dismissDragPx != 0f) {
                 animate(dismissDragPx, 0f, animationSpec = dragResetSpec) { value, _ -> dismissDragPx = value }
             }
@@ -483,13 +499,22 @@ fun NowPlayingOverlayHost(
             var committed = false
             try {
                 progress.collect { event ->
-                    focusInkHost.backScrub = YoinMotion.backGestureEasing.transform(event.progress)
+                    val amount = YoinMotion.backGestureEasing.transform(event.progress)
+                    focusInkHost.backScrub = amount
+                    focusBack.snapTo(amount)
                 }
                 committed = true
                 focusInkHost.backCommitted = true
                 viewModel.stepBackStage()
             } finally {
-                if (!committed) focusInkHost.backScrub = Float.NaN
+                // The same spring returns the frame, corners and artwork together on cancel.
+                // On commit the stage keeps the last preview until it sees the new mode.
+                stageBackScope.launch {
+                    focusBack.animateTo(0f, stageBackSpec) {
+                        if (!committed) focusInkHost.backScrub = value.coerceIn(0f, 1f)
+                    }
+                    if (!committed) focusInkHost.backScrub = Float.NaN
+                }
             }
             return@PredictiveBackHandler
         }
@@ -585,6 +610,7 @@ fun NowPlayingOverlayHost(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer { alpha = 1f - inkDeparture.value }
                 .background(Color.Black.copy(alpha = scrimAlpha)),
         )
     }
@@ -624,6 +650,7 @@ fun NowPlayingOverlayHost(
     val draggedDown by remember { derivedStateOf { dismissDragPx > 0f } }
     OverlayPlayerVisibility(
         expanded = expanded,
+        alreadyOffscreen = !expanded && inkDeparture.value >= 1f,
         fromEnd = panelFamily && (panelMode || !draggedDown),
         // The panel travels exactly its own width (the content beside it moves
         // that far on the same spring); the full-window states the window.
@@ -679,7 +706,6 @@ fun NowPlayingOverlayHost(
             onDispose {
                 dismissDragPx = 0f
                 predictiveBackProgress = 0f
-                stageBackScope.launch { focusCloseCommit.snapTo(0f) }
                 if (!expandedNow) {
                     viewModel.resetFullscreenForOpen()
                     viewModel.resetFocusForOpen()
@@ -734,15 +760,18 @@ fun NowPlayingOverlayHost(
         // YOI-65: in Focus the pull previews only the close's first fifth (FocusPullDown).
         val focusPull = stageMode == NowPlayingStageMode.Immersive && dismissDragEnabled && !panelMode
         val settleDismissDrag: suspend (Float) -> Unit = { velocity ->
-            if (dismissDragPx > 240f || velocity > 800f) {
+            if (inkDeparture.isRunning) {
+                // The committed flight owns the gesture until the player is off screen.
+            } else if (dismissDragPx > 240f || velocity > 800f) {
                 // The exit continues from the dragged pose.
                 predictiveBackProgress = 0f
                 if (focusPull) {
-                    // the rest of Focus's close: the ink stage fades on its spring and hands its cover to
-                    // the app's, which flies to the bar, while the player's exit carries it all down
-                    stageBackScope.launch { focusCloseCommit.animateTo(1f, focusCloseSpec) }
+                    // Aim just beyond the bound so the spring stops at the edge instead of
+                    // waiting for its invisible tail. Do not move or fade the cover separately.
+                    val speed = (velocity / playerTravel.closeTravelPx.coerceAtLeast(1f)).coerceIn(0f, 5f)
+                    inkDeparture.animateTo(1.08f, departureSpec, initialVelocity = speed)
                 }
-                onExpandedChange(false)
+                if (expandedNow) onExpandedChange(false)
             } else {
                 animate(
                     initialValue = dismissDragPx,
@@ -929,11 +958,10 @@ fun NowPlayingOverlayHost(
                         onPlaylistClick = onPlaylistClick,
                         onBlendClick = onBlendClick,
                         onDismiss = closeNowPlaying,
-                        // YOI-65: in Focus the pull itself never fades the ink or hands its cover over (Rebecca,
-                        // build 43: the two covers showed at once, then a hard cut to the app's focus card and
-                        // back on a cancel) — only a committed close does, on its spring.
+                        // Slide the entire ink scene out. The ordinary card must never appear
+                        // between the last dragged frame and the mini player.
                         dismissFraction = if (focusPull) {
-                            { maxOf(focusCloseCommit.value, predictiveBackProgress).coerceIn(0f, 1f) }
+                            { 0f }
                         } else {
                             {
                                 val dragProgress = (dismissDragPx / 240f).coerceIn(0f, 1f)
@@ -965,7 +993,9 @@ fun NowPlayingOverlayHost(
                         // The pill → cover morph wherever the player covers the bar
                         // (PillMorph); the side panel opens beside it and drops it.
                         sharedTransitionScope = sharedTransitionScope.takeIf {
-                            coverMorph != PillMorph.None
+                            // Detach before the gesture starts so the shared overlay cannot
+                            // lift the invisible square cover out of the moving ink scene.
+                            !focusPull && coverMorph != PillMorph.None
                         },
                         animatedVisibilityScope = npAvScope,
                         // Collapse PREVIEW recedes the CONTENT (inside NowPlayingScreen,
@@ -1034,15 +1064,19 @@ fun NowPlayingOverlayHost(
                                 // container sideways; Full is square there (its
                                 // container corner is 0), so it rounds with it too.
                                 val travel = playerTravel.px + abs(overlayOffsetPx + dismissDragPx)
+                                val peek = focusBack.value.coerceIn(0f, 1f)
+                                translationY = inkDeparture.value * (size.height - focusPullTravel(dismissDragPx, size.height))
+                                scaleX = 1f - 0.045f * peek
+                                scaleY = scaleX
                                 val radiusPx = playerCornerRadiusPx(
-                                    travelPx = travel,
+                                    travelPx = maxOf(travel, PlayerCornerRamp.toPx() * peek * 2f),
                                     rampPx = PlayerCornerRamp.toPx(),
                                     fullRadiusPx = ScreenCorners.radius.toPx(),
                                 )
                                 if (radiusPx > 0f) {
                                     shape = RoundedCornerShape(radiusPx)
-                                    clip = true
                                 }
+                                clip = radiusPx > 0f
                             },
                     )
                     ShareSheetRequestHost(

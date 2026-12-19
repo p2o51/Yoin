@@ -24,6 +24,37 @@ class FocusInkMotionTest {
         focusLineStates(clock, metrics, frame, t, reduced, track)
 
     @Test
+    fun should_stirAtTheNewLine_evenBeforeAnyLineHasLeft() {
+        fun arrival(period: Double, reduced: Boolean = false): List<FocusStir> {
+            val lines = focusLineStates(FixedClock(20, period), metrics, frame, .18, reduced)
+            return focusStirs(lines, metrics, frame, trackOn = false)
+        }
+        val slow = arrival(4.0).single()
+        assertTrue(slow.amp > 0f)
+        assertTrue(slow.cy > frame.winTop)
+        assertTrue(arrival(.5).single().amp < slow.amp)
+        assertTrue(arrival(4.0, reduced = true).isEmpty())
+        assertTrue(focusStirs(at(2.5), metrics, frame, false).isEmpty())
+    }
+
+    @Test
+    fun should_keepDenseLinesContinuous_andLimitOverlappingExits() {
+        for (interval in listOf(0.4, 0.6, 0.8, 1.0)) {
+            val fast = FixedClock(metrics.size, interval)
+            val change = fast.startSec(10)
+            val before = focusLineStates(fast, metrics, frame, change - 1e-6).associateBy { it.index }
+            val after = focusLineStates(fast, metrics, frame, change)
+            for (line in after.filter { it.index in 7..11 }) {
+                val previous = before.getValue(line.index)
+                assertEquals(previous.y, line.y, 0.001f)
+                assertEquals(previous.scale, line.scale, 0.001f)
+            }
+            assertTrue(after.count { it.exitOn } <= 2)
+            assertTrue(after.filter { it.exitOn }.all { it.stirStrength < 1f })
+        }
+    }
+
+    @Test
     fun should_easeAndSmoothstep_likeThePrototype() {
         assertEquals(0.0, focusEase(0.0), 0.0)
         assertEquals(1.0, focusEase(1.0), 0.0)

@@ -36,7 +36,7 @@ class NowPlayingStageProgress internal constructor(
      * Focus v15: when the ink stage drives Focus, the immersive progress is its pose (one clock for the
      * cover, the layout and the chrome; round 7c) rather than this spring.
      */
-    var immersiveDriver: (() -> Float)? by mutableStateOf(null)
+    var immersiveDriver: (() -> Float?)? by mutableStateOf(null)
     val compact: Float get() = (1f - detailAnim.value).coerceIn(0f, 1f)
     val isGestureDriving: Boolean get() = gestureActive
 

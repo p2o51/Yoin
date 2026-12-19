@@ -182,6 +182,7 @@ internal fun InboxDemo(playing: Boolean) {
                         now = DemoNow,
                         swipeStates = swipes,
                         expandedOverride = { expanded },
+                        addVisible = sheet == null,
                     )
                 },
             )
@@ -193,7 +194,7 @@ internal fun InboxDemo(playing: Boolean) {
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     ) {
                         Box(Modifier.padding(top = 28.dp, bottom = 24.dp)) {
-                            InboxAddSheetContent(shown, onPaste = {}, onPasteText = {}, onAdd = {}, onScan = {}, onModeChange = {}, autoFocus = false)
+                            InboxAddSheetContent(shown, onPaste = {}, onPasteText = {}, onAdd = {}, onScan = {}, onModeChange = {}, autoFocus = false, onPickImages = {})
                         }
                     }
                 }
