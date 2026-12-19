@@ -17,15 +17,12 @@ class DetailNowPlayingRouteTest {
         requested: DetailPageKind,
         requestedId: String,
         shownIds: List<String?>,
-        shown: DetailPageKind = DetailPageKind.Artist,
-        panelAvailable: Boolean = false
+        shown: DetailPageKind = DetailPageKind.Artist
     ) = openFromHostedNowPlaying(
         requested = requested,
         requestedId = requestedId,
         shown = shown,
         shownIds = shownIds,
-        panelAvailable = panelAvailable,
-        onStepBackToPanel = { calls += "panel" },
         onCollapse = { calls += "collapse" },
         onLaunch = { calls += "launch" }
     )
@@ -38,15 +35,11 @@ class DetailNowPlayingRouteTest {
     }
 
     @Test
-    fun should_stepBackToThePanel_when_aPanelFitsBesideThePage() {
-        open(
-            DetailPageKind.Artist,
-            "subsonic:ar-022",
-            shownIds = listOf("subsonic:ar-022", null),
-            panelAvailable = true
-        )
+    fun should_collapseOntoThePage_when_theWindowIsWide() {
+        // YOI-146: no side panel to step back to on any window; the player always collapses.
+        open(DetailPageKind.Artist, "subsonic:ar-022", shownIds = listOf("subsonic:ar-022", null))
 
-        assertEquals(listOf("panel"), calls)
+        assertEquals(listOf("collapse"), calls)
     }
 
     @Test
