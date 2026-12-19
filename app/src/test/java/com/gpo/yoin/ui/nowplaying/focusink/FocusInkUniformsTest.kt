@@ -99,12 +99,14 @@ class FocusInkUniformsTest {
             coverSizeA = 1080f to 1080f, coverSizeB = 1080f to 1080f, edge = i.edge, coverTopLuminance = 0.6f,
             track = null, trackSeed = 0f, frame = i.frame, lines = i.lines, metrics = i.metrics, slots = i.slots,
             stirs = i.stirs, poolMix = 0.4f, poolScale = 0.25f, quality = 0f,
+            previousPoolScale = 0.42f, previousPoolScaleY = 0.41f,
             layout = FocusInkLayout.wide(724f, 1280f, 800f),
             entry = focusEntry(0.4f), entryFronts = floatArrayOf(200f, 120f), focusCover = floatArrayOf(0f, 0f, 600f, 600f),
             coverCorner = 20f, melt = 0.3f, lyricsAlpha = 0.2f,
         )
         val u = FocusInkUniforms()
         check(focusInkUniforms(wide, u))
+        assertTrue(u.composite.getValue("uPoolScale").contentEquals(floatArrayOf(0.42f, 0.41f, 0.25f, 0.25f)))
         // the same buffers are reused frame to frame
         val before = u.composite.getValue("uLBox")
         focusInkUniforms(i, u)
