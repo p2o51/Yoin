@@ -242,13 +242,13 @@ class FocusInkRenderDumpTest {
         val img = ImageIO.read(coverFile)
         val px = img.getRGB(0, 0, img.width, img.height, null, 0, img.width)
         val source = FocusInkSource.from(px, img.width, img.height)!!
-        val palA = focusInkPalette(source, s.dark)
+        val palA = focusCoverInk(source)
         // a track change: step it like the prototype's __advance(1/30) and take the state at that frame
         val track = if (coverFileB != null) FocusTrackChange().apply { request(1); begin(reducedMotion = false) } else null
         val shown = FocusInkShown(palA)
         var lingering: Triple<List<DoubleArray>, DoubleArray, DoubleArray>? = null
         val imgB = coverFileB?.let { ImageIO.read(it) }
-        val palB = imgB?.let { b -> focusInkPalette(FocusInkSource.from(b.getRGB(0, 0, b.width, b.height, null, 0, b.width), b.width, b.height)!!, s.dark) }
+        val palB = imgB?.let { b -> focusCoverInk(FocusInkSource.from(b.getRGB(0, 0, b.width, b.height, null, 0, b.width), b.width, b.height)!!) }
         var t = s.t
         var swapClock = 0.0
         repeat(s.steps) {
@@ -393,7 +393,7 @@ class FocusInkRenderDumpTest {
         val cover = coverNow
         val poolPx = focusPoolPx(s.w, s.h, FocusInkLevels[s.poolLevel].poolPx)
         fun inputOf(ft: Double, ls: List<FocusLineState>, ixx: FocusInkInteractions?, fk: Float) = FocusInkFrameInput(
-            widthDp = s.w, heightDp = s.h, density = density, poolPx = poolPx, dark = s.dark,
+            widthDp = s.w, heightDp = s.h, density = density, poolPx = poolPx, dark = pal.dark,
             fieldTime = ft, spin = (track?.spin ?: 0.0) + if (en.on) en.spin else 0f, poolSeed = focusPoolSeed(s.key), shown = if (track != null) shown else FocusInkShown(pal),
             lingering = lingering, paletteSpread = track?.paletteSpread ?: 2f, paletteSeed = 7f,
             cover = cover, coverOn = true,

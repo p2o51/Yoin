@@ -41,6 +41,14 @@ data class FocusCoverCut(val k: Float, val f: Float, val bottom: Float = Float.N
  * [FocusWideClear] of it stays fully clear. Faces and detail may only shift where that narrow band sits.
  */
 
+/** Only widen the wash where the enlarged tablet print extends into the lyric column. */
+internal fun focusRightBand(subjects: FocusCoverSubjects, lyricLeft: Float, side: Float, edge: Float): Float {
+    if (!lyricLeft.isFinite() || side <= lyricLeft || side <= 0f) return FocusWideBand
+    val overlap = 1f - lyricLeft / side
+    val faceEnd = subjects.faces.maxOfOrNull { it.cx + it.halfW } ?: 0f
+    return minOf(FocusWideBand + overlap, edge - faceEnd).coerceIn(FocusWideBand, 0.36f)
+}
+
 /** The wide layouts' dissolve band: this share of the cover's width (right) / height (bottom). */
 const val FocusWideBand = 0.11f
 
