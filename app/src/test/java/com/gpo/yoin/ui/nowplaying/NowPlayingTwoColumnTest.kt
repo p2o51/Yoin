@@ -197,16 +197,69 @@ class NowPlayingTwoColumnTest {
         assertEquals(NowPlayingStageMode.Expanded, stage)
     }
 
+    // YOI-146 (51): no About facts on the one line → never the About / Note tab row; a faint hint fades in
+    // once per open after a while without a touch, a tap opening About.
+
     @Config(qualifiers = "w1280dp-h800dp-land")
     @Test
-    fun should_keepTheTextTabsOnTheLine_when_theSpineHasNoFacts() {
+    fun should_showNoTabRow_when_theSpineHasNoFacts() {
         setPlayer(1280, 800, NowPlayingPresentation.DualPane, about = false)
-        val shelf = rule.onNodeWithTag(TwoColumnShelfTag).getBoundsInRoot()
+        rule.onNodeWithTag(TwoColumnShelfTag).getBoundsInRoot()
         assertTrue(rule.onAllNodesWithTag(SpineTickerTag).fetchSemanticsNodes().isEmpty())
-        val tabs = tabBounds()
-        assertEquals(2, tabs.size)
-        tabs.forEach { assertTrue("tab $it outside the shelf $shelf", it.top >= shelf.top - 0.5.dp && it.bottom <= shelf.bottom + 0.5.dp) }
+        assertEquals(0, tabBounds().size)
+        // Not shown yet (no claim in this open): nothing there, nothing to tap.
+        assertTrue(rule.onAllNodesWithTag(ShelfHintTag).fetchSemanticsNodes().isEmpty())
         assertTrue(rule.onAllNodesWithText("Mara Quinn").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Config(qualifiers = "w1280dp-h800dp-land")
+    @Test
+    fun should_claimTheHint_when_thePlayerSitsIdle() {
+        val claimed = mutableListOf<String>()
+        setPlayer(
+            1280, 800, NowPlayingPresentation.DualPane, about = false,
+            shelf = NowPlayingShelf(hintShownFor = null, claimHint = { claimed += it; true }),
+        )
+        assertTrue(claimed.isEmpty())
+        // In steps, the system clock with the frame clock: the idle count reads the former.
+        repeat(((ShelfHintIdleMs + 1_000L) / 100L).toInt()) {
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(100L))
+            rule.mainClock.advanceTimeBy(100L)
+        }
+        rule.waitForIdle()
+        assertEquals(listOf("subsonic:1"), claimed)
+    }
+
+    @Config(qualifiers = "w1280dp-h800dp-land")
+    @Test
+    fun should_openAboutFromTheHint_when_itShowsForThisSong() {
+        var page: NowPlayingDetailPage? = null
+        var stage: NowPlayingStageMode? = null
+        setPlayer(
+            1280, 800, NowPlayingPresentation.DualPane, about = false,
+            shelf = NowPlayingShelf(hintShownFor = "subsonic:1", claimHint = { false }),
+            onDetailPageChange = { page = it },
+            onStageModeChange = { stage = it },
+        )
+        val shelf = rule.onNodeWithTag(TwoColumnShelfTag).getBoundsInRoot()
+        val hint = rule.onNodeWithTag(ShelfHintTag).getBoundsInRoot()
+        assertTrue("hint $hint outside the shelf $shelf", hint.top >= shelf.top - 0.5.dp && hint.bottom <= shelf.bottom + 0.5.dp)
+        assertTrue(rule.onAllNodesWithText(res.getString(R.string.np_shelf_hint)).fetchSemanticsNodes().isNotEmpty())
+        assertEquals(0, tabBounds().size)
+        rule.onNodeWithTag(ShelfHintTag).performClick()
+        rule.mainClock.advanceTimeBy(100L)
+        assertEquals(NowPlayingDetailPage.About, page)
+        assertEquals(NowPlayingStageMode.Expanded, stage)
+    }
+
+    @Config(qualifiers = "w1280dp-h800dp-land")
+    @Test
+    fun should_leaveTheHintAway_when_itShowedForAnotherSongInThisOpen() {
+        setPlayer(
+            1280, 800, NowPlayingPresentation.DualPane, about = false,
+            shelf = NowPlayingShelf(hintShownFor = "subsonic:0", claimHint = { false }),
+        )
+        assertTrue(rule.onAllNodesWithTag(ShelfHintTag).fetchSemanticsNodes().isEmpty())
     }
 
     @Config(qualifiers = "w1100dp-h900dp-land")
@@ -301,23 +354,23 @@ class NowPlayingTwoColumnTest {
         keys.forEach { assertTrue("key ${it.top} above the hinge", it.top >= 350.dp - 0.5.dp) }
     }
 
-    // ── The narrow side panel's bar ───────────────────────────────────────
+    // ── The narrow phone column's bar ─────────────────────────────────────
 
     @Config(qualifiers = "w360dp-h640dp")
     @Test
-    fun should_keepThePlayingFromLabelBesideTheToggle_when_theOneLineBarRests() {
-        setPlayer(360, 640, NowPlayingPresentation.Panel, toggle = true, top = 24.dp, bottom = 24.dp)
-        // No tabs up here at rest any more (owner 2026-11-30): the label keeps its kind line beside the toggle.
+    fun should_keepThePlayingFromLabel_when_theOneLineBarRests() {
+        setPlayer(360, 640, NowPlayingPresentation.Phone, top = 24.dp, bottom = 24.dp)
+        // No tabs up here at rest any more (owner 2026-11-30): the label keeps its kind line.
         assertEquals(0, tabBounds().size)
         assertTrue(rule.onAllNodesWithText(res.getString(R.string.np_from_album)).fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("Glass Orchard").fetchSemanticsNodes().isNotEmpty())
     }
 
-    // The narrow side panel's resting one-line lyric: midway between the cover and the PLAY row (owner 2026-11-30).
+    // The narrow column's resting one-line lyric: midway between the cover and the PLAY row (owner 2026-11-30).
     @Config(qualifiers = "w360dp-h640dp")
     @Test
-    fun should_centreTheOneLineLyric_when_theNarrowPanelRests() {
-        setPlayer(360, 640, NowPlayingPresentation.Panel, toggle = true, top = 24.dp, bottom = 24.dp)
+    fun should_centreTheOneLineLyric_when_theNarrowColumnRests() {
+        setPlayer(360, 640, NowPlayingPresentation.Phone, top = 24.dp, bottom = 24.dp)
         val cover = rule.onNodeWithTag(StageCoverTag, useUnmergedTree = true).getBoundsInRoot()
         val line = rule.onNodeWithTag(OneLineLyricTag, useUnmergedTree = true).getBoundsInRoot()
         val play = rule.onNodeWithTag(TransportPlayTag, useUnmergedTree = true).getBoundsInRoot()
@@ -504,11 +557,11 @@ class NowPlayingTwoColumnTest {
         ask: AskBarState = AskBarState.Idle,
         sing: Boolean = false,
         hingeAt: Int? = null,
-        toggle: Boolean = false,
         top: Dp = 24.dp,
         bottom: Dp = 16.dp,
         settle: Boolean = true,
         about: Boolean = true,
+        shelf: NowPlayingShelf? = null,
         onDetailPageChange: (NowPlayingDetailPage) -> Unit = {},
         onStageModeChange: (NowPlayingStageMode) -> Unit = {},
     ) {
@@ -549,11 +602,7 @@ class NowPlayingTwoColumnTest {
                             onDetailPageChange = onDetailPageChange,
                             onStageModeChange = onStageModeChange,
                             presentation = presentation,
-                            topBarAction = if (toggle) {
-                                { PanelToggleButton(fullscreen = false, onClick = {}) }
-                            } else {
-                                null
-                            },
+                            shelf = shelf,
                         )
                     }
                 }

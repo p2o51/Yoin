@@ -23,26 +23,21 @@ internal enum class DetailPageKind(val perfKind: String) {
  * resolved to, e.g. an Apple Music library album shown as its catalog
  * album), nothing is pushed: a second copy of the page would stack on the
  * first, and back would land on the same page with Now Playing still open.
- * The page is made visible instead, the Wide column's rule for the page it
- * already shows: a full player steps back to its side panel where one fits
- * ([panelAvailable], [onStepBackToPanel]), otherwise Now Playing collapses
- * onto the page ([onCollapse]) — the same expanded flag its dismiss and back
- * drive, so the same motion. Any other page: [onLaunch].
+ * The page is made visible instead: Now Playing collapses onto the page
+ * ([onCollapse]) — the same expanded flag its dismiss and back drive, so the
+ * same motion. Any other page: [onLaunch].
  */
 internal fun openFromHostedNowPlaying(
     requested: DetailPageKind,
     requestedId: String,
     shown: DetailPageKind,
     shownIds: List<String?>,
-    panelAvailable: Boolean,
-    onStepBackToPanel: () -> Unit,
     onCollapse: () -> Unit,
     onLaunch: () -> Unit
 ) {
     // Full MediaId strings on both sides (provider:rawId).
     when {
         requested != shown || requestedId !in shownIds -> onLaunch()
-        panelAvailable -> onStepBackToPanel()
         else -> onCollapse()
     }
 }

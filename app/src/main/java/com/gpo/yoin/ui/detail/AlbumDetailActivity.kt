@@ -34,11 +34,7 @@ import com.gpo.yoin.ui.nowplaying.NowPlayingAccessories
 import com.gpo.yoin.ui.nowplaying.NowPlayingOverlayHost
 import com.gpo.yoin.ui.nowplaying.NowPlayingViewModel
 import com.gpo.yoin.ui.nowplaying.ProvideBarTransport
-import com.gpo.yoin.ui.nowplaying.ProvideBesidePanelWindowInfo
-import com.gpo.yoin.ui.nowplaying.pageBesideNowPlayingPanel
 import com.gpo.yoin.ui.nowplaying.rememberNowPlayingFrame
-import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelInset
-import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelMotion
 import com.gpo.yoin.ui.settings.SettingsActivity
 import com.gpo.yoin.ui.navigation.keyboard.PlaybackKeysActivity
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -170,11 +166,8 @@ class AlbumDetailActivity : PlaybackKeysActivity() {
 
                 val miniPlayerState by rememberDetailMiniPlayerState(app.container)
                 val miniPlayerProgress by rememberDetailMiniPlayerProgress(app.container)
-                // A Medium window opens Now Playing as a side panel: the page
-                // gives up its width and reads as a handset (断点交接 §3.4).
-                val nowPlayingFrame = rememberNowPlayingFrame(nowPlayingViewModel)
-                val nowPlayingPanelMotion = rememberNowPlayingPanelMotion()
-                val nowPlayingPanel = rememberNowPlayingPanelInset(nowPlayingFrame, nowPlayingOpen, nowPlayingPanelMotion)
+                // The frame this window gives Now Playing (always full window), for the pill morph.
+                val nowPlayingFrame = rememberNowPlayingFrame()
 
                 // Now Playing in this window opens the page it names over this one. When it
                 // names this page (this album's title or "Playing from"), the page is revealed instead.
@@ -184,8 +177,6 @@ class AlbumDetailActivity : PlaybackKeysActivity() {
                         requestedId = id,
                         shown = DetailPageKind.Album,
                         shownIds = listOf(albumId, (uiState as? AlbumDetailUiState.Content)?.albumId),
-                        panelAvailable = nowPlayingFrame.panelAvailable,
-                        onStepBackToPanel = { nowPlayingViewModel.setMediumFullscreen(false) },
                         onCollapse = { nowPlayingOpen = false }
                     ) {
                         YoinPerf.detailClick(kind.perfKind, id, via = "push")
@@ -236,7 +227,6 @@ class AlbumDetailActivity : PlaybackKeysActivity() {
                 DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->
                 // The bar's playback keys (centred bar, Medium and Expanded windows).
                 ProvideBarTransport(nowPlayingViewModel, app.container.playbackManager) {
-                ProvideBesidePanelWindowInfo(nowPlayingPanel) {
                 AlbumDetailScreen(
                     uiState = uiState,
                     // Toolbar arrow routes through the dispatcher so it plays the
@@ -334,10 +324,8 @@ class AlbumDetailActivity : PlaybackKeysActivity() {
                     miniPlayerState = miniPlayerState,
                     playbackProgress = miniPlayerProgress,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .pageBesideNowPlayingPanel(nowPlayingPanel),
+                        .fillMaxSize(),
                 )
-                }
                 }
 
                 NowPlayingOverlayHost(
@@ -357,7 +345,6 @@ class AlbumDetailActivity : PlaybackKeysActivity() {
                             blendId,
                         )
                     },
-                    panelMotion = nowPlayingPanelMotion,
                     // The pill on this page's bar grows into the player's cover.
                     sharedTransitionScope = nowPlayingMorph,
                 )
