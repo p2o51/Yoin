@@ -67,6 +67,10 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
@@ -270,7 +274,8 @@ private const val MINUTE_MS = 60_000L
 
 /**
  * The Inbox chip's view in Library: the rows (newest first) or the empty doodle, and the "+" as Library's
- * extended FAB (the one New playlist uses). No count up top (owner 12-04: counting pushes); a full Inbox shows
+ * extended FAB (the one New playlist uses; YOI-146 brought it back in place of the drop area): it opens the add
+ * sheet, which holds every way in (粘贴, 选图片, 识别歌曲, 扫描专辑条码). No count up top (owner 12-04: counting pushes); a full Inbox shows
  * only by its oldest row dissolving (and the red mark by the chip, drawn by Library's chip row). The one count is
  * the small footnote at the list's end.
  */
@@ -304,11 +309,8 @@ internal fun InboxPane(
     onLandingShown: () -> Unit = {},
     // The kind the Inbox chip's split pill picked (YOI-92); null = every kind.
     kindFilter: InboxKind? = null,
-    // The drop area's ways in (YOI-97): 粘贴, 选图片, 听歌识曲 (null: no recognizer in this build). 更多方式 is
-    // [onAddClick], the whole sheet.
-    onPaste: () -> Unit = onAddClick,
-    onPickImages: () -> Unit = {},
-    onListen: (() -> Unit)? = null,
+    // The "+" shows (not while its sheet is up, which it opens).
+    addVisible: Boolean = true,
     // A picture opened: its own page (its songs, 选词搜索, Google Lens).
     onOpenImage: (rowId: String) -> Unit = {},
     // An entry Library search found (YOI-97: the Inbox is searched there, with everything else), opened here: a listed
@@ -332,7 +334,22 @@ internal fun InboxPane(
     val bottom = floatingBottomGroupContentPadding()
     val ids = remember(state.rows) { state.rows.mapTo(HashSet()) { it.id } }
     LaunchedEffect(ids) { swipeStates.retain(ids) }
-    Box(modifier) {
+    val haptics = rememberYoinHaptics()
+    // The "+"'s label folds away while the list scrolls down and comes back as it scrolls up (Playlists' New
+    // playlist does the same).
+    var fabExpanded by remember { mutableStateOf(true) }
+    val fabScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                when {
+                    available.y < -1f -> fabExpanded = false
+                    available.y > 1f -> fabExpanded = true
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    Box(modifier.nestedScroll(fabScroll)) {
         AnimatedContent(
             targetState = state.loaded && state.isEmpty,
             transitionSpec = {
@@ -355,13 +372,6 @@ internal fun InboxPane(
                     ) {
                         InboxArchiveNote(onDismiss = onArchiveNoteDismiss, modifier = Modifier.padding(top = 8.dp))
                     }
-                    InboxDropArea(
-                        onPaste = onPaste,
-                        onPick = onPickImages,
-                        onListen = onListen,
-                        onMore = onAddClick,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
                     InboxEmpty(Modifier.fillMaxWidth().weight(1f).padding(bottom = bottom))
                 }
             } else {
@@ -370,7 +380,8 @@ internal fun InboxPane(
                     now = now,
                     expandedId = expandedId,
                     gridState = gridState,
-                    bottomPadding = bottom + 16.dp,
+                    // Clear of the "+" too: the last pieces scroll up from under it.
+                    bottomPadding = bottom + AddFabClearance,
                     swipeStates = swipeStates,
                     onToggle = { id -> ownExpanded = if (ownExpanded == id) null else id },
                     onAddToLibrary = onAddToLibrary,
@@ -390,17 +401,45 @@ internal fun InboxPane(
                     landing = landing,
                     landingTarget = landingTarget,
                     onLandingShown = onLandingShown,
-                    drop = {
-                        InboxDropArea(onPaste = onPaste, onPick = onPickImages, onListen = onListen, onMore = onAddClick, modifier = it)
-                    },
                     onOpenImage = onOpenImage,
                     revealArchive = revealArchive,
                     onArchiveRevealed = { revealArchive = false },
                 )
             }
         }
+        AnimatedVisibility(
+            visible = addVisible,
+            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
+                YoinMotion.scaleIn(role = YoinMotionRole.Standard, initialScale = 0.8f),
+            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard) +
+                YoinMotion.scaleOut(role = YoinMotionRole.Standard, targetScale = 0.8f),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = bottom),
+        ) {
+            YoinExtendedFloatingActionButton(
+                onClick = {
+                    haptics.performTick()
+                    onAddClick()
+                },
+                // An empty Inbox has nothing to scroll: the label stays.
+                expanded = fabExpanded || (state.loaded && state.isEmpty),
+                // The label row is hidden from accessibility (M3 keeps the name steady whether it is expanded or
+                // not): the icon names the button, in both states.
+                icon = { Icon(YoinSymbols.Add, contentDescription = stringResource(R.string.inbox_add_fab)) },
+                text = { Text(stringResource(R.string.inbox_add_fab)) },
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .handPointer()
+                    .demoTarget("inboxAdd"),
+            )
+        }
     }
 }
+
+/** Under the last piece: the "+" (56dp) and the air above and below it. */
+private val AddFabClearance = 88.dp
 
 /** The empty doodle over one line, the state pages' voice (bodyLarge, onSurfaceVariant, centred). */
 @Composable
@@ -449,7 +488,6 @@ private fun InboxList(
     landingTarget: InboxLandingTarget?,
     onLandingShown: () -> Unit,
     kindFilter: InboxKind?,
-    drop: @Composable (Modifier) -> Unit,
     onOpenImage: (String) -> Unit,
     revealArchive: Boolean = false,
     onArchiveRevealed: () -> Unit = {},
@@ -505,12 +543,12 @@ private fun InboxList(
             gridState.animateScrollToItem(index)
         }
     }
-    // 已归档: the archive opened at the list's end, and gone to (its header: after the tools line, the drop area, the
-    // note, the days and their pieces, and the footnote). From the tools line, or for an archived entry search found.
+    // 已归档: the archive opened at the list's end, and gone to (its header: after the tools line, the note, the
+    // days and their pieces, and the footnote). From the tools line, or for an archived entry search found.
     val goToArchive = {
         onArchiveOpenChange(true)
         val footnote = (limit != null || debugCapacityLink) && rows.isNotEmpty()
-        val header = 2 + (if (state.archiveNote) 1 else 0) + days.size + rows.size + (if (footnote) 1 else 0)
+        val header = 1 + (if (state.archiveNote) 1 else 0) + days.size + rows.size + (if (footnote) 1 else 0)
         scope.launch { gridState.animateScrollToItem(header) }
         Unit
     }
@@ -533,9 +571,6 @@ private fun InboxList(
             item(key = "tools", span = StaggeredGridItemSpan.FullLine) {
                 InboxToolsRow(onArchive = goToArchive, modifier = Modifier.animateItem())
             }
-        }
-        item(key = "drop", span = StaggeredGridItemSpan.FullLine) {
-            drop(Modifier.padding(bottom = 4.dp).animateItem())
         }
         if (state.archiveNote) {
             item(key = "archive-note", span = StaggeredGridItemSpan.FullLine) {
