@@ -313,6 +313,95 @@ internal object LyricCreditsCorpus {
             """,
             others = listOf("악기 연주", "全部乐器"),
         ),
+        // ── YOI-145: bilingual labels (owner's screenshot 2026-12-19: the whole head block, from "歌手Singer：那艺娜"
+        // down, stayed in the lyrics view; "歌手Singer" was a label no list knew, so the head run was cut before it) ──
+        Case(
+            "NetEase 3468802767, 那艺娜 - 三万孤单 (fetched 2026-12-19)",
+            """
+            C|[00:00.000] 歌手Singer : 那艺娜
+            C|[00:00.930] 词 Lyricist : 潇然
+            C|[00:01.860] 曲Composer : 潇然
+            C|[00:02.790] 编曲Arranger : 颖琴思
+            C|[00:03.720] 吉他Guitar : Tina
+            C|[00:04.650] 贝斯Bass : Tina
+            C|[00:05.580] 制作人Producer : 潇然
+            C|[00:06.510] 和声编写Vocal Arrangement : Lin/小手鹅_
+            C|[00:07.440] 和声 Backing vocals : 小手鹅_/Lin/姜冉
+            C|[00:08.370] 录音棚 Recording Studio : 31 Studio
+            C|[00:09.300] 人声录音Recording Engineer : 落灀@31 Studio
+            C|[00:10.230] 音频编辑Audio Editor : 落灀@31 Studio
+            C|[00:11.160] 混音师 Mixing Engineer : 姜冉
+            C|[00:12.090] 母带处理Mastering Engineer : 姜冉
+            C|[00:13.020] 艺人宣发Artist Promotion : 明大侠jomin
+            C|[00:13.950] 出品人 : 张兵
+            L|[00:14.880]山不转水转
+            L|[00:17.959]岁月轮换
+            L|[00:20.157]谁能来给我补偿
+            L|[00:24.889]迷茫的人生
+            L|[00:27.188]越睡越晚
+            L|[00:29.179]习惯了胡思乱想
+            L|[00:34.115]红尘悠悠啊
+            L|[00:36.543]潇洒太难
+            L|[00:38.679]缘来一半就了断
+            L|[00:43.633]如果孟婆汤
+            L|[00:45.823]能让我忘
+            L|[00:47.972]请给我来三碗
+            L|[00:51.802]越长大越孤单
+            L|[00:54.026]越没有知心的伴
+            L|[00:56.389]一个人 也算是地久天长
+            L|[01:00.961]越长大越孤单
+            L|[01:03.224]越活久越是坦荡
+            L|[01:05.470]再没有人能让我心伤
+            L|[01:19.772]山不转水转
+            L|[01:21.990]岁月轮换
+            L|[01:24.257]谁能来给我补偿
+            L|[01:28.957]迷茫的人生
+            L|[01:31.198]越睡越晚
+            L|[01:33.162]习惯了胡思乱想
+            L|[01:38.458]红尘悠悠啊
+            L|[01:40.556]潇洒太难
+            L|[01:42.695]缘来一半就了断
+            L|[01:47.592]如果孟婆汤
+            L|[01:49.873]能让我忘
+            L|[01:51.986]请给我来三碗
+            L|[01:55.838]越长大越孤单
+            L|[01:57.793]越没有知心的伴
+            L|[02:00.361]一个人也算是地久天长
+            L|[02:04.961]越长大越孤单
+            L|[02:07.289]越活久越是坦荡
+            L|[02:09.473]再没有人能让我心伤
+            L|[02:15.646]我自己也可以爱
+            L|[02:16.829]谁说老了不可爱
+            L|[02:18.685]我的人生每个阶段
+            L|[02:20.225]像星星闪耀着光彩
+            L|[02:23.259]我曾经怕孤单
+            L|[02:25.549]怕没有知心的伴
+            L|[02:27.837]怕一生 无聊的像梦一场
+            L|[02:32.480]可如今越孤单
+            L|[02:34.660]越是自由越勇敢
+            L|[02:36.914]再没有人能把我阻挡
+            """,
+            headlines = mapOf(
+                LyricCreditRole.Lyricist to "潇然",
+                LyricCreditRole.Composer to "潇然",
+                LyricCreditRole.Arranger to "颖琴思",
+                LyricCreditRole.Producer to "潇然",
+            ),
+            others = listOf(
+                "歌手",
+                "吉他",
+                "贝斯",
+                "和声编写",
+                "和声",
+                "录音棚",
+                "人声录音",
+                "音频编辑",
+                "混音师",
+                "母带处理",
+                "艺人宣发",
+            ),
+            notices = listOf("出品人：张兵"),
+        ),
         // ── Credits that must go ──
         Case(
             "NetEase head with notices (陈奕迅 - 孤勇者)",
@@ -747,6 +836,24 @@ internal object LyricCreditsCorpus {
             C|[00:00.50]作曲：B
             L|[00:10.00]First
             L|[00:15.00]Love Story - Taylor Swift
+            """,
+        ),
+        Case(
+            "A short Chinese word before an English word that is no role stays sung (YOI-145)",
+            """
+            L|[00:00.50]宝贝Baby：别哭
+            L|[00:04.00]吉他Guitar 弹起那首歌
+            L|[00:08.00]我们一起走
+            """,
+        ),
+        Case(
+            "A glossed role in a sung line between the lyrics stays (YOI-145)",
+            """
+            C|[00:00.00]作词：A
+            C|[00:00.50]作曲：B
+            L|[00:10.00]夜深了
+            L|[00:14.00]听那Guitar：轻轻地响
+            L|[00:18.00]我想你
             """,
         ),
     )
