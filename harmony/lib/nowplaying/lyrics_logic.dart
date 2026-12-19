@@ -164,7 +164,8 @@ final class LyricCreditsFound {
 ///   ends in 师 after two characters, or (English) its last word is a role (a
 ///   plural counts as its singular: All Instruments) or it ends in "by" before a
 ///   colon. The label is a credit when its role parts outnumber the parts no
-///   list knows.
+///   list knows, or it is a short CJK word glossed by an English role right
+///   after it ("歌手Singer", YOI-145).
 /// - Headline parts (作词 / 作曲 / 编曲 / 制作人 …) become one credit each.
 /// - 出品 / 发行 / 版权 / 监制 labels and copyright lines are notices.
 /// - A "label：names" line with an unknown label is a maybe: a credit only
@@ -189,6 +190,7 @@ abstract final class LyricCreditsExtractor {
   static const int _maxMaybeWords = 4;
   static const int _maxMaybeNames = 60;
   static const int _maxSureNames = 4;
+  static const int _maxGlossedCjk = 6;
 
   /// Credit lines sit this close together (NetEase: 0.25–1 s apart); sung lines are further apart.
   static const int _clusterGapMs = 1500;
@@ -472,7 +474,7 @@ abstract final class LyricCreditsExtractor {
     return out;
   }
 
-  /// Whether the label's role parts outnumber the parts no list knows.
+  /// Whether the label's role parts outnumber the parts no list knows, or it is a [_glossed] role.
   static bool _isRole(String written, {required bool colon}) {
     final verdicts = [
       for (final part in _parts(written))
@@ -480,7 +482,17 @@ abstract final class LyricCreditsExtractor {
           if (run.group(0)!.trim().isNotEmpty) _verdict(run.group(0)!.trim(), colon: colon),
     ];
     final roles = verdicts.where((v) => v == _Verdict.role).length;
-    return roles > 0 && roles > verdicts.where((v) => v == _Verdict.unknown).length;
+    return (roles > 0 && roles > verdicts.where((v) => v == _Verdict.unknown).length) ||
+        _glossed(written, colon: colon);
+  }
+
+  /// Whether [written] is one short CJK word glossed by an English role right after it ("歌手Singer",
+  /// "录音棚 Recording Studio"): the English names the role in both languages, so the word no list knows counts
+  /// as that role too (YOI-145, 那艺娜「三万孤单」, whose head block opens with "歌手Singer : 那艺娜").
+  static bool _glossed(String written, {required bool colon}) {
+    final bilingual = _bilingualKey.firstMatch(written);
+    if (bilingual == null) return false;
+    return _glossedWord.hasMatch(bilingual.group(1)!.trim()) && _isRole(bilingual.group(2)!.trim(), colon: colon);
   }
 
   static _Verdict _verdict(String chunk, {required bool colon}) {
@@ -526,6 +538,9 @@ abstract final class LyricCreditsExtractor {
   static final _scriptRun = RegExp(r'[぀-ヿ㐀-鿿가-힯]+|[^぀-ヿ㐀-鿿가-힯]+');
   static final _bilingualKey = RegExp(r"^(.*[぀-ヿ㐀-鿿가-힯])\s*([A-Za-z][A-Za-z0-9 &.'/()-]*)$");
   static final _nonWord = RegExp(r'[^a-z&]+');
+
+  /// The CJK half of a [_glossed] label: one word, no separator, no Latin.
+  static final _glossedWord = RegExp('^[぀-ヿ㐀-鿿가-힯]{1,$_maxGlossedCjk}\$');
 
   /// "A&R" and "R&B" stay whole; "Synth &Electric", "Mixing & Mastering" split.
   static final _separator = RegExp(
@@ -632,7 +647,7 @@ abstract final class LyricCreditsExtractor {
               'drummer percussionist pianist violinist cellist keyboardist music instrument instruments '
               'instrumentation bassoon oboe tuba marimba vibraphone xylophone glockenspiel celesta harpsichord '
               'accordion harmonica sitar theremin kalimba tambourine shaker congas bongos cajon claps handclaps '
-              'fiddle dobro steel bells chimes ensemble quartet')
+              'fiddle dobro steel bells chimes ensemble quartet singer')
           .split(' ')
           .toSet();
 }

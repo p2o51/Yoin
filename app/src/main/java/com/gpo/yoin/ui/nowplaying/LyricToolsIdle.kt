@@ -22,7 +22,7 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputScope
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
@@ -243,12 +243,14 @@ internal fun rememberLyricToolsAlpha(state: LyricToolsIdleState, label: String):
  * (Initial pass) must still read the state the finger landed on — tools
  * gone — before this clears it.
  */
-internal fun Modifier.lyricToolsTouchTracker(state: LyricToolsIdleState): Modifier =
-    pointerInput(state) {
+internal fun Modifier.lyricToolsTouchTracker(state: LyricToolsIdleState, wakeOnTapOnly: Boolean = false): Modifier =
+    pointerInput(state, wakeOnTapOnly) {
         awaitPointerEventScope {
             while (true) {
-                awaitPointerEvent(PointerEventPass.Final)
-                state.onInteraction()
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                if (!wakeOnTapOnly || !state.hidden || event.changes.none { it.pressed || it.previousPressed }) {
+                    state.onInteraction()
+                }
             }
         }
     }
@@ -318,7 +320,8 @@ private suspend fun PointerInputScope.guardWakeTaps(
         )
         if (swallow) {
             down.consume()
-            consumeLiftUnlessDragged(down.id, down.position.y, down.position.x)
+            // A Focus pull starts like a tap. Wake only once the lift confirms a tap.
+            if (consumeLiftUnlessDragged(down.id, down.position.y, down.position.x)) state.onInteraction()
         }
     }
 }
@@ -336,17 +339,20 @@ internal fun lyricToolsWakeTapSwallowed(
 ): Boolean = toolsHidden && bandPx > 0f && downY >= nodeHeight - bandPx && downY <= nodeHeight
 
 /** Consumes [id]'s lift; gives up (consuming nothing more) once it turns into a drag. */
-private suspend fun AwaitPointerEventScope.consumeLiftUnlessDragged(id: PointerId, downY: Float, downX: Float) {
+private suspend fun AwaitPointerEventScope.consumeLiftUnlessDragged(id: PointerId, downY: Float, downX: Float): Boolean {
     val slop = viewConfiguration.touchSlop
     while (true) {
         val event = awaitPointerEvent(PointerEventPass.Initial)
-        val change = event.changes.firstOrNull { it.id == id } ?: return
-        if (change.changedToUpIgnoreConsumed()) {
-            change.consume()
-            return
-        }
+        val change = event.changes.firstOrNull { it.id == id } ?: return false
         val dx = change.position.x - downX
         val dy = change.position.y - downY
-        if (dx * dx + dy * dy > slop * slop) return
+        if (dx * dx + dy * dy > slop * slop) return false
+        // When Android takes an edge swipe, Compose delivers a consumed synthetic up.
+        // Only a genuine lift should wake the transport.
+        if (!change.pressed) {
+            if (!change.changedToUp()) return false
+            change.consume()
+            return true
+        }
     }
 }

@@ -72,6 +72,7 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
 import com.gpo.yoin.ui.component.SystemBarIconsOverride
+import com.gpo.yoin.ui.nowplaying.FocusPortraitInsetFraction
 import com.gpo.yoin.ui.nowplaying.LyricLine
 import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
@@ -139,6 +140,8 @@ class FocusInkHost {
     var titleTop = Float.NaN
     var lyricsTop = Float.NaN
     var lyricsBottom = Float.NaN
+    var lyricsLeft = Float.NaN
+    var listLineCenterPx: ((Int) -> Float)? = null
 
     /** 0..1: how much of the transport shows (1 awake, 0 at ease): the ink lyrics stay clear of it by this much. */
     var controlsShown = 1f
@@ -151,9 +154,11 @@ class FocusInkHost {
 
     /**
      * 0..1: the layout's share of the lyric layout (YOI-47): 1 lyrics, 0 the centred composition of a song
-     * without lyrics (the cover where the app's own cover is, every edge dissolving). Eased by the layout.
+     * without lyrics. The cover grows to the display height as controls recede. Eased by the layout.
      */
     var lyricsLaid by mutableFloatStateOf(1f)
+    var portraitInsetFraction = 0f
+    var fullHeightTarget = false
 
     /** The pool's own text tones (the palette's title and dim): the app's texts over the pool take them. */
     var textTitle by mutableStateOf(Color.Unspecified)
@@ -241,23 +246,17 @@ private class FocusTrackArt(
     val art: Bitmap?,
     val art128: Bitmap?,
     val art32: Bitmap?,
-    val light: FocusInkPalette,
-    val dark: FocusInkPalette,
+    val paper: FocusPaper?,
+    val palette: FocusInkPalette,
     val topLuminance: Float,
     val edge: FocusEdgeShape,
-    val smallLight: Bitmap,
-    val smallDark: Bitmap,
-    val bandLight: Bitmap,
-    val bandDark: Bitmap,
+    val small: Bitmap,
+    val band: Bitmap,
     /** YOI-65: its faces and column detail, read once when the cover loads (where a side edge may stand). */
     val subjects: FocusCoverSubjects = FocusCoverSubjects.None,
 ) {
     /** The artwork itself (its URL; the key is "song|url"): consecutive songs of one album share it. */
     val coverKey: String get() = key.substringAfter('|').ifEmpty { key }
-
-    fun palette(dark: Boolean) = if (dark) this.dark else light
-    fun small(dark: Boolean) = if (dark) smallDark else smallLight
-    fun band(dark: Boolean) = if (dark) bandDark else bandLight
 }
 
 internal class FocusTrackLyrics(
@@ -275,6 +274,13 @@ private fun Bitmap.toHardware(): Bitmap = runCatching { copy(Bitmap.Config.HARDW
 
 private fun bitmapOf(argb: IntArray, size: Int): Bitmap =
     Bitmap.createBitmap(argb, size, size, Bitmap.Config.ARGB_8888)
+
+// Shared immutable textures. First access is in loadTrackArt on Dispatchers.Default,
+// never in the frame that takes ownership of the cover.
+private object FocusPaper {
+    val grain = bitmapOf(focusGrainTile(), GrainTileSize).toHardware()
+    val granulation = bitmapOf(focusGranTile(), GranTileSize).toHardware()
+}
 
 private fun bitmapShader(b: Bitmap, tile: Shader.TileMode = Shader.TileMode.CLAMP): BitmapShader =
     BitmapShader(b, tile, tile).apply {
@@ -356,24 +362,31 @@ fun FocusInkStage(
         FocusInkAtlasBuilder(currentFace, restFace, density.density, activeSizeDp)
     }
 
+    val gpu = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) FocusInkGpu.create(perf) else null
+    }
+    DisposableEffect(gpu) {
+        onDispose { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) gpu?.close() }
+    }
+    // Only the compatibility renderer uses the ordinary, theme-coloured Compose
+    // lyrics. Its static gradient must match that text. The live pool has its own ink.
+    val stillDark = if (gpu == null) dark else null
     // The cover: loaded at screen width, read for its palette and uploaded off the main thread — at rest.
-    LaunchedEffect(songId, coverUrl) {
-        val key = "$songId|$coverUrl"
+    LaunchedEffect(songId, coverUrl, stillDark) {
+        val key = if (stillDark == null) "$songId|$coverUrl" else "$songId:$stillDark|$coverUrl"
         if (state.pendingArt?.key == key || state.art?.key == key) return@LaunchedEffect
         // YOI-47: the next song of the same album — its cover is the one showing (and no other is on its way):
         // nothing to load, decode or swap; the cover, its edge and the pool stay exactly as they are
         val pendingOther = state.pendingArt?.let { it !== state.art && it.coverKey != coverUrl } == true
-        if (coverUrl != null && state.art?.coverKey == coverUrl && !pendingOther) return@LaunchedEffect
+        if (stillDark == null && coverUrl != null && state.art?.coverKey == coverUrl && !pendingOther) return@LaunchedEffect
         val widthPx = (screenWidthDp * density.density).roundToInt().coerceIn(256, 1600)
         val dir = if (skipDirection < 0) -1 else 1
-        state.pendingArt = loadTrackArt(context, songId, key, coverUrl, widthPx)
+        state.pendingArt = loadTrackArt(context, songId, key, coverUrl, widthPx, stillDark)
         state.requestDir = dir
     }
     // The lyrics: synced lines only, laid out at the current size, off the main thread — at rest.
     val synced = remember(lyrics) { lyrics.filter { it.startMs != null }.sortedBy { it.startMs } }
-    // unsynced lyrics only: the app's own list shows them in Focus (the stage draws synced lines alone)
     SideEffect {
-        state.plainLyricsOnly = lyrics.isNotEmpty() && synced.isEmpty()
         // the lyrics' track change rides the way the queue moved (a step back runs it the other way)
         state.lyricDir = if (skipDirection < 0) -1 else 1
     }
@@ -388,20 +401,13 @@ fun FocusInkStage(
         state.pendingLyrics = laid
     }
 
-    val gpu = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) FocusInkGpu.create(perf) else null
-    }
-    DisposableEffect(gpu) {
-        onDispose { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) gpu?.close() }
-    }
     if (state.drawing) {
-        SystemBarIconsOverride(lightStatusBars = (state.art?.topLuminance ?: 0.5f) >= 0.42f, lightNavigationBars = !dark)
+        SystemBarIconsOverride(lightStatusBars = (state.art?.topLuminance ?: 0.5f) >= 0.42f, lightNavigationBars = state.art?.palette?.dark == false)
     }
 
     var origin by remember { mutableStateOf(Offset.Zero) }
     val latestPosition by rememberUpdatedState(positionMs)
     val latestPlaying by rememberUpdatedState(isPlaying)
-    val latestDark by rememberUpdatedState(dark)
     val latestCoverRoot by rememberUpdatedState(coverRoot)
     val latestTap by rememberUpdatedState(transportTap)
     val latestSong by rememberUpdatedState(songId)
@@ -427,7 +433,6 @@ fun FocusInkStage(
         nowNanos = now,
         gpu = gpu,
         densityPx = density.density,
-        dark = latestDark,
         playing = latestPlaying,
         reduced = reduced,
         positionMs = latestPosition(),
@@ -480,6 +485,12 @@ fun FocusInkStage(
             val atRest = focusNow() <= 0.001f && !state.stageActive
             val settled = state.pendingArt === state.art && state.pendingLyrics === state.lyricsNow
             val ready = state.art == null || state.preparedFor(state.art)
+            // The last atlas or pool can arrive between frames. Arm before sleeping so the
+            // layout never takes a head start while waiting for the first active frame.
+            if (atRest && ready && state.art != null && host.eligible) {
+                host.armed = true
+                host.drivesFocus = true
+            }
             if (atRest && ((settled && ready) || restFrames > RestPrepareFrames)) {
                 last = 0L
                 restFrames = 0
@@ -698,6 +709,10 @@ private class FocusInkPoolRenderer(private val perf: FocusInkPerf) {
         }
         val copy = HashMap<String, FloatArray>(uniforms.size)
         for ((k, v) in uniforms) copy[k] = v.copyOf()
+        // A quality change or rotation can invalidate the previous pool mid-gesture.
+        // Draw fresh ink for this frame instead of carrying the black placeholder forward.
+        val history = prev?.takeIf { it.width == w && it.height == h && (copy["uAdv"]?.get(0) ?: 0f) > 0.5f }
+        if (history == null) copy["uAdv"]?.set(0, 0f)
         handler.post {
             Trace.beginSection("FocusInk.pool")
             try {
@@ -708,9 +723,7 @@ private class FocusInkPoolRenderer(private val perf: FocusInkPerf) {
                     shader.setFloatUniform(k, v)
                     sent[k] = v
                 }
-                // the interactions carry last frame's pool along their impulses (its own size only)
-                val history = prev?.takeIf { it.width == w && it.height == h && (copy["uAdv"]?.get(0) ?: 0f) > 0.5f } ?: BlankBitmap
-                for ((name, b) in listOf("uSmall" to small, "uBand" to band, "uSmallB" to smallB, "uPrev" to history)) {
+                for ((name, b) in listOf("uSmall" to small, "uBand" to band, "uSmallB" to smallB, "uPrev" to (history ?: BlankBitmap))) {
                     if (bound[name] !== b) {
                         bound[name] = b
                         shader.setInputShader(name, bitmapShader(b))
@@ -798,11 +811,6 @@ internal class FocusInkGpu private constructor(private val perf: FocusInkPerf) {
     /** setFloatUniform calls in the last [setComposite] (perf log). */
     var lastSetCalls = 0
         private set
-
-    val grainTile: Bitmap by lazy { bitmapOf(focusGrainTile(), GrainTileSize).toHardware() }
-    val granTile: Bitmap by lazy {
-        Bitmap.createBitmap(focusGranTile(), GranTileSize, GranTileSize, Bitmap.Config.ARGB_8888).toHardware()
-    }
 
     val latestPool: PoolFrame? get() = poolRenderer?.latest
 
@@ -938,9 +946,6 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     var lyricsNow: FocusTrackLyrics? by mutableStateOf(null)
     var requestDir = 1
 
-    /** The song's lyrics are unsynced text alone: the app's list keeps them in Focus. */
-    var plainLyricsOnly = false
-
     /** +1 the queue moved on, −1 back: the lyrics' track change runs that way. */
     var lyricDir = 1
 
@@ -966,7 +971,6 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     var paletteSeed = 0f
     var trackSeed = 0f
     var shown: FocusInkShown? = null
-    var shownDark = false
 
     // clocks
     var fieldTime = 14.0
@@ -1001,12 +1005,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     }
     private var seekHoldUntil = 0L
     private var chromeK = 0f
-    private var lastOutward = false
-    private var blendGeo = 0f
-    private var blendSink = 0f
-    private var blendSoak = 0f
-    private var blendFray = 0f
-    private var blendT = 1.0
+    private var quietInset = 0f
     private var poolArtKey: String? = null
     private var poolIn = 0f
     private var lastPoolRequest = 0L
@@ -1032,10 +1031,23 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
      * live while the app is there (it moves as lyrics come and go), latched for the way in and out; on a
      * first entry before any latch, read back from the app's cover in motion (its pose runs on [pose]).
      */
-    private fun floatingCover(appCover: FloatArray?, rest: FloatArray, pose: Float, wDp: Float, hDp: Float): FloatArray? {
+    private fun floatingCover(
+        appCover: FloatArray?,
+        rest: FloatArray,
+        pose: Float,
+        wDp: Float,
+        hDp: Float,
+        fullHeightTarget: Boolean,
+    ): FloatArray? {
         if (floatLatchWin != wDp to hDp) {
             floatLatch = null
             floatLatchWin = wDp to hDp
+        }
+        // The hidden-controls destination is known before the first layout pass.
+        // Extrapolating the moving app rectangle here makes the artwork jump sideways.
+        if (fullHeightTarget) {
+            floatLatch = floatArrayOf((wDp - hDp) / 2f, 0f, hDp, hDp)
+            return floatLatch
         }
         if (appCover == null) return floatLatch
         if (pose >= 0.999f) {
@@ -1113,7 +1125,8 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             songSec = if (jump) rep else songSec + (rep - songSec) * 0.25
             lastReported = reportedMs
         } else if (playing) {
-            songSec += dt
+            val estimate = songSec + dt
+            songSec = if (nowNanos < seekHoldUntil) estimate else lyricsNow?.interpolatedTime(reportedMs / 1000.0, estimate) ?: estimate
         }
         return songSec
     }
@@ -1150,7 +1163,6 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         nowNanos: Long,
         gpu: FocusInkGpu,
         densityPx: Float,
-        dark: Boolean,
         playing: Boolean,
         reduced: Boolean,
         positionMs: Long,
@@ -1188,24 +1200,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val active = handoff.active
         if (stageActive != active) stageActive = active
         host.stageProgress = e
-        // focus-entry script A: every phase hangs off e (one reversible progress); leaving has its own curve
-        // for the cover (no press, fray or soak replayed). A reversal mid-way blends the two over .25 s.
-        val outward = !handoff.inward
-        if (outward != lastOutward) {
-            val was = focusEntry(e, reduced, lastOutward)
-            val now = focusEntry(e, reduced, outward)
-            blendGeo = was.geo - now.geo
-            blendSink = was.sink - now.sink
-            blendSoak = was.soak - now.soak
-            blendFray = was.fray - now.fray
-            blendT = 0.0
-            lastOutward = outward
-        }
-        blendT += dt
-        val bk = (1.0 - blendT / 0.25).coerceIn(0.0, 1.0).toFloat()
-        val en = focusEntry(e, reduced, outward).let {
-            if (bk <= 0f) it else it.copy(geo = it.geo + blendGeo * bk, sink = it.sink + blendSink * bk, soak = it.soak + blendSoak * bk, fray = it.fray + blendFray * bk)
-        }
+        val en = handoff.entry(reduced)
         // the app's own layout (its pose, chrome, controls) rides the stage's clock, in step with the cover
         val pose = if (reduced) e else en.geo
         if (host.appPose != pose) host.appPose = pose
@@ -1215,7 +1210,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val chromeTarget = if (reduced) e else if (handoff.inward || e > 0.6f) 1f else 0f
         chromeK += (chromeTarget - chromeK) * (1f - kotlin.math.exp(-dt.toFloat() / 0.1f))
         if (abs(chromeK - chromeTarget) < 1e-3f) chromeK = chromeTarget
-        host.entryChrome = chromeK
+        host.entryChrome = if (host.twoColumn) en.chrome else chromeK
         // the edge dots bloom with the water once the colour ink reaches the screen's edges, not before
         // (round 7b: rising early they outlined the still-dry margin like a frame)
         // round 7c: opening with their burst (born at app pose .5)
@@ -1300,15 +1295,15 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             return false
         }
         if (poolSeed == null) poolSeed = focusPoolSeed(a.coverKey)
-        val target = a.palette(dark)
+        val target = a.palette
+        val dark = target.dark
         val tTitle = Color(target.title.toArgb())
         val tDim = Color(target.dim.toArgb())
         if (host.textTitle != tTitle) host.textTitle = tTitle
         if (host.textDim != tDim) host.textDim = tDim
         val sh = shown
-        if (sh == null || shownDark != dark) {
+        if (sh == null) {
             shown = FocusInkShown(target)
-            shownDark = dark
         } else {
             sh.chase(target, chase(dt, FocusInkParams.TrPal))
         }
@@ -1339,18 +1334,46 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         if (!(sp?.contentEquals(host.spine) ?: (host.spine == null))) host.spine = sp
         val ab = geo.about?.let { t ->
             val titleTop = dp(host.titleTop, origin.y)
-            val end = if (titleTop.isNaN()) hDp - 120f else titleTop - 16f
+            val end = if (titleTop.isNaN()) hDp - 120f else titleTop - 8f
             if (end - t[1] < 24f) null else floatArrayOf(t[0], t[1], t[2], end)
         }
         if (!(ab?.contentEquals(host.aboutBlock) ?: (host.aboutBlock == null))) host.aboutBlock = ab
-        val frame = geo.frame
+        val returnProgress = if (host.twoColumn && e > 0f && host.listLineCenterPx != null) en.lyricReturnProgress() else 0f
+        val frame = if (returnProgress > 0f && host.lyricsLeft.isFinite()) {
+            val left = dp(host.lyricsLeft, origin.x)
+            geo.frame.copy(lyricX = geo.frame.lyricX + (left - geo.frame.lyricX) * returnProgress)
+        } else {
+            geo.frame
+        }
         val rest = handoff.restCover ?: appCover ?: geo.coverFull
         // YOI-47: without lyrics (or none yet) the centred composition — the cover where the app's own cover
-        // settles, every edge dissolving; lyrics turning up shift it back as the layout eases (lyricsLaid)
+        // settles. Late lyrics shift it back as the layout eases (lyricsLaid).
         val absent = (1f - host.lyricsLaid).coerceIn(0f, 1f)
-        val floatAt = if (absent > 0.001f) floatingCover(appCover, rest, pose, wDp, hDp) else null
-        val full = if (floatAt != null) lerpRect(geo.coverFull, floatAt, absent) else geo.coverFull
-        val layout = if (floatAt != null) focusFloatingLayout(geo.layout, absent) else geo.layout
+        val floatAt = if (absent > 0.001f) {
+            // A predictive-back transform also changes the app cover's root bounds. Never
+            // feed that scaled rectangle back into the destination while the frame springs home.
+            val centered = host.fullHeightTarget && (e < 1f || host.controlsShown < 0.001f)
+            floatingCover(appCover, rest, pose, wDp, hDp, centered)
+        } else {
+            null
+        }
+        // Keep the horizontal edges wet until they actually reach the screen edges.
+        val fullHeight = (1f - host.controlsShown) * pose
+        val inset = host.portraitInsetFraction * hDp
+        val full = when {
+            floatAt != null -> lerpRect(geo.coverFull, floatAt, absent)
+            inset > 0f -> geo.coverFull.copyOf().apply { this[1] += inset }
+            else -> geo.coverFull
+        }
+        val layout = when {
+            floatAt != null -> focusFloatingLayout(geo.layout, absent, fullHeight)
+            inset > 0f -> geo.layout.copy(
+                // Use a short upper wash to preserve lettering printed near the top.
+                edges = geo.layout.edges.copyOf().apply { this[1] = 0.55f * host.portraitInsetFraction / FocusPortraitInsetFraction },
+                far = geo.layout.far.copyOf().apply { this[1] = 0f },
+            )
+            else -> geo.layout
+        }
         val cover = focusEntryRect(rest, full, en)
 
         // ---- the pool's first texture for this song: bleed in when it lands (if it wasn't ready already) ----
@@ -1367,7 +1390,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val melt = if (reduced) e else en.melt
         // YOI-65: where a dissolving right edge stands for this cover (clear of its faces), eased in with the
         // melt and out for the centred composition; a new cover's edge glides to its own place
-        val cutTarget = coverCutFor(a, layout, full)
+        val cutTarget = coverCutFor(a, layout, full, if (host.twoColumn) frame.lyricX else Float.NaN)
         val cutGlide = if (reduced || cutK.isNaN()) 1f else 1f - kotlin.math.exp(-dt.toFloat() / CutGlideSec)
         cutK = if (cutK.isNaN()) cutTarget.k else cutK + (cutTarget.k - cutK) * cutGlide
         cutF = if (cutF.isNaN()) cutTarget.f else cutF + (cutTarget.f - cutF) * cutGlide
@@ -1450,7 +1473,15 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val enLines = arrivalEntry(lyr, shownAtlas != null, e, en, dt, reduced || swapIn)
         val travel = (frame.winBottom - frame.winTop) * FocusLyricSwap.Travel
         val ownLines = if (lyr != null && lyr.lineCount > 0) {
-            focusSeekLines(focusEntryLines(focusLineStates(lyr, lyr.metrics, frame, songAt, reduced), enLines, cover, fronts[1], frame.dir), ix.seek)
+            val live = focusLineStates(lyr, lyr.metrics, frame, songAt, reduced)
+            val lines = if (returnProgress > 0f) {
+                focusReturnLines(live, returnProgress) { rank ->
+                    dp(host.listLineCenterPx?.invoke(rank) ?: Float.NaN, origin.y)
+                }
+            } else {
+                focusEntryLines(live, enLines, cover, fronts[1], frame.dir)
+            }
+            focusSeekLines(lines, ix.seek)
                 .let { ls -> if (ix.reducedFade < 1f) ls.map { it.copy(entryOp = it.entryOp * ix.reducedFade) } else ls }
                 .let { ls ->
                     if (!swapIn) {
@@ -1518,22 +1549,24 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         if (drawing != drawNow) drawing = drawNow
         // the hand-over to the app's own cover and list follows the stage (not the app's faster spring)
         // the stage owns the lyric area in Focus — with lines, with none (the centred composition) and while
-        // they load (YOI-47: the app's list flashed its lines before the ink took them); only unsynced text
-        // stays the app's
-        val ho = focusHandover(e, a.art != null, (lyr != null && lyr.lineCount > 0) || !plainLyricsOnly, atlasFailed, poolReady, reduced)
+        // they load. Only timed lines belong on the ink.
+        val ho = focusHandover(e, a.art != null, true, atlasFailed && lyr != null && lyr.lineCount > 0, poolReady, reduced, en.outward)
         // YOI-47: pulling Now Playing down, the app's own cover takes over again (it is the one that flies to
         // the mini player) as the stage fades with the pull
         host.coverOwned = ho.coverOwned * (1f - focusDismissFade(host.dismissProgress()))
         host.lyricsOwned = ho.lyricsOwned
         host.poolActive = ho.poolActive
 
-        // ---- pace: ≤ 60 Hz while something glides, the level's quiet rate while only the pool moves ----
-        val moving = change.on || (e > 1e-5f && e < 0.999f) || poolIn < 1f || ix.active || ix.seek != null || ix.reducedFade < 1f ||
-            (absent > 0f && absent < 1f) || !arriveT.isNaN() || !likeT.isNaN() || swap.leaving || (lyr != null && swap.entering(lyr.key)) ||
-            !host.backScrub.isNaN() || cutK != cutTarget.k || cutF != cutTarget.f ||
+        // Keep the composite in step with the moving frame. The background pool still
+        // runs at its own lower rate, and a settled screen can skip idle frames.
+        val stageMoving = (e > 1e-5f && e < 0.999f) || !host.backScrub.isNaN() ||
+            host.portraitInsetFraction != quietInset || (absent > 0f && absent < 1f)
+        val moving = stageMoving || change.on || poolIn < 1f || ix.active || ix.seek != null || ix.reducedFade < 1f ||
+            !arriveT.isNaN() || !likeT.isNaN() || swap.leaving || (lyr != null && swap.entering(lyr.key)) ||
+            cutK != cutTarget.k || cutF != cutTarget.f ||
             lines.any { it.entry > 0f || (it.rel == 0 && it.cur < 0.999f) || (it.rel == -2 && it.soak < 0.5f) }
         val gap = when {
-            uncapped -> 0L
+            uncapped || stageMoving -> 0L
             moving -> 14_500_000L
             else -> (1e9 / (lvl.quietHz * pace)).toLong() - 2_000_000L
         }
@@ -1542,6 +1575,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         quietGap = gap
         poolPeriod = periodNs
         quietControls = host.controlsShown
+        quietInset = host.portraitInsetFraction
         val poolDue = nowNanos - lastPoolRequest >= periodNs
         if (nowNanos - lastDraw < gap && !(poolDue && !drawNow)) return false
         // the lines under the controls dim while they show — where the controls sit over the lyrics (not in
@@ -1568,7 +1602,12 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             metricsOld = oldSet?.metrics.orEmpty(), slotsOld = { swap.oldAtlas?.slot(it) },
             stirs = entryStirs(if (lyr != null && !reduced) focusStirs(ownLines, lyr.metrics, frame, change.on) else emptyList(), en, cover, change.on),
             poolMix = poolMix,
-            poolScale = poolSize.first / widthPx.toFloat(),
+            // Each texture keeps its own scale across a quality change, including the
+            // frames between requesting a smaller pool and receiving it.
+            poolScale = (pb?.bitmap?.width ?: poolSize.first) / widthPx.toFloat(),
+            poolScaleY = (pb?.bitmap?.height ?: poolSize.second) / heightPx.toFloat(),
+            previousPoolScale = (pa ?: pb)?.bitmap?.width?.div(widthPx.toFloat()),
+            previousPoolScaleY = (pa ?: pb)?.bitmap?.height?.div(heightPx.toFloat()),
             quality = lvl.quality,
             layout = layout,
             entry = en.takeIf { it.on && e > 1e-5f },
@@ -1579,7 +1618,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             focusCover = full,
             coverCorner = coverCorner,
             melt = melt,
-            lyricsAlpha = 1f,
+            lyricsAlpha = if (en.outward) ho.lyricsOwned else 1f,
             controlsShown = controlsShown,
             like = if (likeT.isNaN()) null else floatArrayOf(likeX, likeY, likeT.toFloat(), if (likeStill) 1f else 0f),
             coverCut = coverCut,
@@ -1591,12 +1630,12 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         if (poolDue && (!poolSame(uniforms.pool) || poolArtKey != a.coverKey)) {
             if (layerRoute) {
                 gpu.setPoolMain(uniforms.pool)
-                gpu.bindPoolMain("uSmall", a.small(dark))
-                gpu.bindPoolMain("uBand", a.band(dark))
-                gpu.bindPoolMain("uSmallB", old.small(dark))
+                gpu.bindPoolMain("uSmall", a.small)
+                gpu.bindPoolMain("uBand", a.band)
+                gpu.bindPoolMain("uSmallB", old.small)
                 poolTick.longValue++
                 rememberPool(uniforms.pool, nowNanos)
-            } else if (gpu.requestPool(uniforms.pool, a.small(dark), a.band(dark), old.small(dark), poolSize.first, poolSize.second, nowNanos, poolB?.bitmap)) {
+            } else if (gpu.requestPool(uniforms.pool, a.small, a.band, old.small, poolSize.first, poolSize.second, nowNanos, poolB?.bitmap)) {
                 rememberPool(uniforms.pool, nowNanos)
                 if (poolArtKey != a.coverKey) {
                     // this song's first texture is on its way: the cross-fade starts from it
@@ -1621,8 +1660,8 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         gpu.bindComposite(lr, "uCovB2", coverB.art32 ?: blank)
         gpu.bindComposite(lr, "uAtlasR", shownAtlas?.regular ?: blank)
         gpu.bindComposite(lr, "uAtlasB", shownAtlas?.bold ?: blank)
-        gpu.bindComposite(lr, "uGrainTile", gpu.grainTile, Shader.TileMode.REPEAT)
-        gpu.bindComposite(lr, "uGranTile", gpu.granTile, Shader.TileMode.REPEAT)
+        gpu.bindComposite(lr, "uGrainTile", a.paper?.grain ?: blank, Shader.TileMode.REPEAT)
+        gpu.bindComposite(lr, "uGranTile", a.paper?.granulation ?: blank, Shader.TileMode.REPEAT)
         if (!lr) {
             gpu.bindComposite(false, "uPoolA", (pa ?: pb)?.bitmap ?: blank)
             gpu.bindComposite(false, "uPoolB", pb?.bitmap ?: blank)
@@ -1643,7 +1682,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
      * vsync (120 Hz on a phone) only to find nothing due; skipped, its dt carries over to the next step.
      */
     fun mayIdle(now: Long, appFocus: Float, host: FocusInkHost, tap: FocusTransportTap?): Boolean {
-        if (!quietSettled || appFocus < 0.999f || handoff.e < 0.999f) return false
+        if (!quietSettled || host.portraitInsetFraction != quietInset || appFocus < 0.999f || handoff.e < 0.999f) return false
         if (!host.backScrub.isNaN() || host.backCommitted || host.dismissProgress() > 0f) return false
         if (host.stirRequest != null || host.summonRequest != null || host.likeRequest != null) return false
         if (tap != null && tap.uptimeMs != lastTapSeen) return false
@@ -1660,16 +1699,17 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     private var cutArt: FocusTrackArt? = null
     private var cutValue = FocusCoverCut.Full
 
-    private fun coverCutFor(a: FocusTrackArt, lay: FocusInkLayout, full: FloatArray): FocusCoverCut {
+    private fun coverCutFor(a: FocusTrackArt, lay: FocusInkLayout, full: FloatArray, lyricLeft: Float): FocusCoverCut {
         // only where the cover's right edge runs into the pool beside it (two columns, the big cover)
         if (lay.edges[2] < 0.5f || lay.edges[0] > 0.5f || !lay.general || full[2] <= 1f || full[3] <= 1f) return FocusCoverCut.Full
         if (a !== cutArt) {
             cutArt = a
             cutValue = focusCoverCut(a.subjects)
         }
-        // the band is FocusWideBand of the cover at the bottom (uFB × height) and at the right: the shader's
-        // side depth is uFB × height × the layout's side feather × f
-        val f = full[2] / (full[3] * lay.sideFeather)
+        // The bottom keeps its short dissolve. A print running behind the lyric column
+        // loses detail earlier on the right, except where that would cut through a face.
+        val band = focusRightBand(a.subjects, lyricLeft, full[2], cutValue.k)
+        val f = band * full[2] / (FocusWideBand * full[3] * lay.sideFeather)
         return FocusCoverCut(cutValue.k, f, FocusWideBand)
     }
 
@@ -1746,6 +1786,7 @@ private suspend fun loadTrackArt(
     key: String,
     url: String?,
     widthPx: Int,
+    stillDark: Boolean?,
 ): FocusTrackArt {
     val bitmap = url?.let {
         runCatching {
@@ -1773,23 +1814,20 @@ private suspend fun loadTrackArt(
             } ?: FloatArray(0)
             FocusCoverSubjects(detectFaces(b), detail)
         } ?: FocusCoverSubjects.None
-        val light = focusInkPalette(source, dark = false)
-        val darkPal = focusInkPalette(source, dark = true)
+        val palette = if (stillDark == null) focusCoverInk(source) else focusInkPalette(source, stillDark)
         FocusTrackArt(
             songId = songId,
             key = key,
             art = art?.toHardware(),
             art128 = art128?.toHardware(),
             art32 = art32?.toHardware(),
-            light = light,
-            dark = darkPal,
+            paper = if (stillDark == null) FocusPaper else null,
+            palette = palette,
             topLuminance = source.topLuminance,
             // keyed on the artwork, not the song: one album's songs share their cover's wave edge (YOI-47)
             edge = FocusEdgeShape.of(url ?: key),
-            smallLight = bitmapOf(light.small, 32).toHardware(),
-            smallDark = bitmapOf(darkPal.small, 32).toHardware(),
-            bandLight = bitmapOf(light.band, 32).toHardware(),
-            bandDark = bitmapOf(darkPal.band, 32).toHardware(),
+            small = bitmapOf(palette.small, 32).toHardware(),
+            band = bitmapOf(palette.band, 32).toHardware(),
             subjects = subjects,
         )
     }
@@ -1831,8 +1869,8 @@ private const val MaxFaces = 8
 @Composable
 private fun StillPool(state: FocusInkStageState, dark: Boolean, focus: () -> Float, modifier: Modifier) {
     val art = state.art ?: return
-    val pal = art.palette(dark)
-    val colors = remember(pal) {
+    val pal = art.palette
+    val colors = remember(pal, dark) {
         val l = if (dark) pal.darkMean else pal.lightMean
         val inks = pal.area.map { lab -> Color(labToRgb(doubleArrayOf(l, lab[1] * 1.5, lab[2] * 1.5)).toArgb()) }
         val accent = Color(labToRgb(pal.accent).toArgb())
