@@ -65,6 +65,11 @@ import com.gpo.yoin.R
 import coil3.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import com.gpo.yoin.ui.inbox.InboxFoundUi
+import com.gpo.yoin.data.blend.BlendSummary
+import com.gpo.yoin.ui.blend.BlendCoverCollage
+import com.gpo.yoin.ui.blend.BlendCoverResolver
+import com.gpo.yoin.shared.search.MatchStrength
+import androidx.compose.ui.res.pluralStringResource
 import com.gpo.yoin.ui.inbox.InboxRowUi
 import com.gpo.yoin.ui.inbox.kindLabel
 import com.gpo.yoin.ui.inbox.rowTitle
@@ -152,9 +157,14 @@ internal fun SearchAllTiles(
     bottomReserve: Dp = 24.dp,
     inbox: InboxFoundUi? = null,
     onInboxOpen: (row: InboxRowUi, archived: Boolean) -> Unit = { _, _ -> },
+    // The Blends the query named (YOI-146); Show all goes to their chip ([onShowAllBlend]).
+    blend: SearchBlendHits? = null,
+    // Show all of the Inbox's / Blend's hits: their own chip (YOI-146).
+    onShowAllInbox: (() -> Unit)? = null,
+    onShowAllBlend: () -> Unit = {},
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // The Inbox's rows past All's first few show on Show all, in place (the Inbox has no chip of its own).
+    // The Inbox's rows past All's first few show on Show all: on its chip where there is one, else in place.
     var inboxAll by remember(inbox?.query) { mutableStateOf(false) }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val cell = (maxWidth - 32.dp - TileGap * (columns - 1)) / columns
@@ -187,7 +197,7 @@ internal fun SearchAllTiles(
                     SearchTileHeader(
                         title = stringResource(R.string.library_search_section_inbox),
                         showAll = inboxShown.size < inboxRows.size,
-                        onShowAll = { inboxAll = true },
+                        onShowAll = { onShowAllInbox?.invoke() ?: run { inboxAll = true } },
                         modifier = Modifier.animateItem(placementSpec = YoinMotion.spatialSpring()),
                     )
                 }
@@ -197,6 +207,29 @@ internal fun SearchAllTiles(
                         snippet = inbox.snippets[hit.id],
                         query = query,
                         onClick = { onInboxOpen(hit, hit.id in inbox.archivedIds) },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = null,
+                            placementSpec = YoinMotion.spatialSpring(),
+                            fadeOutSpec = YoinMotion.effectsSpring(),
+                        ),
+                    )
+                }
+            }
+            val blendRows = blend?.rows.orEmpty()
+            if (blend != null && blendRows.isNotEmpty()) {
+                item(key = "head-blend") {
+                    SearchTileHeader(
+                        title = stringResource(R.string.blend_tab),
+                        showAll = blendRows.size > SEARCH_ALL_BLEND_ROWS,
+                        onShowAll = onShowAllBlend,
+                        modifier = Modifier.animateItem(placementSpec = YoinMotion.spatialSpring()),
+                    )
+                }
+                items(items = blendRows.take(SEARCH_ALL_BLEND_ROWS), key = { hit -> "blend-" + hit.id }) { hit ->
+                    SearchBlendRow(
+                        summary = hit,
+                        hits = blend,
+                        query = query,
                         modifier = Modifier.animateItem(
                             fadeInSpec = null,
                             placementSpec = YoinMotion.spatialSpring(),
@@ -249,6 +282,128 @@ internal fun SearchAllTiles(
 
 /** All's Inbox section shows this many entries before Show all. */
 internal const val SEARCH_ALL_INBOX_ROWS = 6
+
+/** All's Blend section shows this many mixes before Show all. */
+internal const val SEARCH_ALL_BLEND_ROWS = 3
+
+/**
+ * The Yoin Blends whose name holds the query (YOI-146: Blend is one of Library's views, so search finds it too):
+ * [rows] for [query], their covers from [coverResolver], [onOpen] opening one by id.
+ */
+@Immutable
+class SearchBlendHits(
+    val query: String,
+    val rows: List<BlendSummary>,
+    val coverResolver: BlendCoverResolver,
+    val onOpen: (String) -> Unit,
+)
+
+/** The Blends whose name holds [query]; null for a blank query (no search). */
+internal fun blendSearch(query: String, blends: List<BlendSummary>): List<BlendSummary>? {
+    val needle = SearchQuery(query)
+    if (needle.isBlank) return null
+    return blends.filter { needle.match(it.title).strength != MatchStrength.None }
+}
+
+/**
+ * The Inbox chip's or the Blend chip's list on the search surface (YOI-146): every entry or mix the query found,
+ * one row each, as All lists them. Empty: the search's own empty state.
+ */
+@Composable
+internal fun SearchExtraList(
+    extra: LibrarySearchExtra,
+    query: SearchQuery,
+    listState: LazyListState,
+    modifier: Modifier = Modifier,
+    inbox: InboxFoundUi? = null,
+    onInboxOpen: (row: InboxRowUi, archived: Boolean) -> Unit = { _, _ -> },
+    blend: SearchBlendHits? = null,
+    bottomReserve: Dp = 24.dp,
+    empty: @Composable () -> Unit,
+) {
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val count = when (extra) {
+        LibrarySearchExtra.Inbox -> inbox?.rows?.size ?: 0
+        LibrarySearchExtra.Blend -> blend?.rows?.size ?: 0
+    }
+    if (count == 0) {
+        // A blank query lists nothing, as the types do; a query that found nothing says so.
+        if (!query.isBlank) empty()
+        return
+    }
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .seamDissolveViewport { listState.seamScrolledPx() },
+        contentPadding = PaddingValues(top = 8.dp, bottom = navBarBottom + bottomReserve),
+    ) {
+        if (extra == LibrarySearchExtra.Inbox && inbox != null) {
+            items(items = inbox.rows, key = { hit -> "inbox-" + hit.id }) { hit ->
+                InboxSearchRow(
+                    row = hit,
+                    snippet = inbox.snippets[hit.id],
+                    query = query,
+                    onClick = { onInboxOpen(hit, hit.id in inbox.archivedIds) },
+                    modifier = Modifier.animateItem(placementSpec = YoinMotion.spatialSpring()),
+                )
+            }
+        }
+        if (extra == LibrarySearchExtra.Blend && blend != null) {
+            items(items = blend.rows, key = { hit -> "blend-" + hit.id }) { hit ->
+                SearchBlendRow(
+                    summary = hit,
+                    hits = blend,
+                    query = query,
+                    modifier = Modifier.animateItem(placementSpec = YoinMotion.spatialSpring()),
+                )
+            }
+        }
+    }
+}
+
+/** One Blend search found: its covers, its name with the hit inked, and how many songs it holds. */
+@Composable
+private fun SearchBlendRow(
+    summary: BlendSummary,
+    hits: SearchBlendHits,
+    query: SearchQuery,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = com.gpo.yoin.ui.experience.rememberYoinHaptics()
+    Surface(
+        onClick = {
+            haptics.performTick()
+            hits.onOpen(summary.id)
+        },
+        modifier = modifier.fillMaxWidth().handPointer(),
+        shape = YoinContainerShapes.ListRow,
+        color = Color.Transparent,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BlendCoverCollage(coverRefs = summary.coverRefs, resolver = hits.coverResolver, size = InboxThumb)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                MarkedText(
+                    text = summary.title,
+                    marks = listOfNotNull(query.match(summary.title).originalRange.takeUnless { it.isEmpty() }),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+                Text(
+                    text = pluralStringResource(R.plurals.blend_track_count, summary.trackCount, summary.trackCount),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
 
 /**
  * One Inbox entry search found (YOI-97), as Search's list rows are: a 48 dp thumbnail (a picture as itself, anything else

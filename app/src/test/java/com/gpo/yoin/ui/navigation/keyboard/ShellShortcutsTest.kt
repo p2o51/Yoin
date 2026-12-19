@@ -397,8 +397,8 @@ class ShellShortcutsTest {
     }
 
     @Test
-    fun should_takeOnlyThePlayersKeys_when_aWindowOverTheShellHandlesThem() {
-        val handles: (ShellShortcut) -> Boolean = { it in PlaybackKeyShortcuts }
+    fun should_takeOnlyThePlayersKeysAndSearch_when_aWindowOverTheShellHandlesThem() {
+        val handles: (ShellShortcut) -> Boolean = { it in OverShellShortcuts }
         assertEquals(
             ShellKeyRoute.Shortcut(ShellShortcut.PlayPause),
             shellKeyRoute(space(), heldKeyCode = null, typing = false, handles = handles),
@@ -421,11 +421,18 @@ class ShellShortcutsTest {
                 handles = handles,
             ),
         )
+        // Search's keys bring the shell forward with its Search (YOI-146).
+        listOf(KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_K).forEach { key ->
+            assertEquals(
+                ShellKeyRoute.Shortcut(ShellShortcut.Search),
+                shellKeyRoute(ShellKeyEvent(key, down = true, ctrl = true), heldKeyCode = null, typing = false, handles = handles),
+            )
+        }
         // Plain arrows move focus there, and the shell's other chords are the window's.
         listOf(
             ShellKeyEvent(KeyEvent.KEYCODE_DPAD_RIGHT, down = true),
-            ShellKeyEvent(KeyEvent.KEYCODE_F, down = true, ctrl = true),
             ShellKeyEvent(KeyEvent.KEYCODE_R, down = true, ctrl = true),
+            ShellKeyEvent(KeyEvent.KEYCODE_COMMA, down = true, ctrl = true),
             ShellKeyEvent(KeyEvent.KEYCODE_3, down = true, ctrl = true),
         ).forEach { event ->
             assertEquals(ShellKeyRoute.Window, shellKeyRoute(event, heldKeyCode = null, typing = false, handles = handles))
@@ -435,6 +442,12 @@ class ShellShortcutsTest {
         assertEquals(
             setOf(ShellShortcut.PlayPause, ShellShortcut.Next, ShellShortcut.Previous),
             PlaybackKeyShortcuts,
+        )
+        assertEquals(PlaybackKeyShortcuts + ShellShortcut.Search, OverShellShortcuts)
+        // Typing in a window's field, Ctrl+F is the field's.
+        assertEquals(
+            ShellKeyRoute.Window,
+            shellKeyRoute(ShellKeyEvent(KeyEvent.KEYCODE_F, down = true, ctrl = true), heldKeyCode = null, typing = true, handles = handles),
         )
     }
 

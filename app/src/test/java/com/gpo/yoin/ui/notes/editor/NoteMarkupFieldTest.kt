@@ -21,6 +21,7 @@ import com.gpo.yoin.shared.notes.MentionKind
 import com.gpo.yoin.shared.notes.NoteMarkup
 import com.gpo.yoin.shared.notes.NoteMention
 import com.gpo.yoin.ui.settings.ProfileCard
+import com.gpo.yoin.ui.library.LibrarySearchPickerAccountTag
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -141,7 +142,10 @@ class NoteMarkupFieldTest {
         rule.onNodeWithTag("field").performTextInput("@")
         settle()
 
-        rule.onNodeWithTag(mentionPickerAccountTag("studio")).performClick()
+        // Search's account avatar: its card, the other account picked there (YOI-146).
+        rule.onNodeWithTag(LibrarySearchPickerAccountTag).performClick()
+        settle()
+        rule.onNodeWithText("Studio").performClick()
         settle()
         assertEquals("studio:", asked.last())
         rule.onNodeWithText("Recent studio").performClick()

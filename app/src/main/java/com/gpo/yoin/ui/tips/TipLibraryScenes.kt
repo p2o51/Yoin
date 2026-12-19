@@ -113,7 +113,7 @@ import com.gpo.yoin.ui.detail.TrackMenuRow
 import com.gpo.yoin.ui.library.LibraryContent
 import com.gpo.yoin.ui.library.LibraryItem
 import com.gpo.yoin.ui.library.LibrarySearchFilter
-import com.gpo.yoin.ui.library.LibrarySearchFilterRow
+import com.gpo.yoin.ui.library.LibrarySearchChipRow
 import com.gpo.yoin.ui.library.LibrarySearchScope
 import com.gpo.yoin.ui.library.LibraryTab
 import com.gpo.yoin.ui.library.LibraryUiState
@@ -745,14 +745,17 @@ private fun BoxScope.DemoLibrarySearch(visible: Boolean, onClose: () -> Unit) {
                     )
                 }
                 var filter by remember { mutableStateOf(LibrarySearchFilter.All) }
-                LibrarySearchFilterRow(
+                LibrarySearchChipRow(
                     catalogScope = null,
                     selectedScope = LibrarySearchScope.CurrentLibrary,
                     onScopeSelected = {},
                     filters = LibrarySearchFilter.entries,
                     selectedFilter = filter,
                     onFilterSelected = { filter = it },
+                    extra = null,
+                    onExtraSelected = {},
                     fillCanvas = false,
+                    showInbox = true,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
             }
@@ -1116,14 +1119,17 @@ internal fun SearchByLinkDemo(playing: Boolean) {
                         Icon(imageVector = YoinSymbols.Close, contentDescription = null, modifier = Modifier.padding(12.dp))
                     }
                 }
-                LibrarySearchFilterRow(
+                LibrarySearchChipRow(
                     catalogScope = null,
                     selectedScope = LibrarySearchScope.CurrentLibrary,
                     onScopeSelected = {},
                     filters = LibrarySearchFilter.entries,
                     selectedFilter = LibrarySearchFilter.All,
                     onFilterSelected = {},
+                    extra = null,
+                    onExtraSelected = {},
                     fillCanvas = false,
+                    showInbox = true,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
                 AnimatedVisibility(
