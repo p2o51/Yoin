@@ -41,6 +41,11 @@ internal class NowPlayingAboutController(
     private val detailPage: StateFlow<NowPlayingDetailPage>,
     private val repository: YoinRepository,
     private val onMessage: (UiText) -> Unit,
+    /**
+     * Settings › Smart assist › About and Ask › Auto-generate About (51, YOI-146; on by default). Off: About never
+     * writes itself; a song with nothing cached offers [AboutUiState.OnRequest] and [retryFetchSongInfo] writes it.
+     */
+    private val autoGenerate: StateFlow<Boolean> = MutableStateFlow(true),
 ) {
 
     private val _askState = MutableStateFlow<AskBarState>(AskBarState.Idle)
@@ -86,11 +91,13 @@ internal class NowPlayingAboutController(
         aboutEntriesFlow,
         _aboutLoading,
         _aboutError,
-    ) { entries, loading, error ->
+        autoGenerate,
+    ) { entries, loading, error, auto ->
         when {
             error != null -> error
             entries.isNotEmpty() -> AboutUiState.Ready(entries)
             loading -> AboutUiState.Loading
+            !auto -> AboutUiState.OnRequest
             else -> AboutUiState.Idle
         }
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), AboutUiState.Idle)
@@ -110,11 +117,11 @@ internal class NowPlayingAboutController(
     fun startObservingPage() {
         scope.launch {
             var aboutSongId: MediaId? = null
-            combine(currentSongId, detailPage, aboutAtRest) { songId, page, atRest ->
-                songId to if (atRest) NowPlayingDetailPage.About else page
+            combine(currentSongId, detailPage, aboutAtRest, autoGenerate) { songId, page, atRest, auto ->
+                Triple(songId, if (atRest) NowPlayingDetailPage.About else page, auto)
             }
                 .distinctUntilChanged()
-                .collect { (songId, page) ->
+                .collect { (songId, page, auto) ->
                     if (songId != aboutSongId) {
                         if (aboutSongId != null) {
                             canonicalFetchJob?.cancel()
@@ -123,7 +130,7 @@ internal class NowPlayingAboutController(
                         }
                         aboutSongId = songId
                     }
-                    if (songId != null && page == NowPlayingDetailPage.About) onAboutOpened()
+                    if (songId != null && page == NowPlayingDetailPage.About && auto) onAboutOpened()
                 }
         }
     }
@@ -134,13 +141,20 @@ internal class NowPlayingAboutController(
         _askState.value = AskBarState.Idle
     }
 
-    /** Loads canonical About entries lazily when the About page is shown, unless already in flight. */
+    /**
+     * Loads canonical About entries lazily when the About page is shown, unless already in flight or About is
+     * set not to write itself ([autoGenerate] off).
+     */
     fun onAboutOpened() {
+        if (!autoGenerate.value) return
         if (canonicalFetchJob?.isActive == true) return
         canonicalFetchJob = scope.launch { fetchCanonicalAbout(retry = false) }
     }
 
-    /** Cancels any pending passive fetch and requests a fresh canonical About generation. */
+    /**
+     * Cancels any pending passive fetch and requests a fresh canonical About generation: Retry, and the generate
+     * button About offers when it doesn't write itself ([AboutUiState.OnRequest]).
+     */
     fun retryFetchSongInfo() {
         canonicalFetchJob?.cancel()
         canonicalFetchJob = scope.launch { fetchCanonicalAbout(retry = true) }

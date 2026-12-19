@@ -13,6 +13,7 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.YoinDevice
 import com.gpo.yoin.data.remote.AskContext
 import com.gpo.yoin.data.repository.LyricsLoadCoordinator
+import com.gpo.yoin.data.remote.ai.AiProviderPrefs
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.SongLinks
 import com.gpo.yoin.player.CastManager
@@ -76,6 +77,8 @@ class NowPlayingViewModel(
     private val playlistWriteScope: CoroutineScope? = null,
     /** Where a temporary track (an Inbox entry's own audio) can be kept: 收进资料库 (Inbox phase 2). */
     private val temporaryKeep: TemporaryKeep = TemporaryKeep.None,
+    /** The AI settings; About writes itself unless [AiProviderPrefs.aboutAutoGenerate] is off. */
+    private val aiProviderPrefs: StateFlow<AiProviderPrefs> = MutableStateFlow(AiProviderPrefs()),
 ) : ViewModel() {
 
     /** Share-as-image state retained across configuration changes (lyrics selection, open sheets). */
@@ -151,6 +154,9 @@ class NowPlayingViewModel(
         detailPage = _detailPage.asStateFlow(),
         repository = repository,
         onMessage = playlistController::emitMessage,
+        autoGenerate = aiProviderPrefs
+            .map { it.aboutAutoGenerate }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, aiProviderPrefs.value.aboutAutoGenerate),
     )
 
     private val devicesController = NowPlayingDevicesController(
@@ -647,6 +653,7 @@ class NowPlayingViewModel(
                 lyricsLoader = container.lyricsLoader,
                 playlistWriteScope = container.backgroundScope,
                 temporaryKeep = com.gpo.yoin.ui.inbox.InboxTemporaryKeep(container),
+                aiProviderPrefs = container.aiProviderStore.prefs,
             ) as T
     }
 }

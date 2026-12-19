@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.LyricCredits
+import com.gpo.yoin.ui.nowplaying.AboutGenerateButton
 import com.gpo.yoin.ui.nowplaying.AboutUiState
 import com.gpo.yoin.ui.nowplaying.CollapsedAboutList
 import com.gpo.yoin.ui.nowplaying.SpineSourceFacts
@@ -77,7 +80,9 @@ fun SongInfoDisplay(
         label = "songInfoList",
     ) { list ->
         if (!list) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+            // The generate button (About not writing itself) stands alone in the middle; a status line keeps the start.
+            val alignment = if (aboutUiState is AboutUiState.OnRequest) Alignment.Center else Alignment.CenterStart
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = alignment) {
                 AboutStatus(aboutUiState, onRetry)
             }
         } else {
@@ -95,12 +100,18 @@ fun SongInfoDisplay(
                 if (aboutUiState is AboutUiState.ApiKeyMissing || aboutUiState is AboutUiState.Error) {
                     AboutStatus(aboutUiState, onRetry)
                 }
+                if (aboutUiState is AboutUiState.OnRequest) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { AboutStatus(aboutUiState, onRetry) }
+                }
             }
         }
     }
 }
 
-/** Gemini's side of the compact About: tap to load, no key, or the error with Retry. */
+/** Gemini's side of the compact About: tap to load (or generate), no key, or the error with Retry. */
 @Composable
 private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit) {
     AnimatedContent(
@@ -116,6 +127,8 @@ private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit) {
             is AboutUiState.Idle -> TextButton(onClick = onRetry, modifier = Modifier.handPointer()) {
                 Text(stringResource(R.string.cmp_song_info_tap_load))
             }
+            // About set not to write itself: the one button that writes it (the list's placeholder takes over).
+            is AboutUiState.OnRequest -> AboutGenerateButton(onClick = onRetry, height = ButtonDefaults.MinHeight)
             // Loading is the list's own placeholder (CollapsedAboutList), never this line.
             is AboutUiState.Loading -> Spacer(modifier = Modifier.width(0.dp))
             is AboutUiState.ApiKeyMissing -> {

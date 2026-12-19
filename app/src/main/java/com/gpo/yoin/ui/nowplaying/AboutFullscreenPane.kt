@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -20,14 +21,19 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,12 +57,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.album.aboutRef
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.LyricCredits
+import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.AboutReveal
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.verticalEdgeFadeOnScroll
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.SettingsActivity
@@ -111,6 +120,28 @@ fun AboutFullscreenPane(
                 bottomPadding = contentBottomPadding,
             )
             AboutUiState.Idle -> Box(modifier = Modifier.fillMaxSize())
+            // About doesn't write itself (Settings › Smart assist › About and Ask): what the lyrics and the
+            // server say, then one button in the room left; a tap turns it into the writing placeholder.
+            AboutUiState.OnRequest -> BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = maxHeight)
+                        .padding(top = 8.dp, bottom = contentBottomPadding),
+                ) {
+                    if (hasSourceRows) SourceReceipt(credits, facts)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AboutGenerateButton(onClick = onRetryCanonical)
+                    }
+                }
+            }
             AboutUiState.ApiKeyMissing -> Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -244,6 +275,48 @@ private fun ReadyContent(
 }
 
 /** The receipt without Gemini (no key, or it failed): the lyrics' credits and the server's facts. */
+/**
+ * About's generate button when it doesn't write itself (51, YOI-146): a tonal pill in the player's own scheme, in
+ * its tertiary (the AI's colour role, as the Ask bar), with the sparkle the AI features carry and the scrapbook's
+ * words (「让 Gemini 生成」), at an M3 Expressive button size. No line under it.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun AboutGenerateButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** The pill's height: the medium size on the About page, the small one in the compact About's few lines. */
+    height: Dp = ButtonDefaults.MediumContainerHeight,
+) {
+    val haptics = rememberYoinHaptics()
+    YoinFilledTonalButton(
+        onClick = {
+            haptics.performClick()
+            onClick()
+        },
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        ),
+        contentPadding = ButtonDefaults.contentPaddingFor(height),
+        modifier = modifier
+            .heightIn(min = height)
+            .testTag(AboutGenerateTag)
+            .handPointer(),
+    ) {
+        Icon(
+            imageVector = YoinSymbols.Sparkle,
+            contentDescription = null,
+            modifier = Modifier.size(ButtonDefaults.iconSizeFor(height)),
+        )
+        Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(height)))
+        Text(text = aiString(R.string.ai_generate_with), style = ButtonDefaults.textStyleFor(height), maxLines = 1)
+    }
+}
+
+/** About's generate button (tests find it by this tag). */
+internal const val AboutGenerateTag = "aboutGenerate"
+
 @Composable
 private fun SourceReceipt(credits: LyricCredits?, facts: SpineSourceFacts?) {
     val resources = LocalContext.current.resources

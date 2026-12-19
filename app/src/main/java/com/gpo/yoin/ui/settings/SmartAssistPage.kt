@@ -82,6 +82,7 @@ internal interface SmartAssistActions {
     fun setLyricCards(on: Boolean) = Unit
     fun setGreetings(on: Boolean) = Unit
     fun setFollowUps(on: Boolean) = Unit
+    fun setAboutAutoGenerate(on: Boolean) = Unit
     fun downloadNano() = Unit
     fun checkNano() = Unit
     fun downloadSing() = Unit
@@ -130,6 +131,7 @@ private fun rememberSmartAssist(): Pair<SmartAssistState, SmartAssistActions> {
         override fun setLyricCards(on: Boolean) = processor.setOptedIn(on)
         override fun setGreetings(on: Boolean) = processor.setGreetingsEnabled(on)
         override fun setFollowUps(on: Boolean) = processor.setAboutFollowUpsEnabled(on)
+        override fun setAboutAutoGenerate(on: Boolean) = container.aiProviderStore.update { it.copy(aboutAutoGenerate = on) }
         override fun downloadNano() = processor.downloadNow()
         override fun checkNano() = processor.checkNow()
         override fun downloadSing() = singManager.downloadNow()
@@ -384,6 +386,12 @@ internal fun AssistAboutPageBody(state: SmartAssistState, actions: SmartAssistAc
                 body = stringResource(R.string.assist_about_ask_body),
             )
         }
+        // Whether About writes itself when shown (51, YOI-146: on by default); off, About offers a button.
+        SettingsSegments {
+            item(key = "about-auto") {
+                AboutAutoGenerateRow(on = state.aiPrefs.aboutAutoGenerate, onChange = actions::setAboutAutoGenerate)
+            }
+        }
         NanoSwitches(state) {
             item(key = "followups") {
                 NanoSwitchRow(
@@ -485,6 +493,22 @@ private fun OnlineAiRows(content: @Composable () -> Unit) {
 @Composable
 private fun OnlineAiRow(icon: ImageVector, title: String, body: String) {
     SettingsItem(icon = icon, title = title, summary = body, leading = { SettingsRowIcon(icon, Modifier.seamFade()) })
+}
+
+/** About and Ask › Auto-generate About: a switch to TalkBack, the whole row toggles. */
+@Composable
+private fun AboutAutoGenerateRow(on: Boolean, onChange: (Boolean) -> Unit) {
+    val haptics = rememberYoinHaptics()
+    SettingsItem(
+        icon = YoinSymbols.Sparkle,
+        title = stringResource(R.string.assist_about_auto_title),
+        onClick = {
+            haptics.performContextClick()
+            onChange(!on)
+        },
+        checked = on,
+        trailing = { Switch(checked = on, onCheckedChange = null, modifier = Modifier.handPointer()) },
+    )
 }
 
 /** A group of Gemini Nano switches, "Powered by Gemini Nano", with the reason under it when this device has none. */
