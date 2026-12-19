@@ -64,6 +64,7 @@ class LibraryViewModel(
     private val playlistDeletions: StateFlow<PlaylistDeletions.State> = MutableStateFlow(PlaylistDeletions.State()),
     private val memorySearch: MemorySearchSource? = null,
     private val musicLinkLookup: MusicLinkLookup? = null,
+    private val searchAccounts: LibrarySearchAccounts? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
@@ -145,6 +146,7 @@ class LibraryViewModel(
         cachedFavorites = { tabDataLoader.cachedFavorites },
         cachedPlaylists = { tabDataLoader.cachedPlaylists },
         visiblePlaylists = revisionObservers::visiblePlaylists,
+        searchAccounts = searchAccounts,
     )
 
     private val mutationCoordinator: LibraryMutationCoordinator = LibraryMutationCoordinator(
@@ -260,6 +262,12 @@ class LibraryViewModel(
 
     fun selectSearchFilter(filter: LibrarySearchFilter) = searchCoordinator.selectSearchFilter(filter)
 
+    /** Search looks in [profileId]'s account, the app staying on the one in use (YOI-146); null: the one in use. */
+    fun selectSearchAccount(profileId: String?) = searchCoordinator.selectSearchAccount(profileId)
+
+    /** The search is over and a switch to its account is starting: drop the pick without searching again. */
+    fun forgetSearchAccount() = searchCoordinator.forgetSearchAccount()
+
     fun search(query: String) = searchCoordinator.search(query)
 
     fun submitSearch(query: String) = searchCoordinator.submitSearch(query)
@@ -354,6 +362,7 @@ class LibraryViewModel(
                     profileIds = { container.profileManager.profiles.first().mapTo(HashSet()) { it.id } },
                 ),
                 musicLinkLookup = container.musicLinkLookup,
+                searchAccounts = ContainerLibrarySearchAccounts(container),
             ) as T
     }
 

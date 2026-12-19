@@ -81,8 +81,6 @@
     <string name="blend_msg_no_playable">No playable songs in this Blend</string>
 
     <string name="blend_picker_title">Add to Blend</string>
-    <string name="blend_picker_tab_playlists">Playlists</string>
-    <string name="blend_picker_tab_songs">Songs</string>
     <string name="blend_picker_search_playlists">Filter playlists</string>
     <string name="blend_picker_search_songs">Search songs in this account</string>
     <string name="blend_picker_spotify_unsupported">Spotify isn\'t supported yet due to Spotify client playback limits</string>
