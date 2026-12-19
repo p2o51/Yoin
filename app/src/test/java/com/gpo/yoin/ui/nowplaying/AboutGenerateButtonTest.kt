@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.ui.component.SongInfoDisplay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,6 +80,37 @@ class AboutGenerateButtonTest {
         rule.onNodeWithContentDescription("Gemini is writing…").assertExists()
         rule.onNodeWithTag(AboutGenerateTag).assertDoesNotExist()
     }
+
+    @Test
+    fun should_handTheIndicatorOverToTheText_when_theAnswerLands() {
+        var state: AboutUiState by mutableStateOf(AboutUiState.OnRequest)
+        rule.setContent {
+            AboutFullscreenPane(aboutUiState = state, onRetryCanonical = { state = AboutUiState.Loading })
+        }
+
+        rule.onNodeWithText("Generate with Gemini").performClick()
+        rule.onNodeWithContentDescription("Gemini is writing…").assertExists()
+        state = AboutUiState.Ready(listOf(review("A quiet record made in an old seaside inn.")))
+
+        rule.onNodeWithText("A quiet record made in an old seaside inn.").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Gemini is writing…").assertDoesNotExist()
+    }
+
+    private fun review(text: String) = SongAboutEntry(
+        titleKey = "t",
+        artistKey = "a",
+        albumKey = "",
+        titleDisplay = "T",
+        artistDisplay = "A",
+        albumDisplay = "",
+        kind = SongAboutEntry.KIND_CANONICAL,
+        entryKey = SongAboutEntry.CANON_REVIEW,
+        promptText = null,
+        titleText = null,
+        answerText = text,
+        createdAt = 1L,
+        updatedAt = 1L,
+    )
 
     @Test
     fun should_keepOneOffer_from_theTapThroughTheWritingToTheAnswer() {

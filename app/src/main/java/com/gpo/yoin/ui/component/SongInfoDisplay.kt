@@ -91,14 +91,17 @@ fun SongInfoDisplay(
         label = "songInfoList",
     ) { shown ->
         if (shown is CompactOffer) {
-            AboutReveal(
-                generating = aboutUiState !is AboutUiState.Ready,
-                placeholder = {
+            // Button → indicator → the answer (AboutHandOff).
+            val written = aboutUiState is AboutUiState.Ready
+            AboutHandOff(
+                written = written,
+                offer = {
                     GenerateOffer(
                         rows = sourceRows,
                         songKey = songKey,
                         scrollEnabled = scrollEnabled,
                         busy = shown.busy,
+                        written = written,
                         onGenerate = {
                             request.onGenerate()
                             onRetry()
@@ -109,6 +112,7 @@ fun SongInfoDisplay(
             ) {
                 SongInfoBody(
                     list = rows.isNotEmpty() || paragraphs.isNotEmpty(),
+                    knownRows = sourceRows,
                     aboutUiState = aboutUiState,
                     onRetry = onRetry,
                     rows = rows,
@@ -120,6 +124,7 @@ fun SongInfoDisplay(
         } else {
             SongInfoBody(
                 list = shown == true,
+                knownRows = sourceRows,
                 aboutUiState = aboutUiState,
                 onRetry = onRetry,
                 rows = rows,
@@ -144,9 +149,12 @@ private fun GenerateOffer(
     songKey: String,
     scrollEnabled: Boolean,
     busy: Boolean,
+    written: Boolean,
     onGenerate: () -> Unit,
 ) {
-    val button = @Composable { AboutGenerateButton(onClick = onGenerate, height = ButtonDefaults.MinHeight, busy = busy) }
+    val button = @Composable {
+        AboutGenerateButton(onClick = onGenerate, height = ButtonDefaults.MinHeight, busy = busy, written = written)
+    }
     if (rows.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { button() }
     } else {
@@ -172,6 +180,7 @@ private fun GenerateOffer(
 @Composable
 private fun SongInfoBody(
     list: Boolean,
+    knownRows: List<ReceiptRow>,
     aboutUiState: AboutUiState,
     onRetry: () -> Unit,
     rows: List<ReceiptRow>,
@@ -191,6 +200,7 @@ private fun SongInfoBody(
                 songKey = songKey,
                 scrollEnabled = scrollEnabled,
                 generating = aboutUiState is AboutUiState.Loading,
+                knownRows = knownRows,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),

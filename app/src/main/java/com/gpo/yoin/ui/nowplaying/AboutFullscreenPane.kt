@@ -83,6 +83,7 @@ import com.gpo.yoin.data.album.aboutRef
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.LyricCredits
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.AboutHandOff
 import com.gpo.yoin.ui.component.AboutReveal
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.verticalEdgeFadeOnScroll
@@ -136,13 +137,13 @@ fun AboutFullscreenPane(
         label = "aboutContent",
     ) { state ->
         when (state) {
-            // The offer and what its tap started: the answer draws in over the gathered button, as over the
-            // writing placeholder elsewhere (AboutReveal).
-            is AboutOffer -> AboutReveal(
-                generating = state.entries == null,
-                placeholder = {
+            // The offer and what its tap started: button → indicator → the answer (AboutHandOff).
+            is AboutOffer -> AboutHandOff(
+                written = state.entries != null,
+                offer = {
                     GenerateOffer(
                         busy = state.busy,
+                        written = state.entries != null,
                         credits = credits,
                         facts = facts,
                         hasSourceRows = hasSourceRows,
@@ -222,6 +223,7 @@ private data class AboutOffer(val id: Int, val entries: List<SongAboutEntry>?, v
 @Composable
 private fun GenerateOffer(
     busy: Boolean,
+    written: Boolean,
     credits: LyricCredits?,
     facts: SpineSourceFacts?,
     hasSourceRows: Boolean,
@@ -244,7 +246,7 @@ private fun GenerateOffer(
                     .padding(vertical = 32.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                AboutGenerateButton(onClick = onGenerate, busy = busy)
+                AboutGenerateButton(onClick = onGenerate, busy = busy, written = written)
             }
         }
     }
@@ -365,6 +367,8 @@ internal fun AboutGenerateButton(
     height: Dp = ButtonDefaults.MediumContainerHeight,
     /** The tap went through and the AI is writing: the pill gathers into the indicator. */
     busy: Boolean = false,
+    /** The AI has written it: the indicator shrinks away as the text takes over (AboutHandOff). */
+    written: Boolean = false,
 ) {
     val reduced = rememberAboutReducedMotion()
     val writing = aiString(R.string.ai_writing)
@@ -393,7 +397,7 @@ internal fun AboutGenerateButton(
                 }
             }
         } else {
-            GatheringPill(onClick = onClick, height = height, busy = busy)
+            GatheringPill(onClick = onClick, height = height, busy = busy, written = written)
         }
     }
 }
@@ -401,7 +405,7 @@ internal fun AboutGenerateButton(
 /** The pill and the indicator it gathers into, as one piece (see [AboutGenerateButton]). */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun GatheringPill(onClick: () -> Unit, height: Dp, busy: Boolean) {
+private fun GatheringPill(onClick: () -> Unit, height: Dp, busy: Boolean, written: Boolean) {
     // 0: the pill; 1: gathered into the indicator's circle.
     val gather = remember { Animatable(if (busy) 1f else 0f) }
     // The label's alpha: gone well before the pill is a circle.
@@ -428,8 +432,21 @@ private fun GatheringPill(onClick: () -> Unit, height: Dp, busy: Boolean) {
             }
         }
     }
+    // The text has come: the indicator shrinks away where it turned (AboutHandOff fades it with its page).
+    val leave = remember { Animatable(if (written) 1f else 0f) }
+    val leaveSpec = YoinMotion.fastSpatialSpec<Float>(YoinMotionRole.Standard)
+    LaunchedEffect(written) { leave.animateTo(if (written) 1f else 0f, leaveSpec) }
     if (spinning) {
-        Box(modifier = Modifier.size(GenerateMarkSize), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .size(GenerateMarkSize)
+                .graphicsLayer {
+                    val gone = leave.value.coerceIn(0f, 1f)
+                    scaleX = 1f - gone * (1f - GeneratedScale)
+                    scaleY = scaleX
+                },
+            contentAlignment = Alignment.Center,
+        ) {
             LoadingIndicator(
                 color = MaterialTheme.colorScheme.tertiary,
                 polygons = AskMarkPolygons,
@@ -531,6 +548,9 @@ private fun GenerateMarkCircle() {
     )
 }
 
+/** How small the indicator gets as it lets go of the page to the text. */
+private const val GeneratedScale = 0.4f
+
 /** How far the pill has gathered when the indicator takes over (the last ~1dp of width left to close). */
 private const val GatheredAt = 0.99f
 
@@ -547,7 +567,7 @@ internal const val AboutGenerateTag = "aboutGenerate"
 /**
  * Which About states belong to one tap of the generate button (51, YOI-146), so the About surfaces show them as one
  * piece: the offer, the writing that tap started (the button gathered into the indicator in its own place) and what
- * it wrote (drawn in over it by [AboutReveal]). Anything else (the song moving on, no key, an error) leaves the
+ * it wrote (taking over from it in [AboutHandOff]). Anything else (the song moving on, no key, an error) leaves the
  * piece and changes state as before. [id] changes each time the offer comes up anew, for a content key per offer.
  * Read during composition; [track] answers the same for the same state.
  */
