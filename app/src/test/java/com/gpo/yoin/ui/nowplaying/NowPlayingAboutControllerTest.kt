@@ -105,6 +105,80 @@ class NowPlayingAboutControllerTest {
     }
 
     @Test
+    fun should_offerGenerateAndNeverFetch_when_autoGenerateIsOff() = runTest {
+        autoGenerate.value = false
+        coEvery { repository.ensureCanonicalAbout(any(), any(), any(), any()) } returns
+            YoinRepository.AboutLoadResult.Success
+
+        val controller = controller()
+        controller.startObservingPage()
+        controller.aboutUiState.test {
+            assertEquals(AboutUiState.Idle, awaitItem())
+            assertEquals(AboutUiState.OnRequest, awaitItem())
+
+            detailPage.value = NowPlayingDetailPage.About
+            controller.setAboutShownAtRest(true)
+            controller.onAboutOpened()
+            runCurrent()
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        coVerify(exactly = 0) { repository.ensureCanonicalAbout(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun should_showCachedAbout_when_autoGenerateIsOff() = runTest {
+        autoGenerate.value = false
+        aboutEntries.value = listOf(entry(SongAboutEntry.KIND_CANONICAL, SongAboutEntry.CANON_REVIEW))
+
+        val controller = controller()
+        controller.aboutUiState.test {
+            assertEquals(AboutUiState.Idle, awaitItem())
+            assertTrue(awaitItem() is AboutUiState.Ready)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun should_generateOnTapAndSurfaceMissingKey_when_autoGenerateIsOff() = runTest {
+        autoGenerate.value = false
+        val gate = CompletableDeferred<YoinRepository.AboutLoadResult>()
+        coEvery { repository.ensureCanonicalAbout("Harbour Lights", "Night Band", "Tide", true) } coAnswers {
+            gate.await()
+        }
+
+        val controller = controller()
+        controller.aboutUiState.test {
+            assertEquals(AboutUiState.Idle, awaitItem())
+            assertEquals(AboutUiState.OnRequest, awaitItem())
+
+            controller.retryFetchSongInfo()
+            assertEquals(AboutUiState.Loading, awaitItem())
+
+            gate.complete(YoinRepository.AboutLoadResult.ApiKeyMissing)
+            assertEquals(AboutUiState.ApiKeyMissing, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun should_fetch_when_autoGenerateTurnsOnWhileAboutIsShown() = runTest {
+        autoGenerate.value = false
+        coEvery { repository.ensureCanonicalAbout(any(), any(), any(), any()) } returns
+            YoinRepository.AboutLoadResult.Success
+
+        val controller = controller()
+        controller.startObservingPage()
+        detailPage.value = NowPlayingDetailPage.About
+        runCurrent()
+        coVerify(exactly = 0) { repository.ensureCanonicalAbout(any(), any(), any(), any()) }
+
+        autoGenerate.value = true
+        runCurrent()
+        coVerify(exactly = 1) { repository.ensureCanonicalAbout("Harbour Lights", "Night Band", "Tide", false) }
+    }
+
+    @Test
     fun should_updateAskTitleAndSurfaceErrors_when_askQuestionLifecycleRuns() = runTest {
         val titleGate = CompletableDeferred<YoinRepository.AskTitleResult>()
         val answerGate = CompletableDeferred<YoinRepository.AskAboutResult>()
@@ -168,6 +242,8 @@ class NowPlayingAboutControllerTest {
         coVerify(exactly = 1) { repository.editAboutEntry(ref, "Producer", "Old answer") }
     }
 
+    private val autoGenerate = MutableStateFlow(true)
+
     private fun controller() = NowPlayingAboutController(
         scope = testScope,
         playbackState = playbackState,
@@ -175,6 +251,7 @@ class NowPlayingAboutControllerTest {
         detailPage = detailPage,
         repository = repository,
         onMessage = { messages += it },
+        autoGenerate = autoGenerate,
     )
 
     private fun track(rawId: String, title: String) = Track(

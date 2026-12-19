@@ -233,11 +233,6 @@ class RatingColumnRenders {
                                 detailPage = NowPlayingDetailPage.About,
                                 presentation = scene.presentation,
                                 enlarged = if (enlarged) nowPlayingEnlargedSpec(scene.width.dp) else null,
-                                topBarAction = if (enlarged) {
-                                    { PanelToggleButton(fullscreen = true, onClick = {}) }
-                                } else {
-                                    null
-                                },
                             )
                         }
                     }

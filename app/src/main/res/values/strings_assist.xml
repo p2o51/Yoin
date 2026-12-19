@@ -42,6 +42,7 @@
     <string name="assist_about_info_title">Song and album About</string>
     <string name="assist_about_info_body">%1$s writes song and album background</string>
     <string name="assist_about_ask_body">Ask about the song you\'re playing</string>
+    <string name="assist_about_auto_title">Auto-generate About</string>
     <!-- Home and Memories page. -->
     <string name="assist_memories_title">Memories titles</string>
     <string name="assist_memories_body">%1$s writes titles and lines for your album Memories</string>

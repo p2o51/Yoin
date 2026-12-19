@@ -30,11 +30,7 @@ import com.gpo.yoin.ui.detail.rememberDetailMiniPlayerState
 import com.gpo.yoin.ui.experience.TakeNowPlayingRequests
 import com.gpo.yoin.ui.nowplaying.NowPlayingOverlayHost
 import com.gpo.yoin.ui.nowplaying.NowPlayingViewModel
-import com.gpo.yoin.ui.nowplaying.ProvideBesidePanelWindowInfo
-import com.gpo.yoin.ui.nowplaying.pageBesideNowPlayingPanel
 import com.gpo.yoin.ui.nowplaying.rememberNowPlayingFrame
-import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelInset
-import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelMotion
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -74,29 +70,24 @@ internal fun Nav3BlendDetailEntry(
 
     val miniPlayerState by rememberDetailMiniPlayerState(app.container)
     val miniPlayerProgress by rememberDetailMiniPlayerProgress(app.container)
-    val nowPlayingFrame = rememberNowPlayingFrame(nowPlayingViewModel)
-    val nowPlayingPanelMotion = rememberNowPlayingPanelMotion()
-    val nowPlayingPanel = rememberNowPlayingPanelInset(nowPlayingFrame, nowPlayingOpen, nowPlayingPanelMotion)
+    val nowPlayingFrame = rememberNowPlayingFrame()
 
     CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Nav3) {
         Box(modifier = Modifier.fillMaxSize().nav3SlideEdgeShadow()) {
             DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->
-                ProvideBesidePanelWindowInfo(nowPlayingPanel) {
-                    BlendDetailRoute(
-                        viewModel = viewModel,
-                        profileManager = app.container.profileManager,
-                        currentTrackId = currentTrackId,
-                        onBackClick = onBack,
-                        onMessage = nowPlayingViewModel::postMessage,
-                        miniPlayerState = miniPlayerState,
-                        playbackProgress = miniPlayerProgress,
-                        nowPlayingOpen = nowPlayingOpen,
-                        onOpenNowPlaying = { nowPlayingOpen = true },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pageBesideNowPlayingPanel(nowPlayingPanel),
-                    )
-                }
+                BlendDetailRoute(
+                    viewModel = viewModel,
+                    profileManager = app.container.profileManager,
+                    currentTrackId = currentTrackId,
+                    onBackClick = onBack,
+                    onMessage = nowPlayingViewModel::postMessage,
+                    miniPlayerState = miniPlayerState,
+                    playbackProgress = miniPlayerProgress,
+                    nowPlayingOpen = nowPlayingOpen,
+                    onOpenNowPlaying = { nowPlayingOpen = true },
+                    modifier = Modifier
+                        .fillMaxSize(),
+                )
 
                 NowPlayingOverlayHost(
                     viewModel = nowPlayingViewModel,
@@ -123,17 +114,12 @@ internal fun Nav3BlendDetailEntry(
                     },
                     onBlendClick = { targetBlendId ->
                         if (targetBlendId == blendId) {
-                            if (nowPlayingFrame.panelAvailable) {
-                                nowPlayingViewModel.setMediumFullscreen(false)
-                            } else {
-                                nowPlayingOpen = false
-                            }
+                            nowPlayingOpen = false
                         } else {
                             nowPlayingOpen = false
                             onPushBlend(targetBlendId)
                         }
                     },
-                    panelMotion = nowPlayingPanelMotion,
                     sharedTransitionScope = nowPlayingMorph,
                 )
             }

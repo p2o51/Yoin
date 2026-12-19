@@ -68,6 +68,7 @@ class FileAiProviderStore(context: Context) : AiProviderStore {
             .put("searchKeyTavily", p.searchKeyTavily)
             .put("searchKeyBrave", p.searchKeyBrave)
             .put("searchKeyDoubao", p.searchKeyDoubao)
+            .put("aboutAutoGenerate", p.aboutAutoGenerate)
 
         internal fun decode(o: JSONObject): AiProviderPrefs {
             val d = AiProviderPrefs()
@@ -88,6 +89,7 @@ class FileAiProviderStore(context: Context) : AiProviderStore {
                 searchKeyTavily = o.optString("searchKeyTavily", d.searchKeyTavily),
                 searchKeyBrave = o.optString("searchKeyBrave", d.searchKeyBrave),
                 searchKeyDoubao = o.optString("searchKeyDoubao", d.searchKeyDoubao),
+                aboutAutoGenerate = o.optBoolean("aboutAutoGenerate", d.aboutAutoGenerate),
             )
             // Files written while the search services shared one key: it was typed for the
             // service chosen then, so that service keeps it and the others start empty.

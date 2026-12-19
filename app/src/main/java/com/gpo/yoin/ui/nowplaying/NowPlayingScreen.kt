@@ -360,11 +360,12 @@ fun NowPlayingScreen(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     // Which frame this window gives Now Playing (断点交接 §3.4): the phone
-    // column (also inside the side panel), the enlarged phone, the two-column
-    // player or the tabletop split. The host decides; this only draws it.
+    // column, the enlarged phone, the two-column player or the tabletop split.
+    // The host decides; this only draws it.
     presentation: NowPlayingPresentation = NowPlayingPresentation.Phone,
     enlarged: NowPlayingEnlargedSpec? = null,
-    topBarAction: (@Composable () -> Unit)? = null,
+    // The two-column player's resting About / Notes slot: its hint, once per open (YOI-146); null = none.
+    shelf: NowPlayingShelf? = null,
     onClaimLyricIdleHint: () -> Boolean = { false },
     // Focus v15 (FocusInkStage) offered. False for a screen that never goes into focus (the tips' demo
     // phones): the stage isn't prepared at rest, so no cover decode, lyric layout, pool thread or frame loop.
@@ -811,7 +812,7 @@ fun NowPlayingScreen(
                     skipDirection = skipDirection,
                     presentation = presentation,
                     enlarged = enlarged,
-                    topBarAction = topBarAction,
+                    shelf = shelf,
                     onClaimLyricIdleHint = onClaimLyricIdleHint,
                 )
             }
@@ -1116,7 +1117,7 @@ private data class NowPlayingNavigationActions(
 /**
  * Render-target dispatch for the playing state. The presentation (orthogonal
  * to [NowPlayingStageMode]) selects WHICH body draws: the single column
- * ([CompactPlayingContent]: phone, side panel, enlarged phone) or the
+ * ([CompactPlayingContent]: phone, enlarged phone) or the
  * two-column player ([TwoColumnPlayingContent]: DualPane, a landscape
  * handset, Tabletop); the stage state machine is untouched.
  */
@@ -1192,7 +1193,7 @@ private fun PlayingContent(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     presentation: NowPlayingPresentation = NowPlayingPresentation.Phone,
     enlarged: NowPlayingEnlargedSpec? = null,
-    topBarAction: (@Composable () -> Unit)? = null,
+    shelf: NowPlayingShelf? = null,
     onClaimLyricIdleHint: () -> Boolean = { false },
     modifier: Modifier = Modifier,
 ) {
@@ -1215,9 +1216,8 @@ private fun PlayingContent(
     AnimatedContent(
         // The host resolved the frame (NowPlayingPresentation): the two-column
         // player where the window/pane is Wide AND tall, or short (a phone on
-        // its side), and on the hinge; everything else — phone, side panel,
-        // enlarged phone — is the single column (the panel ⇄ enlarged switch is the host's
-        // container animation, not a posture swap).
+        // its side), and on the hinge; everything else — phone, enlarged
+        // phone — is the single column.
         targetState = when (presentation) {
             // A short window is the same two-column body as the tall one (dense), so a resize
             // across 480dp keeps its state instead of swapping bodies.
@@ -1226,7 +1226,6 @@ private fun PlayingContent(
             -> NowPlayingPresentation.DualPane
             NowPlayingPresentation.Tabletop -> presentation
             NowPlayingPresentation.Phone,
-            NowPlayingPresentation.Panel,
             NowPlayingPresentation.Enlarged,
             -> NowPlayingPresentation.Phone
         },
@@ -1319,11 +1318,10 @@ private fun PlayingContent(
             onSelectDevice = onSelectDevice,
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
-            topBarAction = topBarAction,
+            shelfActions = shelf,
             modifier = modifier.voteHighFrameRate(posturing),
         )
         NowPlayingPresentation.Phone,
-        NowPlayingPresentation.Panel,
         NowPlayingPresentation.Enlarged,
         -> CompactPlayingContent(
             state = state,
@@ -1385,7 +1383,6 @@ private fun PlayingContent(
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
             enlarged = if (presentation == NowPlayingPresentation.Enlarged) enlarged else null,
-            topBarAction = topBarAction,
             onClaimLyricIdleHint = onClaimLyricIdleHint,
             modifier = modifier.voteHighFrameRate(posturing),
         )
@@ -1408,8 +1405,7 @@ private fun stageColumnInsets(): PaddingValues {
 
 /**
  * The single-column player — phones, outer foldable screens, narrow split-screen,
- * the Medium side panel (a phone page in a phone-width container) and, with
- * [enlarged], the enlarged phone of a Medium window (断点交接 §3.4). Short
+ * and, with [enlarged], the enlarged phone of a Medium window (断点交接 §3.4). Short
  * windows fold the lyric window to one tappable line (§3.1).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1483,10 +1479,8 @@ private fun CompactPlayingContent(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     // Medium's "enlarged phone" (断点交接 §3.4): the same column, centred and
-    // scaled up. Null = a phone (or the side panel, which IS a phone).
+    // scaled up. Null = a phone.
     enlarged: NowPlayingEnlargedSpec? = null,
-    // Corner button at the top bar's end (panel → full screen, and back).
-    topBarAction: (@Composable () -> Unit)? = null,
     // Claims today's single "tap to expand" hint (once a day, §3.1).
     onClaimLyricIdleHint: () -> Boolean = { false },
     modifier: Modifier = Modifier,
@@ -1989,7 +1983,6 @@ private fun CompactPlayingContent(
                 onArtistClick = navigationActions.onArtistClick,
                 onPlaylistClick = navigationActions.onPlaylistClick,
                 onBlendClick = navigationActions.onBlendClick,
-                trailingAction = topBarAction,
                 endTabs = if (tabsInTopBar) {
                     {
                         CompactTextTabs(
@@ -2823,7 +2816,7 @@ private fun TwoColumnPlayingContent(
     form: TwoColumnForm,
     state: NowPlayingUiState.Playing,
     skipDirection: Int,
-    // Full → panel predictive-back preview: the two-column body recedes uniformly, the same
+    // Stage-collapse predictive-back preview: the two-column body recedes uniformly, the same
     // language as the single column's stage scale. Read in the draw phase only.
     backPreview: StageBackPreview = StageBackPreview.Rest,
     // 4Hz playhead readers; invoked only by TickingPlaybackControls / lyrics leaves.
@@ -2884,9 +2877,8 @@ private fun TwoColumnPlayingContent(
     onSelectDevice: (YoinDevice) -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
-    // The panel's corner toggle (back to the side panel), at the end of the
-    // top bar; null where no panel exists.
-    topBarAction: (@Composable () -> Unit)? = null,
+    // The resting About / Notes slot's host side: its hint, once per open (YOI-146); null = none.
+    shelfActions: NowPlayingShelf? = null,
     modifier: Modifier = Modifier,
 ) {
     val dense = form == TwoColumnForm.Dense
@@ -2954,6 +2946,8 @@ private fun TwoColumnPlayingContent(
     // Auto-immersive (断点交接 §3.2), as everywhere: the lyric tools step away after
     // LyricToolsIdleMs without a touch while synced lyrics play.
     val lyricToolsIdle = rememberLyricToolsIdleState()
+    // The About hint's own idle count (YOI-146): any touch on the player restarts it.
+    val shelfHintIdle = rememberLyricToolsIdleState()
     val lyricsSelection = rememberLyricsSelectionState(state.songId, state.lyrics)
     val sing = LocalNowPlayingSing.current
     LyricToolsIdleEffect(
@@ -3251,10 +3245,6 @@ private fun TwoColumnPlayingContent(
                 // Dense: the Note tab's write bar is the way to write; the row keeps its room for the tabs.
                 showWrite = !dense,
             )
-            if (topBarAction != null) {
-                Spacer(modifier = Modifier.width(8.dp))
-                topBarAction()
-            }
         }
     }
     // One page — Lyrics, About or Notes — wherever the form shows it: in the pager, beside the spine,
@@ -3505,7 +3495,8 @@ private fun TwoColumnPlayingContent(
             // Focus at ease: the first tap anywhere only brings the controls back.
             .focusIdleWakeGuard(focusIdle, stageMode == NowPlayingStageMode.Immersive)
             .lyricToolsTouchTracker(lyricToolsIdle)
-            .lyricToolsTouchTracker(focusIdle, wakeOnTapOnly = true),
+            .lyricToolsTouchTracker(focusIdle, wakeOnTapOnly = true)
+            .lyricToolsTouchTracker(shelfHintIdle),
     ) {
         val stageHeight = maxHeight
         // Only the wide form has room for the spine; it syncs its pages where it decides.
@@ -3543,6 +3534,13 @@ private fun TwoColumnPlayingContent(
                 SideEffect { focusInkHost?.lyricsLaid = lyricsLaid }
                 val shelf = budget.shelf
                 pageSync(shelf != null)
+                // The resting slot shows the song's About (its facts, or the page): load it as the About
+                // page would — without this it never had facts unless About had been opened (YOI-146).
+                val shelfHost by rememberUpdatedState(shelfActions)
+                DisposableEffect(shelf != null) {
+                    shelfHost?.onAboutAtRest?.invoke(shelf != null)
+                    onDispose { shelfHost?.onAboutAtRest?.invoke(false) }
+                }
                 // No shelf here (a window too short for it): About and Notes stay tabs beside the lyrics,
                 // so the phone's Expanded stage has nothing to open.
                 LaunchedEffect(shelf != null, stageMode) {
@@ -3618,7 +3616,7 @@ private fun TwoColumnPlayingContent(
                                     },
                                 )
                                 .focusRetreat(barRetreat),
-                            // The queue / devices / write icons next to the panel toggle (owner
+                            // The queue / devices / write icons at the bar's end (owner
                             // 2026-11-06: 「左下角的三个按钮移到右上角」).
                             trailingAction = topIcons,
                         )
@@ -3671,8 +3669,21 @@ private fun TwoColumnPlayingContent(
                                 val shelfShare = (1f - focus).coerceIn(ShelfWeightFloor, 1f)
                                 if (shelf != null) {
                                     val tickerFacts = remember(spineItems) { tickerItems(spineItems) }
+                                    val slot = shelfSlot(shelf, tickerFacts) ?: ShelfSlot.Hint
+                                    // No facts on the one line: a faint hint fades in once per open,
+                                    // after a while without a touch (51, YOI-146).
+                                    val hintEligible = shelfHintEligible(
+                                        slot = slot,
+                                        shelf = shelfActions,
+                                        resting = stageMode == NowPlayingStageMode.Compact,
+                                    )
+                                    LyricToolsIdleEffect(shelfHintIdle, hintEligible, ShelfHintIdleMs)
+                                    LaunchedEffect(hintEligible, shelfHintIdle.idle, state.songId) {
+                                        if (hintEligible && shelfHintIdle.idle) shelfActions?.claimHint?.invoke(state.songId)
+                                    }
                                     TwoColumnShelf(
-                                        slot = shelfSlot(shelf, tickerFacts) ?: ShelfSlot.Tabs,
+                                        slot = slot,
+                                        hintShown = shelfActions?.hintShownFor == state.songId,
                                         tickerFacts = tickerFacts,
                                         besideSpine = spineBand(restPose.slot - restPose.cover - DualPaneRatingColumn) >=
                                             SpineMinWidth,
@@ -4170,11 +4181,13 @@ private fun Modifier.routeTap(route: NowPlayingRouteInteraction?): Modifier = if
  * the phone's text tabs (About, Note) over its resting pages, swiped between like the phone's
  * pager; a tab picks the page, a tap on the page opens it ([onOpen]) as the left page. Short of room,
  * one line ([slot]): the spine's facts turning on it (owner 2026-12-06, YOI-5), a tap opening About; with
- * no facts, the text tabs alone, each opening its page.
+ * no facts (the song's About not parsed), a faint hint once per open ([hintShown], YOI-146: never the
+ * About / Note tab row), a tap opening About.
  */
 @Composable
 private fun TwoColumnShelf(
     slot: ShelfSlot,
+    hintShown: Boolean,
     tickerFacts: List<SpineItem>,
     besideSpine: Boolean,
     spineCurrent: () -> Int?,
@@ -4203,12 +4216,11 @@ private fun TwoColumnShelf(
         }
         return
     }
-    if (slot == ShelfSlot.Tabs) {
+    if (slot == ShelfSlot.Hint) {
         Box(modifier = modifier.testTag(TwoColumnShelfTag), contentAlignment = Alignment.CenterStart) {
-            CompactTextTabs(
-                selected = NowPlayingDetailPage.Lyrics,
-                onSelect = onOpen,
-                pages = ShelfPages,
+            ShelfHintLine(
+                shown = hintShown,
+                onOpen = { onOpen(NowPlayingDetailPage.About) },
                 modifier = Modifier.heightIn(min = TopBarTouchHeight),
             )
         }
@@ -4253,6 +4265,52 @@ private fun TwoColumnShelf(
         }
     }
 }
+
+/**
+ * The one-line slot's hint (51, YOI-146: 「点击此处以展开关于/笔记」): quiet text that fades in on the
+ * effects spring when [shown], a tap opening About / Notes. Nothing — and nothing to tap — before.
+ */
+@Composable
+private fun ShelfHintLine(
+    shown: Boolean,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val alpha by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard),
+        label = "shelfHint",
+    )
+    if (!shown && alpha <= 0f) return
+    val haptics = rememberYoinHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .testTag(ShelfHintTag)
+            .graphicsLayer { this.alpha = alpha }
+            .semantics(mergeDescendants = true) { role = Role.Button }
+            .pointerPressPreview(interaction)
+            .noRippleClickable(interactionSource = interaction, enabled = shown) {
+                haptics.performClick()
+                onOpen()
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = stringResource(R.string.np_shelf_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = ShelfHintEmphasis),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The hint is low emphasis: the variant ink, faded further. */
+private const val ShelfHintEmphasis = 0.6f
+
+/** Test tag of the one-line slot's About hint. */
+internal const val ShelfHintTag = "np_shelf_hint"
 
 private val ShelfPages = listOf(NowPlayingDetailPage.About, NowPlayingDetailPage.Note)
 private val ShelfTabRow = 30.dp
@@ -4659,8 +4717,7 @@ private fun WideTopBar(
     onPlaylistClick: (String) -> Unit,
     onBlendClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
-    // The panel's corner toggle, mirrored from [StageTopBar]: at the row end
-    // after an 8dp gap so Panel ⇄ Full keeps the button in one place.
+    // The queue / devices / write icons at the row end.
     trailingAction: (@Composable () -> Unit)? = null,
     // 0..1 (draw phase): the back arrow and the label step away for the left page's own header.
     leadingAway: () -> Float = { 0f },
@@ -6115,8 +6172,7 @@ private fun PlayingFromLabel(
     /**
      * Only the album / playlist / artist name, on one line, without the small
      * "PLAYING FROM ALBUM" over it: a bar that also carries the tabs and a
-     * trailing control (the one-line column's bar beside the panel toggle, the
-     * dense two-column top row) keeps the one line that names it.
+     * trailing control (the dense two-column top row) keeps the one line that names it.
      */
     nameOnly: Boolean = false,
     /** An Inbox entry's own audio plays (Inbox phase 2): the small 收件箱 badge instead. */
@@ -6622,7 +6678,7 @@ private fun NowPlayingScreenPlayingPreview() {
     }
 }
 
-/** One breakpoint of the player (断点交接 §3 previews: 16:9, panel, enlarged, TabletNP). */
+/** One breakpoint of the player (断点交接 §3 previews: 16:9, enlarged, TabletNP). */
 @Composable
 private fun NowPlayingBreakpointPreview(
     widthDp: Int,
@@ -6657,12 +6713,6 @@ private fun NowPlayingShortPhonePreview() {
     NowPlayingBreakpointPreview(375, 667, NowPlayingPresentation.Phone)
 }
 
-@Preview(name = "Side panel (tablet portrait)", widthDp = 400, heightDp = 1280, showBackground = true)
-@Composable
-private fun NowPlayingPanelPreview() {
-    NowPlayingBreakpointPreview(400, 1280, NowPlayingPresentation.Panel)
-}
-
 @Preview(name = "Enlarged phone · tablet portrait", widthDp = 800, heightDp = 1280, showBackground = true)
 @Composable
 private fun NowPlayingEnlargedTabletPreview() {
@@ -6675,7 +6725,7 @@ private fun NowPlayingEnlargedFoldPreview() {
     NowPlayingBreakpointPreview(690, 840, NowPlayingPresentation.Enlarged)
 }
 
-/** A 1/2 split of a landscape tablet: no panel fits, so the enlarged phone with a lyric window kept. */
+/** A 1/2 split of a landscape tablet: the enlarged phone with a lyric window kept. */
 @Preview(name = "Enlarged · split half", widthDp = 640, heightDp = 800, showBackground = true)
 @Composable
 private fun NowPlayingEnlargedSplitHalfPreview() {

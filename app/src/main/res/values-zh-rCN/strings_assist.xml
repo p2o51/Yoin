@@ -33,6 +33,7 @@
     <string name="assist_about_info_title">歌曲与专辑「关于」</string>
     <string name="assist_about_info_body">由 %1$s 整理歌曲与专辑背景</string>
     <string name="assist_about_ask_body">随时询问正在播放的这首歌</string>
+    <string name="assist_about_auto_title">自动生成关于</string>
     <string name="assist_memories_title">Memories&#160;标&#8288;题</string>
     <string name="assist_memories_body">%1$s 会给专辑 Memories 写标题和文案</string>
 
