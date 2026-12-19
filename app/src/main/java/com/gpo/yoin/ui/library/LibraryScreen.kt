@@ -50,11 +50,11 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AppBarWithSearch
 import androidx.compose.material3.ExpandedFullScreenSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SearchBar
@@ -227,6 +227,10 @@ private val LibraryGridMinSize = 96.dp
 // Landscape handset header: a fixed search pill so the chips keep the row.
 private val LibraryLandscapeSearchWidth = 208.dp
 
+// A Compact column this wide shows the page title before the pill (a tablet's list pane beside a detail); a
+// phone's does not, the pill keeping the room.
+private val LibraryHeaderTitleMinWidth = 480.dp
+
 // Compact keeps Fixed(3) because it also spans sub-389dp windows (360dp
 // handsets, display-size scaling, split-screen narrow) where Adaptive
 // would resolve to 2 columns. Medium, Tabletop and Wide share one cell.
@@ -369,27 +373,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             landingTarget = landingTarget,
             onLandingShown = viewModel::onLandingShown,
             kindFilter = shownKind,
-            onPaste = {
-                // A picture on the clipboard goes in as one; text (a link, a song list) through the sheet's paste.
-                val picture = com.gpo.yoin.ui.inbox.readClipboardImage(context)
-                if (picture != null) {
-                    viewModel.keepPictures(
-                        listOf(com.gpo.yoin.data.inbox.image.sharedImageOf(context.contentResolver, picture)),
-                        com.gpo.yoin.data.inbox.InboxOrigin.Pasted,
-                    )
-                } else {
-                    viewModel.openSheet()
-                    viewModel.pasteLink(com.gpo.yoin.ui.inbox.readClipboardText(context))
-                }
-            },
-            onPickImages = {
-                pickImages.launch(
-                    androidx.activity.result.PickVisualMediaRequest(
-                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
-                    ),
-                )
-            },
-            onListen = { viewModel.openSheet(com.gpo.yoin.ui.inbox.InboxSheetMode.Recognize) }.takeIf { sheet.canRecognize },
+            addVisible = !sheet.open,
             onOpenImage = { id -> context.startActivity(com.gpo.yoin.ui.inbox.image.InboxImageActivity.intent(context, id)) },
             reveal = reveal,
             onRevealed = viewModel::onRevealed,
@@ -398,6 +382,20 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             InboxAddSheet(
                 state = sheet,
                 onDismiss = viewModel::closeSheet,
+                onPickImages = {
+                    pickImages.launch(
+                        androidx.activity.result.PickVisualMediaRequest(
+                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                        ),
+                    )
+                },
+                // A copied picture goes in as one; text (a link, a song list) through the sheet's paste.
+                onPastePicture = { picture ->
+                    viewModel.keepPictures(
+                        listOf(com.gpo.yoin.data.inbox.image.sharedImageOf(context.contentResolver, picture)),
+                        com.gpo.yoin.data.inbox.InboxOrigin.Pasted,
+                    )
+                },
                 onPasteText = viewModel::pasteLink,
                 onAdd = viewModel::add,
                 onBarcode = viewModel::onBarcode,
@@ -1257,58 +1255,28 @@ private fun LibraryContentBody(
                 inbox = inbox?.chip,
                 blend = blend?.chip,
             )
-        } else if (isMediumHeader) {
-            // [Library][pill ———][settings]; the chips keep their own row
-            // below (a Medium column is too narrow for all of it in one).
-            LibraryWideHeaderRow(
-                searchBarState = searchBarState,
-                inputField = inputField,
-                tabs = state.availableTabs,
-                selectedTab = state.selectedTab,
-                onTabSelected = onTabSelected,
-                onNavigateToSettings = onNavigateToSettings,
-                headerAction = headerAction,
-                showChips = false,
-                titleStyle = MaterialTheme.typography.headlineLarge,
-                topPadding = 8.dp,
-            )
         } else {
-            AppBarWithSearch(
-                state = searchBarState,
-                inputField = inputField,
-                // Transparent app-bar band (drops the tonal/shadow elevation seam)
-                // over the ExpressivePageBackground gradient. The pill itself is a
-                // step BRIGHTER than the page's top stop: surfaceContainer matched
-                // the gradient exactly and the pill dissolved into the background
-                // (design review: 对比度太低) — surfaceContainerHighest stays in the
-                // surface family but reads as a control.
-                colors = SearchBarDefaults.appBarWithSearchColors(
-                    appBarContainerColor = Color.Transparent,
-                    scrolledAppBarContainerColor = Color.Transparent,
-                    searchBarColors = SearchBarDefaults.colors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    ),
-                    scrolledSearchBarContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                ),
-                actions = {
-                    if (headerAction != null) {
-                        headerAction(Modifier)
-                    } else {
-                        IconButton(
-                            onClick = {
-                                haptics.performContextClick()
-                                onNavigateToSettings()
-                            },
-                            modifier = Modifier.minimumTouchTarget().handPointer(),
-                        ) {
-                            Icon(
-                                imageVector = YoinSymbols.Settings,
-                                contentDescription = stringResource(R.string.library_cd_settings),
-                            )
-                        }
-                    }
-                },
-            )
+            // Medium (tablet portrait) and every Compact column — a phone, or
+            // a tablet's list pane beside an open detail (YOI-146): the pill
+            // takes the row between the title and the avatar; the chips keep
+            // their own row below. The title comes along once the column has
+            // room for it beside a usable pill (not on a phone).
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                LibraryWideHeaderRow(
+                    searchBarState = searchBarState,
+                    inputField = inputField,
+                    tabs = state.availableTabs,
+                    selectedTab = state.selectedTab,
+                    onTabSelected = onTabSelected,
+                    onNavigateToSettings = onNavigateToSettings,
+                    headerAction = headerAction,
+                    showChips = false,
+                    showTitle = isMediumHeader || maxWidth >= LibraryHeaderTitleMinWidth,
+                    titleStyle = MaterialTheme.typography.headlineLarge,
+                    // A phone's pill keeps the height the M3 app bar gave it (its 64dp band).
+                    topPadding = if (isMediumHeader) 8.dp else 2.dp,
+                )
+            }
         }
 
         // Browse (collapsed): filter chips + the per-tab grid/list. No column
@@ -1665,7 +1633,7 @@ private val SearchResultsBottomReserve = 24.dp
 // 齿轮之间,chips 仍在下一行。全部由既有件重排组成 —— pill 是同一个 searchBarState/inputField
 // 的 M3 collapsed SearchBar(全屏搜索面照旧从它 morph 展开),chips 直接
 // 复用 LibraryFilterChips(weight 占满中段,内建横向滚动 + 边缘渐隐在
-// 840dp 一类窄 Wide 窗继续成立),齿轮与 AppBarWithSearch actions 里同款。
+// 840dp 一类窄 Wide 窗继续成立),齿轮在最右。
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryWideHeaderRow(
@@ -1709,8 +1677,8 @@ private fun LibraryWideHeaderRow(
         SearchBar(
             state = searchBarState,
             inputField = inputField,
-            // 同 AppBarWithSearch 分支:pill 比页面渐变的顶端亮一档,才能
-            // 读成控件(设计评审裁定,见上)。
+            // pill 比页面渐变的顶端亮一档(surfaceContainer 与渐变顶端
+            // 同色,pill 融进背景 —— 设计评审:对比度太低),才能读成控件。
             colors = SearchBarDefaults.colors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             ),
@@ -1736,6 +1704,11 @@ private fun LibraryWideHeaderRow(
                     onNavigateToSettings()
                 },
                 modifier = Modifier.minimumTouchTarget().handPointer(),
+                // The tint M3's AppBarWithSearch gave its actions (a phone's header used it before YOI-146): without
+                // it the gear took whatever content colour was around it, near-black on a dark page.
+                colors = IconButtonDefaults.iconButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
             ) {
                 Icon(
                     imageVector = YoinSymbols.Settings,

@@ -5,6 +5,7 @@ package com.gpo.yoin.ui.library
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,17 +22,24 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -43,6 +51,8 @@ import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveSegmentRow
 import com.gpo.yoin.ui.component.elasticPress
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.inbox.InboxChip
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -50,10 +60,12 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.tips.demoTarget
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.transformWhile
+import kotlinx.coroutines.launch
 
 /** Space between the ✕ and the first chip: the chips' own gap. */
 private val ClearChipGap = 8.dp
@@ -106,6 +118,11 @@ class LibraryBlendChip(
  * chip over by its width, which would push a chip at the row's end out of sight (a phone's Favorites), and a chip
  * turned on while the row was scrolled could stay half under the pinned ✕.
  *
+ * The chip on leads the row, right after the ✕ (YOI-146, owner: the ✕ over the start fade of a half-hidden chip
+ * read badly): it slides to the front as it turns on and back to its place as it turns off, the others keeping
+ * their order after it, so at rest nothing sits under the ✕ and the start fade (which only shows once the row is
+ * scrolled) never cuts into the chip on.
+ *
  * Library is a root section: none of this touches system back, which still leaves the app from any chip.
  *
  * @param horizontalPadding the page margin the row's ends keep while resting.
@@ -128,6 +145,12 @@ internal fun LibraryFilterRow(
     val inboxOn = inbox?.selected == true
     val blendOn = !inboxOn && blend?.selected == true
     val filtered = selectedTab != LibraryTab.All || inboxOn || blendOn
+    val onEntry = when {
+        inboxOn -> RowEntryInbox
+        blendOn -> RowEntryBlend
+        selectedTab != LibraryTab.All -> selectedTab.name
+        else -> null
+    }
     val haptics = rememberYoinHaptics()
     // The ✕ brings its own page margin; the chips' inset gives way to the gap
     // after it, so the first chip slides over by the ✕'s width and no more.
@@ -171,93 +194,172 @@ internal fun LibraryFilterRow(
                 .selectableGroup(),
             contentPadding = PaddingValues(start = chipsStart, end = horizontalPadding)
         ) {
-            // The Inbox first: the one view with something to do (docs/design.md › Inbox).
-            if (inbox != null) {
-                key("inbox") {
-                    val partsVisibility = remember { MutableTransitionState(inboxOn && inbox.parts != null) }
-                    val reveal = if (inboxOn) {
-                        rememberRevealOnArrival(
-                            arriving = { !clearChipVisibility.isIdle || !partsVisibility.isIdle },
-                            rowWidth = { rowWidth }
-                        )
-                    } else {
-                        Modifier
-                    }
-                    InboxChip(
-                        selected = inboxOn,
-                        full = inbox.full,
-                        onClick = {
-                            haptics.performTick()
-                            if (!inboxOn && selectedTab != LibraryTab.All) onTabSelected(LibraryTab.All)
-                            if (!inboxOn && blendOn) blend?.onSelectedChange?.invoke(false)
-                            inbox.onSelectedChange(!inboxOn)
-                        },
-                        onFullClick = {
-                            haptics.performContextClick()
-                            inbox.onFullClick()
-                        },
-                        parts = inbox.parts,
-                        partsVisibility = partsVisibility,
-                        modifier = reveal.demoTarget("libraryChip-Inbox")
-                    )
+            // The chip on leads the row, right after the ✕ (YOI-146): it never sits half under the ✕ behind
+            // the row's start fade; the rest keep their order after it. It slides there, and back, on the
+            // spatial spring ([slideOnReorder]).
+            val order = remember(chips, inbox != null, blend != null, onEntry) {
+                val all = buildList {
+                    if (inbox != null) add(RowEntryInbox)
+                    if (blend != null) add(RowEntryBlend)
+                    chips.forEach { add(it.name) }
                 }
+                if (onEntry != null && onEntry in all) listOf(onEntry) + (all - onEntry) else all
             }
-            if (blend != null) {
-                key("blend") {
-                    val reveal = if (blendOn) {
-                        rememberRevealOnArrival(
-                            arriving = { !clearChipVisibility.isIdle },
-                            rowWidth = { rowWidth },
-                        )
-                    } else {
-                        Modifier
+            order.forEach { entry ->
+                key(entry) {
+                    val slide = Modifier.slideOnReorder(onEntry, leading = entry == onEntry)
+                    when (entry) {
+                        // The Inbox first at rest: the one view with something to do (docs/design.md › Inbox).
+                        RowEntryInbox -> if (inbox != null) {
+                            val partsVisibility = remember { MutableTransitionState(inboxOn && inbox.parts != null) }
+                            val reveal = if (inboxOn) {
+                                rememberRevealOnArrival(
+                                    arriving = { !clearChipVisibility.isIdle || !partsVisibility.isIdle },
+                                    rowWidth = { rowWidth }
+                                )
+                            } else {
+                                Modifier
+                            }
+                            InboxChip(
+                                selected = inboxOn,
+                                full = inbox.full,
+                                onClick = {
+                                    haptics.performTick()
+                                    if (!inboxOn && selectedTab != LibraryTab.All) onTabSelected(LibraryTab.All)
+                                    if (!inboxOn && blendOn) blend?.onSelectedChange?.invoke(false)
+                                    inbox.onSelectedChange(!inboxOn)
+                                },
+                                onFullClick = {
+                                    haptics.performContextClick()
+                                    inbox.onFullClick()
+                                },
+                                parts = inbox.parts,
+                                partsVisibility = partsVisibility,
+                                modifier = slide.then(reveal).demoTarget("libraryChip-Inbox")
+                            )
+                        }
+                        RowEntryBlend -> if (blend != null) {
+                            val reveal = if (blendOn) {
+                                rememberRevealOnArrival(
+                                    arriving = { !clearChipVisibility.isIdle },
+                                    rowWidth = { rowWidth },
+                                )
+                            } else {
+                                Modifier
+                            }
+                            LibraryTabChip(
+                                label = stringResource(R.string.blend_tab),
+                                selected = blendOn,
+                                onClick = {
+                                    haptics.performTick()
+                                    if (!blendOn && selectedTab != LibraryTab.All) onTabSelected(LibraryTab.All)
+                                    if (!blendOn && inboxOn) inbox?.onSelectedChange?.invoke(false)
+                                    blend.onSelectedChange(!blendOn)
+                                },
+                                modifier = slide.then(reveal).demoTarget("libraryChip-Blend"),
+                            )
+                        }
+                        else -> {
+                            val tab = chips.first { it.name == entry }
+                            // All is no chip, so with All on none of them is selected; nor with Inbox or Blend on.
+                            val selected = tab == selectedTab && !inboxOn && !blendOn
+                            val tabParts = parts(tab)
+                            val partsVisibility = remember { MutableTransitionState(selected && tabParts != null) }
+                            // The chip on comes into view as it turns on (a fresh reveal each time), following the
+                            // row while the ✕ unfolds and the pill grows.
+                            val reveal = if (selected) {
+                                rememberRevealOnArrival(
+                                    arriving = { !clearChipVisibility.isIdle || !partsVisibility.isIdle },
+                                    rowWidth = { rowWidth }
+                                )
+                            } else {
+                                Modifier
+                            }
+                            LibraryTabChip(
+                                label = label(tab),
+                                selected = selected,
+                                onClick = {
+                                    haptics.performTick()
+                                    if (inboxOn) inbox?.onSelectedChange?.invoke(false)
+                                    if (blendOn) blend?.onSelectedChange?.invoke(false)
+                                    onTabSelected(if (selected) LibraryTab.All else tab)
+                                },
+                                parts = tabParts,
+                                partsVisibility = partsVisibility,
+                                modifier = slide.then(reveal).demoTarget("libraryChip-${tab.name}")
+                            )
+                        }
                     }
-                    LibraryTabChip(
-                        label = stringResource(R.string.blend_tab),
-                        selected = blendOn,
-                        onClick = {
-                            haptics.performTick()
-                            if (!blendOn && selectedTab != LibraryTab.All) onTabSelected(LibraryTab.All)
-                            if (!blendOn && inboxOn) inbox?.onSelectedChange?.invoke(false)
-                            blend.onSelectedChange(!blendOn)
-                        },
-                        modifier = reveal.demoTarget("libraryChip-Blend"),
-                    )
-                }
-            }
-            chips.forEach { tab ->
-                key(tab) {
-                    // All is no chip, so with All on none of them is selected; nor with Inbox or Blend on.
-                    val selected = tab == selectedTab && !inboxOn && !blendOn
-                    val tabParts = parts(tab)
-                    val partsVisibility = remember { MutableTransitionState(selected && tabParts != null) }
-                    // The chip on comes into view as it turns on (a fresh reveal each time), following the row
-                    // while the ✕ unfolds and the pill grows.
-                    val reveal = if (selected) {
-                        rememberRevealOnArrival(
-                            arriving = { !clearChipVisibility.isIdle || !partsVisibility.isIdle },
-                            rowWidth = { rowWidth }
-                        )
-                    } else {
-                        Modifier
-                    }
-                    LibraryTabChip(
-                        label = label(tab),
-                        selected = selected,
-                        onClick = {
-                            haptics.performTick()
-                            if (inboxOn) inbox?.onSelectedChange?.invoke(false)
-                            if (blendOn) blend?.onSelectedChange?.invoke(false)
-                            onTabSelected(if (selected) LibraryTab.All else tab)
-                        },
-                        parts = tabParts,
-                        partsVisibility = partsVisibility,
-                        modifier = reveal.demoTarget("libraryChip-${tab.name}")
-                    )
                 }
             }
         }
     }
+}
+
+/** The row's own entries beside the views ([LibraryTab.name]s): the Inbox's and Blend's chips. */
+private const val RowEntryInbox = "inbox"
+private const val RowEntryBlend = "blend"
+
+/**
+ * Slides a chip from where it stood to where the row now puts it when the chip on changes ([onEntry]) and the
+ * row reorders: the jump is played back from the old place to the new on the spatial spring (FLIP), drawn only
+ * (the chip's layout, its reveal and its taps are at the new place at once). Any other move — the ✕ unfolding,
+ * a pill growing before it — it follows as it happens. The chip [leading] the row draws over the ones it passes.
+ * Reduced motion: it just moves.
+ */
+@Composable
+private fun Modifier.slideOnReorder(onEntry: String?, leading: Boolean): Modifier {
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val spec = YoinMotion.spatialSpring<Float>()
+    val scope = rememberCoroutineScope()
+    val holder = remember { ReorderHolder(onEntry) }
+    // The row reorders in the layout that follows this composition (side effects run before it). A chip the
+    // reorder left where it was may not be placed again, so the jump is only looked for on those first frames.
+    SideEffect {
+        if (holder.onEntry != onEntry) {
+            holder.onEntry = onEntry
+            holder.reordering = !reduced
+        }
+    }
+    LaunchedEffect(onEntry) {
+        withFrameNanos { }
+        withFrameNanos { }
+        holder.reordering = false
+    }
+    return this
+        .zIndex(if (leading) 1f else 0f)
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) {
+                val x = coordinates?.positionInParent()?.x
+                if (x != null) {
+                    val last = holder.x
+                    holder.x = x
+                    if (holder.reordering && last != null && last != x) {
+                        holder.reordering = false
+                        // Drawn where it stood on this very frame, then let go toward its new place.
+                        val from = holder.offset.floatValue + last - x
+                        holder.offset.floatValue = from
+                        holder.slide?.cancel()
+                        holder.slide = scope.launch {
+                            animate(from, 0f, animationSpec = spec) { value, _ -> holder.offset.floatValue = value }
+                        }
+                    }
+                }
+                placeable.placeWithLayer(0, 0) { translationX = holder.offset.floatValue }
+            }
+        }
+}
+
+/**
+ * Where a chip was last placed, the chip on it was placed for, whether the row is reordering around it now, and
+ * the slide playing back its jump.
+ */
+private class ReorderHolder(var onEntry: String?) {
+    var x: Float? = null
+    var reordering = false
+    val offset = mutableFloatStateOf(0f)
+    var slide: Job? = null
 }
 
 /** What a reveal asks again on: the chip's size, the row's width, and whether it is still arriving. */
