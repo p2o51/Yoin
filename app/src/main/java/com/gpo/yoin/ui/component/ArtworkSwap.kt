@@ -34,6 +34,12 @@ import com.gpo.yoin.ui.theme.YoinMotion
 
 internal enum class ArtworkReveal { Crossfade, DotDissolve }
 
+/**
+ * The fixed square [ArtworkSwap] decodes at, or null for the live layout size. A size from layout
+ * can be 0 (or less) — Coil only takes a positive one, so that reads as no fixed size.
+ */
+internal fun artworkRequestSize(requestSizePx: Int?): Int? = requestSizePx?.takeIf { it > 0 }
+
 /** Keep the decoded painter alive; a remembered URL cannot survive cache eviction. */
 @Composable
 internal fun ArtworkSwap(
@@ -60,8 +66,11 @@ internal fun ArtworkSwap(
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
 
+    // A cover laid out at no size (a short window's budget drops the cover to 0dp) asks for no
+    // fixed size: Coil's Size throws on 0px (YOI-147, the lyrics page rotated to landscape).
+    val requestSize = artworkRequestSize(requestSizePx)
     Box(Modifier.fillMaxSize()) {
-        key(model, requestSizePx) {
+        key(model, requestSize) {
             // A later skip can change direction while its image is still loading.
             // Keep the visible transition's direction attached to its own cover.
             val revealDirection = remember { direction }
@@ -72,9 +81,9 @@ internal fun ArtworkSwap(
             val progress = remember { Animatable(0f) }
             val request = remember(context) {
                 ImageRequest.Builder(context).data(model).crossfade(false).apply {
-                    if (requestSizePx != null) {
-                        size(requestSizePx, requestSizePx)
-                        memoryCacheKey("$model#$requestSizePx")
+                    if (requestSize != null) {
+                        size(requestSize, requestSize)
+                        memoryCacheKey("$model#$requestSize")
                     }
                 }.build()
             }
