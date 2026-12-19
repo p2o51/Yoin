@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,8 +27,12 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.LyricCredits
+import com.gpo.yoin.ui.nowplaying.AboutGenerateButton
+import com.gpo.yoin.ui.nowplaying.AboutParagraph
+import com.gpo.yoin.ui.nowplaying.AboutRequestFlow
 import com.gpo.yoin.ui.nowplaying.AboutUiState
 import com.gpo.yoin.ui.nowplaying.CollapsedAboutList
+import com.gpo.yoin.ui.nowplaying.ReceiptRow
 import com.gpo.yoin.ui.nowplaying.SpineSourceFacts
 import com.gpo.yoin.ui.nowplaying.aboutParagraphs
 import com.gpo.yoin.ui.nowplaying.aboutReceiptRows
@@ -68,33 +74,139 @@ fun SongInfoDisplay(
     // line (no key, an error, nothing known) crossfade.
     val generating = aboutUiState is AboutUiState.Loading
     val showList = generating || rows.isNotEmpty() || paragraphs.isNotEmpty()
+    // About not writing itself: the offer, the writing its tap started and the answer are one piece
+    // (AboutRequestFlow), so the button gathers into the indicator where it stands and the answer draws in over it.
+    val request = remember { AboutRequestFlow() }
+    val inRequest = request.track(aboutUiState)
+    val sourceRows = remember(credits, facts, resources) {
+        aboutReceiptRows(emptyList(), credits, facts, resourceAboutLabels(resources))
+    }
     AnimatedContent(
-        targetState = showList,
+        targetState = if (inRequest) CompactOffer(request.id, busy = aboutUiState !is AboutUiState.OnRequest) else showList,
         transitionSpec = {
             YoinMotion.fadeIn(YoinMotionRole.Standard) togetherWith YoinMotion.fadeOut(YoinMotionRole.Standard)
         },
+        contentKey = { if (it is CompactOffer) CompactOffer::class to it.id else it },
         modifier = modifier.fillMaxSize(),
         label = "songInfoList",
-    ) { list ->
-        if (!list) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                AboutStatus(aboutUiState, onRetry)
-            }
-        } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                CollapsedAboutList(
+    ) { shown ->
+        if (shown is CompactOffer) {
+            // Button → indicator → the answer (AboutHandOff).
+            val written = aboutUiState is AboutUiState.Ready
+            AboutHandOff(
+                written = written,
+                offer = {
+                    GenerateOffer(
+                        rows = sourceRows,
+                        songKey = songKey,
+                        scrollEnabled = scrollEnabled,
+                        busy = shown.busy,
+                        written = written,
+                        onGenerate = {
+                            request.onGenerate()
+                            onRetry()
+                        },
+                    )
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                SongInfoBody(
+                    list = rows.isNotEmpty() || paragraphs.isNotEmpty(),
+                    knownRows = sourceRows,
+                    aboutUiState = aboutUiState,
+                    onRetry = onRetry,
                     rows = rows,
                     paragraphs = paragraphs,
                     songKey = songKey,
                     scrollEnabled = scrollEnabled,
-                    generating = generating,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
                 )
-                if (aboutUiState is AboutUiState.ApiKeyMissing || aboutUiState is AboutUiState.Error) {
-                    AboutStatus(aboutUiState, onRetry)
-                }
+            }
+        } else {
+            SongInfoBody(
+                list = shown == true,
+                knownRows = sourceRows,
+                aboutUiState = aboutUiState,
+                onRetry = onRetry,
+                rows = rows,
+                paragraphs = paragraphs,
+                songKey = songKey,
+                scrollEnabled = scrollEnabled,
+            )
+        }
+    }
+}
+
+/** The offer to generate ([AboutRequestFlow] [id]), [busy] once tapped: one content key per offer. */
+private data class CompactOffer(val id: Int, val busy: Boolean)
+
+/**
+ * The compact About's offer to generate: what the lyrics and the server say with the button under it, or the button
+ * alone in the middle; tapped ([busy]), it gathers into the indicator where it stands.
+ */
+@Composable
+private fun GenerateOffer(
+    rows: List<ReceiptRow>,
+    songKey: String,
+    scrollEnabled: Boolean,
+    busy: Boolean,
+    written: Boolean,
+    onGenerate: () -> Unit,
+) {
+    val button = @Composable {
+        AboutGenerateButton(onClick = onGenerate, height = ButtonDefaults.MinHeight, busy = busy, written = written)
+    }
+    if (rows.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { button() }
+    } else {
+        Column(modifier = Modifier.fillMaxSize()) {
+            CollapsedAboutList(
+                rows = rows,
+                paragraphs = emptyList(),
+                songKey = songKey,
+                scrollEnabled = scrollEnabled,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            )
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) { button() }
+        }
+    }
+}
+
+/** The list (with Gemini's state under it), or the state line alone when there is nothing to list. */
+@Composable
+private fun SongInfoBody(
+    list: Boolean,
+    knownRows: List<ReceiptRow>,
+    aboutUiState: AboutUiState,
+    onRetry: () -> Unit,
+    rows: List<ReceiptRow>,
+    paragraphs: List<AboutParagraph>,
+    songKey: String,
+    scrollEnabled: Boolean,
+) {
+    if (!list) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+            AboutStatus(aboutUiState, onRetry)
+        }
+    } else {
+        Column(modifier = Modifier.fillMaxSize()) {
+            CollapsedAboutList(
+                rows = rows,
+                paragraphs = paragraphs,
+                songKey = songKey,
+                scrollEnabled = scrollEnabled,
+                generating = aboutUiState is AboutUiState.Loading,
+                knownRows = knownRows,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            )
+            if (aboutUiState is AboutUiState.ApiKeyMissing || aboutUiState is AboutUiState.Error) {
+                AboutStatus(aboutUiState, onRetry)
             }
         }
     }
@@ -116,6 +228,8 @@ private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit) {
             is AboutUiState.Idle -> TextButton(onClick = onRetry, modifier = Modifier.handPointer()) {
                 Text(stringResource(R.string.cmp_song_info_tap_load))
             }
+            // About set not to write itself: the offer has its own place (GenerateOffer), never this line.
+            is AboutUiState.OnRequest -> Spacer(modifier = Modifier.width(0.dp))
             // Loading is the list's own placeholder (CollapsedAboutList), never this line.
             is AboutUiState.Loading -> Spacer(modifier = Modifier.width(0.dp))
             is AboutUiState.ApiKeyMissing -> {

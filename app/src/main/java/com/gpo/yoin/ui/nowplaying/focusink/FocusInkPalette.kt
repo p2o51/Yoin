@@ -6,6 +6,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /*
+ * The live pool uses focusCoverInk. For the static compatibility renderer we retain
  * Focus v15's colours, once per track (owner's prototype yoin-focus-v15.html, `palette()` and
  * `palTarget()`): k-means (7) on the cover at 40×40 in OKLab; the most chromatic big cluster is the
  * primary, three more inks are picked by share × chroma, at least 22° of hue (or 0.2 of lightness)
@@ -50,7 +51,7 @@ class FocusInkSource(
     }
 }
 
-/** A cover's palette for one theme (the prototype's `palette(key, dark)` + `palTarget`). */
+/** One palette per artwork. In the live pool, dark is the paper polarity, independent of system appearance. */
 @Immutable
 class FocusInkPalette(
     val dark: Boolean,
@@ -75,6 +76,8 @@ class FocusInkPalette(
     /** 32×32 ARGB: the blurred cover ([FocusInkSource.small32]) and the same pressed into the band. */
     val small: IntArray,
     val band: IntArray,
+    /** Confidence that the perimeter is a uniform paper colour. */
+    val solid: Float = 0f,
 ) {
     /** The paper the words turn to over deep ink (v14 adapt). */
     val inverse: Rgb get() = if (dark) base else paper

@@ -6,13 +6,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,7 +31,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
@@ -49,13 +46,11 @@ import coil3.compose.AsyncImage
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.dashedOutline
 import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.WidgetBackdropArtwork
 import com.gpo.yoin.ui.theme.YoinContainerShapes
-import com.gpo.yoin.ui.tips.demoTarget
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -67,7 +62,7 @@ import kotlin.math.abs
 /*
  * The Inbox as a scrapbook (YOI-97, owner's pick B): each day a loose collage. Pieces lean a little and overlap
  * the one above by a few dp, some are taped down, and a song found in a screenshot is stuck on its corner like a
- * sticker. The way in is the drop area on top. Everything still taps (a piece opens; its cover plays; its one
+ * sticker. The way in is the "+" (YOI-146; the drop area on top before it). Everything still taps (a piece opens; its cover plays; its one
  * button adds), and still pulls (to the start: 加入资料库; to the end: 归档), as the rows did.
  */
 
@@ -122,73 +117,6 @@ internal fun Modifier.squeezeClick(label: String? = null, onClick: () -> Unit): 
     this
         .elasticPress(source)
         .noRippleClickable(source, onClickLabel = label, onClick = onClick)
-}
-
-/**
- * 什么都可以丢进来: the drop area on top of the Inbox, in place of the old "+". 粘贴 takes what the clipboard
- * holds (a picture, else a link or text, into the sheet's paste), 选图片 the photo picker, 听歌识曲 the sheet's
- * listen, and 更多方式 the whole sheet (scan, search, a link typed in).
- */
-@Composable
-internal fun InboxDropArea(
-    onPaste: () -> Unit,
-    onPick: () -> Unit,
-    onListen: (() -> Unit)?,
-    onMore: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val haptics = rememberYoinHaptics()
-    Column(
-        modifier
-            .fillMaxWidth()
-            .dashedOutline(YoinContainerShapes.Panel, color = { scheme.outline.copy(alpha = 0.7f) }, width = 1.5.dp, dash = 8.dp, gap = 6.dp)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-    ) {
-        Text(stringResource(R.string.inbox_drop_title), style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-        Spacer(Modifier.height(12.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DropPill(YoinSymbols.Copy, stringResource(R.string.inbox_drop_paste), primary = true) {
-                haptics.performTick()
-                onPaste()
-            }
-            DropPill(YoinSymbols.Image, stringResource(R.string.inbox_drop_pick)) {
-                haptics.performTick()
-                onPick()
-            }
-            if (onListen != null) {
-                DropPill(YoinSymbols.Mic, stringResource(R.string.inbox_drop_listen)) {
-                    haptics.performTick()
-                    onListen()
-                }
-            }
-            DropPill(YoinSymbols.Add, stringResource(R.string.inbox_drop_more), modifier = Modifier.demoTarget("inboxAdd")) {
-                haptics.performTick()
-                onMore()
-            }
-        }
-    }
-}
-
-@Composable
-private fun DropPill(icon: ImageVector, label: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val container = if (primary) scheme.primary else scheme.secondaryContainer
-    val content = if (primary) scheme.onPrimary else scheme.onSecondaryContainer
-    Row(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .squeezeClick(onClick = onClick)
-            .padding(vertical = 4.dp)
-            .clip(CircleShape)
-            .background(container)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1)
-    }
 }
 
 /** A day's header: 今天 and how many things came in that day. */

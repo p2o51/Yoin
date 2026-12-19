@@ -16,6 +16,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.model.Album
@@ -27,6 +28,7 @@ import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.settings.ProfileCard
+import com.gpo.yoin.ui.library.LibrarySearchPickerAccountTag
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import kotlinx.coroutines.flow.Flow
@@ -186,7 +188,10 @@ class MentionPickerRenders {
         rule.mainClock.advanceTimeBy(2_000)
         rule.waitForIdle()
         if (account != null) {
-            rule.onNodeWithTag(mentionPickerAccountTag(account)).performClick()
+            rule.onNodeWithTag(LibrarySearchPickerAccountTag).performClick()
+            rule.mainClock.advanceTimeBy(2_000)
+            rule.waitForIdle()
+            rule.onNodeWithText(account).performClick()
             rule.mainClock.advanceTimeBy(2_000)
             rule.waitForIdle()
         }

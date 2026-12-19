@@ -474,6 +474,8 @@ private class HarnessDiaryHost(
 
     override val neoDbConfigured: Boolean get() = true
 
+    override val neoDbVoicesAvailable: Boolean get() = true
+
     override fun neoDbSync(memory: MemoryEntry): Flow<AlbumNeoDbSync> = flowOf(AlbumNeoDbSync.Synced)
 }
 

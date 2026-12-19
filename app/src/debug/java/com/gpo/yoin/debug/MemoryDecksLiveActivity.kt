@@ -51,7 +51,8 @@ import kotlinx.coroutines.withContext
  * colour. The page is Chinese (the decks' labels are) and full screen, so the recording is the page alone.
  * `--ez touches true` draws the finger (the system's show-touches skips injected `input` events, so a screen
  * recording driven by adb would otherwise show none). `--es focus <card key>` opens on that card as the Memories
- * widget does (its deck open at it), e.g. `--es focus 'me|subsonic|al-tuno'`.
+ * widget does (its deck open at it), e.g. `--es focus 'me|subsonic|al-tuno'`. `--ez urls true` hands the page cover
+ * paths only, no decoded bitmaps, as the live page has them (the image loader draws every cover and thumbnail).
  */
 class MemoryDecksLiveActivity : ComponentActivity() {
     private var previousLocale: Locale? = null
@@ -89,11 +90,12 @@ class MemoryDecksLiveActivity : ComponentActivity() {
         }
         showTouches = intent.getBooleanExtra("touches", false)
         val focus = intent.getStringExtra("focus")
+        val urlsOnly = intent.getBooleanExtra("urls", false)
         val covers = File(getExternalFilesDir(null), "yoi96-covers")
         setContent {
             var deck by remember { mutableStateOf<MemoryCardSet?>(null) }
             LaunchedEffect(Unit) {
-                deck = withContext(Dispatchers.Default) { MemoryCardSamples.deck(covers, serifDir = null) }
+                deck = withContext(Dispatchers.Default) { MemoryCardSamples.deck(covers, serifDir = null, urlsOnly = urlsOnly) }
             }
             CompositionLocalProvider(LocalMotionProfile provides MotionProfile.Full) {
                 YoinTheme {

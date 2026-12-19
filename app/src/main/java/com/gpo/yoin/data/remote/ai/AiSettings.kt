@@ -40,7 +40,10 @@ enum class AiThinking { Off, Low, Medium, High }
 /** Custom's search choices, in the order the menu lists them (owner 2026-11-14 added Brave and 豆包). */
 enum class AiSearchService { DeepSeek, Exa, Tavily, Brave, Doubao, None }
 
-/** What the user set: the service, its tier and every key (Gemini's too since v46). */
+/**
+ * What the user set: the service, its tier and every key (Gemini's too since v46), and whether the song's About
+ * writes itself when shown ([aboutAutoGenerate], 51, YOI-146: on by default; off, About offers a button instead).
+ */
 data class AiProviderPrefs(
     val provider: AiProvider = AiProvider.Gemini,
     val tier: AiTier = AiTier.Good,
@@ -59,6 +62,7 @@ data class AiProviderPrefs(
     val searchKeyTavily: String = "",
     val searchKeyBrave: String = "",
     val searchKeyDoubao: String = "",
+    val aboutAutoGenerate: Boolean = true,
 ) {
     /**
      * The tier in use: [tier] where [provider] offers it, otherwise the one it has. [tier] itself

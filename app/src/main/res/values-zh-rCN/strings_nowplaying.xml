@@ -47,8 +47,6 @@
     <string name="np_from_blend">播放自 Blend</string>
     <string name="np_from_now_playing">正在播放</string>
 
-    <string name="np_cd_back_to_panel">返回侧栏</string>
-    <string name="np_cd_full_screen">全屏</string>
 
     <string name="np_about_open_settings">设置</string>
     <string name="np_about_retry">重试</string>
@@ -59,6 +57,7 @@
     <string name="np_about_producer">制作人</string>
     <!-- The one-line ticker of the spine's facts (two-column player, short window): its TalkBack action. -->
     <string name="np_ticker_open_about">打开关于</string>
+    <string name="np_shelf_hint">点击此处以展开关于/笔记</string>
     <string name="np_spine_quality">音质</string>
     <string name="np_spine_server_rating">服务器评分</string>
     <string name="np_spine_genre">流派</string>

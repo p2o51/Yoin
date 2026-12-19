@@ -105,6 +105,12 @@ val PlaybackKeyShortcuts: Set<ShellShortcut> =
     setOf(ShellShortcut.PlayPause, ShellShortcut.Next, ShellShortcut.Previous)
 
 /**
+ * Every key a window outside the shell answers: the player's, and Search (YOI-146), which brings the shell
+ * forward and opens its Search there.
+ */
+val OverShellShortcuts: Set<ShellShortcut> = PlaybackKeyShortcuts + ShellShortcut.Search
+
+/**
  * Ctrl+R's label: the repeat mode the press turns on, as Shuffle On / Off is
  * named (iOS's Repeat All / One / Off). The press steps all → one → off → all,
  * the split pill's repeat segment ([PlayMode.nextRepeat]).

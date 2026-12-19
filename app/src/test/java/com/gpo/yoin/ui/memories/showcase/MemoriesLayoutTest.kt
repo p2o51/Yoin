@@ -198,6 +198,20 @@ class MemoriesLayoutTest {
     }
 
     @Test
+    fun should_rest_neodb_row_on_right_page_bottom_unless_diary_reaches_it() {
+        // a short diary: the row sits on the page's bottom line, not under the diary (owner, 2026-12-19)
+        assertEquals(
+            1000 - 120 - 96,
+            spreadNeoDbRowY(diaryBottom = 500, gap = 16, rowHeight = 96, viewport = 1000, bottom = 120),
+        )
+        // a long one: the gap under the diary, past the viewport (the page scrolls to it)
+        assertEquals(
+            1316,
+            spreadNeoDbRowY(diaryBottom = 1300, gap = 16, rowHeight = 96, viewport = 1000, bottom = 120),
+        )
+    }
+
+    @Test
     fun should_lay_phone_landscape_as_spread_with_lower_floor() {
         val y = memoriesLayoutFor(914.dp, 411.dp)
         assertEquals(MemoriesTier.Spread, y.tier)

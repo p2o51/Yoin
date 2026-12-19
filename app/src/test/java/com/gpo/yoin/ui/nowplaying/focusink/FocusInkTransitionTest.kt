@@ -118,17 +118,19 @@ class FocusInkTransitionTest {
     @Test
     fun should_putTheCoverTopLeftAndTheLyricsRight_inTwoColumns() {
         val g = focusStageGeometry(1280f, 800f, true, 724f, 480f, Float.NaN, Float.NaN, 150f, 716f, 600f, 600f)
-        // the cover top-left as the app has it; no spine strip — the About facts sit under the cover
-        // (owner, round 6), the lyrics in the right column
-        assertTrue(g.coverFull.contentEquals(floatArrayOf(0f, 0f, 600f, 600f)))
+        // The tablet's print runs down to the metadata and may bleed behind the lyrics.
+        assertTrue(g.coverFull.contentEquals(floatArrayOf(0f, 0f, 688f, 688f)))
         assertEquals(null, g.spine)
         val about = g.about!!
-        assertTrue(about[1] >= 600f && about[0] + about[2] <= 600f)
+        assertTrue(about[1] < 688f && about[0] + about[2] <= 600f)
         assertEquals(724f, g.frame.lyricX, 0f)
         assertEquals(-1f, g.layout.dir, 0f)
         assertTrue(g.layout.general)
-        // never under the lyrics
+        // Only the outer quarter of the cover can overlap the lyric column.
         val tight = focusStageGeometry(1000f, 800f, true, 520f, 440f, Float.NaN, Float.NaN, 150f, 716f, 700f, 700f)
-        assertTrue(tight.coverFull[2] <= 520f - 24f)
+        assertEquals(520f * 1.32f, tight.coverFull[2], 0.01f)
+        assertEquals(520f, tight.frame.lyricX, 0f)
+        val phone = focusStageGeometry(862f, 400f, true, 352f, 480f, 0f, 0f, 0f, 0f, 300f, 300f)
+        assertEquals(300f, phone.coverFull[2], 0f)
     }
 }
