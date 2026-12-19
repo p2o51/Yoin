@@ -60,6 +60,7 @@ import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.theme.matchedAmongCjk
 import com.gpo.yoin.ui.tips.demoTarget
 import kotlinx.coroutines.launch
 
@@ -184,7 +185,8 @@ internal fun LibraryTabChip(
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelLarge,
+                    // A Latin name among CJK ones (Blend between 收件箱 and 播放列表) is set to their size by eye.
+                    style = MaterialTheme.typography.labelLarge.matchedAmongCjk(label),
                     fontWeight = if (split) FontWeight.SemiBold else null,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

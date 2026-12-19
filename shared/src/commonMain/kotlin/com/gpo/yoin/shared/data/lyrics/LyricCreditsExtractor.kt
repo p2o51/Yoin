@@ -30,7 +30,9 @@ import com.gpo.yoin.shared.data.model.Lyrics
  *   singular) or it ends in "by" before a colon. The label
  *   is a credit when its role parts outnumber the parts it doesn't know, so an
  *   unlisted instrument among listed ones still counts, and singer markers
- *   ("宿涵：", "胡夏：", "小马/雀阳：") don't.
+ *   ("宿涵：", "胡夏：", "小马/雀阳：") don't. A short CJK word right before an
+ *   English role is that role's gloss and counts as one too ("歌手Singer",
+ *   "录音棚 Recording Studio"; YOI-145).
  * - Headline parts (作词, 作曲, 编曲, 制作人 and their English, Japanese and
  *   Korean names) become one credit each: "词/曲：李荣浩" credits the lyricist
  *   and the composer. Other roles keep the label as written, its Chinese half
@@ -400,13 +402,23 @@ object LyricCreditsExtractor {
 
     private enum class Verdict { Role, Filler, Unknown }
 
-    /** Whether the label's role parts outnumber the parts no list knows. */
+    /** Whether the label's role parts outnumber the parts no list knows, or it is a [glossed] role. */
     private fun isRole(written: String, colon: Boolean): Boolean {
         val verdicts = parts(written).flatMap { part -> SCRIPT_RUN.findAll(part).map { it.value.trim() } }
             .filter(String::isNotEmpty)
             .map { verdict(it, colon) }
         val roles = verdicts.count { it == Verdict.Role }
-        return roles > 0 && roles > verdicts.count { it == Verdict.Unknown }
+        return (roles > 0 && roles > verdicts.count { it == Verdict.Unknown }) || glossed(written, colon)
+    }
+
+    /**
+     * Whether [written] is one short CJK word glossed by an English role right after it ("歌手Singer",
+     * "录音棚 Recording Studio"): the English names the role in both languages, so the word no list knows counts
+     * as that role too (YOI-145, 那艺娜「三万孤单」, whose head block opens with "歌手Singer : 那艺娜").
+     */
+    private fun glossed(written: String, colon: Boolean): Boolean {
+        val bilingual = BILINGUAL_KEY.matchEntire(written) ?: return false
+        return GLOSSED_WORD.matches(bilingual.groupValues[1].trim()) && isRole(bilingual.groupValues[2].trim(), colon)
     }
 
     /** One part of a label, in one script (a mixed part is judged by its halves in [isRole]). */
@@ -440,6 +452,7 @@ object LyricCreditsExtractor {
     private const val MAX_MAYBE_WORDS = 4
     private const val MAX_MAYBE_NAMES = 60
     private const val MAX_SURE_NAMES = 4
+    private const val MAX_GLOSSED_CJK = 6
 
     /** Credit lines sit this close together (NetEase: 0.25–1 s apart); sung lines are further apart. */
     private const val CLUSTER_GAP_MS = 1_500L
@@ -479,6 +492,9 @@ object LyricCreditsExtractor {
     private val SCRIPT_RUN = Regex("""[぀-ヿ㐀-鿿가-힯]+|[^぀-ヿ㐀-鿿가-힯]+""")
     private val BILINGUAL_KEY = Regex("""^(.*[぀-ヿ㐀-鿿가-힯])\s*([A-Za-z][A-Za-z0-9 &.'/()-]*)$""")
     private val NON_WORD = Regex("""[^a-z&]+""")
+
+    /** The CJK half of a [glossed] label: one word, no separator, no Latin. */
+    private val GLOSSED_WORD = Regex("""^[぀-ヿ㐀-鿿가-힯]{1,$MAX_GLOSSED_CJK}$""")
 
     /** "A&R" and "R&B" stay whole; "Synth &Electric", "Mixing & Mastering" split. */
     private val SEPARATOR = Regex(
@@ -583,6 +599,6 @@ object LyricCreditsExtractor {
             "drummer percussionist pianist violinist cellist keyboardist music instrument instruments " +
             "instrumentation bassoon oboe tuba marimba vibraphone xylophone glockenspiel celesta harpsichord " +
             "accordion harmonica sitar theremin kalimba tambourine shaker congas bongos cajon claps handclaps " +
-            "fiddle dobro steel bells chimes ensemble quartet"
+            "fiddle dobro steel bells chimes ensemble quartet singer"
         ).split(' ').toSet()
 }

@@ -4849,6 +4849,19 @@ internal fun StageTopBar(
     }
 }
 
+/**
+ * Whether the cover's flight to the docked slot draws: mid-transition only, and only with a cover to
+ * fly. A short window's budget drops the cover to 0dp (a phone on its side). Turning a phone with the
+ * lyrics page open lays the single column out there while the posture swap fades it, and the two
+ * columns collapse the page meanwhile (detail 1 → 0 through the flight's window): a 0dp flight
+ * decoded at 0px (Coil throws, "px must be > 0.") and scaled by end / 0 (YOI-147).
+ */
+internal fun coverFlightShown(progress: Float, startSize: Dp, requestSize: Dp): Boolean =
+    progress > HiddenLayerVisibilityThreshold &&
+        progress < 1f - HiddenLayerVisibilityThreshold &&
+        startSize > 0.dp &&
+        requestSize > 0.dp
+
 @Composable
 private fun CoverTransitionOverlay(
     coverArtUrl: String?,
@@ -4872,12 +4885,7 @@ private fun CoverTransitionOverlay(
     endCornerRadius: Dp = 8.dp,
     modifier: Modifier = Modifier,
 ) {
-    if (
-        progress <= HiddenLayerVisibilityThreshold ||
-        progress >= 1f - HiddenLayerVisibilityThreshold
-    ) {
-        return
-    }
+    if (!coverFlightShown(progress, startSize = startSize, requestSize = requestSize)) return
     val clampedProgress = progress.coerceIn(0f, 1f)
     val interactionSource = remember { MutableInteractionSource() }
     // Decode the bitmap ONCE at the flight's large end (fixed requestSizePx):
