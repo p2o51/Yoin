@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -97,6 +98,8 @@ class LibraryTabParts(
  * The name and the parts are each a tab to accessibility services: the name the view's (selected while it is on,
  * a tap turns it off again, as today's chips), the parts a group of their own.
  *
+ * @param restContainer the chip's fill at rest where the surface under it is not Library's page (search's surface is
+ *   a step brighter, so its chips are too); unspecified is Library's.
  * @param trailing drawn after the name, inside its tap area (the Inbox's full mark); [trailingShown] says whether
  *   it takes room now, for the name's end padding.
  */
@@ -110,6 +113,7 @@ internal fun LibraryTabChip(
     partsVisibility: MutableTransitionState<Boolean> = remember { MutableTransitionState(selected && parts != null) },
     trailing: (@Composable RowScope.() -> Unit)? = null,
     trailingShown: Boolean = false,
+    restContainer: Color = Color.Unspecified,
 ) {
     val split = selected && parts != null
     partsVisibility.targetState = split
@@ -121,7 +125,7 @@ internal fun LibraryTabChip(
         targetValue = when {
             split -> scheme.primaryContainer
             selected -> scheme.primary
-            else -> scheme.surfaceContainerHigh
+            else -> restContainer.takeOrElse { scheme.surfaceContainerHigh }
         },
         animationSpec = YoinMotion.effectsSpring(),
         label = "libraryTabContainer",

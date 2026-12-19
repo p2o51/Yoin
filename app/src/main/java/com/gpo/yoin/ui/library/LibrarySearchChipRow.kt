@@ -79,6 +79,9 @@ internal fun LibrarySearchChipRow(
     showBlend: Boolean = false,
 ) {
     val haptics = rememberYoinHaptics()
+    // The search surface is a step brighter than Library's page (M3's surfaceContainerHigh), so the chips at rest
+    // are too: the same step up from what is under them as Library's.
+    val rest = MaterialTheme.colorScheme.surfaceContainerHighest
     val filtered = extra != null || selectedFilter != LibrarySearchFilter.All
     val clear = {
         haptics.performTick()
@@ -103,7 +106,11 @@ internal fun LibrarySearchChipRow(
                 exit = YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start) +
                     YoinMotion.fadeOut(role = YoinMotionRole.Standard),
             ) {
-                LibraryClearFilterChip(onClick = clear, modifier = Modifier.padding(start = pageStart))
+                LibraryClearFilterChip(
+                    onClick = clear,
+                    modifier = Modifier.padding(start = pageStart),
+                    restContainer = rest,
+                )
             }
             ExpressiveSegmentRow(
                 modifier = Modifier.weight(1f),
@@ -125,6 +132,7 @@ internal fun LibrarySearchChipRow(
                                             onScopeSelected(scope)
                                         }
                                     },
+                                    restContainer = rest,
                                 )
                             }
                         }
@@ -154,6 +162,7 @@ internal fun LibrarySearchChipRow(
                                     }
                                     onExtraSelected(if (on) null else which)
                                 },
+                                restContainer = rest,
                             )
                         }
                     }
@@ -170,6 +179,7 @@ internal fun LibrarySearchChipRow(
                                     if (extra != null) onExtraSelected(null)
                                     onFilterSelected(if (on) LibrarySearchFilter.All else filter)
                                 },
+                                restContainer = rest,
                             )
                         }
                     }
