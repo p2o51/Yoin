@@ -121,35 +121,11 @@ class ShellBackResolverTest {
     }
 
     @Test
-    fun should_closeTheLastOpenedFirst_when_panelColumnAndMemoriesAreOpen() {
-        // Opened: column, Now Playing panel, Memories — back undoes them in reverse.
-        val recency = mutableListOf<ShellBackOwner>()
-        recency.noteShellSurface(ShellBackOwner.DetailPane, open = true)
-        recency.noteShellSurface(ShellBackOwner.NowPlaying, open = true)
-        recency.noteShellSurface(ShellBackOwner.Memories, open = true)
-        fun owner(np: Boolean, pane: Boolean, memories: Boolean) = resolveShellBackOwner(
-            showNowPlaying = np,
-            selectedSection = YoinSection.HOME,
-            homeSurface = if (memories) HomeSurface.Memories else HomeSurface.Feed,
-            detailPaneOpen = pane,
-            nowPlayingIsPanel = true,
-            recency = recency,
-        )
-
-        assertEquals(ShellBackOwner.Memories, owner(np = true, pane = true, memories = true))
-        recency.noteShellSurface(ShellBackOwner.Memories, open = false)
-        assertEquals(ShellBackOwner.NowPlaying, owner(np = true, pane = true, memories = false))
-        recency.noteShellSurface(ShellBackOwner.NowPlaying, open = false)
-        assertEquals(ShellBackOwner.DetailPane, owner(np = false, pane = true, memories = false))
-    }
-
-    @Test
     fun should_keepTheFullPlayerFirst_when_memoriesOpenedAfterIt() {
         val owner = resolveShellBackOwner(
             showNowPlaying = true,
             selectedSection = YoinSection.HOME,
             homeSurface = HomeSurface.Memories,
-            nowPlayingIsPanel = false,
             recency = listOf(ShellBackOwner.NowPlaying, ShellBackOwner.Memories),
         )
 
@@ -202,26 +178,5 @@ class ShellBackResolverTest {
         // The album leaves; the memory it came from is still there and answers next.
         recency.noteShellSurface(ShellBackOwner.DetailPane, open = false)
         assertEquals(ShellBackOwner.Memories, owner(pane = false))
-    }
-
-    @Test
-    fun should_stepThePlayerBackFirst_when_itWentDeeperBesideANewerSurface() {
-        // Opened: side panel, column, Memories — then lyrics or focus in the panel.
-        val recency = mutableListOf<ShellBackOwner>()
-        recency.noteShellSurface(ShellBackOwner.NowPlaying, open = true)
-        recency.noteShellSurface(ShellBackOwner.DetailPane, open = true)
-        recency.noteShellSurface(ShellBackOwner.Memories, open = true)
-        fun owner() = resolveShellBackOwner(
-            showNowPlaying = true,
-            selectedSection = YoinSection.HOME,
-            homeSurface = HomeSurface.Memories,
-            detailPaneOpen = true,
-            nowPlayingIsPanel = true,
-            recency = recency,
-        )
-
-        assertEquals(ShellBackOwner.Memories, owner())
-        recency.noteShellSurface(ShellBackOwner.NowPlaying, open = true)
-        assertEquals(ShellBackOwner.NowPlaying, owner())
     }
 }

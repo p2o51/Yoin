@@ -363,28 +363,28 @@ class NowPlayingChromeRenders {
     @Test fun pr3TabletopDarkZh() = renderScene(Scene.Pr3Tabletop, "dark", "zh")
 
     @Config(qualifiers = "w420dp-h800dp-notnight")
-    @Test fun pr3Panel420LightEn() = renderScene(Scene.Pr3Panel420, "light", "en")
+    @Test fun pr3Phone420LightEn() = renderScene(Scene.Pr3Phone420, "light", "en")
 
     @Config(qualifiers = "zh-rCN-w420dp-h800dp-notnight")
-    @Test fun pr3Panel420LightZh() = renderScene(Scene.Pr3Panel420, "light", "zh")
+    @Test fun pr3Phone420LightZh() = renderScene(Scene.Pr3Phone420, "light", "zh")
 
     @Config(qualifiers = "w420dp-h800dp-night")
-    @Test fun pr3Panel420DarkEn() = renderScene(Scene.Pr3Panel420, "dark", "en")
+    @Test fun pr3Phone420DarkEn() = renderScene(Scene.Pr3Phone420, "dark", "en")
 
     @Config(qualifiers = "zh-rCN-w420dp-h800dp-night")
-    @Test fun pr3Panel420DarkZh() = renderScene(Scene.Pr3Panel420, "dark", "zh")
+    @Test fun pr3Phone420DarkZh() = renderScene(Scene.Pr3Phone420, "dark", "zh")
 
     @Config(qualifiers = "w360dp-h840dp-notnight")
-    @Test fun pr3Panel360LightEn() = renderScene(Scene.Pr3Panel360, "light", "en")
+    @Test fun pr3Phone360LightEn() = renderScene(Scene.Pr3Phone360, "light", "en")
 
     @Config(qualifiers = "zh-rCN-w360dp-h840dp-notnight")
-    @Test fun pr3Panel360LightZh() = renderScene(Scene.Pr3Panel360, "light", "zh")
+    @Test fun pr3Phone360LightZh() = renderScene(Scene.Pr3Phone360, "light", "zh")
 
     @Config(qualifiers = "w360dp-h840dp-night")
-    @Test fun pr3Panel360DarkEn() = renderScene(Scene.Pr3Panel360, "dark", "en")
+    @Test fun pr3Phone360DarkEn() = renderScene(Scene.Pr3Phone360, "dark", "en")
 
     @Config(qualifiers = "zh-rCN-w360dp-h840dp-night")
-    @Test fun pr3Panel360DarkZh() = renderScene(Scene.Pr3Panel360, "dark", "zh")
+    @Test fun pr3Phone360DarkZh() = renderScene(Scene.Pr3Phone360, "dark", "zh")
     /** What a P0 shot draws: the state, the stage, the page and whether Sing is on. */
     private data class SceneShot(
         val name: String,
@@ -522,13 +522,13 @@ class NowPlayingChromeRenders {
             "pr3",
             hingeAt = 350,
         ),
-        Pr3Panel420(
-            "panel-420x800", 420, 800, NowPlayingPresentation.Panel, 24, 24,
+        Pr3Phone420(
+            "phone-420x800", 420, 800, NowPlayingPresentation.Phone, 24, 24,
             listOf(SceneShot("rest"), SceneShot("lyrics", stage = NowPlayingStageMode.Expanded)),
             "pr3",
         ),
-        Pr3Panel360(
-            "panel-360x840", 360, 840, NowPlayingPresentation.Panel, 24, 24,
+        Pr3Phone360(
+            "phone-360x840", 360, 840, NowPlayingPresentation.Phone, 24, 24,
             listOf(SceneShot("rest"), SceneShot("lyrics", stage = NowPlayingStageMode.Expanded)),
             "pr3",
         ),
@@ -542,7 +542,6 @@ class NowPlayingChromeRenders {
         var shot by mutableStateOf(scene.shots.first())
         val enlarged = scene.presentation == NowPlayingPresentation.Enlarged
         rule.mainClock.autoAdvance = false
-        val panel = scene.presentation == NowPlayingPresentation.Panel
         rule.setContent {
             YoinTheme {
                 ProvidePreviewWindow(widthDp = scene.width, heightDp = scene.height) {
@@ -591,11 +590,6 @@ class NowPlayingChromeRenders {
                                     notesState = notes(zh),
                                     presentation = scene.presentation,
                                     enlarged = if (enlarged) nowPlayingEnlargedSpec(scene.width.dp) else null,
-                                    topBarAction = if (enlarged || panel) {
-                                        { PanelToggleButton(fullscreen = enlarged, onClick = {}) }
-                                    } else {
-                                        null
-                                    },
                                 )
                             }
                         }
@@ -709,11 +703,6 @@ class NowPlayingChromeRenders {
                             notesState = notes(zh),
                             presentation = if (tablet) NowPlayingPresentation.Enlarged else NowPlayingPresentation.Phone,
                             enlarged = if (tablet) nowPlayingEnlargedSpec(widthDp.dp) else null,
-                            topBarAction = if (tablet) {
-                                { PanelToggleButton(fullscreen = true, onClick = {}) }
-                            } else {
-                                null
-                            },
                         )
                         }
                     }

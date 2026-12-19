@@ -15,6 +15,12 @@ sealed interface AboutUiState {
     /** First-time lazy fetch is in flight. */
     data object Loading : AboutUiState
 
+    /**
+     * Nothing cached and About set not to write itself (Settings › Smart assist › About and Ask, 51, YOI-146):
+     * the About surfaces offer a single generate button instead.
+     */
+    data object OnRequest : AboutUiState
+
     /** Gemini key hasn't been configured in Settings. */
     data object ApiKeyMissing : AboutUiState
 

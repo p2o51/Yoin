@@ -120,6 +120,12 @@ object AboutMotion {
     /** How far the arriving text rises while it comes in. */
     val Rise = 6.dp
 
+    /**
+     * How far the text rises as it takes over from the generate button's indicator ([AboutHandOff]): further than
+     * [Rise], because it comes in over one small mark rather than over its own footprint.
+     */
+    val HandOffRise = 16.dp
+
     /** The soft edge of the reveal: about two lines of body text. */
     val RevealEdge = 44.dp
 
@@ -237,6 +243,69 @@ private fun Modifier.aboutRevealMask(front: Animatable<Float, *>, content: Boole
             )
             drawContext.canvas.restore()
         }
+}
+
+/**
+ * The generate button's hand-off (51, YOI-146: button → indicator → text as one sequence). While [written] is false
+ * [offer] holds the place (the button, gathered into the indicator where it stood); once it turns true the indicator
+ * lets go inside [offer] (it shrinks away) and the offer fades out on the effects spring, while [content] comes in
+ * over it at the pace of reading (the reveal's [AboutMotion.RevealSpring]): fading in and settling up from
+ * [AboutMotion.HandOffRise], the block's height following on the spatial spring. Going back runs the same the other way. Content already written the
+ * first time this composes just shows. Reduced motion: a crossfade, the height snapping.
+ */
+@Composable
+fun AboutHandOff(
+    written: Boolean,
+    offer: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val reduced = rememberAboutReducedMotion()
+    // 1: the offer gone ([out]), the content all there ([fade]) and settled ([arrive]).
+    val out = remember { Animatable(if (written) 1f else 0f) }
+    val fade = remember { Animatable(if (written) 1f else 0f) }
+    val arrive = remember { Animatable(if (written) 1f else 0f) }
+    // Each side stays composed while it still shows.
+    var contentShown by remember { mutableStateOf(written) }
+    var offerShown by remember { mutableStateOf(!written) }
+    val effects = YoinMotion.defaultEffectsSpec<Float>(YoinMotionRole.Standard)
+    LaunchedEffect(written, reduced) {
+        val target = if (written) 1f else 0f
+        if (written) contentShown = true else offerShown = true
+        if (reduced) {
+            arrive.snapTo(target)
+            coroutineScope {
+                launch { out.animateTo(target, effects) }
+                fade.animateTo(target, effects)
+            }
+        } else {
+            coroutineScope {
+                launch { out.animateTo(target, effects) }
+                launch { fade.animateTo(target, AboutMotion.RevealSpring) }
+                arrive.animateTo(target, AboutMotion.RevealSpring)
+            }
+        }
+        if (written) offerShown = false else contentShown = false
+    }
+    val density = LocalDensity.current
+    val rise = with(density) { AboutMotion.HandOffRise.toPx() }
+    Box(
+        modifier = modifier.then(
+            if (reduced) Modifier else Modifier.animateContentSize(YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard)),
+        ),
+    ) {
+        if (offerShown) {
+            Box(modifier = Modifier.graphicsLayer { alpha = 1f - out.value.coerceIn(0f, 1f) }) { offer() }
+        }
+        if (contentShown) {
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    alpha = fade.value.coerceIn(0f, 1f)
+                    translationY = (1f - arrive.value) * rise
+                },
+            ) { content() }
+        }
+    }
 }
 
 /**
