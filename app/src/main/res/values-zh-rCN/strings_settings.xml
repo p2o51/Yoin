@@ -412,6 +412,11 @@
     <string name="labs_about_followups_detail">在「关于」里根据正文给出追问</string>
     <string name="labs_blend_summary">将 Apple Music 与自建服务器（Navidrome / Subsonic）的歌曲和歌单混排，在资料库中开启独立的 Blend 标签页。</string>
     <string name="labs_blend_note">受客户端播放限制影响，暂不支持 Spotify。</string>
+    <string name="labs_debug_new_name_title">调试：新建播放列表与 Blend 的命名</string>
+    <string name="labs_debug_new_name_dialog">对话框</string>
+    <string name="labs_debug_new_name_sheet">A：底部面板</string>
+    <string name="labs_debug_new_name_in_place">B：原地新建</string>
+    <string name="labs_debug_new_name_page">C：整页</string>
     <string name="nano_diag_title">Gemini Nano 诊断</string>
     <string name="nano_diag_entry_detail">查看本机模型状态与运行测试</string>
     <string name="nano_diag_intro">查看本机各版本 Gemini Nano 的可用状态与系统组件版本。支持的机型若显示不可用，可在此排查原因。</string>
