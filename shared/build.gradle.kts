@@ -79,3 +79,11 @@ kotlin {
         }
     }
 }
+
+// The 潮汐码 degradation bench (YOI-146, TideCodeHarnessTest): off unless asked for, e.g.
+// ./gradlew :shared:jvmTest --tests '*TideCodeHarnessTest*' -Pyoin.tidecodeReport=$PWD/build/tidecode
+tasks.named<Test>("jvmTest") {
+    systemProperty("java.awt.headless", "true")
+    providers.gradleProperty("yoin.tidecodeReport").orNull?.let { systemProperty("tidecode.report", it) }
+    providers.gradleProperty("yoin.tidecodeTrials").orNull?.let { systemProperty("tidecode.trials", it) }
+}
