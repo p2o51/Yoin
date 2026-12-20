@@ -1,7 +1,9 @@
 package com.gpo.yoin.ui.component
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,13 +70,15 @@ fun YoinModalBottomSheet(
             )
         }
     }
-    // The sheet is a window of its own: its taps end an @ mode in an editor on it.
+    // The sheet is a window of its own: its taps end an @ mode in an editor on it. Heard inside the sheet's
+    // content, not on the sheet's modifier: that one sits before M3's offset, so its hit area was the sheet's
+    // size at the window's top, and over that band it took the taps the scrim needs to close the sheet.
     val sheetTaps = remember { WindowTaps() }
     ProvideSheetBack(back) {
       CompositionLocalProvider(LocalWindowTaps provides sheetTaps) {
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
-            modifier = modifier.windowTapSource(sheetTaps),
+            modifier = modifier,
             sheetState = sheetState,
             sheetMaxWidth = sheetMaxWidth,
             containerColor = containerColor,
@@ -83,7 +87,7 @@ fun YoinModalBottomSheet(
             dragHandle = dragHandle,
         ) {
             SheetWindowBackInput(back)
-            content()
+            Column(modifier = Modifier.fillMaxWidth().windowTapSource(sheetTaps), content = content)
         }
       }
     }
