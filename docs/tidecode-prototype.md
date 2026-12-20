@@ -1,16 +1,18 @@
 # 潮汐码 recognition prototype (YOI-146, step 1)
 
 2026-12-19 · prototype only: shared Kotlin encoder + decoder + a synthetic degradation bench. No card UI, no server, no app wiring.
+2026-12-21 · step 2: the [real-image test](#real-image-test-2026-12-21) (real share-card exports through real codecs, screenshots, simulated screen photos and prints), and three reader fixes it called for.
 Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
 
 ## Summary
 
 - **The 40-bit ID fits.** It needs 75 binary dots plus the two rings and a lead dot. The PDF's 46 ternary slots can't hold 40 bits with real error correction.
 - **It reads reliably once the code is ≥ 18 px tall in the image being decoded.** At 16 px it reads 88–100% of the time; at ≤ 14 px it never reads.
+- **On real share cards (2026-12-21):** after three reader fixes, every chat-app re-encode and screenshot path reads 100% once the code is **≥ 16 px** (files) / **≥ 18 px** (screenshots), across all 5 tones × light/dark × 5 cover palettes. **Photos of a screen or a print need ≥ ~32 px** in a 1080 × 1440 frame. 0 wrong IDs in 7,496 decodes.
 - **The PDF's share chain reads 100%.** That chain is a 1000 px card (code 44 px) → 1080 px phone screenshot → re-shared at 50%, which leaves the code ≈ 24 px tall.
 - **No wrong ID was ever accepted:** 0 in ~4,300 degraded decodes, 400 code-less cards and 200 decoys.
 - The code is ~11% wider than in the PDF: **196 × 44** (design units = px on the PDF's 1000 px card), against 172–176 × 44.
-- Not proven: real camera photos, printed cards, real share apps' recompression, decode speed on a phone.
+- Not proven: real camera photos (the photo path is simulated), real share apps themselves (their resize/quality settings were reproduced with real codecs), decode speed on a phone.
 
 ## Scheme: what changed from the PDF and why
 
@@ -31,9 +33,9 @@ Images: `/Users/gpo/Developer/yoi146/out/tidecode_design.png` (anatomy) and `/Us
 
 1. Adaptive threshold (two window sizes) → ink blobs, the paper holes they enclose, and darkness peaks (dots that blur together keep one peak each).
 2. Ring candidates = roundish holes inside a blob. Letter counters and the mark also pass; later steps throw them out.
-3. Each ring pair with the right size and spacing gives a similarity transform. The fit then **grows leftwards from the rings** (match the nearby slots to dots → refit affine → homography → reach further), which follows tilt and perspective.
+3. Each ring pair with the right size and spacing gives a similarity transform (the best 48 pairs are tried; 12 before the real-image test). The fit then **grows leftwards from the rings** (match the nearby slots to dots → refit affine → homography → reach further), which follows tilt and perspective.
 4. Gates before RS: the lead dot sits where the fit puts it; the whole code is inside the image; at least 12 dots sit on slots.
-5. Each slot centre is sampled, and dot vs paper is decided by one global split, then refined against nearby slots' dot and paper levels (handles gradients and busy covers).
+5. Each slot centre is sampled, and dot vs paper is decided by one global split, then refined against nearby slots' dot and paper levels (handles gradients and busy covers). Then 116 **gap points** between the slots are sampled: if more than 40% look like ink, the candidate is text or texture, not a code (added 2026-12-21).
 6. RS decode: errors only; then the 2, then the 4 least-confident symbols erased.
 
 Both polarities (dark-on-light and light-on-dark) are tried, as are any rotation and position. Mirrored images (a front camera) are not handled.
@@ -90,25 +92,166 @@ Below 16 px the rings' hole closes up and nothing reads. Nothing ever reads wron
 - The app's real card is 360 dp wide, with a 22 dp foot row (mark + "Yoin"). If the code matches the foot row's height, it is **6.1%** of the card width. That gives ≈ 33 px after one re-share and ≈ 16 px (marginal) after two.
 - Rule of thumb: the code must be ≥ 18 px tall, i.e. ≥ ~80 px wide (196/44 × 18), in whatever image the decoder sees. In a 1280 px wide camera frame that is ~6% of the frame width.
 
+## Real-image test (2026-12-21)
+
+Owner-approved step 2: real share cards, real codecs and reproducible real-world pipelines instead of the synthetic strip. Everything runs on the Mac; nothing was sent through the actual apps and no device was used.
+
+### Setup
+
+- **Cards: the app's own export.** A test-only render (`app/src/test/.../TideCodeCardRenders.kt`, Robolectric native graphics, the same `ShareImage` + `recordForExport` path the share sheet saves) exported 42 share images:
+  - Note (`NoteBig`) and About (`AboutQuote`) cards in all 5 tones (Soft, Mist, Paper, Vivid, Deep) × light / dark, default palette (20);
+  - Note cards in all 5 tones on three more cover palettes (yellow, blue, pink with Chinese text) (15);
+  - Chinese lyrics cards (`LyricsClassic`), orange palette, Soft / Deep / Vivid (3);
+  - About (`AboutReceipt`) and Note stories, 1080 × 1920, light / dark (4).
+  Cards export 1440 px wide (360 dp × 4), 1140–2318 px tall.
+- **The code** is drawn into each export by Android's Canvas (anti-aliased circles and stroked rings) right after "Yoin" (13 design units of gap), centred on the foot row, at **22 dp** (the mark's size: 88 px on a card), **16 dp** (64 px) and **12 dp** (48 px); on a story 66 / 48 / 36 px. Each image also goes through every pipeline without a code. 168 source images.
+- **Pipelines** (`scripts/tidecode/real_pipelines.py`: numpy, Pillow 13 with libjpeg-turbo and libwebp 1.6, ffmpeg 8.1): 45 pipelines, **7,496 images**. The app settings are approximations of each app's reported defaults (hence "-like"), not the apps themselves.
+  - **Chat apps:** resize to a long edge (or width), JPEG 4:2:0 / WebP at that app's quality; 1–3 generations; two encoders (libjpeg-turbo, ffmpeg's mjpeg + swscale).
+  - **Screenshots:** the card shown full-screen in a phone viewer (1080 × 2400, or an iPhone's 1179 × 2556) or as a chat-bubble thumbnail (540 / 360 px wide), screenshotted as PNG, then sent on.
+  - **Photo of a phone screen:** the viewer screenshot lit up on an RGB-stripe subpixel grid, seen by a pinhole camera at an angle (perspective, rotation), 2 × 2 supersampled; lens blur, optional motion blur and glare, vignetting, Bayer RGGB mosaic with shot and read noise, bilinear demosaic, white-balance error, tone curve, an ISP's noise reduction, sharpening, JPEG q90 (q80 hard). The frame is 1080 × 1440 (a scan-sized analysis frame). The colour moiré of a real screen photo comes out of the subpixel sampling by itself.
+  - **Print:** the card printed 90 mm wide at 600 dpi: CMYK separation, either a 150 lpi offset halftone (rotated screens) or a stochastic inkjet screen, dot gain, off-white paper with texture; then scanned at 300 dpi or photographed under uneven light (same camera model).
+- **Decoding:** `TideRealImageTest` reads each output as the receiving app would get it (JPEG / WebP / PNG), converts it to BT.601 luma and decodes the **whole image**: the reader has to find the code on the card by itself.
+
+### Results
+
+After the reader fixes below; "before" is the reader as committed on 2026-12-19, on the same images. Each row: 120 images with a code (Note stories excluded, see failures) and 42 without (38 for prints).
+
+| Pipeline | Code height px, median (range) | Read before | Read after | Wrong ID, each run |
+|---|---|---|---|---|
+| WeChat-like: long edge 1280, JPEG q75 | 57 (24–78) | 100% | **100%** | 0 in 162 |
+| Telegram-like: 1280 (Lanczos), q87 | 57 (24–78) | 100% | **100%** | 0 in 162 |
+| WhatsApp-like: 1600, q70 | 64 (30–88) | 100% | **100%** | 0 in 162 |
+| Instagram-like: width 1080, q80 | 48 (36–66) | 100% | **100%** | 0 in 162 |
+| LINE-like: 1280 via ffmpeg (swscale bicubic + mjpeg -q:v 4) | 57 (24–78) | 100% | **100%** | 0 in 162 |
+| X timeline "small": 680, q85 | 30 (13–42) | 87% | **98%** | 0 in 162 |
+| WebP: 1080, q75 (libwebp) | 48 (20–66) | 100% | **100%** | 0 in 162 |
+| Data saver: 720 (bilinear), q60 | 32 (14–44) | 88% | **98%** | 0 in 162 |
+| Thumbnail / link preview: 480, q70 | 21 (9–29) | 57% | **85%** | 0 in 162 |
+| WeChat-like, forwarded 3× (q75 each) | 57 (24–78) | 100% | **100%** | 0 in 162 |
+| Telegram → WeChat → LINE (3 apps, 3 encoders) | 48 (20–66) | 100% | **100%** | 0 in 162 |
+| 720 q70 twice through ffmpeg | 32 (14–44) | 90% | **98%** | 0 in 162 |
+| WebP q75, then JPEG q75 | 48 (20–66) | 100% | **100%** | 0 in 162 |
+| q50 three times, 1280 → 1080 → 960 | 43 (18–59) | 98% | **100%** | 0 in 162 |
+| Phone viewer (1080×2400) screenshot, PNG | 48 (36–66) | 100% | **100%** | 0 in 162 |
+| … then sent WeChat-like (1280 q75) | 26 (19–35) | 98% | **100%** | 0 in 162 |
+| iPhone viewer (1179×2556) screenshot → Telegram-like | 26 (20–36) | 100% | **100%** | 0 in 162 |
+| Screenshot cropped to the card, shrunk 50 %, q75 | 24 (18–33) | 79% | **100%** | 0 in 162 |
+| Screenshot → WeChat → screenshot again → WeChat | 22 (16–30) | 63% | **92%** | 0 in 162 |
+| Chat bubble 540 px wide, screenshot → WeChat-like | 13 (10–18) | 32% | **33%** | 0 in 162 |
+| Chat bubble 360 px wide (WeChat-size thumbnail), screenshot PNG | 16 (12–22) | 52% | **67%** | 0 in 162 |
+| … then sent WeChat-like | 9 (6–12) | 0% | **0%** | 0 in 162 |
+| Photo of the phone screen: 60 % of a 1080×1440 frame, tilt ≤10°/8°, rot ≤5° | 29 (21–40) | 77% | **82%** | 0 in 162 |
+| Photo of the screen: 45 %, tilt ≤28°/20°, rot ≤12°, motion 2 px, low light, glare | 21 (14–30) | 2% | **2%** | 0 in 162 |
+| Mild screen photo, then sent WeChat-like | 26 (19–35) | 75% | **83%** | 0 in 162 |
+| Printed 90 mm wide (CMYK 150 lpi offset), scanned 300 dpi, q90 | 47 (35–65) | 100% | **100%** | 0 in 152 |
+| Offset print, photographed (55 % of frame, mild) | 26 (20–36) | 79% | **87%** | 0 in 152 |
+| Inkjet (stochastic 600 dpi) print, photographed (mild) | 26 (20–36) | 73% | **78%** | 0 in 152 |
+| Offset print, photographed (hard) | 21 (15–30) | 2% | **2%** | 0 in 152 |
+
+**Minimum code height** (in the decoded image; pipelines that degrade alike pooled):
+
+| Pipelines | 14–15 px | 16–17 px | 18–19 px | 20–23 px | 24–31 px | ≥ 32 px | Reads 100% from |
+|---|---|---|---|---|---|---|---|
+| Chat apps (re-encode / resize, all qualities and generations) | 26% | 100% | 100% | 100% | 100% | 100% | **16 px** (before the fixes: 24 px) |
+| Screenshots (viewer, chat bubble) | – | 92% | 100% | 100% | 100% | 100% | **18 px** (before: 22 px) |
+| Photo of a screen, mild | 0% | 0% | 58% | 34% | 87% | 100% | **≈ 32 px** |
+| Photo of a print, mild | – | – | 49% | – | 99% | 100% | **≈ 32 px** (99% from 24 px) |
+| Print scanned at 300 dpi | – | – | – | – | – | 100% | all sizes tested (≥ 35 px) |
+| Photo, hard (tilt ≤ 28°, motion blur 2 px, low light, glare) | 0% | 0% | 0% | 0% | 5% | – | not reached (≤ 30 px tested) |
+
+**By code size on the card** (card format; median code height in the decoded image in brackets):
+
+| Pipeline | 22 dp | 16 dp | 12 dp |
+|---|---|---|---|
+| Every chat-app path above down to a 680 px long edge (13 rows) | 100% (42–88 px) | 100% (30–64 px) | 100% (23–48 px) |
+| Thumbnail / link preview, 480 px | 100% (29 px) | 89% (21 px) | 74% (16 px) |
+| Viewer screenshot → WeChat → screenshot → WeChat | 100% (30 px) | 100% (22 px) | 76% (16 px) |
+| Chat bubble 540 px, screenshot → WeChat | 100% (18 px) | 0% (13 px) | 0% (10 px) |
+| Chat bubble 360 px, screenshot → WeChat | 0% (12 px) | 0% (9 px) | 0% (6 px) |
+| Photo of the screen (60% of the frame) | 100% (39 px) | 100% (29 px) | 47% (22 px) |
+| Photo of the screen (45% of the frame) | 50% (30 px) | 3% (22 px) | 0% (16 px) |
+| Photo of an offset / inkjet print (mild) | 100% / 100% (36 px) | 100% / 97% (26 px) | 61% / 37% (20 px) |
+
+**Colour:** no tone, theme or palette reads worse than another. With the code ≥ 18 px in chat and screenshot pipelines, all 5 tones × light / dark × 5 palettes read 100%; photo failures spread evenly over the tones. Every tone pairs its colours by Material tone (luminance), so the luma the reader sees always has the contrast; a hue-only pairing would not.
+
+**False reads: 0 wrong IDs in 7,496 decodes** (5,622 with a code, 1,874 without), before and after the fixes.
+
+<details><summary>Size sweeps (one pipeline, the size knob turned)</summary>
+
+| Size sweep | Code px median (range) | before | after |
+|---|---|---|---|
+|chat: long edge 1280, q75 | 57 (24–78) | 100% | **100%** |
+|chat: long edge 1080, q75 | 48 (20–66) | 100% | **100%** |
+|chat: long edge 900, q75 | 40 (17–55) | 94% | **100%** |
+|chat: long edge 760, q75 | 34 (14–46) | 89% | **98%** |
+|chat: long edge 640, q75 | 28 (12–39) | 88% | **90%** |
+|chat: long edge 540, q75 | 24 (10–33) | 82% | **88%** |
+|chat: long edge 460, q75 | 20 (9–28) | 57% | **68%** |
+|chat: long edge 400, q75 | 18 (8–24) | 41% | **55%** |
+|chat: long edge 340, q75 | 15 (6–21) | 28% | **28%** |
+|chat: long edge 280, q75 | 12 (5–17) | 23% | **23%** |
+|screen photo: screen = 85 % of frame width | 41 (30–56) | 98% | **98%** |
+|screen photo: screen = 60 % of frame width | 29 (21–40) | 78% | **82%** |
+|screen photo: screen = 45 % of frame width | 22 (16–30) | 17% | **18%** |
+|screen photo: screen = 34 % of frame width | 16 (12–22) | 14% | **14%** |
+|screen photo: screen = 26 % of frame width | 12 (9–17) | 0% | **0%** |
+|screen photo: screen = 18 % of frame width | 9 (6–12) | 0% | **0%** |
+
+The chat sweep's long edge applies to cards of different heights (1140–2318 px), so one long edge gives several code heights; the height table above is the precise view.
+</details>
+
+### What fails, and why
+
+1. **Text-heavy cards hid the code's rings (fixed).** Letter counters ("o", "e", 口…) are ring candidates too: a full card has dozens, up to ~110. The reader tried only the 12 best ring pairs, and once the code is small its rings lose their centre dots, so letters outranked them. The code's pair ranked 12th–40th in the failures checked. This was the main reason real cards needed 24 px where the synthetic strip needed 18.
+2. **Too small to resolve (a size limit, not a bug).** Below ~16 px (files) the rings' holes close up. That is what fails in chat-bubble screenshots (a WeChat-size 360 px thumbnail leaves the code 6–12 px), 480 px link previews of the 12 dp code, and the 280–400 px sweep points. A recipient has to open the image; a screenshot of the chat list will not scan.
+3. **Photos need about twice the pixels.** Lens blur, the screen's colour moiré (the RGB-stripe subpixels alias against the sensor and break thin ring strokes in luma), Bayer demosaicing, noise reduction and sharpening together close the rings at 20–24 px, where a file still reads. The moiré also makes results jump with distance: 29 px reads 100% at 60% of the frame but 30 px reads 50% at 45%. Rule: **≥ 32 px in the analysis frame**, i.e. on a 1080 px wide frame the phone screen must fill ~85% of the width for a 22 dp code; the scanner should analyse a larger frame or a full-resolution centre crop. A softer extra pass (σ ≈ 1 px) was tried and read only 9 more of 5,622 images, so it was dropped.
+4. **Hard photos fail** (2%): 28° tilt + 2 px motion blur + low light + glare at 14–30 px. The dots smear into each other before the reader can locate them. Bigger codes or steadier frames, not a decoder tweak.
+5. **Layout: the code doesn't fit the Note story's foot.** On a Note story the card is zoomed and "Written July 19, 2026" starts ~490 px from the left, but the code ends at 590–735 px: it overlaps the date at all three sizes (157 / 246 still read, 0 wrong). On every card the 22 dp code ends at 740 px of the 1440 px export and the sign starts at ≥ 900 px (the About story: 627 vs 768), so it fits. The card UI will need the sign to move or wrap on stories, or the code on its own row.
+6. **Quiet zone:** the 13-unit gap after "Yoin" and the card's own padding were enough; no failure traced back to neighbouring ink.
+
+### Fixes (reader only; code format unchanged)
+
+All in `TideReader`, with unit tests in `TideReaderRobustnessTest`:
+
+- **Try the best 48 ring pairs instead of 12.** In the failures traced, 17–47 pairs passed the size / spacing filter and the code's own pair ranked at most 40th. Test: 30 crisp ◎◎ decoy pairs ahead of a 20 px code; the code must read and be found past rank 12.
+- **A spatial index for dot candidates** (a coarse grid for the image, a slot-sized grid per hypothesis). Each hypothesis used to scan every blob and darkness peak in the image. Decode time on images with no code: chat-sized **342 → 68 ms** median (p90 668 → 143), photos **725 → 150 ms** (p90 2,400 → 245 ms). Codes that read: 25 → 17 ms, 54 → 31 ms. (JVM on the Mac, 4 threads.)
+- **A gap gate before RS:** 116 design points between the slots, ≥ 1.7 units from any dot, must not be more than 40% ink. Trying 4× more ring pairs would also hand RS 4× more garbage; with the gate, garbage candidates reaching RS on the 1,874 code-less images went from 28,040 (48 pairs, no gate) to 8,805, and on the code-less photos below the old reader's count (4,527 vs 4,900). It turns away 5 of 4,187 real reads, all 19–20 px photos at the edge of reading anyway. Test: a code with ink scattered in its gaps reads as nothing, and no candidate reaches RS.
+
+The synthetic bench (`TideCodeHarnessTest`, 100 IDs per row) gives identical rates to the 2026-12-19 table and runs 25% faster.
+
+### Caveats
+
+- No real app was used: the resize / quality / encoder choices follow each app's reported behaviour, which changes over time and by network.
+- The camera is a model. Real phones add autofocus misses, rolling shutter, HDR merging and their own ISP; screen brightness, the subpixel layout (OLED PenTile vs RGB stripe) and the distance all move the moiré. A real-device check is still needed (step 3 below).
+- One app default palette per run; other palettes only on light Note cards. Hue-only contrast was not needed by any tone.
+
+### Contact sheets
+
+In `build/tidecode-real/` (not committed; regenerate with the commands under [Run it](#run-it)):
+- `sheet-chat.png`, `sheet-shot.png`, `sheet-photo.png`, `sheet-print.png`, `sheet-sweep-chat.png`, `sheet-sweep-photo.png`: per pipeline, crops around the code in the decoded image (misses first, then Vivid, dark, tinted, the smallest), with where the reader found the code outlined in magenta;
+- `sheet-photo-print-whole.png`: whole decoded frames for the photo and print pipelines;
+- `*-before.png`, `results-before.md`: the same with the reader of 2026-12-19; `results.md`: the full tables.
+
 ## Not proven yet
 
-- **Real camera photos:** focus, motion blur, screen moiré, auto-exposure, glare on glossy prints, rolling shutter. The "camera-like" row is synthetic.
-- **Real share apps:** WeChat, Instagram, LINE and X each have their own resizers and JPEG settings (and some re-encode to WebP/HEIF). Only ImageIO JPEG 4:2:0 and my own resizers were simulated.
-- **Printed cards:** ink spread, paper texture, matte vs gloss. At 300 dpi a 4 mm code is ~47 px tall, enough on paper, but the camera distance it allows is unknown.
+- **Real camera photos:** focus, motion blur, screen moiré, auto-exposure, glare on glossy prints, rolling shutter. The real-image test simulates them (a camera model over a subpixel screen and halftone prints); no real photo has been decoded yet.
+- **Real share apps:** their settings were reproduced with real codecs (libjpeg-turbo, ffmpeg, libwebp), not by sending through the apps. HEIF re-encodes were not tried.
+- **Printed cards:** a scan at 300 dpi reads 100%; photos of prints were simulated (offset halftone, inkjet), matte paper only, no gloss glare.
 - **The scan pipeline on a device:** CameraX frames (the Y plane can go straight in as `TideGray`), cropping and downscaling a 1080p frame, decode time on a phone (likely 10× the desktop numbers without a region of interest), and multi-frame confirmation.
-- **The real card:** the real mark and fonts, the 10 layouts, real cover colours, and the 1440 px export.
+- **The real card:** tested on 42 real exports (3 of the 10 layouts, 5 tones, 5 palettes). The other layouts, real cover art on the card, and the Note story's foot (the code doesn't fit there yet) remain.
 - **Looks:** 51 hasn't seen it. The rings, the lead dot and the lattice were chosen for reliability. Cosmetic dot-size variation could come back if the smallest dot stays ≥ ~5.8 units.
 - No version field. The mask and RS constants define "v1"; a future version should change the mask so old decoders fail cleanly.
 
 ## Recommended next step
 
-Still no server and no card UI. Run a **real-image check**:
+The simulated real-image test holds for files and screenshots. Before the card UI:
 
-1. Render ~20 codes onto real card exports.
-2. Share them through WeChat, Instagram and LINE, take screenshots, and also photograph the screens and a few prints with the Pixel Tablet and a phone.
-3. Drop the images in a folder and add a JVM test that decodes the folder and reports read / no-read / wrong.
+1. **Size:** keep the code at the foot row's **22 dp**. It is the only size that survives every chat path tested, including a 480 px preview, and that photographs at 60% of the frame. 16 dp reads in files but needs the scanner to fill more of the frame; 12 dp fails photos.
+2. **Real photos:** the pipeline from the test can take real images as they are. Send the exported cards (`build/tidecode-real/cards/*--h22--*.png`) through WeChat, LINE and X once, take screenshots, and photograph screens and prints with the Pixel Tablet and a phone; drop them into `out/` with an `index.csv` row each and run `TideRealImageTest`. This checks the camera model's ≈ 32 px rule.
+3. **Scanner design:** analyse a ≥ 1440 px frame (or a full-resolution centre crop) so the code clears 32 px at a comfortable distance; measure decode time on a phone (the JVM now takes ~70–150 ms on a whole code-less frame).
+4. **Layout:** decide where the code goes on stories whose foot has a long sign.
 
-If that holds, step 2 is the card UI (code height = foot-row height, ~6% of the card width), and step 3 the snapshot server.
+Then the card UI, then the snapshot server.
 
 ## Run it
 
@@ -117,4 +260,16 @@ If that holds, step 2 is the card UI (code height = foot-row height, ~6% of the 
 ./gradlew :shared:jvmTest --tests 'com.gpo.yoin.shared.tidecode.*'
 # full bench → results.md, tidecode_degraded.png, tidecode_design.png (default 60 IDs/row, ~2 min)
 ./gradlew :shared:jvmTest --tests '*TideCodeHarnessTest*' -Pyoin.tidecodeReport=$PWD/build/tidecode [-Pyoin.tidecodeTrials=100]
+
+# real-image test (≈ 20 min in all, 1.5 GB in build/tidecode-real)
+# 1. real share exports with codes (Robolectric, ~2 min) → build/tidecode-real/cards/
+YOIN_TIDECODE_CARD_DIR=$PWD/build/tidecode-real/cards ./gradlew :app:testDebugUnitTest --tests '*TideCodeCardRenders*'
+# 2. pipelines (numpy + Pillow + ffmpeg, ~10 min on 4 processes) → out/<pipeline>/…, out/index.csv
+python3 -I scripts/tidecode/real_pipelines.py build/tidecode-real --jobs 4
+# 3. decode everything (~6 min on 4 threads) → out/results.csv
+./gradlew :shared:jvmTest --tests '*TideRealImageTest*' --rerun -Pyoin.tidecodeReal=$PWD/build/tidecode-real -Pyoin.tidecodeThreads=4
+# 4. tables + contact sheets → results.md, sheet-*.png
+python3 -I scripts/tidecode/real_report.py build/tidecode-real
+# a reader trace for given images
+./gradlew :shared:jvmTest --tests '*TideRealImageTest.traceImages*' --rerun -i -Pyoin.tidecodeTrace=<image>[,<image>…]
 ```

@@ -18,10 +18,12 @@ import kotlin.math.sqrt
  *     (4-connected "holes"), and darkness peaks (dots that ran together still have one peak each);
  *  2. ring candidates = roundish holes inside an ink component (the ◎ rings; letter counters and the mark's holes
  *     also pass, the later steps throw those out);
- *  3. each plausible ring pair → a similarity, then the fit grows leftwards: match the slots near the rings to dots,
- *     refit (affine, then homography), reach further; this follows shear and perspective;
+ *  3. each plausible ring pair (the best MAX_PAIRS: a card's text has dozens of ring-like letter counters, which can
+ *     outrank a small code's own rings) → a similarity, then the fit grows leftwards: match the slots near the rings
+ *     to dots, refit (affine, then homography), reach further; this follows shear and perspective;
  *  4. gates: the lead dot where the fit puts it, the whole code inside the image, ≥ MIN_MATCHED dots on slots;
- *  5. sample each slot's centre; dot / paper by a global split refined against nearby slots' class levels;
+ *  5. sample each slot's centre; dot / paper by a global split refined against nearby slots' class levels; then the
+ *     gaps between the slots must be paper (≤ MAX_GAP_INK of them inked), which turns away text and texture;
  *  6. RS(15, 8): errors only, then the 2 and 4 least sure symbols erased; the first clean decode wins.
  */
 internal class TideReader(private val image: TideGray) {
@@ -168,7 +170,7 @@ internal class TideReader(private val image: TideGray) {
         val spots = ArrayList<Spot>(comps.size * 2)
         for (c in comps) spots += Spot(c.cx, c.cy, c.area)
         peaks(ink, light, spots)
-        return tryPairs(rings, spots, light)
+        return tryPairs(rings, SpotIndex(spots), light)
     }
 
     /**
@@ -176,6 +178,37 @@ internal class TideReader(private val image: TideGray) {
      * image. Small codes' dots run together into one component; their peaks stay apart.
      */
     private class Spot(val x: Double, val y: Double, val area: Int)
+
+    /** Spots bucketed on a coarse grid, so each hypothesis looks only at the spots near it (many ring pairs are tried). */
+    private inner class SpotIndex(spots: List<Spot>) {
+        private val cols = (w + CELL - 1) / CELL
+        private val rows = (h + CELL - 1) / CELL
+        private val cells = arrayOfNulls<ArrayList<Spot>>(cols * rows)
+
+        init {
+            for (sp in spots) {
+                val cx = (sp.x / CELL).toInt().coerceIn(0, cols - 1)
+                val cy = (sp.y / CELL).toInt().coerceIn(0, rows - 1)
+                (cells[cy * cols + cx] ?: ArrayList<Spot>().also { cells[cy * cols + cx] = it }) += sp
+            }
+        }
+
+        fun within(minX: Double, maxX: Double, minY: Double, maxY: Double, keep: (Spot) -> Boolean): List<Spot> {
+            val out = ArrayList<Spot>()
+            val x0 = (minX / CELL).toInt().coerceIn(0, cols - 1)
+            val x1 = (maxX / CELL).toInt().coerceIn(0, cols - 1)
+            val y0 = (minY / CELL).toInt().coerceIn(0, rows - 1)
+            val y1 = (maxY / CELL).toInt().coerceIn(0, rows - 1)
+            for (cy in y0..y1) {
+                for (cx in x0..x1) {
+                    for (sp in cells[cy * cols + cx] ?: continue) {
+                        if (sp.x in minX..maxX && sp.y in minY..maxY && keep(sp)) out += sp
+                    }
+                }
+            }
+            return out
+        }
+    }
 
     private fun peaks(ink: BooleanArray, light: Boolean, out: MutableList<Spot>) {
         fun v(i: Int) = if (light) 255 - smooth[i] else smooth[i]
@@ -255,7 +288,7 @@ internal class TideReader(private val image: TideGray) {
 
     private class RingPair(val a: Ring, val b: Ring, val score: Double)
 
-    private fun tryPairs(rings: List<Ring>, comps: List<Spot>, light: Boolean): TideCodeReading? {
+    private fun tryPairs(rings: List<Ring>, comps: SpotIndex, light: Boolean): TideCodeReading? {
         val designQ = RING_DISTANCE / RING_INNER
         val pairs = ArrayList<RingPair>()
         for (i in rings.indices) {
@@ -269,14 +302,16 @@ internal class TideReader(private val image: TideGray) {
             }
         }
         pairs.sortByDescending { it.score }
-        for (p in pairs.take(MAX_PAIRS)) {
-            readAt(p.a, p.b, comps, light)?.let { return it }
-            readAt(p.b, p.a, comps, light)?.let { return it }
+        for ((k, p) in pairs.take(MAX_PAIRS).withIndex()) {
+            (readAt(p.a, p.b, comps, light) ?: readAt(p.b, p.a, comps, light))?.let {
+                trace?.invoke("found pair rank=$k of ${pairs.size}")
+                return it
+            }
         }
         return null
     }
 
-    private fun readAt(upper: Ring, lower: Ring, comps: List<Spot>, light: Boolean): TideCodeReading? {
+    private fun readAt(upper: Ring, lower: Ring, comps: SpotIndex, light: Boolean): TideCodeReading? {
         val t0 = TideTransform.similarity(
             TideCode.RING_UPPER_X, TideCode.RING_UPPER_Y, TideCode.RING_LOWER_X, TideCode.RING_LOWER_Y,
             upper.x, upper.y, lower.x, lower.y,
@@ -293,9 +328,7 @@ internal class TideReader(private val image: TideGray) {
         val minY = cornersY.min() - pad
         val maxY = cornersY.max() + pad
         val dotArea = PI * (TideCode.DOT_DIAMETER / 2 * s) * (TideCode.DOT_DIAMETER / 2 * s)
-        val local = comps.filter { c ->
-            c.area <= 6 * dotArea + 4 && c.x in minX..maxX && c.y in minY..maxY
-        }
+        val local = LocalSpots(comps.within(minX, maxX, minY, maxY) { c -> c.area <= 6 * dotArea + 4 }, minX, minY, SLOT_SPACING * s)
 
         val src = ArrayList<DoubleArray>()
         val dst = ArrayList<DoubleArray>()
@@ -324,7 +357,7 @@ internal class TideReader(private val image: TideGray) {
         val ay = t.y(TideCode.ANCHOR_X, TideCode.ANCHOR_Y)
         val sa = t.scaleAt(TideCode.ANCHOR_X, TideCode.ANCHOR_Y)
         val anchorArea = PI * (TideCode.ANCHOR_DIAMETER / 2 * sa) * (TideCode.ANCHOR_DIAMETER / 2 * sa)
-        val anchor = local
+        val anchor = local.all
             .filter { (it.area == 0 || (it.area >= 0.3 * anchorArea && it.area <= 4 * anchorArea + 4)) && hypot(it.x - ax, it.y - ay) < ANCHOR_REACH * sa }
             .minByOrNull { hypot(it.x - ax, it.y - ay) }
         trace?.invoke(
@@ -341,6 +374,9 @@ internal class TideReader(private val image: TideGray) {
         if (!inside(t)) return null
         if (matched < MIN_MATCHED) return null
         val bits = sample(t, light) ?: return null
+        val gapInk = gapInk(t, light, bits)
+        trace?.invoke("  gapInk=${r1(gapInk * 100) / 100}")
+        if (gapInk > MAX_GAP_INK) return null
         trace?.invoke("  bits=" + bits.on.joinToString("") { if (it) "1" else "0" })
         val word = TideCode.bitsToSymbols(bits.on)
         val symbolConf = DoubleArray(TideRs.N) { sym -> (0 until 5).minOf { bits.conf[5 * sym + it] } }
@@ -375,7 +411,7 @@ internal class TideReader(private val image: TideGray) {
     }
 
     /** Slots with a dot-sized blob within [reach] (× slot spacing) of where [t] puts them, and that blob. */
-    private fun matches(t: TideTransform, local: List<Spot>, reach: Double, fromX: Double = -1.0): List<Pair<Int, Spot>> {
+    private fun matches(t: TideTransform, local: LocalSpots, reach: Double, fromX: Double = -1.0): List<Pair<Int, Spot>> {
         val out = ArrayList<Pair<Int, Spot>>()
         for (i in 0 until TideCode.SLOT_COUNT) {
             val sx = TideCode.slotX(i)
@@ -388,20 +424,52 @@ internal class TideReader(private val image: TideGray) {
             val r = reach * SLOT_SPACING * si
             var best: Spot? = null
             var bestD = r
-            for (c in local) {
-                if (c.area > 0 && (c.area < 0.25 * area || c.area > 2.5 * area + 3)) continue
+            local.near(px, py, r) { c ->
+                if (c.area > 0 && (c.area < 0.25 * area || c.area > 2.5 * area + 3)) return@near
                 val d = hypot(c.x - px, c.y - py)
                 if (d < bestD) {
                     bestD = d
                     best = c
                 }
             }
-            if (best != null) out += i to best
+            best?.let { out += i to it }
         }
         return out
     }
 
-    private class Bits(val on: BooleanArray, val conf: DoubleArray)
+    /** One hypothesis's spots on a fine grid (about a slot spacing per cell): each slot looks at its own cells only. */
+    private class LocalSpots(val all: List<Spot>, private val x0: Double, private val y0: Double, cellSize: Double) {
+        private val cell = max(2.0, cellSize)
+        private val cols: Int
+        private val rows: Int
+        private val cells: Array<ArrayList<Spot>?>
+
+        init {
+            var mx = 0
+            var my = 0
+            for (sp in all) {
+                mx = max(mx, ((sp.x - x0) / cell).toInt())
+                my = max(my, ((sp.y - y0) / cell).toInt())
+            }
+            cols = mx + 1
+            rows = my + 1
+            cells = arrayOfNulls(cols * rows)
+            for (sp in all) {
+                val k = ((sp.y - y0) / cell).toInt().coerceIn(0, rows - 1) * cols + ((sp.x - x0) / cell).toInt().coerceIn(0, cols - 1)
+                (cells[k] ?: ArrayList<Spot>().also { cells[k] = it }) += sp
+            }
+        }
+
+        inline fun near(x: Double, y: Double, r: Double, visit: (Spot) -> Unit) {
+            val cx0 = ((x - r - x0) / cell).toInt().coerceAtLeast(0)
+            val cx1 = ((x + r - x0) / cell).toInt().coerceAtMost(cols - 1)
+            val cy0 = ((y - r - y0) / cell).toInt().coerceAtLeast(0)
+            val cy1 = ((y + r - y0) / cell).toInt().coerceAtMost(rows - 1)
+            for (cy in cy0..cy1) for (cx in cx0..cx1) cells[cy * cols + cx]?.forEach(visit)
+        }
+    }
+
+    private class Bits(val on: BooleanArray, val conf: DoubleArray, val ink: Double, val paper: Double)
 
     /** Each slot's darkness against its neighbourhood's light (paper) and dark (ink) levels. */
     private fun sample(t: TideTransform, light: Boolean): Bits? {
@@ -429,9 +497,11 @@ internal class TideReader(private val image: TideGray) {
         for (i in 0 until count) on[i] = v[i] < split
         val conf = DoubleArray(count)
         val spans = DoubleArray(count)
+        var inkAll = 0.0
+        var paperAll = 0.0
         repeat(3) {
-            val inkAll = mean(v, on, true) ?: return null
-            val paperAll = mean(v, on, false) ?: return null
+            inkAll = mean(v, on, true) ?: return null
+            paperAll = mean(v, on, false) ?: return null
             val next = BooleanArray(count)
             for (i in 0 until count) {
                 var ink = 0.0
@@ -462,7 +532,24 @@ internal class TideReader(private val image: TideGray) {
         }
         spans.sort()
         if (spans[count / 2] < MIN_CONTRAST) return null
-        return Bits(on, conf)
+        return Bits(on, conf, inkAll, paperAll)
+    }
+
+    /**
+     * The share of the code's gaps (design points ≥ 1.7 units from every dot, ring and the lead dot) that look like
+     * ink. A real code's gaps are paper; a hypothesis that landed on text or a picture has ink between its "slots".
+     */
+    private fun gapInk(t: TideTransform, light: Boolean, bits: Bits): Double {
+        val span = bits.paper - bits.ink
+        if (span <= 0) return 1.0
+        var inked = 0
+        val n = GAP_POINTS.size / 2
+        for (k in 0 until n) {
+            val raw = bilinear(t.x(GAP_POINTS[2 * k], GAP_POINTS[2 * k + 1]), t.y(GAP_POINTS[2 * k], GAP_POINTS[2 * k + 1]))
+            val v = if (light) 255 - raw else raw
+            if ((v - bits.ink) / span < 0.5) inked++
+        }
+        return inked.toDouble() / n
     }
 
     private fun mean(v: DoubleArray, on: BooleanArray, cls: Boolean): Double? {
@@ -521,7 +608,9 @@ internal class TideReader(private val image: TideGray) {
         private const val DELTA = 10
         private const val SMALL_RADIUS = 4
         private const val MAX_ADJACENT = 16
-        private const val MAX_PAIRS = 12
+        private const val MAX_PAIRS = 48
+        private const val MAX_GAP_INK = 0.4
+        private const val CELL = 32
         private const val MIN_DOT_PX = 1.3
         private const val MIN_CONTRAST = 10.0
         private const val ANCHOR_REACH = 4.0
@@ -538,6 +627,48 @@ internal class TideReader(private val image: TideGray) {
 
         private val RING_DISTANCE = hypot(TideCode.RING_LOWER_X - TideCode.RING_UPPER_X, TideCode.RING_LOWER_Y - TideCode.RING_UPPER_Y)
         private const val RING_INNER = TideCode.RING_OUTER_DIAMETER - 2 * TideCode.RING_STROKE
+
+        /**
+         * Gap points (x, y pairs, design units): local maxima of the clearance from all ink (≥ 1.5 units; 116 points,
+         * the closest 1.7 units from a dot's edge), ≥ 3 apart, inside the dot field.
+         */
+        private val GAP_POINTS: DoubleArray by lazy { gapPoints() }
+
+        private fun clearance(x: Double, y: Double): Double {
+            var c = hypot(x - TideCode.ANCHOR_X, y - TideCode.ANCHOR_Y) - TideCode.ANCHOR_DIAMETER / 2
+            c = min(c, hypot(x - TideCode.RING_UPPER_X, y - TideCode.RING_UPPER_Y) - TideCode.RING_OUTER_DIAMETER / 2)
+            c = min(c, hypot(x - TideCode.RING_LOWER_X, y - TideCode.RING_LOWER_Y) - TideCode.RING_OUTER_DIAMETER / 2)
+            for (i in 0 until TideCode.SLOT_COUNT) {
+                c = min(c, hypot(x - TideCode.slotX(i), y - TideCode.slotY(i)) - TideCode.DOT_DIAMETER / 2)
+            }
+            return c
+        }
+
+        private fun gapPoints(): DoubleArray {
+            val step = 0.5
+            val nx = ((170.0 - 14.0) / step).toInt() + 1
+            val ny = ((43.0 - 1.0) / step).toInt() + 1
+            val d = Array(ny) { j -> DoubleArray(nx) { i -> clearance(14.0 + i * step, 1.0 + j * step) } }
+            val found = ArrayList<DoubleArray>()
+            for (j in 1 until ny - 1) {
+                for (i in 1 until nx - 1) {
+                    val c = d[j][i]
+                    if (c < 1.5) continue
+                    var peak = true
+                    for (dj in -1..1) for (di in -1..1) if ((dj != 0 || di != 0) && d[j + dj][i + di] > c) peak = false
+                    if (!peak) continue
+                    val x = 14.0 + i * step
+                    val y = 1.0 + j * step
+                    // Inside the dot field: at least 3 slots around it.
+                    val near = (0 until TideCode.SLOT_COUNT).count { hypot(x - TideCode.slotX(it), y - TideCode.slotY(it)) < 9.5 }
+                    if (near >= 3) found += doubleArrayOf(x, y, c)
+                }
+            }
+            found.sortByDescending { it[2] }
+            val kept = ArrayList<DoubleArray>()
+            for (p in found) if (kept.none { hypot(it[0] - p[0], it[1] - p[1]) < 3.0 }) kept += p
+            return DoubleArray(kept.size * 2) { if (it % 2 == 0) kept[it / 2][0] else kept[it / 2][1] }
+        }
 
         private fun blur121(img: TideGray): IntArray {
             val w = img.width
