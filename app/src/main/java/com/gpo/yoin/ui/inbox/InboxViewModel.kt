@@ -43,7 +43,6 @@ import com.gpo.yoin.data.recognition.SongRecognizer
 import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.shared.openin.YoinMusicLink
-import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.shared.openin.YoinTextSongListParser
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.AppNotices
@@ -102,8 +101,6 @@ class InboxViewModel internal constructor(
     private val shareLink: (String) -> StateFlow<ShareToInboxState> = { MutableStateFlow(ShareToInboxState.NoLink(it)) },
     /** The kept link's 在 Yoin 中打开 (Open in Yoin's routing for kept links, as the share sheet's). */
     private val openSharedLink: suspend (YoinMusicLink, MusicLinkMetadata?) -> OpenInWay? = { _, _ -> null },
-    /** The services turned off in Magic links (by name): left out of the sheet's "links from …" line. */
-    disabledLinkServices: Flow<Set<String>> = flowOf(emptySet()),
     /** Live progress of any shared Inbox playlist currently auto-matching. */
     activePlaylistMatch: StateFlow<InboxPlaylistMatchProgress?> = MutableStateFlow(null),
     /** Shared Inbox playlist entry ids currently queued or running in the auto-matcher. */
@@ -151,7 +148,6 @@ class InboxViewModel internal constructor(
         recognition = container.songRecognition,
         shareLink = container.shareToInbox::share,
         openSharedLink = container.openInCoordinator::openKept,
-        disabledLinkServices = container.openInSettingsStore.disabledServices,
         activePlaylistMatch = container.inboxPlaylistMatcher.active,
         pendingPlaylistIds = container.inboxPlaylistMatcher.pendingEntryIds,
         enqueuePlaylistMatch = container.inboxPlaylistMatcher::enqueue,
@@ -313,9 +309,8 @@ class InboxViewModel internal constructor(
     }
 
     private val _sheet = MutableStateFlow(InboxSheetState())
-    val sheet: StateFlow<InboxSheetState> = combine(_sheet, listedKeys, disabledLinkServices) { sheet, keys, off ->
+    val sheet: StateFlow<InboxSheetState> = combine(_sheet, listedKeys) { sheet, keys ->
         sheet.copy(
-            linkServices = YoinMusicLinkService.entries.filterNot { it.name in off },
             barcode = (sheet.barcode as? InboxBarcodeState.Found)
                 ?.let { it.copy(hit = it.hit.copy(inInbox = it.hit.draftKey() in keys)) }
                 ?: sheet.barcode,

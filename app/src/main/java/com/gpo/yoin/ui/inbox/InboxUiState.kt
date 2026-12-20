@@ -23,7 +23,6 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.recognition.RecognitionError
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
-import com.gpo.yoin.shared.openin.YoinMusicLinkService
 
 /** One account's line under an entry. */
 sealed interface InboxAccountState {
@@ -425,8 +424,6 @@ data class InboxSheetState(
     val pasteProblem: InboxPasteProblem? = null,
     /** The pasted link, kept: what [InboxSheetMode.Link] shows (as sharing a link in does). */
     val shared: ShareToInboxState? = null,
-    /** The services whose links Yoin reads now (the parser's, less those turned off in Magic links). */
-    val linkServices: List<YoinMusicLinkService> = YoinMusicLinkService.entries,
     val barcode: InboxBarcodeState = InboxBarcodeState.Idle,
     /** 识别歌曲 is offered: a recognizer is built in and a developer token is in hand. */
     val canRecognize: Boolean = false,

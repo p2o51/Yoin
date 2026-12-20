@@ -69,7 +69,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.dismiss
@@ -104,7 +103,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.ShareToInboxState
-import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.handPointer
@@ -113,7 +111,6 @@ import com.gpo.yoin.ui.home.WidgetBackdropArtwork
 import com.gpo.yoin.ui.home.WidgetShapeKind
 import com.gpo.yoin.ui.inbox.share.LeaveWhenIdle
 import com.gpo.yoin.ui.inbox.share.ShareToInboxSheetContent
-import com.gpo.yoin.ui.openin.serviceNameRes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -518,7 +515,6 @@ private fun PickContent(
                 onPasteTyping()
             },
             problem = state.pasteProblem,
-            services = state.linkServices,
             onPaste = click(onPaste),
             onSubmit = onPasteText,
             autoFocus = autoFocus && state.pasteField,
@@ -540,9 +536,13 @@ internal class WayColors(val container: Color, val content: Color, val badge: Co
         @Composable
         fun image() = MaterialTheme.colorScheme.let { WayColors(it.primaryContainer, it.onPrimaryContainer, it.primary, it.onPrimary) }
 
-        /** 听歌识曲. */
+        /**
+         * 听歌识曲: tertiary itself, not its container. In Expressive schemes secondary and tertiary can share a hue
+         * (the default one: both green), so the two groups part by tone instead: tertiary is tone 40 light / 80 dark,
+         * secondaryContainer 90 light / 30 dark, the opposite end in both themes.
+         */
         @Composable
-        fun recognize() = MaterialTheme.colorScheme.let { WayColors(it.tertiaryContainer, it.onTertiaryContainer, it.tertiary, it.onTertiary) }
+        fun recognize() = MaterialTheme.colorScheme.let { WayColors(it.tertiary, it.onTertiary, it.onTertiary, it.tertiary) }
 
         /** 链接和文本. */
         @Composable
@@ -592,14 +592,13 @@ private fun WayBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, colo
 /**
  * 链接和文本: a field to type or paste into, on its group's colour. Empty, its end is 粘贴 (the clipboard read on the
  * tap: a link goes straight in, a copied picture as a picture); with words, 加入 (the keyboard's Done too). What was
- * wrong with the last paste under it, then the line of services whose links Yoin reads ([services]).
+ * wrong with the last paste under it.
  */
 @Composable
 private fun TextWay(
     text: String,
     onTextChange: (String) -> Unit,
     problem: InboxPasteProblem?,
-    services: List<YoinMusicLinkService>,
     onPaste: () -> Unit,
     onSubmit: (String) -> Unit,
     autoFocus: Boolean,
@@ -688,14 +687,6 @@ private fun TextWay(
                 modifier = Modifier
                     .padding(start = 8.dp, end = 8.dp, top = 6.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
-        if (services.isNotEmpty()) {
-            Text(
-                text = linkSourcesText(services),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp),
             )
         }
     }
@@ -841,42 +832,6 @@ private fun HitRow(hit: InboxHitUi, onAdd: (InboxHitUi) -> Unit) {
             }
         }
     }
-}
-
-/**
- * The sources line (owner's call, YOI-63): the first [LINK_SOURCES_NAMED] services Yoin reads now, the big four
- * first ([LeadingLinkServices]), then the rest as a count — "… NetEase Cloud Music and 5 more" (the rest) /
- * 「…网易云音乐等 9 个平台的链接」 (all of them). Two lines at most on a phone.
- */
-@Composable
-internal fun linkSourcesText(services: List<YoinMusicLinkService>): String {
-    val line = linkSourcesLine(services)
-    val separator = stringResource(R.string.inbox_sheet_paste_sources_separator)
-    val names = line.named.map { stringResource(serviceNameRes(it)) }.joinToString(separator)
-    return if (line.more == 0) {
-        stringResource(R.string.inbox_sheet_paste_sources, names)
-    } else {
-        pluralStringResource(R.plurals.inbox_sheet_paste_sources_more, line.more, names, line.more, line.total)
-    }
-}
-
-/** The services the line names, how many more it counts, and how many there are in all. */
-internal data class LinkSourcesLine(val named: List<YoinMusicLinkService>, val more: Int, val total: Int)
-
-/** Named first when they are on, in this order; the rest follow in the parser's order. */
-internal val LeadingLinkServices = listOf(
-    YoinMusicLinkService.Spotify,
-    YoinMusicLinkService.AppleMusic,
-    YoinMusicLinkService.QQMusic,
-    YoinMusicLinkService.NetEaseMusic,
-)
-
-internal const val LINK_SOURCES_NAMED = 4
-
-internal fun linkSourcesLine(enabled: List<YoinMusicLinkService>): LinkSourcesLine {
-    val ordered = (LeadingLinkServices + YoinMusicLinkService.entries).distinct().filter { it in enabled }
-    val named = ordered.take(LINK_SOURCES_NAMED)
-    return LinkSourcesLine(named, more = ordered.size - named.size, total = ordered.size)
 }
 
 /** What a photographed barcode led to: looking it up, the album it names (to add), or nothing (take another). */

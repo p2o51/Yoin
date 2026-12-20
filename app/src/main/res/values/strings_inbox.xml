@@ -32,17 +32,8 @@
     <string name="inbox_time_weeks">%1$d wk ago</string>
 
     <string name="inbox_sheet_title">Add to Inbox</string>
-    <!-- YOI-63: the "+" sheet's paste-a-link way in (for when the share sheet didn't offer Yoin), and the line of
-         services whose links it reads (the names are the link parser's, joined with the separator). -->
+    <!-- YOI-63: a paste that held no link the parser reads. -->
     <string name="inbox_sheet_paste_no_link">No music link found. Copy the link from the music app\'s Share menu.</string>
-    <string name="inbox_sheet_paste_sources">Works with links from %1$s</string>
-    <string name="inbox_sheet_paste_sources_separator">", "</string>
-    <!-- More services on than the line names: "… and %2$d more" counts the rest (%3$d is all of them, for languages
-         that count those instead). -->
-    <plurals name="inbox_sheet_paste_sources_more">
-        <item quantity="one">Works with links from %1$s and %2$d more</item>
-        <item quantity="other">Works with links from %1$s and %2$d more</item>
-    </plurals>
     <string name="inbox_sheet_add">Add to Inbox</string>
     <string name="inbox_sheet_added">In your Inbox</string>
     <string name="inbox_sheet_barcode_none">No album found for this barcode</string>

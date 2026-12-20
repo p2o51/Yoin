@@ -21,7 +21,6 @@ import com.gpo.yoin.data.openin.OpenInWay
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
-import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.testutil.MainDispatcherRule
 import com.gpo.yoin.ui.common.AppNotices
 import java.io.ByteArrayInputStream
@@ -59,7 +58,6 @@ class InboxViewModelPasteTest {
     private lateinit var database: YoinDatabase
     private val shared = mutableListOf<String>()
     private val opened = mutableListOf<YoinMusicLink>()
-    private val disabled = MutableStateFlow<Set<String>>(emptySet())
 
     /** What the fake pipeline answers for the next share. */
     private var answer: (String) -> StateFlow<ShareToInboxState> = { MutableStateFlow(ShareToInboxState.NoLink(it)) }
@@ -113,7 +111,6 @@ class InboxViewModelPasteTest {
                 opened += link
                 OpenInWay.Routed
             },
-            disabledLinkServices = disabled,
             keepImages = { images, origin ->
                 kept += images.size to origin
                 emptyList()
@@ -295,19 +292,6 @@ class InboxViewModelPasteTest {
         advanceUntilIdle()
         assertEquals(listOf(playlist), opened)
         assertFalse(vm.sheet.value.open)
-    }
-
-    @Test
-    fun should_listTheParsersServices_lessThoseTurnedOff() = runTest {
-        val vm = viewModel(backgroundScope)
-        backgroundScope.launch { vm.sheet.collect {} }
-        vm.openSheet()
-        advanceUntilIdle()
-        assertEquals(YoinMusicLinkService.entries, vm.sheet.value.linkServices)
-
-        disabled.value = setOf(YoinMusicLinkService.Qobuz.name)
-        advanceUntilIdle()
-        assertEquals(YoinMusicLinkService.entries - YoinMusicLinkService.Qobuz, vm.sheet.value.linkServices)
     }
 
     // ── text split into a song list (#yoin:#120) ──────────────────────────────────────────────────────────

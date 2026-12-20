@@ -30,15 +30,8 @@
     <string name="inbox_time_weeks">%1$d 周前</string>
 
     <string name="inbox_sheet_title">加入收件箱</string>
-    <!-- YOI-63: the "+" sheet's paste-a-link way in (for when the share sheet didn't offer Yoin), and the line of
-         services whose links it reads (the names are the link parser's, joined with the separator). -->
+    <!-- YOI-63: a paste that held no link the parser reads. -->
     <string name="inbox_sheet_paste_no_link">未识别到音乐链接。请在音乐 App 的分享菜单中复制链接。</string>
-    <string name="inbox_sheet_paste_sources">支持 %1$s 的链接</string>
-    <string name="inbox_sheet_paste_sources_separator">、</string>
-    <!-- 名单之外还有平台：%3$d 是全部平台数（英文用 %2$d，即其余的数）。 -->
-    <plurals name="inbox_sheet_paste_sources_more">
-        <item quantity="other">支持 %1$s等 %3$d 个平台的链接</item>
-    </plurals>
     <string name="inbox_sheet_add">加入收件箱</string>
     <string name="inbox_sheet_added">已在收件箱</string>
     <string name="inbox_sheet_barcode_none">未找到此条形码对应的专辑</string>
