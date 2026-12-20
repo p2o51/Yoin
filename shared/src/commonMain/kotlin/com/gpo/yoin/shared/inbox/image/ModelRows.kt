@@ -22,9 +22,9 @@ object ModelRows {
     /**
      * [names] (a model's, in its order) settled against [text]: a name marked [SongCandidate.doubtful] when it isn't
      * bracketed in the text and isn't a row of its own (title, artist under or beside it), and it is one character,
-     * or the picture's other names are such rows, or it has no artist while others have one. Rows shaped like the
-     * names' rows (aligned with them, letters as tall) that the model left out are put back in their place. At most
-     * [limit], the doubtful ones left out first.
+     * or the picture's other names are such rows, or it has no artist while others have one or are bracketed. Rows
+     * shaped like the names' rows (aligned with them, letters as tall) that the model left out are put back in their
+     * place. At most [limit], the doubtful ones left out first.
      */
     fun settle(text: OcrText, names: List<SongCandidate>, limit: Int = CombinedExtractor.MAX_CANDIDATES): List<SongCandidate> {
         val lines = text.lines
@@ -32,10 +32,13 @@ object ModelRows {
         val shaped = rows.filterNotNull()
         val listLike = shaped.size >= 2
         val someArtist = names.any { it.artist != null }
+        // A post that brackets its song (《了不起的女孩》) says which words are one, whether the model gave it an artist
+        // or not: a name with no artist beside it is as doubtful as beside one with an artist (the poster's username).
+        val someBracketed = names.any { bracketedIn(text.text, it.title) }
         // Each name with the line it sits at (its title's), to put the rows left out in their place.
         val settled = names.mapIndexed { k, name ->
             val doubtful = rows[k] == null && !bracketedIn(text.text, name.title) &&
-                (letters(name.title).length == 1 || listLike || (someArtist && name.artist == null))
+                (letters(name.title).length == 1 || listLike || ((someArtist || someBracketed) && name.artist == null))
             (if (doubtful) name.copy(doubtful = true) else name) to (rows[k]?.title ?: name.lines.minOrNull())
         }.toMutableList()
         val stacked = shaped.filter { it.stacked }

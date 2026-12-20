@@ -69,6 +69,14 @@ class ModelRowsTest {
         assertTrue(read.single { it.title == "小鹿不吃香菜" }.doubtful)
     }
 
+    @Test
+    fun should_showTheUsername_onlyIfASearchFindsIt_when_theModelGaveTheBracketedSongNoArtist() {
+        // Nano may name 《了不起的女孩》 without its artist; then no name has one to weigh the username against.
+        val read = songs(post, "了不起的女孩" to null, "小鹿不吃香菜" to null)
+        assertFalse(read.single { it.title == "了不起的女孩" }.doubtful)
+        assertTrue(read.single { it.title == "小鹿不吃香菜" }.doubtful)
+    }
+
     // Picture 04: sixteen rows; the row-4 ⋮ glyph read as 凶; Nano named 凶 for row 4 and skipped INTRO.
     private val rows16 = listOf(
         "撞" to "火箭少女101", "关不住" to "伊能静", "Intro" to "乐正绫", "INTRO" to "阿良良木健, 洛天依",
