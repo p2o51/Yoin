@@ -731,6 +731,13 @@ const val FocusAboutX = 24f
 /** The narrowest window (dp) whose capped column puts the cover top-left with the spine. */
 const val FocusSpineMinWindow = 600f
 
+private const val TabletLyricStart = 0.53f
+private const val TabletLyricMargin = 24f
+
+// Measure wrapped lines with the same right margin the renderer reserves.
+internal fun focusWideLyricWidth(width: Float, height: Float, available: Float): Float =
+    if (height >= 600f && width > height) minOf(available, width * (1f - TabletLyricStart) - TabletLyricMargin) else available
+
 /** The spine runs down the cover's side, clear of the status bar and short of the cover's dissolving foot. */
 private fun spineBeside(x: Float, side: Float): FloatArray? {
     val top = 44f
@@ -762,13 +769,22 @@ fun focusStageGeometry(
 ): FocusStageGeometry {
     val scale = (kotlin.math.min(widthDp, heightDp) / 470f).coerceIn(1f, 1.9f)
     if (twoColumn && !lyricLeftDp.isNaN()) {
-        // A wide tablet lets the print dissolve behind the first words. The lyric column
+        // Keep the tablet print anchored at the top left. The regular lyric list
         // stays fixed. Short landscape phones keep their transport-driven artwork size.
         val compactSide = minOf(maxOf(appCoverRightDp, appCoverBottomDp), lyricLeftDp - 24f).coerceAtLeast(120f)
-        val tabletSide = minOf(heightDp * 0.86f, lyricLeftDp * 1.32f)
+        val tabletSide = minOf(heightDp * 0.76f, lyricLeftDp * 1.16f)
         val grow = sstep(480.0, 600.0, heightDp.toDouble()).toFloat()
         val side = compactSide + (tabletSide - compactSide).coerceAtLeast(0f) * grow
-        val bottom = if (lyricsBottomDp.isNaN()) heightDp - 40f else lyricsBottomDp
+        val listBottom = if (lyricsBottomDp.isNaN()) heightDp - 40f else lyricsBottomDp
+        val listTop = if (lyricsTopDp.isNaN()) 96f else lyricsTopDp + 14f
+        // The window starts one resting line above the sung line. Leave room for wrapping
+        // and fade the distant lines out instead of filling a tall tablet with the list.
+        val step = (FocusInkParams.FsRest * FocusInkParams.LineHeight + FocusInkParams.Gap).toFloat()
+        val targetTop = heightDp * 0.40f - step - (FocusInkParams.FsActive * FocusInkParams.LineHeight / 2).toFloat()
+        val top = listTop + (minOf(targetTop, listBottom - 3 * step) - listTop).coerceAtLeast(0f) * grow
+        val bottom = listBottom - (listBottom - top - 7 * step).coerceAtLeast(0f) * grow
+        val spare = (widthDp - lyricLeftDp - lyricWidthDp - TabletLyricMargin).coerceAtLeast(0f)
+        val lyricX = lyricLeftDp + minOf(spare, (widthDp * TabletLyricStart - lyricLeftDp).coerceAtLeast(0f)) * grow
         return FocusStageGeometry(
             about = floatArrayOf(FocusAboutX, minOf(compactSide + 18f, heightDp * 0.68f), compactSide - FocusAboutX - 8f),
             coverFull = floatArrayOf(0f, 0f, side, side),
@@ -777,8 +793,8 @@ fun focusStageGeometry(
                 far = floatArrayOf(1f, 1f, 0f, 0f),
                 patternScale = scale,
                 general = true,
-                calmX = floatArrayOf(lyricLeftDp - 60f, widthDp),
-                pivotDp = floatArrayOf(lyricLeftDp - 20f, heightDp * 0.54f),
+                calmX = floatArrayOf(lyricX - 60f, widthDp),
+                pivotDp = floatArrayOf(lyricX - 20f, heightDp * 0.54f),
                 dir = -1f,
                 sideFeather = TwoColumnSideFeather,
                 readable = ArtFirstReadable,
@@ -789,10 +805,10 @@ fun focusStageGeometry(
                 flowTear = TwoColumnFlowTear,
             ),
             frame = FocusLyricFrame(
-                winTop = if (lyricsTopDp.isNaN()) 96f else lyricsTopDp + 14f,
+                winTop = top,
                 winBottom = bottom,
                 row1 = bottom - 24f,
-                lyricX = lyricLeftDp,
+                lyricX = lyricX,
                 lyricWidth = lyricWidthDp,
                 dir = -1f,
                 edgeFade = 1f,

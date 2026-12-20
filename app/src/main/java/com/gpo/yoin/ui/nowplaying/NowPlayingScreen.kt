@@ -6967,7 +6967,8 @@ private fun FocusInkAbout(host: FocusInkHost, state: NowPlayingUiState.Playing, 
     val rect = host.aboutBlock ?: return
     val up by remember(host) { derivedStateOf { host.poolActive && host.stageProgress > 0.001f } }
     if (!up) return
-    val items = rememberNowPlayingSpineItems(state, aboutUiState)
+    val credits = rememberNowPlayingSpineItems(state, aboutUiState)
+    val items = remember(credits) { credits.sortedBy { it.label.length + it.value.length } }
     if (items.isEmpty()) return
     val style = MaterialTheme.typography.labelLarge
     val lineDp = with(LocalDensity.current) { style.lineHeight.toDp() } + FocusAboutLineGap
@@ -6988,7 +6989,7 @@ private fun FocusInkAbout(host: FocusInkHost, state: NowPlayingUiState.Playing, 
     Box(
         modifier = Modifier
             .offset { IntOffset((rect[0].dp - FocusWetPad).roundToPx(), (rect[1].dp - FocusWetPadV).roundToPx()) }
-            .width(rect[2].dp + FocusWetPad * 2)
+            .width(minOf(rect[2].dp, 360.dp) + FocusWetPad * 2)
             .graphicsLayer {
                 val p = ((host.stageProgress - FocusSpineFrom) / (1f - FocusSpineFrom)).coerceIn(0f, 1f)
                 // the centred composition (no lyrics) keeps the cover and the title alone (YOI-47)
@@ -7019,7 +7020,7 @@ private fun FocusInkAbout(host: FocusInkHost, state: NowPlayingUiState.Playing, 
     }
 }
 
-private const val FocusAboutMaxRows = 6
+private const val FocusAboutMaxRows = 2
 private val FocusAboutLineGap = 2.dp
 private const val FocusAboutPageMs = 9_000L
 private const val FocusAboutFadeMs = 900

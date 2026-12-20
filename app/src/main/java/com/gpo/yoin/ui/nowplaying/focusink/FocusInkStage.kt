@@ -346,9 +346,14 @@ fun FocusInkStage(
     // The original Focus lyric type: the current line in GoogleSansFlexRounded SemiBold, the rest in
     // GoogleSansFlex Normal, resolved the way the app's own list resolves them (CJK falls back to the
     // system CJK font at that weight), at the list's sp sizes (they follow the font scale).
-    val screenWidthDp = LocalWindowInfo.current.containerSize.width / density.density
+    val window = LocalWindowInfo.current.containerSize
+    val screenWidthDp = window.width / density.density
     val column = host.lyricColumn
-    val lyricWidthDp = (if (column.second.isNaN()) screenWidthDp - 48f else column.second).coerceAtLeast(120f)
+    val lyricWidthDp = when {
+        column.second.isNaN() -> screenWidthDp - 48f
+        host.twoColumn -> focusWideLyricWidth(screenWidthDp, window.height / density.density, column.second)
+        else -> column.second
+    }.coerceAtLeast(120f)
     state.lyricWidthDp = lyricWidthDp
     val activeSizeDp = (focusActiveSize(lyricWidthDp) * density.fontScale).toFloat()
     val fonts = LocalFontFamilyResolver.current
