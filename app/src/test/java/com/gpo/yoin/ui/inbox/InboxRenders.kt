@@ -72,7 +72,7 @@ import org.robolectric.annotation.GraphicsMode
  * the real Library page with the Inbox chip on, over fixed rows. On a phone (412dp) light and dark, in Chinese:
  * the list with an entry opened, its end (the footnote), the full Inbox (the oldest dissolving, the red mark), the
  * capacity page, the empty Inbox, the "+" sheet (ways in, the paste field after a clipboard with no link, a pasted
- * link kept, a scanned barcode, 听歌识曲's microphone rationale, listening, identifying, the song found and nothing
+ * link kept, a scanned barcode (and MusicBrainz not reached), 听歌识曲's microphone rationale, listening, identifying, the song found and nothing
  * found) and the Open in Yoin
  * card with 加入收件箱 and after it; on a tablet in portrait (800dp) and landscape (1280dp); and the full pair in
  * English. Files: `<YOIN_RENDER_OUT>/inbox-<frame>-<theme>-<screen>.png`.
@@ -90,7 +90,7 @@ class InboxRenders {
 
     private var screen by mutableStateOf(Screen.List)
 
-    enum class Screen { List, ListEnd, Full, Capacity, Empty, Sheet, SheetTyped, SheetTextReading, SheetTextFound, SheetTextNone, SheetPicture, SheetPasteField, SheetPasted, SheetBarcode, Card, CardAdded, SwipeArchivePull, SwipeArchiveArmed, SwipeAddArmed, Archived, ArchiveNote, CapacityDebug, SheetIdentify, RecognizeRationale, RecognizeListening, RecognizeQuiet, RecognizeGatherEarly, RecognizeGatherLate, RecognizeFound, RecognizeNoMatch }
+    enum class Screen { List, ListEnd, Full, Capacity, Empty, Sheet, SheetTyped, SheetTextReading, SheetTextFound, SheetTextNone, SheetTextFailed, SheetPicture, SheetPasteField, SheetPasted, SheetBarcode, SheetBarcodeFailed, Card, CardAdded, SwipeArchivePull, SwipeArchiveArmed, SwipeAddArmed, Archived, ArchiveNote, CapacityDebug, SheetIdentify, RecognizeRationale, RecognizeListening, RecognizeQuiet, RecognizeGatherEarly, RecognizeGatherLate, RecognizeFound, RecognizeNoMatch }
 
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
     @Test fun phoneLight() = render("phone", "light", 412, 915, Screen.entries)
@@ -219,9 +219,11 @@ class InboxRenders {
                         Screen.SheetTextReading -> { { Sheet(textSheet(InboxTextState.Reading(TYPED))) } }
                         Screen.SheetTextFound -> { { Sheet(textSheet(InboxTextState.Found(TYPED, textHits(cover)))) } }
                         Screen.SheetTextNone -> { { Sheet(textSheet(InboxTextState.None("周末的歌"))) } }
+                        Screen.SheetTextFailed -> { { Sheet(textSheet(InboxTextState.Failed(TYPED))) } }
                         Screen.SheetPicture -> { { Sheet(InboxSheetState(open = true, canRecognize = true, mode = InboxSheetMode.Picture)) } }
                         Screen.SheetPasted -> { { Sheet(pastedSheet(cover)) } }
                         Screen.SheetBarcode -> { { Sheet(barcodeSheet(cover)) } }
+                        Screen.SheetBarcodeFailed -> { { Sheet(barcodeSheet(cover).copy(barcode = InboxBarcodeState.Failed("0880882472926"), barcodeOrigin = InboxOrigin.Picked)) } }
                         Screen.SheetIdentify -> { { Sheet(InboxSheetState(open = true, canRecognize = true)) } }
                         Screen.RecognizeRationale -> { { Sheet(recognizeSheet(InboxRecognizeState.Rationale)) } }
                         Screen.RecognizeListening -> { { RecognizeSheet(recognizeSheet(InboxRecognizeState.Listening), level = .45f) } }

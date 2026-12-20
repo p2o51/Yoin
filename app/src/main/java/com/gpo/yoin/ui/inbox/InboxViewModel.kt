@@ -120,8 +120,9 @@ class InboxViewModel internal constructor(
     /** Pictures put in from the drop area (YOI-97): 选图片's picks, a pasted picture. Null: not kept. */
     private val keepImages: (suspend (List<InboxImages.SharedImage>, InboxOrigin) -> List<InboxImages.Imported>)? = null,
     /**
-     * The songs typed or pasted words name (YOI-146: [InboxImages.songsInText], the pictures' own path); null when
-     * Gemini Nano waits for Yoin on screen or no account answered. Null: words are only searched for.
+     * The songs typed or pasted words name (YOI-146: [InboxImages.songsInText], the pictures' own path); null (or a
+     * throw) when the look-up didn't go through: Gemini Nano waits for Yoin on screen, or no account answered in
+     * time. Null: words are only searched for.
      */
     private val songsInText: (suspend (String) -> List<ImageSong>?)? = null,
     /** A photo's or a picked picture's code, read before it is kept (YOI-146: tide code, then album barcode). */
@@ -652,7 +653,8 @@ class InboxViewModel internal constructor(
     /**
      * Words that were no link and no song list: the songs they name, picked out as a picture's text is (Gemini Nano,
      * else the AI service in Settings, else the rules) and looked for in every account; the sheet lists them to add.
-     * None found (or none could be asked for): Library's search for the words is offered.
+     * None found: Library's search for the words is offered. The look-up not gone through (no account answered, or
+     * not in time) is no "none found": the sheet says it couldn't connect, with 重试 ([retryTyped]).
      */
     private fun readText(text: String) {
         textJob?.cancel()
@@ -663,24 +665,33 @@ class InboxViewModel internal constructor(
                 emptyList()
             } else {
                 try {
-                    read(text).orEmpty()
+                    read(text)
                 } catch (c: CancellationException) {
                     throw c
                 } catch (_: Exception) {
-                    emptyList()
+                    null
                 }
             }
             val active = activeProfileId.value
             val source = activeSource.value
-            val hits = songs
+            val hits = songs.orEmpty()
                 .filter { it.found || it.state == ImageSong.REVIEW }
                 .sortedByDescending { it.found }
                 .take(MAX_TEXT_HITS)
                 .map { typedHit(it, active, source) }
-            _sheet.update {
-                if (it.mode != InboxSheetMode.Text) it else it.copy(text = if (hits.isEmpty()) InboxTextState.None(text) else InboxTextState.Found(text, hits))
+            val next = when {
+                songs == null -> InboxTextState.Failed(text)
+                hits.isEmpty() -> InboxTextState.None(text)
+                else -> InboxTextState.Found(text, hits)
             }
+            _sheet.update { if (it.mode != InboxSheetMode.Text) it else it.copy(text = next) }
         }
+    }
+
+    /** 重试 after a look-up that didn't go through: the same words asked again. */
+    fun retryTyped() {
+        val failed = _sheet.value.text as? InboxTextState.Failed ?: return
+        readText(failed.text)
     }
 
     /** No song in the words: Library's search for them (the sheet goes). */
@@ -688,6 +699,7 @@ class InboxViewModel internal constructor(
         val words = when (val text = _sheet.value.text) {
             is InboxTextState.None -> text.text
             is InboxTextState.Found -> text.text
+            is InboxTextState.Failed -> text.text
             else -> return
         }
         closeSheet()
@@ -761,7 +773,7 @@ class InboxViewModel internal constructor(
                 null
             }
             when (code) {
-                is InboxPictureCode.Barcode -> onBarcode(code.code)
+                is InboxPictureCode.Barcode -> onBarcode(code.code, origin)
                 // The tide code's look-up isn't on main yet (draft PR #673): kept as a picture meanwhile.
                 is InboxPictureCode.Tide, null -> {
                     keepPictures(images, origin)
@@ -836,25 +848,31 @@ class InboxViewModel internal constructor(
         viewModelScope.launch { coordinator.add(hit.draft) }
     }
 
-    /** A barcode read off an album: its release, as an album to add. */
-    fun onBarcode(code: String) {
+    /**
+     * A barcode read off an album ([origin]: the picture's, a photo or 选图片's pick): its release, as an album to add.
+     * MusicBrainz not reached (offline, timed out, a server error) is no "no album": [InboxBarcodeState.Failed], with
+     * 重试 ([retryBarcode]).
+     */
+    fun onBarcode(code: String, origin: InboxOrigin? = _sheet.value.barcodeOrigin) {
         barcodeJob?.cancel()
-        _sheet.update { it.copy(mode = InboxSheetMode.Barcode, barcode = InboxBarcodeState.Looking(code)) }
+        _sheet.update { it.copy(mode = InboxSheetMode.Barcode, barcode = InboxBarcodeState.Looking(code), barcodeOrigin = origin) }
         barcodeJob = viewModelScope.launch {
-            val release = try {
-                barcodeLookup(code)
+            val next = try {
+                val release = barcodeLookup(code)
+                if (release == null) InboxBarcodeState.None(code) else InboxBarcodeState.Found(code, barcodeHit(code, release))
             } catch (c: CancellationException) {
                 throw c
             } catch (_: Exception) {
-                null
-            }
-            val next = if (release == null) {
-                InboxBarcodeState.None(code)
-            } else {
-                InboxBarcodeState.Found(code, barcodeHit(code, release))
+                InboxBarcodeState.Failed(code)
             }
             _sheet.update { it.copy(barcode = next) }
         }
+    }
+
+    /** 重试 after MusicBrainz couldn't be reached: the same code looked up again. */
+    fun retryBarcode() {
+        val failed = _sheet.value.barcode as? InboxBarcodeState.Failed ?: return
+        onBarcode(failed.code)
     }
 
     // ── 听歌识曲 ─────────────────────────────────────────────────────────────────────────────────────

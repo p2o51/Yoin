@@ -325,6 +325,9 @@ sealed interface InboxTextState {
     data class Found(val text: String, val hits: List<InboxHitUi>) : InboxTextState
 
     data class None(val text: String) : InboxTextState
+
+    /** The look-up didn't go through (no account answered, or not in time): 重试 asks again. */
+    data class Failed(val text: String) : InboxTextState
 }
 
 /**
@@ -410,6 +413,9 @@ sealed interface InboxBarcodeState {
     data class Found(val code: String, val hit: InboxHitUi) : InboxBarcodeState
 
     data class None(val code: String) : InboxBarcodeState
+
+    /** MusicBrainz couldn't be reached (or answered with an error): 重试 asks again. */
+    data class Failed(val code: String) : InboxBarcodeState
 }
 
 @Immutable
@@ -425,6 +431,8 @@ data class InboxSheetState(
     /** The pasted link, kept: what [InboxSheetMode.Link] shows (as sharing a link in does). */
     val shared: ShareToInboxState? = null,
     val barcode: InboxBarcodeState = InboxBarcodeState.Idle,
+    /** Where [barcode]'s picture came from: 选图片's pick ([InboxOrigin.Picked]) offers 选图片 again, a photo 重新拍照. */
+    val barcodeOrigin: InboxOrigin? = null,
     /** 识别歌曲 is offered: a recognizer is built in and a developer token is in hand. */
     val canRecognize: Boolean = false,
     val recognize: InboxRecognizeState = InboxRecognizeState.Idle,

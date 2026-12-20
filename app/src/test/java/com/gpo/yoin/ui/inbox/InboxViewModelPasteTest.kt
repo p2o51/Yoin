@@ -18,6 +18,7 @@ import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.openin.OpenInWay
+import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
@@ -81,6 +82,9 @@ class InboxViewModelPasteTest {
     private val kept = mutableListOf<Pair<Int, InboxOrigin>>()
     private val barcodes = mutableListOf<String>()
 
+    /** What MusicBrainz answers for a barcode (null: no album; a throw: not reached). */
+    private var release: suspend (String) -> BarcodeRelease? = { null }
+
     private fun viewModel(scope: CoroutineScope): InboxViewModel {
         val coordinator = InboxCoordinator(
             scope = scope,
@@ -100,7 +104,7 @@ class InboxViewModelPasteTest {
             activeSource = MutableStateFlow(null),
             barcodeLookup = { code ->
                 barcodes += code
-                null
+                release(code)
             },
             notices = AppNotices(),
             shareLink = { text ->
@@ -215,7 +219,87 @@ class InboxViewModelPasteTest {
         assertEquals(InboxSheetMode.Pick, vm.sheet.value.mode)
     }
 
+    @Test
+    fun should_sayItCouldntConnect_notNoSong_when_theLookUpDidntGoThrough_and_retry() = runTest {
+        val asked = mutableListOf<String>()
+        songsInText = { text ->
+            asked += text
+            when (asked.size) {
+                // Offline, a server error: a throw.
+                1 -> throw java.io.IOException("offline")
+                // No account answered, or not in time: null.
+                2 -> null
+                else -> emptyList()
+            }
+        }
+        val vm = viewModel(backgroundScope)
+        backgroundScope.launch { vm.sheet.collect {} }
+        vm.openSheet()
+
+        vm.pasteLink("that Ajala song", fromField = true)
+        advanceUntilIdle()
+        assertEquals(InboxTextState.Failed("that Ajala song"), vm.sheet.value.text)
+
+        vm.retryTyped()
+        advanceUntilIdle()
+        assertEquals(InboxTextState.Failed("that Ajala song"), vm.sheet.value.text)
+
+        vm.retryTyped()
+        advanceUntilIdle()
+        assertEquals(listOf("that Ajala song", "that Ajala song", "that Ajala song"), asked)
+        assertEquals("reached, nothing found", InboxTextState.None("that Ajala song"), vm.sheet.value.text)
+    }
+
+    @Test
+    fun should_stillOfferYoinSearch_after_aLookUpThatDidntGoThrough() = runTest {
+        songsInText = { null }
+        val vm = viewModel(backgroundScope)
+        backgroundScope.launch { vm.sheet.collect {} }
+        vm.openSheet()
+
+        vm.pasteLink("that Ajala song", fromField = true)
+        advanceUntilIdle()
+        assertEquals(InboxTextState.Failed("that Ajala song"), vm.sheet.value.text)
+        vm.searchTyped()
+        assertEquals(listOf("that Ajala song"), searchedInYoin)
+        assertFalse(vm.sheet.value.open)
+    }
+
     // ── pictures from the sheet (YOI-146) ──────────────────────────────────────────────────────────────
+
+    @Test
+    fun should_sayItCouldntConnect_notNoAlbum_when_musicBrainzFails_and_retry() = runTest {
+        pictureCode = InboxPictureCode.Barcode("0602445789011")
+        release = { throw java.io.IOException("MusicBrainz 503") }
+        val vm = viewModel(backgroundScope)
+        backgroundScope.launch { vm.sheet.collect {} }
+        vm.openSheet()
+
+        vm.takePictures(listOf(picture("pick.jpg")), InboxOrigin.Picked)
+        advanceUntilIdle()
+        assertEquals(InboxBarcodeState.Failed("0602445789011"), vm.sheet.value.barcode)
+        assertEquals(InboxOrigin.Picked, vm.sheet.value.barcodeOrigin)
+
+        release = { null }
+        vm.retryBarcode()
+        advanceUntilIdle()
+        assertEquals(listOf("0602445789011", "0602445789011"), barcodes)
+        assertEquals("reached, no album", InboxBarcodeState.None("0602445789011"), vm.sheet.value.barcode)
+        assertEquals("the retry keeps where the picture came from", InboxOrigin.Picked, vm.sheet.value.barcodeOrigin)
+    }
+
+    @Test
+    fun should_rememberThatTheBarcodeCameFromAPhoto() = runTest {
+        pictureCode = InboxPictureCode.Barcode("0602445789011")
+        val vm = viewModel(backgroundScope)
+        backgroundScope.launch { vm.sheet.collect {} }
+        vm.openSheet()
+
+        vm.takePictures(listOf(picture("photo.jpg")), InboxOrigin.Camera)
+        advanceUntilIdle()
+        assertEquals(InboxBarcodeState.None("0602445789011"), vm.sheet.value.barcode)
+        assertEquals(InboxOrigin.Camera, vm.sheet.value.barcodeOrigin)
+    }
 
     @Test
     fun should_lookTheAlbumUp_when_aPhotoHoldsABarcode() = runTest {

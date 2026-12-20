@@ -368,7 +368,8 @@ class InboxImages(
      * The songs typed or pasted [text] names (YOI-146: the "+" sheet's field, words that were no link and no song
      * list): the picture's own path with the text standing in for what was read — the names picked out by [names]
      * (Gemini Nano, else the AI service in Settings, else the rules), then looked for in every account by [finder].
-     * Null when Gemini Nano will answer only with Yoin on screen, or no account could be asked.
+     * Null when the look-up didn't go through: Gemini Nano will answer only with Yoin on screen, or no account
+     * answered in time. No account at all to look in is nothing found (empty), not a look-up to try again.
      */
     suspend fun songsInText(text: String): List<ImageSong>? {
         val lines = text.lines().map(String::trim).filter(String::isNotEmpty)
@@ -378,6 +379,7 @@ class InboxImages(
         val candidates = names.read(read)?.candidates ?: return null
         if (candidates.isEmpty()) return emptyList()
         return withTimeoutOrNull(lookupTimeoutMs) { finder.find(candidates, read.text) }
+            ?: if (finder.hasAccounts()) null else emptyList()
     }
 
     /**

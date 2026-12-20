@@ -91,8 +91,12 @@ class InboxImagesWorkTest {
     /** How many times an account was asked for. */
     private val accountAsked = AtomicInteger()
 
+    /** The listener's accounts (none: signed in nowhere). */
+    @Volatile
+    private var profiles = listOf(testProfile(id = "nav", provider = MediaId.PROVIDER_SUBSONIC))
+
     private val accounts = object : InboxAccounts {
-        override suspend fun profiles(): List<Profile> = listOf(testProfile(id = "nav", provider = MediaId.PROVIDER_SUBSONIC))
+        override suspend fun profiles(): List<Profile> = profiles
         override fun activeProfileId(): String = "nav"
         override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? = when (reach.also { accountAsked.incrementAndGet() }) {
             Reach.Yes -> block(nav)
@@ -217,6 +221,26 @@ class InboxImagesWorkTest {
         images.recheck(id)
         waitFor("looked for again") { state(id) == InboxImageRow.SONGS_CHECKED }
         assertEquals(2, namesAsked.get())
+    }
+
+    // ---- Typed words (the "+" sheet's field): a look-up that didn't go through isn't "no song" ----
+
+    @Test
+    fun should_answerNull_forTypedWords_when_noAccountAnswersOrInTime() = runBlocking {
+        val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }))
+        reach = Reach.No
+        assertNull("not reached", images.songsInText("Lemon by 米津玄師"))
+        reach = Reach.Hangs
+        assertNull("not in time", images.songsInText("Lemon by 米津玄師"))
+        reach = Reach.Yes
+        assertEquals(listOf(ImageSong.FOUND), images.songsInText("Lemon by 米津玄師")?.map { it.state })
+    }
+
+    @Test
+    fun should_answerNoSongs_forTypedWords_when_thereIsNoAccountToLookIn() = runBlocking {
+        profiles = emptyList()
+        val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }))
+        assertEquals("nothing to look in is no failure to retry", emptyList<ImageSong>(), images.songsInText("Lemon by 米津玄師"))
     }
 
     @Test

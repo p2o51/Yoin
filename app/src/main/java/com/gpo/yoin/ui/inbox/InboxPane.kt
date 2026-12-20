@@ -73,6 +73,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -413,6 +414,7 @@ internal fun InboxPane(
                 )
             }
         }
+        val addFocus = rememberFocusOnReturn(addVisible)
         AnimatedVisibility(
             visible = addVisible,
             enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
@@ -437,6 +439,7 @@ internal fun InboxPane(
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier
+                    .focusRequester(addFocus)
                     .handPointer()
                     .demoTarget("inboxAdd"),
             )

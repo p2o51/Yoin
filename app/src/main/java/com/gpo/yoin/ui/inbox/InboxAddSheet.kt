@@ -54,6 +54,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinButtonDefaults
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.OutlinedButton
@@ -94,6 +95,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.annotation.StringRes
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
@@ -104,6 +113,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import com.gpo.yoin.R
+import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
@@ -142,6 +152,9 @@ internal fun InboxAddSheet(
     onPickAudio: (() -> Unit)? = null,
     onSearchTyped: () -> Unit = {},
     onBackToPick: () -> Unit = {},
+    // 重试 after a look-up that didn't go through: the typed words' songs, a barcode's album.
+    onRetryTyped: () -> Unit = {},
+    onRetryBarcode: () -> Unit = {},
     onIdentify: (micGranted: Boolean) -> Unit = {},
     onMicPermission: (granted: Boolean, canAskAgain: Boolean) -> Unit = { _, _ -> },
     onCancelRecognition: () -> Unit = {},
@@ -246,6 +259,8 @@ internal fun InboxAddSheet(
             onPickAudio = onPickAudio,
             onSearchTyped = onSearchTyped,
             onBackToPick = onBackToPick,
+            onRetryTyped = onRetryTyped,
+            onRetryBarcode = onRetryBarcode,
             onPasteTyping = onPasteTyping,
             onOpenShared = onOpenShared,
             textListActions = textListActions,
@@ -350,6 +365,8 @@ internal fun InboxAddSheetContent(
     onPickAudio: (() -> Unit)? = null,
     onSearchTyped: () -> Unit = {},
     onBackToPick: () -> Unit = {},
+    onRetryTyped: () -> Unit = {},
+    onRetryBarcode: () -> Unit = {},
     // What the field holds to begin with (renders).
     initialText: String = "",
     onDone: () -> Unit = {},
@@ -403,7 +420,7 @@ internal fun InboxAddSheetContent(
                     onPickImages = onPickImages,
                     onPickAudio = onPickAudio,
                 )
-                InboxSheetMode.Text -> TextContent(state.text, onAdd = onAdd, onSearch = onSearchTyped, onBack = onBackToPick)
+                InboxSheetMode.Text -> TextContent(state.text, onAdd = onAdd, onSearch = onSearchTyped, onBack = onBackToPick, onRetry = onRetryTyped)
                 InboxSheetMode.Picture -> PictureContent()
                 // The pasted link, kept: the share sheet's receipt, as sharing the link in shows it, and it leaves as
                 // that one does ([LeaveWhenIdle]: 2.5 s settled and untouched), the new row then in view.
@@ -432,7 +449,17 @@ internal fun InboxAddSheetContent(
                 InboxSheetMode.TextList -> state.textList?.let { draft ->
                     InboxTextListContent(draft = draft, actions = textListActions, modifier = Modifier.padding(top = 8.dp))
                 }
-                InboxSheetMode.Barcode -> BarcodeContent(state.barcode, onAdd, onTakePhoto)
+                InboxSheetMode.Barcode -> BarcodeContent(
+                    barcode = state.barcode,
+                    onAdd = onAdd,
+                    onRetry = onRetryBarcode,
+                    // Again the way the picture came: 选图片's pick offers 选图片, a photo 重新拍照.
+                    again = if (state.barcodeOrigin == InboxOrigin.Picked) {
+                        onPickImages?.let { BarcodeAgain(YoinSymbols.Image, R.string.inbox_sheet_pick, it) }
+                    } else {
+                        onTakePhoto?.let { BarcodeAgain(YoinSymbols.Camera, R.string.inbox_add_take_again, it) }
+                    },
+                )
                 InboxSheetMode.Recognize -> InboxRecognizeContent(
                     state = state.recognize,
                     visuals = visuals ?: rememberRecognizeVisuals(),
@@ -644,7 +671,13 @@ private fun TextWay(
                         cursorBrush = SolidColor(colors.badge),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { submit() }),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                        // A hardware Enter is the keyboard's Done (Shift+Enter still breaks the line): taken here, it
+                        // neither breaks the line nor reaches the screen under the sheet.
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { event ->
+                            if (!event.isSubmitKey()) return@onPreviewKeyEvent false
+                            if (event.type == KeyEventType.KeyDown) submit()
+                            true
+                        },
                     )
                 }
                 Spacer(Modifier.width(4.dp))
@@ -726,11 +759,18 @@ private const val TEXT_MAX_LINES = 4
  * way Library's search for the words is there, and ← goes back to them.
  */
 @Composable
-private fun TextContent(text: InboxTextState, onAdd: (InboxHitUi) -> Unit, onSearch: () -> Unit, onBack: () -> Unit) {
+private fun TextContent(
+    text: InboxTextState,
+    onAdd: (InboxHitUi) -> Unit,
+    onSearch: () -> Unit,
+    onBack: () -> Unit,
+    onRetry: () -> Unit,
+) {
     val words = when (text) {
         is InboxTextState.Reading -> text.text
         is InboxTextState.Found -> text.text
         is InboxTextState.None -> text.text
+        is InboxTextState.Failed -> text.text
         InboxTextState.Idle -> ""
     }
     Column(Modifier.fillMaxWidth()) {
@@ -757,8 +797,9 @@ private fun TextContent(text: InboxTextState, onAdd: (InboxHitUi) -> Unit, onSea
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
             )
+            is InboxTextState.Failed -> LookUpFailed(onRetry)
         }
-        if (text is InboxTextState.Found || text is InboxTextState.None) {
+        if (text is InboxTextState.Found || text is InboxTextState.None || text is InboxTextState.Failed) {
             TextButton(onClick = onSearch, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).handPointer()) {
                 Icon(YoinSymbols.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -837,9 +878,9 @@ private fun HitRow(hit: InboxHitUi, onAdd: (InboxHitUi) -> Unit) {
     }
 }
 
-/** What a photographed barcode led to: looking it up, the album it names (to add), or nothing (take another). */
+/** What a barcode led to: looking it up, the album it names (to add), nothing, or no answer (重试); then another picture. */
 @Composable
-private fun BarcodeContent(barcode: InboxBarcodeState, onAdd: (InboxHitUi) -> Unit, onTakePhoto: (() -> Unit)?) {
+private fun BarcodeContent(barcode: InboxBarcodeState, onAdd: (InboxHitUi) -> Unit, onRetry: () -> Unit, again: BarcodeAgain?) {
     val haptics = rememberYoinHaptics()
     Column(Modifier.fillMaxWidth()) {
         SheetTitle(stringResource(R.string.inbox_add_barcode_title))
@@ -847,6 +888,7 @@ private fun BarcodeContent(barcode: InboxBarcodeState, onAdd: (InboxHitUi) -> Un
             is InboxBarcodeState.Looking -> barcode.code
             is InboxBarcodeState.Found -> barcode.code
             is InboxBarcodeState.None -> barcode.code
+            is InboxBarcodeState.Failed -> barcode.code
             InboxBarcodeState.Idle -> null
         }
         if (code != null) {
@@ -879,23 +921,55 @@ private fun BarcodeContent(barcode: InboxBarcodeState, onAdd: (InboxHitUi) -> Un
                 )
                 Spacer(Modifier.height(12.dp))
             }
+            is InboxBarcodeState.Failed -> LookUpFailed(onRetry)
         }
-        if (barcode !is InboxBarcodeState.Looking && onTakePhoto != null) {
+        if (barcode !is InboxBarcodeState.Looking && again != null) {
             OutlinedButton(
                 onClick = {
                     haptics.performClick()
-                    onTakePhoto()
+                    again.onClick()
                 },
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 360.dp).fillMaxWidth().handPointer(),
             ) {
-                Icon(YoinSymbols.Camera, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(again.icon, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.inbox_add_take_again))
+                Text(stringResource(again.label))
             }
         }
     }
 }
+
+/** The barcode page's way to another picture: the way the last one came (选图片 again, or 重新拍照). */
+private class BarcodeAgain(val icon: androidx.compose.ui.graphics.vector.ImageVector, @StringRes val label: Int, val onClick: () -> Unit)
+
+/** A look-up that didn't go through (offline, timed out, a server error): 无法连接，请重试。 and 重试, as a file's 识别 says it. */
+@Composable
+private fun LookUpFailed(onRetry: () -> Unit) {
+    val haptics = rememberYoinHaptics()
+    Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+        Text(
+            stringResource(R.string.inbox_file_offline),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        Spacer(Modifier.height(12.dp))
+        YoinFilledTonalButton(
+            onClick = {
+                haptics.performClick()
+                onRetry()
+            },
+            contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
+            modifier = Modifier.handPointer(),
+        ) {
+            Text(stringResource(R.string.inbox_identify_retry))
+        }
+    }
+}
+
+/** Enter (or the number pad's), without Shift: the field's submit. */
+internal fun KeyEvent.isSubmitKey(): Boolean = (key == Key.Enter || key == Key.NumPadEnter) && !isShiftPressed
 
 @Preview(showBackground = true)
 @Composable
