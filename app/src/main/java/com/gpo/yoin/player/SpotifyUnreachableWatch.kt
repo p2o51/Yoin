@@ -374,6 +374,9 @@ internal const val SPOTIFY_WAKE_GRACE_MS = 8_000L
 /** Per-attempt connect timeout while Spotify is waking or a start is parked. */
 internal const val SPOTIFY_CONNECT_ATTEMPT_TIMEOUT_MS = 4_000L
 
+/** Timed-out connects in a row before App Remote is reset (cached session dropped, every bind undone). */
+internal const val SPOTIFY_CONNECT_TIMEOUTS_BEFORE_RESET = 3
+
 /** Maximum connect attempts for a parked start after showing the asleep hint (~45 s total). */
 internal const val SPOTIFY_HELD_RETRY_MAX = 14
 

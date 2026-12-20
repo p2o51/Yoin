@@ -20,11 +20,14 @@ import io.mockk.mockk
  * When [answers] is true (the default), connects succeed immediately unless [holdConnects]
  * is enabled. When [answers] is false, connects fail with [failWith], queue while
  * [holdConnects] is true, or stay silent (simulating an asleep Spotify app).
+ * [aborted] counts attempts torn down before they connected; [resets] counts hard resets.
  */
 internal class FakeAppRemote(
     var answers: Boolean = true,
 ) : AppRemoteConnector {
     var connects: Int = 0
+    var aborted: Int = 0
+    var resets: Int = 0
     var failWith: Throwable? = null
     var holdConnects: Boolean = false
     var holdStateRead: Boolean = false
@@ -63,14 +66,36 @@ internal class FakeAppRemote(
         }
     }
 
-    override fun connect(context: Context, params: ConnectionParams, listener: Connector.ConnectionListener) {
+    override fun connect(
+        context: Context,
+        params: ConnectionParams,
+        listener: Connector.ConnectionListener,
+    ): AppRemotePendingConnect {
         connects++
+        var settled = false
         when {
             holdConnects -> heldConnects += listener
-            answers -> listener.onConnected(remote)
-            failWith != null -> listener.onFailure(failWith)
+            answers -> {
+                settled = true
+                listener.onConnected(remote)
+            }
+            failWith != null -> {
+                settled = true
+                listener.onFailure(failWith)
+            }
             else -> Unit
         }
+        var abortedOnce = false
+        return AppRemotePendingConnect {
+            if (!settled && !abortedOnce) {
+                abortedOnce = true
+                aborted++
+            }
+        }
+    }
+
+    override fun resetPendingConnects() {
+        resets++
     }
 
     override fun disconnect(remote: SpotifyAppRemote) {

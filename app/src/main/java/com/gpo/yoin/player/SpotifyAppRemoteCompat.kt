@@ -4,26 +4,51 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.Signature
+import android.os.AsyncTask
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import com.spotify.android.appremote.api.ConnectionParams
 import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.SpotifyAppRemote
 import com.spotify.android.appremote.api.error.CouldNotFindSpotifyApp
+import com.spotify.android.appremote.internal.SdkRemoteClientConnector
 import com.spotify.android.appremote.internal.SdkRemoteClientConnectorFactory
 import com.spotify.android.appremote.internal.SpotifyLocator
+import com.spotify.protocol.client.Debug
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Spotify App Remote 0.8.0 still discovers Spotify through GET_SIGNATURES.
  * On newer Android/Spotify signing setups that can fail even when the official
  * app is installed. Resolve the package with modern signing APIs, then hand the
  * verified package name back to the SDK's own connector.
+ *
+ * It also keeps hold of each attempt's [SdkRemoteClientConnector]. The SDK binds Spotify's
+ * service from an AsyncTask, waits up to 30 s for Spotify's handshake and then up to an hour
+ * for its WAMP welcome, and only then hands out a [SpotifyAppRemote]: an attempt Yoin gives up
+ * on before that has no public handle, so its bind would stay up. The connector's own
+ * [SdkRemoteClientConnector.disconnect] unbinds it.
  */
 internal object SpotifyAppRemoteCompat {
     private const val TAG = "SpotifyAppRemoteCompat"
+    private const val SDK_TAG = "SpotifyAppRemoteSdk"
     private const val LOCAL_CONNECTOR_CLASS = "com.spotify.android.appremote.api.LocalConnector"
+
+    /** Abandoned attempts kept for re-unbinding; most settle within the SDK's 30 s handshake wait. */
+    private const val MAX_ABANDONED = 8
+    private const val SDK_LOG_MAX_CHARS = 64
+
+    private val nextConnectId = AtomicInteger()
+    private val unsettledConnects = AtomicInteger()
+    private val sdkLoggerInstalled = AtomicBoolean(false)
+
+    /** Attempts given up on before connecting; their bind may only land after the abort. */
+    private val abandoned = ArrayDeque<TrackedConnect>()
 
     private val knownFingerprintsByPackage = linkedMapOf(
         "com.spotify.music" to setOf(
@@ -44,14 +69,23 @@ internal object SpotifyAppRemoteCompat {
         context: Context,
         params: ConnectionParams,
         listener: Connector.ConnectionListener,
-    ) {
+    ): AppRemotePendingConnect {
+        installSdkLogger()
         val packageName = findVerifiedPackageName(context)
         if (packageName == null) {
             listener.onFailure(CouldNotFindSpotifyApp())
-            return
+            return AppRemotePendingConnect {}
         }
 
-        Log.d(TAG, "connect: using verified Spotify package $packageName")
+        // Only one attempt is ever wanted: unbind any earlier one whose bind landed after its abort.
+        abortAbandonedConnects(reason = "new connect")
+        val tracked = TrackedConnect(nextConnectId.incrementAndGet())
+        Log.d(
+            TAG,
+            "connect #${tracked.id}: using verified Spotify package $packageName " +
+                "(${sdkPoolStats()}, abandoned=${abandonedCount()})",
+        )
+        val trackedListener = tracked.listener(listener)
         runCatching {
             val connectorClass = Class.forName(LOCAL_CONNECTOR_CLASS)
             val constructor = connectorClass.getDeclaredConstructor(
@@ -61,13 +95,151 @@ internal object SpotifyAppRemoteCompat {
             constructor.isAccessible = true
             val connector = constructor.newInstance(
                 FixedSpotifyLocator(packageName),
-                SdkRemoteClientConnectorFactory(),
+                CapturingConnectorFactory(onCreated = { tracked.connector = it }),
             ) as Connector
-            connector.connect(context, params, listener)
+            connector.connect(context, params, trackedListener)
         }.onFailure { error ->
-            Log.w(TAG, "connect: compat connector failed; falling back to SDK locator", error)
-            SpotifyAppRemote.connect(context, params, listener)
+            Log.w(TAG, "connect #${tracked.id}: compat connector failed; falling back to SDK locator", error)
+            SpotifyAppRemote.connect(context, params, trackedListener)
         }
+        return tracked
+    }
+
+    /**
+     * Unbinds every abandoned attempt again: one aborted before its AsyncTask reached
+     * `bindService` binds afterwards. Re-unbinding is harmless; the SDK ignores an unknown connection.
+     */
+    fun abortAbandonedConnects(reason: String): Int {
+        val stale = synchronized(abandoned) { abandoned.toList() }
+        if (stale.isEmpty()) return 0
+        Log.d(TAG, "abortAbandonedConnects($reason): unbinding ${stale.map { "#${it.id}" }}")
+        stale.forEach(TrackedConnect::unbind)
+        return stale.size
+    }
+
+    private fun abandonedCount(): Int = synchronized(abandoned) { abandoned.size }
+
+    /** The SDK's connect runs on this pool; queued work here means a connect never even binds. */
+    @Suppress("DEPRECATION")
+    private fun sdkPoolStats(): String {
+        val pool = AsyncTask.THREAD_POOL_EXECUTOR as? ThreadPoolExecutor ?: return "pool=?"
+        return "pool active=${pool.activeCount}/${pool.poolSize} queued=${pool.queue.size}"
+    }
+
+    /**
+     * Routes the SDK's own connection-stage logs (bind requested, service connected, Spotify's
+     * replies) to logcat, so a hang shows which step never answered. Player traffic is left out.
+     */
+    private fun installSdkLogger() {
+        if (!sdkLoggerInstalled.compareAndSet(false, true)) return
+        // SpotifyAppRemote's static initializer installs its own logger; run it first.
+        runCatching { Class.forName(SpotifyAppRemote::class.java.name, true, SpotifyAppRemote::class.java.classLoader) }
+        Debug.setLogger(SdkStageLogger)
+    }
+
+    private object SdkStageLogger : Debug.Logger {
+        override fun e(throwable: Throwable?, format: String?, vararg args: Any?) {
+            Log.w(SDK_TAG, render(format, args), throwable)
+        }
+
+        override fun d(throwable: Throwable?, format: String?, vararg args: Any?) {
+            if (keep(format)) Log.d(SDK_TAG, render(format, args), throwable)
+        }
+
+        override fun e(format: String?, vararg args: Any?) {
+            Log.w(SDK_TAG, render(format, args))
+        }
+
+        override fun d(format: String?, vararg args: Any?) {
+            if (keep(format)) Log.d(SDK_TAG, render(format, args))
+        }
+
+        // Spotify's messages carry every PlayerState: only the first replies of a pending connect matter.
+        private fun keep(format: String?): Boolean =
+            format?.startsWith("Message from Spotify") != true || unsettledConnects.get() > 0
+
+        private fun render(format: String?, args: Array<out Any?>): String {
+            val text = runCatching { String.format(Locale.US, format.orEmpty(), *args) }.getOrDefault(format.orEmpty())
+            return if (text.length > SDK_LOG_MAX_CHARS) text.take(SDK_LOG_MAX_CHARS) + "..." else text
+        }
+    }
+
+    /** One connect attempt and the SDK connector it created, once [CapturingConnectorFactory] saw it. */
+    private class TrackedConnect(val id: Int) : AppRemotePendingConnect {
+        @Volatile
+        var connector: SdkRemoteClientConnector? = null
+
+        private val startedAt = SystemClock.elapsedRealtime()
+        private val unsettled = AtomicBoolean(true).also { unsettledConnects.incrementAndGet() }
+
+        @Volatile
+        private var connected = false
+
+        @Volatile
+        private var aborted = false
+
+        fun listener(delegate: Connector.ConnectionListener) = object : Connector.ConnectionListener {
+            override fun onConnected(spotifyAppRemote: SpotifyAppRemote) {
+                if (!connected) {
+                    connected = true
+                    settle("connected")
+                }
+                delegate.onConnected(spotifyAppRemote)
+            }
+
+            override fun onFailure(throwable: Throwable) {
+                if (!connected) {
+                    // A failure after the WAMP welcome (not logged in, user status error) leaves the bind up.
+                    connector?.disconnect()
+                    settle("failed with ${throwable.javaClass.simpleName}")
+                }
+                delegate.onFailure(throwable)
+            }
+        }
+
+        override fun abort() {
+            if (connected || aborted) return
+            aborted = true
+            Log.w(
+                TAG,
+                "connect #$id: abandoned after ${elapsedMs()}ms without an answer; unbinding " +
+                    "(sdkConnector=${connector != null}, ${sdkPoolStats()})",
+            )
+            unbind()
+            markSettled()
+            synchronized(abandoned) {
+                abandoned.addLast(this)
+                while (abandoned.size > MAX_ABANDONED) abandoned.removeFirst()
+            }
+        }
+
+        fun unbind() {
+            runCatching { connector?.disconnect() }
+                .onFailure { Log.w(TAG, "connect #$id: unbind failed", it) }
+        }
+
+        private fun settle(outcome: String) {
+            val late = synchronized(abandoned) { abandoned.remove(this) }
+            Log.d(TAG, "connect #$id: $outcome after ${elapsedMs()}ms${if (late) " (already abandoned)" else ""}")
+            markSettled()
+        }
+
+        private fun markSettled() {
+            if (unsettled.compareAndSet(true, false)) unsettledConnects.decrementAndGet()
+        }
+
+        private fun elapsedMs(): Long = SystemClock.elapsedRealtime() - startedAt
+    }
+
+    /** The SDK's own factory, noting the connector it creates so an abandoned attempt can be unbound. */
+    private class CapturingConnectorFactory(
+        private val onCreated: (SdkRemoteClientConnector) -> Unit,
+    ) : SdkRemoteClientConnectorFactory() {
+        override fun newConnector(
+            context: Context,
+            params: ConnectionParams,
+            packageName: String,
+        ): SdkRemoteClientConnector = super.newConnector(context, params, packageName).also(onCreated)
     }
 
     /**
