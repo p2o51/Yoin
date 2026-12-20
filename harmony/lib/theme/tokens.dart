@@ -2081,10 +2081,10 @@ abstract final class DesktopShellTokens {
   static const double barKeyIcon = 20;
   static const double barKeyGap = 2;
 
-  /// The play-mode key in its plain form at the first row's end (a bare glyph, a dot under it when lit).
-  static const double barPlayMode = 32;
-  static const double barPlayModeSplit = 72;
-  static const double barPlayModeIcon = 20;
+  /// Shuffle and repeat at the first row's end (YOI-153): bare glyphs ([barKeyIcon]) in a [barModeKey] box,
+  /// a [barModeDot] dot under the glyph when lit.
+  static const double barModeKey = 32;
+  static const double barModeDot = 4;
 
   /// The times either side of the wave: their least widths and gaps, the length's trailing inset.
   static const double barTimeStartMin = 34;

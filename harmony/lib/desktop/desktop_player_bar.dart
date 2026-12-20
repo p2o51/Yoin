@@ -15,7 +15,6 @@ import '../nowplaying/now_playing_view_model.dart';
 import '../nowplaying/nowplaying_strings.dart';
 import '../nowplaying/playhead_clock.dart';
 import '../nowplaying/rating_and_heart.dart' show formatRating, ratingVerticalFillPath;
-import '../nowplaying/transport.dart' show PlayModeButton;
 import '../nowplaying/wave_progress_bar.dart';
 import '../playback/play_mode.dart';
 import '../playback/playback_controller.dart';
@@ -27,7 +26,6 @@ import '../ui/component/spring_cross_fade.dart';
 import '../ui/shapes/shape_path.dart';
 import 'desktop_layout.dart';
 import 'desktop_rate_hold.dart';
-import 'desktop_shell_frame.dart' show DesktopShellColors;
 import 'desktop_strings.dart';
 import 'desktop_title_row.dart';
 
@@ -102,7 +100,7 @@ class DesktopVolume extends Notifier<double> {
 /// and Android apps): a [DesktopShellTokens.barHeight] room framed [DesktopShellTokens.gap] in from the window.
 ///
 /// - **Left**: Now Playing's two rows — the play key (a pill while playing, a circle while paused; the
-///   width springs) and plain NEXT, the play-mode key at the row's end; under them plain PREVIOUS, the
+///   width springs) and plain NEXT, shuffle and repeat at the row's end; under them plain PREVIOUS, the
 ///   elapsed time, the wave (20 % of the window, 200–340) and the length — then the speaker and its slim
 ///   slider (local to the shell: the player has no output volume; the slider gives way first).
 /// - **Right**, from the window's edge in: the arrow and the cover (a click opens or closes the Now Playing
@@ -249,7 +247,7 @@ class DesktopPlayerBar extends ConsumerWidget {
 
 // ──────────────────────────────────────────────────────────────────────────────────────────── left
 
-/// Now Playing's two rows (prototype .b3-ctl): the play key and NEXT, the play-mode key at the row's end;
+/// Now Playing's two rows (prototype .b3-ctl): the play key and NEXT, shuffle and repeat at the row's end (YOI-153);
 /// below, PREVIOUS, the position, the wave and the length. Greyed and inert with nothing playing.
 class _Transport extends ConsumerWidget {
   const _Transport({required this.state, required this.waveWidth});
@@ -265,6 +263,12 @@ class _Transport extends ConsumerWidget {
     final vm = ref.read(nowPlayingViewModelProvider.notifier);
     final clock = ref.watch(playheadClockProvider);
     final playing = state?.isPlaying ?? false;
+    final mode = state?.playMode ?? PlayMode.defaultMode;
+    final repeatState = mode.isRepeatOne
+        ? strings.repeatOne
+        : mode.isRepeatOff
+        ? strings.repeatOff
+        : strings.repeatAll;
     return IgnorePointer(
       ignoring: state == null,
       child: Opacity(
@@ -298,17 +302,32 @@ class _Transport extends ConsumerWidget {
                       },
                     ),
                     const Spacer(),
-                    // Yoin's one play-mode key (list loop → shuffle → repeat one; hold to split), a bare
-                    // glyph lit with a dot, where the prototype draws shuffle + repeat.
-                    PlayModeButton(
-                      key: const ValueKey('desktop-bar-play-mode'),
-                      height: DesktopShellTokens.barPlayMode,
-                      splitWidth: DesktopShellTokens.barPlayModeSplit,
-                      iconSize: DesktopShellTokens.barPlayModeIcon,
-                      mode: state?.playMode ?? PlayMode.defaultMode,
-                      onSetPlayMode: vm.setPlayMode,
-                      plain: true,
-                      plainGround: DesktopShellColors.of(colors).room,
+                    // Shuffle and repeat, two keys (owner's YOI-18 sketch, YOI-153): each steps its own axis.
+                    _ModeKey(
+                      key: const ValueKey('desktop-bar-shuffle'),
+                      icon: YoinSymbols.shuffle,
+                      label: strings.shuffle,
+                      tooltip: '${strings.shuffle}  ·  Ctrl Alt S',
+                      lit: mode.shuffled,
+                      toggled: mode.shuffled,
+                      onTap: () {
+                        YoinHaptics.tick();
+                        vm.setPlayMode(mode.withShuffle(!mode.shuffled));
+                      },
+                    ),
+                    const SizedBox(width: DesktopShellTokens.barKeyGap),
+                    _ModeKey(
+                      key: const ValueKey('desktop-bar-repeat'),
+                      icon: mode.isRepeatOne ? YoinSymbols.repeatOne : YoinSymbols.repeat,
+                      label: strings.repeat,
+                      tooltip: repeatState,
+                      value: repeatState,
+                      lit: !mode.isRepeatOff,
+                      // off → all → one → off, shuffle kept.
+                      onTap: () {
+                        YoinHaptics.tick();
+                        vm.setPlayMode(mode.nextRepeat());
+                      },
                     ),
                   ],
                 ),
@@ -359,6 +378,116 @@ class _Transport extends ConsumerWidget {
 
 /// A plain glyph key (prototype .b3-i): no fill, a soft wash of the glyph's own colour under the pointer
 /// and while pressed; [height] lets PREVIOUS stay as short as its row.
+/// Shuffle or repeat (YOI-153, as on the Mac and Android): a bare glyph in a [DesktopShellTokens.barModeKey]
+/// box, onSurfaceVariant at rest, primary with a [DesktopShellTokens.barModeDot] dot under it while [lit].
+/// Shuffle is a toggle ([toggled]); repeat, three states, reads its [value].
+class _ModeKey extends StatefulWidget {
+  const _ModeKey({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.lit,
+    required this.onTap,
+    this.toggled,
+    this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String tooltip;
+  final bool lit;
+  final VoidCallback onTap;
+  final bool? toggled;
+  final String? value;
+
+  @override
+  State<_ModeKey> createState() => _ModeKeyState();
+}
+
+class _ModeKeyState extends State<_ModeKey> with SingleTickerProviderStateMixin {
+  late final SpringValue _lit = SpringValue(
+    vsync: this,
+    initial: widget.lit ? 1 : 0,
+    spring: YoinSprings.defaultEffects,
+  );
+
+  @override
+  void didUpdateWidget(_ModeKey oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.lit == widget.lit) return;
+    final target = widget.lit ? 1.0 : 0.0;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _lit.snapTo(target);
+    } else {
+      _lit.animateTo(target);
+    }
+  }
+
+  @override
+  void dispose() {
+    _lit.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    const box = DesktopShellTokens.barModeKey;
+    const dot = DesktopShellTokens.barModeDot;
+    return Tooltip(
+      message: widget.tooltip,
+      child: Semantics(
+        button: true,
+        label: widget.label,
+        toggled: widget.toggled,
+        value: widget.value,
+        excludeSemantics: true,
+        child: AnimatedBuilder(
+          animation: _lit.animation,
+          builder: (context, _) {
+            final lit = _lit.value.clamp(0.0, 1.0);
+            final tint = Color.lerp(colors.onSurfaceVariant, colors.primary, lit)!;
+            return Material(
+              type: MaterialType.transparency,
+              shape: const StadiumBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: widget.onTap,
+                hoverColor: tint.withValues(alpha: DesktopShellTokens.barHoverAlpha),
+                highlightColor: tint.withValues(alpha: DesktopShellTokens.barPressAlpha),
+                splashFactory: NoSplash.splashFactory,
+                child: SizedBox.square(
+                  dimension: box,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Icon(widget.icon, size: DesktopShellTokens.barKeyIcon, color: tint),
+                      // The lit dot, 2 under the glyph's foot.
+                      Positioned(
+                        top: (box + DesktopShellTokens.barKeyIcon) / 2 + 2,
+                        child: Opacity(
+                          key: const ValueKey('desktop-bar-mode-dot'),
+                          opacity: lit,
+                          child: Container(
+                            width: dot,
+                            height: dot,
+                            decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
 class _PlainKey extends StatelessWidget {
   const _PlainKey({
     super.key,

@@ -96,9 +96,9 @@ sealed interface PlayContext {
 }
 
 /**
- * Shuffle × repeat, as on Android (`player/PlayMode.kt`): the bar's one play-mode button steps
- * repeat all → shuffle → shuffle + repeat one → repeat one → repeat all ([next]). [REPEAT_OFF] (play to
- * the end and stop) is the player's own default until the app applies the saved mode.
+ * Shuffle × repeat, as on Android (`player/PlayMode.kt`): the bar's shuffle key and repeat key (YOI-153) and the
+ * menu bar's Shuffle / Repeat each change one axis (`YoinApp.toggleShuffle`, `YoinApp.cycleRepeat`). Shuffle always
+ * loops. [REPEAT_OFF] (play to the end and stop) is the player's own default until the app applies the saved mode.
  */
 enum class PlayMode(val shuffle: Boolean, val repeatOne: Boolean) {
     REPEAT_ALL(shuffle = false, repeatOne = false),
@@ -110,14 +110,6 @@ enum class PlayMode(val shuffle: Boolean, val repeatOne: Boolean) {
 
     /** The queue starts over after its last track. */
     val loops: Boolean get() = this != REPEAT_OFF
-
-    /** The mode the play-mode button's next press moves to. */
-    fun next(): PlayMode = when (this) {
-        REPEAT_ALL -> SHUFFLE
-        SHUFFLE -> SHUFFLE_REPEAT_ONE
-        SHUFFLE_REPEAT_ONE -> REPEAT_ONE
-        REPEAT_ONE, REPEAT_OFF -> REPEAT_ALL
-    }
 }
 
 /**
