@@ -142,6 +142,10 @@ internal class InboxOriginalActions(
     val rename: (rowId: String, title: String, artist: String) -> Unit = { _, _, _ -> },
     val download: (rowId: String) -> Unit = {},
     val openLink: (rowId: String) -> Unit = {},
+    /** 识别 on a file's own audio (YOI-146); null where the build can't recognize files. */
+    val recognize: ((rowId: String) -> Unit)? = null,
+    /** Where a file's 识别 is; null before it has been asked. */
+    val recognition: (rowId: String) -> InboxFileRecognition? = { null },
 )
 
 /** How far a row is pulled (of its width) before letting go adds it; the haptic tick sits on the line. */
@@ -985,6 +989,8 @@ internal fun InboxRow(
                         onArchive = archive,
                         onOpenLink = { actions.openLink(row.id) }.takeIf { original.type == InboxOriginal.Type.NavidromeShare },
                         onOpenTracks = onOpen.takeIf { row.opensTrackList },
+                        onRecognize = actions.recognize?.takeIf { original.type == InboxOriginal.Type.File }?.let { recognize -> { recognize(row.id) } },
+                        recognition = actions.recognition(row.id),
                     )
                     return@AnimatedVisibility
                 }
@@ -1696,6 +1702,8 @@ internal fun originLabel(origin: InboxOrigin, service: String?): String = when (
         ?: stringResource(R.string.inbox_original_file)
     InboxOrigin.Picked -> stringResource(R.string.inbox_source_picked)
     InboxOrigin.Pasted -> stringResource(R.string.inbox_source_pasted)
+    InboxOrigin.Camera -> stringResource(R.string.inbox_source_camera)
+    InboxOrigin.Typed -> stringResource(R.string.inbox_source_typed)
 }
 
 internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
@@ -1709,6 +1717,8 @@ internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
     InboxOrigin.File -> YoinSymbols.MusicNote
     InboxOrigin.Picked -> YoinSymbols.Image
     InboxOrigin.Pasted -> YoinSymbols.Copy
+    InboxOrigin.Camera -> YoinSymbols.Camera
+    InboxOrigin.Typed -> YoinSymbols.Keyboard
 }
 
 /** How long ago something was listed: "Just now" under a minute (never "1 min ago" for something just in). */

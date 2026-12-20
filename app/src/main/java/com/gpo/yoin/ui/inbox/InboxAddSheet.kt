@@ -18,6 +18,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,6 +46,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import com.gpo.yoin.ui.component.YoinButton
@@ -117,17 +120,15 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.tips.demoTarget
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 /**
- * The Inbox's "+": a bottom sheet with the ways in (YOI-63) — paste a link (the clipboard read on the tap, a field
- * when it holds none: for when a music app's share sheet didn't offer Yoin; the link goes in as sharing it does),
- * identify a song playing nearby (听歌识曲: only where a recognizer is built in and ready,
- * [InboxSheetState.canRecognize]) or scan an album's barcode (Google's code scanner, then MusicBrainz for the
- * release). Searching is Library's: a result goes in from its menu. The sheet's content changes in place, its
- * height following on the spatial spring; the sheet's own back and drag close it (and stop a listen).
+ * The Inbox's "+": a bottom sheet with the ways in, in three colours (YOI-146, owner-approved) and files apart —
+ * 图像 (拍照 through the camera app, 选图片 through the photo picker; a picture is read for a tide code, then an album
+ * barcode, then the song names in it), 听歌识曲 (only where a recognizer is built in and ready,
+ * [InboxSheetState.canRecognize]), 链接和文本 (one field to type or paste into: a music link goes in as sharing it does,
+ * a song list opens its confirm page, other words the songs they name), and an audio file. Searching is Library's: a
+ * result goes in from its menu. The sheet's content changes in place, its height following on the spatial spring;
+ * the sheet's own back and drag close it (and stop a listen).
  */
 @Composable
 internal fun InboxAddSheet(
@@ -135,8 +136,13 @@ internal fun InboxAddSheet(
     onDismiss: () -> Unit,
     onPasteText: (text: String?, fromField: Boolean) -> Unit,
     onAdd: (InboxHitUi) -> Unit,
-    onBarcode: (String) -> Unit,
     onModeChange: (InboxSheetMode) -> Unit,
+    // 拍照: the camera app (no permission of Yoin's); null where the device has no camera.
+    onTakePhoto: (() -> Unit)? = null,
+    // 选音频文件: the system file picker for audio; null offers none.
+    onPickAudio: (() -> Unit)? = null,
+    onSearchTyped: () -> Unit = {},
+    onBackToPick: () -> Unit = {},
     onIdentify: (micGranted: Boolean) -> Unit = {},
     onMicPermission: (granted: Boolean, canAskAgain: Boolean) -> Unit = { _, _ -> },
     onCancelRecognition: () -> Unit = {},
@@ -211,6 +217,8 @@ internal fun InboxAddSheet(
     val hideThenDismiss: () -> Unit = {
         scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
     }
+    // Done in the view model (a picture kept, a file in): the sheet sinks as its own close does.
+    LaunchedEffect(state.leaving) { if (state.leaving) hideThenDismiss() }
     YoinModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -233,20 +241,18 @@ internal fun InboxAddSheet(
                 }
             },
             onPasteText = { onPasteText(it, true) },
-            // The picker covers the sheet; the sheet goes as it opens, the pictures landing in the list.
-            onPickImages = onPickImages?.let { pick ->
-                {
-                    pick()
-                    hideThenDismiss()
-                }
-            },
+            // The picker and the camera cover the sheet; it stays under them, for a barcode's album to show in.
+            onPickImages = onPickImages,
+            onTakePhoto = onTakePhoto,
+            onPickAudio = onPickAudio,
+            onSearchTyped = onSearchTyped,
+            onBackToPick = onBackToPick,
             onPasteTyping = onPasteTyping,
             onOpenShared = onOpenShared,
             textListActions = textListActions,
             onDone = hideThenDismiss,
             autoLeave = true,
             onAdd = onAdd,
-            onScan = { launchInboxBarcodeScan(context, onBarcode) },
             onModeChange = onModeChange,
             onIdentify = { onIdentify(micGranted()) },
             onAllowMic = { micRequest.launch(Manifest.permission.RECORD_AUDIO) },
@@ -318,23 +324,13 @@ internal fun readClipboardImage(context: Context): android.net.Uri? {
 }
 
 /**
- * The clipboard's text, read now (on 粘贴链接's tap, never ahead of it); null when it holds none or can't be read.
+ * The clipboard's text, read now (on 粘贴's tap, never ahead of it); null when it holds none or can't be read.
  */
 internal fun readClipboardText(context: Context): String? {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return null
     return runCatching {
         clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
     }.getOrNull()?.takeIf(String::isNotBlank)
-}
-
-/** Google's code scanner for an album's EAN / UPC; [onCode] gets what it read (nothing when cancelled). */
-internal fun launchInboxBarcodeScan(context: Context, onCode: (String) -> Unit) {
-    val options = GmsBarcodeScannerOptions.Builder()
-        .setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E)
-        .build()
-    GmsBarcodeScanning.getClient(context, options)
-        .startScan()
-        .addOnSuccessListener { barcode -> barcode.rawValue?.takeIf(String::isNotBlank)?.let(onCode) }
 }
 
 /** The sheet's content, on its own so previews and renders can draw it in place. */
@@ -344,7 +340,6 @@ internal fun InboxAddSheetContent(
     onPaste: () -> Unit,
     onPasteText: (String) -> Unit,
     onAdd: (InboxHitUi) -> Unit,
-    onScan: () -> Unit,
     onModeChange: (InboxSheetMode) -> Unit,
     modifier: Modifier = Modifier,
     autoFocus: Boolean = true,
@@ -352,6 +347,12 @@ internal fun InboxAddSheetContent(
     onOpenShared: () -> Unit = {},
     textListActions: InboxTextListActions = InboxTextListActions(),
     onPickImages: (() -> Unit)? = null,
+    onTakePhoto: (() -> Unit)? = null,
+    onPickAudio: (() -> Unit)? = null,
+    onSearchTyped: () -> Unit = {},
+    onBackToPick: () -> Unit = {},
+    // What the field holds to begin with (renders).
+    initialText: String = "",
     onDone: () -> Unit = {},
     // The receipt leaves on its own once settled (off in renders and previews, which hold a still frame).
     autoLeave: Boolean = false,
@@ -369,6 +370,8 @@ internal fun InboxAddSheetContent(
 ) {
     // While recognizing, the whole sheet is the field (its dots, and the found cover's cells flying in).
     val field = if (visuals != null && state.mode == InboxSheetMode.Recognize) Modifier.recognizeField(visuals, colors) else Modifier
+    // The field's words, kept while the sheet shows what they came to (back to them with ←).
+    var typed by rememberSaveable { mutableStateOf(initialText) }
     Column(modifier.then(field).then(contentModifier).fillMaxWidth().padding(bottom = 16.dp)) {
         dragHandle?.invoke()
         AnimatedContent(
@@ -390,14 +393,19 @@ internal fun InboxAddSheetContent(
             when (mode) {
                 InboxSheetMode.Pick -> PickContent(
                     state = state,
+                    text = typed,
+                    onTextChange = { typed = it },
                     onPaste = onPaste,
                     onPasteText = onPasteText,
                     onPasteTyping = onPasteTyping,
                     autoFocus = autoFocus,
-                    onScan = onScan,
+                    onTakePhoto = onTakePhoto,
                     onIdentify = onIdentify,
                     onPickImages = onPickImages,
+                    onPickAudio = onPickAudio,
                 )
+                InboxSheetMode.Text -> TextContent(state.text, onAdd = onAdd, onSearch = onSearchTyped, onBack = onBackToPick)
+                InboxSheetMode.Picture -> PictureContent()
                 // The pasted link, kept: the share sheet's receipt, as sharing the link in shows it, and it leaves as
                 // that one does ([LeaveWhenIdle]: 2.5 s settled and untouched), the new row then in view.
                 InboxSheetMode.Link -> {
@@ -425,7 +433,7 @@ internal fun InboxAddSheetContent(
                 InboxSheetMode.TextList -> state.textList?.let { draft ->
                     InboxTextListContent(draft = draft, actions = textListActions, modifier = Modifier.padding(top = 8.dp))
                 }
-                InboxSheetMode.Barcode -> BarcodeContent(state.barcode, onAdd, onScan)
+                InboxSheetMode.Barcode -> BarcodeContent(state.barcode, onAdd, onTakePhoto)
                 InboxSheetMode.Recognize -> InboxRecognizeContent(
                     state = state.recognize,
                     visuals = visuals ?: rememberRecognizeVisuals(),
@@ -443,113 +451,221 @@ internal fun InboxAddSheetContent(
 }
 
 @Composable
-internal fun SheetTitle(text: String) {
+internal fun SheetTitle(text: String, modifier: Modifier = Modifier.padding(horizontal = 24.dp)) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleLarge,
         color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 16.dp),
+        modifier = modifier.padding(top = 4.dp, bottom = 16.dp),
     )
 }
 
 @Composable
 private fun PickContent(
     state: InboxSheetState,
+    text: String,
+    onTextChange: (String) -> Unit,
     onPaste: () -> Unit,
     onPasteText: (String) -> Unit,
     onPasteTyping: () -> Unit,
     autoFocus: Boolean,
-    onScan: () -> Unit,
+    onTakePhoto: (() -> Unit)?,
     onIdentify: () -> Unit,
     onPickImages: (() -> Unit)?,
+    onPickAudio: (() -> Unit)?,
 ) {
     val haptics = rememberYoinHaptics()
-    Column {
-        SheetTitle(stringResource(R.string.inbox_sheet_title))
-        PasteLink(
-            field = state.pasteField,
-            problem = state.pasteProblem,
-            services = state.linkServices,
-            onPaste = {
-                haptics.performClick()
-                onPaste()
-            },
-            onPasteText = onPasteText,
-            onTyping = onPasteTyping,
-            autoFocus = autoFocus,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-        Spacer(Modifier.height(16.dp))
-        if (onPickImages != null) {
-            WayTile(
-                icon = YoinSymbols.Image,
-                title = stringResource(R.string.inbox_sheet_pick),
-                hint = stringResource(R.string.inbox_sheet_pick_hint),
-                onClick = {
-                    haptics.performClick()
-                    onPickImages()
-                },
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth(),
-            )
+    val click: (() -> Unit) -> () -> Unit = { action ->
+        {
+            haptics.performClick()
+            action()
         }
-        // Offered once a recognizer is ready (its developer token fetched): grows in, the sheet following.
+    }
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        SheetTitle(stringResource(R.string.inbox_sheet_title), Modifier.padding(horizontal = 8.dp))
+        // 图像: the camera and the photos, one colour.
+        if (onTakePhoto != null || onPickImages != null) {
+            val image = WayColors.image()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onTakePhoto != null) {
+                    WayTile(YoinSymbols.Camera, stringResource(R.string.inbox_add_take_photo), image, click(onTakePhoto), Modifier.weight(1f))
+                }
+                if (onPickImages != null) {
+                    WayTile(YoinSymbols.Image, stringResource(R.string.inbox_sheet_pick), image, click(onPickImages), Modifier.weight(1f))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        // 听歌识曲, its own colour: offered once a recognizer is ready (its developer token fetched), growing in.
         AnimatedVisibility(
             visible = state.canRecognize,
             enter = YoinMotion.expandVertically(role = YoinMotionRole.Expressive) + YoinMotion.fadeIn(role = YoinMotionRole.Standard),
             exit = YoinMotion.shrinkVertically(role = YoinMotionRole.Expressive) + YoinMotion.fadeOut(role = YoinMotionRole.Standard),
         ) {
             WayTile(
-                icon = YoinSymbols.Mic,
-                title = stringResource(R.string.inbox_sheet_identify),
-                hint = stringResource(R.string.inbox_sheet_identify_hint),
-                onClick = {
-                    haptics.performClick()
-                    onIdentify()
-                },
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth(),
+                YoinSymbols.Mic,
+                stringResource(R.string.inbox_sheet_identify),
+                WayColors.recognize(),
+                click(onIdentify),
+                Modifier.padding(bottom = 8.dp).fillMaxWidth(),
             )
         }
-        WayTile(
-            icon = YoinSymbols.Qr,
-            title = stringResource(R.string.inbox_sheet_scan),
-            hint = stringResource(R.string.inbox_sheet_scan_hint),
-            onClick = {
-                haptics.performClick()
-                onScan()
+        // 链接和文本: one field, typed or pasted into.
+        TextWay(
+            text = text,
+            onTextChange = {
+                onTextChange(it)
+                onPasteTyping()
             },
-            modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+            problem = state.pasteProblem,
+            services = state.linkServices,
+            onPaste = click(onPaste),
+            onSubmit = onPasteText,
+            autoFocus = autoFocus && state.pasteField,
         )
+        // 文件, apart and quieter.
+        if (onPickAudio != null) {
+            Spacer(Modifier.height(12.dp))
+            FileWay(click(onPickAudio))
+        }
         Spacer(Modifier.height(8.dp))
     }
 }
 
+/** A colour group of the ways in (YOI-146): the tile, its content, and its shaped badge. */
+@androidx.compose.runtime.Immutable
+internal class WayColors(val container: Color, val content: Color, val badge: Color, val onBadge: Color) {
+    companion object {
+        /** 图像 (拍照, 选图片). */
+        @Composable
+        fun image() = MaterialTheme.colorScheme.let { WayColors(it.primaryContainer, it.onPrimaryContainer, it.primary, it.onPrimary) }
+
+        /** 听歌识曲. */
+        @Composable
+        fun recognize() = MaterialTheme.colorScheme.let { WayColors(it.tertiaryContainer, it.onTertiaryContainer, it.tertiary, it.onTertiary) }
+
+        /** 链接和文本. */
+        @Composable
+        fun text() = MaterialTheme.colorScheme.let { WayColors(it.secondaryContainer, it.onSecondaryContainer, it.secondary, it.onSecondary) }
+    }
+}
+
+/** A way in: its shaped badge and its name, on its group's colour. */
+@Composable
+private fun WayTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    colors: WayColors,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = YoinContainerShapes.Card,
+        color = colors.container,
+        contentColor = colors.content,
+        modifier = modifier.heightIn(min = WayHeight).handPointer(),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            WayBadge(icon, colors)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WayBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, colors: WayColors) {
+    Box(
+        Modifier.size(BadgeSize).background(colors.badge, MaterialShapes.Cookie4Sided.toShape()),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = colors.onBadge, modifier = Modifier.size(24.dp))
+    }
+}
+
 /**
- * 粘贴链接 (YOI-63), the small way in: a pill that reads the clipboard when tapped; when that held no music link
- * ([field]) it is a field to paste one into instead, saying why ([problem]). Under it, one line of the services
- * whose links Yoin reads ([services]: the link parser's, less those turned off in Magic links).
+ * 链接和文本: a field to type or paste into, on its group's colour. Empty, its end is 粘贴 (the clipboard read on the
+ * tap: a link goes straight in, a copied picture as a picture); with words, 加入 (the keyboard's Done too). What was
+ * wrong with the last paste under it, then the line of services whose links Yoin reads ([services]).
  */
 @Composable
-private fun PasteLink(
-    field: Boolean,
+private fun TextWay(
+    text: String,
+    onTextChange: (String) -> Unit,
     problem: InboxPasteProblem?,
     services: List<YoinMusicLinkService>,
     onPaste: () -> Unit,
-    onPasteText: (String) -> Unit,
-    onTyping: () -> Unit,
+    onSubmit: (String) -> Unit,
     autoFocus: Boolean,
-    modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxWidth()) {
-        AnimatedContent(
-            targetState = field,
-            transitionSpec = {
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard)
-                    .togetherWith(YoinMotion.fadeOut(role = YoinMotionRole.Standard))
-                    .using(SizeTransform(clip = false))
-            },
-            label = "inboxPaste",
-        ) { open ->
-            if (open) PasteField(onPasteText, onTyping, autoFocus) else PastePill(onPaste)
+    val haptics = rememberYoinHaptics()
+    val colors = WayColors.text()
+    val focus = remember { FocusRequester() }
+    if (autoFocus) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val submit = {
+        if (text.isNotBlank()) {
+            haptics.performConfirm()
+            onSubmit(text)
+        }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Surface(
+            shape = YoinContainerShapes.Card,
+            color = colors.container,
+            contentColor = colors.content,
+            modifier = Modifier.fillMaxWidth().heightIn(min = WayHeight).demoTarget("inboxPaste"),
+        ) {
+            Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                WayBadge(YoinSymbols.Link, colors)
+                Spacer(Modifier.width(12.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (text.isEmpty()) {
+                        Text(
+                            stringResource(R.string.inbox_add_text_hint),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.content.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = text,
+                        onValueChange = onTextChange,
+                        maxLines = TEXT_MAX_LINES,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.content),
+                        cursorBrush = SolidColor(colors.badge),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                AnimatedContent(
+                    targetState = text.isBlank(),
+                    transitionSpec = {
+                        YoinMotion.fadeIn(role = YoinMotionRole.Standard)
+                            .togetherWith(YoinMotion.fadeOut(role = YoinMotionRole.Standard))
+                            .using(SizeTransform(clip = false))
+                    },
+                    label = "inboxTextEnd",
+                ) { empty ->
+                    if (empty) {
+                        IconButton(onClick = onPaste, modifier = Modifier.handPointer()) {
+                            Icon(YoinSymbols.Copy, contentDescription = stringResource(R.string.inbox_add_paste), tint = colors.content)
+                        }
+                    } else {
+                        FilledTonalIconButton(onClick = submit, modifier = Modifier.handPointer()) {
+                            Icon(YoinSymbols.Add, contentDescription = stringResource(R.string.inbox_sheet_add))
+                        }
+                    }
+                }
+            }
         }
         AnimatedVisibility(
             visible = problem != null,
@@ -560,7 +676,7 @@ private fun PasteLink(
             Text(
                 text = stringResource(
                     when (said) {
-                        InboxPasteProblem.ClipboardHasNoLink -> R.string.inbox_sheet_paste_clipboard_empty
+                        InboxPasteProblem.ClipboardEmpty -> R.string.inbox_add_clipboard_empty
                         InboxPasteProblem.NoLink -> R.string.inbox_sheet_paste_no_link
                         InboxPasteProblem.OwnServer -> R.string.share_inbox_own_server_body
                         InboxPasteProblem.NeedsPublicShare -> R.string.share_inbox_needs_public
@@ -568,9 +684,9 @@ private fun PasteLink(
                     },
                 ),
                 style = MaterialTheme.typography.bodySmall,
-                color = if (said != InboxPasteProblem.ClipboardHasNoLink) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (said != InboxPasteProblem.ClipboardEmpty) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
-                    .padding(start = 16.dp, end = 16.dp, top = 6.dp)
+                    .padding(start = 8.dp, end = 8.dp, top = 6.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
@@ -579,8 +695,150 @@ private fun PasteLink(
                 text = linkSourcesText(services),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp),
             )
+        }
+    }
+}
+
+/** 文件: an audio file from the device, a quiet row of its own under the three groups. */
+@Composable
+private fun FileWay(onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = YoinShapeTokens.Full,
+        color = scheme.surfaceContainerHighest,
+        contentColor = scheme.onSurface,
+        modifier = Modifier.fillMaxWidth().heightIn(min = FileHeight).handPointer(),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(YoinSymbols.MusicNote, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(stringResource(R.string.inbox_add_pick_audio), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+private val WayHeight = 72.dp
+private val BadgeSize = 48.dp
+private val FileHeight = 48.dp
+
+/** The field grows to this many lines (a pasted list), then scrolls. */
+private const val TEXT_MAX_LINES = 4
+
+/**
+ * What words typed into the field came to: the songs they name, each to add (已在收件箱 once in), or none; either
+ * way Library's search for the words is there, and ← goes back to them.
+ */
+@Composable
+private fun TextContent(text: InboxTextState, onAdd: (InboxHitUi) -> Unit, onSearch: () -> Unit, onBack: () -> Unit) {
+    val words = when (text) {
+        is InboxTextState.Reading -> text.text
+        is InboxTextState.Found -> text.text
+        is InboxTextState.None -> text.text
+        InboxTextState.Idle -> ""
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 8.dp, end = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.handPointer()) {
+                Icon(YoinSymbols.Back, contentDescription = stringResource(R.string.inbox_add_back), tint = MaterialTheme.colorScheme.onSurface)
+            }
+            Text(
+                stringResource(R.string.inbox_add_text_quoted, words.trim().replace('\n', ' ')),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        when (text) {
+            is InboxTextState.Reading, InboxTextState.Idle -> Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
+                YoinLoadingIndicator()
+            }
+            is InboxTextState.Found -> text.hits.forEach { hit -> HitRow(hit, onAdd) }
+            is InboxTextState.None -> Text(
+                stringResource(R.string.inbox_add_text_none),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        if (text is InboxTextState.Found || text is InboxTextState.None) {
+            TextButton(onClick = onSearch, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).handPointer()) {
+                Icon(YoinSymbols.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.inbox_image_yoin_search))
+            }
+        }
+    }
+}
+
+/** A photo just taken or a picture picked, being read for a code before it is kept. */
+@Composable
+private fun PictureContent() {
+    Column(Modifier.fillMaxWidth()) {
+        SheetTitle(stringResource(R.string.inbox_add_reading_picture))
+        Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
+            YoinLoadingIndicator()
+        }
+    }
+}
+
+/** A song or album to add: its cover, name and line, then 加入收件箱 (已在收件箱 once it is). */
+@Composable
+private fun HitRow(hit: InboxHitUi, onAdd: (InboxHitUi) -> Unit) {
+    val haptics = rememberYoinHaptics()
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(60.dp)) {
+            WidgetBackdropArtwork(
+                model = hit.coverUrl,
+                kind = if (hit.kind == com.gpo.yoin.data.inbox.InboxKind.Album) WidgetShapeKind.Album else WidgetShapeKind.Song,
+                contentDescription = hit.title,
+                extractBackdropColors = true,
+                pressMorph = false,
+                requestSizePx = 200,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(hit.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (hit.line.isNotBlank()) {
+                Text(
+                    hit.line,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        if (hit.inInbox) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(YoinSymbols.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    stringResource(R.string.inbox_sheet_added),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        } else {
+            YoinButton(
+                onClick = {
+                    haptics.performConfirm()
+                    onAdd(hit)
+                },
+                contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
+                modifier = Modifier.handPointer(),
+            ) {
+                Text(stringResource(R.string.inbox_sheet_add))
+            }
         }
     }
 }
@@ -621,127 +879,12 @@ internal fun linkSourcesLine(enabled: List<YoinMusicLinkService>): LinkSourcesLi
     return LinkSourcesLine(named, more = ordered.size - named.size, total = ordered.size)
 }
 
-/** The pill: 粘贴链接, read from the clipboard on the tap. */
+/** What a photographed barcode led to: looking it up, the album it names (to add), or nothing (take another). */
 @Composable
-private fun PastePill(onPaste: () -> Unit) {
-    Surface(
-        onClick = onPaste,
-        shape = YoinShapeTokens.Full,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.fillMaxWidth().heightIn(min = PasteHeight).handPointer().demoTarget("inboxPaste"),
-    ) {
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(YoinSymbols.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(12.dp))
-            Text(
-                stringResource(R.string.inbox_sheet_paste),
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-/** The field the pill becomes when the clipboard had no link: paste one, then add it (the keyboard's Done too). */
-@Composable
-private fun PasteField(onPasteText: (String) -> Unit, onTyping: () -> Unit, autoFocus: Boolean) {
-    val haptics = rememberYoinHaptics()
-    val focus = remember { FocusRequester() }
-    if (autoFocus) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    var text by rememberSaveable { mutableStateOf("") }
-    val submit = {
-        if (text.isNotBlank()) {
-            haptics.performConfirm()
-            onPasteText(text)
-        }
-    }
-    Surface(
-        shape = YoinShapeTokens.Full,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        modifier = Modifier.fillMaxWidth().heightIn(min = PasteHeight),
-    ) {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(YoinSymbols.Link, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(12.dp))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (text.isEmpty()) {
-                    Text(
-                        stringResource(R.string.inbox_sheet_paste_hint),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                BasicTextField(
-                    value = text,
-                    onValueChange = {
-                        text = it
-                        onTyping()
-                    },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                )
-            }
-            FilledTonalIconButton(
-                onClick = submit,
-                enabled = text.isNotBlank(),
-                modifier = Modifier.handPointer(),
-            ) {
-                Icon(YoinSymbols.Add, contentDescription = stringResource(R.string.inbox_sheet_add))
-            }
-        }
-    }
-}
-
-/** The paste pill's height: smaller than the ways in below it. */
-private val PasteHeight = 48.dp
-
-/** A way in: a shaped badge, its name and a hint, on the secondary container. */
-@Composable
-private fun WayTile(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    hint: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val content = MaterialTheme.colorScheme.onSecondaryContainer
-    Surface(
-        onClick = onClick,
-        shape = YoinContainerShapes.Card,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = content,
-        modifier = modifier.heightIn(min = 96.dp).handPointer(),
-    ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(56.dp).background(MaterialTheme.colorScheme.secondary, MaterialShapes.Cookie4Sided.toShape()),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondary, modifier = Modifier.size(28.dp))
-            }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-                Text(hint, style = MaterialTheme.typography.bodySmall, color = content.copy(alpha = 0.78f))
-            }
-        }
-    }
-}
-
-/** What a scanned barcode led to: looking it up, the album it names (to add), or nothing (scan again). */
-@Composable
-private fun BarcodeContent(barcode: InboxBarcodeState, onAdd: (InboxHitUi) -> Unit, onScan: () -> Unit) {
+private fun BarcodeContent(barcode: InboxBarcodeState, onAdd: (InboxHitUi) -> Unit, onTakePhoto: (() -> Unit)?) {
     val haptics = rememberYoinHaptics()
     Column(Modifier.fillMaxWidth()) {
-        SheetTitle(stringResource(R.string.inbox_sheet_scan))
+        SheetTitle(stringResource(R.string.inbox_add_barcode_title))
         val code = when (barcode) {
             is InboxBarcodeState.Looking -> barcode.code
             is InboxBarcodeState.Found -> barcode.code
@@ -769,65 +912,7 @@ private fun BarcodeContent(barcode: InboxBarcodeState, onAdd: (InboxHitUi) -> Un
             ) {
                 YoinLoadingIndicator()
             }
-            is InboxBarcodeState.Found -> {
-                Text(
-                    stringResource(R.string.inbox_sheet_barcode_found),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                )
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val hit = barcode.hit
-                    Box(Modifier.size(60.dp)) {
-                        WidgetBackdropArtwork(
-                            model = hit.coverUrl,
-                            kind = WidgetShapeKind.Album,
-                            contentDescription = hit.title,
-                            extractBackdropColors = true,
-                            pressMorph = false,
-                            requestSizePx = 200,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(hit.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            hit.line,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    if (hit.inInbox) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(YoinSymbols.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                stringResource(R.string.inbox_sheet_added),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    } else {
-                        YoinButton(
-                            onClick = {
-                                haptics.performConfirm()
-                                onAdd(hit)
-                            },
-                            contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
-                            modifier = Modifier.handPointer(),
-                        ) {
-                            Text(stringResource(R.string.inbox_sheet_add))
-                        }
-                    }
-                }
-            }
+            is InboxBarcodeState.Found -> HitRow(barcode.hit, onAdd)
             is InboxBarcodeState.None -> Column(Modifier.padding(horizontal = 24.dp)) {
                 Text(
                     stringResource(R.string.inbox_sheet_barcode_none),
@@ -837,18 +922,18 @@ private fun BarcodeContent(barcode: InboxBarcodeState, onAdd: (InboxHitUi) -> Un
                 Spacer(Modifier.height(12.dp))
             }
         }
-        if (barcode !is InboxBarcodeState.Looking) {
+        if (barcode !is InboxBarcodeState.Looking && onTakePhoto != null) {
             OutlinedButton(
                 onClick = {
                     haptics.performClick()
-                    onScan()
+                    onTakePhoto()
                 },
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 360.dp).fillMaxWidth().handPointer(),
             ) {
-                Icon(YoinSymbols.Qr, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(YoinSymbols.Camera, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.inbox_sheet_scan_again))
+                Text(stringResource(R.string.inbox_add_take_again))
             }
         }
     }
@@ -863,7 +948,6 @@ private fun InboxAddSheetPreview() {
             onPaste = {},
             onPasteText = {},
             onAdd = {},
-            onScan = {},
             onModeChange = {},
             autoFocus = false,
         )

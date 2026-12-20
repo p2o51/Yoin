@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Inbox's "+" sheet by source (YOI-146): 图像 (camera, pictures), 听歌识曲, 链接和文本, and files. -->
+<resources>
+    <string name="inbox_add_take_photo">Take photo</string>
+    <string name="inbox_add_text_hint">Link or text</string>
+    <string name="inbox_add_paste">Paste</string>
+    <string name="inbox_add_clipboard_empty">The clipboard is empty.</string>
+    <string name="inbox_add_pick_audio">Pick an audio file</string>
+    <string name="inbox_add_back">Back</string>
+    <string name="inbox_add_text_quoted">“%1$s”</string>
+    <string name="inbox_add_text_none">No song found</string>
+    <string name="inbox_add_reading_picture">Reading the picture</string>
+    <string name="inbox_add_barcode_title">Album barcode</string>
+    <string name="inbox_add_take_again">Take another</string>
+    <string name="inbox_add_file_failed">Couldn\'t add that file.</string>
+    <string name="inbox_source_camera">From the camera</string>
+    <string name="inbox_source_typed">Typed</string>
+    <!-- 识别 on an audio file's page. -->
+    <string name="inbox_file_identify">Identify</string>
+    <string name="inbox_file_identifying">Identifying…</string>
+    <string name="inbox_file_identified">Identified</string>
+    <string name="inbox_file_no_match">Couldn\'t identify this song</string>
+    <string name="inbox_file_offline">Couldn\'t connect. Try again.</string>
+    <string name="inbox_file_failed">Couldn\'t read this file</string>
+</resources>

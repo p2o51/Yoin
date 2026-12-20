@@ -21,20 +21,26 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 
-/** A way into the Inbox opened from outside the sheet: the Inbox widget's three keys (YOI-63). */
+/** A way into the Inbox opened from outside the sheet: the Inbox widget's three keys (YOI-63, YOI-146). */
 enum class InboxLaunch {
-    /** 粘贴链接: the clipboard read once Yoin is in front, then kept as a shared link is. */
-    Paste,
+    /** 图像: the sheet open and the camera up (a photo read for a code, then kept). */
+    Camera,
 
-    /** 识别歌曲: the sheet straight into listening (or the microphone's rationale). */
+    /** 听歌识曲: the sheet straight into listening (or the microphone's rationale). */
     Identify,
 
-    /** 扫描专辑条码: Google's code scanner, its album in the sheet. */
-    Scan,
+    /**
+     * 链接和文本: the clipboard read once Yoin is in front and handed in as the sheet's 粘贴 does; nothing on it, the
+     * field ready to type into.
+     */
+    Text,
     ;
 
     companion object {
-        fun parse(name: String?): InboxLaunch? = entries.firstOrNull { it.name == name }
+        /** A key pinned before YOI-146 still sends its old name until the launcher redraws it. */
+        private val legacy = mapOf("Paste" to Text, "Scan" to Camera)
+
+        fun parse(name: String?): InboxLaunch? = entries.firstOrNull { it.name == name } ?: legacy[name]
     }
 }
 
@@ -59,16 +65,18 @@ class InboxLaunches {
 /**
  * Library's Inbox taking the widget's launch: the Inbox chip on ([onShowInbox]), then — with Yoin resumed and its
  * window focused, so the clipboard can be read (Android lets only the app in focus read it) — the sheet opened on
- * that way in. Paste reads the clipboard here, once, as the sheet's own 粘贴链接 does on its tap.
+ * that way in. Text reads the clipboard here, once, as the sheet's own 粘贴 does on its tap; Camera opens the camera
+ * app over the sheet ([onTakePhoto]).
  */
 @Composable
-internal fun TakeInboxLaunch(viewModel: InboxViewModel, onShowInbox: () -> Unit) {
+internal fun TakeInboxLaunch(viewModel: InboxViewModel, onShowInbox: () -> Unit, onTakePhoto: () -> Unit) {
     val context = LocalContext.current
     val launches = (context.applicationContext as? YoinApplication)?.container?.inboxLaunches ?: return
     val pending by launches.pending.collectAsState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val window = LocalWindowInfo.current
     val showInbox by rememberUpdatedState(onShowInbox)
+    val takePhoto by rememberUpdatedState(onTakePhoto)
     LaunchedEffect(pending, lifecycle) {
         val launch = pending ?: return@LaunchedEffect
         showInbox()
@@ -76,7 +84,7 @@ internal fun TakeInboxLaunch(viewModel: InboxViewModel, onShowInbox: () -> Unit)
         snapshotFlow { window.isWindowFocused }.first { it }
         if (!launches.consume(launch)) return@LaunchedEffect
         when (launch) {
-            InboxLaunch.Paste -> {
+            InboxLaunch.Text -> {
                 val text = readClipboardText(context)
                 viewModel.openSheet()
                 viewModel.pasteLink(text)
@@ -85,9 +93,9 @@ internal fun TakeInboxLaunch(viewModel: InboxViewModel, onShowInbox: () -> Unit)
                 micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                     PackageManager.PERMISSION_GRANTED,
             )
-            InboxLaunch.Scan -> {
+            InboxLaunch.Camera -> {
                 viewModel.openSheet()
-                launchInboxBarcodeScan(context, viewModel::onBarcode)
+                takePhoto()
             }
         }
     }

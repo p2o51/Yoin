@@ -90,7 +90,7 @@ class InboxRenders {
 
     private var screen by mutableStateOf(Screen.List)
 
-    enum class Screen { List, ListEnd, Full, Capacity, Empty, Sheet, SheetPasteField, SheetPasted, SheetBarcode, Card, CardAdded, SwipeArchivePull, SwipeArchiveArmed, SwipeAddArmed, Archived, ArchiveNote, CapacityDebug, SheetIdentify, RecognizeRationale, RecognizeListening, RecognizeQuiet, RecognizeGatherEarly, RecognizeGatherLate, RecognizeFound, RecognizeNoMatch }
+    enum class Screen { List, ListEnd, Full, Capacity, Empty, Sheet, SheetTyped, SheetTextReading, SheetTextFound, SheetTextNone, SheetPicture, SheetPasteField, SheetPasted, SheetBarcode, Card, CardAdded, SwipeArchivePull, SwipeArchiveArmed, SwipeAddArmed, Archived, ArchiveNote, CapacityDebug, SheetIdentify, RecognizeRationale, RecognizeListening, RecognizeQuiet, RecognizeGatherEarly, RecognizeGatherLate, RecognizeFound, RecognizeNoMatch }
 
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
     @Test fun phoneLight() = render("phone", "light", 412, 915, Screen.entries)
@@ -214,7 +214,12 @@ class InboxRenders {
                     archiveOpen = shown == Screen.Archived,
                     overlay = when (shown) {
                         Screen.Sheet -> { { Sheet(InboxSheetState(open = true)) } }
-                        Screen.SheetPasteField -> { { Sheet(InboxSheetState(open = true, canRecognize = true, pasteField = true, pasteProblem = InboxPasteProblem.ClipboardHasNoLink)) } }
+                        Screen.SheetPasteField -> { { Sheet(InboxSheetState(open = true, canRecognize = true, pasteField = true, pasteProblem = InboxPasteProblem.ClipboardEmpty)) } }
+                        Screen.SheetTyped -> { { Sheet(InboxSheetState(open = true, canRecognize = true), initialText = "米津玄師 さよーならまたいつか") } }
+                        Screen.SheetTextReading -> { { Sheet(textSheet(InboxTextState.Reading(TYPED))) } }
+                        Screen.SheetTextFound -> { { Sheet(textSheet(InboxTextState.Found(TYPED, textHits(cover)))) } }
+                        Screen.SheetTextNone -> { { Sheet(textSheet(InboxTextState.None("周末的歌"))) } }
+                        Screen.SheetPicture -> { { Sheet(InboxSheetState(open = true, canRecognize = true, mode = InboxSheetMode.Picture)) } }
                         Screen.SheetPasted -> { { Sheet(pastedSheet(cover)) } }
                         Screen.SheetBarcode -> { { Sheet(barcodeSheet(cover)) } }
                         Screen.SheetIdentify -> { { Sheet(InboxSheetState(open = true, canRecognize = true)) } }
@@ -290,7 +295,7 @@ class InboxRenders {
 
     /** The ModalBottomSheet's look, drawn in place (a dialog window can't be captured with the page). */
     @Composable
-    private fun Sheet(state: InboxSheetState) {
+    private fun Sheet(state: InboxSheetState, initialText: String = "") {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))) {
             Surface(
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -298,7 +303,18 @@ class InboxRenders {
                 modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).fillMaxWidth(),
             ) {
                 Box(Modifier.padding(top = 36.dp, bottom = 24.dp)) {
-                    InboxAddSheetContent(state, onPaste = {}, onPasteText = {}, onAdd = {}, onScan = {}, onModeChange = {}, autoFocus = false)
+                    InboxAddSheetContent(
+                        state,
+                        onPaste = {},
+                        onPasteText = {},
+                        onAdd = {},
+                        onModeChange = {},
+                        autoFocus = false,
+                        onTakePhoto = {},
+                        onPickImages = {},
+                        onPickAudio = {},
+                        initialText = initialText,
+                    )
                 }
             }
         }
@@ -339,7 +355,6 @@ class InboxRenders {
                     onPaste = {},
                     onPasteText = {},
                     onAdd = {},
-                    onScan = {},
                     onModeChange = {},
                     autoFocus = false,
                     visuals = visuals,
@@ -383,7 +398,7 @@ class InboxRenders {
     }
 
     internal companion object {
-        val TabletScreens = listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Empty, Screen.Sheet, Screen.SheetIdentify, Screen.SheetPasteField, Screen.SheetPasted, Screen.Archived, Screen.SwipeArchiveArmed, Screen.RecognizeListening, Screen.RecognizeFound)
+        val TabletScreens = listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Empty, Screen.Sheet, Screen.SheetIdentify, Screen.SheetTyped, Screen.SheetTextFound, Screen.SheetPasteField, Screen.SheetPasted, Screen.Archived, Screen.SwipeArchiveArmed, Screen.RecognizeListening, Screen.RecognizeFound)
         const val NOW = 1_764_806_400_000L
         const val MIN = 60_000L
 
@@ -498,6 +513,15 @@ class InboxRenders {
 
         fun foundState(cover: (String, Int) -> String) = InboxRecognizeState.Found(
             hit("r", InboxKind.Song, "Ajala", "Ezra Collective · Where I'm Meant to Be", cover("al0", 3)),
+        )
+
+        const val TYPED = "米津玄師 さよーならまたいつか"
+
+        fun textSheet(text: InboxTextState) = InboxSheetState(open = true, canRecognize = true, mode = InboxSheetMode.Text, text = text)
+
+        fun textHits(cover: (String, Int) -> String) = listOf(
+            hit("t1", InboxKind.Song, "さよーならまたいつか！", "米津玄師", cover("al1", 21)),
+            hit("t2", InboxKind.Song, "さよーならまたいつか！ (Instrumental)", "米津玄師", cover("al1", 21)),
         )
 
         fun barcodeSheet(cover: (String, Int) -> String) = InboxSheetState(

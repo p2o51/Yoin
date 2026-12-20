@@ -190,6 +190,18 @@ internal fun imageUi(row: InboxImageRow, cover: (ImageSong) -> String?): InboxIm
     )
 }
 
+/**
+ * A photo taken or a picture picked in the "+" sheet's 图像 (YOI-146) whose reading found one song for sure and nothing
+ * to check: it is kept as that song — the song leads (on the wall and on its page), the picture a small thumbnail
+ * beside it. Anything else (a screenshot shared in, several songs, none) stays a picture with its page as before.
+ */
+internal fun isSongFirst(origin: InboxOrigin, reading: InboxImageReading, found: Int, review: Int): Boolean =
+    (origin == InboxOrigin.Camera || origin == InboxOrigin.Picked) && reading == InboxImageReading.Done && found == 1 && review == 0
+
+/** The one song a song-first picture is kept as ([isSongFirst]); null for any other row. */
+internal val InboxRowUi.songFirst: InboxStickerUi?
+    get() = image?.takeIf { isSongFirst(origin, it.reading, it.stickers.size, it.reviewCount) }?.stickers?.firstOrNull()
+
 /** Whether a row's entry is what plays now: its cover shows the playing or paused mark. */
 enum class InboxPlayState { Idle, Playing, Paused }
 
@@ -295,10 +307,26 @@ data class InboxUiState(
 }
 
 /**
- * Where the "+" sheet is: its ways in ([Pick]), a scanned barcode's album, 听歌识曲, or a pasted link kept in the
- * Inbox ([Link]: the share sheet's receipt, YOI-63).
+ * Where the "+" sheet is: its ways in ([Pick]), a photographed barcode's album, 听歌识曲, a pasted link kept in the
+ * Inbox ([Link]: the share sheet's receipt, YOI-63), a song list to confirm, the songs typed words name ([Text],
+ * YOI-146), or a photo being read for a code ([Picture], YOI-146).
  */
-enum class InboxSheetMode { Pick, Barcode, Recognize, Link, TextList }
+enum class InboxSheetMode { Pick, Barcode, Recognize, Link, TextList, Text, Picture }
+
+/**
+ * What words typed or pasted into the sheet's field came to when they were no link and no song list (YOI-146): the
+ * songs they name (Gemini Nano, else the AI service in Settings, else the rules; each looked for in every account),
+ * or none (then Library's search for them is offered).
+ */
+sealed interface InboxTextState {
+    data object Idle : InboxTextState
+
+    data class Reading(val text: String) : InboxTextState
+
+    data class Found(val text: String, val hits: List<InboxHitUi>) : InboxTextState
+
+    data class None(val text: String) : InboxTextState
+}
 
 /**
  * A song list split from pasted or shared text (#yoin:#120, Inbox phase 1), on the confirm page before it is kept:
@@ -321,10 +349,10 @@ data class InboxTextSongUi(
 
 /** Why the paste field opened, or what was wrong with what was pasted into it. */
 enum class InboxPasteProblem {
-    /** 粘贴链接 tapped with nothing on the clipboard Yoin reads as a music link. */
-    ClipboardHasNoLink,
+    /** 粘贴 tapped with nothing on the clipboard (no text, no picture). */
+    ClipboardEmpty,
 
-    /** The text pasted into the field has no music link Yoin reads (or its service is turned off). */
+    /** What was handed in has no music link Yoin reads (or its service is turned off), and isn't words to read. */
     NoLink,
 
     /** A share on the listener's own server: in their library already (Inbox phase 2). */
@@ -389,7 +417,10 @@ sealed interface InboxBarcodeState {
 data class InboxSheetState(
     val open: Boolean = false,
     val mode: InboxSheetMode = InboxSheetMode.Pick,
-    /** 粘贴链接 has opened its field (the clipboard had no link); [pasteProblem] says why, null once typing. */
+    /**
+     * The field asks for the keyboard (the widget's 链接和文本 found nothing on the clipboard); [pasteProblem] says
+     * what was wrong with the last paste, null once typing.
+     */
     val pasteField: Boolean = false,
     val pasteProblem: InboxPasteProblem? = null,
     /** The pasted link, kept: what [InboxSheetMode.Link] shows (as sharing a link in does). */
@@ -404,7 +435,27 @@ data class InboxSheetState(
     val quietHint: Boolean = false,
     /** What [InboxSheetMode.TextList] confirms: pasted text that reads as a song list. */
     val textList: InboxTextListDraft? = null,
+    /** What [InboxSheetMode.Text] shows: the songs typed words name. */
+    val text: InboxTextState = InboxTextState.Idle,
+    /** The sheet is done (a picture kept, a file in): it sinks, then closes. */
+    val leaving: Boolean = false,
 )
+
+/** Where 识别 on an entry's own audio file is (YOI-146). */
+enum class InboxFileRecognition {
+    Working,
+
+    /** Found: the entry took the song's name and is being looked for again. */
+    Matched,
+
+    NoMatch,
+
+    /** The matching service couldn't be reached. */
+    Offline,
+
+    /** The file couldn't be read, or the recognizer couldn't start. */
+    Failed,
+}
 
 /** The moments 听歌识曲 marks with a haptic. */
 enum class InboxRecognizeEvent {

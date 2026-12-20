@@ -302,6 +302,93 @@ internal fun InboxImagePiece(
     }
 }
 
+/**
+ * A photo or picked picture kept as the one song found in it (YOI-146, [songFirst]): the song's cover and name lead,
+ * the picture a small print stuck on the cover's corner. A tap opens its page, song first.
+ */
+@Composable
+internal fun InboxSongFirstPiece(
+    row: InboxRowUi,
+    image: InboxImageUi,
+    song: InboxStickerUi,
+    lean: ScrapLean,
+    now: Long,
+    onOpen: () -> Unit,
+    dissolve: () -> Float,
+    dissolvePhase: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val openLabel = stringResource(R.string.inbox_image_open)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .padding(start = PieceRoomSide, end = PieceRoomSide + 4.dp, top = PieceRoomTop, bottom = 8.dp)
+            .graphicsLayer { rotationZ = lean.tilt },
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth().squeezeClick(label = openLabel, onClick = onOpen),
+        ) {
+            Box(Modifier.fillMaxWidth(0.86f).aspectRatio(1f).inboxEdgeDissolve(amount = dissolve, phase = dissolvePhase)) {
+                WidgetBackdropArtwork(
+                    model = song.coverUrl,
+                    kind = InboxKind.Song.shapeKind(),
+                    contentDescription = song.title,
+                    extractBackdropColors = true,
+                    requestSizePx = 256,
+                    pressMorph = false,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(scheme.surfaceContainerHigh)
+                    .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            ) {
+                Text(song.title, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                song.artist?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                    Icon(originIcon(row.origin), contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        ageLabel(((now - row.listedAt) / 60_000L).toInt().coerceAtLeast(0)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (song.saved) {
+                        Icon(YoinSymbols.Check, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
+        }
+        // The picture it was read off: a small print on the cover's corner.
+        AsyncImage(
+            model = File(image.filePath),
+            contentDescription = imageName(image),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 6.dp, y = (-6).dp)
+                .graphicsLayer { rotationZ = 5f }
+                .size(SongFirstThumb)
+                .background(paperColor(), RoundedCornerShape(3.dp))
+                .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
+                .padding(3.dp)
+                .clip(RoundedCornerShape(2.dp)),
+        )
+    }
+}
+
+private val SongFirstThumb = 52.dp
+
 /** The paper a picture is printed on: white by day, a lifted grey at night rather than a black hole. */
 @Composable
 private fun paperColor(): Color = MaterialTheme.colorScheme.let { scheme ->
@@ -484,7 +571,19 @@ internal fun InboxPiece(
         onArchived = onArchive,
         modifier = modifier.graphicsLayer { translationY = -lean.tuck.toPx() },
     ) { commit, _ ->
-        if (image != null) {
+        val song = row.songFirst
+        if (image != null && song != null) {
+            InboxSongFirstPiece(
+                row = row,
+                image = image,
+                song = song,
+                lean = lean,
+                now = now,
+                onOpen = onOpenImage,
+                dissolve = { dissolve },
+                dissolvePhase = dissolvePhase,
+            )
+        } else if (image != null) {
             InboxImagePiece(
                 row = row,
                 image = image,

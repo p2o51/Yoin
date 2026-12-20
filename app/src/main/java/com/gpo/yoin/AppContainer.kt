@@ -316,6 +316,10 @@ class AppContainer(private val context: Context) {
             BuildConfig.FAKE_SONG_RECOGNIZER -> com.gpo.yoin.data.recognition.SongRecognition(
                 ready = { true },
                 newRecognizer = { com.gpo.yoin.data.recognition.FakeSongRecognizer() },
+                file = {
+                    kotlinx.coroutines.delay(1_200L)
+                    com.gpo.yoin.data.recognition.RecognitionState.Match(com.gpo.yoin.data.recognition.FakeSongRecognizer.DEMO_TRACK)
+                },
             )
             com.gpo.yoin.data.inbox.InboxFeatures.RECOGNITION_COMPILED -> com.gpo.yoin.data.recognition.SongRecognition(
                 ready = {
@@ -327,6 +331,7 @@ class AppContainer(private val context: Context) {
                         com.gpo.yoin.data.recognition.shazam.ShazamKitRecognizers.create(context) { tokens.token() },
                     )
                 },
+                file = com.gpo.yoin.data.recognition.shazam.ShazamKitRecognizers.createFile(context) { tokens.token() },
             )
             else -> null
         }

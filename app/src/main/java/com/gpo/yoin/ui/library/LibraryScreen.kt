@@ -320,18 +320,9 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
         }
     }
     val openCapacity = remember(context) { { context.startActivity(InboxCapacityActivity.intent(context)) } }
-    // 选图片 (YOI-97): the system photo picker, no permission asked; up to the most one share keeps.
-    val pickImages = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(
-            com.gpo.yoin.data.inbox.image.InboxImages.MAX_PER_SHARE,
-        ),
-    ) { uris ->
-        viewModel.keepPictures(
-            uris.map { com.gpo.yoin.data.inbox.image.sharedImageOf(context.contentResolver, it) },
-            com.gpo.yoin.data.inbox.InboxOrigin.Picked,
-        )
-    }
-    TakeInboxLaunch(viewModel, onShowInbox = { selected = true })
+    // The sheet's sources (YOI-146): the camera app, the photo picker and the file picker, no permission asked.
+    val sources = com.gpo.yoin.ui.inbox.rememberInboxAddSources(viewModel)
+    TakeInboxLaunch(viewModel, onShowInbox = { selected = true }, onTakePhoto = { sources.takePhoto?.invoke() })
     val chip = LibraryInboxChip(
         selected = selected,
         full = state.full,
@@ -381,13 +372,11 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             InboxAddSheet(
                 state = sheet,
                 onDismiss = viewModel::closeSheet,
-                onPickImages = {
-                    pickImages.launch(
-                        androidx.activity.result.PickVisualMediaRequest(
-                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
-                        ),
-                    )
-                },
+                onPickImages = sources.pickImages,
+                onTakePhoto = sources.takePhoto,
+                onPickAudio = sources.pickAudio,
+                onSearchTyped = viewModel::searchTyped,
+                onBackToPick = viewModel::backToPick,
                 // A copied picture goes in as one; text (a link, a song list) through the sheet's paste.
                 onPastePicture = { picture ->
                     viewModel.keepPictures(
@@ -397,7 +386,6 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
                 },
                 onPasteText = viewModel::pasteLink,
                 onAdd = viewModel::add,
-                onBarcode = viewModel::onBarcode,
                 onModeChange = viewModel::showMode,
                 onIdentify = viewModel::identify,
                 onMicPermission = viewModel::onMicPermission,

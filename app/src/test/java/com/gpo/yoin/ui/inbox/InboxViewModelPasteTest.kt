@@ -10,6 +10,10 @@ import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.inbox.ShareToInboxState
+import com.gpo.yoin.data.inbox.image.ImageSong
+import com.gpo.yoin.data.inbox.image.InboxImages
+import com.gpo.yoin.data.inbox.image.InboxPictureCode
+import com.gpo.yoin.data.inbox.image.InboxPictureCodeReader
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.openin.MusicLinkMetadata
@@ -20,6 +24,7 @@ import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.testutil.MainDispatcherRule
 import com.gpo.yoin.ui.common.AppNotices
+import java.io.ByteArrayInputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,8 +45,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * 粘贴链接 in the Inbox's "+" sheet (YOI-63): the clipboard's text goes through Share to Yoin's pipeline (a fake
- * here), the sheet showing its receipt; no link opens the field and says why; the services line follows Magic links.
+ * 链接和文本 in the Inbox's "+" sheet (YOI-63, YOI-146): pasted or typed text goes through Share to Yoin's pipeline (a
+ * fake here), the sheet showing its receipt; a song list its confirm page; other words the songs they name, or Yoin's
+ * search for them; an empty clipboard says so; the services line follows Magic links. And 图像: a photo or a single
+ * pick is read for a barcode first, else kept as a picture.
  */
 @RunWith(RobolectricTestRunner::class)
 class InboxViewModelPasteTest {
@@ -69,6 +76,13 @@ class InboxViewModelPasteTest {
     @After
     fun tearDown() = database.close()
 
+    /** The songs the fake reader finds in typed words (null: the reader isn't there). */
+    private var songsInText: (suspend (String) -> List<ImageSong>?)? = null
+    private val searchedInYoin = mutableListOf<String>()
+    private var pictureCode: InboxPictureCode? = null
+    private val kept = mutableListOf<Pair<Int, InboxOrigin>>()
+    private val barcodes = mutableListOf<String>()
+
     private fun viewModel(scope: CoroutineScope): InboxViewModel {
         val coordinator = InboxCoordinator(
             scope = scope,
@@ -86,7 +100,10 @@ class InboxViewModelPasteTest {
             profiles = flowOf(emptyList()),
             activeProfileId = MutableStateFlow(null),
             activeSource = MutableStateFlow(null),
-            barcodeLookup = { null },
+            barcodeLookup = { code ->
+                barcodes += code
+                null
+            },
             notices = AppNotices(),
             shareLink = { text ->
                 shared += text
@@ -97,8 +114,17 @@ class InboxViewModelPasteTest {
                 OpenInWay.Routed
             },
             disabledLinkServices = disabled,
+            keepImages = { images, origin ->
+                kept += images.size to origin
+                emptyList()
+            },
+            songsInText = songsInText,
+            pictureCodes = InboxPictureCodeReader { pictureCode },
+            searchInYoin = { searchedInYoin += it },
         )
     }
+
+    private fun picture(name: String) = InboxImages.SharedImage(name, "image/jpeg", 3L) { ByteArrayInputStream(byteArrayOf(1, 2, 3)) }
 
     private val playlist = YoinMusicLinkParser.parse("https://open.spotify.com/playlist/37i9dQZF1DXdbXrPNafg9d")!!
 
@@ -122,30 +148,121 @@ class InboxViewModelPasteTest {
         val sheet = vm.sheet.value
         assertEquals(InboxSheetMode.Pick, sheet.mode)
         assertTrue(sheet.pasteField)
-        assertEquals(InboxPasteProblem.ClipboardHasNoLink, sheet.pasteProblem)
+        assertEquals(InboxPasteProblem.ClipboardEmpty, sheet.pasteProblem)
         assertTrue("nothing to share", shared.isEmpty())
-    }
-
-    @Test
-    fun should_sayNoLink_when_thePastedTextHasNone() = runTest {
-        val vm = viewModel(backgroundScope)
-        backgroundScope.launch { vm.sheet.collect {} }
-        vm.openSheet()
-
-        vm.pasteLink("  a note, not a link  ")
-        advanceUntilIdle()
-        assertEquals(listOf("a note, not a link"), shared)
-        assertEquals(InboxPasteProblem.ClipboardHasNoLink, vm.sheet.value.pasteProblem)
 
         vm.clearPasteProblem()
         advanceUntilIdle()
         assertNull(vm.sheet.value.pasteProblem)
-        assertTrue(vm.sheet.value.pasteField)
+    }
 
-        vm.pasteLink("still not a link", fromField = true)
+    // ── words typed or pasted (YOI-146) ────────────────────────────────────────────────────────────────
+
+    @Test
+    fun should_offerYoinSearch_when_theWordsAreNoLinkAndNameNoSong() = runTest {
+        val vm = viewModel(backgroundScope)
+        backgroundScope.launch { vm.sheet.collect {} }
+        vm.openSheet()
+
+        vm.pasteLink("  a band I heard last night  ", fromField = true)
         advanceUntilIdle()
-        assertEquals(InboxPasteProblem.NoLink, vm.sheet.value.pasteProblem)
+        assertEquals(listOf("a band I heard last night"), shared)
+        assertEquals(InboxSheetMode.Text, vm.sheet.value.mode)
+        assertEquals(InboxTextState.None("a band I heard last night"), vm.sheet.value.text)
+        assertNull("words are no error", vm.sheet.value.pasteProblem)
+
+        vm.searchTyped()
+        advanceUntilIdle()
+        assertEquals(listOf("a band I heard last night"), searchedInYoin)
+        assertFalse(vm.sheet.value.open)
+    }
+
+    @Test
+    fun should_listTheSongsTheWordsName_and_addOneAsTyped() = runTest {
+        val asked = mutableListOf<String>()
+        songsInText = { text ->
+            asked += text
+            listOf(
+                ImageSong("k1", "Ajala", "Ezra Collective", ImageSong.FOUND, profileId = "p1", provider = "subsonic", mediaId = "t1", title = "Ajala", artist = "Ezra Collective", album = "Where I'm Meant to Be"),
+                ImageSong("k2", "Nope", null, ImageSong.NOT_FOUND),
+            )
+        }
+        val vm = viewModel(backgroundScope)
+        backgroundScope.launch { vm.state.collect {} }
+        backgroundScope.launch { vm.sheet.collect {} }
+        vm.openSheet()
+
+        vm.pasteLink("that Ajala song by Ezra Collective", fromField = true)
+        advanceUntilIdle()
+        assertEquals(listOf("that Ajala song by Ezra Collective"), asked)
+        val found = vm.sheet.value.text as InboxTextState.Found
+        val hit = found.hits.single()
+        assertEquals("Ajala", hit.title)
+        assertEquals(InboxOrigin.Typed, hit.draft.origin)
+        assertEquals("p1", hit.draft.known?.profileId)
+
+        vm.add(hit)
+        advanceUntilIdle()
+        val entry = InboxRepository(database).items.first().single().entry
+        assertEquals("Ajala", entry.title)
+        assertEquals(InboxOrigin.Typed, entry.origin)
+        // Room tells the list on its own thread: wait for it in real time.
+        val listed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                vm.sheet.first { (it.text as? InboxTextState.Found)?.hits?.single()?.inInbox == true }
+            }
+        }
+        assertTrue("已在收件箱", listed != null)
+
+        vm.backToPick()
         assertEquals(InboxSheetMode.Pick, vm.sheet.value.mode)
+    }
+
+    // ── pictures from the sheet (YOI-146) ──────────────────────────────────────────────────────────────
+
+    @Test
+    fun should_lookTheAlbumUp_when_aPhotoHoldsABarcode() = runTest {
+        pictureCode = InboxPictureCode.Barcode("0602445789011")
+        val vm = viewModel(backgroundScope)
+        backgroundScope.launch { vm.sheet.collect {} }
+        vm.openSheet()
+
+        vm.takePictures(listOf(picture("photo.jpg")), InboxOrigin.Camera)
+        advanceUntilIdle()
+        assertEquals(listOf("0602445789011"), barcodes)
+        assertEquals(InboxSheetMode.Barcode, vm.sheet.value.mode)
+        assertTrue("not kept as a picture", kept.isEmpty())
+        assertFalse(vm.sheet.value.leaving)
+    }
+
+    @Test
+    fun should_keepThePhotoAsAPicture_and_leave_when_itHoldsNoCode() = runTest {
+        val vm = viewModel(backgroundScope)
+        backgroundScope.launch { vm.sheet.collect {} }
+        vm.openSheet()
+
+        vm.takePictures(listOf(picture("photo.jpg")), InboxOrigin.Camera)
+        advanceUntilIdle()
+        assertEquals(listOf(1 to InboxOrigin.Camera), kept)
+        assertTrue(vm.sheet.value.leaving)
+        assertTrue(barcodes.isEmpty())
+
+        vm.closeSheet()
+        assertFalse(vm.sheet.value.leaving)
+    }
+
+    @Test
+    fun should_keepSeveralPicksAsPictures_withoutReadingCodes() = runTest {
+        pictureCode = InboxPictureCode.Barcode("0602445789011")
+        val vm = viewModel(backgroundScope)
+        backgroundScope.launch { vm.sheet.collect {} }
+        vm.openSheet()
+
+        vm.takePictures(listOf(picture("a.jpg"), picture("b.jpg")), InboxOrigin.Picked)
+        advanceUntilIdle()
+        assertEquals(listOf(2 to InboxOrigin.Picked), kept)
+        assertTrue(barcodes.isEmpty())
+        assertTrue(vm.sheet.value.leaving)
     }
 
     @Test
