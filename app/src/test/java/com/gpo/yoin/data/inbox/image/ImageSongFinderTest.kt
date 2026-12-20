@@ -128,4 +128,19 @@ class ImageSongFinderTest {
         assertEquals(listOf("藩多粒パンドーラー JUSF周存", "藩多粒パンドーラー"), nav.fakeLibrary.searchQueries)
         assertEquals(listOf("JUSF周存" to 25), nav.fakeLibrary.songSearches)
     }
+
+    @Test
+    fun should_checkTheSongTheMendedTitleFinds_when_theArtistsSongsRunPastThePage() = runBlocking {
+        // JUSF周存's songs run past 25; 潘多拉パンドーラー (read 藩多粒) is found by its title as it likely was.
+        nav.fakeLibrary.searchResults = SearchResults()
+        nav.fakeLibrary.songSearchResults = SearchResults(tracks = (1..25).map { testTrack(id = MediaId.subsonic("j$it"), title = "Song $it", artist = "JUSF周存") })
+        nav.fakeLibrary.searchAnswers = mapOf(
+            "潘多拉パンドーラー JUSF周存" to SearchResults(tracks = listOf(testTrack(id = MediaId.subsonic("pandora"), title = "潘多拉パンドーラー", artist = "JUSF周存"))),
+        )
+        val songs = finder.find(listOf(SongCandidate("藩多粒パンドーラー", "JUSF周存", CandidateRule.Model)), "藩多粒パンドーラー\nJUSF周存")!!
+        assertEquals(ImageSong.REVIEW, songs.single().state)
+        assertEquals("pandora", songs.single().mediaId)
+        assertEquals(listOf("藩多粒パンドーラー JUSF周存", "藩多粒パンドーラー", "潘多拉パンドーラー JUSF周存"), nav.fakeLibrary.searchQueries)
+        assertEquals(listOf("JUSF周存" to 25), nav.fakeLibrary.songSearches)
+    }
 }

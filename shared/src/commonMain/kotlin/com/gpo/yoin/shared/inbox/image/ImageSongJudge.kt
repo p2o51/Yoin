@@ -113,7 +113,9 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
      * [candidate] in one account: a search for title and artist (the other way round too when the text doesn't say
      * which is which), and when that finds it for no one sure, for the title alone (a service that matches every word
      * finds nothing for "微光 周杰伦"), then, with nothing near yet, for the artist alone (a misread title, "别怕，末来会来",
-     * finds nothing however it is searched; the artist's songs hold it). The first [ImageVerdict.Found] of the first
+     * finds nothing however it is searched; the artist's songs hold it), and last, when the title has characters a
+     * reader mixes up ([OcrConfusables]), for the title as it likely was (藩多粒 → 潘多拉; to check at best). The
+     * first [ImageVerdict.Found] of the first
      * [SEARCH_DEPTH] songs ([TITLE_SEARCH_DEPTH] of a search for one side alone, a name with no artist's included: a
      * common title's song may be well down the list), else the first [ImageVerdict.Review]. [readText] is the
      * picture's whole text. [searchSongs] is the artist-alone search, asking the service for that many songs (an
@@ -139,16 +141,29 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
         var review: JudgedSong<T>? = null
         for ((title, artist) in orders) {
             val query = listOfNotNull(title, artist).joinToString(" ")
-            val searches = buildList {
-                add(suspend { hits(query, if (artist == null) TITLE_SEARCH_DEPTH else SEARCH_DEPTH) })
-                if (artist != null) add(suspend { hits(title, TITLE_SEARCH_DEPTH) })
+            val depth = if (artist == null) TITLE_SEARCH_DEPTH else SEARCH_DEPTH
+            // Each search, and whether what it turns up is only ever to check.
+            val searches = buildList<Pair<Boolean, suspend () -> List<T>>> {
+                add(false to suspend { hits(query, depth) })
+                if (artist != null) add(false to suspend { hits(title, TITLE_SEARCH_DEPTH) })
                 // A swappable name's other order searches its artist alone already.
-                if (artist != null && !candidate.swappable) add(suspend { if (review == null) songsOf(artist) else emptyList() })
+                if (artist != null && !candidate.swappable) add(false to suspend { if (review == null) songsOf(artist) else emptyList() })
+                // A title with characters a reader mixes up, searched as it likely was (藩多粒 → 潘多拉): an artist's
+                // songs can run far past any page. A guess, so a song it finds is to check, never found.
+                val mended = OcrConfusables.fold(title)
+                if (mended != title) {
+                    val mendedQuery = listOfNotNull(mended, artist).joinToString(" ")
+                    add(true to suspend { if (review == null) hits(mendedQuery, depth) else emptyList() })
+                }
             }
-            for (found in searches) {
+            for ((guessed, found) in searches) {
                 for (hit in found()) {
                     when (verdict(title, artist, readText, titleOf(hit), artistOf(hit))) {
-                        ImageVerdict.Found -> return JudgedSong(ImageVerdict.Found, hit, title, artist)
+                        ImageVerdict.Found -> if (!guessed) {
+                            return JudgedSong(ImageVerdict.Found, hit, title, artist)
+                        } else if (review == null) {
+                            review = JudgedSong(ImageVerdict.Review, hit, title, artist)
+                        }
                         ImageVerdict.Review -> if (review == null) review = JudgedSong(ImageVerdict.Review, hit, title, artist)
                         ImageVerdict.NotFound -> Unit
                     }
