@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -35,8 +33,6 @@ import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.HomeSection
 import com.gpo.yoin.ui.home.titleRes
-import com.gpo.yoin.ui.newname.NewNameLabStore
-import com.gpo.yoin.ui.newname.NewNameVariant
 
 /*
  * Yoin Labs (Settings IA v4's Experimental features; since 2026-12-02 its parts live on the Smart assist pages,
@@ -66,8 +62,6 @@ internal fun LabsPageContent(modifier: Modifier = Modifier) {
     val blendOn by blendLabsStore.enabled.collectAsState()
     val singBackend by SingAcceleratorReport.get(context).last.collectAsState()
     val singModel by singManager.state.collectAsState()
-    val newNameStore = remember(context) { NewNameLabStore.get(context) }
-    val newNameVariant by newNameStore.variant.collectAsState()
     LaunchedEffect(processor, singManager) {
         processor.checkNow()
         singManager.refresh()
@@ -99,9 +93,6 @@ internal fun LabsPageContent(modifier: Modifier = Modifier) {
         onOpenDiagnostics = {
             context.startActivity(SettingsFeatureActivity.intent(context, SettingsFeature.NanoDiagnostics))
         },
-        // YOI-146: the naming prototypes' switch, in a debug build only.
-        newNameVariant = newNameVariant.takeIf { BuildConfig.DEBUG },
-        onNewNameVariantChange = newNameStore::select,
         modifier = modifier,
     )
 }
@@ -137,9 +128,6 @@ internal fun LabsPageBody(
     onDownloadSingModel: (() -> Unit)? = null,
     onRemoveSingModel: (() -> Unit)? = null,
     onOpenTensorEasterEgg: (() -> Unit)? = null,
-    /** Debug builds: which YOI-146 naming prototype New playlist / New Blend shows; null leaves the group out. */
-    newNameVariant: NewNameVariant? = null,
-    onNewNameVariantChange: (NewNameVariant) -> Unit = {},
 ) {
     val haptics = rememberYoinHaptics()
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -186,46 +174,6 @@ internal fun LabsPageBody(
             onRemoveSingModel = onRemoveSingModel,
             onOpenTensorEasterEgg = onOpenTensorEasterEgg,
         )
-        if (newNameVariant != null) {
-            NewNameVariantGroup(selected = newNameVariant, onSelect = onNewNameVariantChange)
-        }
-    }
-}
-
-/** Debug only (YOI-146): the dialog of today, or prototype A / B / C, for naming a new playlist or Blend. */
-@Composable
-private fun NewNameVariantGroup(selected: NewNameVariant, onSelect: (NewNameVariant) -> Unit) {
-    val haptics = rememberYoinHaptics()
-    SettingsGroup(title = stringResource(R.string.labs_debug_new_name_title)) {
-        NewNameVariant.entries.forEach { variant ->
-            item(key = "new-name-${variant.name}") {
-                SettingsItem(
-                    icon = when (variant) {
-                        NewNameVariant.Dialog -> YoinSymbols.Edit
-                        NewNameVariant.Sheet -> YoinSymbols.Add
-                        NewNameVariant.InPlace -> YoinSymbols.Playlist
-                        NewNameVariant.Page -> YoinSymbols.Waves
-                    },
-                    title = stringResource(
-                        when (variant) {
-                            NewNameVariant.Dialog -> R.string.labs_debug_new_name_dialog
-                            NewNameVariant.Sheet -> R.string.labs_debug_new_name_sheet
-                            NewNameVariant.InPlace -> R.string.labs_debug_new_name_in_place
-                            NewNameVariant.Page -> R.string.labs_debug_new_name_page
-                        },
-                    ),
-                    onClick = {
-                        if (variant != selected) {
-                            haptics.performContextClick()
-                            onSelect(variant)
-                        }
-                    },
-                    trailing = {
-                        RadioButton(selected = variant == selected, onClick = null, modifier = Modifier.handPointer())
-                    },
-                )
-            }
-        }
     }
 }
 

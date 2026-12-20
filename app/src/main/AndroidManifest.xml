@@ -210,12 +210,6 @@
         <activity
             android:name=".ui.inbox.InboxCapacityActivity"
             android:exported="false" />
-        <!-- YOI-146 prototype C (debug Labs switch): naming a new playlist / Blend on a page of its own.
-             Plain Activity: native cross-Activity predictive back. -->
-        <activity
-            android:name=".ui.newname.NewNameActivity"
-            android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
         <!-- Settings' second level (add / manage a music service). Plain
              Activity on purpose: native cross-Activity predictive back. -->
         <activity

@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -91,7 +92,10 @@ import com.gpo.yoin.shared.playlist.PlaylistPickerSort
 import com.gpo.yoin.shared.playlist.PlaylistPicks
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
+import com.gpo.yoin.ui.component.LetterCoverFace
 import com.gpo.yoin.ui.component.MetaGroup
+import com.gpo.yoin.ui.component.rememberLetterCoverColors
+import com.gpo.yoin.ui.settings.monogramOf
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.MorphProgressShape
 import com.gpo.yoin.ui.component.YoinDropdownMenu
@@ -474,7 +478,7 @@ private fun PlaylistRow(row: PlaylistPickerRow, picks: PlaylistPicks, onToggle: 
         pending = picks.isPending(row.key),
         onToggle = onToggle,
         modifier = modifier,
-    ) { PlaylistCover(row.coverUrl) }
+    ) { PlaylistCover(row.coverUrl, row.name) }
 }
 
 @Composable
@@ -572,7 +576,7 @@ private fun ToggleRow(
 }
 
 @Composable
-private fun PlaylistCover(url: String?) {
+private fun PlaylistCover(url: String?, name: String) {
     var failed by remember(url) { mutableStateOf(false) }
     Box(
         modifier = Modifier
@@ -590,7 +594,15 @@ private fun PlaylistCover(url: String?) {
                 onError = { failed = true },
             )
         } else {
-            Icon(YoinSymbols.Playlist, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            // No artwork: the playlist's letter cover, as Library shows it (LetterCover.kt).
+            val colors = rememberLetterCoverColors(name)
+            LetterCoverFace(
+                letter = remember(name) { monogramOf(name) },
+                face = colors.face,
+                ink = colors.ink,
+                glyph = YoinSymbols.Playlist,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

@@ -35,7 +35,6 @@
     <string name="library_playlist_fab">New playlist</string>
     <string name="library_playlist_dialog_title">New playlist</string>
     <string name="library_playlist_create">Create</string>
-    <string name="library_playlist_cancel">Cancel</string>
     <string name="library_playlist_fallback">Playlist</string>
 
     <string name="library_favorites_section_artists">Artists</string>

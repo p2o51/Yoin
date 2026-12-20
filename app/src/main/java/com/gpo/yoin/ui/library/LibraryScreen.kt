@@ -1929,6 +1929,7 @@ internal fun PlaylistListItem(
                 modifier = Modifier.size(48.dp).seamDissolve(),
                 shape = YoinArtworkShapes.Thumb,
                 fallbackIcon = YoinSymbols.Playlist,
+                fallbackName = playlist.name,
                 // Full-bleed: the sub-1f fractions were placeholders for the
                 // removed animated backdrop shape and just left ghost margins.
                 fillFraction = 1f,

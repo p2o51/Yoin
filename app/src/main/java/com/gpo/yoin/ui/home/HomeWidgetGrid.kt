@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.home
 
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.ui.component.MarqueeText
+import com.gpo.yoin.ui.component.rememberLetterCoverColors
 import com.gpo.yoin.ui.component.albumDisplayName
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
@@ -1059,6 +1060,9 @@ internal fun WidgetBackdropArtwork(
     // The song this cover is (MediaId.toString()): it is [current] too while it's [LocalActiveSongId] (Home's
     // song covers, YOI-78). Null for albums, playlists and artists.
     songId: String? = null,
+    // A playlist's name (its [contentDescription] everywhere): with no artwork the cover is its letter cover, and
+    // the Ghostish behind it takes that cover's backdrop (LetterCover.kt). Null: the kind's icon.
+    letterName: String? = contentDescription.takeIf { kind == WidgetShapeKind.Playlist },
 ) {
     val activeSongId = LocalActiveSongId.current
     val playing = current || (songId != null && songId == activeSongId)
@@ -1087,6 +1091,9 @@ internal fun WidgetBackdropArtwork(
         fallbackAccentColor = MaterialTheme.colorScheme.tertiaryContainer,
         enabled = extractBackdropColors,
     )
+    // No artwork at all: the backdrop is the letter cover's own, not the palette fallback.
+    val letterBackdrop = if (letterName != null && model.isNullOrBlank()) rememberLetterCoverColors(letterName).backdrop else null
+    val backdropBase = letterBackdrop ?: backdropColors.baseColor
     val backdropPolygon = when (kind) {
         WidgetShapeKind.Album -> MaterialShapes.Bun
         WidgetShapeKind.Song -> MaterialShapes.Circle
@@ -1109,7 +1116,7 @@ internal fun WidgetBackdropArtwork(
                 .fillMaxSize()
                 .align(Alignment.TopStart)
                 .clip(backdropShape)
-                .background(backdropColors.baseColor),
+                .background(backdropBase),
         )
         ExpressiveMediaArtwork(
             model = model,
@@ -1131,12 +1138,13 @@ internal fun WidgetBackdropArtwork(
             tonalElevation = 1.dp,
             shadowElevation = 0.dp,
             requestSizePx = requestSizePx,
+            fallbackName = letterName,
         )
         CoverBandBadges(
             version = version,
             explicit = explicit,
             coverFraction = WidgetArtworkFraction,
-            bandColor = backdropColors.baseColor,
+            bandColor = backdropBase,
             stickerRoom = kind == WidgetShapeKind.Album && memoryMark != null,
             kind = kindTag,
             modifier = Modifier

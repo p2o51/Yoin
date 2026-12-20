@@ -25,12 +25,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 
 /**
- * The name, typed straight onto the page: no box, no label, only the cursor (YOI-146 A / B / C). [placeholder]
- * stands where the name will be while it is empty, in the page's faint ink, and is the surface's only title.
- * A long name wraps (up to [maxLines]); Enter, the keyboard's Done, is [onDone].
+ * The name, typed straight onto the sheet: no box, no label, only the cursor (YOI-146 A). [placeholder] stands
+ * where the name will be while it is empty, in the sheet's faint ink, and is the sheet's only title. A long name
+ * wraps (up to [maxLines]); Enter, the keyboard's Done, is [onDone].
  */
 @Composable
 internal fun NewNameTitleField(
@@ -40,12 +39,10 @@ internal fun NewNameTitleField(
     style: TextStyle,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
-    textAlign: TextAlign = TextAlign.Start,
     maxLines: Int = 3,
-    enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val shown = style.copy(color = scheme.onSurface, textAlign = textAlign)
+    val shown = style.copy(color = scheme.onSurface)
     // A name handed in (加入播放列表's search) is typed on from its end, not before its first letter.
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     val current = if (field.text == value) field else TextFieldValue(value, TextRange(value.length))
@@ -57,7 +54,6 @@ internal fun NewNameTitleField(
             field = clean
             if (clean.text != value) onValueChange(clean.text)
         },
-        enabled = enabled,
         textStyle = shown,
         cursorBrush = SolidColor(scheme.primary),
         singleLine = maxLines == 1,
@@ -72,11 +68,8 @@ internal fun NewNameTitleField(
             true
         },
         decorationBox = { inner ->
-            // The typed line sits where the placeholder does (centred on C's page).
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = if (textAlign == TextAlign.Center) Alignment.TopCenter else Alignment.TopStart,
-            ) {
+            // The typed line sits where the placeholder does.
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
                 if (value.isEmpty()) {
                     Text(
                         text = placeholder,

@@ -188,6 +188,7 @@ private fun RailCover(
                     modifier = Modifier.fillMaxSize(),
                     shape = if (item.kind == DesktopRailItem.Kind.Artist) CircleShape else YoinArtworkShapes.Thumb,
                     fallbackIcon = item.kind.fallbackIcon,
+                    fallbackName = item.title.takeIf { item.kind == DesktopRailItem.Kind.Playlist },
                     tonalElevation = 0.dp,
                     requestSizePx = 144,
                 )

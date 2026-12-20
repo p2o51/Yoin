@@ -605,6 +605,7 @@ private fun BlendDetailHeader(
                 coverRefs = content.coverRefs,
                 resolver = coverResolver,
                 size = 104.dp,
+                title = content.detail.title,
             )
             Column(
                 modifier = Modifier.weight(1f),

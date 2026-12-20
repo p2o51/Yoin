@@ -34,6 +34,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -46,11 +51,15 @@ import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import kotlinx.coroutines.launch
 
+/** What is being named: a playlist (Library's 新建播放列表, 加入播放列表's 新建) or a Blend (Blend's 新建). */
+enum class NewNameKind { Playlist, Blend }
+
 /**
- * A (YOI-146; 51 picked it for playlists): naming in a sheet that rises like Yoin's other sheets. The name is the
- * sheet's title, typed in large borderless type (its placeholder, 新建播放列表 / 新建 Blend, is the only heading);
- * under it the cover the name makes ([NewNameCover]) and 创建. The keyboard opens with the sheet; Done creates as
- * the button does. [initialName]: what the field starts with (加入播放列表 passes what was typed in its search).
+ * A (YOI-146; 51 picked it for playlists and Blends): naming in a sheet that rises like Yoin's other sheets.
+ * The name is the sheet's title, typed in large borderless type (its placeholder, 新建播放列表 / 新建 Blend, is
+ * the only heading); under it the cover the name makes ([NewNameCover]) and 创建. The keyboard opens with the
+ * sheet; Done creates as the button does; Esc, a tap on the scrim, back and a drag down close it.
+ * [initialName]: what the field starts with (加入播放列表 passes what was typed in its search).
  *
  * Focus: a key typed on a hardware keyboard takes every window out of touch mode, and a window that leaves
  * touch mode with nothing focused focuses its first field: under this sheet, that is Library's search (which
@@ -97,6 +106,10 @@ internal fun NewNameSheet(
         // The sheet sinks first, then the playlist is made (and Library's toast says so).
         scope.launch { sheetState.hide() }.invokeOnCompletion { onCreate(picked) }
     }
+    // Esc from a hardware keyboard closes the sheet as back does (the sheet's window doesn't turn Esc into back).
+    fun dismiss() {
+        scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
+    }
     YoinModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -110,6 +123,12 @@ internal fun NewNameSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // Both edges used up, the sheet sinking on the release, so the release can't reach the page under it.
+                .onPreviewKeyEvent { event ->
+                    if (event.key != Key.Escape) return@onPreviewKeyEvent false
+                    if (event.type == KeyEventType.KeyUp) dismiss()
+                    true
+                }
                 .imePadding()
                 .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 20.dp + navBottom),
             verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -122,6 +141,8 @@ internal fun NewNameSheet(
                 onDone = ::create,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
+            // In the sheet's own composition, so the field is attached when it is asked.
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 NewNameCover(name = name, kind = kind, modifier = Modifier.size(NewNameSheetCover))
                 Spacer(Modifier.weight(1f))
@@ -135,7 +156,6 @@ internal fun NewNameSheet(
             }
         }
     }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
 /**

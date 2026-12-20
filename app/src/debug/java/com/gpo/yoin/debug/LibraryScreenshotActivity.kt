@@ -23,8 +23,6 @@ import com.gpo.yoin.ui.blend.BlendListUiState
 import com.gpo.yoin.ui.library.LibraryBlendChip
 import com.gpo.yoin.ui.library.LibraryBlendSlot
 import com.gpo.yoin.ui.library.LibraryContent
-import com.gpo.yoin.ui.newname.LocalNewNameVariantOverride
-import com.gpo.yoin.ui.newname.NewNameVariant
 import com.gpo.yoin.shared.playlist.PlaylistPicks
 import com.gpo.yoin.ui.nowplaying.PickerLikedKind
 import com.gpo.yoin.ui.nowplaying.PlaylistPickerActions
@@ -56,8 +54,7 @@ import java.util.Locale
  * Chips, the ✕ and the sort menu work on the fake data (no network), so the
  * reorder springs can be watched.
  * YOI-146: New playlist (sheet A) adds a fake playlist here (no account is written). "blend" true adds the
- * Blend chip, on, with fake Blends whose New Blend adds one here too; "newname" (Dialog / Sheet / InPlace /
- * Page) fixes Blend's naming prototype. "picker" true opens a fake 加入播放列表 sheet over Library, whose New
+ * Blend chip, on, with fake Blends whose New Blend (the same sheet) adds one here too. "picker" true opens a fake 加入播放列表 sheet over Library, whose New
  * playlist stages the new playlist with the song, as the real one does (closing it writes nothing):
  *   adb shell am start -n com.gpo.yoin/com.gpo.yoin.debug.LibraryScreenshotActivity --es tab Playlists --ez picker true
  */
@@ -69,8 +66,6 @@ class LibraryScreenshotActivity : ComponentActivity() {
             ?.let { raw -> LibraryTab.entries.firstOrNull { it.name == raw } }
             ?: LibraryTab.All
         val initial = fakeState(tab)
-        val newName = intent.getStringExtra("newname")
-            ?.let { raw -> NewNameVariant.entries.firstOrNull { it.name == raw } }
         val withBlend = intent.getBooleanExtra("blend", false)
         val withPicker = intent.getBooleanExtra("picker", false)
         setContent {
@@ -97,10 +92,7 @@ class LibraryScreenshotActivity : ComponentActivity() {
                     )
                 }
             }
-            CompositionLocalProvider(
-                LocalYoinWindowInfo provides windowInfo,
-                LocalNewNameVariantOverride provides newName,
-            ) {
+            CompositionLocalProvider(LocalYoinWindowInfo provides windowInfo) {
                 YoinTheme {
                     LibraryContent(
                         blend = blendSlot,
