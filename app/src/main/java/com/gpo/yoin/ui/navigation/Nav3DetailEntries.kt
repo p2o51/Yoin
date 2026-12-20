@@ -62,11 +62,7 @@ import com.gpo.yoin.ui.detail.rememberOfflineToggle
 import com.gpo.yoin.ui.experience.TakeNowPlayingRequests
 import com.gpo.yoin.ui.nowplaying.NowPlayingOverlayHost
 import com.gpo.yoin.ui.nowplaying.NowPlayingViewModel
-import com.gpo.yoin.ui.nowplaying.ProvideBesidePanelWindowInfo
-import com.gpo.yoin.ui.nowplaying.pageBesideNowPlayingPanel
 import com.gpo.yoin.ui.nowplaying.rememberNowPlayingFrame
-import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelInset
-import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelMotion
 import com.gpo.yoin.ui.settings.SettingsActivity
 import com.gpo.yoin.ui.shareelsewhere.ShareElsewhere
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -163,9 +159,7 @@ internal fun Nav3AlbumDetailEntry(
 
     val miniPlayerState by rememberDetailMiniPlayerState(app.container)
     val miniPlayerProgress by rememberDetailMiniPlayerProgress(app.container)
-    val nowPlayingFrame = rememberNowPlayingFrame(nowPlayingViewModel)
-    val nowPlayingPanelMotion = rememberNowPlayingPanelMotion()
-    val nowPlayingPanel = rememberNowPlayingPanelInset(nowPlayingFrame, nowPlayingOpen, nowPlayingPanelMotion)
+    val nowPlayingFrame = rememberNowPlayingFrame()
 
     fun pushFromNowPlaying(kind: DetailPageKind, id: String) {
         openFromHostedNowPlaying(
@@ -173,8 +167,6 @@ internal fun Nav3AlbumDetailEntry(
             requestedId = id,
             shown = DetailPageKind.Album,
             shownIds = listOf(albumId, (uiState as? AlbumDetailUiState.Content)?.albumId),
-            panelAvailable = nowPlayingFrame.panelAvailable,
-            onStepBackToPanel = { nowPlayingViewModel.setMediumFullscreen(false) },
             onCollapse = { nowPlayingOpen = false },
         ) {
             nowPlayingOpen = false
@@ -236,90 +228,87 @@ internal fun Nav3AlbumDetailEntry(
     CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Nav3) {
         Box(modifier = Modifier.fillMaxSize().nav3SlideEdgeShadow()) {
             DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->
-                ProvideBesidePanelWindowInfo(nowPlayingPanel) {
-                    AlbumDetailScreen(
-                        uiState = uiState,
-                        onBackClick = onBack,
-                        onLeavePage = onBack,
-                        onSongClick = { songId -> playSong(songId) },
-                        scrapbook = scrapbook,
-                        onNoteMomentClick = { songId, positionMs ->
-                            val inPlace = positionMs != null && viewModel.requestNoteSeek(songId, positionMs)
-                            if (!inPlace) playSong(songId)
-                        },
-                        onToggleStar = viewModel::toggleStar,
-                        onRetry = viewModel::retry,
-                        onResumed = viewModel::onResumed,
-                        onRenameMemoryTitle = viewModel::renameMemoryTitle,
-                        onRestoreMemoryTitle = viewModel::restoreMemoryTitle,
-                        onScrapEdit = viewModel::editScrapbook,
-                        scrapFeeds = viewModel.scrapFeeds,
-                        notedSongIds = notedSongIds,
-                        currentTrackId = currentTrackId,
-                        trackMenu = trackMenu,
-                        onRatingCommit = viewModel::setUserRating,
-                        onReviewDraftChange = viewModel::onReviewDraftChange,
-                        neoDb = neoDb,
-                        onRateSheetOpened = viewModel::onRateSheetOpened,
-                        onRateSheetClosed = viewModel::onRateSheetClosed,
-                        onNeoDbRetry = viewModel::retryNeoDbSync,
-                        onNeoDbSignIn = { context.startActivity(SettingsActivity.intent(context, "neodb")) },
-                        onPlayAlbum = { playFrom(startIndex = 0, shuffle = false, explicitStart = false) },
-                        onShufflePlay = { playFrom(startIndex = 0, shuffle = true, explicitStart = false) },
-                        onShare = {
-                            val content = uiState as? AlbumDetailUiState.Content
-                            val title = if (content != null) {
-                                resources.getString(
-                                    R.string.detail_share_album_title,
-                                    content.albumName,
-                                    content.artistName,
-                                )
-                            } else {
-                                resources.getString(R.string.detail_share_album)
-                            }
-                            shareAlbum(title)
-                        },
-                        onShareElsewhere = (uiState as? AlbumDetailUiState.Content)?.let { content ->
-                            {
-                                ShareElsewhere.open(
+                AlbumDetailScreen(
+                    uiState = uiState,
+                    onBackClick = onBack,
+                    onLeavePage = onBack,
+                    onSongClick = { songId -> playSong(songId) },
+                    scrapbook = scrapbook,
+                    onNoteMomentClick = { songId, positionMs ->
+                        val inPlace = positionMs != null && viewModel.requestNoteSeek(songId, positionMs)
+                        if (!inPlace) playSong(songId)
+                    },
+                    onToggleStar = viewModel::toggleStar,
+                    onRetry = viewModel::retry,
+                    onResumed = viewModel::onResumed,
+                    onRenameMemoryTitle = viewModel::renameMemoryTitle,
+                    onRestoreMemoryTitle = viewModel::restoreMemoryTitle,
+                    onScrapEdit = viewModel::editScrapbook,
+                    scrapFeeds = viewModel.scrapFeeds,
+                    notedSongIds = notedSongIds,
+                    currentTrackId = currentTrackId,
+                    trackMenu = trackMenu,
+                    onRatingCommit = viewModel::setUserRating,
+                    onReviewDraftChange = viewModel::onReviewDraftChange,
+                    neoDb = neoDb,
+                    onRateSheetOpened = viewModel::onRateSheetOpened,
+                    onRateSheetClosed = viewModel::onRateSheetClosed,
+                    onNeoDbRetry = viewModel::retryNeoDbSync,
+                    onNeoDbSignIn = { context.startActivity(SettingsActivity.intent(context, "neodb")) },
+                    onPlayAlbum = { playFrom(startIndex = 0, shuffle = false, explicitStart = false) },
+                    onShufflePlay = { playFrom(startIndex = 0, shuffle = true, explicitStart = false) },
+                    onShare = {
+                        val content = uiState as? AlbumDetailUiState.Content
+                        val title = if (content != null) {
+                            resources.getString(
+                                R.string.detail_share_album_title,
+                                content.albumName,
+                                content.artistName,
+                            )
+                        } else {
+                            resources.getString(R.string.detail_share_album)
+                        }
+                        shareAlbum(title)
+                    },
+                    onShareElsewhere = (uiState as? AlbumDetailUiState.Content)?.let { content ->
+                        {
+                            ShareElsewhere.open(
+                                context,
+                                ShareElsewhere.albumSubject(
                                     context,
-                                    ShareElsewhere.albumSubject(
-                                        context,
-                                        app.container,
-                                        albumId = albumId,
-                                        name = content.albumName,
-                                        artist = content.artistName,
-                                        year = content.year,
-                                        trackCount = content.songCount,
-                                        coverUrl = content.coverArtUrl,
-                                        webLink = webLink,
-                                    ),
-                                )
-                            }
-                        },
-                        menu = menu,
-                        onOpenArtist = (uiState as? AlbumDetailUiState.Content)?.artistId?.let { artistId ->
-                            {
-                                app.container.repository.prefetchArtistDetail(artistId)
-                                YoinPerf.detailClick("artist", artistId, via = "nav3")
-                                onPushArtist(artistId)
-                            }
-                        },
-                        onOpenArtistPage = { artistId ->
+                                    app.container,
+                                    albumId = albumId,
+                                    name = content.albumName,
+                                    artist = content.artistName,
+                                    year = content.year,
+                                    trackCount = content.songCount,
+                                    coverUrl = content.coverArtUrl,
+                                    webLink = webLink,
+                                ),
+                            )
+                        }
+                    },
+                    menu = menu,
+                    onOpenArtist = (uiState as? AlbumDetailUiState.Content)?.artistId?.let { artistId ->
+                        {
                             app.container.repository.prefetchArtistDetail(artistId)
                             YoinPerf.detailClick("artist", artistId, via = "nav3")
                             onPushArtist(artistId)
-                        },
-                        isPlaying = isPlaying,
-                        onOpenNowPlaying = { nowPlayingOpen = true },
-                        nowPlayingOpen = nowPlayingOpen,
-                        miniPlayerState = miniPlayerState,
-                        playbackProgress = miniPlayerProgress,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pageBesideNowPlayingPanel(nowPlayingPanel),
-                    )
-                }
+                        }
+                    },
+                    onOpenArtistPage = { artistId ->
+                        app.container.repository.prefetchArtistDetail(artistId)
+                        YoinPerf.detailClick("artist", artistId, via = "nav3")
+                        onPushArtist(artistId)
+                    },
+                    isPlaying = isPlaying,
+                    onOpenNowPlaying = { nowPlayingOpen = true },
+                    nowPlayingOpen = nowPlayingOpen,
+                    miniPlayerState = miniPlayerState,
+                    playbackProgress = miniPlayerProgress,
+                    modifier = Modifier
+                        .fillMaxSize(),
+                )
 
                 NowPlayingOverlayHost(
                     viewModel = nowPlayingViewModel,
@@ -333,7 +322,6 @@ internal fun Nav3AlbumDetailEntry(
                         nowPlayingOpen = false
                         onPushBlend(blendId)
                     },
-                    panelMotion = nowPlayingPanelMotion,
                     sharedTransitionScope = nowPlayingMorph,
                 )
             }
@@ -387,9 +375,7 @@ internal fun Nav3ArtistDetailEntry(
 
     val miniPlayerState by rememberDetailMiniPlayerState(app.container)
     val miniPlayerProgress by rememberDetailMiniPlayerProgress(app.container)
-    val nowPlayingFrame = rememberNowPlayingFrame(nowPlayingViewModel)
-    val nowPlayingPanelMotion = rememberNowPlayingPanelMotion()
-    val nowPlayingPanel = rememberNowPlayingPanelInset(nowPlayingFrame, nowPlayingOpen, nowPlayingPanelMotion)
+    val nowPlayingFrame = rememberNowPlayingFrame()
 
     fun pushFromNowPlaying(kind: DetailPageKind, id: String) {
         openFromHostedNowPlaying(
@@ -397,8 +383,6 @@ internal fun Nav3ArtistDetailEntry(
             requestedId = id,
             shown = DetailPageKind.Artist,
             shownIds = listOf(artistId, (uiState as? ArtistDetailUiState.Content)?.artistId),
-            panelAvailable = nowPlayingFrame.panelAvailable,
-            onStepBackToPanel = { nowPlayingViewModel.setMediumFullscreen(false) },
             onCollapse = { nowPlayingOpen = false },
         ) {
             nowPlayingOpen = false
@@ -434,57 +418,54 @@ internal fun Nav3ArtistDetailEntry(
     CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Nav3) {
         Box(modifier = Modifier.fillMaxSize().nav3SlideEdgeShadow()) {
             DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->
-                ProvideBesidePanelWindowInfo(nowPlayingPanel) {
-                    ArtistDetailScreen(
-                        uiState = uiState,
-                        onBackClick = onBack,
-                        onLeavePage = onBack,
-                        onAlbumClick = { albumId ->
-                            app.container.repository.prefetchAlbumDetail(albumId)
-                            YoinPerf.detailClick("album", albumId, via = "nav3")
-                            onPushAlbum(albumId)
-                        },
-                        onRetry = viewModel::retry,
-                        onToggleFollow = viewModel::toggleFollow,
-                        onPlay = { viewModel.playArtist(app.container, shuffle = false) },
-                        onShuffle = { viewModel.playArtist(app.container, shuffle = true) },
-                        menu = menu,
-                        onMostPlayedClick = { index -> playMostPlayed(index) },
-                        onShare = {
-                            val title = (uiState as? ArtistDetailUiState.Content)?.artistName
-                                ?: resources.getString(R.string.detail_share_artist)
-                            val text = detailShareText(title, webLink)
-                            val send = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, text)
-                            }
-                            context.startActivity(Intent.createChooser(send, null))
-                        },
-                        onShareElsewhere = (uiState as? ArtistDetailUiState.Content)?.let { content ->
-                            {
-                                ShareElsewhere.open(
+                ArtistDetailScreen(
+                    uiState = uiState,
+                    onBackClick = onBack,
+                    onLeavePage = onBack,
+                    onAlbumClick = { albumId ->
+                        app.container.repository.prefetchAlbumDetail(albumId)
+                        YoinPerf.detailClick("album", albumId, via = "nav3")
+                        onPushAlbum(albumId)
+                    },
+                    onRetry = viewModel::retry,
+                    onToggleFollow = viewModel::toggleFollow,
+                    onPlay = { viewModel.playArtist(app.container, shuffle = false) },
+                    onShuffle = { viewModel.playArtist(app.container, shuffle = true) },
+                    menu = menu,
+                    onMostPlayedClick = { index -> playMostPlayed(index) },
+                    onShare = {
+                        val title = (uiState as? ArtistDetailUiState.Content)?.artistName
+                            ?: resources.getString(R.string.detail_share_artist)
+                        val text = detailShareText(title, webLink)
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        context.startActivity(Intent.createChooser(send, null))
+                    },
+                    onShareElsewhere = (uiState as? ArtistDetailUiState.Content)?.let { content ->
+                        {
+                            ShareElsewhere.open(
+                                context,
+                                ShareElsewhere.artistSubject(
                                     context,
-                                    ShareElsewhere.artistSubject(
-                                        context,
-                                        app.container,
-                                        artistId,
-                                        content.artistName,
-                                        content.heroUrl,
-                                        webLink,
-                                    ),
-                                )
-                            }
-                        },
-                        isPlaying = isPlaying,
-                        onOpenNowPlaying = { nowPlayingOpen = true },
-                        nowPlayingOpen = nowPlayingOpen,
-                        miniPlayerState = miniPlayerState,
-                        playbackProgress = miniPlayerProgress,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pageBesideNowPlayingPanel(nowPlayingPanel),
-                    )
-                }
+                                    app.container,
+                                    artistId,
+                                    content.artistName,
+                                    content.heroUrl,
+                                    webLink,
+                                ),
+                            )
+                        }
+                    },
+                    isPlaying = isPlaying,
+                    onOpenNowPlaying = { nowPlayingOpen = true },
+                    nowPlayingOpen = nowPlayingOpen,
+                    miniPlayerState = miniPlayerState,
+                    playbackProgress = miniPlayerProgress,
+                    modifier = Modifier
+                        .fillMaxSize(),
+                )
 
                 NowPlayingOverlayHost(
                     viewModel = nowPlayingViewModel,
@@ -498,7 +479,6 @@ internal fun Nav3ArtistDetailEntry(
                         nowPlayingOpen = false
                         onPushBlend(blendId)
                     },
-                    panelMotion = nowPlayingPanelMotion,
                     sharedTransitionScope = nowPlayingMorph,
                 )
             }
@@ -577,9 +557,7 @@ internal fun Nav3PlaylistDetailEntry(
 
     val miniPlayerState by rememberDetailMiniPlayerState(app.container)
     val miniPlayerProgress by rememberDetailMiniPlayerProgress(app.container)
-    val nowPlayingFrame = rememberNowPlayingFrame(nowPlayingViewModel)
-    val nowPlayingPanelMotion = rememberNowPlayingPanelMotion()
-    val nowPlayingPanel = rememberNowPlayingPanelInset(nowPlayingFrame, nowPlayingOpen, nowPlayingPanelMotion)
+    val nowPlayingFrame = rememberNowPlayingFrame()
 
     fun pushFromNowPlaying(kind: DetailPageKind, id: String) {
         openFromHostedNowPlaying(
@@ -587,8 +565,6 @@ internal fun Nav3PlaylistDetailEntry(
             requestedId = id,
             shown = DetailPageKind.Playlist,
             shownIds = listOf(playlistId, (uiState as? PlaylistDetailUiState.Content)?.playlistId),
-            panelAvailable = nowPlayingFrame.panelAvailable,
-            onStepBackToPanel = { nowPlayingViewModel.setMediumFullscreen(false) },
             onCollapse = { nowPlayingOpen = false },
         ) {
             nowPlayingOpen = false
@@ -650,57 +626,54 @@ internal fun Nav3PlaylistDetailEntry(
     CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Nav3) {
         Box(modifier = Modifier.fillMaxSize().nav3SlideEdgeShadow()) {
             DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->
-                ProvideBesidePanelWindowInfo(nowPlayingPanel) {
-                    PlaylistDetailScreen(
-                        uiState = uiState,
-                        onBackClick = onBack,
-                        onLeavePage = onBack,
-                        leavePageRequests = viewModel.deleted,
-                        onPlayAllClick = { playFrom(startIndex = 0, shuffle = false, explicitStart = false) },
-                        onShufflePlay = { playFrom(startIndex = 0, shuffle = true, explicitStart = false) },
-                        onSongClick = { songId ->
-                            val index = viewModel.getPlaylistSongs()
-                                .indexOfFirst { it.id.toString() == songId }
-                                .coerceAtLeast(0)
-                            playFrom(startIndex = index, shuffle = false)
-                        },
-                        onRetry = viewModel::retry,
-                        onRename = viewModel::rename,
-                        onDelete = viewModel::delete,
-                        onBackUp = viewModel::backUp.takeIf { viewModel.canBackUp },
-                        backingUp = backingUp,
-                        onAddToBlend = addToBlendAction,
-                        offline = rememberOfflineToggle(
-                            container = app.container,
-                            collection = playlistOfflineCollection(
-                                uiState as? PlaylistDetailUiState.Content,
-                                viewModel.getPlaylistCoverArtKey()
-                                    ?: viewModel.getPlaylistSongs().firstNotNullOfOrNull {
-                                        CoverRef.toStorageKey(it.coverArt)
-                                    },
-                            ),
-                            tracks = { viewModel.getPlaylistSongs() },
-                            onMessage = nowPlayingViewModel::postMessage,
+                PlaylistDetailScreen(
+                    uiState = uiState,
+                    onBackClick = onBack,
+                    onLeavePage = onBack,
+                    leavePageRequests = viewModel.deleted,
+                    onPlayAllClick = { playFrom(startIndex = 0, shuffle = false, explicitStart = false) },
+                    onShufflePlay = { playFrom(startIndex = 0, shuffle = true, explicitStart = false) },
+                    onSongClick = { songId ->
+                        val index = viewModel.getPlaylistSongs()
+                            .indexOfFirst { it.id.toString() == songId }
+                            .coerceAtLeast(0)
+                        playFrom(startIndex = index, shuffle = false)
+                    },
+                    onRetry = viewModel::retry,
+                    onRename = viewModel::rename,
+                    onDelete = viewModel::delete,
+                    onBackUp = viewModel::backUp.takeIf { viewModel.canBackUp },
+                    backingUp = backingUp,
+                    onAddToBlend = addToBlendAction,
+                    offline = rememberOfflineToggle(
+                        container = app.container,
+                        collection = playlistOfflineCollection(
+                            uiState as? PlaylistDetailUiState.Content,
+                            viewModel.getPlaylistCoverArtKey()
+                                ?: viewModel.getPlaylistSongs().firstNotNullOfOrNull {
+                                    CoverRef.toStorageKey(it.coverArt)
+                                },
                         ),
-                        onShare = {
-                            sharePlaylist(
-                                (uiState as? PlaylistDetailUiState.Content)?.playlistName
-                                    ?: resources.getString(R.string.detail_share_playlist),
-                            )
-                        },
-                        isPlaying = isPlaying,
-                        onOpenNowPlaying = { nowPlayingOpen = true },
-                        nowPlayingOpen = nowPlayingOpen,
-                        miniPlayerState = miniPlayerState,
-                        playbackProgress = miniPlayerProgress,
-                        notedSongIds = notedSongIds,
-                        trackMenu = trackMenu,
-                        onRemoveSong = viewModel::removeTrack,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pageBesideNowPlayingPanel(nowPlayingPanel),
-                    )
-                }
+                        tracks = { viewModel.getPlaylistSongs() },
+                        onMessage = nowPlayingViewModel::postMessage,
+                    ),
+                    onShare = {
+                        sharePlaylist(
+                            (uiState as? PlaylistDetailUiState.Content)?.playlistName
+                                ?: resources.getString(R.string.detail_share_playlist),
+                        )
+                    },
+                    isPlaying = isPlaying,
+                    onOpenNowPlaying = { nowPlayingOpen = true },
+                    nowPlayingOpen = nowPlayingOpen,
+                    miniPlayerState = miniPlayerState,
+                    playbackProgress = miniPlayerProgress,
+                    notedSongIds = notedSongIds,
+                    trackMenu = trackMenu,
+                    onRemoveSong = viewModel::removeTrack,
+                    modifier = Modifier
+                        .fillMaxSize(),
+                )
 
                 NowPlayingOverlayHost(
                     viewModel = nowPlayingViewModel,
@@ -714,7 +687,6 @@ internal fun Nav3PlaylistDetailEntry(
                         nowPlayingOpen = false
                         onPushBlend(blendId)
                     },
-                    panelMotion = nowPlayingPanelMotion,
                     sharedTransitionScope = nowPlayingMorph,
                 )
             }

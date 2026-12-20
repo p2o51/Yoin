@@ -1,24 +1,13 @@
 package com.gpo.yoin.ui.notes.editor
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SearchBarDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -34,30 +23,21 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.shared.notes.NoteMention
-import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.UiText
-import com.gpo.yoin.ui.component.ExpressiveSegmentChip
-import com.gpo.yoin.ui.component.ExpressiveSegmentRow
-import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
-import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.library.LibrarySearchFilter
-import com.gpo.yoin.ui.library.LibrarySearchFilterRow
+import com.gpo.yoin.ui.library.LibrarySearchChipRow
+import com.gpo.yoin.ui.library.LibrarySearchPickerBar
 import com.gpo.yoin.ui.library.LibrarySearchScope
 import com.gpo.yoin.ui.library.SearchResultsContent
 import com.gpo.yoin.ui.library.SectionHeader
-import com.gpo.yoin.ui.settings.AccountAvatar
-import com.gpo.yoin.ui.settings.ProfileCard
-import com.gpo.yoin.ui.settings.monogramOf
-import com.gpo.yoin.ui.settings.serviceIdentity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -66,10 +46,10 @@ import kotlinx.coroutines.launch
 
 /*
  * The @ picker (YOI-94, owner: "why not just reuse the Library search? Why build a separate UI for it?"): typing
- * `@` in a note opens the Library search itself — its field, its type chips, its tiles and rows — as a sheet over
- * the editor, and a tapped result is mentioned instead of opened. Above the chips, every account on this device:
- * another one's library can be searched and its song mentioned without leaving the account in use (the mention
- * names that account, `acc`, so it resolves to it later).
+ * `@` in a note opens the Library search itself — its pill, its chip row, its tiles and rows — as a sheet over
+ * the editor, and a tapped result is mentioned instead of opened. At the pill's end, Search's account avatar
+ * (YOI-146): any account on this device can be picked there, its library searched and its song mentioned without
+ * leaving the account in use (the mention names that account, `acc`, so it resolves to it later).
  */
 
 /** The picker's type chips: Library's, less what a note can't name (playlists) or search here (memories). */
@@ -108,8 +88,8 @@ internal data class MentionPickerResults(
 )
 
 /**
- * The picker's page: Library search's field (starting with [initialQuery], the words typed after the `@`), the
- * accounts, Library's type chips, and Library's results. A blank query lists what the account played lately.
+ * The picker's page: Library search's pill (starting with [initialQuery], the words typed after the `@`) with the
+ * account avatar, Search's chip row, and Library's results. A blank query lists what the account played lately.
  */
 @Composable
 internal fun MentionPicker(
@@ -165,25 +145,26 @@ internal fun MentionPicker(
         }
     }
     Column(modifier = modifier.testTag(MentionPickerTag)) {
-        MentionPickerField(field, searching = shown.searching, modifier = Modifier.focusRequester(focus))
-        if (accounts.size > 1 && profileId != null) {
-            MentionPickerAccounts(
-                accounts = accounts,
-                selected = profileId,
-                onSelect = { id ->
-                    haptics.performTick()
-                    chosen = id
-                },
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-        LibrarySearchFilterRow(
+        // Search's own top (YOI-146): its pill, and the avatar of the account searched at its end.
+        LibrarySearchPickerBar(
+            field = field,
+            placeholder = stringResource(R.string.notes_mention_search_hint),
+            searching = shown.searching,
+            fieldModifier = Modifier.focusRequester(focus).testTag(MentionPickerFieldTag),
+            accounts = accounts,
+            selectedAccount = profileId,
+            onSelectAccount = { id -> chosen = id },
+        )
+        // Search's chip row, with the types a note can name.
+        LibrarySearchChipRow(
             catalogScope = null,
             selectedScope = LibrarySearchScope.CurrentLibrary,
             onScopeSelected = {},
             filters = MentionPickerFilters,
             selectedFilter = filter,
             onFilterSelected = { filter = it },
+            extra = null,
+            onExtraSelected = {},
             fillCanvas = false,
             modifier = Modifier.padding(vertical = 8.dp),
         )
@@ -222,88 +203,9 @@ internal fun MentionPicker(
     }
 }
 
-/** Library search's field, as its collapsed pill draws it. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MentionPickerField(field: TextFieldState, searching: Boolean, modifier: Modifier = Modifier) {
-    val haptics = rememberYoinHaptics()
-    val keyboard = LocalSoftwareKeyboardController.current
-    Surface(
-        shape = SearchBarDefaults.inputFieldShape,
-        color = SearchBarDefaults.colors().containerColor,
-        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
-    ) {
-        SearchBarDefaults.InputField(
-            state = field,
-            onSearch = { keyboard?.hide() },
-            expanded = false,
-            onExpandedChange = {},
-            modifier = modifier.fillMaxWidth().testTag(MentionPickerFieldTag),
-            placeholder = { Text(stringResource(R.string.notes_mention_search_hint)) },
-            leadingIcon = { Icon(YoinSymbols.Search, contentDescription = null) },
-            trailingIcon = {
-                if (searching) {
-                    YoinLoadingIndicator(modifier = Modifier.size(18.dp), size = 18.dp)
-                } else if (field.text.isNotEmpty()) {
-                    IconButton(
-                        onClick = {
-                            haptics.performTick()
-                            field.setTextAndPlaceCursorAtEnd("")
-                        },
-                        modifier = Modifier.handPointer(),
-                    ) {
-                        Icon(YoinSymbols.Close, contentDescription = stringResource(R.string.library_cd_clear_search))
-                    }
-                }
-            },
-        )
-    }
-}
-
-/** Every account on this device, as chips: its avatar and name; the one searched is selected. */
-@Composable
-private fun MentionPickerAccounts(
-    accounts: List<ProfileCard>,
-    selected: String,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    ExpressiveSegmentRow(modifier = modifier, contentPadding = PaddingValues(horizontal = 16.dp)) {
-        Row(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            accounts.forEach { card ->
-                val identity = card.provider.serviceIdentity
-                val isSelected = card.id == selected
-                ExpressiveSegmentChip(
-                    label = card.title,
-                    selected = isSelected,
-                    onClick = { onSelect(card.id) },
-                    modifier = Modifier.testTag(mentionPickerAccountTag(card.id)),
-                    leading = {
-                        AccountAvatar(
-                            monogram = monogramOf(card.title, stringResource(identity.nameRes)),
-                            shapeIndex = card.avatarShape,
-                            identity = identity,
-                            ringColor = if (isSelected) {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            photoUrl = card.photoUrl,
-                            size = AccountAvatarSize,
-                        )
-                    },
-                )
-            }
-        }
-    }
-}
-
 internal const val MentionPickerTag = "mentionPicker"
 internal const val MentionPickerFieldTag = "mentionPickerField"
 
-internal fun mentionPickerAccountTag(profileId: String) = "mentionPickerAccount-$profileId"
-
-private val AccountAvatarSize = 24.dp
 private const val SearchDebounceMs = 250L
 
 /** After the sheet has risen: the field takes the keyboard from the note. */

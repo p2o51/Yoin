@@ -34,8 +34,16 @@ class AiProviderStoreTest {
             searchKeyTavily = "st",
             searchKeyBrave = "sb",
             searchKeyDoubao = "sdb",
+            aboutAutoGenerate = false,
         )
         assertEquals(prefs, FileAiProviderStore.decode(FileAiProviderStore.encode(prefs)))
+    }
+
+    @Test
+    fun should_autoGenerateAbout_when_theFileIsFromBeforeTheSwitch() {
+        val before = JSONObject().put("provider", "Gemini").put("geminiKey", "g")
+
+        assertEquals(true, FileAiProviderStore.decode(before).aboutAutoGenerate)
     }
 
     @Test

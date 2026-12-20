@@ -1,8 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -10,6 +8,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
+import com.gpo.yoin.ui.nowplaying.focusink.FocusBackScrubDepth
+import com.gpo.yoin.ui.nowplaying.focusink.focusExitPose
+import com.gpo.yoin.ui.theme.YoinMotion
 import kotlinx.coroutines.delay
 
 /**
@@ -42,17 +43,21 @@ internal fun rememberFocusLyricsLaid(songId: String?, hasLines: Boolean, loading
     }
     val laid by animateFloatAsState(
         targetValue = target,
-        animationSpec = tween(FocusLyricsShiftMs, easing = FastOutSlowInEasing),
+        animationSpec = YoinMotion.stageSettleSpring(),
         label = "focusLyricsLaid",
     )
-    return laid
+    return laid.coerceIn(0f, 1f)
 }
 
 /** How long a fetch may take before Focus lays out the centred composition instead. */
 internal const val FocusLyricsLoadingHoldMs = 1_200L
 
-/** The shift between the centred composition and the lyric layout. */
-internal const val FocusLyricsShiftMs = 800
+/** Portrait keeps its single column. Only its print shifts down when there are no timed lines. */
+internal const val FocusPortraitInsetFraction = 0.08f
+
+/** A preview should never wake the transport. After commit it returns with the cover. */
+internal fun focusIdleAmount(idle: Float, pose: Float): Float =
+    minOf(idle, pose / focusExitPose(1f - FocusBackScrubDepth)).coerceIn(0f, 1f)
 
 private fun lerpD(a: Dp, b: Dp, t: Float): Dp = a + (b - a) * t
 

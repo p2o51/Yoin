@@ -7,12 +7,7 @@ import org.junit.Test
 import kotlin.math.exp
 
 /**
- * Entering and leaving focus, frame by frame, the way FocusInkStage runs it: the app's own focus
- * spring (fast, ~¼ s) against the stage's own progress, which runs the focus-entry script A at its own
- * pace (1.65 s in, 0.8 s out). The stage's pixels can't be rendered here (Robolectric runs no AGSL), so
- * this checks the decisions that make them: from the first frame the stage draws and owns the cover on
- * the app cover's resting rect (yielding a little, never growing first), the app's list leaves within the
- * script's .28 s, the whole entry takes the script's time, and leaving runs it back, faster.
+ * Sample the same progress and pose that drive the on-device renderer at 120 Hz.
  */
 class FocusInkHandoffTest {
 
@@ -41,7 +36,7 @@ class FocusInkHandoffTest {
             val app = appSpring(t, from, to)
             val e = h.step(app, dt, reduced = false, appCover = appCoverAt(app), appLyricsTop = 440f)
             val ho = focusHandover(e, artReady = true, hasLyrics = true, glyphsFailed = false, poolReady = true)
-            val en = focusEntry(e, outward = to < from)
+            val en = h.entry(reduced = false)
             out += Frame(t, app, e, ho, focusEntryRect(h.restCover!!, full, en), en)
         }
         return out
@@ -59,17 +54,17 @@ class FocusInkHandoffTest {
         for (i in 0 until 4) assertEquals("frame 1 cover = the app card", restCover[i], first.cover[i], 1f)
         for (f in frames) {
             if (f.app > 0.001f) assertEquals("the app's own focus cover never shows", 1f, f.ho.coverOwned, 0f)
-            // touching the water: for the first quarter second the card only yields, inward and down
-            if (f.t < 0.15) {
+            // touching the water: before the ink front opens the card only yields, inward and down
+            if (f.t < 0.09) {
                 assertTrue("never wider than the card at ${f.t}", f.cover[2] <= restCover[2] + 1e-3f)
                 assertTrue("never above the card at ${f.t}", f.cover[1] >= restCover[1] - 1e-3f)
             }
         }
-        // the app's lyric list is gone by the script's .55 s (plus the progress's own ease-in)
-        assertTrue(frames.filter { it.t >= 0.70 }.all { it.ho.lyricsOwned >= 0.999f })
-        // the script's own time: Focus is reached in about 0.9 s (round 7c), not in the app spring's quarter second
+        // the app's lyric list is gone by the first third of a second
+        assertTrue(frames.filter { it.t >= 0.33 }.all { it.ho.lyricsOwned >= 0.999f })
+        // Cover reaches the edges first, leaving the ink a short tail to settle.
         val home = frames.first { it.e >= 1f }.t
-        assertTrue("arrived at $home s", home in 0.88..1.05)
+        assertTrue("arrived at $home s", home in 0.52..0.60)
         assertTrue(frames.last().cover.contentEquals(full))
         // continuous: the cover never jumps more than a few dp a frame
         for (i in 1 until frames.size) {
@@ -86,9 +81,9 @@ class FocusInkHandoffTest {
         val lastDrawn = back.last { it.ho.drawing }
         for (i in 0 until 4) assertEquals(restCover[i], lastDrawn.cover[i], 2f)
         assertTrue(back.all { !it.ho.drawing || it.ho.coverOwned == 1f })
-        // lighter: back to dry air in about 0.5 s, the cover moving from the first frame
+        // lighter: back to dry air in about 0.44 s, the cover moving from the first frame
         val gone = back.first { it.e <= 0f }.t
-        assertTrue("left in $gone s", gone in 0.48..0.65)
+        assertTrue("left in $gone s", gone in 0.40..0.48)
         assertTrue("moving on frame 3", back[2].cover[2] < full[2] - 0.5f)
         // it is not a cut: the stage still draws after the app's spring has gone home
         val appHome = back.indexOfFirst { it.app < 0.01f }
@@ -100,7 +95,7 @@ class FocusInkHandoffTest {
     fun should_turnRoundMidWay_withoutASeam() {
         val h = FocusInkHandoff()
         h.step(0f, dt, false, appCoverAt(0f), 520f)
-        val enter = run(h, 0f, 1f, 0.6)
+        val enter = run(h, 0f, 1f, 0.27)
         val turned = run(h, enter.last().app, 0f, 1.5)
         val all = enter + turned
         // one reversible progress: no frame moves it further than the faster (exit) rate allows

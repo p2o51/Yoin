@@ -362,7 +362,8 @@ internal class DiaryOptical(val viewportPx: Int, val topInset: Dp)
  * groove and the foot. Shared by the two-state diary and the spread's right page. [block] gives the k-th
  * block its layer, k counting from [firstBlock] (the morph's staggered rise; nothing in the spread). [showGo]: the foot ends with Go to album
  * (the spread has it on the left page instead). [optical]: a lone short review rests on the view's optical
- * line (the two states; the spread centres its whole right page instead).
+ * line (the two states; the spread centres its whole right page instead). [neoDbInFoot]: the foot ends with the
+ * NeoDB row ([DiaryNeoDbRow]); the spread sets it at the bottom of its right page instead.
  */
 @Composable
 internal fun DiaryBlocks(
@@ -379,6 +380,7 @@ internal fun DiaryBlocks(
     block: (Int) -> Modifier,
     optical: DiaryOptical?,
     showGo: Boolean = true,
+    neoDbInFoot: Boolean = true,
 ) {
     var k = firstBlock
     val draft = host.reviewDraft(memory)
@@ -452,6 +454,7 @@ internal fun DiaryBlocks(
         host = host,
         onOpenAlbum = onOpenAlbum,
         showGo = showGo,
+        neoDbRow = neoDbInFoot,
         today = today,
         zone = zone,
         modifier = block(k),
@@ -939,6 +942,7 @@ private fun DiaryFoot(
     host: MemoriesDiaryHost,
     onOpenAlbum: () -> Unit,
     showGo: Boolean,
+    neoDbRow: Boolean,
     today: LocalDate,
     zone: ZoneId,
     modifier: Modifier = Modifier,
@@ -997,24 +1001,52 @@ private fun DiaryFoot(
                     memory.otherProfile?.let { owner -> MemoryOtherProfileLine(owner = owner, tones = tones) }
                 }
             }
-            // NeoDB's state, and beside it "What others say" (owner, 2026-11-09: a test entry, signed in or not).
-            if (host.neoDbConfigured || host.neoDbVoicesAvailable) {
-                Row(
-                    modifier = Modifier.padding(top = if (showGo || history == null) 8.dp else MemoryDiaryTokens.GoTop),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (host.neoDbConfigured) {
-                        DiaryNeoDbLine(memory = memory, host = host, interactive = interactive)
-                    }
-                    if (host.neoDbVoicesAvailable) {
-                        TextButton(onClick = { host.openNeoDbVoices(memory) }, enabled = interactive, modifier = Modifier.handPointer(enabled = interactive)) {
-                            Text(
-                                text = stringResource(R.string.neodb_voices_peek),
-                                style = diaryUiText(13.sp, FontWeight.Medium, 1.3f),
-                            )
-                        }
-                    }
-                }
+            if (neoDbRow && diaryHasNeoDbRow(memory, host)) {
+                DiaryNeoDbRow(
+                    memory = memory,
+                    host = host,
+                    interactive = interactive,
+                    modifier = Modifier.padding(top = diaryNeoDbRowGap(history, showGo)),
+                )
+            }
+        }
+    }
+}
+
+/** Whether the album's diary has a NeoDB row ([DiaryNeoDbRow]) at all. */
+internal fun diaryHasNeoDbRow(memory: MemoryEntry, host: MemoriesDiaryHost): Boolean =
+    memory.entityType == MemoryEntityType.ALBUM && (host.neoDbConfigured || host.neoDbVoicesAvailable)
+
+/** The air above the NeoDB row where it follows the foot: wider under the numerals. */
+internal fun diaryNeoDbRowGap(history: MemoryFooterStats?, showGo: Boolean): Dp =
+    if (showGo || history == null) 8.dp else MemoryDiaryTokens.GoTop
+
+/**
+ * NeoDB's state, and beside it "See what others say" (owner, 2026-11-09: a test entry, signed in or not;
+ * 2026-12-19: 「看看别人怎么说」). Only for an album with NeoDB configured or its voices available
+ * ([diaryHasNeoDbRow]). Its items sit centred in whatever width it is given.
+ */
+@Composable
+internal fun DiaryNeoDbRow(
+    memory: MemoryEntry,
+    host: MemoriesDiaryHost,
+    interactive: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (host.neoDbConfigured) {
+            DiaryNeoDbLine(memory = memory, host = host, interactive = interactive)
+        }
+        if (host.neoDbVoicesAvailable) {
+            TextButton(onClick = { host.openNeoDbVoices(memory) }, enabled = interactive, modifier = Modifier.handPointer(enabled = interactive)) {
+                Text(
+                    text = stringResource(R.string.neodb_voices_peek),
+                    style = diaryUiText(13.sp, FontWeight.Medium, 1.3f),
+                )
             }
         }
     }

@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -49,16 +50,6 @@ internal fun MarqueeText(
     // with the same measured width. Color changes alone must not restart a playing title.
     val density = LocalDensity.current
     key(text, style, density, LocalLayoutDirection.current, running) {
-        val viewport = remember { MarqueeViewport(density) }
-        LaunchedEffect(viewport) {
-            snapshotFlow { viewport.animationTarget }.collectLatest { target ->
-                viewport.movingTarget = null
-                if (running && target != null) {
-                    delay(MarqueeInitialDelayMs.toLong())
-                    viewport.movingTarget = target
-                }
-            }
-        }
         Text(
             text = text,
             style = style,
@@ -68,25 +59,56 @@ internal fun MarqueeText(
             overflow = TextOverflow.Clip,
             modifier = modifier
                 .fillMaxWidth()
-                .layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints)
-                    viewport.containerWidth = placeable.width
-                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                }
-                .marqueeFade(viewport)
-                .basicMarquee(
+                .fadingMarquee(
                     iterations = if (running) Int.MAX_VALUE else 0,
                     repeatDelayMillis = 1800,
                     initialDelayMillis = MarqueeInitialDelayMs,
-                    spacing = MarqueeDefaults.Spacing
-                )
-                .layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints)
-                    viewport.contentWidth = placeable.width
-                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                }
+                ),
         )
     }
+}
+
+/**
+ * [basicMarquee] with [MarqueeText]'s soft edges, for a single-line Text that keeps its own layout (the
+ * Now Playing pill's title, which wraps its text for its shared bounds): an edge fades only while the line
+ * overflows — the end while it waits at its start, both while it scrolls. A fitting line draws unchanged.
+ * The phase restarts with the marquee's (both follow the measured widths); a caller whose text can change
+ * at the same width keys the Text, as [MarqueeText] does.
+ */
+internal fun Modifier.fadingMarquee(
+    iterations: Int = Int.MAX_VALUE,
+    repeatDelayMillis: Int = 1800,
+    initialDelayMillis: Int = MarqueeInitialDelayMs,
+): Modifier = composed {
+    val density = LocalDensity.current
+    val viewport = remember(density) { MarqueeViewport(density) }
+    val running = iterations > 0
+    LaunchedEffect(viewport, running, initialDelayMillis) {
+        snapshotFlow { viewport.animationTarget }.collectLatest { target ->
+            viewport.movingTarget = null
+            if (running && target != null) {
+                delay(initialDelayMillis.toLong())
+                viewport.movingTarget = target
+            }
+        }
+    }
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        viewport.containerWidth = placeable.width
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+        .marqueeFade(viewport)
+        .basicMarquee(
+            iterations = iterations,
+            repeatDelayMillis = repeatDelayMillis,
+            initialDelayMillis = initialDelayMillis,
+            spacing = MarqueeDefaults.Spacing,
+        )
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            viewport.contentWidth = placeable.width
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }
 }
 
 /**

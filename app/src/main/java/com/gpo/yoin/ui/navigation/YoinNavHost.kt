@@ -21,7 +21,6 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -201,7 +200,6 @@ import com.gpo.yoin.ui.navigation.pane.DetailPaneHost
 import com.gpo.yoin.ui.navigation.pane.DetailPaneRoute
 import com.gpo.yoin.ui.navigation.pane.DetailPaneViewModelStoreOwner
 import com.gpo.yoin.ui.navigation.pane.PaneBarRegistry
-import com.gpo.yoin.ui.navigation.pane.TwoColumnsMinWidth
 import com.gpo.yoin.ui.navigation.pane.animateOpen
 import com.gpo.yoin.ui.navigation.pane.awaitPrewarm
 import com.gpo.yoin.ui.navigation.pane.awaitSteadyFrames
@@ -212,22 +210,13 @@ import com.gpo.yoin.ui.navigation.pane.rememberPaneSplitState
 import com.gpo.yoin.ui.navigation.pane.requestColumn
 import com.gpo.yoin.ui.navigation.pane.snapClosed
 import com.gpo.yoin.ui.nowplaying.NowPlayingAccessories
-import com.gpo.yoin.ui.nowplaying.LocalNowPlayingPanelBeside
 import com.gpo.yoin.ui.nowplaying.NowPlayingOverlayHost
-import com.gpo.yoin.ui.nowplaying.NowPlayingPanelMinContentWidth
-import com.gpo.yoin.ui.nowplaying.NowPlayingPresentation
 import com.gpo.yoin.ui.nowplaying.PillMorph
 import com.gpo.yoin.ui.nowplaying.NowPlayingScreen
 import com.gpo.yoin.ui.nowplaying.NowPlayingStageMode
 import com.gpo.yoin.ui.nowplaying.NowPlayingViewModel
 import com.gpo.yoin.ui.nowplaying.rememberBarTransport
-import com.gpo.yoin.ui.nowplaying.besideNowPlayingPanel
-import com.gpo.yoin.ui.nowplaying.canOpenNowPlayingPanel
-import com.gpo.yoin.ui.nowplaying.nowPlayingCoversHome
-import com.gpo.yoin.ui.nowplaying.pageBesideNowPlayingPanel
 import com.gpo.yoin.ui.nowplaying.rememberNowPlayingFrame
-import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelInset
-import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelMotion
 import com.gpo.yoin.ui.nowplaying.rememberNowPlayingStageProgress
 import com.gpo.yoin.ui.nowplaying.rememberPillMorph
 import com.gpo.yoin.ui.nowplaying.rememberShownNowPlayingFrame
@@ -603,7 +592,7 @@ private fun YoinShell(
     // The detail COLUMN (adaptive principle 3): on a Wide + tall window the
     // detail pages open as a second column of THIS window — a Navigation 3
     // stack beside the shell content — instead of as Activities. One bar then
-    // spans both columns and the Now Playing panel slides in beside both.
+    // spans both columns.
     val hasDetailPane = windowInfo.hasDetailPane
     val paneState = rememberDetailPaneState()
     val paneSplit = rememberPaneSplitState()
@@ -613,16 +602,8 @@ private fun YoinShell(
     val paneSpring = YoinMotion.defaultSpatialSpec<Float>()
     val paneHasEntries = paneStack.isNotEmpty()
     val paneOpen = paneHasEntries && !paneState.closing
-    // Now Playing's frame in this window: on a Medium or Wide full window the
-    // pill opens a phone-width side panel and the shell content keeps working
-    // beside it, narrower and read by its own width (adaptive principle 4).
-    // Beside the panel the shell keeps a phone column — two phone columns and
-    // the gutter while the detail column is open; where that cannot fit, the
-    // player goes straight to its full state.
-    val npPanelMinContent = if (paneHasEntries) TwoColumnsMinWidth else NowPlayingPanelMinContentWidth
-    val npFrame = rememberNowPlayingFrame(nowPlayingViewModel, npPanelMinContent)
-    val npPanelMotion = rememberNowPlayingPanelMotion()
-    val npPanel = rememberNowPlayingPanelInset(npFrame, showNowPlaying, npPanelMotion)
+    // Now Playing's frame in this window: always the full window (YOI-146: no side panel).
+    val npFrame = rememberNowPlayingFrame()
     // The bar's end of the pill morph: the same shown frame and open/close
     // latch as NowPlayingOverlayHost, so the two ends never disagree.
     val npShownFrame = rememberShownNowPlayingFrame(showNowPlaying, npFrame)
@@ -728,7 +709,6 @@ private fun YoinShell(
         selectedSection = selectedSection,
         homeSurface = homeSurface,
         detailPaneOpen = paneOpen,
-        nowPlayingIsPanel = npPanel.panelOpen,
         recency = backRecency,
     )
     // The column's back handlers (NavDisplay's stacked pop, the last page's
@@ -770,25 +750,15 @@ private fun YoinShell(
         }
         // The page just asked for is the newest thing entered, also when the
         // column was already open (paneOpen does not flip then): back leaves
-        // it before Memories or a side panel opened before the tap.
+        // it before Memories opened before the tap.
         backRecency.noteShellSurface(ShellBackOwner.DetailPane, open = true)
-        // The page the user asked for must be visible. A full-window player
-        // would cover the column: step it back to the side panel — or, where
-        // the panel cannot sit beside two columns, close it. The desktop
-        // shell's panel never covers the stage; its Focus steps aside.
+        // The page the user asked for must be visible. The full-window player
+        // would cover the column: close it (YOI-146: never a half-screen panel
+        // beside it). The desktop shell's panel never covers the stage; its
+        // Focus steps aside.
         desktopControls.focusOpen = false
         if (showNowPlaying && !desktopShell) {
-            val panelFitsBesideColumns = canOpenNowPlayingPanel(
-                layoutMode = windowInfo.layoutMode,
-                heightAtLeastMedium = windowInfo.isHeightAtLeastMedium,
-                windowWidth = npFrame.windowWidth,
-                minContentWidth = TwoColumnsMinWidth,
-            )
-            if (!panelFitsBesideColumns) {
-                experienceSessionStore.setNowPlayingExpanded(false)
-            } else if (npFrame.presentation != NowPlayingPresentation.Panel) {
-                nowPlayingViewModel.setMediumFullscreen(false)
-            }
+            experienceSessionStore.setNowPlayingExpanded(false)
         }
     }
     val pushPane: (DetailPaneRoute) -> Unit = { route ->
@@ -900,17 +870,8 @@ private fun YoinShell(
             return@open
         }
         dismissMemoriesIfActive()
-        if (homeEdit.isEditing && !nowPlayingCoversHome(npFrame.presentation)) {
-            // The side panel leaves Home in view: animate out
-            // of edit, then open once P has settled.
-            shellScope.launch {
-                homeEdit.commitAndExitAndAwait()
-                experienceSessionStore.setNowPlayingExpanded(true)
-            }
-        } else {
-            homeEdit.snapExit()
-            experienceSessionStore.setNowPlayingExpanded(true)
-        }
+        homeEdit.snapExit()
+        experienceSessionStore.setNowPlayingExpanded(true)
     }
     val showLibraryHome: () -> Unit = {
         libraryViewModel.showLibraryHome()
@@ -919,7 +880,7 @@ private fun YoinShell(
     }
     // A Now Playing that covers the window: the Go keys, Search, and Open in Yoin close it first.
     val closeCoveringNowPlaying: () -> Unit = {
-        if (showNowPlaying && !npPanel.panelOpen && !desktopShell) {
+        if (showNowPlaying && !desktopShell) {
             nowPlayingViewModel.setStageMode(NowPlayingStageMode.Compact)
             experienceSessionStore.setNowPlayingExpanded(false)
         }
@@ -1901,9 +1862,7 @@ private fun YoinShell(
     Box(
         modifier = modifier
             .fillMaxSize()
-            // The pages' own neutral wash, not a flat background: the shell
-            // shows through beside the Now Playing panel's rounded corners,
-            // and a flat fill there read as a dark notch (Discord, 10-18).
+            // The pages' own neutral wash, not a flat background.
             .background(rememberNeutralPageWash()),
     ) {
         if (desktopShell) {
@@ -1980,49 +1939,30 @@ private fun YoinShell(
                 snackbarHostState = snackbarHostState,
             )
         } else {
-        // The columns region: everything beside the Now Playing panel. The
-        // shell column takes what the detail column (gutter + page) leaves,
-        // on the column's open/close spring; each column reads its OWN width.
-        // Column tiers come from the region at rest (window − a settled
-        // panel); the live widths are the layout's (measure phase only).
+        // The columns region: the shell column takes what the detail column
+        // (gutter + page) leaves, on the column's open/close spring; each
+        // column reads its OWN width (the live widths are the layout's,
+        // measure phase only).
         val windowWidth = rememberWindowWidthDp()
-        // The columns re-tier when the panel starts opening, but only after it
-        // has finished closing (the columns are then at rest at their new
-        // width): a page swapping to its wide layout mid-slide doubled the
-        // album cover and jumped (2026-11-12). Derived: flips twice, not per frame.
-        val holdsNpPanel by remember(npPanel) {
-            derivedStateOf { npPanel.panelOpen || npPanel.isMoving }
-        }
-        val restingRegionWidth = (windowWidth - if (holdsNpPanel) npPanel.panelWidth else 0.dp)
-            .coerceAtLeast(0.dp)
-        val columnWindowInfos = rememberColumnWindowInfos(restingRegionWidth, paneState, paneSplit)
+        val columnWindowInfos = rememberColumnWindowInfos(windowWidth, paneState, paneSplit)
         // Post-release settles have no touch boost: vote High while the
-        // column or the panel beside it moves (ARR panels pace them at 60Hz).
-        val columnsMoving by remember(paneState, npPanel) {
-            derivedStateOf { paneState.openFraction.isRunning || npPanel.isMoving }
+        // column moves (ARR panels pace them at 60Hz).
+        val columnsMoving by remember(paneState) {
+            derivedStateOf { paneState.openFraction.isRunning }
         }
-        // The shell column's width is moving (springs, a gesture carrying the
-        // panel, or the handle): feeds whose height follows width place their
-        // items 1:1 meanwhile. One State for the shell's lifetime — the panel
-        // inset is re-created when it opens or closes, and a new object in
-        // this static local would invalidate the whole shell subtree.
-        val currentNpPanel by rememberUpdatedState(npPanel)
+        // The shell column's width is moving (the column's spring or the
+        // handle): feeds whose height follows width place their items 1:1
+        // meanwhile. One State for the shell's lifetime: a new object in this
+        // static local would invalidate the whole shell subtree.
         val paneWidthInMotion = remember(paneState, paneSplit) {
-            derivedStateOf {
-                paneState.openFraction.isRunning || currentNpPanel.isMoving ||
-                    currentNpPanel.isCarried || paneSplit.dragging
-            }
+            derivedStateOf { paneState.openFraction.isRunning || paneSplit.dragging }
         }
         DetailColumnsLayout(
             paneState = paneState,
             split = paneSplit,
             modifier = Modifier
                 .fillMaxSize()
-                .voteHighFrameRate(columnsMoving)
-                // The detail column's page fills the panel's corners with its
-                // edge; the shell pages alone keep the wash below (their
-                // full-bleed rows run under the panel and would streak).
-                .pageBesideNowPlayingPanel(npPanel, fillCorners = { paneState.isVisible }),
+                .voteHighFrameRate(columnsMoving),
             shell = {
         CompositionLocalProvider(
             LocalYoinWindowInfo provides columnWindowInfos.shell.value,
@@ -2054,10 +1994,6 @@ private fun YoinShell(
         }
             },
             pane = {
-            // The column's page knows when the Now Playing side panel sits
-            // beside it (Panel, not Full): the album page then drops its hero
-            // cover for the one in the panel (LocalNowPlayingPanelBeside).
-            CompositionLocalProvider(LocalNowPlayingPanelBeside provides npPanel.panelOpen) {
                 // ── Detail column: gutter (the M3 drag handle) + page, laid
                 // out at the column's full width; DetailColumnsLayout slides
                 // and clips it at the region's end.
@@ -2103,7 +2039,6 @@ private fun YoinShell(
                     }
                     }
                 }
-            }
             },
         )
         }
@@ -2141,8 +2076,6 @@ private fun YoinShell(
             onPlaylistClick = { playlistId -> navigateToPlaylistFromShell(playlistId, null) },
             onBlendClick = { blendId -> navigateToBlendFromShell(blendId) },
             sharedTransitionScope = sharedTransitionScope,
-            panelMotion = npPanelMotion,
-            panelMinContentWidth = npPanelMinContent,
         )
 
         // ── The mini player's long-press: the playing song's menu ─────────
@@ -2246,9 +2179,7 @@ private fun YoinShell(
             // Edge capsules slide over their own edge — the cutout's.
             val edgeOut = if (edgeSplitSide == EdgeSplitSide.Right) 1 else -1
             OverlayChromeVisibility(
-                // Beside the side panel the group stays: the content it
-                // navigates is still usable (it folds to Home / Library).
-                expanded = showNowPlaying && !npPanel.panelOpen,
+                expanded = showNowPlaying,
 
                 enabled = barEntered,
                 enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + if (formIsEdge) {
@@ -2305,7 +2236,6 @@ private fun YoinShell(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .besideNowPlayingPanel(npPanel)
                         .graphicsLayer {
                             // Couple the group to the Memories reveal so it
                             // slides/fades out together with the open gesture
@@ -2333,9 +2263,6 @@ private fun YoinShell(
                         wide = windowInfo.layoutMode == LayoutMode.Wide,
                         // The centred bar's playback keys: the player's own actions.
                         transport = rememberBarTransport(nowPlayingViewModel, playbackManager),
-                        // The pill became the side panel: the bar keeps only
-                        // the two destinations, centred in the content pane.
-                        navOnly = npPanel.panelOpen,
                         // Detail column open: the one bar spans both columns —
                         // nav on the shell's side, the column's page Play on
                         // its side — on the column's own open/close spring.
@@ -2369,11 +2296,10 @@ private fun YoinShell(
                         onNowPlayingClick = openNowPlayingFromShell,
                         onLibraryClick = showLibraryHome,
                         onLibraryLongClick = openLibrarySearch,
-                        // The mini-player → player morph wherever the player covers
-                        // the bar (PillMorph): the phone column, the enlarged phone and
-                        // the two columns (opened where no panel fits, or closed from
-                        // their full state), and landscape; the side panel drops it, and
-                        // so does the bar moving for the corner toggle (rememberPillMorph).
+                        // The mini-player → player morph wherever the player has one
+                        // (PillMorph): the phone column, the enlarged phone, the two
+                        // columns and landscape; the bar moving for a resize while the
+                        // player stays open drops it (rememberPillMorph).
                         // Leaving the mini cover's shared element where NP has none
                         // would make it a no-peer shared element, which the
                         // SharedTransitionLayout lookahead measures with degenerate
@@ -2397,7 +2323,7 @@ private fun YoinShell(
         // ── Shell-level snackbar host ────────────────────────────────────
         // Anchored bottom, overlaid above Now Playing / bottom nav. Spotify
         // connect failures surface here with actionable labels.
-        // Beside the Now Playing panel and clear of the bar (its reserve).
+        // Clear of the bar (its reserve).
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -2405,7 +2331,7 @@ private fun YoinShell(
                     if (desktopShell) {
                         Modifier.padding(bottom = DesktopSnackbarLift)
                     } else {
-                        Modifier.besideNowPlayingPanel(npPanel)
+                        Modifier
                     },
                 ),
             contentAlignment = Alignment.BottomCenter,

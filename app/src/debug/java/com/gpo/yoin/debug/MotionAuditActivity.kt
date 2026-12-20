@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gpo.yoin.R
@@ -71,6 +72,10 @@ class MotionAuditActivity : ComponentActivity() {
         enableYoinEdgeToEdge()
         val container = (application as YoinApplication).container
         // Debug-only seam: do not add a fake playback API to the shipped player.
+        // Keep test artwork out of the APK. Only the app's private, fixed QA file is accepted.
+        val demoCover = cacheDir.resolve("focus-demo.webp")
+            .takeIf { intent.getBooleanExtra("coverDemo", false) && it.isFile }
+            ?.toURI()?.toString()
         val track = Track(
             id = MediaId.subsonic("motion-audit-track"),
             // `--es title …` / `--es artist …`: long titles for the one-line hero QA.
@@ -78,7 +83,7 @@ class MotionAuditActivity : ComponentActivity() {
             artist = intent.getStringExtra("artist") ?: "Yoin",
             artistId = MediaId.subsonic("motion-artist"),
             album = "Return to the player", albumId = MediaId.subsonic("motion-album"),
-            coverArt = CoverRef.Url("android.resource://$packageName/${R.drawable.ic_yoin_launcher_foreground}"), durationSec = 240, trackNumber = 1, year = 2026,
+            coverArt = CoverRef.Url(demoCover ?: "android.resource://$packageName/${R.drawable.ic_yoin_launcher_foreground}"), durationSec = 240, trackNumber = 1, year = 2026,
             genre = null, userRating = null,
         )
         val field = PlaybackManager::class.java.getDeclaredField("_playbackState").apply { isAccessible = true }
@@ -86,8 +91,24 @@ class MotionAuditActivity : ComponentActivity() {
         val playback = field.get(container.playbackManager) as MutableStateFlow<PlaybackState>
         playback.value = PlaybackState(
             currentTrack = track, queue = listOf(track), currentIndex = 0,
+            isPlaying = intent.getBooleanExtra("playingDemo", false),
             duration = 240_000, position = 80_000, connectionPhase = ConnectionPhase.Ready,
         )
+        // Opt in to the same playhead ticks for both lyric renderers. The static fixture
+        // remains available to verify a return during buffering.
+        if (intent.getBooleanExtra("advanceDemo", false) && playback.value.isPlaying) {
+            lifecycleScope.launch {
+                val start = android.os.SystemClock.elapsedRealtime()
+                while (playback.value.currentTrack?.id == track.id && playback.value.isPlaying) {
+                    kotlinx.coroutines.delay(250)
+                    val current = playback.value
+                    if (current.currentTrack?.id != track.id || !current.isPlaying) break
+                    val position = 80_000L + (android.os.SystemClock.elapsedRealtime() - start)
+                    if (position >= current.duration) break
+                    playback.value = current.copy(position = position)
+                }
+            }
+        }
         // `--ez aboutDemo true`: cached About credits for the track, so the
         // short-window spine shows them without a Gemini key.
         if (intent.getBooleanExtra("aboutDemo", false)) {
@@ -125,7 +146,7 @@ class MotionAuditActivity : ComponentActivity() {
                         val demoLyrics = if (intent.getBooleanExtra("lyricsDemo", false)) {
                             (0 until 40).map { i ->
                                 com.gpo.yoin.ui.nowplaying.LyricLine(
-                                    startMs = 60_000L + i * 6_000L,
+                                    startMs = if (intent.getBooleanExtra("plainLyricsDemo", false)) null else 60_000L + i * 6_000L,
                                     text = DemoLyricLines[i % DemoLyricLines.size],
                                 )
                             }
@@ -183,7 +204,6 @@ class MotionAuditActivity : ComponentActivity() {
                             )
                         }
                         NowPlayingOverlayHost(
-
                             sharedTransitionScope = this@SharedTransitionLayout,
                             viewModel = player, container = container, expanded = expanded,
                             onExpandedChange = { expanded = it },

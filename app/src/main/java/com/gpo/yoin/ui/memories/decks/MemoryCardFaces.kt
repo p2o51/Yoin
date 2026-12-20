@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -55,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.gpo.yoin.R
+import com.gpo.yoin.shared.notes.NoteMarkup
+import com.gpo.yoin.ui.component.NoteMarkupBody
 import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.ui.memories.emblem.GrooveEmblem
 import com.gpo.yoin.ui.memories.emblem.GrooveKind
@@ -119,6 +123,24 @@ internal fun cardColors(p: MemoryPalette, dark: Boolean): CardColors = if (!dark
     )
 }
 
+/** How far the open deck's stage leans toward the deck's colour: an album page's own wash (ExpressivePageBackground). */
+internal const val StageTint = 0.18f
+
+/**
+ * The open deck's colours: its top card's, on a stage that is the app's own surface leaning [StageTint] toward the
+ * album, as an album page's wash does (owner 2026-12-19: the flat cover-grey page was not Yoin's, and a card the same
+ * grey sank into it). Light, the stage is the surface container and the cards are lighter than it; dark, it is the
+ * surface and the cards are lifted off it.
+ */
+internal fun stageColors(p: MemoryPalette, dark: Boolean, scheme: ColorScheme): CardColors =
+    cardColors(p, dark).copy(page = lerp(if (dark) scheme.surface else scheme.surfaceContainer, p.base, StageTint))
+
+/**
+ * A card's colours in the open deck's stream. A single wears its album's page colour, which on the stage could be
+ * the stage's own: there it takes the card colour (its rule still marks it a single).
+ */
+internal fun streamColors(memory: MemoryCard, colors: CardColors): CardColors =
+    if (memory.isSingle) colors.copy(page = colors.card) else colors
 
 // ── copy ───────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -156,7 +178,7 @@ internal fun cardDescription(memory: MemoryCard, deck: MemoryCardSet): String {
         memory.album.artist.takeIf(String::isNotBlank),
         day,
         score,
-        memory.excerpt?.text,
+        memory.excerpt?.text?.let { NoteMarkup.plainText(it, " ") },
     ).joinToString(", ")
 }
 
@@ -507,12 +529,16 @@ private fun Excerpt(
         Spacer(Modifier.height(10.dp))
         // cut short, the quote fades out over its last line instead of ending on an ellipsis
         var cut by remember(excerpt.text) { mutableStateOf(false) }
-        Text(
+        // the stored note drawn as the other note surfaces draw it: an @mention is its pill, never its raw link.
+        // Not interactive: a tap on the card opens the card.
+        NoteMarkupBody(
             text = excerpt.text,
             style = style(deck.serif, FontWeight.Normal, body, 1.62f),
-            color = colors.body,
+            color = { colors.body },
+            mentionColor = colors.ink,
             maxLines = lines,
             overflow = TextOverflow.Clip,
+            interactive = false,
             onTextLayout = { cut = it.hasVisualOverflow },
             modifier = Modifier
                 .weight(1f, fill = false)

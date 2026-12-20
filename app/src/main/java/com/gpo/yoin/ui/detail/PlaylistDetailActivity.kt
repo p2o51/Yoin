@@ -44,11 +44,7 @@ import com.gpo.yoin.ui.nowplaying.NowPlayingAccessories
 import com.gpo.yoin.ui.nowplaying.NowPlayingOverlayHost
 import com.gpo.yoin.ui.nowplaying.NowPlayingViewModel
 import com.gpo.yoin.ui.nowplaying.ProvideBarTransport
-import com.gpo.yoin.ui.nowplaying.ProvideBesidePanelWindowInfo
-import com.gpo.yoin.ui.nowplaying.pageBesideNowPlayingPanel
 import com.gpo.yoin.ui.nowplaying.rememberNowPlayingFrame
-import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelInset
-import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelMotion
 import com.gpo.yoin.ui.settings.backup.PlaylistBackupActivity
 import com.gpo.yoin.ui.navigation.keyboard.PlaybackKeysActivity
 
@@ -181,11 +177,8 @@ class PlaylistDetailActivity : PlaybackKeysActivity() {
 
                 val miniPlayerState by rememberDetailMiniPlayerState(app.container)
                 val miniPlayerProgress by rememberDetailMiniPlayerProgress(app.container)
-                // A Medium window opens Now Playing as a side panel: the page
-                // gives up its width and reads as a handset (断点交接 §3.4).
-                val nowPlayingFrame = rememberNowPlayingFrame(nowPlayingViewModel)
-                val nowPlayingPanelMotion = rememberNowPlayingPanelMotion()
-                val nowPlayingPanel = rememberNowPlayingPanelInset(nowPlayingFrame, nowPlayingOpen, nowPlayingPanelMotion)
+                // The frame this window gives Now Playing (always full window), for the pill morph.
+                val nowPlayingFrame = rememberNowPlayingFrame()
 
                 // Now Playing in this window opens the page it names over this one. When it
                 // names this page (this playlist's "Playing from"), the page is revealed instead.
@@ -195,8 +188,6 @@ class PlaylistDetailActivity : PlaybackKeysActivity() {
                         requestedId = id,
                         shown = DetailPageKind.Playlist,
                         shownIds = listOf(playlistId, (uiState as? PlaylistDetailUiState.Content)?.playlistId),
-                        panelAvailable = nowPlayingFrame.panelAvailable,
-                        onStepBackToPanel = { nowPlayingViewModel.setMediumFullscreen(false) },
                         onCollapse = { nowPlayingOpen = false }
                     ) {
                         YoinPerf.detailClick(kind.perfKind, id, via = "push")
@@ -237,73 +228,70 @@ class PlaylistDetailActivity : PlaybackKeysActivity() {
                             )
                         }
                     }
-                    ProvideBesidePanelWindowInfo(nowPlayingPanel) {
-                        PlaylistDetailScreen(
-                            uiState = uiState,
-                            // Toolbar arrow routes through the dispatcher so it plays the
-                            // SAME commit choreography as a system back (card collapse +
-                            // bar scrub + content fade in DetailPredictiveBackCollapse's
-                            // no-gesture path) — one back language per page class.
-                            onBackClick = { onBackPressedDispatcher.onBackPressed() },
-                            onLeavePage = {
-                                // Pre-morph the covered shell bar to nav chrome so the reveal
-                                // after the dissolve matches the scrubbed detail bar.
-                                endShellHandoff()
-                                finish()
-                            },
-                            leavePageRequests = viewModel.deleted,
-                            morphBarOnBack = intent.getBooleanExtra(DETAIL_EXTRA_FROM_SHELL, false) ||
-                                intent.getBooleanExtra(DETAIL_EXTRA_BAR_MORPH, false),
-                            bridgeBackToShell = intent.getBooleanExtra(DETAIL_EXTRA_FROM_SHELL, false),
-                            navSection = intent.detailOriginSection(),
-                            enterBarHandoff = intent.getBooleanExtra(DETAIL_EXTRA_BAR_HANDOFF, false),
-                            barExitsOnBack = intent.detailBarExitsOnBack(),
-                            onPlayAllClick = { playFrom(startIndex = 0, shuffle = false, explicitStart = false) },
-                            onShufflePlay = { playFrom(startIndex = 0, shuffle = true, explicitStart = false) },
-                            onSongClick = { songId ->
-                                val index = viewModel.getPlaylistSongs()
-                                    .indexOfFirst { it.id.toString() == songId }
-                                    .coerceAtLeast(0)
-                                playFrom(startIndex = index, shuffle = false)
-                            },
-                            onRetry = viewModel::retry,
-                            onRename = viewModel::rename,
-                            onDelete = viewModel::delete,
-                            onBackUp = viewModel::backUp.takeIf { viewModel.canBackUp },
-                            backingUp = backingUp,
-                            onAddToBlend = addToBlendAction,
-                            offline = rememberOfflineToggle(
-                                container = app.container,
-                                collection = playlistOfflineCollection(
-                                    uiState as? PlaylistDetailUiState.Content,
-                                    viewModel.getPlaylistCoverArtKey()
-                                        ?: viewModel.getPlaylistSongs().firstNotNullOfOrNull {
-                                            CoverRef.toStorageKey(it.coverArt)
-                                        },
-                                ),
-                                tracks = { viewModel.getPlaylistSongs() },
-                                onMessage = nowPlayingViewModel::postMessage,
+                    PlaylistDetailScreen(
+                        uiState = uiState,
+                        // Toolbar arrow routes through the dispatcher so it plays the
+                        // SAME commit choreography as a system back (card collapse +
+                        // bar scrub + content fade in DetailPredictiveBackCollapse's
+                        // no-gesture path) — one back language per page class.
+                        onBackClick = { onBackPressedDispatcher.onBackPressed() },
+                        onLeavePage = {
+                            // Pre-morph the covered shell bar to nav chrome so the reveal
+                            // after the dissolve matches the scrubbed detail bar.
+                            endShellHandoff()
+                            finish()
+                        },
+                        leavePageRequests = viewModel.deleted,
+                        morphBarOnBack = intent.getBooleanExtra(DETAIL_EXTRA_FROM_SHELL, false) ||
+                            intent.getBooleanExtra(DETAIL_EXTRA_BAR_MORPH, false),
+                        bridgeBackToShell = intent.getBooleanExtra(DETAIL_EXTRA_FROM_SHELL, false),
+                        navSection = intent.detailOriginSection(),
+                        enterBarHandoff = intent.getBooleanExtra(DETAIL_EXTRA_BAR_HANDOFF, false),
+                        barExitsOnBack = intent.detailBarExitsOnBack(),
+                        onPlayAllClick = { playFrom(startIndex = 0, shuffle = false, explicitStart = false) },
+                        onShufflePlay = { playFrom(startIndex = 0, shuffle = true, explicitStart = false) },
+                        onSongClick = { songId ->
+                            val index = viewModel.getPlaylistSongs()
+                                .indexOfFirst { it.id.toString() == songId }
+                                .coerceAtLeast(0)
+                            playFrom(startIndex = index, shuffle = false)
+                        },
+                        onRetry = viewModel::retry,
+                        onRename = viewModel::rename,
+                        onDelete = viewModel::delete,
+                        onBackUp = viewModel::backUp.takeIf { viewModel.canBackUp },
+                        backingUp = backingUp,
+                        onAddToBlend = addToBlendAction,
+                        offline = rememberOfflineToggle(
+                            container = app.container,
+                            collection = playlistOfflineCollection(
+                                uiState as? PlaylistDetailUiState.Content,
+                                viewModel.getPlaylistCoverArtKey()
+                                    ?: viewModel.getPlaylistSongs().firstNotNullOfOrNull {
+                                        CoverRef.toStorageKey(it.coverArt)
+                                    },
                             ),
-                            onShare = {
-                                sharePlaylist(
-                                    (uiState as? PlaylistDetailUiState.Content)?.playlistName
-                                        ?: context.getString(R.string.detail_share_playlist),
-                                )
-                            },
-                            isPlaying = isPlaying,
-                            onOpenNowPlaying = { nowPlayingOpen = true },
-                            nowPlayingOpen = nowPlayingOpen,
+                            tracks = { viewModel.getPlaylistSongs() },
+                            onMessage = nowPlayingViewModel::postMessage,
+                        ),
+                        onShare = {
+                            sharePlaylist(
+                                (uiState as? PlaylistDetailUiState.Content)?.playlistName
+                                    ?: context.getString(R.string.detail_share_playlist),
+                            )
+                        },
+                        isPlaying = isPlaying,
+                        onOpenNowPlaying = { nowPlayingOpen = true },
+                        nowPlayingOpen = nowPlayingOpen,
 
-                            miniPlayerState = miniPlayerState,
-                            playbackProgress = miniPlayerProgress,
-                            notedSongIds = notedSongIds,
-                            trackMenu = trackMenu,
-                            onRemoveSong = viewModel::removeTrack,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .pageBesideNowPlayingPanel(nowPlayingPanel),
-                        )
-                    }
+                        miniPlayerState = miniPlayerState,
+                        playbackProgress = miniPlayerProgress,
+                        notedSongIds = notedSongIds,
+                        trackMenu = trackMenu,
+                        onRemoveSong = viewModel::removeTrack,
+                        modifier = Modifier
+                            .fillMaxSize(),
+                    )
                     }
 
 
@@ -324,7 +312,6 @@ class PlaylistDetailActivity : PlaybackKeysActivity() {
                             blendId,
                         )
                     },
-                    panelMotion = nowPlayingPanelMotion,
                     // The pill on this page's bar grows into the player's cover.
                     sharedTransitionScope = nowPlayingMorph,
                 )

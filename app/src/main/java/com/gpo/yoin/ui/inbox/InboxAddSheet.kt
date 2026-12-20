@@ -147,6 +147,10 @@ internal fun InboxAddSheet(
     onPasteTyping: () -> Unit = {},
     onOpenShared: () -> Unit = {},
     textListActions: InboxTextListActions = InboxTextListActions(),
+    // 选图片 (YOI-146: the drop area's ways in moved here with the "+"): the photo picker; null offers none.
+    onPickImages: (() -> Unit)? = null,
+    // A picture on the clipboard when 粘贴链接 is tapped goes in as one (the sheet then leaves); null reads text only.
+    onPastePicture: ((android.net.Uri) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
@@ -219,8 +223,23 @@ internal fun InboxAddSheet(
     ) {
         InboxAddSheetContent(
             state = state,
-            onPaste = { onPasteText(readClipboardText(context), false) },
+            onPaste = {
+                val picture = onPastePicture?.let { readClipboardImage(context) }
+                if (picture != null) {
+                    onPastePicture(picture)
+                    hideThenDismiss()
+                } else {
+                    onPasteText(readClipboardText(context), false)
+                }
+            },
             onPasteText = { onPasteText(it, true) },
+            // The picker covers the sheet; the sheet goes as it opens, the pictures landing in the list.
+            onPickImages = onPickImages?.let { pick ->
+                {
+                    pick()
+                    hideThenDismiss()
+                }
+            },
             onPasteTyping = onPasteTyping,
             onOpenShared = onOpenShared,
             textListActions = textListActions,
@@ -332,6 +351,7 @@ internal fun InboxAddSheetContent(
     onPasteTyping: () -> Unit = {},
     onOpenShared: () -> Unit = {},
     textListActions: InboxTextListActions = InboxTextListActions(),
+    onPickImages: (() -> Unit)? = null,
     onDone: () -> Unit = {},
     // The receipt leaves on its own once settled (off in renders and previews, which hold a still frame).
     autoLeave: Boolean = false,
@@ -376,6 +396,7 @@ internal fun InboxAddSheetContent(
                     autoFocus = autoFocus,
                     onScan = onScan,
                     onIdentify = onIdentify,
+                    onPickImages = onPickImages,
                 )
                 // The pasted link, kept: the share sheet's receipt, as sharing the link in shows it, and it leaves as
                 // that one does ([LeaveWhenIdle]: 2.5 s settled and untouched), the new row then in view.
@@ -440,6 +461,7 @@ private fun PickContent(
     autoFocus: Boolean,
     onScan: () -> Unit,
     onIdentify: () -> Unit,
+    onPickImages: (() -> Unit)?,
 ) {
     val haptics = rememberYoinHaptics()
     Column {
@@ -458,6 +480,18 @@ private fun PickContent(
             modifier = Modifier.padding(horizontal = 16.dp),
         )
         Spacer(Modifier.height(16.dp))
+        if (onPickImages != null) {
+            WayTile(
+                icon = YoinSymbols.Image,
+                title = stringResource(R.string.inbox_sheet_pick),
+                hint = stringResource(R.string.inbox_sheet_pick_hint),
+                onClick = {
+                    haptics.performClick()
+                    onPickImages()
+                },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth(),
+            )
+        }
         // Offered once a recognizer is ready (its developer token fetched): grows in, the sheet following.
         AnimatedVisibility(
             visible = state.canRecognize,
