@@ -148,6 +148,7 @@ class ImageSongFinder(
                     candidate = candidate,
                     readText = readText,
                     search = { query -> source.library().search(query).tracks.map { Hit(it, source.id) } },
+                    searchSongs = { query, count -> source.library().searchSongs(query, count).tracks.map { Hit(it, source.id) } },
                     titleOf = { it.track.title },
                     artistOf = { it.track.artist },
                 )

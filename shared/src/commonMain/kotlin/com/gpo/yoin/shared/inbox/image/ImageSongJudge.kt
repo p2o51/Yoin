@@ -116,7 +116,8 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
      * finds nothing however it is searched; the artist's songs hold it). The first [ImageVerdict.Found] of the first
      * [SEARCH_DEPTH] songs ([TITLE_SEARCH_DEPTH] of a search for one side alone, a name with no artist's included: a
      * common title's song may be well down the list), else the first [ImageVerdict.Review]. [readText] is the
-     * picture's whole text.
+     * picture's whole text. [searchSongs] is the artist-alone search, asking the service for that many songs (an
+     * artist's songs run past a service's default page: Subsonic's 20); by default [search].
      */
     suspend fun <T> judge(
         candidate: SongCandidate,
@@ -124,6 +125,7 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
         search: suspend (String) -> List<T>,
         titleOf: (T) -> String?,
         artistOf: (T) -> String?,
+        searchSongs: suspend (query: String, count: Int) -> List<T> = { query, _ -> search(query) },
     ): JudgedSong<T> {
         val orders = buildList {
             add(candidate.title to candidate.artist)
@@ -132,6 +134,8 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
         // One search per words: the other order's title is this order's artist.
         val searched = HashMap<String, List<T>>()
         suspend fun hits(query: String, depth: Int) = searched.getOrPut(query) { search(query) }.take(depth)
+        suspend fun songsOf(artist: String) = searched.getOrPut("\u0000" + artist) { searchSongs(artist, TITLE_SEARCH_DEPTH) }
+            .take(TITLE_SEARCH_DEPTH)
         var review: JudgedSong<T>? = null
         for ((title, artist) in orders) {
             val query = listOfNotNull(title, artist).joinToString(" ")
@@ -139,7 +143,7 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
                 add(suspend { hits(query, if (artist == null) TITLE_SEARCH_DEPTH else SEARCH_DEPTH) })
                 if (artist != null) add(suspend { hits(title, TITLE_SEARCH_DEPTH) })
                 // A swappable name's other order searches its artist alone already.
-                if (artist != null && !candidate.swappable) add(suspend { if (review == null) hits(artist, TITLE_SEARCH_DEPTH) else emptyList() })
+                if (artist != null && !candidate.swappable) add(suspend { if (review == null) songsOf(artist) else emptyList() })
             }
             for (found in searches) {
                 for (hit in found()) {

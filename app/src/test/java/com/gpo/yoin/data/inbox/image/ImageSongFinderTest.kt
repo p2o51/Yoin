@@ -113,4 +113,19 @@ class ImageSongFinderTest {
         nav.fakeLibrary.searchResults = SearchResults(tracks = others + testTrack(id = MediaId.subsonic("nav-lemon"), title = "Lemon", artist = "米津玄師"))
         assertEquals(MediaId.subsonic("nav-lemon"), finder.idIn("nav", song, ""))
     }
+
+    @Test
+    fun should_askForMoreSongs_onlyInTheArtistAloneSearch() = runBlocking {
+        // 潘多拉パンドーラー is JUSF周存's 22nd song: past search3's default 20.
+        nav.fakeLibrary.searchResults = SearchResults()
+        nav.fakeLibrary.songSearchResults = SearchResults(
+            tracks = (1..21).map { testTrack(id = MediaId.subsonic("j$it"), title = "Song $it", artist = "JUSF周存") } +
+                testTrack(id = MediaId.subsonic("pandora"), title = "潘多拉パンドーラー", artist = "JUSF周存"),
+        )
+        val songs = finder.find(listOf(SongCandidate("藩多粒パンドーラー", "JUSF周存", CandidateRule.Model)), "藩多粒パンドーラー\nJUSF周存")!!
+        assertEquals(ImageSong.REVIEW, songs.single().state)
+        assertEquals("pandora", songs.single().mediaId)
+        assertEquals(listOf("藩多粒パンドーラー JUSF周存", "藩多粒パンドーラー"), nav.fakeLibrary.searchQueries)
+        assertEquals(listOf("JUSF周存" to 25), nav.fakeLibrary.songSearches)
+    }
 }

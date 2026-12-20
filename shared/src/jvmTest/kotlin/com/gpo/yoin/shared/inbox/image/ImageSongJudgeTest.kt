@@ -231,19 +231,21 @@ class ImageSongJudgeTest {
     @Test
     fun should_searchTheArtistAlone_when_aMisreadTitleFindsNothing() = runTest {
         val searched = mutableListOf<String>()
+        val songSearches = mutableListOf<Pair<String, Int>>()
+        // The artist's songs run past a service's default page (Navidrome's 20): the song is 22nd.
+        val songs = (1..21).map { Song("Song $it", "硬糖少女303") } + Song("别怕，未来会来", "硬糖少女303")
         val judged = judge.judge(
             candidate = SongCandidate("别怕，末来会来", "硬糖少女303", CandidateRule.Model),
             readText = "别怕，末来会来\n硬糖少女303",
-            search = { q ->
-                searched += q
-                if (q == "硬糖少女303") listOf(Song("了不起的女孩", "硬糖少女303"), Song("别怕，未来会来", "硬糖少女303")) else emptyList()
-            },
+            search = { q -> searched += q; emptyList() },
             titleOf = Song::title,
             artistOf = Song::artist,
+            searchSongs = { q, count -> songSearches += q to count; songs.take(count) },
         )
         assertEquals(ImageVerdict.Review, judged.verdict)
         assertEquals("别怕，未来会来", judged.hit!!.title)
-        assertEquals(listOf("别怕，末来会来 硬糖少女303", "别怕，末来会来", "硬糖少女303"), searched)
+        assertEquals(listOf("别怕，末来会来 硬糖少女303", "别怕，末来会来"), searched)
+        assertEquals(listOf("硬糖少女303" to ImageSongJudge.TITLE_SEARCH_DEPTH), songSearches)
     }
 
     @Test
