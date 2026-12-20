@@ -39,9 +39,9 @@ class FocusInkStageLayoutTest {
 
     @Test
     @Config(qualifiers = "w411dp-h914dp")
-    fun should_handFocusToTheStage_when_aPhone() {
+    fun should_insetCoverLess_whenPortraitHasTimedLyrics() {
         setPlayer(411, 914, NowPlayingPresentation.Phone, enlarged = false)
-        rule.runOnIdle { assertEquals(0f, host.portraitInsetFraction, 0f) }
+        rule.runOnIdle { assertEquals(0.05f, host.portraitInsetFraction, 0.001f) }
         rule.onNodeWithTag(FocusInkStageTag).assertExists()
     }
 
@@ -71,7 +71,10 @@ class FocusInkStageLayoutTest {
     fun should_useTheFloatingCover_whenLandscapeLyricsHaveNoTimestamps() {
         val plain = playing().lyrics.map { it.copy(startMs = null) }
         setPlayer(915, 412, NowPlayingPresentation.Landscape, enlarged = false, lyrics = plain)
-        rule.runOnIdle { assertEquals(0f, host.lyricsLaid, 0f) }
+        rule.runOnIdle {
+            assertEquals(0f, host.lyricsLaid, 0f)
+            assertEquals(0f, host.portraitInsetFraction, 0f)
+        }
     }
 
     @Test
