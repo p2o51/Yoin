@@ -112,9 +112,11 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
     /**
      * [candidate] in one account: a search for title and artist (the other way round too when the text doesn't say
      * which is which), and when that finds it for no one sure, for the title alone (a service that matches every word
-     * finds nothing for "微光 周杰伦"); the first [ImageVerdict.Found] of the first [SEARCH_DEPTH] songs
-     * ([TITLE_SEARCH_DEPTH] of a title-only search: a common title's song may be well down the list), else the first
-     * [ImageVerdict.Review]. [readText] is the picture's whole text.
+     * finds nothing for "微光 周杰伦"), then, with nothing near yet, for the artist alone (a misread title, "别怕，末来会来",
+     * finds nothing however it is searched; the artist's songs hold it). The first [ImageVerdict.Found] of the first
+     * [SEARCH_DEPTH] songs ([TITLE_SEARCH_DEPTH] of a search for one side alone, a name with no artist's included: a
+     * common title's song may be well down the list), else the first [ImageVerdict.Review]. [readText] is the
+     * picture's whole text.
      */
     suspend fun <T> judge(
         candidate: SongCandidate,
@@ -127,15 +129,20 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
             add(candidate.title to candidate.artist)
             if (candidate.swappable && candidate.artist != null) add(candidate.artist to candidate.title)
         }
+        // One search per words: the other order's title is this order's artist.
+        val searched = HashMap<String, List<T>>()
+        suspend fun hits(query: String, depth: Int) = searched.getOrPut(query) { search(query) }.take(depth)
         var review: JudgedSong<T>? = null
         for ((title, artist) in orders) {
             val query = listOfNotNull(title, artist).joinToString(" ")
             val searches = buildList {
-                add(suspend { search(query).take(SEARCH_DEPTH) })
-                if (artist != null) add(suspend { search(title).take(TITLE_SEARCH_DEPTH) })
+                add(suspend { hits(query, if (artist == null) TITLE_SEARCH_DEPTH else SEARCH_DEPTH) })
+                if (artist != null) add(suspend { hits(title, TITLE_SEARCH_DEPTH) })
+                // A swappable name's other order searches its artist alone already.
+                if (artist != null && !candidate.swappable) add(suspend { if (review == null) hits(artist, TITLE_SEARCH_DEPTH) else emptyList() })
             }
-            for (hits in searches) {
-                for (hit in hits()) {
+            for (found in searches) {
+                for (hit in found()) {
                     when (verdict(title, artist, readText, titleOf(hit), artistOf(hit))) {
                         ImageVerdict.Found -> return JudgedSong(ImageVerdict.Found, hit, title, artist)
                         ImageVerdict.Review -> if (review == null) review = JudgedSong(ImageVerdict.Review, hit, title, artist)
@@ -151,17 +158,35 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
      * The verdict on a song ([trackTitle] by [trackArtist]) for a candidate [title] by [artist] read off a picture.
      * A name that says who sings it is found only by that artist: the picture naming another one elsewhere (周杰伦 a
      * few rows down a playlist) says nothing about this row. A name without one is found by an artist the picture
-     * names anywhere.
+     * names anywhere. A title that is the song's only without its subtitle ("Cherish" for "Cherish (My Love)") or
+     * only with a misread character put right ([nearlyTheTitle]) is never more than [ImageVerdict.Review].
      */
     fun verdict(title: String, artist: String?, readText: String, trackTitle: String?, trackArtist: String?): ImageVerdict {
         val titleScore = matching.titleSimilarity(title, trackTitle)
-        if (titleScore < TITLE_NEAR) return ImageVerdict.NotFound
+        if (titleScore < TITLE_NEAR) return if (nearlyTheTitle(title, trackTitle)) ImageVerdict.Review else ImageVerdict.NotFound
         val artistAgrees = if (artist.isNullOrBlank()) {
             artistNamedIn(readText, trackArtist)
         } else {
             matching.artistSimilarity(artist, trackArtist) >= ARTIST_SURE
         }
         return if (titleScore >= TITLE_SURE && artistAgrees) ImageVerdict.Found else ImageVerdict.Review
+    }
+
+    /**
+     * Whether [title] is [trackTitle] once a subtitle in brackets or after a dash is left off either one ("Cherish"
+     * and "Cherish (My Love)", a cover's "Cherish (My Lov" cut off by its edge), or once characters a reader mixes up
+     * are taken as one ([OcrConfusables]: 藩多粒 for 潘多拉). Two letters at least: one character is anything's near
+     * miss.
+     */
+    fun nearlyTheTitle(title: String, trackTitle: String?): Boolean {
+        if (trackTitle.isNullOrBlank()) return false
+        val bare = withoutSubtitle(title)
+        val trackBare = withoutSubtitle(trackTitle)
+        if (lettersIn(bare) < 2 || lettersIn(trackBare) < 2) return false
+        if ((bare != title.trim() || trackBare != trackTitle.trim()) && matching.titleSimilarity(bare, trackBare) >= TITLE_SURE) return true
+        val a = OcrConfusables.fold(bare)
+        val b = OcrConfusables.fold(trackBare)
+        return (a != bare || b != trackBare) && matching.titleSimilarity(a, b) >= TITLE_NEAR
     }
 
     /**
@@ -179,7 +204,17 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
             .any { it.length >= 2 && it in haystack }
     }
 
+    private fun lettersIn(text: String): Int = text.count(Char::isLetterOrDigit)
+
+    /** [title] without a subtitle: in brackets (closed or cut off at the end), or after a spaced dash. */
+    private fun withoutSubtitle(title: String): String =
+        title.replace(CLOSED_PART, " ").replace(OPEN_PART, " ").replace(DASH_PART, "").trim()
+
     companion object {
+        private val CLOSED_PART = Regex("""[(\[（【〔][^)\]）】〕]*[)\]）】〕]""")
+        private val OPEN_PART = Regex("""\s*[(\[（【〔][^)\]）】〕]*$""")
+        private val DASH_PART = Regex("""\s+[-–—~～]\s+.*$""")
+
         /** How many of a search's songs are weighed. */
         const val SEARCH_DEPTH = 8
 
