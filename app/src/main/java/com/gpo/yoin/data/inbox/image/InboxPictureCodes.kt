@@ -84,7 +84,8 @@ class InboxPictureCodes(
     /** The picture at most [MAX_SIDE] on its long side (a barcode reads fine there, and memory stays small). */
     private fun decode(image: InboxImages.SharedImage): Bitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        image.open()?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        // A bounds-only decode always returns null: whether the picture opened is the stream, not its result.
+        (image.open() ?: return null).use { BitmapFactory.decodeStream(it, null, bounds) }
         val side = maxOf(bounds.outWidth, bounds.outHeight)
         if (side <= 0) return null
         var sample = 1

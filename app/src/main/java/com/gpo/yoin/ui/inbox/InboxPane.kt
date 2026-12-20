@@ -326,12 +326,14 @@ internal fun InboxPane(
     val expandedId = expandedOverride?.invoke() ?: ownExpanded
     var archiveOpen by rememberSaveable { mutableStateOf(initiallyArchiveOpen) }
     var revealArchive by remember { mutableStateOf(false) }
-    LaunchedEffect(reveal, state.loaded) {
+    // An entry kept a moment ago (选音频文件's file) is revealed before the list has it: wait for its row to arrive.
+    LaunchedEffect(reveal, state.loaded, state.rows, state.archived) {
         val id = reveal ?: return@LaunchedEffect
         if (!state.loaded) return@LaunchedEffect
         when {
             state.rows.any { it.id == id } -> ownExpanded = id
             state.archived.any { it.id == id } -> revealArchive = true
+            else -> return@LaunchedEffect
         }
         onRevealed()
     }

@@ -37,9 +37,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -478,7 +480,8 @@ private fun PickContent(
             action()
         }
     }
-    Column(Modifier.padding(horizontal = 16.dp)) {
+    // Scrolls where the sheet is shorter than the ways in (a phone on its side, the keyboard up): 选音频文件 stays reachable.
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
         SheetTitle(stringResource(R.string.inbox_sheet_title), Modifier.padding(horizontal = 8.dp))
         // 图像: the camera and the photos, one colour.
         if (onTakePhoto != null || onPickImages != null) {
