@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
+import com.gpo.yoin.shared.tidecode.TideMark
 
 /**
  * Per-arm animation state for [YoinMark], expressed in the mark's native
@@ -176,4 +177,17 @@ internal val YoinMarkHub: Offset get() = PIVOT
  */
 internal fun DrawScope.drawYoinArm(arm: Int, color: Color, lineColor: Color, alpha: Float = 1f) {
     drawMarkArm(YoinMarkArms[arm], color, lineColor, alpha)
+}
+
+/**
+ * The mark as one solid silhouette (the three fins of [YoinMark] merged, no centre lines; :shared's [TideMark.PATH],
+ * which the 潮汐码 reader looks for), parsed once. Small sizes (share images' 22dp foot) draw this: the arms' thin
+ * centre lines and the monochrome icon's 2.2dp outlines go soft there.
+ */
+private val YoinSolidMarkPath: Path by lazy { PathParser().parsePathString(TideMark.PATH).toPath() }
+
+/** Draws the solid mark ([YoinSolidMarkPath]) filling a square of [side] px at the scope's origin, in [tint]. */
+fun DrawScope.drawYoinSolidMark(side: Float, tint: Color) {
+    val k = side / TideMark.VIEWPORT.toFloat()
+    withTransform({ scale(k, k, pivot = Offset.Zero) }) { drawPath(YoinSolidMarkPath, tint) }
 }

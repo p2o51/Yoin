@@ -163,12 +163,13 @@ internal typealias ShareRole = com.gpo.yoin.shared.share.ShareRole
  */
 internal typealias ShareTone = com.gpo.yoin.shared.share.ShareTone
 
-/** One tone's colours: the card, its text, its secondary text, and the story's backdrop. */
+/** One tone's colours: the card, its text, its secondary text, the story's backdrop and the ink on it. */
 internal data class ShareCardColors(
     val card: Color,
     val content: Color,
     val secondary: Color,
     val backdrop: Color,
+    val onBackdrop: Color = content,
 )
 
 /**
@@ -197,6 +198,7 @@ internal fun ShareTone.colors(scheme: ColorScheme, role: ShareRole = ShareRole.L
         content = content,
         secondary = content.copy(alpha = CardSecondaryAlpha),
         backdrop = resolve(colors.backdrop),
+        onBackdrop = resolve(YoinShareCards.onBackdrop(this, role)),
     )
 }
 
@@ -391,8 +393,8 @@ internal fun LyricsShareCard(
             }
         }
         Spacer(modifier = Modifier.height(24.dp))
-        // The app's monochrome (themed) icon — the line drawing, not the solid mark (owner 2026-10-05) — and "Yoin".
-        ShareFoot(colors, story = story)
+        // The mark and "Yoin" (or the code); on a story the brand sits on the backdrop under the card.
+        ShareFoot(colors, frame = if (story) ShareFrame.StoryCard else ShareFrame.Card)
     }
 }
 
@@ -894,6 +896,3 @@ private fun LyricsShareStoryPreview() {
         )
     }
 }
-
-/** The themed icon's glyph spans ~58% of its 108dp canvas: this scale fills the mark's slot with it. */
-internal const val MonochromeGlyphScale = 1.7f

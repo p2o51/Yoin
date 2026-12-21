@@ -132,7 +132,7 @@ internal object TideLab {
         val codeY = rowTop + (markSize - codeHeight) / 2
         codeOrigin = codeX to codeY
         if (bg == Background.DotGrid) dotGrid(g, w, h, codeX, codeY, codeHeight)
-        if (withCode) drawCode(g, layout ?: TideCode.encode(id), codeX, codeY, codeHeight / TideCode.HEIGHT, ink)
+        if (withCode) drawCode(g, layout ?: TideCode.encode(id, TideFormat.V1), codeX, codeY, codeHeight / TideCode.HEIGHT, ink)
         g.color = ink
         g.font = Font(Font.SANS_SERIF, Font.PLAIN, 22)
         g.drawString("Written December 7, 2026", 690, (rowTop + 30).toInt())

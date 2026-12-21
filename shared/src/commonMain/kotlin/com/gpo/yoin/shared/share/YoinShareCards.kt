@@ -527,6 +527,20 @@ object YoinShareCards {
         }
     }
 
+    /**
+     * The ink for a Story's brand row, which sits on [tone]'s backdrop (not on the card): the backdrop's own on-colour
+     * (Soft's backdrop is primary: onPrimary; Deep's primaryContainer: onPrimaryContainer; Vivid's tertiaryContainer:
+     * onTertiaryContainer; Mist's tertiary: onTertiary; Paper's T90 role colour: its T40 ink). Kept out of
+     * [toneColors] (and its golden) so the other platforms' tone tables don't change with it.
+     */
+    fun onBackdrop(tone: ShareTone, role: ShareRole): ShareInk = when (tone) {
+        ShareTone.Soft -> ShareInk(ShareInkSource.OnPrimary, null)
+        ShareTone.Deep -> ShareInk(ShareInkSource.OnPrimaryContainer, null)
+        ShareTone.Vivid -> ShareInk(ShareInkSource.OnTertiaryContainer, null)
+        ShareTone.Mist -> ShareInk(ShareInkSource.OnTertiary, null)
+        ShareTone.Paper -> if (role == ShareRole.Lyrics) onBackdrop(ShareTone.Mist, role) else toneColors(tone, role).content
+    }
+
     /** [argb] at HCT tone [tone], its hue and chroma kept (as far as the gamut allows): Paper's ink and backdrop. */
     fun retone(argb: Int, tone: Int): Int {
         val hct = Hct.fromInt(argb)

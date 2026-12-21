@@ -1,5 +1,6 @@
 package com.gpo.yoin.shared.tidecode
 
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -12,7 +13,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The 潮汐码 prototype on every target: RS, the layout, and a clean render read back (YOI-146 step 1). */
+/**
+ * The 潮汐码 on every target: RS, the layouts, and clean renders read back (YOI-146). v2 (the Yoin mark is the
+ * anchor, 51 2026-12-21) is what cards print; v1 (rings + lead dot) is what cards printed before, still read.
+ */
 class TideCodeTest {
 
     @Test
@@ -52,6 +56,50 @@ class TideCodeTest {
     }
 
     @Test
+    fun should_spendAtMostTheGivenBudget_when_decodingV2() {
+        val rnd = Random(203)
+        repeat(300) {
+            val code = TideRs.encode(IntArray(TideRs.K) { rnd.nextInt(32) })
+            val positions = (0 until TideRs.N).shuffled(rnd)
+            val one = code.copyOf().also { it[positions[0]] = it[positions[0]] xor (1 + rnd.nextInt(31)) }
+            assertContentEquals(code, TideRs.decode(one, budget = TideReader.V2_BUDGET)!!.codeword)
+            // Two errors cost 4: past v2's budget of 3, though v1's 4 would take them.
+            val two = one.copyOf().also { it[positions[1]] = it[positions[1]] xor (1 + rnd.nextInt(31)) }
+            assertNull(TideRs.decode(two, budget = TideReader.V2_BUDGET))
+            assertContentEquals(code, TideRs.decode(two)!!.codeword)
+        }
+    }
+
+    @Test
+    fun should_neverReadOneFormatsBitsAsTheOthers() {
+        // The masks differ by a word ≥ 6 symbols from every codeword: one format's bits under the other's mask are
+        // past either budget, whatever the ID.
+        val rnd = Random(29)
+        repeat(2000) {
+            val id = rnd.nextLong(TideCode.MAX_ID + 1)
+            for ((printed, read) in listOf(TideFormat.V1 to TideFormat.V2, TideFormat.V2 to TideFormat.V1)) {
+                val word = TideCode.bitsToSymbols(TideCode.slotBits(id, printed), read)
+                assertNull(TideRs.decode(word), "id $id printed $printed read as $read")
+            }
+            assertEquals(id, TideCode.idOf(TideCode.bitsToSymbols(TideCode.slotBits(id, TideFormat.V2), TideFormat.V2)))
+        }
+    }
+
+    @Test
+    fun should_keepV2sDotsClearOfTheMark() {
+        for (id in listOf(0L, TideCode.MAX_ID, 0x5555555555L, 123456789L)) {
+            val layout = TideCode.encode(id)
+            assertEquals(TideCode.V2_WIDTH, layout.width)
+            assertTrue(layout.rings.isEmpty())
+            val mark = assertNotNull(layout.mark)
+            for (d in layout.dots) {
+                assertTrue(d.x - d.diameter / 2 >= mark.x + mark.size + 3, "dot at ${d.x} touches the mark")
+                assertTrue(d.x + d.diameter / 2 <= layout.width)
+            }
+        }
+    }
+
+    @Test
     fun should_keepTheLayoutApartAndInsideTheBox() {
         for (i in 0 until TideCode.SLOT_COUNT) {
             val x = TideCode.slotX(i)
@@ -64,20 +112,22 @@ class TideCodeTest {
         }
         // About half the slots print, whatever the ID.
         for (id in listOf(0L, TideCode.MAX_ID, 0x5555555555L, 123456789L)) {
-            val printed = TideCode.slotBits(id).count { it }
+            val printed = TideCode.slotBits(id, TideFormat.V1).count { it }
             assertTrue(printed in 22..53, "id $id prints $printed")
         }
     }
 
     @Test
-    fun should_readBackACleanRender_atSeveralSizesAndAngles() {
+    fun should_readBackACleanV2Render_atSeveralSizesAndAngles() {
         val rnd = Random(51)
-        for ((height, angle) in listOf(44.0 to 0.0, 30.0 to 0.0, 60.0 to 0.12, 36.0 to -0.2, 44.0 to 3.1)) {
-            repeat(4) {
+        // Degrees: v2's finder turns its template ±24° and refines past it; ±20° is the bar, 30–40° a margin.
+        for ((height, degrees) in listOf(44.0 to 0.0, 24.0 to 0.0, 60.0 to 7.0, 36.0 to -12.0, 40.0 to 20.0, 40.0 to -20.0, 44.0 to 32.0)) {
+            repeat(3) {
                 val id = rnd.nextLong(TideCode.MAX_ID + 1)
-                val img = TideRaster.render(TideCode.encode(id), height, angle, paper = 236, ink = 38)
-                val reading = assertNotNull(TideCode.decode(img), "h=$height angle=$angle id=$id")
+                val img = TideRaster.render(TideCode.encode(id), height, degrees * PI / 180, paper = 236, ink = 38)
+                val reading = assertNotNull(TideCode.decode(img), "h=$height angle=$degrees° id=$id")
                 assertEquals(id, reading.id)
+                assertEquals(TideFormat.V2, reading.format)
                 assertEquals(false, reading.lightInk)
             }
         }
@@ -89,17 +139,68 @@ class TideCodeTest {
     }
 
     @Test
+    fun should_stillReadV1Codes_sharedBeforeV2() {
+        val rnd = Random(51)
+        for ((height, angle) in listOf(44.0 to 0.0, 30.0 to 0.0, 60.0 to 0.12, 36.0 to -0.2, 44.0 to 3.1)) {
+            repeat(3) {
+                val id = rnd.nextLong(TideCode.MAX_ID + 1)
+                val img = TideRaster.render(TideCode.encode(id, TideFormat.V1), height, angle, paper = 236, ink = 38)
+                val reading = assertNotNull(TideCode.decode(img), "h=$height angle=$angle id=$id")
+                assertEquals(id, reading.id)
+                assertEquals(TideFormat.V1, reading.format)
+            }
+        }
+        val id = 0x0123456789L
+        val light = TideRaster.render(TideCode.encode(id, TideFormat.V1), 40.0, 0.05, paper = 30, ink = 220)
+        assertEquals(id, assertNotNull(TideCode.decode(light)).id)
+    }
+
+    @Test
     fun should_readNothing_from_aBlankOrDottedImage() {
         assertNull(TideCode.decode(TideGray(300, 120, ByteArray(300 * 120) { 200.toByte() })))
-        val layout = TideCode.encode(42L)
+        val v1 = TideCode.encode(42L, TideFormat.V1)
         // The rings without the dots: no code.
-        val ringsOnly = layout.copy(dots = layout.dots.take(1))
+        val ringsOnly = v1.copy(dots = v1.dots.take(1))
         assertNull(TideCode.decode(TideRaster.render(ringsOnly, 44.0, 0.0, paper = 236, ink = 38)))
+        // The mark alone (every card without a code), or with a few dots: no code.
+        val v2 = TideCode.encode(42L)
+        assertNull(TideCode.decode(TideRaster.render(v2.copy(dots = emptyList()), 44.0, 0.0, paper = 236, ink = 38)))
+        assertNull(TideCode.decode(TideRaster.render(v2.copy(dots = v2.dots.take(6)), 44.0, 0.0, paper = 236, ink = 38)))
+    }
+
+    @Test
+    fun should_confirmAFrameRead_onlyWhenTwoFramesAgree() {
+        val a = TideRaster.frame(TideRaster.render(TideCode.encode(1234L), 44.0, 0.0, paper = 236, ink = 38), paper = 236)
+        val blank = TideGray(a.width, a.height, ByteArray(a.width * a.height) { 236.toByte() })
+        val scanner = TideScanner()
+        assertNull(scanner.offer(a), "one frame is not enough")
+        val read = assertNotNull(scanner.offer(a))
+        assertEquals(1234L, read.id)
+        // Corners come back in the frame's coordinates (the scanner reads only its middle band).
+        assertTrue(read.corners.filterIndexed { i, _ -> i % 2 == 1 }.all { it > a.height / 4.0 && it < a.height * 3 / 4.0 })
+        scanner.reset()
+        assertNull(scanner.offer(a))
+        assertNull(scanner.offer(blank))
+        assertNull(scanner.offer(a), "the third frame looks for v1 codes only")
+        assertEquals(1234L, scanner.offer(a)?.id, "two agreeing frames within the window")
+        // A v1 code is looked for every few frames, and still confirmed within the window.
+        val v1 = TideRaster.frame(TideRaster.render(TideCode.encode(99L, TideFormat.V1), 44.0, 0.0, paper = 236, ink = 38), paper = 236)
+        scanner.reset()
+        val reads = List(2 * TideScanner.V1_EVERY) { scanner.offer(v1) }
+        assertEquals(99L, reads.last()?.id)
     }
 }
 
 /** A tiny supersampled rasteriser for the common tests (the JVM harness draws with Java2D instead). */
 internal object TideRaster {
+    /** [img] in the middle of a camera-like frame three times its height, [paper] around it. */
+    fun frame(img: TideGray, paper: Int): TideGray {
+        val h = img.height * 3
+        val out = ByteArray(img.width * h) { paper.toByte() }
+        img.luma.copyInto(out, img.width * img.height)
+        return TideGray(img.width, h, out)
+    }
+
     fun render(layout: TideCodeLayout, height: Double, angle: Double, paper: Int, ink: Int): TideGray {
         val s = height / layout.height
         val margin = 0.5 * height
@@ -132,6 +233,10 @@ internal object TideRaster {
     }
 
     private fun inked(layout: TideCodeLayout, x: Double, y: Double): Boolean {
+        layout.mark?.let { m ->
+            val k = TideCode.MARK_SIZE / m.size
+            if (TideMark.contains((x - m.x) * k, (y - m.y) * k)) return true
+        }
         for (d in layout.dots) if (hypot(x - d.x, y - d.y) <= d.diameter / 2) return true
         for (r in layout.rings) {
             val dist = hypot(x - r.x, y - r.y)
