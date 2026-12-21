@@ -100,8 +100,10 @@ import kotlinx.coroutines.withContext
  *
  * Frame budget: the pool is rendered off the UI thread through a reused ImageReader + HardwareRenderer
  * (no allocation, no wait for the GPU) at ~0.35 px per dp and ≤ 20 Hz, and the composite cross-fades
- * the last two textures; the composite is one shader rect drawn straight into the frame, ≤ 60 Hz while
- * something glides and ≤ 30 Hz while only the pool moves, never when nothing changes. A governor steps
+ * the last two textures; the composite is three passes — the base (ink, paper) and the cover each in a
+ * cached layer, the lines over them — drawn at the display's rate while something glides and ≤ 30 Hz while
+ * only the pool moves, never when nothing changes; the base and a settled cover are re-recorded at most
+ * every ~33 ms whatever the rest does ([FocusInkBackgroundClock]). A governor steps
  * down the quality ladder ([FocusInkLevels]) when frames keep missing their vsync. Covers and glyph
  * atlases are hardware bitmaps uploaded off the RenderThread. If the pool renderer can't be set up the
  * stage falls back to the layer route (the pool as an offscreen layer under a RenderEffect).
@@ -562,48 +564,67 @@ private fun FocusInkLayers(
         val baseBrush = remember(gpu) { ShaderBrush(gpu.baseShader) }
         val coverBrush = remember(gpu) { ShaderBrush(gpu.coverShader) }
         val lineBrush = remember(gpu) { ShaderBrush(gpu.lineShader) }
-        // While it draws, the stage is its own offscreen layer: HWUI re-renders it only when the stage
-        // records a new frame (state.tick). Every other frame of the window (the edge dots' ~30 Hz clock,
-        // the controls, a glide elsewhere) composites the cached layer instead of running the full-screen
-        // shaders again, which on a 1280×2856 panel cost ~15 ms of GPU each. Out of Focus: no layer.
-        val layered = placed.graphicsLayer {
-            compositingStrategy = if (state.drawing) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-        }
-        Box(
-            modifier = layered.drawBehind {
-                state.tick.longValue
-                if (!state.drawing) return@drawBehind
-                val t0 = System.nanoTime()
-                val u = state.compositeUniforms
-                // the base everywhere; the cover only over its rect; each line only over its own quad
-                drawRect(baseBrush)
-                // the cover's rect grown past its dissolving edges: its dye runs on into the pool
-                val cr = u["uCovX"] ?: u["uCovR"]
-                if (u["uCovOn"]?.get(0) == 1f && cr != null) {
+        // While it draws, the base and the cover are each their own offscreen layer: HWUI re-renders one only
+        // when it is re-recorded (baseTick, coverTick) and composites its cached texture on every other frame
+        // of the window (the lines' glides, the edge dots' ~30 Hz clock, the controls). The base, the full-screen
+        // ink and paper (the bulk of the stage's ~16 ms GPU frame on a 1280×2856 panel), is re-recorded at most every ~33 ms
+        // (FocusInkBackgroundClock); the cover every frame only while it moves. The lines draw straight into
+        // the frame on every composite frame: small quads, cheap. Out of Focus: no layers.
+        val cached = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                compositingStrategy = if (state.drawing) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+            }
+        Box(placed) {
+            Box(
+                modifier = cached.drawBehind {
+                    state.baseTick.longValue
+                    if (!state.drawing) return@drawBehind
+                    val t0 = System.nanoTime()
+                    // the base everywhere
+                    drawRect(baseBrush)
+                    perf.record(System.nanoTime() - t0)
+                },
+            )
+            Box(
+                modifier = cached.drawBehind {
+                    state.coverTick.longValue
+                    if (!state.drawing) return@drawBehind
+                    // the cover's rect grown past its dissolving edges: its dye runs on into the pool
+                    val cr = state.coverReach ?: return@drawBehind
                     val left = cr[0].coerceAtLeast(0f)
                     val top = cr[1].coerceAtLeast(0f)
                     val right = (cr[0] + cr[2]).coerceAtMost(size.width)
                     val bottom = (cr[1] + cr[3]).coerceAtMost(size.height)
                     if (right > left && bottom > top) drawRect(coverBrush, Offset(left, top), Size(right - left, bottom - top))
-                }
-                val count = u["uLineCount"]?.get(0)?.toInt() ?: 0
-                val quads = u["uLQuad"]
-                if (quads != null && (u["uLyrAlpha"]?.get(0) ?: 0f) > 0.002f) {
-                    for (i in 0 until count) {
-                        val left = quads[i * 4].coerceAtLeast(0f)
-                        val top = quads[i * 4 + 1].coerceAtLeast(0f)
-                        val right = (quads[i * 4] + quads[i * 4 + 2]).coerceAtMost(size.width)
-                        val bottom = (quads[i * 4 + 1] + quads[i * 4 + 3]).coerceAtMost(size.height)
-                        if (right <= left || bottom <= top) continue
-                        // YOI-47: a leaving song's lines read their own glyphs
-                        state.bindLineAtlas(gpu, state.lineSet(i))
-                        gpu.setLine(i, u)
-                        drawRect(lineBrush, Offset(left, top), Size(right - left, bottom - top))
+                },
+            )
+            Box(
+                modifier = Modifier.fillMaxSize().graphicsLayer().drawBehind {
+                    state.tick.longValue
+                    if (!state.drawing) return@drawBehind
+                    val t0 = System.nanoTime()
+                    val u = state.compositeUniforms
+                    // each line only over its own quad
+                    val count = u["uLineCount"]?.get(0)?.toInt() ?: 0
+                    val quads = u["uLQuad"]
+                    if (quads != null && (u["uLyrAlpha"]?.get(0) ?: 0f) > 0.002f) {
+                        for (i in 0 until count) {
+                            val left = quads[i * 4].coerceAtLeast(0f)
+                            val top = quads[i * 4 + 1].coerceAtLeast(0f)
+                            val right = (quads[i * 4] + quads[i * 4 + 2]).coerceAtMost(size.width)
+                            val bottom = (quads[i * 4 + 1] + quads[i * 4 + 3]).coerceAtMost(size.height)
+                            if (right <= left || bottom <= top) continue
+                            // YOI-47: a leaving song's lines read their own glyphs
+                            state.bindLineAtlas(gpu, state.lineSet(i))
+                            gpu.setLine(i, u)
+                            drawRect(lineBrush, Offset(left, top), Size(right - left, bottom - top))
+                        }
                     }
-                }
-                perf.record(System.nanoTime() - t0)
-            },
-        )
+                    perf.record(System.nanoTime() - t0)
+                },
+            )
+        }
         return
     }
     val layerComposite = remember(gpu) { gpu.layerComposite() }
@@ -805,12 +826,35 @@ internal class FocusInkGpu private constructor(private val perf: FocusInkPerf) {
     private class Pass(val shader: RuntimeShader, val decl: FocusInkDecl) {
         val sent = HashMap<String, FloatArray>()
         val bound = HashMap<String, Bitmap>()
+
+        /** A uniform or child changed since its layer was last re-recorded ([takeBaseDirty], [takeCoverDirty]). */
+        var dirty = true
     }
 
     private val base = Pass(RuntimeShader(FocusInkShaders.BASE), FocusInkDecl(FocusInkShaders.BASE))
     private val cover = Pass(RuntimeShader(FocusInkShaders.COVER), FocusInkDecl(FocusInkShaders.COVER))
     private val line = Pass(RuntimeShader(FocusInkShaders.LINE), FocusInkDecl(FocusInkShaders.LINE))
     private val texturePasses = listOf(base, cover, line)
+
+    // The passes a frame updates (FocusInkBackgroundClock): the lines always, the base and the cover when their
+    // layers are re-recorded this frame. A layer not re-recorded keeps the uniforms it was recorded with.
+    private val baseAndLines = listOf(base, line)
+    private val coverAndLines = listOf(cover, line)
+    private val linesOnly = listOf(line)
+
+    private fun passes(layerRoute: Boolean, withBase: Boolean, withCover: Boolean): List<Pass> = when {
+        layerRoute -> listOf(layer())
+        withBase && withCover -> texturePasses
+        withBase -> baseAndLines
+        withCover -> coverAndLines
+        else -> linesOnly
+    }
+
+    /** The base's layer needs re-recording (it is then taken as recorded). */
+    fun takeBaseDirty(): Boolean = base.dirty.also { base.dirty = false }
+
+    /** The cover's layer needs re-recording (it is then taken as recorded). */
+    fun takeCoverDirty(): Boolean = cover.dirty.also { cover.dirty = false }
     private var layerPass: Pass? = null
     private var poolRenderer: FocusInkPoolRenderer? = null
     private var rendererUnavailable = false
@@ -847,9 +891,9 @@ internal class FocusInkGpu private constructor(private val perf: FocusInkPerf) {
     fun layerComposite(): RuntimeShader = layer().shader
 
     /** The composite's uniforms, each pass getting only what it declares and only what changed. */
-    fun setComposite(layerRoute: Boolean, uniforms: Map<String, FloatArray>) {
+    fun setComposite(layerRoute: Boolean, uniforms: Map<String, FloatArray>, withBase: Boolean = true, withCover: Boolean = true) {
         var n = 0
-        for (pass in if (layerRoute) listOf(layer()) else texturePasses) {
+        for (pass in passes(layerRoute, withBase, withCover)) {
             for ((k, size) in pass.decl.floats) {
                 val v = uniforms[k] ?: continue
                 if (v.size != size) continue
@@ -864,6 +908,7 @@ internal class FocusInkGpu private constructor(private val perf: FocusInkPerf) {
         if (old != null && old.contentEquals(v)) return 0
         pass.shader.setFloatUniform(k, v)
         if (old != null && old.size == v.size) v.copyInto(old) else pass.sent[k] = v.copyOf()
+        pass.dirty = true
         return 1
     }
 
@@ -880,11 +925,19 @@ internal class FocusInkGpu private constructor(private val perf: FocusInkPerf) {
     }
 
     /** Binds [bitmap] as child [name] of every pass of the active route that reads it. */
-    fun bindComposite(layerRoute: Boolean, name: String, bitmap: Bitmap, tile: Shader.TileMode = Shader.TileMode.CLAMP) {
-        for (pass in if (layerRoute) listOf(layer()) else texturePasses) {
+    fun bindComposite(
+        layerRoute: Boolean,
+        name: String,
+        bitmap: Bitmap,
+        tile: Shader.TileMode = Shader.TileMode.CLAMP,
+        withBase: Boolean = true,
+        withCover: Boolean = true,
+    ) {
+        for (pass in passes(layerRoute, withBase, withCover)) {
             if (name !in pass.decl.children || pass.bound[name] === bitmap) continue
             pass.bound[name] = bitmap
             pass.shader.setInputShader(name, bitmapShader(bitmap, tile))
+            pass.dirty = true
         }
     }
 
@@ -937,6 +990,19 @@ internal class FocusInkGpu private constructor(private val perf: FocusInkPerf) {
 private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier) {
     val tick = mutableLongStateOf(0L)
     val poolTick = mutableLongStateOf(0L)
+
+    // Texture route: the base's and the cover's layers are re-recorded only when these move
+    // (FocusInkBackgroundClock); [tick] re-records the lines.
+    val baseTick = mutableLongStateOf(0L)
+    val coverTick = mutableLongStateOf(0L)
+
+    /** The cover's draw rect (px: x y w h) as its layer was last recorded, or null (no cover). */
+    var coverReach: FloatArray? = null
+    private val background = FocusInkBackgroundClock()
+
+    /** `log.tag.FocusInkBgFull`: the background every composite frame again, for A/B on a device. */
+    private val backgroundFull = debugFlag("FocusInkBgFull")
+    private var lastControlsShown = Float.NaN
     var sizePx = 1 to 1
     var lyricWidthDp = 356f
 
@@ -1596,7 +1662,14 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         quietControls = host.controlsShown
         quietInset = host.portraitInsetFraction
         val poolDue = nowNanos - lastPoolRequest >= periodNs
-        if (nowNanos - lastDraw < gap && !(poolDue && !drawNow)) return false
+        // The lines (and a moving cover) take every vsync while anything glides or the controls fade over them:
+        // the base no longer rides along (FocusInkBackgroundClock), so the old 60 Hz cap on glides is gone.
+        val controlsMoving = host.controlsShown != lastControlsShown
+        lastControlsShown = host.controlsShown
+        val drawGap = if (moving || controlsMoving) 0L else gap
+        val bgDue = uncapped || backgroundFull || background.due(nowNanos)
+        val owed = background.owed && bgDue
+        if (nowNanos - lastDraw < drawGap && !(poolDue && !drawNow) && !owed) return false
         // the lines under the controls dim while they show — where the controls sit over the lyrics (not in
         // two columns, where they sit beside them)
         val controlsShown = if (host.twoColumn) 0f else host.controlsShown
@@ -1604,7 +1677,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             (signature(ft, songAt, e, poolMix, poolIn, change, cover, lines.size, shownAtlas, a, dark, frame.row1, frame.winTop) * 31 + controlsShown.toBits()) * 31 +
                 likeT.hashCode()
             ) * 31 + (coverCut.k.toBits() * 31 + coverCut.f.toBits())
-        if (sig == lastSig && !poolDue) return false
+        if (sig == lastSig && !poolDue && !owed) return false
 
         val coverA = (if (change.on) oldArt else a) ?: a
         val coverB = (if (change.on) incoming else a) ?: a
@@ -1664,27 +1737,53 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
                 }
             }
         }
-        if (!drawNow || sig == lastSig) return false
+        if (!drawNow) {
+            background.reset()
+            return false
+        }
+        if (sig == lastSig && !owed) return false
         lastSig = sig
         lastDraw = nowNanos
 
         val lr = layerRoute
-        gpu.setComposite(lr, uniforms.composite)
+        // The base takes the background's ~30 Hz frame; the cover every frame while it moves (its rect, the
+        // entry's fray and soak, a track change, its edge gliding, the like's heart), else the background's too.
+        val coverMoving = stageMoving || change.on || !likeT.isNaN() || cutK != cutTarget.k || cutF != cutTarget.f
+        val withBase = bgDue
+        val withCover = bgDue || coverMoving
+        gpu.setComposite(lr, uniforms.composite, withBase, withCover)
         val blank = BlankBitmap
-        gpu.bindComposite(lr, "uCovA", coverA.art ?: blank)
-        gpu.bindComposite(lr, "uCovA1", coverA.art128 ?: blank)
-        gpu.bindComposite(lr, "uCovA2", coverA.art32 ?: blank)
-        gpu.bindComposite(lr, "uCovB", coverB.art ?: blank)
-        gpu.bindComposite(lr, "uCovB1", coverB.art128 ?: blank)
-        gpu.bindComposite(lr, "uCovB2", coverB.art32 ?: blank)
-        gpu.bindComposite(lr, "uAtlasR", shownAtlas?.regular ?: blank)
-        gpu.bindComposite(lr, "uAtlasB", shownAtlas?.bold ?: blank)
-        gpu.bindComposite(lr, "uGrainTile", a.paper?.grain ?: blank, Shader.TileMode.REPEAT)
-        gpu.bindComposite(lr, "uGranTile", a.paper?.granulation ?: blank, Shader.TileMode.REPEAT)
+        fun bind(name: String, bitmap: Bitmap, tile: Shader.TileMode = Shader.TileMode.CLAMP) =
+            gpu.bindComposite(lr, name, bitmap, tile, withBase, withCover)
+        bind("uCovA", coverA.art ?: blank)
+        bind("uCovA1", coverA.art128 ?: blank)
+        bind("uCovA2", coverA.art32 ?: blank)
+        bind("uCovB", coverB.art ?: blank)
+        bind("uCovB1", coverB.art128 ?: blank)
+        bind("uCovB2", coverB.art32 ?: blank)
+        bind("uAtlasR", shownAtlas?.regular ?: blank)
+        bind("uAtlasB", shownAtlas?.bold ?: blank)
+        bind("uGrainTile", a.paper?.grain ?: blank, Shader.TileMode.REPEAT)
+        bind("uGranTile", a.paper?.granulation ?: blank, Shader.TileMode.REPEAT)
         if (!lr) {
-            gpu.bindComposite(false, "uPoolA", (pa ?: pb)?.bitmap ?: blank)
-            gpu.bindComposite(false, "uPoolB", pb?.bitmap ?: blank)
+            bind("uPoolA", (pa ?: pb)?.bitmap ?: blank)
+            bind("uPoolB", pb?.bitmap ?: blank)
+            val base = withBase && gpu.takeBaseDirty()
+            if (base) baseTick.longValue++
+            val cov = withCover && gpu.takeCoverDirty()
+            if (cov) {
+                val u = uniforms.composite
+                val cr = u["uCovX"] ?: u["uCovR"]
+                coverReach = if (u["uCovOn"]?.get(0) == 1f && cr != null && cr.size == 4) {
+                    (coverReach ?: FloatArray(4)).also { cr.copyInto(it) }
+                } else {
+                    null
+                }
+                coverTick.longValue++
+            }
+            perf.layers(base, cov)
         }
+        background.drew(nowNanos, withBase)
         tick.longValue++
         return true
     }
