@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -15,7 +16,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -38,11 +39,15 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * YOI-146 real-image check (not an assertion, not card UI): the real share-image export (the same
  * [ShareImage] + [recordForExport] the sheet saves), with a 潮汐码 drawn by Android's Canvas on the foot row
- * right after "Yoin", vertically centred on it, at 22 / 16 / 12 dp tall, plus the image without a code. Writes
+ * right after "Yoin" (after the mark on a story, which has no "Yoin"), vertically centred on the mark, at
+ * 22 / 16 / 12 dp tall (× a story's zoom), plus the image without a code. Writes
  * the PNGs and one manifest line per image for the recognition bench (docs/tidecode-prototype.md, "Real-image
  * test"). Skipped unless `YOIN_TIDECODE_CARD_DIR` names a directory:
  *
  *     YOIN_TIDECODE_CARD_DIR=$PWD/build/tidecode-real/cards ./gradlew :app:testDebugUnitTest --tests '*TideCodeCardRenders*'
+ *
+ * `YOIN_TIDECODE_CASES` (comma-separated case names) renders only those; `YOIN_TIDECODE_STORY_BRAND=OwnLine` draws
+ * the stories' feet with "From Yoin" on its own line ([StoryBrand]).
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -74,6 +79,7 @@ class TideCodeCardRenders(
         val scheme: ColorScheme? = SEEDS[seed]?.let { ExpressiveColorSchemeFactory.fromSeed(it, isDark = dark) }
         val content = ShareRenderTest.longCreditsContent(lang)
 
+        val brand = System.getenv("YOIN_TIDECODE_STORY_BRAND")?.takeIf { it.isNotBlank() }?.let(StoryBrand::valueOf) ?: StoryBrandDefault
         var layer: GraphicsLayer? = null
         var colors: ShareCardColors? = null
         rule.setContent {
@@ -81,7 +87,9 @@ class TideCodeCardRenders(
                 colors = tone.colors(MaterialTheme.colorScheme, layout.tab.role)
                 val recording = rememberGraphicsLayer()
                 layer = recording
-                ShareImage(content = content, layout = layout, format = format, tone = tone, exportLayer = recording)
+                CompositionLocalProvider(LocalStoryBrand provides brand) {
+                    ShareImage(content = content, layout = layout, format = format, tone = tone, exportLayer = recording)
+                }
             }
         }
         rule.onRoot().captureToImage()
@@ -91,9 +99,14 @@ class TideCodeCardRenders(
         // Where the foot row is, in the export's pixels.
         val image = rule.onNodeWithTag(ShareImageTag).getBoundsInRoot()
         val scale = export.width.toDouble() / (image.right - image.left).value
-        val brand = rule.onNode(hasText("Yoin"), useUnmergedTree = true).getBoundsInRoot()
-        val brandRight = (brand.right - image.left).value * scale
-        val rowMid = ((brand.top + brand.bottom) / 2 - image.top).value * scale
+        // The code goes after "Yoin", or after the mark where the foot has no "Yoin" (a story); its size follows
+        // the mark's (a story is zoomed).
+        val mark = rule.onNodeWithTag(ShareMarkTag, useUnmergedTree = true).getBoundsInRoot()
+        val wordmark = rule.onAllNodesWithTag(ShareWordmarkTag, useUnmergedTree = true).fetchSemanticsNodes()
+            .map { it.boundsInRoot }.firstOrNull { it.top < mark.bottom.value * density() && it.bottom > mark.top.value * density() }
+        val zoom = (mark.right - mark.left) / FootCodeHeight
+        val anchorRight = (wordmark?.let { Dp(it.right / density()) } ?: mark.right).let { (it - image.left).value * scale }
+        val rowMid = ((mark.top + mark.bottom) / 2 - image.top).value * scale
         val signLeft = signLeftDp()?.let { (it - image.left).value * scale }
 
         val base = export.asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
@@ -114,9 +127,9 @@ class TideCodeCardRenders(
         line("$stem--none.png", -1, 0.0, 0.0, 0.0, 0.0, true)
         val rnd = Random(case.hashCode())
         for (heightDp in CODE_HEIGHTS_DP) {
-            val h = heightDp * scale
+            val h = heightDp * scale * zoom
             val s = h / TideCode.HEIGHT
-            val x0 = brandRight + GAP * s
+            val x0 = anchorRight + GAP * s
             val y0 = rowMid - h / 2
             val w = TideCode.WIDTH * s
             val id = rnd.nextLong(0, TideCode.MAX_ID + 1)
@@ -129,6 +142,8 @@ class TideCodeCardRenders(
             line(file, id, h, x0, y0, w, fits)
         }
     }
+
+    private fun density(): Float = RuntimeEnvironment.getApplication().resources.displayMetrics.density
 
     private data class Parts(val a: String, val b: String, val c: String, val d: String, val e: String, val f: String)
 
@@ -210,7 +225,8 @@ class TideCodeCardRenders(
                 for (seed in listOf("yellow", "pink", "blue")) TONES.forEach { add("NoteBig-Card-$it-light-$seed-${if (seed == "pink") "zh" else "en"}") }
                 listOf("Soft", "Deep", "Vivid").forEach { add("LyricsClassic-Card-$it-light-orange-zh") }
             }
-            return cases.map { arrayOf<Any>(it) }
+            val only = System.getenv("YOIN_TIDECODE_CASES")?.takeIf { it.isNotBlank() }?.split(',')
+            return (only ?: cases).map { arrayOf<Any>(it) }
         }
     }
 }

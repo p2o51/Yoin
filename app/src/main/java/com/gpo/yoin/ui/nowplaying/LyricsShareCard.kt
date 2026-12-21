@@ -81,7 +81,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -95,7 +94,6 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -319,6 +317,7 @@ internal fun LyricsShareCard(
     modifier: Modifier = Modifier,
     colors: ShareCardColors = ShareTone.Soft.colors(MaterialTheme.colorScheme),
     shape: Shape = YoinContainerShapes.Panel,
+    story: Boolean = false,
 ) {
     val context = LocalContext.current
     val lineStyle = lyricsCardLineStyle(lines)
@@ -392,28 +391,8 @@ internal fun LyricsShareCard(
             }
         }
         Spacer(modifier = Modifier.height(24.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // The app's monochrome (themed) icon — the line drawing, not the
-            // solid mark (owner 2026-10-05). Its glyph sits in the adaptive
-            // icon's safe zone, so it is scaled up to fill the 22dp slot.
-            Icon(
-                painter = painterResource(R.drawable.ic_yoin_launcher_monochrome),
-                contentDescription = null,
-                tint = colors.content,
-                modifier = Modifier
-                    .size(22.dp)
-                    .graphicsLayer {
-                        scaleX = MonochromeGlyphScale
-                        scaleY = MonochromeGlyphScale
-                    },
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = stringResource(R.string.np_share_brand),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.content,
-            )
-        }
+        // The app's monochrome (themed) icon — the line drawing, not the solid mark (owner 2026-10-05) — and "Yoin".
+        ShareFoot(colors, story = story)
     }
 }
 

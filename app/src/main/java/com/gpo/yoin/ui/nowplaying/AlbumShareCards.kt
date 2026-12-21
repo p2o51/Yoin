@@ -261,7 +261,7 @@ private fun AlbumAboutBody(share: AlbumAboutShare, colors: ShareCardColors, stor
             )
         }
         Spacer(Modifier.height(24.dp))
-        ShareFoot(colors, sign = { AboutSign(share, colors) })
+        ShareFoot(colors, sign = { AboutSign(share, colors) }, story = story)
     }
 }
 
@@ -387,6 +387,7 @@ private fun AlbumReviewBody(share: AlbumReviewShare, colors: ShareCardColors, st
                     )
                 }
             },
+            story = story,
         )
     }
 }

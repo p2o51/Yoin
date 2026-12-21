@@ -155,6 +155,7 @@
     <string name="np_share_ai_sign">由 %1$s 整理</string>
     <string name="np_share_ai_generic">AI</string>
     <string name="np_share_note_written">写于 %1$s</string>
+    <string name="np_share_brand_from">来自 %1$s</string>
     <string name="np_cd_tone_paper">纸</string>
     <plurals name="np_note_count">
         <item quantity="other">%1$d 条笔记</item>

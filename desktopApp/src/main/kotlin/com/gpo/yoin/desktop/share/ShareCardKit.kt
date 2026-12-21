@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +59,7 @@ import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.ported.theme.yoinTypography
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.share_card_brand
+import com.gpo.yoin.desktop.res.share_card_brand_from
 import com.gpo.yoin.desktop.res.yoin_share_mark
 import com.gpo.yoin.desktop.theme.expressiveScheme
 import com.gpo.yoin.shared.share.ShareFormat
@@ -67,6 +69,7 @@ import com.gpo.yoin.shared.share.ShareRole
 import com.gpo.yoin.shared.share.ShareTone
 import com.gpo.yoin.shared.share.ShareZoomSearch
 import com.gpo.yoin.shared.share.YoinShareCards
+import com.gpo.yoin.shared.tidecode.TideCode
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -171,10 +174,12 @@ fun ShareCardFrame(
                     contentAlignment = Alignment.Center,
                 ) {
                     ShareZoomToFit(maxZoom = maxStoryZoom, fillHeight = poster) {
-                        if (poster) {
-                            Box { body(colors, true) }
-                        } else {
-                            Box(Modifier.clip(StoryCardShape).background(colors.card).padding(CardPadding)) { body(colors, true) }
+                        CompositionLocalProvider(LocalShareStory provides true) {
+                            if (poster) {
+                                Box { body(colors, true) }
+                            } else {
+                                Box(Modifier.clip(StoryCardShape).background(colors.card).padding(CardPadding)) { body(colors, true) }
+                            }
                         }
                     }
                 }
@@ -282,21 +287,114 @@ fun ShareMark(tint: Color, size: Dp = 22.dp) {
     )
 }
 
-/** The mark + "Yoin", then, at the end, who wrote the words ("由 AI 整理", "写于 …"). */
+/**
+ * The mark + "Yoin", then, at the end, who wrote the words ("由 AI 整理", "写于 …"). Inside a Story ([LocalShareStory])
+ * it is [StoryFoot] (Android `ShareFoot(story = true)`): the 潮汐码 goes after the mark, and a zoomed-in story has no
+ * room for it, "Yoin" and the sign on one line.
+ */
 @Composable
 fun ShareFoot(colors: ShareCardColors, sign: (@Composable () -> Unit)? = null, ink: Color = colors.content) {
+    if (LocalShareStory.current) {
+        StoryFoot(sign, ink)
+        return
+    }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         ShareMark(ink)
         Spacer(Modifier.width(6.dp))
-        Text(stringResource(Res.string.share_card_brand), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = ink)
+        ShareWordmark(ink)
         if (sign == null) {
             Spacer(Modifier.weight(1f))
         } else {
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(SignGap))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { sign() }
         }
     }
 }
+
+/** True inside a Story's frame ([ShareCardFrame]). */
+val LocalShareStory = staticCompositionLocalOf { false }
+
+/** "Yoin" beside the mark ([text]: "From Yoin" on a story's own line), in the rounded cut (Android `ShareWordmark`). */
+@Composable
+fun ShareWordmark(ink: Color, text: String = stringResource(Res.string.share_card_brand)) {
+    Text(text, style = MaterialTheme.typography.labelLarge.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), color = ink)
+}
+
+/** Where a story's foot puts "Yoin" (Android `StoryBrand`). */
+enum class StoryBrand { MarkOnly, OwnLine }
+
+/** The switch (Android `StoryBrandDefault`): [StoryBrand.MarkOnly] until 51 picks. */
+val StoryBrandDefault = StoryBrand.MarkOnly
+
+/**
+ * A story's foot (Android `StoryFoot`): the mark and the 潮汐码's place after it on the first line; the sign at that
+ * line's end when it fits there on one line, else on the next line, right-aligned. [StoryBrand.OwnLine] puts
+ * "From Yoin" on the second line, the sign after it when it fits there on one line, else on a third line.
+ */
+@Composable
+private fun StoryFoot(sign: (@Composable () -> Unit)?, ink: Color, brand: StoryBrand = StoryBrandDefault) {
+    val from = stringResource(Res.string.share_card_brand_from, stringResource(Res.string.share_card_brand))
+    Layout(
+        contents = listOf(
+            { ShareMark(ink) },
+            { if (brand == StoryBrand.OwnLine) ShareWordmark(ink, from) },
+            { if (sign != null) Box(contentAlignment = Alignment.CenterEnd) { sign() } },
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) { (markM, brandM, signM), constraints ->
+        val width = constraints.maxWidth
+        val gap = SignGap.roundToPx()
+        val mark = markM.first().measure(Constraints(maxWidth = width))
+        val brandLine = brandM.firstOrNull()?.measure(Constraints(maxWidth = width))
+        val signM1 = signM.firstOrNull()
+        val signWidth = signM1?.maxIntrinsicWidth(Constraints.Infinity) ?: 0
+        // The sign goes where it fits on one line: beside the code's place; else after "From Yoin" on the second
+        // line; else on a line of its own under them (it may wrap only there, at the full width).
+        val besideRoom = width - mark.width - (FootCodeGap + FootCodeWidth).roundToPx() - gap
+        val withBrandRoom = if (brandLine != null) width - brandLine.width - gap else -1
+        val beside = signM1 != null && signWidth <= besideRoom
+        val withBrand = signM1 != null && !beside && signWidth <= withBrandRoom
+        val signRoom = when {
+            beside -> besideRoom
+            withBrand -> withBrandRoom
+            else -> width
+        }
+        val signP = signM1?.measure(Constraints(maxWidth = signRoom.coerceAtLeast(0)))
+        val lineGap = StoryFootLineGap.roundToPx()
+        val first = maxOf(mark.height, if (beside) signP!!.height else 0)
+        val second = maxOf(brandLine?.height ?: 0, if (withBrand) signP!!.height else 0)
+        val secondTop = first + lineGap
+        val below = signP != null && !beside && !withBrand
+        val thirdTop = if (second > 0) secondTop + second + lineGap else secondTop
+        val height = when {
+            below -> thirdTop + signP!!.height
+            second > 0 -> secondTop + second
+            else -> first
+        }
+        layout(width, height) {
+            mark.place(0, (first - mark.height) / 2)
+            brandLine?.place(0, secondTop + (second - brandLine.height) / 2)
+            signP?.place(
+                width - signP.width,
+                when {
+                    beside -> (first - signP.height) / 2
+                    withBrand -> secondTop + (second - signP.height) / 2
+                    else -> thirdTop
+                },
+            )
+        }
+    }
+}
+
+/** At least this between "Yoin" and the sign. */
+private val SignGap = 16.dp
+
+/** The 潮汐码 on a foot (Android `FootCodeWidth`): the mark's 22dp tall, 13 design units after the mark. */
+private val FootCodeWidth = 22.dp * (TideCode.WIDTH / TideCode.HEIGHT).toFloat()
+private val FootCodeGap = 22.dp * (13.0 / TideCode.HEIGHT).toFloat()
+
+/** Between a story foot's lines. */
+private val StoryFootLineGap = 10.dp
 
 /** A quiet sign at the foot's end, right-aligned. */
 @Composable
