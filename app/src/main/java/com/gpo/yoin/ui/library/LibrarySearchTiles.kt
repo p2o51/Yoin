@@ -384,7 +384,7 @@ private fun SearchBlendRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BlendCoverCollage(coverRefs = summary.coverRefs, resolver = hits.coverResolver, size = InboxThumb)
+            BlendCoverCollage(coverRefs = summary.coverRefs, resolver = hits.coverResolver, size = InboxThumb, title = summary.title)
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 MarkedText(
