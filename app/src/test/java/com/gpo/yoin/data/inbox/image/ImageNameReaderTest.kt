@@ -340,4 +340,33 @@ class ImageNameReaderTest {
         assertFalse(SongNamePrompt.writtenIn(text, "雨"))
         assertFalse(SongNamePrompt.writtenIn(text, "Lemon"))
     }
+
+    // ---- The Pixel 11 Pro retest (2026-12-21), picture 08: "Recently played" ----
+
+    private fun line(text: String, x: Int, y: Int, size: Int) = OcrLine(text, x, y, x + text.length * size * 3 / 4, y + size)
+
+    private val recent = OcrText(
+        listOf(line("最近播放", 60, 160, 60)) +
+            listOf("Intro" to "洛天依", "Tides" to "Tuno", "假面的告白" to "伊能静", "Hello" to "Adele").flatMapIndexed { i, (title, artist) ->
+                listOf(line(title, 240, 338 + i * 220, 52), line(artist, 240, 408 + i * 220, 38))
+            } +
+            line("乐正续 · 便糖少女303 · 周杰伦 都在你的推荐里", 60, 1240, 36),
+    )
+
+    @Test
+    fun should_putBackTheIntroRow_andDoubtTheFooter_when_nanoNamesThePicture() = runTest {
+        val nano = FakeModel {
+            listOf(
+                AiSongName("Tides", "Tuno", null),
+                AiSongName("假面的告白", "伊能静", null),
+                AiSongName("Hello", "Adele", null),
+                AiSongName("乐正续·便糖少女303", "周杰伦", null),
+            )
+        }
+        val read = ImageNameReader(device = { nano }, cloud = { null }).readNow(recent)
+        assertEquals(listOf("Intro", "Tides", "假面的告白", "Hello", "乐正续·便糖少女303"), read.candidates.map { it.title })
+        assertEquals(listOf(false, false, false, false, true), read.candidates.map { it.doubtful })
+        // Kept with the picture as it was read, so a look-up tried again still doubts it.
+        assertEquals(read.candidates, ImageName.decode(ImageName.encode(read.candidates)))
+    }
 }

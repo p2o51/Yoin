@@ -44,6 +44,12 @@ data class SongCandidate(
     val swappable: Boolean = false,
     /** The album, when the text names one (only a model reads it out). */
     val album: String? = null,
+    /**
+     * A model's name that doesn't sit in the picture the way its songs do ([ModelRows]): one character not in
+     * brackets, a name with no artist beside names with one, a line that isn't a row like the list's other rows. Like a
+     * [weak] one, shown only once a search finds it.
+     */
+    val doubtful: Boolean = false,
 ) {
     /** The same candidate however it was written: folded title (and artist). */
     val key: String get() = ImageNoise.fold(title)
@@ -376,6 +382,7 @@ object ImageNoise {
      * only once a search finds it ([ImageSongJudge.keeps]).
      */
     fun isWeak(candidate: SongCandidate): Boolean {
+        if (candidate.doubtful) return true
         // Hangul a recognizer made up out of other letters ("1커 - 몸☆1" off "在晴天 - 周杰伦"): only a search can vouch for it.
         if (isGarbledHangul(candidate.title) || candidate.artist?.let(::isGarbledHangul) == true) return true
         if (candidate.rule == CandidateRule.Labeled || candidate.rule == CandidateRule.Model) return false

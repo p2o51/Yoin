@@ -320,7 +320,7 @@ class InboxImageViewModel internal constructor(
 
     override fun openFix(key: String) {
         val song = song(key) ?: return
-        local.update { it.copy(fix = ImageFixUi(key, ImageSearchUi(query = song.query))) }
+        local.update { it.copy(fix = ImageFixUi(key, ImageSearchUi(query = song.fixQuery))) }
         runFix()
     }
 

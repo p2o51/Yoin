@@ -117,6 +117,10 @@ class SubsonicMusicSource(
 
         override suspend fun search(query: String): SearchResults =
             unwrap(api.search3(query)).searchResult3?.toSearchResults() ?: SearchResults()
+
+        override suspend fun searchSongs(query: String, songCount: Int): SearchResults =
+            unwrap(api.search3(query, songCount = songCount.coerceIn(1, MAX_SONG_COUNT))).searchResult3?.toSearchResults()
+                ?: SearchResults()
     }
 
     private val metadata = object : MusicMetadata {
@@ -439,6 +443,9 @@ class SubsonicMusicSource(
     companion object {
         /** Subsonic's "the requested data was not found". */
         private const val ERROR_DATA_NOT_FOUND = 70
+
+        /** The most songs [MusicLibrary.searchSongs] asks search3 for (the API sets no limit; this keeps an answer small). */
+        private const val MAX_SONG_COUNT = 500
 
         /** How long a list read is reused; writes through this source invalidate sooner. */
         internal const val DEFAULT_READ_CACHE_TTL_MS = 20_000L

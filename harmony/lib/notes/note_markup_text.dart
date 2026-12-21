@@ -12,8 +12,11 @@
 /// [NoteMarkupText.onToggleChecklist] makes each to-do's box tappable.
 library;
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
@@ -157,6 +160,109 @@ MentionPillGeometry mentionPillGeometry({
   return MentionPillGeometry(width / fontPx, natural > room);
 }
 
+/// Where a pill's name sits, in ems from the pill's top: the line's baseline crosses a slot centred on the
+/// line ([PlaceholderAlignment.middle]) there. The text engine centres such a slot on the middle of the
+/// slot's first font ([style]'s family at [fontPx], never a fallback), (ascent − descent) / 2 above the
+/// baseline. The pill then sits on the line by this baseline: where it always sat, its name on the line
+/// whatever font draws it (a Chinese name's fallback has its own metrics, Android YOI-150).
+double mentionPillBaselineEm(TextStyle style, double fontPx, TextDirection direction) {
+  final painter = TextPainter(
+    // The family alone, without the note's line height: the slot reads the font's own metrics.
+    text: TextSpan(
+      text: _slotMetricsProbe,
+      style: TextStyle(
+        fontFamily: style.fontFamily,
+        fontSize: fontPx,
+        fontWeight: style.fontWeight,
+        fontStyle: style.fontStyle,
+        fontVariations: style.fontVariations,
+        locale: style.locale,
+      ),
+    ),
+    textDirection: direction,
+    textScaler: TextScaler.noScaling,
+    maxLines: 1,
+  )..layout();
+  // A font's leading splits evenly above and below its line, so it cancels out of ascent − descent.
+  final line = painter.computeLineMetrics().first;
+  painter.dispose();
+  return (_M.pillHeightEm * fontPx + line.ascent - line.descent) / 2 / fontPx;
+}
+
+const _slotMetricsProbe = 'H'; // a font-metrics probe, never drawn
+
+const _ellipsis = '\u2026';
+
+/// Where the engine draws the glyphs of the line whose laid-out baseline is at [baseline] (a slot's), against
+/// that baseline: on the line's top plus its ascent rounded to a whole pixel, where the laid-out baseline is
+/// its height (rounded to a whole pixel) less its descent off the top.
+double _glyphBaselineDrift(List<ui.LineMetrics> lines, double baseline) {
+  var line = lines.first;
+  for (final l in lines) {
+    if ((l.baseline - baseline).abs() < (line.baseline - baseline).abs()) line = l;
+  }
+  return line.ascent.roundToDouble() - line.height + line.descent;
+}
+
+/// A drawn mention's pill: its name's style and size (the text scale applied), its width and its baseline
+/// ([mentionPillBaselineEm]) in ems, how far its name's glyphs are drawn off its laid-out baseline (the
+/// engine rounds it to a whole pixel), and the scale the text applies to it as an inline widget.
+final class _PillSpec {
+  _PillSpec({
+    required this.nameStyle,
+    required this.fontPx,
+    required this.widthEm,
+    required this.baselineEm,
+    required this.nameRounding,
+    required this.inlineScale,
+  });
+
+  factory _PillSpec.of(
+    BuildContext context,
+    NoteMention mention,
+    TextStyle base,
+    Color tint,
+    double scale,
+    double lineWidth,
+  ) {
+    // The pill is laid out at the text's scaled size; its name draws at that size unscaled.
+    final fontSize = (base.fontSize ?? kDefaultFontSize) * scale;
+    final scaledFont = MediaQuery.textScalerOf(context).scale(fontSize);
+    final direction = Directionality.of(context);
+    final nameStyle = base
+        .merge(_weighted(base, noteMentionWeight))
+        .copyWith(color: tint, fontSize: scaledFont, fontStyle: FontStyle.normal, height: 1);
+    final painter = TextPainter(
+      text: TextSpan(text: mention.title, style: nameStyle),
+      textDirection: direction,
+      maxLines: 1,
+      textHeightBehavior: DefaultTextStyle.of(context).textHeightBehavior ?? DefaultTextHeightBehavior.maybeOf(context),
+    )..layout();
+    final geometry = mentionPillGeometry(fontPx: scaledFont, nameWidthPx: painter.width, lineWidthPx: lineWidth);
+    final nameBaseline = painter.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+    painter.dispose();
+    return _PillSpec(
+      nameStyle: nameStyle,
+      fontPx: scaledFont,
+      widthEm: geometry.widthEm,
+      baselineEm: mentionPillBaselineEm(nameStyle, scaledFont, direction),
+      nameRounding: nameBaseline.roundToDouble() - nameBaseline,
+      inlineScale: fontSize == 0 ? 0 : scaledFont / fontSize,
+    );
+  }
+
+  final TextStyle nameStyle;
+  final double fontPx;
+  final double widthEm;
+  final double baselineEm;
+  final double nameRounding;
+  final double inlineScale;
+
+  double get width => widthEm * fontPx;
+  double get height => _M.pillHeightEm * fontPx;
+  double get baseline => baselineEm * fontPx;
+}
+
 /// A note, album note or review drawn from its stored text. Without
 /// [isMentionResolved] the account in use decides ([noteMentionsProvider]), and
 /// a resolved mention opens what it names unless [interactive] is false.
@@ -232,6 +338,57 @@ class _NoteMarkupTextState extends ConsumerState<NoteMarkupText> {
     ref.read(noteMentionsProvider.notifier).open(context, mention);
   }
 
+  /// How far each pill's name moves off its slot's baseline to stand on its line's glyphs. The engine puts a
+  /// baseline-aligned slot on the line's laid-out baseline (its ascent plus the share of its height's rounding to
+  /// a whole pixel) but draws the line's glyphs on its ascent rounded to a whole pixel, up to a pixel and more
+  /// apart (15 px text at 1.5 lines: 1.3). [span] (empty slots of [pills]' sizes) is laid out as [Text.rich]
+  /// lays the note out, to read each pill's line.
+  List<double> _nameShifts(
+    InlineSpan span,
+    List<_PillSpec> pills,
+    double width,
+    TextScaler scaler,
+    TextDirection direction,
+  ) {
+    if (pills.isEmpty) return const [];
+    final defaults = DefaultTextStyle.of(context);
+    var style = defaults.style.merge(widget.style);
+    if (MediaQuery.boldTextOf(context)) style = style.merge(const TextStyle(fontWeight: FontWeight.bold));
+    final painter = TextPainter(
+      text: TextSpan(style: style, children: [span]),
+      textAlign: widget.textAlign ?? defaults.textAlign ?? TextAlign.start,
+      textDirection: direction,
+      textScaler: scaler,
+      maxLines: widget.maxLines ?? defaults.maxLines,
+      ellipsis: (widget.overflow ?? defaults.overflow) == TextOverflow.ellipsis ? _ellipsis : null,
+      locale: Localizations.maybeLocaleOf(context),
+      textWidthBasis: defaults.textWidthBasis,
+      textHeightBehavior: defaults.textHeightBehavior ?? DefaultTextHeightBehavior.maybeOf(context),
+    );
+    painter
+      ..setPlaceholderDimensions([
+        for (final pill in pills)
+          PlaceholderDimensions(
+            size: Size(pill.width, pill.height) * pill.inlineScale,
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            baselineOffset: pill.baseline * pill.inlineScale,
+          ),
+      ])
+      ..layout(maxWidth: width);
+    final lines = painter.computeLineMetrics();
+    final slots = painter.inlinePlaceholderBoxes ?? const <TextBox>[];
+    painter.dispose();
+    return [
+      for (final (i, pill) in pills.indexed)
+        if (i >= slots.length || lines.isEmpty)
+          0
+        else
+          _glyphBaselineDrift(lines, slots[i].top + pill.baseline * pill.inlineScale) / pill.inlineScale -
+              pill.nameRounding,
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -262,43 +419,50 @@ class _NoteMarkupTextState extends ConsumerState<NoteMarkupText> {
     }
 
     Widget text(double lineWidth) {
-      final span = buildNoteSpan(
-        _document,
-        base: base,
-        mentionColor: tint,
-        glyphColor: scheme.primary,
-        isResolved: resolved,
-        todoRecognizer: todo,
-        mentionSpan: (mention, scale) {
-          // The pill is laid out at the text's scaled size; its name draws at that size unscaled.
-          final scaledFont = MediaQuery.textScalerOf(context).scale((base.fontSize ?? 14) * scale);
-          final nameStyle = base
-              .merge(_weighted(base, noteMentionWeight))
-              .copyWith(color: tint, fontSize: scaledFont, fontStyle: FontStyle.normal, height: 1);
-          final painter = TextPainter(
-            text: TextSpan(text: mention.title, style: nameStyle),
-            textDirection: Directionality.of(context),
-            maxLines: 1,
-          )..layout();
-          final geometry = mentionPillGeometry(fontPx: scaledFont, nameWidthPx: painter.width, lineWidthPx: lineWidth);
-          painter.dispose();
-          return WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: MentionPill(
-              mention: mention,
-              url: artwork?.call(mention),
-              tint: tint,
-              nameStyle: nameStyle,
-              fontPx: scaledFont,
-              widthEm: geometry.widthEm,
-              interactive: widget.interactive,
-              onTap: () => _open(mention),
-            ),
-          );
-        },
-      );
+      final scaler = MediaQuery.textScalerOf(context);
+      final direction = Directionality.of(context);
+      final pills = <_PillSpec>[];
+      // With pills, built twice: first with empty slots of the pills' sizes, to lay the text out as the engine
+      // will and learn where it draws each pill's line ([_nameShifts]), then with the pills themselves.
+      InlineSpan spanOf(List<double>? shifts) {
+        var index = 0;
+        return buildNoteSpan(
+          _document,
+          base: base,
+          mentionColor: tint,
+          glyphColor: scheme.primary,
+          isResolved: resolved,
+          todoRecognizer: shifts == null ? null : todo,
+          mentionSpan: (mention, scale) {
+            final i = index++;
+            if (shifts == null) pills.add(_PillSpec.of(context, mention, base, tint, scale, lineWidth));
+            final pill = pills[i];
+            // On the line by its name's baseline, the pill where a centred slot would be (YOI-150).
+            return WidgetSpan(
+              alignment: PlaceholderAlignment.baseline,
+              baseline: TextBaseline.alphabetic,
+              child: shifts == null
+                  ? SizedBox(width: pill.width, height: pill.height)
+                  : MentionPill(
+                      mention: mention,
+                      url: artwork?.call(mention),
+                      tint: tint,
+                      nameStyle: pill.nameStyle,
+                      fontPx: pill.fontPx,
+                      baselineEm: pill.baselineEm,
+                      nameShift: shifts[i],
+                      widthEm: pill.widthEm,
+                      interactive: widget.interactive,
+                      onTap: () => _open(mention),
+                    ),
+            );
+          },
+        );
+      }
+
+      final shifts = hasMentions ? _nameShifts(spanOf(null), pills, lineWidth, scaler, direction) : const <double>[];
       return Text.rich(
-        span,
+        spanOf(shifts),
         style: widget.style,
         maxLines: widget.maxLines,
         overflow: widget.overflow,
@@ -321,6 +485,8 @@ class MentionPill extends StatefulWidget {
     required this.tint,
     required this.nameStyle,
     required this.fontPx,
+    required this.baselineEm,
+    this.nameShift = 0,
     required this.widthEm,
     required this.interactive,
     required this.onTap,
@@ -333,6 +499,13 @@ class MentionPill extends StatefulWidget {
 
   /// The name's laid-out size (the text scale applied): every em of the pill is this.
   final double fontPx;
+
+  /// The name's baseline from the pill's top ([mentionPillBaselineEm]); the pill's baseline on the line.
+  final double baselineEm;
+
+  /// Where the name is laid out off [baselineEm], in px, so its glyphs are drawn on the line's
+  /// (_NoteMarkupTextState._nameShifts).
+  final double nameShift;
   final double widthEm;
   final bool interactive;
   final VoidCallback onTap;
@@ -396,6 +569,7 @@ class _MentionPillState extends State<MentionPill> with TickerProviderStateMixin
     final em = widget.fontPx;
     final height = em * _M.pillHeightEm;
     final thumb = em * _M.pillThumbEm;
+    final baseline = em * widget.baselineEm;
     final pill = AnimatedBuilder(
       animation: _fill.animation,
       builder: (context, child) => DecoratedBox(
@@ -417,14 +591,22 @@ class _MentionPillState extends State<MentionPill> with TickerProviderStateMixin
                 child: MentionThumb(mention: widget.mention, url: widget.url, tint: widget.tint),
               ),
               SizedBox(width: em * _M.pillGapEm),
+              // The cover is centred; the name sits on the line's baseline, not centred by its own line box.
               Flexible(
-                child: Text(
-                  widget.mention.title,
-                  style: widget.nameStyle,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  textScaler: TextScaler.noScaling,
+                child: SizedBox(
+                  height: height,
+                  child: Baseline(
+                    baseline: baseline + widget.nameShift,
+                    baselineType: TextBaseline.alphabetic,
+                    child: Text(
+                      widget.mention.title,
+                      style: widget.nameStyle,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      textScaler: TextScaler.noScaling,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -432,12 +614,15 @@ class _MentionPillState extends State<MentionPill> with TickerProviderStateMixin
         ),
       ),
     );
-    final drawn = Semantics(
-      link: widget.interactive,
-      label: widget.mention.title,
-      onTap: widget.interactive ? widget.onTap : null,
-      excludeSemantics: true,
-      child: pill,
+    final drawn = _PillBaseline(
+      baseline: baseline,
+      child: Semantics(
+        link: widget.interactive,
+        label: widget.mention.title,
+        onTap: widget.interactive ? widget.onTap : null,
+        excludeSemantics: true,
+        child: pill,
+      ),
     );
     if (!widget.interactive) return IgnorePointer(child: drawn);
     return OverlayPortal(
@@ -489,6 +674,37 @@ class _MentionPillState extends State<MentionPill> with TickerProviderStateMixin
       ),
     );
   }
+}
+
+/// Gives the pill [baseline] as its own: its name's, not the cover symbol's (a Row reports its highest
+/// child's baseline). Known without laying anything out, so a dry pass (intrinsic widths) needn't lay out the cover.
+class _PillBaseline extends SingleChildRenderObjectWidget {
+  const _PillBaseline({required this.baseline, required super.child});
+
+  final double baseline;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderPillBaseline(baseline);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderPillBaseline renderObject) => renderObject.baseline = baseline;
+}
+
+class _RenderPillBaseline extends RenderProxyBox {
+  _RenderPillBaseline(this._baseline);
+
+  double _baseline;
+  set baseline(double value) {
+    if (value == _baseline) return;
+    _baseline = value;
+    markNeedsLayout();
+  }
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) => _baseline;
+
+  @override
+  double? computeDryBaseline(BoxConstraints constraints, TextBaseline baseline) => _baseline;
 }
 
 /// Centres the card over the pill, above it when there's room, else below.
