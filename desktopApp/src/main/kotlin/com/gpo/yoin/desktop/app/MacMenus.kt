@@ -227,7 +227,7 @@ object MacMenus {
                     MenuCommand("playback.next", Res.string.mb_next, MenuKey(KeyEvent.VK_RIGHT), enabled = current != null) { app.player.next() },
                     MenuCommand("playback.previous", Res.string.mb_previous, MenuKey(KeyEvent.VK_LEFT), enabled = current != null) { app.player.previous() },
                     MenuSeparator("playback.s1"),
-                    MenuCommand("playback.shuffle", Res.string.mb_shuffle, checked = mode.shuffle) { app.setPlayMode(playModeOf(!mode.shuffle, mode.repeatChoice)) },
+                    MenuCommand("playback.shuffle", Res.string.mb_shuffle, checked = mode.shuffle, action = app::toggleShuffle),
                     MenuGroup(
                         "playback.repeat", Res.string.mb_repeat,
                         listOf(
