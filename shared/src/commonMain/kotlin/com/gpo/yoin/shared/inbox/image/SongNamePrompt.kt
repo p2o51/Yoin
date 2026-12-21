@@ -12,8 +12,8 @@ import kotlin.math.abs
  * goes to a model, never the picture. The question and the reading of the answer, as Android's app module asks it
  * (data/inbox/image/SongNameModels.kt), here so iOS asks Apple's on-device model, or the AI service set up in
  * Settings, the same question and reads the answer the same way. What a model names is only a candidate, looked for
- * in the accounts like any other ([ImageSongJudge]). Android still keeps its own copy for now; the two ask and read
- * the same (YOI-142: the picture's layout, the model's answer alone, made-up titles dropped, up to twelve songs).
+ * in the accounts like any other ([ImageSongJudge]). Android asks and reads through this one too (YOI-142: the
+ * picture's layout, the model's answer alone, made-up titles dropped, up to twelve songs).
  */
 
 /** One song a model says the text names. */
@@ -43,7 +43,9 @@ object SongNamePrompt {
             "pieces side by side on one row are joined by \" | \"; a blank line is a gap between blocks. In lists " +
             "and playlists each song is one row or block: the title, and its artist on the line directly under it " +
             "(or beside it). A title and its artist always come from the same row or block; never pair a title " +
-            "with an artist from the row above or below. List only songs the text actually names; copy titles and " +
+            "with an artist from the row above or below. A row laid out like the songs around it is a song too, even " +
+            "with a title like Intro, Outro or Interlude; a username, a caption or a line listing several artists is " +
+            "not. List only songs the text actually names; copy titles and " +
             "artists exactly as written, without quotes or brackets; leave artist or album empty when the text " +
             "doesn't say. Never invent a song. List every song, in the order the text names them, at most " +
             "$MAX_SONGS. Answer with JSON only: " +
@@ -147,7 +149,9 @@ object SongNamePrompt {
      * The candidates a model's [names] make in [text]: the model's and only the model's, even when it names none (the
      * rules topped up on top of it were most of the wrong names on the Fold, YOI-97), each marked with the lines it
      * was read from, each title once, at most [CombinedExtractor.MAX_CANDIDATES]. A title nowhere in the text (not
-     * even nearly: a misread letter or two, [writtenIn]) was made up, not read, and is left out.
+     * even nearly: a misread letter or two, [writtenIn]) was made up, not read, and is left out. Weighed against the
+     * picture's rows ([ModelRows]): a name that doesn't sit like a song is shown only if a search finds it, and a
+     * row the model skipped is put back.
      */
     fun candidates(text: OcrText, names: List<AiSongName>): List<SongCandidate> {
         val byModel = names.filter { writtenIn(text.text, it.title) }.map { name ->
@@ -159,7 +163,7 @@ object SongNamePrompt {
                 album = name.album,
             )
         }
-        return byModel.distinctBy { it.key }.take(CombinedExtractor.MAX_CANDIDATES)
+        return ModelRows.settle(text, byModel.distinctBy { it.key }, CombinedExtractor.MAX_CANDIDATES)
     }
 
     /** The lines the title (and the artist) were read from, for the opened picture's marks. */
