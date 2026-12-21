@@ -27,7 +27,7 @@
             android:layout_width="20dp"
             android:layout_height="20dp"
             android:importantForAccessibility="no"
-            android:src="@drawable/ic_yoin_link"
+            android:src="@drawable/ic_yoin_camera"
             android:tint="@color/widget_preview_inbox_on_key"
             tools:ignore="UseAppTint" />
 
@@ -37,7 +37,7 @@
             android:layout_marginTop="4dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="@string/widget_inbox_paste"
+            android:text="@string/widget_inbox_image"
             android:textColor="@color/widget_preview_inbox_on_key"
             android:textSize="12sp" />
     </LinearLayout>
@@ -89,7 +89,7 @@
             android:layout_width="20dp"
             android:layout_height="20dp"
             android:importantForAccessibility="no"
-            android:src="@drawable/ic_yoin_qr"
+            android:src="@drawable/ic_yoin_link"
             android:tint="@color/widget_preview_inbox_on_key"
             tools:ignore="UseAppTint" />
 
@@ -99,7 +99,7 @@
             android:layout_marginTop="4dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="@string/widget_inbox_scan"
+            android:text="@string/widget_inbox_text"
             android:textColor="@color/widget_preview_inbox_on_key"
             android:textSize="12sp" />
     </LinearLayout>

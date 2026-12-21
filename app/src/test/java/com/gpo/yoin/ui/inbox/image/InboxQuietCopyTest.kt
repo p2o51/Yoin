@@ -58,7 +58,6 @@ class InboxQuietCopyTest {
                     onPaste = {},
                     onPasteText = {},
                     onAdd = {},
-                    onScan = {},
                     onModeChange = {},
                     autoFocus = false,
                     onPickImages = {},
@@ -66,7 +65,7 @@ class InboxQuietCopyTest {
             }
         }
         rule.onNodeWithText(context.getString(R.string.inbox_sheet_pick)).assertExists()
-        rule.onNodeWithText(context.getString(R.string.inbox_sheet_paste)).assertExists()
+        rule.onNodeWithText(context.getString(R.string.inbox_add_text_hint)).assertExists()
         rule.onNodeWithText("Song names in a screenshot", substring = true).assertDoesNotExist()
     }
 

@@ -43,7 +43,6 @@ class InboxPastedReceiptTest {
                     onPaste = {},
                     onPasteText = {},
                     onAdd = {},
-                    onScan = {},
                     onModeChange = {},
                     autoFocus = false,
                     onDone = { done++ },

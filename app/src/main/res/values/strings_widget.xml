@@ -25,8 +25,8 @@
     <string name="home_tip_widgets">Long-press an empty area on your home screen, find Yoin in the widget list, and drag the Play or Memory widget onto the screen</string>
     <!-- Inbox (YOI-63): the "+" sheet's three ways in on the home screen. -->
     <string name="widget_inbox_label">Inbox</string>
-    <string name="widget_inbox_description">Paste a link, identify a song or scan an album barcode into your Inbox</string>
-    <string name="widget_inbox_paste">Paste link</string>
+    <string name="widget_inbox_description">Pictures, songs playing nearby, links and text into your Inbox</string>
+    <string name="widget_inbox_image">Image</string>
+    <string name="widget_inbox_text">Links and text</string>
     <string name="widget_inbox_identify">Identify song</string>
-    <string name="widget_inbox_scan">Scan barcode</string>
 </resources>

@@ -7,7 +7,6 @@
     <string name="inbox_source_pasted">粘贴的</string>
     <!-- YOI-146: the "+" back in place of the drop area; the add sheet picks pictures too. -->
     <string name="inbox_sheet_pick">选图片</string>
-    <string name="inbox_sheet_pick_hint">截图或照片</string>
     <string name="inbox_drop_kept_failed">没能收下这张图片。</string>
     <string name="inbox_day_today">今天</string>
     <string name="inbox_day_yesterday">昨天</string>

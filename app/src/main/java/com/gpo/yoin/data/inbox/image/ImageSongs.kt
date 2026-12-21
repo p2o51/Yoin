@@ -140,6 +140,9 @@ class ImageSongFinder(
     /** A search hit in one account: the [track] and the service it came from. */
     private data class Hit(val track: Track, val provider: String)
 
+    /** Whether there is any account to look in (none: [find]'s null is no account to ask, not none answering). */
+    suspend fun hasAccounts(): Boolean = accounts.profiles().isNotEmpty()
+
     suspend fun find(candidates: List<SongCandidate>, readText: String): List<ImageSong>? {
         val profiles = accounts.profiles()
         val found = judge.find(candidates, profiles, accountTimeoutMs) { profile, candidate ->

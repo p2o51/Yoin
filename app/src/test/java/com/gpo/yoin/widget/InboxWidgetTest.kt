@@ -17,15 +17,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** The Inbox widget (YOI-63): its keys, its layout per size, the Intent each key sends and the launch it leaves. */
+/** The Inbox widget (YOI-63, three keys since YOI-146): its keys, its layout per size, the Intent each key sends and the launch it leaves. */
 @RunWith(RobolectricTestRunner::class)
 class InboxWidgetTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
     @Test
-    fun should_offerTheSheetsThreeWaysIn_and_leaveIdentifyOut_without_aRecognizer() {
-        assertEquals(listOf(InboxLaunch.Paste, InboxLaunch.Identify, InboxLaunch.Scan), inboxWidgetKeys(canRecognize = true).map { it.launch })
-        assertEquals(listOf(InboxLaunch.Paste, InboxLaunch.Scan), inboxWidgetKeys(canRecognize = false).map { it.launch })
+    fun should_offerTheSheetsThreeGroups_noFile_and_leaveIdentifyOut_without_aRecognizer() {
+        assertEquals(listOf(InboxLaunch.Camera, InboxLaunch.Identify, InboxLaunch.Text), inboxWidgetKeys(canRecognize = true).map { it.launch })
+        assertEquals(listOf(InboxLaunch.Camera, InboxLaunch.Text), inboxWidgetKeys(canRecognize = false).map { it.launch })
     }
 
     @Test
@@ -55,11 +55,11 @@ class InboxWidgetTest {
     @Test
     fun should_takeALaunchOnce_and_onlyTheNewest() {
         val launches = InboxLaunches()
-        launches.request(InboxLaunch.Paste)
-        launches.request(InboxLaunch.Scan)
-        assertFalse("replaced by the newer tap", launches.consume(InboxLaunch.Paste))
-        assertTrue(launches.consume(InboxLaunch.Scan))
-        assertFalse("taken already", launches.consume(InboxLaunch.Scan))
+        launches.request(InboxLaunch.Text)
+        launches.request(InboxLaunch.Camera)
+        assertFalse("replaced by the newer tap", launches.consume(InboxLaunch.Text))
+        assertTrue(launches.consume(InboxLaunch.Camera))
+        assertFalse("taken already", launches.consume(InboxLaunch.Camera))
         assertNull(launches.pending.value)
         assertNull(InboxLaunch.parse("nope"))
     }

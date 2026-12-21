@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.recognition.shazam
 
 import android.content.Context
+import com.gpo.yoin.data.recognition.AudioFileRecognizer
 import com.gpo.yoin.data.recognition.SongRecognizer
 
 /**
@@ -12,4 +13,7 @@ object ShazamKitRecognizers {
 
     @Suppress("UNUSED_PARAMETER")
     fun create(context: Context, developerToken: suspend () -> String): SongRecognizer? = null
+
+    @Suppress("UNUSED_PARAMETER")
+    fun createFile(context: Context, developerToken: suspend () -> String): AudioFileRecognizer? = null
 }
