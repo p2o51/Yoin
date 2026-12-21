@@ -15,7 +15,20 @@ import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.enableYoinEdgeToEdge
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
+import com.gpo.yoin.data.blend.BlendCoverRef
+import com.gpo.yoin.data.blend.BlendSummary
+import com.gpo.yoin.ui.blend.BlendCoverResolver
+import com.gpo.yoin.ui.blend.BlendListContent
+import com.gpo.yoin.ui.blend.BlendListUiState
+import com.gpo.yoin.ui.library.LibraryBlendChip
+import com.gpo.yoin.ui.library.LibraryBlendSlot
 import com.gpo.yoin.ui.library.LibraryContent
+import com.gpo.yoin.shared.playlist.PlaylistPicks
+import com.gpo.yoin.ui.nowplaying.PickerLikedKind
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerActions
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerRow
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerSheet
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerUiState
 import com.gpo.yoin.ui.library.LibrarySort
 import com.gpo.yoin.ui.library.LibrarySorter
 import com.gpo.yoin.ui.library.LibraryTab
@@ -40,6 +53,10 @@ import java.util.Locale
  *   adb shell am start -n com.gpo.yoin/com.gpo.yoin.debug.LibraryScreenshotActivity --es tab Albums
  * Chips, the ✕ and the sort menu work on the fake data (no network), so the
  * reorder springs can be watched.
+ * YOI-146: New playlist (sheet A) adds a fake playlist here (no account is written). "blend" true adds the
+ * Blend chip, on, with fake Blends whose New Blend (the same sheet) adds one here too. "picker" true opens a fake 加入播放列表 sheet over Library, whose New
+ * playlist stages the new playlist with the song, as the real one does (closing it writes nothing):
+ *   adb shell am start -n com.gpo.yoin/com.gpo.yoin.debug.LibraryScreenshotActivity --es tab Playlists --ez picker true
  */
 class LibraryScreenshotActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,13 +66,47 @@ class LibraryScreenshotActivity : ComponentActivity() {
             ?.let { raw -> LibraryTab.entries.firstOrNull { it.name == raw } }
             ?: LibraryTab.All
         val initial = fakeState(tab)
+        val withBlend = intent.getBooleanExtra("blend", false)
+        val withPicker = intent.getBooleanExtra("picker", false)
         setContent {
             // 对齐生产环境：QA 台也提供窗口信息，Medium/Wide 分支才可验。
             val windowInfo = rememberYoinWindowInfo()
             var state by remember { mutableStateOf(initial.sorted()) }
+            var blends by remember { mutableStateOf(fakeBlends()) }
+            var blendOn by remember { mutableStateOf(withBlend) }
+            var picker by remember { mutableStateOf(if (withPicker) fakePicker() else null) }
+            val blendResolver = remember { BlendCoverResolver { _, ref, _ -> (ref as? CoverRef.Url)?.url } }
+            val blendSlot = if (!withBlend) {
+                null
+            } else {
+                LibraryBlendSlot(LibraryBlendChip(selected = blendOn, onSelectedChange = { blendOn = it })) { modifier ->
+                    BlendListContent(
+                        state = BlendListUiState.Ready(blends),
+                        coverResolver = blendResolver,
+                        nowMs = System.currentTimeMillis(),
+                        onBlendClick = {},
+                        onCreateBlend = { title -> blends = listOf(fakeBlend("new-${blends.size}", title, 0)) + blends },
+                        onRenameBlend = { _, _ -> },
+                        onDeleteBlend = { _, _ -> },
+                        modifier = modifier,
+                    )
+                }
+            }
             CompositionLocalProvider(LocalYoinWindowInfo provides windowInfo) {
                 YoinTheme {
                     LibraryContent(
+                        blend = blendSlot,
+                        onCreatePlaylist = { name ->
+                            val made = Playlist(
+                                id = MediaId.subsonic("new-${state.playlists.orEmpty().size}"),
+                                name = name,
+                                owner = "51",
+                                coverArt = null,
+                                songCount = 0,
+                                durationSec = 0,
+                            )
+                            state = state.copy(playlists = listOf(made) + state.playlists.orEmpty()).sorted()
+                        },
                         uiState = state,
                         onTabSelected = { picked -> state = state.copy(selectedTab = picked) },
                         onSortSelected = { view, sort ->
@@ -71,9 +122,49 @@ class LibraryScreenshotActivity : ComponentActivity() {
                         onRetry = {},
                         coverArtUrlBuilder = null
                     )
+                    picker?.let { shown ->
+                        fun edit(change: (PlaylistPickerUiState) -> PlaylistPickerUiState) {
+                            picker = picker?.let(change)
+                        }
+                        PlaylistPickerSheet(
+                            state = shown,
+                            actions = PlaylistPickerActions(
+                                onToggle = { key -> edit { it.copy(picks = it.picks.toggle(key)) } },
+                                onToggleLiked = { edit { it.copy(picks = it.picks.toggleLiked()) } },
+                                onNewPlaylist = { name -> edit { it.copy(picks = it.picks.stageCreate(name), query = "") } },
+                                onUnstageNew = { name -> edit { it.copy(picks = it.picks.unstageCreate(name)) } },
+                                onQuery = { query -> edit { it.copy(query = query) } },
+                                onSort = { sort -> edit { it.copy(sort = sort) } },
+                                onDismiss = { picker = null },
+                            ),
+                        )
+                    }
                 }
             }
         }
+    }
+
+    /** A song's 加入播放列表 over fake playlists (the real sheet; only its state is fake). */
+    private fun fakePicker(): PlaylistPickerUiState {
+        val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        val rows = listOf(
+            PlaylistPickerRow("s:1", MediaId.subsonic("p1"), "Late drives", 27, null, now, 0, false),
+            PlaylistPickerRow("s:2", MediaId.subsonic("p2"), "玉山公园", 6, null, now - day * 3, 1, false),
+            PlaylistPickerRow("s:3", MediaId.subsonic("p3"), "Road Trip", 18, null, now - day * 9, 2, false),
+            PlaylistPickerRow("s:4", MediaId.subsonic("p4"), "Rainy Sunday", 41, null, now - day * 40, 3, false),
+        )
+        return PlaylistPickerUiState(
+            targets = listOf(MediaId.subsonic("t")),
+            songTitle = "blade bird",
+            songArtist = "Oklou",
+            likedKind = PickerLikedKind.Favorites,
+            rows = rows.associateBy { it.key },
+            order = rows.map { it.key },
+            list = PlaylistPickerUiState.ListState.Ready,
+            picks = PlaylistPicks(holding = mapOf("s:2" to true), likedInitial = false),
+            canCreate = true,
+        )
     }
 
     /** The fake lists in each view's order, as the ViewModel would hand them over. */
@@ -224,6 +315,29 @@ class LibraryScreenshotActivity : ComponentActivity() {
                 .filterKeys { it != LibraryTab.Songs && it != LibraryTab.Favorites }
         )
     }
+
+    private fun fakeBlend(id: String, title: String, i: Int): BlendSummary = BlendSummary(
+        id = id,
+        title = title,
+        blockCount = if (i == 0) 0 else 2 + i,
+        trackCount = if (i == 0) 0 else 24 + i * 7,
+        coverRefs = if (i == 0) {
+            emptyList()
+        } else {
+            (0 until 4).map { k ->
+                BlendCoverRef(MediaId.PROVIDER_SUBSONIC, null, swatchCover("blend$i$k", 0xFF378ADD.toInt() + k * 0x221100))
+            }
+        },
+        providers = if (i == 0) emptySet() else setOf(MediaId.PROVIDER_SUBSONIC, MediaId.PROVIDER_APPLE_MUSIC),
+        createdAt = 0L,
+        updatedAt = 0L,
+        lastRefreshedAt = 0L,
+    )
+
+    private fun fakeBlends(): List<BlendSummary> = listOf(
+        fakeBlend("b1", "Late night mix", 1),
+        fakeBlend("b2", "通勤", 2),
+    )
 
     private fun libraryDate(month: Int, day: Int): String =
         String.format(Locale.ROOT, "2026-%02d-%02dT00:00:00Z", month, day)

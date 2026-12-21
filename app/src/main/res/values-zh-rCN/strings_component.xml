@@ -54,10 +54,6 @@
     <string name="cmp_devices_more_body">通过 Spotify 选 Sonos 等音响，选完 Yoin 接着控制。</string>
 
     <string name="cmp_playlist_sheet_title">添加到播放列表</string>
-    <string name="cmp_playlist_new_title">新建播放列表</string>
-    <string name="cmp_playlist_name_label">名称</string>
-    <string name="cmp_playlist_create">创建</string>
-    <string name="cmp_playlist_cancel">取消</string>
     <string name="cmp_playlist_saved_in">已收进</string>
     <string name="cmp_playlist_new">新建播放列表</string>
     <string name="cmp_playlist_find">查找播放列表</string>

@@ -2,6 +2,10 @@
 
 package com.gpo.yoin.ui.library
 
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.gpo.yoin.ui.newname.NewNameKind
+import com.gpo.yoin.ui.newname.NewNameSheet
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -205,7 +209,10 @@ internal fun LibraryCollection(
             }
         }
     }
-    var showCreateDialog by remember { mutableStateOf(false) }
+    var showCreateSheet by remember { mutableStateOf(false) }
+
+    // Where focus goes back to when New playlist's sheet closes (a keyboard's Enter or Esc), not Library search.
+    val newPlaylistFocus = remember { FocusRequester() }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize().nestedScroll(fabScroll)) {
         val windowInfo = LocalYoinWindowInfo.current
@@ -438,7 +445,7 @@ internal fun LibraryCollection(
             YoinExtendedFloatingActionButton(
                 onClick = {
                     haptics.performTick()
-                    showCreateDialog = true
+                    showCreateSheet = true
                 },
                 // An empty list has nothing to scroll: a drag over it (a pull to refresh) doesn't fold the label.
                 expanded = fabExpanded || state.playlists.isNullOrEmpty(),
@@ -448,19 +455,21 @@ internal fun LibraryCollection(
                 text = { Text(stringResource(R.string.library_playlist_fab)) },
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.handPointer(),
+                modifier = Modifier.handPointer().focusRequester(newPlaylistFocus),
             )
         }
     }
 
-    if (showCreateDialog && onCreatePlaylist != null) {
-        CreatePlaylistDialog(
-            onDismiss = { showCreateDialog = false },
-            onConfirm = { name ->
-                haptics.performConfirm()
-                showCreateDialog = false
+    // New playlist (YOI-146, 51 picked A): the name in large type on a sheet, with the cover it makes.
+    if (showCreateSheet && onCreatePlaylist != null) {
+        NewNameSheet(
+            kind = NewNameKind.Playlist,
+            onDismiss = { showCreateSheet = false },
+            onCreate = { name ->
+                showCreateSheet = false
                 onCreatePlaylist(name)
             },
+            returnFocus = newPlaylistFocus,
         )
     }
 }
@@ -892,3 +901,4 @@ private fun SongCell(
         modifier = modifier,
     )
 }
+

@@ -6,13 +6,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,7 +31,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
@@ -49,13 +46,11 @@ import coil3.compose.AsyncImage
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.dashedOutline
 import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.WidgetBackdropArtwork
 import com.gpo.yoin.ui.theme.YoinContainerShapes
-import com.gpo.yoin.ui.tips.demoTarget
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -67,7 +62,7 @@ import kotlin.math.abs
 /*
  * The Inbox as a scrapbook (YOI-97, owner's pick B): each day a loose collage. Pieces lean a little and overlap
  * the one above by a few dp, some are taped down, and a song found in a screenshot is stuck on its corner like a
- * sticker. The way in is the drop area on top. Everything still taps (a piece opens; its cover plays; its one
+ * sticker. The way in is the "+" (YOI-146; the drop area on top before it). Everything still taps (a piece opens; its cover plays; its one
  * button adds), and still pulls (to the start: 加入资料库; to the end: 归档), as the rows did.
  */
 
@@ -122,73 +117,6 @@ internal fun Modifier.squeezeClick(label: String? = null, onClick: () -> Unit): 
     this
         .elasticPress(source)
         .noRippleClickable(source, onClickLabel = label, onClick = onClick)
-}
-
-/**
- * 什么都可以丢进来: the drop area on top of the Inbox, in place of the old "+". 粘贴 takes what the clipboard
- * holds (a picture, else a link or text, into the sheet's paste), 选图片 the photo picker, 听歌识曲 the sheet's
- * listen, and 更多方式 the whole sheet (scan, search, a link typed in).
- */
-@Composable
-internal fun InboxDropArea(
-    onPaste: () -> Unit,
-    onPick: () -> Unit,
-    onListen: (() -> Unit)?,
-    onMore: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val haptics = rememberYoinHaptics()
-    Column(
-        modifier
-            .fillMaxWidth()
-            .dashedOutline(YoinContainerShapes.Panel, color = { scheme.outline.copy(alpha = 0.7f) }, width = 1.5.dp, dash = 8.dp, gap = 6.dp)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-    ) {
-        Text(stringResource(R.string.inbox_drop_title), style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-        Spacer(Modifier.height(12.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DropPill(YoinSymbols.Copy, stringResource(R.string.inbox_drop_paste), primary = true) {
-                haptics.performTick()
-                onPaste()
-            }
-            DropPill(YoinSymbols.Image, stringResource(R.string.inbox_drop_pick)) {
-                haptics.performTick()
-                onPick()
-            }
-            if (onListen != null) {
-                DropPill(YoinSymbols.Mic, stringResource(R.string.inbox_drop_listen)) {
-                    haptics.performTick()
-                    onListen()
-                }
-            }
-            DropPill(YoinSymbols.Add, stringResource(R.string.inbox_drop_more), modifier = Modifier.demoTarget("inboxAdd")) {
-                haptics.performTick()
-                onMore()
-            }
-        }
-    }
-}
-
-@Composable
-private fun DropPill(icon: ImageVector, label: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val container = if (primary) scheme.primary else scheme.secondaryContainer
-    val content = if (primary) scheme.onPrimary else scheme.onSecondaryContainer
-    Row(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .squeezeClick(onClick = onClick)
-            .padding(vertical = 4.dp)
-            .clip(CircleShape)
-            .background(container)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1)
-    }
 }
 
 /** A day's header: 今天 and how many things came in that day. */
@@ -374,6 +302,93 @@ internal fun InboxImagePiece(
     }
 }
 
+/**
+ * A photo or picked picture kept as the one song found in it (YOI-146, [songFirst]): the song's cover and name lead,
+ * the picture a small print stuck on the cover's corner. A tap opens its page, song first.
+ */
+@Composable
+internal fun InboxSongFirstPiece(
+    row: InboxRowUi,
+    image: InboxImageUi,
+    song: InboxStickerUi,
+    lean: ScrapLean,
+    now: Long,
+    onOpen: () -> Unit,
+    dissolve: () -> Float,
+    dissolvePhase: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val openLabel = stringResource(R.string.inbox_image_open)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .padding(start = PieceRoomSide, end = PieceRoomSide + 4.dp, top = PieceRoomTop, bottom = 8.dp)
+            .graphicsLayer { rotationZ = lean.tilt },
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth().squeezeClick(label = openLabel, onClick = onOpen),
+        ) {
+            Box(Modifier.fillMaxWidth(0.86f).aspectRatio(1f).inboxEdgeDissolve(amount = dissolve, phase = dissolvePhase)) {
+                WidgetBackdropArtwork(
+                    model = song.coverUrl,
+                    kind = InboxKind.Song.shapeKind(),
+                    contentDescription = song.title,
+                    extractBackdropColors = true,
+                    requestSizePx = 256,
+                    pressMorph = false,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(scheme.surfaceContainerHigh)
+                    .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            ) {
+                Text(song.title, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                song.artist?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                    Icon(originIcon(row.origin), contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        ageLabel(((now - row.listedAt) / 60_000L).toInt().coerceAtLeast(0)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (song.saved) {
+                        Icon(YoinSymbols.Check, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
+        }
+        // The picture it was read off: a small print on the cover's corner.
+        AsyncImage(
+            model = File(image.filePath),
+            contentDescription = imageName(image),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 6.dp, y = (-6).dp)
+                .graphicsLayer { rotationZ = 5f }
+                .size(SongFirstThumb)
+                .background(paperColor(), RoundedCornerShape(3.dp))
+                .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
+                .padding(3.dp)
+                .clip(RoundedCornerShape(2.dp)),
+        )
+    }
+}
+
+private val SongFirstThumb = 52.dp
+
 /** The paper a picture is printed on: white by day, a lifted grey at night rather than a black hole. */
 @Composable
 private fun paperColor(): Color = MaterialTheme.colorScheme.let { scheme ->
@@ -556,7 +571,19 @@ internal fun InboxPiece(
         onArchived = onArchive,
         modifier = modifier.graphicsLayer { translationY = -lean.tuck.toPx() },
     ) { commit, _ ->
-        if (image != null) {
+        val song = row.songFirst
+        if (image != null && song != null) {
+            InboxSongFirstPiece(
+                row = row,
+                image = image,
+                song = song,
+                lean = lean,
+                now = now,
+                onOpen = onOpenImage,
+                dissolve = { dissolve },
+                dissolvePhase = dissolvePhase,
+            )
+        } else if (image != null) {
             InboxImagePiece(
                 row = row,
                 image = image,

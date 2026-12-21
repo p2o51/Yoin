@@ -55,8 +55,6 @@
     <string name="np_from_blend">PLAYING FROM BLEND</string>
     <string name="np_from_now_playing">NOW PLAYING</string>
 
-    <string name="np_cd_back_to_panel">Back to side panel</string>
-    <string name="np_cd_full_screen">Full screen</string>
 
     <string name="np_about_open_settings">Settings</string>
     <string name="np_about_retry">Retry</string>
@@ -68,6 +66,7 @@
     <!-- Spine (the band beside a height-capped cover): the Subsonic server's own facts. -->
     <!-- The one-line ticker of the spine's facts (two-column player, short window): its TalkBack action. -->
     <string name="np_ticker_open_about">Open About</string>
+    <string name="np_shelf_hint">Tap here to open About / Notes</string>
     <string name="np_spine_quality">Quality</string>
     <string name="np_spine_server_rating">Server rating</string>
     <string name="np_spine_genre">Genre</string>

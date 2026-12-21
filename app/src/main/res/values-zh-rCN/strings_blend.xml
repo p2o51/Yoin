@@ -77,8 +77,6 @@
     <string name="blend_msg_no_playable">当前 Blend 中没有可播放的歌曲</string>
 
     <string name="blend_picker_title">添加到 Blend</string>
-    <string name="blend_picker_tab_playlists">歌单</string>
-    <string name="blend_picker_tab_songs">歌曲</string>
     <string name="blend_picker_search_playlists">筛选歌单</string>
     <string name="blend_picker_search_songs">在此账号中搜索歌曲</string>
     <string name="blend_picker_spotify_unsupported">暂不支持 Spotify（受 Spotify 客户端播放限制）</string>

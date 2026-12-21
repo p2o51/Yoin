@@ -5,11 +5,8 @@
     <string name="library_part_images">Pictures</string>
     <string name="inbox_source_picked">From your photos</string>
     <string name="inbox_source_pasted">Pasted</string>
-    <string name="inbox_drop_title">Drop anything in here</string>
-    <string name="inbox_drop_paste">Paste</string>
-    <string name="inbox_drop_pick">Pick pictures</string>
-    <string name="inbox_drop_listen">Identify song</string>
-    <string name="inbox_drop_more">More ways</string>
+    <!-- YOI-146: the "+" back in place of the drop area; the add sheet picks pictures too. -->
+    <string name="inbox_sheet_pick">Pick pictures</string>
     <string name="inbox_drop_kept_failed">Couldn\'t keep that picture.</string>
     <string name="inbox_day_today">Today</string>
     <string name="inbox_day_yesterday">Yesterday</string>

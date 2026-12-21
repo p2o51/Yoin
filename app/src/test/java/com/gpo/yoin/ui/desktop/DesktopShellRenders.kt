@@ -43,7 +43,6 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -51,7 +50,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -290,24 +288,36 @@ class DesktopShellRenders {
     /**
      * The playback bar alone, on its room, at the bar widths of 960, 1280 and 1920 windows: playing
      * (shuffle, volume 62%), paused (repeat one, muted, no devices), nothing playing, and playing on
-     * repeat all (the play-mode key unlit); then the first one's play-mode key split.
+     * repeat off (shuffle and repeat unlit); then (`-modes`) the 960 window's bar in each play mode
+     * (YOI-153: the shuffle key and the repeat key).
      */
     private fun renderBars(theme: String) {
         val dir = out
         assumeTrue("YOIN_RENDER_OUT not set", dir != null)
         dir!!.mkdirs()
         rule.mainClock.autoAdvance = false
+        var modes by mutableStateOf(false)
         rule.setContent {
             CompositionLocalProvider(LocalMotionProfile provides MotionProfile.Full) {
                 YoinTheme {
                     val room = desktopShellColors(MaterialTheme.colorScheme)
+                    val bars = if (modes) {
+                        PlayMode.entries.map { Triple(960, 0, it) }
+                    } else {
+                        listOf(
+                            Triple(1280, 0, PlayMode.Shuffle),
+                            Triple(960, 1, PlayMode.RepeatOne),
+                            Triple(1280, 2, PlayMode.RepeatAll),
+                            Triple(1920, 3, PlayMode.RepeatOff),
+                        )
+                    }
                     Column(
                         modifier = Modifier
                             .background(room.window)
                             .padding(DesktopShellMetrics.Gap),
                         verticalArrangement = Arrangement.spacedBy(DesktopShellMetrics.Gap),
                     ) {
-                        for ((window, state) in listOf(1280 to 0, 960 to 1, 1280 to 2, 1920 to 3)) {
+                        for ((window, state, mode) in bars) {
                             Box(
                                 modifier = Modifier
                                     .width((window - 16).dp)
@@ -316,7 +326,7 @@ class DesktopShellRenders {
                                     .background(room.room),
                             ) {
                                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                                    BarSample(state)
+                                    BarSample(state, mode)
                                 }
                             }
                         }
@@ -326,14 +336,13 @@ class DesktopShellRenders {
         }
         rule.mainClock.advanceTimeBy(3_000L)
         save(dir, "$tag-bar-$theme")
-        // The first bar's play-mode key long-pressed: split into its shuffle and repeat halves.
-        rule.onAllNodesWithContentDescription("Play mode").onFirst().performTouchInput { longClick() }
-        rule.mainClock.advanceTimeBy(1_000L)
-        save(dir, "$tag-bar-$theme-split")
+        modes = true
+        rule.mainClock.advanceTimeBy(3_000L)
+        save(dir, "$tag-bar-$theme-modes")
     }
 
     @Composable
-    private fun BarSample(state: Int) {
+    private fun BarSample(state: Int, mode: PlayMode) {
         val bar = DesktopBarActions()
         DesktopPlayerBar(
             playing = if (state == 2) {
@@ -355,11 +364,7 @@ class DesktopShellRenders {
             bufferedMs = { 150_000L },
             tools = DesktopBarTools(
                 showDevices = state != 1,
-                playMode = when (state) {
-                    0 -> PlayMode.Shuffle
-                    1 -> PlayMode.RepeatOne
-                    else -> PlayMode.RepeatAll
-                },
+                playMode = mode,
             ),
             actions = bar,
             volume = DesktopVolume(level = 0.62f, muted = state == 1),

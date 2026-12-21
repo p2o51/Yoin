@@ -68,6 +68,37 @@ class MotionGuardrailTest {
         )
     }
 
+    /**
+     * YOI-151 (51, after YOI-146): Now Playing opens full window only, and on every window — phone,
+     * fold, tablet portrait and landscape, desktop windows — it rises from the bottom and goes back
+     * down. Nothing may bring it in from, or take it out by, a side edge again.
+     */
+    @Test
+    fun now_playing_should_rise_from_the_bottom_on_every_window() {
+        val root = resolveProjectRoot()
+        val visibility = Files.readString(
+            root.resolve("app/src/main/java/com/gpo/yoin/ui/navigation/back/OverlayVisibility.kt"),
+        )
+        val player = visibility.substringAfter("fun OverlayPlayerVisibility(")
+        assertTrue("OverlayPlayerVisibility not found", player != visibility)
+        val horizontal = Regex("""\b(slideInHorizontally|slideOutHorizontally|fromEnd|endTravel)\b""")
+        assertTrue(
+            "Now Playing must not enter or leave sideways: ${horizontal.findAll(player).map { it.value }.toList()}",
+            !horizontal.containsMatchIn(player),
+        )
+        assertTrue("Now Playing must rise from the bottom", "slideInVertically" in player)
+        assertTrue("Now Playing must go back down", "slideOutVertically" in player)
+
+        val host = Files.readString(
+            root.resolve("app/src/main/java/com/gpo/yoin/ui/nowplaying/NowPlayingOverlayHost.kt"),
+        )
+        val sideways = Regex("""\b(slideInHorizontally|slideOutHorizontally|fromEnd|entersFromEnd)\b""")
+        assertTrue(
+            "NowPlayingOverlayHost must not pick a sideways entrance: ${sideways.findAll(host).map { it.value }.toList()}",
+            !sideways.containsMatchIn(host),
+        )
+    }
+
     private fun resolveProjectRoot(): Path {
         val userDir = Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize()
         return if (Files.exists(userDir.resolve("app/src/main/java"))) {

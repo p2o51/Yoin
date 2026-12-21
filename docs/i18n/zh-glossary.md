@@ -27,7 +27,7 @@
 | `Scrapbook` | **`剪贴簿`** | 专辑第 2 页手写感图文拼贴界面（**禁用「手账」**） |
 | `Widget` | **`微件`** | 产品与 Android 标准词；说明 HarmonyOS 桌面入口时可注明「服务卡片」，iOS/macOS 可注明「小组件」 |
 | `Continue playing`（微件） | **`继续播放`** | 桌面微件名（原「播放」，方案里一度叫「接着听」，2026-11-29 owner 改）；副标题「从「专辑或歌单」继续播放」。首页区段 `Jump Back In` 仍是「接着听」 |
-| `What others say` | **`别人怎么说`** | 专辑页查看 NeoDB 众人评价的入口；页面标题为 `NeoDB 上别人怎么说` |
+| `See what others say` / `What others say` | **`看看别人怎么说`** / **`别人怎么说`** | 专辑页、Memories 查看 NeoDB 众人评价的入口叫「看看别人怎么说」（Android 2026-12-19 owner 改）；页面标题为 `NeoDB 上别人怎么说` |
 | `Explicit`（歌曲 / 专辑的 E 标） | **`含不雅内容`** | 只用于 E 标的读屏文字（`cmp_explicit_badge_cd`）；标本身就是字母 E，不翻译。2026-11-25 Claude 暂拟，2026-11-26 owner 认可 |
 | `Made For You` | **`为你推荐`** | Spotify（daylist / Daily Mix / Blend 等）与 Apple Music 个人混合歌单首页区段 |
 | `Online AI` | **`在线 AI`** | `设置 › 功能 › 在线 AI`（涵盖 Gemini、DeepSeek、千问、自定义服务与外部搜索） |
@@ -47,7 +47,8 @@
 | `Rediscover` | **`重温`** | 首页高分/有记述但久未播放的专辑与单曲区段（2026-11-30 起 Android 上并入「回响」，只在回响那天没有内容时出现在回响的一排里；iOS / 鸿蒙仍是单独一栏） |
 | `Echoes` | **`回响`** | 首页「往年的今天」区段（Android 上占「重温」的位置） |
 | `Inbox` | **`收件箱`** | 资料库第一颗 chip 里的待听清单（2026-12-04，Android 先行）；「加入收件箱」「加入资料库」「已在资料库」 |
-| `Identify song` / song recognition | **`识别歌曲`** / **`听歌识曲`** | 收件箱「+」面板的入口叫「识别歌曲」，功能和行上的来源叫「听歌识曲」（2026-12-06，草稿）；由 Apple 的 ShazamKit 匹配，写作「Apple 的 ShazamKit」 |
+| `Identify song` / song recognition | **`听歌识曲`** | 收件箱「+」面板和小组件的入口、功能和行上的来源都叫「听歌识曲」（YOI-146，2026-12-21，取代面板上的「识别歌曲」）；音频文件原件面板上的按钮叫「识别」；由 Apple 的 ShazamKit 匹配，写作「Apple 的 ShazamKit」 |
+| `Image` / `Links and text` (Inbox add groups) | **`图像`** / **`链接和文本`** | 收件箱「+」面板的分组和收件箱小组件的三个键：图像（拍照、选图片）、听歌识曲、链接和文本（YOI-146，2026-12-21）；行上的来源「拍摄的」「输入的」 |
 | `Recently Added` / `Recently Played` | **`最近添加`** / **`最近播放`** | 首页标准区段 |
 | `Your Playlists` | **`你的播放列表`** | 首页歌单区段；通用名词 `Playlist` 译为 **`播放列表`**（或简短口语场景「歌单」，界面主导航与标题统一用「播放列表」） |
 | `On Your Other Accounts` | **`在你的其他资料里`** | 首页展示其他已连接音乐账号最常听的内容 |

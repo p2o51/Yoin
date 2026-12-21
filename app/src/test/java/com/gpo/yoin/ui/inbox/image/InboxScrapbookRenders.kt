@@ -235,6 +235,13 @@ class InboxScrapbookRenders {
                     ),
                 )
             }),
+            // A photo taken in the Inbox that named one song: kept as the song, the photo small beside it.
+            imageRow("img-camera", "photo", 15, { p ->
+                InboxImageUi(
+                    p.path, p.width, p.height, screenshot = false, appName = null, reading = InboxImageReading.Done,
+                    stickers = listOf(sticker("c", "Blue Rev", "Alvvays", cover("al9", 12))),
+                )
+            }, origin = InboxOrigin.Camera),
             moved(base[0], 25),
             imageRow("img-xhs", "xhs", 40, { p ->
                 InboxImageUi(
@@ -298,7 +305,6 @@ class InboxScrapbookRenders {
                         onCapacityClick = {},
                         modifier = modifier,
                         now = InboxRenders.NOW,
-                        onListen = {},
                     )
                 },
             )

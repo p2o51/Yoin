@@ -1,6 +1,5 @@
 package com.gpo.yoin.ui.nowplaying
 
-import com.gpo.yoin.ui.component.handPointer
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
@@ -18,18 +17,11 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -37,10 +29,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,14 +54,10 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
@@ -84,10 +73,7 @@ import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.showYoinSnackbar
 import com.gpo.yoin.ui.detail.ScrapbookFocusRequest
 import com.gpo.yoin.ui.detail.TrackMenuHost
-import com.gpo.yoin.ui.experience.LayoutMode
 import com.gpo.yoin.ui.experience.LocalShellChromeInsets
-import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
-import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.navigation.back.OverlayPlayerVisibility
 import com.gpo.yoin.ui.theme.ScreenCorners
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -141,14 +127,7 @@ fun NowPlayingOverlayHost(
     onPlaylistClick: (String) -> Unit = {},
     onBlendClick: ((String) -> Unit)? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
-    // Where the panel's live travel is published for the content beside it
-    // (see NowPlayingPanelMotion / besideNowPlayingPanel).
-    panelMotion: NowPlayingPanelMotion? = null,
-    // The floor the host keeps beside a side panel (two columns while the
-    // Wide shell shows its detail column) — the same value the host passes
-    // to its own rememberNowPlayingFrame.
-    panelMinContentWidth: Dp = NowPlayingPanelMinContentWidth,
-    // The side panel open beside a surface opened AFTER it (Memories, the
+    // Now Playing open under a surface opened AFTER it (Memories, the
     // detail column): back belongs to that newer surface first, so every
     // level here stands down (ShellBackResolver, reverse opening order).
     backYields: Boolean = false,
@@ -157,8 +136,23 @@ fun NowPlayingOverlayHost(
     val aboutUiState by viewModel.aboutUiState.collectAsState()
     val askState by viewModel.askState.collectAsState()
     val queueSheetOpen by viewModel.queueSheetOpen.collectAsState()
-    val stageMode by viewModel.stageMode.collectAsState()
-    val panelPreferred by viewModel.panelPreferred.collectAsState()
+    val requestedMode by viewModel.stageMode.collectAsState()
+    // Keep the departing stage alive for the flight to the pill. Even if that flight reverses
+    // before disposal, a new open must never inherit its ink clock or its immersive spring.
+    var lastHost by remember { mutableStateOf<FocusInkHost?>(null) }
+    val focusInkHost = remember(expanded) {
+        if (expanded) FocusInkHost() else lastHost ?: FocusInkHost()
+    }
+    val reopening = remember(expanded, requestedMode) {
+        expanded && lastHost != null && lastHost !== focusInkHost
+    }
+    SideEffect { lastHost = focusInkHost }
+    val stageMode = if (reopening && requestedMode == NowPlayingStageMode.Immersive) {
+        NowPlayingStageMode.Compact
+    } else {
+        requestedMode
+    }
+    val shelfHintSongId by viewModel.shelfHintSongId.collectAsState()
     val detailPage by viewModel.detailPage.collectAsState()
     val notesState by viewModel.notesState.collectAsState()
     val devicesState by viewModel.devicesState.collectAsState()
@@ -226,9 +220,9 @@ fun NowPlayingOverlayHost(
         )
     }
 
-    // The frame this window gives Now Playing (断点交接 §3.4 / §14.1) — the
-    // same resolution the host content beside a side panel reads.
-    val liveFrame = rememberNowPlayingFrame(viewModel, panelMinContentWidth)
+    // The frame this window gives Now Playing (断点交接 §3.4 / §14.1): always the full window
+    // (YOI-146: no side panel / half-screen state).
+    val liveFrame = rememberNowPlayingFrame()
     // The player leaves in the frame it was last SHOWN in (see
     // rememberShownNowPlayingFrame); the bar's morph gate reads the same.
     val frame = rememberShownNowPlayingFrame(expanded, liveFrame)
@@ -239,61 +233,17 @@ fun NowPlayingOverlayHost(
     val dualPaneNowPlaying = presentation == NowPlayingPresentation.DualPane
     // The two-column player (DualPane, a landscape handset, Tabletop): the page is always on screen.
     val pageAtRest = presentation.showsPageAtRest
-    val panelMode = presentation == NowPlayingPresentation.Panel
-    // Medium or Wide full window: panel ⇄ Full (enlarged phone / two columns)
-    // share one container that slides in from the right; everything else
-    // rises from the bottom.
-    val panelFamily = frame.panelAvailable &&
-        (panelMode || presentation == NowPlayingPresentation.Enlarged || dualPaneNowPlaying)
-    // Focus reads the whole window (layout v4): entered from the side panel, the container opens to
-    // the window's own player and goes back to the panel when focus ends.
-    val focusFromPanel = panelMode && stageMode == NowPlayingStageMode.Immersive
 
-    // Size switches while open: unfolding a phone lands in the Full state,
-    // Medium ⇄ Wide keeps the user's choice, any other arrival (and a fresh
-    // open) starts as the user keeps it, full window by default. The flag lives in the
-    // ViewModel, so a recreated detail Activity keeps the user's choice.
-    val windowInfo = LocalYoinWindowInfo.current
-    val layoutMode = windowInfo.layoutMode
-    // Height first (adaptive principle 1): a short window is a handset whatever
-    // its width — so unfolding from a landscape outer screen also counts as
-    // growing out of Compact. Saveable: the detail Activities are recreated on
-    // fold / unfold, and the rule needs the size class before it.
-    val npSizeClass = if (!windowInfo.isHeightAtLeastMedium && layoutMode != LayoutMode.Tabletop) {
-        LayoutMode.Compact
-    } else {
-        layoutMode
-    }
-    var lastLayoutMode by rememberSaveable { mutableStateOf(npSizeClass) }
-    LaunchedEffect(npSizeClass) {
-        val previous = lastLayoutMode
-        lastLayoutMode = npSizeClass
-        if (previous != npSizeClass) {
-            viewModel.setMediumFullscreen(
-                fullscreenAfterLayoutChange(
-                    previous = previous,
-                    current = npSizeClass,
-                    expanded = expanded,
-                    wasFullscreen = viewModel.mediumFullscreen.value,
-                    panelPreferred = viewModel.panelPreferred.value,
-                ),
-            )
-        }
-    }
-    // A re-open (not a recreation while open: rotation keeps everything) starts full window, or in the
-    // panel where the user keeps it, and on the resting player — not in Focus (YOI-47).
+    // A re-open (not a recreation while open: rotation keeps everything) starts on the resting player —
+    // not in Focus (YOI-47) — and may show the About hint once again (YOI-146).
     NowPlayingReopenEffect(expanded) {
-        viewModel.resetFullscreenForOpen()
         viewModel.resetFocusForOpen()
+        viewModel.resetShelfHintForOpen()
     }
     val expandedNow by rememberUpdatedState(expanded)
     var dismissDragPx by remember { mutableStateOf(0f) }
     var predictiveBackProgress by remember { mutableStateOf(0f) }
-    // YOI-65: Focus's pull-down shows only a preview of the close while the finger is down
-    // (FocusPullDown); a committed pull plays the rest of the stage's fade on this spring.
-    val focusCloseCommit = remember { Animatable(0f) }
-    val focusCloseSpec = YoinMotion.fastEffectsSpec<Float>(role = YoinMotionRole.Standard)
-    // Expanded-collapse (and enlarged → panel) predictive back drives a
+    // Expanded-collapse predictive back drives a
     // uniform SCALE-down preview (below) instead of scrubbing a layout
     // reshape — a partial reshape freezes a half-built, truncated stage; a
     // uniform scale of the complete layout cannot.
@@ -301,19 +251,18 @@ fun NowPlayingOverlayHost(
     // event, sprung home only on release (StageBackPreview).
     val stageBack = remember { StageBackPreview() }
     // Focus v15's stage host, shared with the screen: the stage's back gesture is driven from here (YOI-47)
-    val focusInkHost = remember { FocusInkHost() }
+    val focusBack = remember(focusInkHost) { Animatable(0f) }
+    // Moving the whole live layer first keeps the expensive change to the mini player off
+    // the release frame. A fresh open always owns a fresh translation, even on reversal.
+    val inkDeparture = remember(focusInkHost) { Animatable(0f).apply { updateBounds(0f, 1f) } }
+    val departureSpec = YoinMotion.slowSpatialSpec<Float>(role = YoinMotionRole.Standard)
     val stageBackScope = rememberCoroutineScope()
-    val stageProgress = rememberNowPlayingStageProgress(initialMode = stageMode)
+    val stageProgress = key(focusInkHost) { rememberNowPlayingStageProgress(initialMode = stageMode) }
     val dragResetSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
-    // A fresh open starts full window, or in the panel where the user keeps
-    // it (layout v4). (The flag is also reset once a closed player's exit has
-    // finished — see the content's DisposableEffect — so a re-open never
-    // resolves the other state for its first frames.) A re-open
-    // during the exit takes the dismiss pose back on the drag-reset spring.
+    // A re-open during the exit takes the dismiss pose back on the drag-reset spring.
     LaunchedEffect(expanded) {
         if (expanded) {
             predictiveBackProgress = 0f
-            focusCloseCommit.snapTo(0f)
             if (dismissDragPx != 0f) {
                 animate(dismissDragPx, 0f, animationSpec = dragResetSpec) { value, _ -> dismissDragPx = value }
             }
@@ -442,29 +391,22 @@ fun NowPlayingOverlayHost(
     // Layered back, one level at a time (断点交接 §3.4): the Expanded stage
     // collapses in place first (single column, and the two-column left page's
     // About / Notes — Immersive is a transient
-    // cover-focus variant of Compact and never enters the chain); the Full
-    // player (enlarged phone / two columns) steps back to its side panel; then
-    // Now Playing closes. The three levels' `enabled` flags are mutually
+    // cover-focus variant of Compact and never enters the chain); then
+    // Now Playing closes. The levels' `enabled` flags are mutually
     // exclusive, so a closed overlay — or a level that doesn't exist here —
     // never swallows the host's back.
     // Focus is a level of its own (owner 2026-11-03): lyrics opened from focus
     // step back to focus, and focus steps back to the resting player — in two
-    // columns too, before the Full player steps back to its side panel.
+    // columns too.
     val backLive = expanded && !backYields
     val stageBackLevel = backLive && (
         stageMode == NowPlayingStageMode.Immersive ||
             (!pageAtRest || leftPage) && stageMode == NowPlayingStageMode.Expanded
         )
-    val fullscreenBackLevel = backLive && !stageBackLevel &&
-        (presentation == NowPlayingPresentation.Enlarged || dualPaneNowPlaying) &&
-        frame.panelAvailable && panelPreferred
-    val closeBackLevel = backLive && !stageBackLevel && !fullscreenBackLevel
+    val closeBackLevel = backLive && !stageBackLevel
 
     BackHandler(enabled = stageBackLevel) {
         collapseStage()
-    }
-    BackHandler(enabled = fullscreenBackLevel) {
-        viewModel.setMediumFullscreen(false)
     }
     BackHandler(enabled = closeBackLevel, onBack = closeNowPlaying)
 
@@ -483,13 +425,22 @@ fun NowPlayingOverlayHost(
             var committed = false
             try {
                 progress.collect { event ->
-                    focusInkHost.backScrub = YoinMotion.backGestureEasing.transform(event.progress)
+                    val amount = YoinMotion.backGestureEasing.transform(event.progress)
+                    focusInkHost.backScrub = amount
+                    focusBack.snapTo(amount)
                 }
                 committed = true
                 focusInkHost.backCommitted = true
                 viewModel.stepBackStage()
             } finally {
-                if (!committed) focusInkHost.backScrub = Float.NaN
+                // The same spring returns the frame, corners and artwork together on cancel.
+                // On commit the stage keeps the last preview until it sees the new mode.
+                stageBackScope.launch {
+                    focusBack.animateTo(0f, stageBackSpec) {
+                        if (!committed) focusInkHost.backScrub = value.coerceIn(0f, 1f)
+                    }
+                    if (!committed) focusInkHost.backScrub = Float.NaN
+                }
             }
             return@PredictiveBackHandler
         }
@@ -519,35 +470,15 @@ fun NowPlayingOverlayHost(
         }
     }
 
-    // Full → panel (enlarged phone or two columns): the same uniform scale
-    // preview of the complete stage; the container's width change runs only
-    // on commit, on its own spring.
-    PredictiveBackHandler(enabled = fullscreenBackLevel) { progress ->
-        try {
-            var startY = Float.NaN
-            progress.collect { event ->
-                if (startY.isNaN()) startY = event.touchY
-                stageBack.swipeEdge = event.swipeEdge
-                stageBack.touchYDelta = event.touchY - startY
-                stageBack.progress.snapTo(YoinMotion.backGestureEasing.transform(event.progress))
-            }
-            viewModel.setMediumFullscreen(false)
-        } catch (e: CancellationException) {
-            throw e
-        } finally {
-            releaseStageBack()
-        }
-    }
-
-    // Predictive-back drive for the dismissal: slides down (right, for the
-    // side panel) on the same channel as the drag-to-dismiss.
+    // Predictive-back drive for the dismissal: slides down on the same
+    // channel as the drag-to-dismiss.
     PredictiveBackHandler(enabled = closeBackLevel) { progress ->
         try {
             progress.collectLatest { event ->
                 predictiveBackProgress = event.progress
             }
-            // Commit: the exit continues from the previewed pose — the panel
-            // (and the content following it) never jumps back first. The pose
+            // Commit: the exit continues from the previewed pose — the player
+            // never jumps back first. The pose
             // resets once the player is gone (the content's DisposableEffect).
             onExpandedChange(false)
         } catch (e: CancellationException) {
@@ -556,28 +487,9 @@ fun NowPlayingOverlayHost(
         }
     }
 
-    // The panel's horizontal travel — back preview + drag — handed to the
-    // content beside it as a READER, installed once per presentation: it is
-    // called only in that content's layout pass, so a drag or back frame
-    // re-lays the column without recomposing this host or the shell, and the
-    // two edges move in the same frame (no bare window background between
-    // them). Zero whenever the panel is not the presentation.
-    val panelTravelReader: () -> Float = remember(panelMode) {
-        if (panelMode) {
-            { overlayOffsetPx * PanelBackTravelFraction + dismissDragPx }
-        } else {
-            { 0f }
-        }
-    }
-    DisposableEffect(panelMotion, panelTravelReader) {
-        panelMotion?.travelReader = panelTravelReader
-        onDispose { panelMotion?.travelReader = { 0f } }
-    }
-
     // ── Background scrim ─────────────────────────────────────────────────
-    // None beside the side panel: the host content stays usable next to it.
     val scrimAlpha by animateFloatAsState(
-        targetValue = if (expanded && !panelMode) 0.5f else 0f,
+        targetValue = if (expanded) 0.5f else 0f,
         animationSpec = YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard),
         label = "scrimAlpha",
     )
@@ -585,49 +497,18 @@ fun NowPlayingOverlayHost(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer { alpha = 1f - inkDeparture.value }
                 .background(Color.Black.copy(alpha = scrimAlpha)),
         )
     }
 
-    // Panel (0) ⇄ Full (1) — enlarged phone or two columns: one container,
-    // one spatial spring.
-    val fullFraction by animateFloatAsState(
-        targetValue = if (panelMode && !focusFromPanel) 0f else 1f,
-        animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
-        label = "nowPlayingPanelFull",
-    )
-    // Panel ⇄ two columns: the body swaps at the container spring's
-    // midpoint, so the two-column player is never laid out at panel width
-    // (a sliver of a cover column) and the phone column never stretches to
-    // the window. Panel ⇄ enlarged phone keeps one body throughout.
-    val containerPastMidpoint by remember { derivedStateOf { fullFraction > 0.5f } }
-    // Full → panel: the enlarged phone shrinks WITH the container and
-    // hands over to the panel body at rest (its spec already lerps with
-    // fullFraction); swapping at the start popped the cover 520 → 312dp.
-    val containerLeavingFull by remember { derivedStateOf { fullFraction > 0f } }
-    val bodyPresentation = when {
-        frame.fullPresentation == NowPlayingPresentation.DualPane && panelFamily && (panelMode || dualPaneNowPlaying) ->
-            if (containerPastMidpoint) NowPlayingPresentation.DualPane else NowPlayingPresentation.Panel
-        frame.fullPresentation == NowPlayingPresentation.Enlarged && panelMode && containerLeavingFull ->
-            NowPlayingPresentation.Enlarged
-        else -> presentation
-    }
-    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val panelTravelPx = with(LocalDensity.current) { frame.panelWidth.roundToPx() }
-
     // ── Now Playing overlay ──────────────────────────────────────────────
     val playerTravel = remember { PlayerTravel() }
-    // The enlarged phone / two columns are dragged DOWN to close: a release
-    // carries on down, like the phone's, instead of turning to leave by the
-    // end edge from a pose half off the bottom. Read as a flag, so a drag
-    // doesn't recompose the host per frame.
-    val draggedDown by remember { derivedStateOf { dismissDragPx > 0f } }
+    // The entrance / exit: rises from the bottom and goes back down on every window (YOI-151) —
+    // the same motion the drag-down and the predictive-back preview already lead into.
     OverlayPlayerVisibility(
         expanded = expanded,
-        fromEnd = panelFamily && (panelMode || !draggedDown),
-        // The panel travels exactly its own width (the content beside it moves
-        // that far on the same spring); the full-window states the window.
-        endTravel = { full -> if (panelMode) panelTravelPx else full },
+        alreadyOffscreen = !expanded && inkDeparture.value >= 1f,
         modifier = Modifier
             .fillMaxSize()
             .onPlaced { playerTravel.host = it },
@@ -673,15 +554,13 @@ fun NowPlayingOverlayHost(
             focusAfterRise = false
             if (t.targetState == EnterExitState.Visible) viewModel.setStageMode(NowPlayingStageMode.Immersive)
         }
-        // The player is gone (its exit finished): clear the dismiss pose and
-        // the Full flag, so the next open starts as it should from frame one.
+        // The player is gone (its exit finished): clear the dismiss pose, so
+        // the next open starts as it should from frame one.
         DisposableEffect(Unit) {
             onDispose {
                 dismissDragPx = 0f
                 predictiveBackProgress = 0f
-                stageBackScope.launch { focusCloseCommit.snapTo(0f) }
                 if (!expandedNow) {
-                    viewModel.resetFullscreenForOpen()
                     viewModel.resetFocusForOpen()
                 }
             }
@@ -718,8 +597,7 @@ fun NowPlayingOverlayHost(
             },
         )
         // ONE dismiss controller: drag and predictive back both feed
-        // dismissFraction. Down on the phone / enlarged phone, rightward on
-        // the side panel ("swipe right to close", §3.4).
+        // dismissFraction, downward.
         val draggableState = rememberDraggableState { delta ->
             if (delta > 0f || dismissDragPx > 0f) {
                 dismissDragPx = (dismissDragPx + delta).coerceAtLeast(0f)
@@ -729,20 +607,23 @@ fun NowPlayingOverlayHost(
         // vertical scroll / IME interactions; letting draggable eat those deltas is what causes Lyrics
         // scroll to fight dismiss. The two-column player has no bar beneath and closes via explicit
         // affordances (its top bar + system back), so the drag is gated off there.
-        val dismissDragEnabled = stageMode != NowPlayingStageMode.Expanded && !dualPaneNowPlaying && !focusFromPanel
+        val dismissDragEnabled = stageMode != NowPlayingStageMode.Expanded && !dualPaneNowPlaying
         // Letting go of a pull-down, by the drag itself or by a scroll that handed it on (below).
         // YOI-65: in Focus the pull previews only the close's first fifth (FocusPullDown).
-        val focusPull = stageMode == NowPlayingStageMode.Immersive && dismissDragEnabled && !panelMode
+        val focusPull = stageMode == NowPlayingStageMode.Immersive && dismissDragEnabled
         val settleDismissDrag: suspend (Float) -> Unit = { velocity ->
-            if (dismissDragPx > 240f || velocity > 800f) {
+            if (inkDeparture.isRunning) {
+                // The committed flight owns the gesture until the player is off screen.
+            } else if (dismissDragPx > 240f || velocity > 800f) {
                 // The exit continues from the dragged pose.
                 predictiveBackProgress = 0f
                 if (focusPull) {
-                    // the rest of Focus's close: the ink stage fades on its spring and hands its cover to
-                    // the app's, which flies to the bar, while the player's exit carries it all down
-                    stageBackScope.launch { focusCloseCommit.animateTo(1f, focusCloseSpec) }
+                    // Aim just beyond the bound so the spring stops at the edge instead of
+                    // waiting for its invisible tail. Do not move or fade the cover separately.
+                    val speed = (velocity / playerTravel.closeTravelPx.coerceAtLeast(1f)).coerceIn(0f, 5f)
+                    inkDeparture.animateTo(1.08f, departureSpec, initialVelocity = speed)
                 }
-                onExpandedChange(false)
+                if (expandedNow) onExpandedChange(false)
             } else {
                 animate(
                     initialValue = dismissDragPx,
@@ -756,10 +637,10 @@ fun NowPlayingOverlayHost(
         // Something that scrolls on the resting player (the collapsed About, unsynced lyrics) keeps its
         // own drags; once it reaches its top, the rest of a downward pull becomes the pull-down-to-close,
         // and an upward drag first takes a started pull back (owner 2026-11-27: the scrolling About must
-        // not fight the sheet). Vertical only: the side panel closes sideways.
+        // not fight the sheet).
         // Not on a page that is always on screen (the two-column forms): its lists scroll, and a pull
         // past their top must not close the player.
-        val pullDownEnabled by rememberUpdatedState(dismissDragEnabled && !panelMode && !pageAtRest)
+        val pullDownEnabled by rememberUpdatedState(dismissDragEnabled && !pageAtRest)
         val currentSettleDismissDrag by rememberUpdatedState(settleDismissDrag)
         val pullDownToClose = remember {
             object : NestedScrollConnection {
@@ -786,51 +667,18 @@ fun NowPlayingOverlayHost(
             }
         }
 
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .onGloballyPositioned(playerTravel::update),
         ) {
-            val density = LocalDensity.current
-            val containerWidth = if (panelFamily) {
-                frame.panelWidth + (maxWidth - frame.panelWidth) * fullFraction
-            } else {
-                maxWidth
-            }
-            val panelCorner = if (panelFamily) NowPlayingPanelCornerRadius * (1f - fullFraction) else 0.dp
-            val panelShape = RoundedCornerShape(topStart = panelCorner, bottomStart = panelCorner)
-            val panelShadowPx = with(density) { PanelShadowElevation.toPx() }
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .width(containerWidth)
-                    .fillMaxHeight()
-                    // Panel: back / drag carry the WHOLE container right —
-                    // corners, clip and shadow with it — so the content beside
-                    // it meets a real panel edge.
-                    .offset {
-                        if (panelMode) {
-                            IntOffset(
-                                x = (overlayOffsetPx * PanelBackTravelFraction + dismissDragPx).roundToInt(),
-                                y = 0,
-                            )
-                        } else {
-                            IntOffset.Zero
-                        }
-                    }
-                    .graphicsLayer {
-                        if (panelFamily) {
-                            shape = panelShape
-                            clip = true
-                            shadowElevation = panelShadowPx * (1f - fullFraction)
-                        }
-                    }
+                    .fillMaxSize()
                     .draggable(
                         state = draggableState,
-                        orientation = if (panelMode) Orientation.Horizontal else Orientation.Vertical,
+                        orientation = Orientation.Vertical,
                         enabled = dismissDragEnabled,
-                        // RTL mirrors the panel's end edge (vertical drags never reverse).
-                        reverseDirection = panelMode && isRtl,
                         onDragStopped = { velocity -> settleDismissDrag(velocity) },
                     )
                     .nestedScroll(pullDownToClose),
@@ -929,11 +777,10 @@ fun NowPlayingOverlayHost(
                         onPlaylistClick = onPlaylistClick,
                         onBlendClick = onBlendClick,
                         onDismiss = closeNowPlaying,
-                        // YOI-65: in Focus the pull itself never fades the ink or hands its cover over (Rebecca,
-                        // build 43: the two covers showed at once, then a hard cut to the app's focus card and
-                        // back on a cancel) — only a committed close does, on its spring.
+                        // Slide the entire ink scene out. The ordinary card must never appear
+                        // between the last dragged frame and the mini player.
                         dismissFraction = if (focusPull) {
-                            { maxOf(focusCloseCommit.value, predictiveBackProgress).coerceIn(0f, 1f) }
+                            { 0f }
                         } else {
                             {
                                 val dragProgress = (dismissDragPx / 240f).coerceIn(0f, 1f)
@@ -962,10 +809,11 @@ fun NowPlayingOverlayHost(
                         devicesState = devicesState,
                         onRefreshDevices = viewModel::refreshDevices,
                         onSelectDevice = viewModel::selectDevice,
-                        // The pill → cover morph wherever the player covers the bar
-                        // (PillMorph); the side panel opens beside it and drops it.
+                        // The pill → cover morph wherever the player has one (PillMorph).
                         sharedTransitionScope = sharedTransitionScope.takeIf {
-                            coverMorph != PillMorph.None
+                            // Detach before the gesture starts so the shared overlay cannot
+                            // lift the invisible square cover out of the moving ink scene.
+                            !focusPull && coverMorph != PillMorph.None
                         },
                         animatedVisibilityScope = npAvScope,
                         // Collapse PREVIEW recedes the CONTENT (inside NowPlayingScreen,
@@ -973,44 +821,35 @@ fun NowPlayingOverlayHost(
                         // would reveal the host behind and read as the app shrinking.
                         backPreview = stageBack,
                         skipDirection = skipDirection,
-                        presentation = bodyPresentation,
-                        // Built only where it is used (the enlarged phone): on Wide
-                        // a per-frame spec would recompose the player all spring long.
-                        enlarged = if (bodyPresentation != NowPlayingPresentation.Enlarged) null else nowPlayingEnlargedSpec(frame.windowWidth).let { spec ->
-                            // The controls step up once the container is mostly full
-                            // screen; the rating column is 56dp either way.
-                            spec.copy(controlSize = if (fullFraction > 0.5f) spec.controlSize else 56.dp)
-                        },
-                        topBarAction = if (panelFamily) {
-                            {
-                                PanelToggleButton(
-                                    fullscreen = !panelMode,
-                                    onClick = { viewModel.togglePanel(toPanel = !panelMode) },
-                                )
-                            }
-                        } else {
+                        presentation = presentation,
+                        // Built only where it is used (the enlarged phone).
+                        enlarged = if (presentation != NowPlayingPresentation.Enlarged) {
                             null
+                        } else {
+                            nowPlayingEnlargedSpec(frame.windowWidth)
                         },
                         onClaimLyricIdleHint = { viewModel.claimLyricIdleHint() },
+                        shelf = remember(viewModel, shelfHintSongId) {
+                            NowPlayingShelf(
+                                hintShownFor = shelfHintSongId,
+                                claimHint = viewModel::claimShelfHint,
+                                onAboutAtRest = viewModel::setAboutShownAtRest,
+                            )
+                        },
                         modifier = Modifier
                             .fillMaxSize()
                             .offset {
-                                // Phone / enlarged: back / drag carry the player
-                                // down; the panel's travel is on its container.
-                                if (panelMode) {
-                                    IntOffset.Zero
-                                } else {
-                                    IntOffset(
-                                        x = 0,
-                                        y = (
-                                            overlayOffsetPx + if (focusPull) {
-                                                focusPullTravel(dismissDragPx, playerTravel.closeTravelPx)
-                                            } else {
-                                                dismissDragPx
-                                            }
-                                            ).roundToInt(),
-                                    )
-                                }
+                                // Back / drag carry the player down.
+                                IntOffset(
+                                    x = 0,
+                                    y = (
+                                        overlayOffsetPx + if (focusPull) {
+                                            focusPullTravel(dismissDragPx, playerTravel.closeTravelPx)
+                                        } else {
+                                            dismissDragPx
+                                        }
+                                        ).roundToInt(),
+                                )
                             }
                             // While the full-window player moves — rising, leaving,
                             // dragged or back-previewed down — it is the screen
@@ -1027,22 +866,22 @@ fun NowPlayingOverlayHost(
                             // and the full radius (owner: 往下拉的时候不要漏破绽).
                             // The enlarged phone / two columns drag inside their
                             // square full-window container, so they take the same
-                            // corners; the side panel shapes its container (above).
+                            // corners.
                             .graphicsLayer {
-                                if (panelMode) return@graphicsLayer
-                                // The panel family's own entrance / exit slides the
-                                // container sideways; Full is square there (its
-                                // container corner is 0), so it rounds with it too.
                                 val travel = playerTravel.px + abs(overlayOffsetPx + dismissDragPx)
+                                val peek = focusBack.value.coerceIn(0f, 1f)
+                                translationY = inkDeparture.value * (size.height - focusPullTravel(dismissDragPx, size.height))
+                                scaleX = 1f - 0.045f * peek
+                                scaleY = scaleX
                                 val radiusPx = playerCornerRadiusPx(
-                                    travelPx = travel,
+                                    travelPx = maxOf(travel, PlayerCornerRamp.toPx() * peek * 2f),
                                     rampPx = PlayerCornerRamp.toPx(),
                                     fullRadiusPx = ScreenCorners.radius.toPx(),
                                 )
                                 if (radiusPx > 0f) {
                                     shape = RoundedCornerShape(radiusPx)
-                                    clip = true
                                 }
+                                clip = radiusPx > 0f
                             },
                     )
                     ShareSheetRequestHost(
@@ -1056,41 +895,6 @@ fun NowPlayingOverlayHost(
         }
     }
 }
-
-/**
- * The panel's corner button: full screen (the enlarged phone on Medium, the
- * two columns on Wide), or back to the side panel.
- */
-@Composable
-internal fun PanelToggleButton(
-    fullscreen: Boolean,
-    onClick: () -> Unit,
-) {
-    val haptics = rememberYoinHaptics()
-    FilledTonalIconButton(
-        onClick = {
-            haptics.performClick()
-            onClick()
-        },
-        modifier = Modifier.size(44.dp).handPointer(),
-        colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        ),
-    ) {
-        Icon(
-            imageVector = if (fullscreen) YoinSymbols.CloseFullscreen else YoinSymbols.OpenInFull,
-            contentDescription = if (fullscreen) {
-                stringResource(R.string.np_cd_back_to_panel)
-            } else {
-                stringResource(R.string.np_cd_full_screen)
-            },
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-private val PanelShadowElevation = 16.dp
 
 /** How far the player travels while its corners grow from square to the screen's. */
 private val PlayerCornerRamp = 28.dp
@@ -1131,9 +935,6 @@ private class PlayerTravel {
         px = max(abs(at.x), abs(at.y))
     }
 }
-
-/** The panel's back preview travels about a third of the full-window player's chase. */
-private const val PanelBackTravelFraction = 0.35f
 
 /** How much of the window's height the close preview travels at full back progress (the 20% rule, YOI-65). */
 internal const val NowPlayingBackPreviewFraction = 0.2f

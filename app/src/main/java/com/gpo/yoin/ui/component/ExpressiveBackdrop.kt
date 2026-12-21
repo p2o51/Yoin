@@ -24,6 +24,8 @@ internal fun ExpressiveBackdropArtwork(
     tonalElevation: Dp = 1.dp,
     shadowElevation: Dp = 0.dp,
     extractBackdropColors: Boolean = true,
+    // A playlist's name: its letter cover stands in for missing artwork (ExpressiveMediaArtwork).
+    fallbackName: String? = null,
 ) {
     // This artwork does not draw palette colors; only warm them for page-level backgrounds
     // when requested. Disabled Library cards need no color state or animations.
@@ -47,6 +49,7 @@ internal fun ExpressiveBackdropArtwork(
             interactionSource = interactionSource,
             tonalElevation = tonalElevation,
             shadowElevation = shadowElevation,
+            fallbackName = fallbackName,
         )
     }
 }

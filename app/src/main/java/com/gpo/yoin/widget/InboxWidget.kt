@@ -49,9 +49,10 @@ class InboxWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 /**
- * Inbox (收件箱, YOI-63): the "+" sheet's ways in on the home screen — 粘贴链接, 识别歌曲 (only in a build with a
- * recognizer) and 扫描条码. Each key opens Library's Inbox with its way already under way: the link pasted from the
- * clipboard once Yoin is in front, the sheet listening, the code scanner up ([WidgetIntents.openInbox]).
+ * Inbox (收件箱, YOI-63; three keys since YOI-146): the "+" sheet's colour groups on the home screen — 图像, 听歌识曲
+ * (only in a build with a recognizer) and 链接和文本; no file key. Each key opens Library's Inbox with its way already
+ * under way: the camera up, the sheet listening, the clipboard read once Yoin is in front (or the field ready to type
+ * into when it holds nothing) ([WidgetIntents.openInbox]).
  *
  * No data: it draws the same on every launcher, in the widgets' neutral (wallpaper) colours. One row of round keys
  * when small; keys with their words once there's room (a row of pills, a column of them on a 2×2, tiles under the
@@ -73,12 +74,12 @@ class InboxWidget : GlanceAppWidget() {
 /** One of the widget's keys. */
 internal data class InboxWidgetKey(val launch: InboxLaunch, @DrawableRes val icon: Int, @StringRes val label: Int)
 
-/** The keys, in the sheet's order; 识别歌曲 only where the build can recognize songs. */
+/** The keys, in the sheet's order; 听歌识曲 only where the build can recognize songs. */
 internal fun inboxWidgetKeys(canRecognize: Boolean = InboxFeatures.RECOGNITION_COMPILED || BuildConfig.FAKE_SONG_RECOGNIZER): List<InboxWidgetKey> =
     listOfNotNull(
-        InboxWidgetKey(InboxLaunch.Paste, SymbolsR.drawable.ic_yoin_link, R.string.widget_inbox_paste),
+        InboxWidgetKey(InboxLaunch.Camera, SymbolsR.drawable.ic_yoin_camera, R.string.widget_inbox_image),
         InboxWidgetKey(InboxLaunch.Identify, SymbolsR.drawable.ic_yoin_mic, R.string.widget_inbox_identify).takeIf { canRecognize },
-        InboxWidgetKey(InboxLaunch.Scan, SymbolsR.drawable.ic_yoin_qr, R.string.widget_inbox_scan),
+        InboxWidgetKey(InboxLaunch.Text, SymbolsR.drawable.ic_yoin_link, R.string.widget_inbox_text),
     )
 
 /** The Inbox widget's layouts, by the size the launcher gives. */

@@ -84,6 +84,18 @@ enum class InboxOrigin(val token: String) {
 
     /** Pasted from the clipboard in the Inbox itself (an image copied, YOI-97). */
     Pasted("pasted"),
+
+    /**
+     * A photo taken with the "+" sheet's 拍照 (YOI-146): kept as a picture unless a code in it (an album barcode)
+     * named what it is. A build before it reads the token as [Searched].
+     */
+    Camera("camera"),
+
+    /**
+     * Typed into the "+" sheet's field (YOI-146): words that were no link and no song list, a song picked out of them
+     * (Gemini Nano, else the AI service in Settings, else the rules). A build before it reads the token as [Searched].
+     */
+    Typed("typed"),
     ;
 
     companion object {

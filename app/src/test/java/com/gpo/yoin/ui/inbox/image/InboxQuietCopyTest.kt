@@ -6,7 +6,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.image.NamesBy
-import com.gpo.yoin.ui.inbox.InboxDropArea
+import com.gpo.yoin.ui.inbox.InboxAddSheetContent
+import com.gpo.yoin.ui.inbox.InboxSheetState
 import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
@@ -17,8 +18,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The Inbox says what's there and leaves the explaining out (YOI-97, the Fold's device test): the drop area is its
- * title and its ways in; a picture's page has no "read on this device" line and no "Check these" explainer; the
+ * The Inbox says what's there and leaves the explaining out (YOI-97, the Fold's device test): the "+" sheet's ways
+ * in are each a name and a few words (YOI-146: the drop area's 选图片 moved there); a picture's page has no "read on this device" line and no "Check these" explainer; the
  * words picker has no how-to line once there are words. Only the text sent to the AI service is said.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -32,6 +33,9 @@ class InboxQuietCopyTest {
 
     private val removed = listOf(
         "inbox_drop_body",
+        // YOI-146: the drop area is gone (the "+" FAB opens the sheet).
+        "inbox_drop_title",
+        "inbox_drop_more",
         "inbox_image_privacy",
         "inbox_image_section_review_body",
         "inbox_bigbang_hint",
@@ -46,10 +50,22 @@ class InboxQuietCopyTest {
     }
 
     @Test
-    fun should_showTheDropAreasTitleAndWaysIn_only() {
-        rule.setContent { YoinTheme { InboxDropArea(onPaste = {}, onPick = {}, onListen = null, onMore = {}) } }
-        rule.onNodeWithText(context.getString(R.string.inbox_drop_title)).assertExists()
-        rule.onNodeWithText(context.getString(R.string.inbox_drop_paste)).assertExists()
+    fun should_offerPicturesInTheAddSheet_when_aPickerIsGiven() {
+        rule.setContent {
+            YoinTheme {
+                InboxAddSheetContent(
+                    state = InboxSheetState(open = true),
+                    onPaste = {},
+                    onPasteText = {},
+                    onAdd = {},
+                    onModeChange = {},
+                    autoFocus = false,
+                    onPickImages = {},
+                )
+            }
+        }
+        rule.onNodeWithText(context.getString(R.string.inbox_sheet_pick)).assertExists()
+        rule.onNodeWithText(context.getString(R.string.inbox_add_text_hint)).assertExists()
         rule.onNodeWithText("Song names in a screenshot", substring = true).assertDoesNotExist()
     }
 

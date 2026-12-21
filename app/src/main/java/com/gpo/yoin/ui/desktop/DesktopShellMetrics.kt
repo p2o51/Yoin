@@ -50,7 +50,6 @@ internal object DesktopShellMetrics {
     val BarCoverSize: Dp = 56.dp
     val BarPlaySize: Dp = 36.dp
     val BarPlayPillWidth: Dp = 60.dp
-    val BarPlayModeSplitWidth: Dp = 72.dp
     val BarVolumeSliderWidth: Dp = 96.dp
     val BarStartPadding: Dp = 14.dp
     val BarEndPadding: Dp = 6.dp

@@ -289,7 +289,7 @@
     <string name="detail_playlist_backup_failed">Couldn\'t back up the playlist</string>
     <string name="detail_playlist_backup_view">View</string>
     <!-- 别人怎么说: what listeners on NeoDB wrote about an album (NeoDbVoicesActivity). -->
-    <string name="neodb_voices_peek">What others say</string>
+    <string name="neodb_voices_peek">See what others say</string>
     <string name="neodb_voices_title">What others say on NeoDB</string>
     <plurals name="neodb_voices_rated">
         <item quantity="one">%1$d rating</item>

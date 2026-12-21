@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ internal fun rememberInboxOriginalActions(viewModel: InboxViewModel): InboxOrigi
             }
         }
     }
+    val recognition by viewModel.fileRecognition.collectAsState()
     return remember(viewModel) {
         InboxOriginalActions(
             play = viewModel::play,
@@ -51,6 +53,9 @@ internal fun rememberInboxOriginalActions(viewModel: InboxViewModel): InboxOrigi
             rename = viewModel::rename,
             download = viewModel::requestDownload,
             openLink = viewModel::openOriginalLink,
+            recognize = if (viewModel.canRecognizeFiles) viewModel::recognizeFile else null,
+            // Read where the panel draws, so it alone follows the recognition.
+            recognition = { id -> recognition[id] },
         )
     }
 }

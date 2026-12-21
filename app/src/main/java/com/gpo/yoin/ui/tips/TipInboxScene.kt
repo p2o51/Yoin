@@ -122,13 +122,13 @@ internal fun InboxDemo(playing: Boolean) {
             delay(250)
             tap { inboxOn = true }
             delay(1_400)
-            // 2. Add: a copied link pasted, kept as a shared one is.
+            // 2. Add: a copied link pasted (粘贴 at the field's end), kept as a shared one is.
             step = 1
             moveTo("inboxAdd")
             delay(250)
             tap { sheet = InboxSheetState(open = true) }
             delay(1_000)
-            moveTo("inboxPaste", fx = 0.3f)
+            moveTo("inboxPaste", fx = 0.92f)
             delay(250)
             tap {
                 sheet = InboxSheetState(open = true, mode = InboxSheetMode.Link, shared = kept)
@@ -182,6 +182,7 @@ internal fun InboxDemo(playing: Boolean) {
                         now = DemoNow,
                         swipeStates = swipes,
                         expandedOverride = { expanded },
+                        addVisible = sheet == null,
                     )
                 },
             )
@@ -193,7 +194,7 @@ internal fun InboxDemo(playing: Boolean) {
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     ) {
                         Box(Modifier.padding(top = 28.dp, bottom = 24.dp)) {
-                            InboxAddSheetContent(shown, onPaste = {}, onPasteText = {}, onAdd = {}, onScan = {}, onModeChange = {}, autoFocus = false)
+                            InboxAddSheetContent(shown, onPaste = {}, onPasteText = {}, onAdd = {}, onModeChange = {}, autoFocus = false, onPickImages = {}, onTakePhoto = {}, onPickAudio = {})
                         }
                     }
                 }

@@ -84,7 +84,7 @@ android {
         applicationId = "com.gpo.yoin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 51
+        versionCode = 52
         versionName = "0.6.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -406,9 +406,9 @@ dependencies {
     implementation(libs.mlkit.text.recognition.japanese)
     implementation(libs.mlkit.text.recognition.korean)
     // Google authorization for optional Drive appDataFolder cloud sync
-    // The Inbox's album barcode scan: Google's code scanner (its own camera UI from Play services, no
-    // CAMERA permission and no camera code in Yoin), reading EAN / UPC only.
-    implementation(libs.play.services.code.scanner)
+    // The Inbox's photos (YOI-146): 拍照 hands off to the camera app (no CAMERA permission), and a photo or a
+    // picked picture is read for an album's EAN / UPC first (ML Kit's barcode model from Play services).
+    implementation(libs.mlkit.barcode.scanning)
     implementation(libs.play.services.auth) {
         // Declared by the 22.0.0 POM but referenced by no Play services class; sync has its own Task.await().
         exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-play-services")

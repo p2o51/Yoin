@@ -5,11 +5,8 @@
     <string name="library_part_images">图片</string>
     <string name="inbox_source_picked">从相册选的</string>
     <string name="inbox_source_pasted">粘贴的</string>
-    <string name="inbox_drop_title">什么都可以丢进来</string>
-    <string name="inbox_drop_paste">粘贴</string>
-    <string name="inbox_drop_pick">选图片</string>
-    <string name="inbox_drop_listen">听歌识曲</string>
-    <string name="inbox_drop_more">更多方式</string>
+    <!-- YOI-146: the "+" back in place of the drop area; the add sheet picks pictures too. -->
+    <string name="inbox_sheet_pick">选图片</string>
     <string name="inbox_drop_kept_failed">没能收下这张图片。</string>
     <string name="inbox_day_today">今天</string>
     <string name="inbox_day_yesterday">昨天</string>

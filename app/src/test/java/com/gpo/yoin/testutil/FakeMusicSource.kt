@@ -104,9 +104,23 @@ open class FakeMusicLibrary : MusicLibrary {
     /** Every query [search] was asked, in order. */
     val searchQueries: MutableList<String> = mutableListOf()
 
+    /** What [search] answers for a query; [searchResults] for any other. */
+    var searchAnswers: Map<String, SearchResults> = emptyMap()
+
     override suspend fun search(query: String): SearchResults {
         searchQueries += query
-        return searchResults
+        return searchAnswers[query] ?: searchResults
+    }
+
+    /** Every [searchSongs] call: the query and the songs asked for. */
+    val songSearches: MutableList<Pair<String, Int>> = mutableListOf()
+
+    /** What [searchSongs] answers; [searchResults] when null. */
+    var songSearchResults: SearchResults? = null
+
+    override suspend fun searchSongs(query: String, songCount: Int): SearchResults {
+        songSearches += query to songCount
+        return songSearchResults ?: searchResults
     }
 
     override suspend fun getLibrarySongs(size: Int, offset: Int): List<Track> = librarySongs.drop(offset).take(size)

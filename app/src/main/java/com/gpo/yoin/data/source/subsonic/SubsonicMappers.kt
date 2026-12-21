@@ -185,7 +185,9 @@ internal fun SubsonicPlaylist.toPlaylist(currentUsername: String? = null): Neutr
     id = MediaId.subsonic(id),
     name = name,
     owner = owner,
-    coverArt = id.let(CoverRef::SourceRelative),
+    // The playlist's id is its cover, except when it has no songs: Navidrome then sends no coverArt and its
+    // getCoverArt answers with a stock placeholder, so an empty playlist wears its letter cover (LetterCover.kt).
+    coverArt = id.takeUnless { songCount == 0 }?.let(CoverRef::SourceRelative),
     songCount = songCount,
     durationSec = duration,
     tracks = entry.map { it.toTrack() },

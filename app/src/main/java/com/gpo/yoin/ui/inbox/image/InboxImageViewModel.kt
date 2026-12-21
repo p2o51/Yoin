@@ -74,6 +74,8 @@ class InboxImageViewModel internal constructor(
     /** Where the sheet's writes and Undo run: outlives this page (the app's scope). */
     playlistWriteScope: CoroutineScope? = null,
     onPlaylistMutated: () -> Unit = {},
+    /** Where the entry came from (YOI-146: a photo or a pick can lead with its one song); null when unknown. */
+    private val entryOrigin: suspend (entryId: String) -> com.gpo.yoin.data.inbox.InboxOrigin? = { id -> repository.entry(id)?.origin },
 ) : ViewModel(), InboxImageActions {
 
     internal constructor(container: AppContainer, entryId: String) : this(
@@ -103,6 +105,8 @@ class InboxImageViewModel internal constructor(
         val fix: ImageFixUi? = null,
         val clipboardPrompt: String? = null,
         val addingAll: Boolean = false,
+        /** Where the picture came from (a photo or a pick can be kept as its one song, YOI-146). */
+        val origin: com.gpo.yoin.data.inbox.InboxOrigin? = null,
     )
 
     private val local = MutableStateFlow(Local())
@@ -145,6 +149,14 @@ class InboxImageViewModel internal constructor(
             )
         }
         val reading = imageReadingOf(image)
+        val songFirst = l.origin?.let { origin ->
+            com.gpo.yoin.ui.inbox.isSongFirst(
+                origin,
+                reading,
+                found = songs.count { it.state == ImageSongState.Found },
+                review = songs.count { it.state == ImageSongState.Review },
+            )
+        } == true
         InboxImageScreenState(
             loaded = true,
             filePath = image.filePath,
@@ -168,6 +180,7 @@ class InboxImageViewModel internal constructor(
             lookupTrouble = if (reading == InboxImageReading.Unreached) lookupTrouble(accounts.isEmpty(), reconnect) else null,
             addingAll = l.addingAll,
             canAddAll = canAddAll(pickerBackend != null, source),
+            songFirst = songFirst,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxImageScreenState())
 
@@ -320,7 +333,7 @@ class InboxImageViewModel internal constructor(
 
     override fun openFix(key: String) {
         val song = song(key) ?: return
-        local.update { it.copy(fix = ImageFixUi(key, ImageSearchUi(query = song.query))) }
+        local.update { it.copy(fix = ImageFixUi(key, ImageSearchUi(query = song.fixQuery))) }
         runFix()
     }
 
@@ -389,6 +402,7 @@ class InboxImageViewModel internal constructor(
         viewModelScope.launch { profiles.collect { profilesNow = it } }
         // A read that failed or waited for the text reader is tried again as the page opens.
         viewModelScope.launch { images.opened(entryId) }
+        viewModelScope.launch { entryOrigin(entryId)?.let { origin -> local.update { it.copy(origin = origin) } } }
     }
 
     private fun noAccounts(): Boolean = profilesNow.isEmpty()

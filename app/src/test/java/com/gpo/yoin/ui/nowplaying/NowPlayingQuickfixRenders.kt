@@ -132,11 +132,6 @@ class NowPlayingQuickfixRenders {
                                 detailPage = NowPlayingDetailPage.Lyrics,
                                 presentation = frame.presentation,
                                 enlarged = if (enlarged) nowPlayingEnlargedSpec(frame.width.dp) else null,
-                                topBarAction = if (enlarged) {
-                                    { PanelToggleButton(fullscreen = true, onClick = {}) }
-                                } else {
-                                    null
-                                },
                             )
                         }
                     }

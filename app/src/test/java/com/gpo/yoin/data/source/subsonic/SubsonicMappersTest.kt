@@ -43,6 +43,17 @@ class SubsonicMappersTest {
     }
 
     @Test
+    fun should_giveAnEmptyPlaylistNoCover_when_itHasNoSongs() {
+        val empty = SubsonicPlaylist(id = "pl1", name = "深夜测试", songCount = 0)
+        val filled = SubsonicPlaylist(id = "pl2", name = "Road Trip", songCount = 5)
+        val legacy = SubsonicPlaylist(id = "pl3", name = "Legacy")
+
+        assertNull(empty.toPlaylist().coverArt)
+        assertEquals(CoverRef.SourceRelative("pl2"), filled.toPlaylist().coverArt)
+        assertEquals(CoverRef.SourceRelative("pl3"), legacy.toPlaylist().coverArt)
+    }
+
+    @Test
     fun should_preserveLegacyPlaylistEditing_when_serverOmitsOptionalAccessFields() {
         val playlist = Json.decodeFromString<SubsonicPlaylist>("""{"id":"pl1","name":"Legacy"}""")
 

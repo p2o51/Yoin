@@ -8,6 +8,7 @@ import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.local.InboxEntryRow
 import com.gpo.yoin.data.local.InboxImageRow
+import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.OcrText
 import java.io.File
 import java.io.InputStream
@@ -364,6 +365,24 @@ class InboxImages(
     suspend fun choices(query: String): List<ImageSongChoice> = finder.choices(query)
 
     /**
+     * The songs typed or pasted [text] names (YOI-146: the "+" sheet's field, words that were no link and no song
+     * list): the picture's own path with the text standing in for what was read — the names picked out by [names]
+     * (Gemini Nano, else the AI service in Settings, else the rules), then looked for in every account by [finder].
+     * Null when the look-up didn't go through: Gemini Nano will answer only with Yoin on screen, or no account
+     * answered in time. No account at all to look in is nothing found (empty), not a look-up to try again.
+     */
+    suspend fun songsInText(text: String): List<ImageSong>? {
+        val lines = text.lines().map(String::trim).filter(String::isNotEmpty)
+        if (lines.isEmpty()) return emptyList()
+        // Laid out as a plain page: one line under the other, all the same size (so no line reads as a title).
+        val read = OcrText(lines.mapIndexed { i, line -> OcrLine(line, 0, i * TEXT_LINE_PX, TEXT_PAGE_PX, i * TEXT_LINE_PX + TEXT_GLYPH_PX) })
+        val candidates = names.read(read)?.candidates ?: return null
+        if (candidates.isEmpty()) return emptyList()
+        return withTimeoutOrNull(lookupTimeoutMs) { finder.find(candidates, read.text) }
+            ?: if (finder.hasAccounts()) null else emptyList()
+    }
+
+    /**
      * The songs found on [entryId]'s picture (not torn off), as they are in [profileId]'s account, in the picture's
      * order (全部收进歌单, YOI-97): ([ids], how many weren't there ([missing])).
      */
@@ -539,6 +558,11 @@ class InboxImages(
         const val MAX_PER_SHARE: Int = 10
 
         private const val JPEG_QUALITY = 90
+
+        /** Typed text laid out as a page for [songsInText]: a line every [TEXT_LINE_PX], letters [TEXT_GLYPH_PX] tall. */
+        private const val TEXT_LINE_PX = 40
+        private const val TEXT_GLYPH_PX = 32
+        private const val TEXT_PAGE_PX = 1000
 
         private val KEPT_AS_IS = mapOf("image/jpeg" to "jpg", "image/png" to "png", "image/webp" to "webp")
 

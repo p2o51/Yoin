@@ -94,6 +94,8 @@ interface SongRecognizer {
 class SongRecognition(
     private val ready: suspend () -> Boolean,
     private val newRecognizer: () -> SongRecognizer,
+    /** 识别 on an audio file (YOI-146), where the recognizer can do it. */
+    val file: AudioFileRecognizer? = null,
 ) {
     suspend fun isAvailable(): Boolean = try {
         ready()

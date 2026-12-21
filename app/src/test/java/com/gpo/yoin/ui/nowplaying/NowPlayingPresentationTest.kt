@@ -11,109 +11,41 @@ import org.junit.Test
 class NowPlayingPresentationTest {
 
     @Test
-    fun should_sizeThePanelLikeAPhone_when_foldOrTabletPortrait() {
-        assertEquals(360.dp, nowPlayingPanelWidth(1104.dp))
-        assertEquals(390.dp, nowPlayingPanelWidth(1134.dp))
-        assertEquals(420.dp, nowPlayingPanelWidth(1164.dp))
-        assertEquals(420.dp, nowPlayingPanelWidth(1280.dp))
+    fun should_openTheFullPlayer_when_tabletPortraitOrFold() {
+        // YOI-146: no side panel anywhere — every window opens its own full player.
+        assertEquals(NowPlayingPresentation.Enlarged, nowPlayingFullPresentation(LayoutMode.Medium, 800.dp, 1280.dp))
+        assertEquals(NowPlayingPresentation.DualPane, nowPlayingFullPresentation(LayoutMode.Medium, 832.dp, 750.dp))
     }
 
     @Test
-    fun should_neverOpenAPanel_when_under1104() {
-        // Layout v4: fold inner screens, tablet portrait and split halves go straight to their Full player.
-        for ((w, mode) in listOf(640 to LayoutMode.Medium, 800 to LayoutMode.Medium, 906 to LayoutMode.Wide, 1103 to LayoutMode.Wide)) {
-            assertFalse("$w", canOpenNowPlayingPanel(mode, true, windowWidth = w.dp))
-        }
-        assertEquals(
-            NowPlayingPresentation.Enlarged,
-            resolveNowPlayingPresentation(LayoutMode.Medium, true, 800.dp, 1280.dp, fullscreen = false),
-        )
-        assertEquals(
-            NowPlayingPresentation.DualPane,
-            resolveNowPlayingPresentation(LayoutMode.Medium, true, 832.dp, 750.dp, fullscreen = false),
-        )
+    fun should_openThePhone_when_compact() {
+        assertEquals(NowPlayingPresentation.Phone, nowPlayingFullPresentation(LayoutMode.Compact, 576.dp, 1280.dp))
     }
 
     @Test
-    fun should_neverOpenAPanel_when_compact() {
-        assertFalse(canOpenNowPlayingPanel(LayoutMode.Compact, true, windowWidth = 599.dp))
-        assertEquals(
-            NowPlayingPresentation.Phone,
-            resolveNowPlayingPresentation(LayoutMode.Compact, true, 576.dp, 1280.dp, fullscreen = false),
-        )
-        // The flag is inert on a handset: there is no Full state to toggle to.
-        assertEquals(
-            NowPlayingPresentation.Phone,
-            resolveNowPlayingPresentation(LayoutMode.Compact, true, 576.dp, 1280.dp, fullscreen = true),
-        )
-    }
-
-    @Test
-    fun should_offerThePanel_when_wideAndTall() {
-        // Pixel Tablet landscape: 1280 − 420 = 860 beside the panel. Shown only when not full screen,
-        // which a fresh open is unless the user keeps the panel.
-        assertTrue(canOpenNowPlayingPanel(LayoutMode.Wide, true, windowWidth = 1280.dp))
-        assertTrue(canOpenNowPlayingPanel(LayoutMode.Wide, true, windowWidth = 1104.dp))
-        assertEquals(
-            NowPlayingPresentation.Panel,
-            resolveNowPlayingPresentation(LayoutMode.Wide, true, 1280.dp, 800.dp, fullscreen = false),
-        )
-        assertEquals(
-            NowPlayingPresentation.DualPane,
-            resolveNowPlayingPresentation(LayoutMode.Wide, true, 1280.dp, 800.dp, fullscreen = true),
-        )
+    fun should_openTwoColumns_when_tabletLandscape() {
+        // Pixel Tablet landscape: the full two-column player, never a half-screen panel (YOI-146).
+        assertEquals(NowPlayingPresentation.DualPane, nowPlayingFullPresentation(LayoutMode.Wide, 1280.dp, 800.dp))
+        assertEquals(NowPlayingPresentation.DualPane, nowPlayingFullPresentation(LayoutMode.Wide, 1104.dp, 800.dp))
     }
 
     @Test
     fun should_keepTwoColumns_when_wideButShort() {
-        // A landscape handset is Wide by width but short: the dense two columns, no panel.
-        assertFalse(canOpenNowPlayingPanel(LayoutMode.Wide, false, windowWidth = 1200.dp))
-        assertEquals(
-            NowPlayingPresentation.Landscape,
-            resolveNowPlayingPresentation(LayoutMode.Wide, false, 844.dp, 400.dp, fullscreen = false),
-        )
+        // A landscape handset is Wide by width but short: the dense two columns.
+        assertEquals(NowPlayingPresentation.Landscape, nowPlayingFullPresentation(LayoutMode.Wide, 844.dp, 400.dp))
         // A short AND narrow split half stays on the phone column.
-        assertEquals(
-            NowPlayingPresentation.Phone,
-            resolveNowPlayingPresentation(LayoutMode.Compact, false, 411.dp, 400.dp, fullscreen = false),
-        )
+        assertEquals(NowPlayingPresentation.Phone, nowPlayingFullPresentation(LayoutMode.Compact, 411.dp, 400.dp))
     }
 
     @Test
-    fun should_keepTheUsersChoice_when_theWindowChanges() {
-        // Growing out of Compact lands in the Full state; Medium ⇄ Wide keeps the user's choice.
-        assertTrue(fullscreenAfterLayoutChange(LayoutMode.Compact, LayoutMode.Medium, expanded = true, wasFullscreen = false))
-        assertTrue(fullscreenAfterLayoutChange(LayoutMode.Wide, LayoutMode.Medium, expanded = true, wasFullscreen = true))
-        assertFalse(fullscreenAfterLayoutChange(LayoutMode.Medium, LayoutMode.Wide, expanded = true, wasFullscreen = false))
-        // Any other arrival starts as the user keeps it: full window unless the panel is preferred.
-        assertTrue(fullscreenAfterLayoutChange(LayoutMode.Tabletop, LayoutMode.Wide, expanded = true, wasFullscreen = false))
-        assertFalse(
-            fullscreenAfterLayoutChange(LayoutMode.Tabletop, LayoutMode.Wide, expanded = true, wasFullscreen = true, panelPreferred = true),
-        )
-        // Outside those tiers the flag is inert and kept as it was.
-        assertTrue(fullscreenAfterLayoutChange(LayoutMode.Medium, LayoutMode.Compact, expanded = true, wasFullscreen = true))
-    }
-
-    @Test
-    fun should_rememberThePanelChoice() {
-        val pref = NowPlayingPanelPreference.InMemory()
-        assertFalse(pref.panelPreferred())
-        pref.setPanelPreferred(true)
-        assertTrue(pref.panelPreferred())
-    }
-
-    @Test
-    fun should_keepTwoColumnsBesideThePanel_when_wideAtAll() {
-        // The panel takes what two phone columns and their gutter leave (layout v4), so from 1104
-        // (360 + 744) the shell's detail column always fits beside it.
-        val twoColumns = 360.dp * 2 + 24.dp
-        for (w in listOf(1104, 1134, 1164, 1280, 1440)) {
-            assertTrue("$w", canOpenNowPlayingPanel(LayoutMode.Wide, true, windowWidth = w.dp, minContentWidth = twoColumns))
-        }
-        assertEquals(
-            NowPlayingPresentation.Panel,
-            resolveNowPlayingPresentation(LayoutMode.Wide, true, 1104.dp, 800.dp, fullscreen = false, minContentWidth = twoColumns),
-        )
+    fun should_keepTheCoverMorph_when_tabletLandscapeRisesFromTheBottom() {
+        // YOI-151: a 1280×800 landscape tablet's player rises from the bottom like the phone's (the
+        // entrance is the same on every window, see MotionGuardrailTest); the pill's cover still
+        // flies into the two-column player, both ends agreeing through the open and the close.
+        val dualPane = nowPlayingFullPresentation(LayoutMode.Wide, 1280.dp, 800.dp)
+        val latch = PillMorphLatch(expanded = false, presentation = dualPane)
+        assertEquals(PillMorph.Cover, latch.morphFor(expanded = true, presentation = dualPane))
+        assertEquals(PillMorph.Cover, latch.morphFor(expanded = false, presentation = dualPane))
     }
 
     @Test
@@ -125,36 +57,16 @@ class NowPlayingPresentationTest {
     }
 
     @Test
-    fun should_notMorph_when_thePanelOpensBesideTheBar_or_onTheHinge() {
-        assertEquals(PillMorph.None, NowPlayingPresentation.Panel.pillMorph)
+    fun should_notMorph_when_onTheHinge() {
         assertEquals(PillMorph.None, NowPlayingPresentation.Tabletop.pillMorph)
     }
 
     @Test
     fun should_morph_when_thePlayerOpensOrClosesInAFullState() {
-        val p = NowPlayingPresentation.Panel
         val e = NowPlayingPresentation.Enlarged
         val latch = PillMorphLatch(expanded = false, presentation = NowPlayingPresentation.Phone)
-        // Opens straight into the enlarged phone (no panel fits).
         assertEquals(PillMorph.CoverAndText, latch.morphFor(expanded = true, presentation = e))
-        // Closes from it.
         assertEquals(PillMorph.CoverAndText, latch.morphFor(expanded = false, presentation = e))
-        // Opens as the panel, toggles to Full, then closes from Full.
-        assertEquals(PillMorph.None, latch.morphFor(expanded = true, presentation = p))
-        latch.morphFor(expanded = true, presentation = e)
-        assertEquals(PillMorph.CoverAndText, latch.morphFor(expanded = false, presentation = e))
-    }
-
-    @Test
-    fun should_notMorph_when_theCornerToggleMovesTheBar_withThePlayerOpen() {
-        val p = NowPlayingPresentation.Panel
-        val d = NowPlayingPresentation.DualPane
-        val latch = PillMorphLatch(expanded = false, presentation = p)
-        assertEquals(PillMorph.None, latch.morphFor(expanded = true, presentation = p))
-        // Panel → two columns: the bar hides while the player stays open.
-        assertEquals(PillMorph.None, latch.morphFor(expanded = true, presentation = d))
-        // And back: the bar returns, still no morph.
-        assertEquals(PillMorph.None, latch.morphFor(expanded = true, presentation = p))
     }
 
     @Test

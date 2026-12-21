@@ -367,6 +367,9 @@ class YoinRepository(
     suspend fun getSpotifyLocalSearchSnapshot(): SpotifyLibrarySyncCoordinator.SpotifyLocalSearchSnapshot? =
         libraryCatalog.getSpotifyLocalSearchSnapshot()
 
+    suspend fun getSpotifyLocalSearchSnapshot(profileId: String): SpotifyLibrarySyncCoordinator.SpotifyLocalSearchSnapshot? =
+        libraryCatalog.getSpotifyLocalSearchSnapshot(profileId)
+
     suspend fun isSpotifyLibraryCacheFresh(): Boolean = libraryCatalog.isSpotifyLibraryCacheFresh()
     suspend fun webUrl(kind: WebLinkKind, id: MediaId): String? = libraryCatalog.webUrl(kind, id)
     suspend fun createShareLink(kind: WebLinkKind, id: MediaId, description: String?): Result<String?> =
