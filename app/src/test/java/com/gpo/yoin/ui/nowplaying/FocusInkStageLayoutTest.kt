@@ -43,11 +43,9 @@ class FocusInkStageLayoutTest {
     @Config(qualifiers = "w411dp-h914dp")
     fun should_handFocusToTheStage_when_aPhone() {
         setPlayer(411, 914, NowPlayingPresentation.Phone, enlarged = false)
-        rule.runOnIdle {
-            assertEquals(0f, host.portraitInsetFraction, 0f)
-            assertEquals(0f, host.aboutShown, 0f)
-        }
+        rule.runOnIdle { assertEquals(0f, host.portraitInsetFraction, 0f) }
         rule.onNodeWithTag(FocusInkStageTag).assertExists()
+        rule.runOnIdle { assertEquals(0f, host.aboutShown, 0f) }
     }
 
     @Test
