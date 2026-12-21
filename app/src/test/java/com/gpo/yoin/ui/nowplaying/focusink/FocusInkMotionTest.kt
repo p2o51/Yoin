@@ -43,12 +43,42 @@ class FocusInkMotionTest {
             val lines = focusLineStates(FixedClock(20, period), metrics, frame, .18, reduced)
             return focusStirs(lines, metrics, frame, trackOn = false)
         }
-        val slow = arrival(4.0).single()
+        val opening = arrival(4.0)
+        assertEquals(2, opening.size)
+        assertTrue(opening.last().cy > opening.first().cy)
+        val slow = opening.first()
         assertTrue(slow.amp > 0f)
         assertTrue(slow.cy > frame.winTop)
         assertTrue(arrival(.5).single().amp < slow.amp)
         assertTrue(arrival(4.0, reduced = true).isEmpty())
         assertTrue(focusStirs(at(2.5), metrics, frame, false).isEmpty())
+    }
+
+    @Test
+    fun should_stirAtTheLowestEnteringPhraseAndVaryTheCurrentOrigin() {
+        val lines = at(clock.startSec(5) + .35)
+        val current = lines.single { it.rel == 0 }
+        val first = lines.first { it.rel == 1 }.copy(entry = .5f, opacityIn = 1f)
+        val last = lines.first { it.rel == 2 }.copy(entry = .5f, opacityIn = 1f)
+        val stirs = focusStirs(listOf(current, first, last), metrics, frame, false)
+        assertEquals(2, stirs.size)
+        assertTrue(stirs.last().cy > last.yCenter)
+        assertTrue(stirs.last().amp in .01f..stirs.first().amp)
+        val other = focusStirs(listOf(current.copy(index = 6)), metrics, frame, false)
+        assertTrue(kotlin.math.abs(stirs.first().cx - other.first().cx) > 20f)
+        assertTrue(focusStirs(at(4.7, reduced = true), metrics, frame, false).isEmpty())
+    }
+
+    @Test
+    fun should_limitStirsDuringRapidChangesAndTrackSwaps() {
+        for (period in listOf(.35, .6, 1.0, 4.6)) {
+            val song = FixedClock(20, period)
+            for (step in 1..100) {
+                val lines = focusLineStates(song, metrics, frame, period * (4 + step * .05))
+                assertTrue(focusStirs(lines, metrics, frame, true).size <= 2)
+                assertTrue(focusStirs(lines, metrics, frame, false).size <= if (period < .8) 2 else 3)
+            }
+        }
     }
 
     @Test

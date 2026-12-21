@@ -435,9 +435,11 @@ fun focusStirs(
     trackOn: Boolean,
 ): List<FocusStir> {
     val sR = (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat()
-    val arrival = lines.firstOrNull { it.rel == 0 && it.arrival > 0f && it.arrival < 1f }
-    val remaining = (if (trackOn) 2 else 3) - (if (arrival != null) 1 else 0)
-    val leaving = lines.filter { it.exitOn && it.soak < 1f }.takeLast(remaining)
+    val current = lines.firstOrNull { it.rel == 0 }
+    val arrival = current?.takeIf { it.arrival > 0f && it.arrival < 1f }
+    // A wrapped block may reveal several phrases together. Give only the lowest one a swell.
+    val incoming = lines.lastOrNull { it.rel > 0 && it.entry > 0f && !it.trackEntry && it.opacityIn > 0f }
+    val budget = if (trackOn || (current != null && current.stirStrength < .5f)) 2 else 3
     val size = FocusInkParams.StirSize.toFloat()
     val stirs = ArrayList<FocusStir>(3)
     if (arrival != null) {
@@ -445,16 +447,37 @@ fun focusStirs(
         val width = metric.widthDp.coerceAtLeast(64f)
         val phase = arrival.arrival.toDouble()
         val envelope = sstep(0.0, .24, phase) * (1 - sstep(.24, 1.0, phase))
+        // A stable origin per phrase, including when seeking back into the same line.
+        val origin = (arrival.index * 0.618034f + 0.19f) % 1f
+        val drift = (0.5f - origin) * 0.6f * arrival.arrival
+        val lift = sin(arrival.index * 2.17).toFloat()
         stirs += FocusStir(
-            cx = frame.lyricX + width * (.26f + .46f * arrival.arrival),
-            cy = arrival.yCenter,
-            rx = width * .62f + 32f,
-            ry = metric.heightDp * .6f + 58f,
+            cx = frame.lyricX + width * (0.08f + origin * .84f + drift),
+            cy = arrival.yCenter + (lift * 32f - 18f * arrival.arrival) * frame.dir,
+            rx = width * (.55f + .14f * origin) + 32f,
+            ry = metric.heightDp * .6f + 58f + lift * 12f,
             amp = (envelope * (.34 + 1.4 * arrival.stirStrength)).toFloat(),
             soak = arrival.arrival,
             seed = (arrival.index % 97) * 3.7f,
         )
     }
+    if (incoming != null && incoming.stirStrength >= .5f) {
+        val metric = metrics[incoming.index]
+        val progress = 1f - incoming.entry
+        val width = metric.widthDp * incoming.scale
+        val origin = (incoming.index * .381966f + .31f) % 1f
+        val envelope = incoming.opacityIn * 4f * progress * (1f - progress)
+        stirs += FocusStir(
+            cx = frame.lyricX + width * (.15f + .7f * origin) + incoming.advX * .35f,
+            cy = incoming.yCenter + 18f * incoming.entry,
+            rx = width * .42f + 24f,
+            ry = metric.heightDp * incoming.scale * .45f + 32f,
+            amp = .68f * envelope * incoming.stirStrength,
+            soak = progress,
+            seed = (incoming.index % 97) * 3.7f + 1.8f,
+        )
+    }
+    val leaving = lines.filter { it.exitOn && it.soak < 1f }.takeLast(budget - stirs.size)
     for (l in leaving) {
         val m = metrics[l.index]
         val hw = max(60f, m.widthDp * sR / 2)

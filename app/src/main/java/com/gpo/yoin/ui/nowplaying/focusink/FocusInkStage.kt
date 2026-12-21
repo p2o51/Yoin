@@ -357,7 +357,8 @@ fun FocusInkStage(
         else -> column.second
     }.coerceAtLeast(120f)
     state.lyricWidthDp = lyricWidthDp
-    val activeSizeDp = (focusActiveSize(lyricWidthDp) * density.fontScale).toFloat()
+    val portraitPhone = !host.twoColumn && window.height > window.width && screenWidthDp < FocusSpineMinWindow
+    val activeSizeDp = (focusActiveSize(lyricWidthDp, portraitPhone) * density.fontScale).toFloat()
     val fonts = LocalFontFamilyResolver.current
     val currentFace = remember(fonts) {
         fonts.resolve(GoogleSansFlexRounded, FontWeight.SemiBold).value as? Typeface ?: Typeface.DEFAULT_BOLD

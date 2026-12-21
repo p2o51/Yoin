@@ -10,8 +10,21 @@ class FocusInkTextTest {
     private val mono = FocusTextMeasure { it.length * 10f }
 
     @Test
+    fun should_reduceOnlyPortraitPhoneType() {
+        assertEquals(20.8, focusActiveSize(320f, portraitPhone = true), 0.001)
+        assertEquals(18.2, focusActiveSize(320f, true) * FocusInkParams.FsRest / FocusInkParams.FsActive, 0.001)
+        assertEquals(22.4, focusActiveSize(320f), 0.001)
+        assertEquals(25.6, focusActiveSize(520f), 0.001)
+    }
+
+    @Test
     fun should_wrapAtWords_when_theLineHasSpaces() {
         assertEquals(listOf("we let the", "lanterns go"), focusWrap("we let the lanterns go", 110f, mono))
+    }
+
+    @Test
+    fun should_avoidStrandingAShortFinalWord() {
+        assertEquals(listOf("we turn", "the page"), focusWrap("we turn the page", 140f, mono))
     }
 
     @Test

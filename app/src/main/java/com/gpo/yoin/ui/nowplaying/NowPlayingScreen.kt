@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.nowplaying
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkStage
+import com.gpo.yoin.ui.nowplaying.focusink.FocusSpineMinWindow
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import androidx.compose.ui.layout.positionInRoot
 import com.gpo.yoin.ui.nowplaying.focusink.focusDismissFade
@@ -1714,8 +1715,13 @@ private fun CompactPlayingContent(
         // Where the ink lyrics run: the focus column's text column (static per window, so the
         // stage never re-lays its lines mid-transition), lined up with the app's own list.
         // (the lyric layout's, also while the composition shifts: a moving column would re-lay the lines)
-        val inkColumnLeft = ((maxWidth - lyricBudget.focusStageWidth) / 2 + horizontalPadding).value
-        val inkColumnWidth = (lyricBudget.focusStageWidth - horizontalPadding * 2).value
+        val inkPadding = if (maxHeight > maxWidth && maxWidth < FocusSpineMinWindow.dp) {
+            (horizontalPadding - 6.dp).coerceAtLeast(0.dp)
+        } else {
+            horizontalPadding
+        }
+        val inkColumnLeft = ((maxWidth - lyricBudget.focusStageWidth) / 2 + inkPadding).value
+        val inkColumnWidth = (lyricBudget.focusStageWidth - inkPadding * 2).value
         SideEffect {
             if (focusInkHost != null) {
                 focusInkHost.eligible = focusInkEligible
