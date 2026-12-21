@@ -123,6 +123,8 @@ sealed interface NowPlayingUiState {
          * badge, 收进资料库 for the heart, the rating and notes locked. Null for every account's songs.
          */
         val temporary: NowPlayingTemporaryUi? = null,
+        /** A song, not a podcast episode or another non-music item Spotify plays: About links to Genius only then. */
+        val isSong: Boolean = true,
     ) : NowPlayingUiState
 }
 

@@ -90,6 +90,8 @@
     <string name="np_about_comment">Comment</string>
     <string name="np_about_file">File</string>
     <string name="np_about_review">About</string>
+    <!-- The link at the end of About's 关于 paragraph to the song on Genius (YOI-154): the brand alone, in every language. -->
+    <string name="np_about_genius" translatable="false">Genius ↗</string>
     <string name="np_about_cd_entry_menu">Options for this entry</string>
     <string name="np_about_manage">Manage in Scrapbook</string>
     <string name="np_about_regenerated">Regenerated</string>
