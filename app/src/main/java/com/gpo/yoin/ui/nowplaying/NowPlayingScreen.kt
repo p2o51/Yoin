@@ -1245,6 +1245,11 @@ private fun PlayingContent(
         },
         label = "nowPlayingPosture",
     ) { body ->
+    // During rotation both layouts can be composed at the new size. The departing
+    // portrait layout must not dismiss Focus or overwrite the new column's bounds.
+    if (stageMode == NowPlayingStageMode.Immersive && transition.targetState != EnterExitState.Visible) {
+        return@AnimatedContent
+    }
     // Posture swaps animate with no finger down — vote High for their
     // duration or the fold/unfold spring paces at ARR-Normal (60Hz).
     val posturing = transition.currentState != transition.targetState

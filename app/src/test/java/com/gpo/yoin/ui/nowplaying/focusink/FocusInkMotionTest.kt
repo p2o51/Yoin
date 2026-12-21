@@ -24,6 +24,20 @@ class FocusInkMotionTest {
         focusLineStates(clock, metrics, frame, t, reduced, track)
 
     @Test
+    fun should_keepThreeSungLinesAndTheFullTabletWindow() {
+        val tablet = frame.copy(winTop = 90f, winBottom = 735f, row1 = 711f, history = 3, edgeFade = 1f)
+        val lines = focusLineStates(clock, metrics, tablet, clock.startSec(5) + 0.2)
+        assertTrue(lines.single { it.rel == -4 }.exitOn)
+        assertTrue(lines.filter { it.rel in -3..-1 }.count { !it.exitOn } == 3)
+        assertTrue(lines.any { it.rel >= 7 })
+        val settled = focusLineStates(clock, metrics, tablet, clock.startSec(5) + 2.0)
+        assertEquals(90f, settled.single { it.rel == -3 }.y, 0.01f)
+        val original = focusLineStates(clock, metrics, tablet.copy(history = 1), clock.startSec(5) + 2.0)
+        val step = metrics.first().heightDp * 0.875f + FocusInkParams.Gap.toFloat()
+        assertEquals(original.single { it.rel == 0 }.y + 2 * step, settled.single { it.rel == 0 }.y, 0.01f)
+    }
+
+    @Test
     fun should_stirAtTheNewLine_evenBeforeAnyLineHasLeft() {
         fun arrival(period: Double, reduced: Boolean = false): List<FocusStir> {
             val lines = focusLineStates(FixedClock(20, period), metrics, frame, .18, reduced)
