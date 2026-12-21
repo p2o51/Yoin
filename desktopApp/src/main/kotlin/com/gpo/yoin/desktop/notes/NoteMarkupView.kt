@@ -11,12 +11,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +48,8 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -58,6 +58,7 @@ import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -66,6 +67,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -91,6 +93,7 @@ import com.gpo.yoin.shared.notes.NoteDocument
 import com.gpo.yoin.shared.notes.NoteInline
 import com.gpo.yoin.shared.notes.NoteMarkup
 import com.gpo.yoin.shared.notes.NoteMention
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
@@ -271,10 +274,11 @@ fun NoteMarkupText(
                         val nameWidth = measurer.measure(d.mention.title, nameStyle, maxLines = 1, softWrap = false).size.width
                         val widthEm = mentionPillWidthEm(fontPx, nameWidth, lineWidth)
                         val lit = (hover as? Target.Pill)?.drawn?.ordinal == d.ordinal
+                        val metrics = slotFontMetrics(measurer, nameStyle)
                         pillId(d.ordinal) to InlineTextContent(
                             Placeholder(widthEm.em, PILL_HEIGHT_EM.em, PlaceholderVerticalAlign.TextCenter),
                         ) {
-                            MentionPill(d, artworks.getOrNull(d.ordinal), mentionColor, nameStyle, with(density) { (fontPx * THUMB_EM).toDp() }, lit)
+                            MentionPill(d, artworks.getOrNull(d.ordinal), mentionColor, nameStyle, metrics, lit)
                         }
                     }
                 }
@@ -358,20 +362,57 @@ private const val PILL_HEIGHT_EM = 1.3f
 private const val PILL_ALPHA = 0.14f
 private const val PILL_HOVER_ALPHA = 0.24f
 
-/** Cover and name on the tinted pill (a shade deeper under the pointer); the name ends in an ellipsis when cut. */
+/**
+ * The ascent (negative) and descent, in px, of the font a pill's slot sits in: what Skia's paragraph reads off the
+ * slot's style (its first font, never a fallback) to centre a [PlaceholderVerticalAlign.TextCenter] slot on the line
+ * (Android `SlotFontMetrics`). A Latin letter is drawn in that first font, so its line's metrics are the font's.
+ */
+internal data class SlotFontMetrics(val ascent: Float, val descent: Float) {
+    /**
+     * Where the line's baseline crosses a TextCenter slot [heightPx] tall, from the slot's top: Skia puts the slot's
+     * middle on the font's, (ascent + descent) / 2 off the baseline, so its top at baseline + (ascent + descent − height) / 2.
+     */
+    fun baselineInSlot(heightPx: Int): Int = ((heightPx - ascent - descent) / 2f).roundToInt()
+}
+
+internal fun slotFontMetrics(measurer: TextMeasurer, style: TextStyle): SlotFontMetrics {
+    val probe = measurer.measure(SLOT_METRICS_PROBE, style.copy(lineHeight = TextUnit.Unspecified), maxLines = 1, softWrap = false)
+    // A font's leading splits evenly above and below its line, so it cancels out of ascent + descent.
+    val baseline = probe.firstBaseline
+    return SlotFontMetrics(ascent = -baseline, descent = probe.getLineBottom(0) - baseline)
+}
+
+private const val SLOT_METRICS_PROBE = "H" // i18n-allow: a font-metrics probe, never drawn
+
+/**
+ * Cover and name on the tinted pill (a shade deeper under the pointer); the name ends in an ellipsis when cut. The
+ * cover is centred in the pill; the name is not: its baseline is put on the line's ([SlotFontMetrics.baselineInSlot]),
+ * so it reads on one line with the words around it whatever font draws it (a Chinese name's fallback font is taller
+ * than Google Sans Flex, and centring it dropped it below the line, YOI-150).
+ */
 @Composable
-private fun MentionPill(d: DrawnMention, url: String?, tint: Color, nameStyle: TextStyle, thumb: androidx.compose.ui.unit.Dp, lit: Boolean) {
-    val density = LocalDensity.current
-    val fontPx = with(density) { nameStyle.fontSize.toPx() }
-    Row(
-        Modifier.fillMaxSize().testTag(NoteMarkupTags.pill(d.ordinal)).clearAndSetSemantics {}
-            .drawBehind { drawRoundRect(tint.copy(alpha = if (lit) PILL_HOVER_ALPHA else PILL_ALPHA), cornerRadius = CornerRadius(size.height / 2f)) }
-            .padding(start = with(density) { (fontPx * PAD_START_EM).toDp() }),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MentionThumb(d.mention.kind, url, tint, Modifier.size(thumb))
-        Spacer(Modifier.width(with(density) { (fontPx * GAP_EM).toDp() }))
-        BasicText(d.mention.title, style = nameStyle, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+private fun MentionPill(d: DrawnMention, url: String?, tint: Color, nameStyle: TextStyle, metrics: SlotFontMetrics, lit: Boolean) {
+    Layout(
+        content = {
+            MentionThumb(d.mention.kind, url, tint)
+            BasicText(d.mention.title, style = nameStyle, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        },
+        modifier = Modifier.fillMaxSize().testTag(NoteMarkupTags.pill(d.ordinal)).clearAndSetSemantics {}
+            .drawBehind { drawRoundRect(tint.copy(alpha = if (lit) PILL_HOVER_ALPHA else PILL_ALPHA), cornerRadius = CornerRadius(size.height / 2f)) },
+    ) { measurables, constraints ->
+        val fontPx = nameStyle.fontSize.toPx()
+        val start = (fontPx * PAD_START_EM).roundToInt()
+        val thumbPx = (fontPx * THUMB_EM).roundToInt()
+        val gap = (fontPx * GAP_EM).roundToInt()
+        val thumb = measurables[0].measure(Constraints.fixed(thumbPx, thumbPx))
+        val nameLeft = start + thumb.width + gap
+        // At its own height: a fallback font's line box may reach past the pill's edges (its glyphs stay inside).
+        val name = measurables[1].measure(Constraints(maxWidth = (constraints.maxWidth - nameLeft).coerceAtLeast(0)))
+        val height = constraints.maxHeight
+        layout(constraints.maxWidth, height) {
+            thumb.place(start, (height - thumb.height) / 2)
+            name.place(nameLeft, metrics.baselineInSlot(height) - name[FirstBaseline])
+        }
     }
 }
 
