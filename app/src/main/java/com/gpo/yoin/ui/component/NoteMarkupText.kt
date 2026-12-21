@@ -12,14 +12,15 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.State
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Column
@@ -406,6 +407,7 @@ private fun mentionPills(
                 lineWidthPx = lineWidth,
             )
         }
+        val metrics = slotFontMetrics(measurer, nameStyle)
         put(
             mentionPillId(drawn.ordinal),
             InlineTextContent(
@@ -420,13 +422,39 @@ private fun mentionPills(
                     url = artworks.getOrNull(index),
                     tint = tint,
                     nameStyle = nameStyle,
-                    thumb = with(density) { (nameStyle.fontSize.toPx() * MentionThumbEm).toDp() },
+                    metrics = metrics,
                     pressed = { pressed.value == drawn.ordinal },
                 )
             },
         )
     }
 }
+
+/**
+ * The ascent (negative) and descent, in whole px, of the font a pill's slot sits in: what the text engine reads
+ * off the span's paint (its first font, never a fallback) to centre a [PlaceholderVerticalAlign.TextCenter] slot.
+ * A Latin letter is drawn in that first font, so its line's metrics are the paint's.
+ */
+internal data class SlotFontMetrics(val ascent: Int, val descent: Int) {
+    /**
+     * Where the line's baseline crosses a TextCenter slot [heightPx] tall, from the slot's top: the text engine
+     * puts the slot's top at baseline + (ascent + descent − height) / 2, in whole px (AndroidParagraph).
+     */
+    fun baselineInSlot(heightPx: Int): Int = -((ascent + descent - heightPx) / 2)
+}
+
+internal fun slotFontMetrics(measurer: TextMeasurer, style: TextStyle): SlotFontMetrics {
+    val probe = measurer.measure(
+        SlotMetricsProbe,
+        style.copy(lineHeight = TextUnit.Unspecified, platformStyle = PlatformTextStyle(includeFontPadding = false)),
+        maxLines = 1,
+        softWrap = false,
+    )
+    val baseline = probe.firstBaseline.roundToInt()
+    return SlotFontMetrics(ascent = -baseline, descent = probe.getLineBottom(0).roundToInt() - baseline)
+}
+
+private const val SlotMetricsProbe = "H" // i18n-allow: a font-metrics probe, never drawn
 
 /** A pill's width in ems of its own text, and whether the name had to be cut to fit the line. */
 internal data class MentionPillGeometry(val widthEm: Float, val truncated: Boolean)
@@ -450,14 +478,19 @@ private const val MentionGapEm = 0.3f
 private const val MentionPadEndEm = 0.45f
 private const val MentionPillHeightEm = 1.3f
 
-/** Cover and name on the pill (a shade deeper while pressed); the name ends in an ellipsis when cut. */
+/**
+ * Cover and name on the pill (a shade deeper while pressed); the name ends in an ellipsis when cut. The cover is
+ * centred in the pill; the name is not: its baseline is put on the line's ([SlotFontMetrics.baselineInSlot]), so
+ * it reads on one line with the words around it whatever font draws it (a Chinese name's fallback font is taller
+ * than Google Sans Flex, and centring it dropped it below the line, YOI-150).
+ */
 @Composable
 private fun MentionPill(
     drawn: DrawnMention,
     url: String?,
     tint: Color,
     nameStyle: TextStyle,
-    thumb: Dp,
+    metrics: SlotFontMetrics,
     pressed: () -> Boolean,
 ) {
     val fill by animateFloatAsState(
@@ -465,25 +498,36 @@ private fun MentionPill(
         animationSpec = YoinMotion.effectsSpring(),
         label = "mentionPill",
     )
-    Row(
+    Layout(
+        content = {
+            MentionThumb(drawn.mention, url, tint)
+            BasicText(
+                text = drawn.mention.title,
+                style = nameStyle,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         modifier = Modifier
             .fillMaxSize()
             // The text around it already reads the name (the slot's alternate text, and its link for TalkBack).
             .clearAndSetSemantics {}
-            .drawBehind { drawRoundRect(tint.copy(alpha = fill), cornerRadius = CornerRadius(size.height / 2f)) }
-            .padding(start = with(LocalDensity.current) { (nameStyle.fontSize.toPx() * MentionPadStartEm).toDp() }),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MentionThumb(drawn.mention, url, tint, Modifier.size(thumb))
-        Spacer(Modifier.width(with(LocalDensity.current) { (nameStyle.fontSize.toPx() * MentionGapEm).toDp() }))
-        BasicText(
-            text = drawn.mention.title,
-            style = nameStyle,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
+            .drawBehind { drawRoundRect(tint.copy(alpha = fill), cornerRadius = CornerRadius(size.height / 2f)) },
+    ) { measurables, constraints ->
+        val fontPx = nameStyle.fontSize.toPx()
+        val start = (fontPx * MentionPadStartEm).roundToInt()
+        val thumbPx = (fontPx * MentionThumbEm).roundToInt()
+        val gap = (fontPx * MentionGapEm).roundToInt()
+        val thumb = measurables[0].measure(Constraints.fixed(thumbPx, thumbPx))
+        val nameLeft = start + thumb.width + gap
+        // At its own height: a fallback font's line box may reach past the pill's edges (its glyphs stay inside).
+        val name = measurables[1].measure(Constraints(maxWidth = (constraints.maxWidth - nameLeft).coerceAtLeast(0)))
+        val height = constraints.maxHeight
+        layout(constraints.maxWidth, height) {
+            thumb.place(start, (height - thumb.height) / 2)
+            name.place(nameLeft, metrics.baselineInSlot(height) - name[FirstBaseline])
+        }
     }
 }
 
