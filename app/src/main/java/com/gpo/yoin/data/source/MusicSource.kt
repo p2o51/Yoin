@@ -162,6 +162,14 @@ interface MusicLibrary {
     suspend fun search(query: String): SearchResults
 
     /**
+     * [search], asking for up to [songCount] songs where the service's search takes a count past its default
+     * (Subsonic's search3 answers 20 unless asked; the Inbox's artist-alone search weighs 25). Only the songs are
+     * wanted. The default, for a service whose one page is already all it gives (Apple Music 25, Spotify 10), is
+     * [search]'s answer.
+     */
+    suspend fun searchSongs(query: String, songCount: Int): SearchResults = search(query)
+
+    /**
      * [type]'s results for [query] past the first [offset], for a type [search] said has more
      * ([SearchResults.more]). Only that type's rows; its [SearchResults.more] says whether still
      * more follow. The default, for a search that returns all it ever will, has none.

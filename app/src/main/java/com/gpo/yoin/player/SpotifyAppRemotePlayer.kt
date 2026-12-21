@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -45,6 +46,12 @@ internal class SpotifyAppRemotePlayer(
     private var connectJob: Job? = null
     private var replaceableOperationJob: Job? = null
     private var wantsConnection: Boolean = false
+
+    /** Connect attempts in a row cut off by [SPOTIFY_CONNECT_ATTEMPT_TIMEOUT_MS]; zero once one connects. */
+    private var consecutiveConnectTimeouts = 0
+
+    /** The connect job while it waits on Spotify's answer; cleared once it's connected and settling. */
+    private var awaitingSpotify: Job? = null
 
     /** Holds the play mode requested by a Yoin start until the write completes or fails. */
     private var playModeWrite: PlayModeWrite? = null
@@ -136,7 +143,7 @@ internal class SpotifyAppRemotePlayer(
         hostContext = context
         watch.onHostStart()
         if (wantsConnection) {
-            connectIfPossible()
+            forceFreshConnect("back on screen")
             if (pendingOperations.isNotEmpty()) watch.armUnreachableWatch()
         }
         webBridge.onHostStart(wantsConnection)
@@ -319,7 +326,10 @@ internal class SpotifyAppRemotePlayer(
 
     fun restartAt(index: Int): SpotifyRestart? = queueSync.restartAt(index)
 
-    fun openSpotify(): Boolean = watch.openSpotify()
+    /** Opens Spotify (the hint's action) and starts a fresh connect rather than waiting on the retry loop. */
+    fun openSpotify(): Boolean = watch.openSpotify().also { opened ->
+        if (opened) forceFreshConnect("Spotify opened")
+    }
 
     suspend fun libraryState(uri: String): Result<LibraryState> = session.libraryState(uri)
 
@@ -417,14 +427,19 @@ internal class SpotifyAppRemotePlayer(
             ) {
                 publishConnecting()
             }
-            runCatching {
+            val self = coroutineContext.job
+            awaitingSpotify = self
+            val result = runCatching {
                 if (watch.shouldBoundConnectTimeout) {
+                    // A timeout cancels session.connect, which unbinds the attempt Spotify didn't answer.
                     withTimeoutOrNull(SPOTIFY_CONNECT_ATTEMPT_TIMEOUT_MS) { session.connect(context, clientId) }
-                        ?: throw SpotifyDisconnectedException()
+                        ?: throw onConnectAttemptTimedOut()
                 } else {
                     session.connect(context, clientId)
                 }
-            }.onSuccess { connected ->
+            }
+            if (awaitingSpotify === self) awaitingSpotify = null
+            result.onSuccess { connected ->
                 onConnected(connected)
             }.onFailure { error ->
                 Log.w(tag, "connectIfPossible: failed", error)
@@ -432,6 +447,51 @@ internal class SpotifyAppRemotePlayer(
             }
             connectJob = null
         }
+    }
+
+    /**
+     * Counts a connect Spotify left unanswered. After [SPOTIFY_CONNECT_TIMEOUTS_BEFORE_RESET] in a
+     * row, resets App Remote before the next retry: the process can get into a state where every
+     * new connect hangs (seen with two leaked binds on Spotify's service) until nothing is bound.
+     */
+    private fun onConnectAttemptTimedOut(): Throwable {
+        consecutiveConnectTimeouts++
+        Log.w(
+            tag,
+            "connectIfPossible: no answer in ${SPOTIFY_CONNECT_ATTEMPT_TIMEOUT_MS}ms " +
+                "(consecutiveTimeouts=$consecutiveConnectTimeouts)",
+        )
+        if (consecutiveConnectTimeouts >= SPOTIFY_CONNECT_TIMEOUTS_BEFORE_RESET) {
+            resetAppRemote("$consecutiveConnectTimeouts timeouts in a row")
+        }
+        return SpotifyDisconnectedException()
+    }
+
+    /** Drops the cached session and unbinds every abandoned connect, so the next attempt starts clean. */
+    private fun resetAppRemote(reason: String) {
+        Log.w(tag, "resetAppRemote: $reason")
+        consecutiveConnectTimeouts = 0
+        session.reset()
+    }
+
+    /**
+     * Abandons any connect in flight and any scheduled retry, then connects from scratch:
+     * coming back to Yoin or opening Spotify from the hint shouldn't wait on a loop that may be stuck.
+     */
+    private fun forceFreshConnect(reason: String) {
+        if (!wantsConnection || session.isConnected || hostContext == null) return
+        val wasConnecting = connectJob?.isActive == true
+        // Already connected and settling a held start: let it finish.
+        if (wasConnecting && awaitingSpotify?.isActive != true) return
+        Log.d(
+            tag,
+            "forceFreshConnect: $reason (connecting=$wasConnecting " +
+                "consecutiveTimeouts=$consecutiveConnectTimeouts)",
+        )
+        cancelConnectJob()
+        watch.cancelRetry()
+        if (wasConnecting || consecutiveConnectTimeouts > 0) resetAppRemote(reason)
+        connectIfPossible()
     }
 
     private fun handleBlankClientId() {
@@ -450,7 +510,8 @@ internal class SpotifyAppRemotePlayer(
     }
 
     private suspend fun onConnected(connected: SpotifyAppRemote) {
-        Log.d(tag, "connectIfPossible: connected")
+        Log.d(tag, "connectIfPossible: connected (after $consecutiveConnectTimeouts timeouts)")
+        consecutiveConnectTimeouts = 0
         watch.onConnected()
         webBridge.exitWebMode()
         webBridge.refreshPlayingOn()

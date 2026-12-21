@@ -72,8 +72,8 @@ void main() {
     }
   }
 
-  // The bar alone in list loop (the play-mode glyph quiet) and in shuffle (primary, the dot under it), at the
-  // narrowest shell (no volume slider) and at 1280.
+  // The bar alone in every play mode (YOI-153: shuffle and repeat, each primary with the dot under it while on),
+  // at the narrowest shell (no volume slider) and at 1280.
   for (final size in const [Size(960, 640), Size(1280, 800)]) {
     for (final brightness in Brightness.values) {
       final tag = '${size.width.toInt()}x${size.height.toInt()}-${brightness.name}';
@@ -82,9 +82,11 @@ void main() {
         await seekForRender(tester, app);
         final bar = find.byType(DesktopPlayerBar);
         await captureDesktopPart(tester, app.boundary, bar, 'bar-only-$tag-loop');
-        fire(app.player.setMode(PlayMode.shuffle));
-        await desktopFrames(tester, 40);
-        await captureDesktopPart(tester, app.boundary, bar, 'bar-only-$tag-shuffle');
+        for (final mode in PlayMode.values) {
+          fire(app.player.setMode(mode));
+          await desktopFrames(tester, 40);
+          await captureDesktopPart(tester, app.boundary, bar, 'bar-only-$tag-${mode.name}');
+        }
         await finishDesktopApp(tester, app);
       });
     }
