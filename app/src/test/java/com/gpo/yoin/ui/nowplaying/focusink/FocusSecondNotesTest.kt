@@ -62,6 +62,24 @@ class FocusSecondNotesTest {
         assertTrue(lines.any { it.y > frame.row1 })
     }
 
+    @Test
+    fun should_showWholePhrasesWithoutAMask_onPortraitPhones() {
+        val phone = focusStageGeometry(400f, 890f, false, 40f, 320f, 694f, 813f, 428f, 813f, 0f, 0f).frame
+        assertTrue(phone.wholePhraseEntry)
+        assertEquals(1f, focusLyricCut(798f, phone, 0f), 0f)
+        assertEquals(0f, focusLyricCut(734f, phone, 1f), 0f)
+        val wrapped = metrics.mapIndexed { i, m -> if (i == 7) m.copy(heightDp = 2 * lh) else m }
+        fun lines(sec: Double) = focusLineStates(clock, wrapped, phone, sec)
+        assertTrue(lines(6.0).none { it.index == 7 })
+        assertTrue(lines(8.5).any { it.index == 7 && it.entry > 0f })
+        for (tick in 60..120) {
+            for (line in lines(tick / 10.0).filter { it.rel > 0 && it.opacityIn > 0f }) {
+                assertTrue(line.y + wrapped[line.index].heightDp * line.scale <= phone.winBottom)
+            }
+        }
+        assertTrue(lines(10.0).any { it.index == 7 && it.opacityIn == 1f })
+    }
+
     // ---- 3. the song's end, as Now Playing's list ends ----
 
     @Test

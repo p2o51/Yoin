@@ -560,6 +560,8 @@ fun focusLyricCut(yDp: Float, frame: FocusLyricFrame, controlsShown: Float): Flo
  * stretch — never a hard cut above the controls. (y where they are gone, how much, the fade's length; dp.)
  */
 fun focusLyricCutLine(frame: FocusLyricFrame): FloatArray {
+    // Keep a positive shader span even with zero mask strength (smoothstep requires distinct edges).
+    if (frame.wholePhraseEntry) return floatArrayOf(frame.winBottom, 0f, 1f)
     val end = frame.winBottom - 4f
     val win = frame.winBottom - frame.winTop
     // (a window of two lines — the big square cover's — keeps a short fade at the title: there is no room)
@@ -876,7 +878,7 @@ fun focusStageGeometry(
             lyricWidth = lyricWidthDp,
             // the big-cover layouts: as many lines as fit between the cover's foot and the title (at least
             // the line just sung and the current one; the transport's cut clears the controls while shown)
-            // YOI-47 (51): every column now runs on down to just above the title, fading out toward it
+            wholePhraseEntry = widthDp < FocusSpineMinWindow && heightDp > widthDp,
             emergeAt = if (withSpine) titleDp - FocusTitleClearance else titleDp - FocusTitleRunOn,
         ),
     )

@@ -114,6 +114,8 @@ data class FocusLyricFrame(
      * lines as fit"); the transport's cut still clears the controls while they show.
      */
     val emergeAt: Float = Float.NaN,
+    /** Admit a complete phrase through its own ink animation instead of masking its bottom rows. */
+    val wholePhraseEntry: Boolean = false,
 )
 
 /** The song's clock for the lyrics: which line is current and when every line started. */
@@ -350,8 +352,9 @@ fun focusLineStates(
         var opIn = 1.0
         if (rel > frame.ahead) continue
         if (rel >= 1) {
-            val inNow = !yb.isNaN() && yb < emerge
-            val wasIn = !ya.isNaN() && ya < emerge
+            val limit = if (frame.wholePhraseEntry) emerge - hdp(i) * sR else emerge
+            val inNow = yb < limit
+            val wasIn = ya < limit
             if (!inNow) continue
             var age = Double.POSITIVE_INFINITY
             if (!wasIn) {
@@ -360,7 +363,7 @@ fun focusLineStates(
                 for (m in 1..2) {
                     val sb = stackAt(idx - m).at(idx - m, i)
                     val sa = stackAt(idx - m - 1).at(idx - m - 1, i)
-                    if (!sb.isNaN() && sb < emerge && !(!sa.isNaN() && sa < emerge)) {
+                    if (sb < limit && !(sa < limit)) {
                         age = since(idx - m)
                         break
                     }
@@ -370,6 +373,10 @@ fun focusLineStates(
                 val x = age / FocusInkParams.EnDur
                 enP = (1 - sstep(0.0, 1.0, x)).pow(1.3)
                 opIn = sstep(0.0, 0.25, x)
+            }
+            if (frame.wholePhraseEntry) {
+                // While scrolling, keep the entire incoming block together until it clears the title.
+                opIn *= sstep(0.0, FocusTitleRunOn.toDouble(), (frame.winBottom - y - hdp(i) * sR).toDouble())
             }
         } else if (rel == 0 && frame.ahead == 0 && idx >= 1 && !reducedMotion && into < FocusInkParams.EnDur) {
             // no line waits below: the new current one gathers out of the pool as it becomes current
