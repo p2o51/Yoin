@@ -607,12 +607,8 @@ private fun PlayMode.repeatDescription(): String = when {
  * symbols' travel share one spatial spring; colours ride the effects spring. A segment lights up
  * (`primary`) when its axis leaves the default; the circle lights up for any mode but repeat all.
  * The repeat segment steps all → one → off ([PlayMode.nextRepeat]); repeat off draws its symbol
- * struck through, split or not (owner 2026-10-21).
- *
- * [plain] (the desktop playback bar, owner 2026-12-04, as the Mac app): merged, the symbol stands
- * bare, no circle behind it, `onSurfaceVariant` on repeat all and `primary` with a 4dp dot under
- * it for any other mode (Spotify's lit toggle); split, the segments' containers fade in as they
- * part, so the two halves still read as two keys.
+ * struck through, split or not (owner 2026-10-21). The desktop playback bar has two keys of its
+ * own instead (YOI-153, DesktopPlayerBar).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -627,7 +623,6 @@ internal fun PlayModeButton(
     splitState: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
     // Taps all the way round the cycle split it once, to show it can (PlayModeCycle).
     showSplitOnFullCycle: Boolean = false,
-    plain: Boolean = false,
     onShowedSplit: () -> Unit = {},
 ) {
     val haptics = rememberYoinHaptics()
@@ -681,14 +676,8 @@ internal fun PlayModeButton(
             else -> SymbolPlayMode.RepeatAll
         },
     )
-    val leftColors = playModeColors(leftLit, plainBy = if (plain) 1f - f else 0f)
-    val rightColors = playModeColors(rightLit, plainBy = if (plain) 1f - f else 0f)
-    // Plain and merged, a mode other than repeat all is lit by a dot under the symbol.
-    val dot by animateFloatAsState(
-        targetValue = if (plain && playMode != PlayMode.RepeatAll) 1f else 0f,
-        animationSpec = YoinMotion.defaultEffectsSpec(),
-        label = "playModeDot",
-    )
+    val leftColors = playModeColors(leftLit)
+    val rightColors = playModeColors(rightLit)
 
     val label = stringResource(R.string.np_cd_play_mode)
     val state = playMode.stateDescription()
@@ -814,24 +803,8 @@ internal fun PlayModeButton(
                     .repeatOffSlash(slash * f, rightColors.second, rightColors.first),
             )
         }
-        val dotAlpha = dot * (1f - f)
-        if (dotAlpha > 0f) {
-            val dotColor = MaterialTheme.colorScheme.primary
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .offset { IntOffset(0, ((glyph + PlayModeDotSize) / 2 + PlayModeDotGap).roundToPx()) }
-                    .size(PlayModeDotSize)
-                    .graphicsLayer { alpha = dotAlpha }
-                    .background(dotColor, CircleShape),
-            )
-        }
     }
 }
-
-/** The plain button's lit dot ([PlayModeButton]'s `plain`): its size and its gap under the symbol. */
-private val PlayModeDotSize = 4.dp
-private val PlayModeDotGap = 2.dp
 
 /**
  * A diagonal stroke across a play-mode symbol for repeat off, [progress] of it drawn from the
@@ -896,11 +869,9 @@ private fun PlayModeHalf(
 
 /**
  * Container and symbol colours for a lit (`primary`) or resting (`tertiaryContainer`) part.
- * [plainBy] 1: the plain button at rest, no container and a bare symbol (`primary` lit, else
- * `onSurfaceVariant`); between, the way to the split segments' colours.
  */
 @Composable
-private fun playModeColors(lit: Boolean, plainBy: Float = 0f): Pair<Color, Color> {
+private fun playModeColors(lit: Boolean): Pair<Color, Color> {
     val container by animateColorAsState(
         targetValue = if (lit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiaryContainer,
         animationSpec = YoinMotion.defaultEffectsSpec(),
@@ -911,14 +882,7 @@ private fun playModeColors(lit: Boolean, plainBy: Float = 0f): Pair<Color, Color
         animationSpec = YoinMotion.defaultEffectsSpec(),
         label = "playModeContent",
     )
-    val bare by animateColorAsState(
-        targetValue = if (lit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = YoinMotion.defaultEffectsSpec(),
-        label = "playModeBare",
-    )
-    val by = plainBy.coerceIn(0f, 1f)
-    if (by == 0f) return container to content
-    return container.copy(alpha = container.alpha * (1f - by)) to androidx.compose.ui.graphics.lerp(content, bare, by)
+    return container to content
 }
 
 private fun PlayMode.toSymbol(): SymbolPlayMode = when (this) {

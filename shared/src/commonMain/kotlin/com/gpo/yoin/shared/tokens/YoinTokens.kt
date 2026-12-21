@@ -87,6 +87,33 @@ object YoinTokens {
     }
 
     /**
+     * The cover a playlist (or Blend) without artwork wears: its name's first letter or digit on a face in one of
+     * the theme's container colours (YOI-146; Android LetterCover.kt, the 新建 sheet's live cover NewNameCover.kt).
+     * Tone 0 is the empty name's face (secondaryContainer); tones 1–3 are primary / tertiary / secondary container
+     * faces, each with its own container under a playlist's Ghostish backdrop (Android letterCoverColors).
+     */
+    object LetterCover {
+        /** The letter's size, a share of the face's side. */
+        const val LETTER_FRACTION = 0.5
+
+        /** The kind glyph's size on a face with no letter (an empty name, or one of emoji only). */
+        const val GLYPH_FRACTION = 0.42
+
+        /** How many tones a letter picks from (tone 0, no letter, aside). */
+        const val TONES = 3
+
+        /**
+         * The tone of a cover whose letter is [letter] (the name's first letter or digit, title case): 0 for none,
+         * else 1..[TONES] by its lowercase first code unit, so every platform picks the same, and neighbouring letters
+         * (a, b, c) take different tones.
+         */
+        fun tone(letter: String): Int {
+            val first = letter.lowercase().firstOrNull() ?: return 0
+            return 1 + first.code % TONES
+        }
+    }
+
+    /**
      * Now Playing: the phone column's component sizes and the height budget's
      * slots (NowPlayingBudget.kt, NowPlayingMetrics.kt, NowPlayingScreen.kt;
      * iOS NowPlayingView). `*_NOMINAL` is a slot's resting height, `*_MIN`

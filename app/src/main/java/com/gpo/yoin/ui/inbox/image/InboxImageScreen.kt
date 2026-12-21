@@ -409,12 +409,8 @@ private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageA
         Spacer(Modifier.height(12.dp))
         Text(quiet, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
     }
-    // The names read but not looked for (no account could be asked): the names, then the way on.
-    val unlooked = state.unlooked
-    if (unlooked.isNotEmpty()) {
-        Spacer(Modifier.height(8.dp))
-        unlooked.forEach { song -> NotFoundRow(song, actions) }
-    }
+    // The names read but not looked for (no account could be asked): the way on first, where it shows without a
+    // scroll under a tall picture, then the names.
     when (state.lookupTrouble) {
         ImageLookupTrouble.NoAccount -> {
             Spacer(Modifier.height(12.dp))
@@ -429,10 +425,16 @@ private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageA
             Spacer(Modifier.height(4.dp))
             QuietButton(YoinSymbols.Refresh, stringResource(R.string.inbox_image_look_again), onClick = actions::lookAgain)
         }
-        null -> if (state.reading == InboxImageReading.Done && state.songs.isNotEmpty() && found.isEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            QuietButton(YoinSymbols.Refresh, stringResource(R.string.inbox_image_look_again), onClick = actions::lookAgain)
-        }
+        null -> Unit
+    }
+    val unlooked = state.unlooked
+    if (unlooked.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        unlooked.forEach { song -> NotFoundRow(song, actions) }
+    }
+    if (state.lookupTrouble == null && state.reading == InboxImageReading.Done && state.songs.isNotEmpty() && found.isEmpty()) {
+        Spacer(Modifier.height(4.dp))
+        QuietButton(YoinSymbols.Refresh, stringResource(R.string.inbox_image_look_again), onClick = actions::lookAgain)
     }
     if (!wordsFirst) {
         Spacer(Modifier.height(16.dp))

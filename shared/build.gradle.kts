@@ -79,3 +79,17 @@ kotlin {
         }
     }
 }
+
+// The 潮汐码 degradation bench (YOI-146, TideCodeHarnessTest): off unless asked for, e.g.
+// ./gradlew :shared:jvmTest --tests '*TideCodeHarnessTest*' -Pyoin.tidecodeReport=$PWD/build/tidecode
+tasks.named<Test>("jvmTest") {
+    systemProperty("java.awt.headless", "true")
+    providers.gradleProperty("yoin.tidecodeReport").orNull?.let { systemProperty("tidecode.report", it) }
+    providers.gradleProperty("yoin.tidecodeTrials").orNull?.let { systemProperty("tidecode.trials", it) }
+    // The real-image bench (TideRealImageTest, docs/tidecode-prototype.md "Real-image test").
+    providers.gradleProperty("yoin.tidecodeReal").orNull?.let { systemProperty("tidecode.real", it) }
+    providers.gradleProperty("yoin.tidecodeThreads").orNull?.let { systemProperty("tidecode.threads", it) }
+    providers.gradleProperty("yoin.tidecodeTrace").orNull?.let { systemProperty("tidecode.trace", it) }
+    providers.gradleProperty("yoin.tidecodeOnly").orNull?.let { systemProperty("tidecode.only", it) }
+    providers.gradleProperty("yoin.tidecodeResults").orNull?.let { systemProperty("tidecode.results", it) }
+}

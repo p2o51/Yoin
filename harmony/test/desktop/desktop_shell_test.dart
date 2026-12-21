@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsProperties;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/desktop/desktop_layout.dart';
@@ -130,47 +131,72 @@ void main() {
       await finishDesktopApp(tester, app);
     });
 
-    testWidgets('should_stepThePlayMode_when_playModeKeyTapped', (tester) async {
+    testWidgets('should_stepOneAxisEach_when_shuffleAndRepeatKeysTapped', (tester) async {
       final app = await pumpDesktopApp(tester);
-      await tester.tap(find.byKey(const ValueKey('desktop-bar-play-mode')));
+      await tester.tap(find.byKey(const ValueKey('desktop-bar-shuffle')));
       await desktopFrames(tester, 10);
       expect(app.player.calls, contains('setMode:shuffle'), reason: 'list loop → shuffle');
+      app.player.calls.clear();
+      await tester.tap(find.byKey(const ValueKey('desktop-bar-repeat')));
+      await desktopFrames(tester, 10);
+      expect(app.player.calls, contains('setMode:shuffleRepeatOne'), reason: 'repeat all → one, shuffle kept');
+      app.player.calls.clear();
+      await tester.tap(find.byKey(const ValueKey('desktop-bar-repeat')));
+      await desktopFrames(tester, 10);
+      expect(app.player.calls, contains('setMode:shuffleRepeatOff'), reason: 'repeat one → off');
+      app.player.calls.clear();
+      await tester.tap(find.byKey(const ValueKey('desktop-bar-shuffle')));
+      await desktopFrames(tester, 10);
+      expect(app.player.calls, contains('setMode:repeatOff'), reason: 'shuffle off, repeat kept');
+      app.player.calls.clear();
+      await tester.tap(find.byKey(const ValueKey('desktop-bar-repeat')));
+      await desktopFrames(tester, 10);
+      expect(app.player.calls, contains('setMode:repeatAll'), reason: 'repeat off → all');
       await finishDesktopApp(tester, app);
     });
 
-    testWidgets('should_showABareGlyphLitWithADot_when_modeLeavesListLoop', (tester) async {
+    testWidgets('should_showBareGlyphsLitWithADot_when_shuffledOrRepeating', (tester) async {
       final app = await pumpDesktopApp(tester);
-      final key = find.byKey(const ValueKey('desktop-bar-play-mode'));
-      final colors = Theme.of(tester.element(key)).colorScheme;
-      expect(tester.getSize(key), const Size.square(DesktopShellTokens.barPlayMode), reason: 'the bar\'s 32 box');
-      expect(
-        find.descendant(
-          of: key,
-          matching: find.byWidgetPredicate(
-            (w) =>
-                w is DecoratedBox &&
-                w.decoration is BoxDecoration &&
-                (w.decoration as BoxDecoration).borderRadius != null &&
-                (w.decoration as BoxDecoration).color != Colors.transparent,
-          ),
-        ),
-        findsNothing,
-        reason: 'no circle or segments behind the glyph',
-      );
-      double dotAlpha() => tester
-          .widget<Opacity>(
-            find.descendant(of: find.byKey(const ValueKey(('play-mode-dot', 'start'))), matching: find.byType(Opacity)),
-          )
+      final shuffle = find.byKey(const ValueKey('desktop-bar-shuffle'));
+      final repeat = find.byKey(const ValueKey('desktop-bar-repeat'));
+      final colors = Theme.of(tester.element(shuffle)).colorScheme;
+      expect(tester.getSize(shuffle), const Size.square(DesktopShellTokens.barModeKey), reason: 'the bar\'s 32 box');
+      expect(tester.getSize(repeat), const Size.square(DesktopShellTokens.barModeKey));
+      expect(tester.getTopRight(shuffle).dx, lessThanOrEqualTo(tester.getTopLeft(repeat).dx), reason: 'shuffle, then repeat');
+      double dot(Finder key) => tester
+          .widget<Opacity>(find.descendant(of: key, matching: find.byKey(const ValueKey('desktop-bar-mode-dot'))))
           .opacity;
-      Color glyph() => tester.widget<Icon>(find.descendant(of: key, matching: find.byType(Icon))).color!;
-      expect(dotAlpha(), 0, reason: 'list loop: no dot');
-      expect(glyph(), isSameColorAs(colors.onSurfaceVariant));
-      expect(find.descendant(of: key, matching: find.bySemanticsLabel('Play mode')), findsOneWidget);
+      Color glyph(Finder key) => tester.widget<Icon>(find.descendant(of: key, matching: find.byType(Icon))).color!;
+      // List loop: shuffle quiet, repeat lit.
+      expect(dot(shuffle), 0);
+      expect(glyph(shuffle), isSameColorAs(colors.onSurfaceVariant));
+      expect(dot(repeat), closeTo(1, 0.01));
+      expect(glyph(repeat), isSameColorAs(colors.primary));
+      SemanticsProperties said(Finder key) => tester
+          .widget<Semantics>(
+            find.descendant(
+              of: key,
+              matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.button == true),
+            ),
+          )
+          .properties;
+      expect(said(shuffle).label, 'Shuffle');
+      expect(said(shuffle).toggled, isFalse);
+      expect(said(repeat).label, 'Repeat');
+      expect(said(repeat).value, 'Repeat all');
 
-      await tester.tap(key);
+      await tester.tap(shuffle);
       await desktopFrames(tester, 40);
-      expect(dotAlpha(), closeTo(1, 0.01), reason: 'shuffle: the dot');
-      expect(glyph(), isSameColorAs(colors.primary));
+      expect(dot(shuffle), closeTo(1, 0.01), reason: 'shuffle: the dot');
+      expect(glyph(shuffle), isSameColorAs(colors.primary));
+      expect(said(shuffle).toggled, isTrue);
+      await tester.tap(repeat);
+      await desktopFrames(tester, 40);
+      await tester.tap(repeat);
+      await desktopFrames(tester, 40);
+      expect(dot(repeat), closeTo(0, 0.01), reason: 'repeat off: quiet');
+      expect(said(repeat).value, 'Repeat off');
+      expect(glyph(repeat), isSameColorAs(colors.onSurfaceVariant));
       await finishDesktopApp(tester, app);
     });
 
@@ -195,12 +221,13 @@ void main() {
     testWidgets('should_putControlsLeftAndTheSongRight_when_laidOut', (tester) async {
       final app = await pumpDesktopApp(tester);
       double x(Finder f) => tester.getCenter(f).dx;
-      // Left: the play key and NEXT, the play-mode key at the row's end, PREVIOUS under PLAY, the volume.
+      // Left: the play key and NEXT, shuffle and repeat at the row's end, PREVIOUS under PLAY, the volume.
       final play = x(find.byKey(const ValueKey('desktop-bar-play')));
       final next = x(find.byKey(const ValueKey('desktop-bar-next')));
-      final mode = x(find.byKey(const ValueKey('desktop-bar-play-mode')));
+      final shuffle = x(find.byKey(const ValueKey('desktop-bar-shuffle')));
+      final repeat = x(find.byKey(const ValueKey('desktop-bar-repeat')));
       final volume = x(find.byKey(const ValueKey('desktop-bar-mute')));
-      expect([play, next, mode, volume], orderedEquals([play, next, mode, volume]..sort()));
+      expect([play, next, shuffle, repeat, volume], orderedEquals([play, next, shuffle, repeat, volume]..sort()));
       expect(
         tester.getCenter(find.byKey(const ValueKey('desktop-bar-previous'))).dy,
         greaterThan(tester.getCenter(find.byKey(const ValueKey('desktop-bar-play'))).dy),

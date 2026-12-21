@@ -1894,37 +1894,6 @@ private fun AlbumGridItem(
     )
 }
 
-@Composable
-internal fun CreatePlaylistDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (name: String) -> Unit,
-) {
-    var name by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.library_playlist_dialog_title)) },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.library_playlist_name_label)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(name.trim()) },
-                enabled = name.trim().isNotEmpty(),
-                modifier = Modifier.handPointer(enabled = name.trim().isNotEmpty()),
-            ) { Text(stringResource(R.string.library_playlist_create)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.handPointer()) { Text(stringResource(R.string.library_playlist_cancel)) }
-        },
-    )
-}
-
 /** One playlist as Library and Search list it; [trailingContent] at the row's end (a picker's add button). */
 @Composable
 internal fun PlaylistListItem(
@@ -1956,6 +1925,7 @@ internal fun PlaylistListItem(
                 modifier = Modifier.size(48.dp).seamDissolve(),
                 shape = YoinArtworkShapes.Thumb,
                 fallbackIcon = YoinSymbols.Playlist,
+                fallbackName = playlist.name,
                 // Full-bleed: the sub-1f fractions were placeholders for the
                 // removed animated backdrop shape and just left ghost margins.
                 fillFraction = 1f,

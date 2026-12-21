@@ -38,13 +38,14 @@ class NowPlayingPresentationTest {
     }
 
     @Test
-    fun should_enterAsBefore_when_theHalfScreenStateIsGone() {
-        // The open motion is unchanged by YOI-146: a tall Wide window's full player by the end edge,
-        // everything else from the bottom.
-        assertTrue(nowPlayingEntersFromEnd(NowPlayingPresentation.DualPane, LayoutMode.Wide, true, 1280.dp))
-        assertFalse(nowPlayingEntersFromEnd(NowPlayingPresentation.Enlarged, LayoutMode.Medium, true, 800.dp))
-        assertFalse(nowPlayingEntersFromEnd(NowPlayingPresentation.Landscape, LayoutMode.Wide, false, 1200.dp))
-        assertFalse(nowPlayingEntersFromEnd(NowPlayingPresentation.Phone, LayoutMode.Compact, true, 411.dp))
+    fun should_keepTheCoverMorph_when_tabletLandscapeRisesFromTheBottom() {
+        // YOI-151: a 1280×800 landscape tablet's player rises from the bottom like the phone's (the
+        // entrance is the same on every window, see MotionGuardrailTest); the pill's cover still
+        // flies into the two-column player, both ends agreeing through the open and the close.
+        val dualPane = nowPlayingFullPresentation(LayoutMode.Wide, 1280.dp, 800.dp)
+        val latch = PillMorphLatch(expanded = false, presentation = dualPane)
+        assertEquals(PillMorph.Cover, latch.morphFor(expanded = true, presentation = dualPane))
+        assertEquals(PillMorph.Cover, latch.morphFor(expanded = false, presentation = dualPane))
     }
 
     @Test

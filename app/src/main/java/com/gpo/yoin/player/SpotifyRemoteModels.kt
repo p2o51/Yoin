@@ -130,16 +130,37 @@ internal interface SpotifyConnectWeb {
  * production, or a test double in unit tests.
  */
 internal interface AppRemoteConnector {
-    fun connect(context: Context, params: ConnectionParams, listener: Connector.ConnectionListener)
+    /**
+     * Starts a connect. The SDK hands out no [SpotifyAppRemote] until the handshake finishes, so
+     * the returned handle is the only way to tear down a bind Spotify never answers.
+     */
+    fun connect(
+        context: Context,
+        params: ConnectionParams,
+        listener: Connector.ConnectionListener,
+    ): AppRemotePendingConnect
 
     fun disconnect(remote: SpotifyAppRemote)
+
+    /** Hard reset: tears down every abandoned connect that may still hold a bind to Spotify's service. */
+    fun resetPendingConnects()
 
     object Sdk : AppRemoteConnector {
         override fun connect(context: Context, params: ConnectionParams, listener: Connector.ConnectionListener) =
             SpotifyAppRemoteCompat.connect(context, params, listener)
 
         override fun disconnect(remote: SpotifyAppRemote) = SpotifyAppRemote.disconnect(remote)
+
+        override fun resetPendingConnects() {
+            SpotifyAppRemoteCompat.abortAbandonedConnects(reason = "hard reset")
+        }
     }
+}
+
+/** A connect [AppRemoteConnector.connect] started that hasn't delivered a connected remote yet. */
+internal fun interface AppRemotePendingConnect {
+    /** Unbinds whatever the attempt opened; a no-op once it has connected. Safe to call more than once. */
+    fun abort()
 }
 
 /** Tracks an in-flight start request until Spotify confirms playback of [track]. */
