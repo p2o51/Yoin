@@ -164,22 +164,6 @@ fun nowPlayingFullPresentation(layoutMode: LayoutMode, windowWidth: Dp, windowHe
         else -> NowPlayingPresentation.Phone
     }
 
-/**
- * Whether the player enters and leaves by the END edge rather than rising from the bottom: the full
- * window on a tall window from [NowPlayingStage.WIDE_MIN_WIDTH] (tablet landscape, desktop), as it did
- * when it shared the old side panel's container. Kept as it was on purpose (YOI-146 removed only the
- * half-screen state; the open motion is redone separately).
- */
-fun nowPlayingEntersFromEnd(
-    presentation: NowPlayingPresentation,
-    layoutMode: LayoutMode,
-    heightAtLeastMedium: Boolean,
-    windowWidth: Dp,
-): Boolean = (presentation == NowPlayingPresentation.Enlarged || presentation == NowPlayingPresentation.DualPane) &&
-    layoutMode == LayoutMode.Wide &&
-    NowPlayingStage.isWide(windowWidth.value) &&
-    heightAtLeastMedium
-
 /** The live window width in dp (never `LocalConfiguration.screenWidthDp`). */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
