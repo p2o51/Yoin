@@ -89,6 +89,16 @@ class FocusInkTransitionTest {
     }
 
     @Test
+    fun should_alignPortraitAboutWithTheArtistAfterPlacement() {
+        assertEquals(null, focusPortraitAbout(Float.NaN, 800f, 400f))
+        assertEquals(null, focusPortraitAbout(44f, Float.NaN, 400f))
+        val rect = focusPortraitAbout(44f, 800f, 400f)!!
+        assertEquals(44f, rect[0], 0f)
+        assertEquals(312f, rect[2], 0f)
+        assertEquals(792f, rect[3], 0f)
+    }
+
+    @Test
     fun should_keepThePhoneFullBleed_andTheLyricsRoomOnNearSquareWindows() {
         val phone = focusStageGeometry(412f, 915f, false, 28f, 356f, 694f, 813f, Float.NaN, Float.NaN, 0f, 0f)
         assertTrue(phone.coverFull.contentEquals(floatArrayOf(0f, 0f, 412f, 412f)))

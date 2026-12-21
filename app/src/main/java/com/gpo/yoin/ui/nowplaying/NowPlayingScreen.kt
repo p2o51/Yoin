@@ -1773,7 +1773,15 @@ private fun CompactPlayingContent(
         val focusIdleShown =
             (focusIdleAmount(focusIdleProgress, immersiveProgress) * (1f - detailProgress)).coerceIn(0f, 1f)
         // Focus v15: the ink lyrics stay clear of the transport while it shows (Rebecca's review, YOI-31)
-        SideEffect { focusInkHost?.controlsShown = 1f - focusIdleShown }
+        SideEffect {
+            focusInkHost?.controlsShown = 1f - focusIdleShown
+            // Portrait keeps its cover at the top. Only the empty lyric space becomes About.
+            focusInkHost?.aboutShown = if (maxHeight > maxWidth && !hasSyncedLyrics) {
+                focusIdleShown * (1f - linePresence)
+            } else {
+                0f
+            }
+        }
         val focusLyricInset = budget.focusLyricInset * compactFocusProgress
         // Awake, the lyrics fade out just above the transport; at ease it
         // fades and the lyrics run on through its whole slot to the title,
@@ -2553,7 +2561,11 @@ private fun CompactPlayingContent(
                         oneLine = budget.heroOneLine,
                         modifier = Modifier
                             .padding(horizontal = horizontalPadding)
-                            .onGloballyPositioned { c -> focusInkHost?.titleTop = c.positionInRoot().y },
+                            .onGloballyPositioned { c ->
+                                val position = c.positionInRoot()
+                                focusInkHost?.titleTop = position.y
+                                focusInkHost?.titleLeft = position.x
+                            },
                     )
 
                     StageHeightSlot(
@@ -6979,14 +6991,18 @@ private fun FocusInkAbout(host: FocusInkHost, state: NowPlayingUiState.Playing, 
     val up by remember(host) { derivedStateOf { host.poolActive && host.stageProgress > 0.001f } }
     if (!up) return
     val credits = rememberNowPlayingSpineItems(state, aboutUiState)
-    val items = remember(credits) { credits.sortedBy { it.label.length + it.value.length } }
+    val portrait = !host.twoColumn
+    val items = remember(credits, portrait) {
+        // The fallback repeats the artist and title already printed just below.
+        if (portrait) credits.filter { it.label.isNotBlank() } else credits.sortedBy { it.label.length + it.value.length }
+    }
     if (items.isEmpty()) return
     val style = MaterialTheme.typography.labelLarge
     val lineDp = with(LocalDensity.current) { style.lineHeight.toDp() } + FocusAboutLineGap
-    val rows = ((rect[3] - rect[1]).dp / (lineDp + FocusWetPadV * 2)).toInt().coerceIn(1, FocusAboutMaxRows)
+    val rows = if (portrait) 1 else ((rect[3] - rect[1]).dp / (lineDp + FocusWetPadV * 2)).toInt().coerceIn(1, FocusAboutMaxRows)
     val pages = (items.size + rows - 1) / rows
-    var page by remember(state.songId) { mutableIntStateOf(0) }
-    LaunchedEffect(state.songId, pages) {
+    var page by remember(state.songId, portrait) { mutableIntStateOf(0) }
+    LaunchedEffect(state.songId, portrait, pages) {
         if (pages < 2) return@LaunchedEffect
         while (true) {
             delay(FocusAboutPageMs)

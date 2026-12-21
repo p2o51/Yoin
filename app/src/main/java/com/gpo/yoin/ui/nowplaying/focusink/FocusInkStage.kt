@@ -138,6 +138,7 @@ class FocusInkHost {
     /** Root px, written on layout, read per frame (plain fields: no recomposition per frame). */
     var controlsTop = Float.NaN
     var titleTop = Float.NaN
+    var titleLeft = Float.NaN
     var lyricsTop = Float.NaN
     var lyricsBottom = Float.NaN
     var lyricsLeft = Float.NaN
@@ -168,7 +169,7 @@ class FocusInkHost {
     var spine by mutableStateOf<FloatArray?>(null)
 
     /**
-     * Two columns: the About facts under the cover (stage dp: x, top, width, bottom — clear of the app's
+     * The About facts above the artist (stage dp: x, top, width, bottom — clear of the app's
      * title), or null. They show by [aboutShown].
      */
     var aboutBlock by mutableStateOf<FloatArray?>(null)
@@ -1345,7 +1346,12 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         )
         val sp = geo.spine
         if (!(sp?.contentEquals(host.spine) ?: (host.spine == null))) host.spine = sp
-        val ab = geo.about?.let { t ->
+        val portraitAbout = if (!host.twoColumn && hDp > wDp && sp == null && host.aboutShown > 0f) {
+            focusPortraitAbout(dp(host.titleLeft, origin.x), dp(host.titleTop, origin.y), wDp)
+        } else {
+            null
+        }
+        val ab = portraitAbout ?: geo.about?.let { t ->
             val titleTop = dp(host.titleTop, origin.y)
             val end = if (titleTop.isNaN()) hDp - 120f else titleTop - 8f
             if (end - t[1] < 24f) null else floatArrayOf(t[0], t[1], t[2], end)

@@ -727,6 +727,12 @@ const val FocusTwoLinesDp = 150f
 /** From the big cover's foot to the window top (dp): the line just sung rests on the dissolve's tail. */
 const val FocusBigCoverLyricGap = 8f
 
+/** Match the single column hero's actual margins, including narrow and inset windows. */
+internal fun focusPortraitAbout(left: Float, top: Float, width: Float): FloatArray? {
+    if (!left.isFinite() || !top.isFinite() || left < 0f || width <= 2f * left || top < 64f) return null
+    return floatArrayOf(left, top - 64f, width - 2f * left, top - 8f)
+}
+
 /** Two columns: About shares the title's left edge. */
 const val FocusAboutX = 24f
 
