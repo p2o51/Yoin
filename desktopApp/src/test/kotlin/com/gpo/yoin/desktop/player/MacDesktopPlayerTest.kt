@@ -369,12 +369,4 @@ class MacDesktopPlayerTest {
         player.play(mixed, 2)
         assertEquals(0.4f, player.state.value.volume)
     }
-
-    @Test
-    fun playModeStepsLikeAndroid() {
-        assertEquals(PlayMode.SHUFFLE, PlayMode.REPEAT_ALL.next())
-        assertEquals(PlayMode.SHUFFLE_REPEAT_ONE, PlayMode.SHUFFLE.next())
-        assertEquals(PlayMode.REPEAT_ONE, PlayMode.SHUFFLE_REPEAT_ONE.next())
-        assertEquals(PlayMode.REPEAT_ALL, PlayMode.REPEAT_ONE.next())
-    }
 }

@@ -53,18 +53,29 @@ internal class SpotifyRemoteSession(
     val isConnected: Boolean
         get() = current?.isConnected == true
 
-    /** Opens an App Remote IPC connection, disconnecting any leaked remote if cancelled in flight. */
+    /**
+     * Opens an App Remote IPC connection. Cancelled in flight (a timed-out attempt, Yoin leaving
+     * the screen), it aborts the attempt so its half-open bind to Spotify's service can't linger,
+     * and disconnects a remote that still arrives late.
+     */
     suspend fun connect(
         context: Context,
         clientId: String,
     ): SpotifyAppRemote = suspendCancellableCoroutine { continuation ->
         val completed = AtomicBoolean(false)
+        var pending: AppRemotePendingConnect? = null
+        continuation.invokeOnCancellation {
+            if (!completed.get()) {
+                Log.d(tag, "connect: given up before Spotify answered, tearing down the pending bind")
+                pending?.abort()
+            }
+        }
         // Reuse the PKCE OAuth redirect URI so App Remote matches the whitelisted Dashboard URI.
         val params = ConnectionParams.Builder(clientId)
             .setRedirectUri(SpotifyAuthConfig.REDIRECT_URI)
             .showAuthView(true)
             .build()
-        appRemote.connect(
+        pending = appRemote.connect(
             context,
             params,
             object : Connector.ConnectionListener {
@@ -88,6 +99,14 @@ internal class SpotifyRemoteSession(
                 }
             },
         )
+        // Cancelled before the handle existed: the cancellation handler above had nothing to abort.
+        if (continuation.isCancelled && !completed.get()) pending?.abort()
+    }
+
+    /** Hard reset: drops the cached remote and its subscriptions and unbinds every abandoned connect. */
+    fun reset() {
+        disconnect()
+        appRemote.resetPendingConnects()
     }
 
     /** Adopts [connected] as the active remote and subscribes to both state and context streams. */

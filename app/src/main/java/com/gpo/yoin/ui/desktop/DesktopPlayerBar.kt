@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -98,6 +99,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,8 +114,10 @@ import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.toPath
 import com.gpo.yoin.R
 import com.gpo.yoin.player.PlayMode
+import com.gpo.yoin.symbols.SymbolPlayMode
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.symbols.rememberFavoriteSymbolPainter
+import com.gpo.yoin.symbols.rememberPlayModeSymbolPainter
 import com.gpo.yoin.symbols.rememberPlayPauseSymbolPainter
 import com.gpo.yoin.ui.component.ColumnBarFill
 import com.gpo.yoin.ui.component.ColumnBarLabel
@@ -126,7 +131,6 @@ import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
-import com.gpo.yoin.ui.nowplaying.PlayModeButton
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
@@ -153,7 +157,7 @@ internal data class DesktopNowPlaying(
     val canAddToPlaylist: Boolean = false,
 )
 
-/** Which of the bar's tools are lit, and the play mode its play-mode key shows. */
+/** Which of the bar's tools are lit, and the play mode its shuffle and repeat keys show. */
 @Immutable
 internal data class DesktopBarTools(
     val focusOpen: Boolean = false,
@@ -200,6 +204,8 @@ internal object DesktopBarTags {
     const val RATE_LABEL = "desktopBar.rateLabel"
     const val COVER = "desktopBar.cover"
     const val TITLE = "desktopBar.title"
+    const val SHUFFLE = "desktopBar.shuffle"
+    const val REPEAT = "desktopBar.repeat"
 }
 
 /**
@@ -207,7 +213,7 @@ internal object DesktopBarTags {
  * Mac app): a [DesktopShellMetrics.BarHeight] room framed [DesktopShellMetrics.Gap] in from the window.
  *
  * - **Left**: Now Playing's two rows — the play key (a pill while playing, a circle while paused; the
- *   width springs) and plain NEXT, the play-mode key at the row's end; under them plain PREVIOUS, the
+ *   width springs) and plain NEXT, shuffle and repeat at the row's end (YOI-153); under them plain PREVIOUS, the
  *   elapsed time, the wave (20 % of the window, 200–340dp) and the length — then the speaker and its
  *   slim slider (the slider gives way first on a narrow window).
  * - **Right**, from the window's edge in: the arrow and the cover (a click opens or closes the Now
@@ -309,8 +315,8 @@ internal fun DesktopPlayerBar(
 // ------------------------------------------------------------------------------------------ left
 
 /**
- * Now Playing's two rows (prototype .b3-ctl): the play key and NEXT, the play-mode key at the row's
- * end; below, PREVIOUS, the position, the wave and the length. The column is the wave's width and
+ * Now Playing's two rows (prototype .b3-ctl): the play key and NEXT, shuffle and repeat at the row's
+ * end (YOI-153); below, PREVIOUS, the position, the wave and the length. The column is the wave's width and
  * [DesktopShellMetrics.BarTransportExtra] (no intrinsic measuring: the wave can't answer one).
  */
 @Composable
@@ -352,15 +358,40 @@ private fun BarTransport(
                 },
             )
             Spacer(Modifier.weight(1f))
-            // Yoin's one play-mode key (repeat all → shuffle → repeat one; long-press splits it), a
-            // bare symbol lit with a dot, where the prototype draws shuffle + repeat.
-            PlayModeButton(
-                playMode = playMode,
-                onSetPlayMode = actions.onSetPlayMode,
-                height = 32.dp,
-                splitWidth = DesktopShellMetrics.BarPlayModeSplitWidth,
-                iconSize = 20.dp,
-                plain = true,
+            // Shuffle and repeat, two keys (owner's YOI-18 sketch, YOI-153): each steps its own axis.
+            BarModeKey(
+                icon = rememberPlayModeSymbolPainter(SymbolPlayMode.Shuffle),
+                label = stringResource(R.string.np_transport_shuffle),
+                lit = playMode.shuffle,
+                role = Role.Switch,
+                tag = DesktopBarTags.SHUFFLE,
+                shortcut = ShuffleShortcut,
+                onClick = {
+                    haptics.performTick()
+                    actions.onSetPlayMode(playMode.withShuffle(!playMode.shuffle))
+                },
+            )
+            Spacer(Modifier.width(2.dp))
+            BarModeKey(
+                icon = rememberPlayModeSymbolPainter(
+                    if (playMode.repeatOne) SymbolPlayMode.RepeatOne else SymbolPlayMode.RepeatAll,
+                ),
+                label = stringResource(R.string.np_transport_repeat),
+                state = stringResource(
+                    when {
+                        playMode.repeatOne -> R.string.np_transport_repeat_one
+                        playMode.repeatOff -> R.string.np_transport_repeat_off
+                        else -> R.string.np_transport_repeat_all
+                    },
+                ),
+                lit = !playMode.repeatOff,
+                tag = DesktopBarTags.REPEAT,
+                shortcut = RepeatShortcut,
+                onClick = {
+                    haptics.performTick()
+                    // off → all → one → off, shuffle kept (as Ctrl R).
+                    actions.onSetPlayMode(playMode.nextRepeat())
+                },
             )
         }
         Row(
@@ -495,6 +526,82 @@ private fun BarPlainKey(
         )
     }
 }
+
+/**
+ * Shuffle or repeat (YOI-153): a bare 32dp symbol, `onSurfaceVariant` at rest, `primary` with a
+ * 4dp dot under it while [lit] (the Mac app's keys). Shuffle is a switch; repeat, three states, is
+ * a button that reads its [state] (its tip shows the state).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BarModeKey(
+    icon: Painter,
+    label: String,
+    lit: Boolean,
+    tag: String,
+    shortcut: String,
+    onClick: () -> Unit,
+    role: Role = Role.Button,
+    state: String? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tint by animateColorAsState(
+        targetValue = if (lit) scheme.primary else scheme.onSurfaceVariant,
+        animationSpec = YoinMotion.defaultEffectsSpec(),
+        label = "desktopModeTint",
+    )
+    val dot by animateFloatAsState(
+        targetValue = if (lit) 1f else 0f,
+        animationSpec = YoinMotion.defaultEffectsSpec(),
+        label = "desktopModeDot",
+    )
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val pressed by source.collectIsPressedAsState()
+    val veil by animateFloatAsState(
+        targetValue = if (pressed) 0.14f else if (hovered) 0.08f else 0f,
+        animationSpec = YoinMotion.fastEffectsSpec(),
+        label = "desktopModeVeil",
+    )
+    BarTooltip(text = state ?: label, shortcut = shortcut) {
+        Box(
+            modifier = Modifier
+                .testTag(tag)
+                .size(BarModeKeySize)
+                .clip(YoinShapeTokens.Full)
+                .drawBehind { if (veil > 0f) drawRect(tint.copy(alpha = veil)) }
+                .hoverable(source)
+                .handPointer()
+                .clickable(source, indication = null, role = role, onClick = onClick)
+                .semantics {
+                    contentDescription = label
+                    if (role == Role.Switch) toggleableState = ToggleableState(lit)
+                    state?.let { stateDescription = it }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painter = icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            if (dot > 0f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .offset(y = 10.dp + BarModeDotGap + BarModeDotSize / 2)
+                        .size(BarModeDotSize)
+                        .graphicsLayer { alpha = dot }
+                        .background(tint, CircleShape),
+                )
+            }
+        }
+    }
+}
+
+private val BarModeKeySize = 32.dp
+private val BarModeDotSize = 4.dp
+private val BarModeDotGap = 2.dp
+
+// The keys' chords (ShellShortcuts), as the bar's other keys show theirs.
+private const val ShuffleShortcut = "Ctrl Alt S"
+private const val RepeatShortcut = "Ctrl R"
 
 @Composable
 private fun BarTime(text: String, textAlign: TextAlign, modifier: Modifier = Modifier) {

@@ -474,6 +474,11 @@ internal fun CollapsedAboutList(
     scrollEnabled: Boolean = true,
     /** The AI is writing the About: its footprint shimmers under whatever is already known, then draws in. */
     generating: Boolean = false,
+    /**
+     * What was known before the AI wrote (the lyrics' credits, the server's facts): the placeholder's real lines.
+     * Not [rows], which take the AI's rows as they land and would cut them in above the reveal's front.
+     */
+    knownRows: List<ReceiptRow> = rows,
 ) {
     if (rows.isEmpty() && paragraphs.isEmpty() && !generating) return
     val scroll = remember(songKey) { ScrollState(initial = 0) }
@@ -492,7 +497,7 @@ internal fun CollapsedAboutList(
         ) {
             AboutReveal(
                 generating = generating,
-                placeholder = { CollapsedWritingPlaceholder(rows) },
+                placeholder = { CollapsedWritingPlaceholder(knownRows) },
             ) {
                 Column {
                     rows.forEachIndexed { i, row ->

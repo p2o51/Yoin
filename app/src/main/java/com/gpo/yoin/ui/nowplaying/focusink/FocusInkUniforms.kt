@@ -10,17 +10,14 @@ import kotlin.math.min
  */
 
 /**
- * The palette as currently shown: paper, text and tone chase the target; the inks jump (they spread
+ * The palette as currently shown: text chases the target; the inks jump (they spread
  * through the pool instead).
  */
 class FocusInkShown(target: FocusInkPalette) {
+    var solid = target.solid
     var area: List<DoubleArray> = target.area
     var cum: DoubleArray = target.cum
     var accent: DoubleArray = target.accent
-    var baseL: DoubleArray = target.base.toLab()
-    var paperL: DoubleArray = (if (target.dark) target.base else target.paper).toLab()
-    var lightMean: Double = target.lightMean
-    var darkMean: Double = target.darkMean
     var inverse: Rgb = target.inverse.copyOf()
     var colA: Rgb = target.lyricActive.copyOf()
     var colR: Rgb = target.lyricRest.copyOf()
@@ -29,13 +26,10 @@ class FocusInkShown(target: FocusInkPalette) {
     /** One step of the chase toward [target] by [k] (0..1). */
     fun chase(target: FocusInkPalette, k: Double) {
         fun mix(a: DoubleArray, b: DoubleArray) = DoubleArray(a.size) { a[it] + (b[it] - a[it]) * k }
+        solid = target.solid
         area = target.area
         cum = target.cum
         accent = target.accent
-        baseL = mix(baseL, target.base.toLab())
-        paperL = mix(paperL, (if (target.dark) target.base else target.paper).toLab())
-        lightMean += (target.lightMean - lightMean) * k
-        darkMean += (target.darkMean - darkMean) * k
         inverse = mix(inverse, target.inverse)
         colA = mix(colA, target.lyricActive)
         colR = mix(colR, target.lyricRest)
@@ -145,6 +139,9 @@ class FocusInkFrameInput(
     /** Pool textures: the newer one's share (0..1) and screen px → pool texture px. */
     val poolMix: Float = 1f,
     val poolScale: Float = 1f,
+    val poolScaleY: Float = poolScale,
+    val previousPoolScale: Float? = null,
+    val previousPoolScaleY: Float? = null,
     /** 1 normal / high, 0 low (one blur level for the blots, no granulation). */
     val quality: Float = 1f,
     val layout: FocusInkLayout = FocusInkLayout.phone(widthDp, heightDp),
@@ -241,7 +238,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     pool.f2("uRes", input.widthDp * px, input.heightDp * px)
     pool.f1("uPx", px)
     pool.f1("uTime", (input.fieldTime * FocusInkParams.NatMorph).toFloat())
-    pool.f1("uDark", if (dark) 1f else 0f)
+    pool.f1("uSolid", shown.solid)
     pool.f4("uCover", c[0] * px, c[1] * px, c[2] * px, c[3] * px)
     for (i in 0 until 4) pool.d3(AreaNames[i], shown.area[i])
     pool.d3("uCum", shown.cum)
@@ -251,19 +248,9 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     pool.d3("uAccLB", old.third)
     val spread = if (input.lingering != null) input.paletteSpread else 2f
     pool.f3("uPalMix", spread, FocusInkParams.TrRaw.toFloat(), input.paletteSeed)
-    pool.d3("uBaseL", shown.baseL)
-    pool.d3("uPaperL", shown.paperL)
     pool.f2("uSeed", input.poolSeed.first, input.poolSeed.second)
-    pool.f1("uChroma", (FocusInkParams.Chroma + if (dark) 0.1 else 0.0).toFloat())
-    pool.f1("uLmin", FocusInkParams.Lmin.toFloat())
-    pool.f1("uLmax", (0.44 + (shown.darkMean - 0.30)).toFloat())
     val lay = input.layout
-    pool.f2("uZone", (c[1] + c[3] * 0.86f) * px, c[3] * 0.26f * px)
-    pool.f1("uLay", lay.layK)
-    pool.f1("uReadK", lay.readable)
-    pool.f3("uCalmX", lay.calmX[0] * px, lay.calmX[1] * px, 90 * px)
     val fr = input.frame
-    pool.f3("uCalm", (fr.winTop + 18) * px, (fr.winTop + 170) * px, 72 * px)
     // three swells: the leaving lines, and the cover sinking on a track change (slot 2)
     for (j in 0 until 3) {
         pool.f4(StirNames[j], 1f, 1f, 1f, 1f)
@@ -287,7 +274,6 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         FocusInkParams.StirCover.toFloat(),
     )
     pool.f1("uBleedSoft", FocusInkParams.BleedSoft.toFloat())
-    pool.f1("uDarkL", shown.darkMean.toFloat())
     // the interactions: the impulses, and last frame's pool carried along them (turning with the pool)
     run {
         val ia = pool.buf("uImpA", 24)
@@ -307,13 +293,14 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     pool.f4("uNat", 1f, lay.pivotDp[0] * px, lay.pivotDp[1] * px, (0.5 * FocusInkParams.NatIrr).toFloat())
     val ang = focusNaturalAngles(input.fieldTime, input.spin, lay.dir)
     pool.f4("uNatA", ang[0], ang[1], ang[2], ang[3])
-    pool.f1("uRough", FocusInkParams.Rough.toFloat())
+    // Saturated, flat borders magnify the paper texture. Reduce the high frequencies
+    // together in the pool, print and composite, keeping the larger ink currents intact.
+    val texture = focusPaperTexture(shown.solid, shown.water)
+    pool.f1("uRough", FocusInkParams.Rough.toFloat() * texture)
     pool.f1("uStillK", FocusInkParams.StillLow.toFloat())
     pool.f1("uPatS", lay.patternScale)
     pool.f3("uAcc", FocusInkParams.Acc.toFloat(), FocusInkParams.AccArea.toFloat(), FocusInkParams.AccEdge.toFloat())
     pool.d3("uAccL", shown.accent)
-    val lm = shown.lightMean.toFloat()
-    pool.f3("uLm", lm, lm + 0.043f, lm - 0.082f)
     val far = 4000f
     val fl = lay.far
     // YOI-65: the spill's front starts where the cover's right edge now stands
@@ -326,7 +313,6 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         (c[3] + far * (fl[1] + fl[3])) * px,
     )
     pool.f3("uBleedK", lay.bleedWobble, lay.bleedReach, lay.bleedSwirl)
-    pool.f1("uFe", c[3] * 0.22f / FocusInkParams.PatternDp.toFloat() / lay.patternScale)
 
     val dn = input.density
     val comp = out.composite
@@ -336,19 +322,24 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         val ib = pool.getValue("uImpB")
         comp.buf("uImpA", 24).let { ia.copyInto(it) }
         comp.buf("uImpB", 24).let { ib.copyInto(it) }
-        val paperLab = if (dark) doubleArrayOf(shown.baseL[0] + shown.darkMean - 0.30, shown.baseL[1], shown.baseL[2]) else shown.paperL
-        val paper = labToRgb(paperLab)
+        val paper = shown.water
         comp.f4("uDens", paper[0].toFloat(), paper[1].toFloat(), paper[2].toFloat(), FocusInteractParams.RipInk.toFloat())
     }
     comp.f2("uScr", input.widthDp * dn, input.heightDp * dn)
     comp.f1("uPx", dn)
-    // tracing paper (focus-entry refinement 3): the fine grain 13 % lighter; the pulp mottling is in BASE
-    comp.f1("uGrain", (if (dark) FocusInkParams.GrainDark else FocusInkParams.GrainLight).toFloat() * FocusPaperGrain)
-    comp.f1("uGran", if (input.quality > 0.5f) (FocusInkParams.Gran * 0.24).toFloat() else 0f)
+    val grain = if (dark) FocusInkParams.GrainDark else FocusInkParams.GrainLight
+    comp.f1("uGrain", grain.toFloat() * FocusPaperGrain * texture)
+    comp.f1("uGran", if (input.quality > 0.5f) (FocusInkParams.Gran * 0.24).toFloat() * texture * texture else 0f)
     comp.f1("uDark", if (dark) 1f else 0f)
     comp.f1("uT", input.fieldTime.toFloat())
     comp.f1("uPoolMix", input.poolMix)
-    comp.f2("uPoolScale", input.poolScale, input.poolScale)
+    comp.f4(
+        "uPoolScale",
+        input.previousPoolScale ?: input.poolScale,
+        input.previousPoolScaleY ?: input.poolScaleY,
+        input.poolScale,
+        input.poolScaleY,
+    )
     comp.f1("uQuality", input.quality)
     comp.f4("uEdgeM", lay.edges[0], lay.edges[1], lay.edges[2], lay.edges[3])
     comp.f1("uSideK", lay.sideFeather)
@@ -365,7 +356,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     }
     // the ink front only delays the lines a little: past e .25–.42 they show wherever they are (round 7d: in
     // two columns the front reached the far column late, the lines popped in seconds after)
-    comp.f1("uLyrInk", input.entry?.let { if (it.on) sstep(0.25, 0.42, it.e.toDouble()).toFloat() else 1f } ?: 1f)
+    comp.f1("uLyrInk", input.entry?.let { if (it.on && !it.outward) sstep(0.25, 0.42, it.e.toDouble()).toFloat() else 1f } ?: 1f)
     val cut = focusLyricCutLine(input.frame)
     comp.f3("uLyrCut", cut[0] * dn, cut[2] * dn, cut[1])
     val dim = focusLyricDimLine(input.frame, input.controlsShown)
@@ -395,6 +386,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     val m = input.track?.takeIf { it.on }?.m?.toFloat()?.coerceIn(0.0001f, 0.9999f) ?: 0f
     comp.f4("uTr", m, 0f, input.fieldTime.toFloat(), input.trackSeed)
     comp.d3("uWater", shown.water)
+    comp.f1("uSolid", shown.solid)
     // the status bar's scrim is for a cover under it: a floating one (its top dissolving) has none
     comp.f3("uScrim", FocusInkParams.Scrim.toFloat() * (1f - input.layout.edges[1]).coerceIn(0f, 1f), if (input.coverTopLuminance < 0.42f) 1f else -1f, 72f)
     comp.f1("uBleedSoft", FocusInkParams.BleedSoft.toFloat())
@@ -461,6 +453,11 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
 /** Tracing paper: the fine grain's share of round 6's (focus-entry refinement 3: −13 %). */
 const val FocusPaperGrain = 0.87f
 
+internal fun focusPaperTexture(solid: Float, paper: Rgb): Float {
+    val chroma = (paper.max() - paper.min()).toFloat().coerceIn(0f, 1f)
+    return 1f - solid * (0.48f + 0.38f * (chroma / 0.72f).coerceAtMost(1f))
+}
+
 /**
  * The entry's uniforms. uEntA: on, mode (0 the script, 2 a plain fade), damp front, ink front (dp; the
  * fade: its amount); uEntR: the cover's rect now (dp); uEntR2: its corner radius (dp), -, time, how far
@@ -484,7 +481,9 @@ private fun focusEntryUniforms(input: FocusInkFrameInput, comp: MutableMap<Strin
     comp.f4("uEntA", 1f, if (en.reduced) 2f else 0f, fr?.get(0) ?: 0f, if (en.reduced) en.e else fr?.get(1) ?: 1e5f)
     comp.f4("uEntR", c[0], c[1], c[2], c[3])
     comp.f4("uEntR2", 16f * (1f - en.geo), if (en.outward) 1f else 0f, input.fieldTime.toFloat(), en.geo)
-    val f = input.focusCover ?: c
+    // A landscape print travels across the screen. Holding the ink back under its
+    // final footprint leaves a rectangular patch of the old player ahead of it.
+    val f = if (input.layout.dir < 0f) c else input.focusCover ?: c
     val far = 4000f
     val l0 = if (f[0] <= 0.5f) far else 0f
     val t0 = if (f[1] <= 0.5f) far else 0f
@@ -591,7 +590,7 @@ const val FocusLyricFadeMax = 260f
 const val FocusLongFadeMinWindow = 220f
 
 /** How far the lines under the shown controls are dimmed (their alpha × 1 − this). */
-const val FocusControlsDim = 0.82f
+const val FocusControlsDim = 1f
 
 /** The two-column window's top edge: the lyrics are gone this far (dp) above its top, over [LyricTopFade] dp. */
 const val LyricTopFadeGap = 64f
@@ -620,16 +619,16 @@ fun focusCoverReach(cover: FloatArray, layout: FocusInkLayout, fadeDepth: Float,
 
 /**
  * YOI-47: a song without lyrics (or none yet) is the centred composition — the cover floats where the
- * app's own cover settles, every edge dissolving into the pool. [k] 0..1 eases [base] (the lyric layout)
+ * app's cover settles. At [fullHeight] only the sides dissolve. [k] 0..1 eases [base] (the lyric layout)
  * into it; the pool's turn and pattern stay the lyric layout's (they would jump).
  */
-fun focusFloatingLayout(base: FocusInkLayout, k: Float): FocusInkLayout {
+fun focusFloatingLayout(base: FocusInkLayout, k: Float, fullHeight: Float = 0f): FocusInkLayout {
     if (k <= 0f) return base
     val t = k.coerceIn(0f, 1f)
     fun l(a: Float, b: Float) = a + (b - a) * t
     return base.copy(
-        edges = FloatArray(4) { l(base.edges[it], 1f) },
-        far = FloatArray(4) { l(base.far[it], 0f) },
+        edges = FloatArray(4) { l(base.edges[it], if (it % 2 == 0) 1f else 1f - fullHeight) },
+        far = FloatArray(4) { l(base.far[it], if (it % 2 == 0) 0f else fullHeight) },
         general = true,
         layK = l(base.layK, 1f),
         sideFeather = l(base.sideFeather, FloatingSideFeather),
@@ -647,8 +646,8 @@ fun focusFloatingLayout(base: FocusInkLayout, k: Float): FocusInkLayout {
  * ([FloatingSideFeather]). Shallower than the lyric layouts' one or two dissolving edges: with all four
  * running the picture keeps half its width clear.
  */
-const val FloatingFeather = 0.8f
-const val FloatingSideFeather = 1f
+const val FloatingFeather = 0.59f
+const val FloatingSideFeather = 0.77f
 
 /** [a] eased toward [b] by [t] (dp rects, x y w h). */
 fun lerpRect(a: FloatArray, b: FloatArray, t: Float): FloatArray = FloatArray(4) { a[it] + (b[it] - a[it]) * t.coerceIn(0f, 1f) }
@@ -726,9 +725,8 @@ const val FocusTwoLinesDp = 150f
 /** From the big cover's foot to the window top (dp): the line just sung rests on the dissolve's tail. */
 const val FocusBigCoverLyricGap = 8f
 
-/** Two columns: the About facts under the cover — their left edge and their gap under the cover (dp). */
+/** Two columns: About shares the title's left edge. */
 const val FocusAboutX = 24f
-const val FocusAboutUnderCover = 18f
 
 /** The narrowest window (dp) whose capped column puts the cover top-left with the spine. */
 const val FocusSpineMinWindow = 600f
@@ -764,12 +762,15 @@ fun focusStageGeometry(
 ): FocusStageGeometry {
     val scale = (kotlin.math.min(widthDp, heightDp) / 470f).coerceIn(1f, 1.9f)
     if (twoColumn && !lyricLeftDp.isNaN()) {
-        // owner (round 6, corrected): no spine strip in two columns — the About facts sit under the cover,
-        // the title stays in its place at the bottom
-        val side = kotlin.math.min(kotlin.math.max(appCoverRightDp, appCoverBottomDp), lyricLeftDp - 24f).coerceAtLeast(120f)
+        // A wide tablet lets the print dissolve behind the first words. The lyric column
+        // stays fixed. Short landscape phones keep their transport-driven artwork size.
+        val compactSide = minOf(maxOf(appCoverRightDp, appCoverBottomDp), lyricLeftDp - 24f).coerceAtLeast(120f)
+        val tabletSide = minOf(heightDp * 0.86f, lyricLeftDp * 1.32f)
+        val grow = sstep(480.0, 600.0, heightDp.toDouble()).toFloat()
+        val side = compactSide + (tabletSide - compactSide).coerceAtLeast(0f) * grow
         val bottom = if (lyricsBottomDp.isNaN()) heightDp - 40f else lyricsBottomDp
         return FocusStageGeometry(
-            about = floatArrayOf(FocusAboutX, side + FocusAboutUnderCover, side - FocusAboutX - 8f),
+            about = floatArrayOf(FocusAboutX, minOf(compactSide + 18f, heightDp * 0.68f), compactSide - FocusAboutX - 8f),
             coverFull = floatArrayOf(0f, 0f, side, side),
             layout = FocusInkLayout(
                 edges = floatArrayOf(0f, 0f, 1f, 1f),

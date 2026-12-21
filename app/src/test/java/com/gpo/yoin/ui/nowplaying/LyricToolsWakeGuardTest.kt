@@ -18,6 +18,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -48,14 +49,14 @@ class LyricToolsWakeGuardTest {
     private var dragged = 0f
     private lateinit var idle: LyricToolsIdleState
 
-    private fun setPlayer(guardEnabled: Boolean = true) {
+    private fun setPlayer(guardEnabled: Boolean = true, wakeOnTapOnly: Boolean = false) {
         idle = LyricToolsIdleState(clock = { rule.mainClock.currentTime })
         rule.setContent {
             LaunchedEffect(Unit) { idle.track(eligible = true) }
             Box(
                 modifier = Modifier
                     .size(360.dp, 640.dp)
-                    .lyricToolsTouchTracker(idle)
+                    .lyricToolsTouchTracker(idle, wakeOnTapOnly)
                     // Stands in for the host's vertical drag-to-dismiss.
                     .draggable(
                         state = rememberDraggableState { dragged += it },
@@ -90,6 +91,33 @@ class LyricToolsWakeGuardTest {
         rule.mainClock.advanceTimeBy(LyricToolsIdleMs + 500L)
         rule.waitForIdle()
         assertTrue("precondition: tools are away", idle.idle)
+    }
+
+    @Test
+    fun should_stayHiddenWhenTheSystemTakesOverAnEdgeTouch() {
+        setPlayer(wakeOnTapOnly = true)
+        letTheToolsStepAway()
+        rule.onNodeWithTag("title").performTouchInput {
+            down(center)
+            cancel()
+        }
+        rule.waitForIdle()
+        assertTrue(idle.hidden)
+        assertEquals(0, titleClicks)
+    }
+
+    @Test
+    fun should_keepFocusControlsHiddenDuringPull_andWakeOnTap() {
+        setPlayer(wakeOnTapOnly = true)
+        letTheToolsStepAway()
+        rule.onNodeWithTag("title").performTouchInput { swipeDown() }
+        rule.waitForIdle()
+        assertTrue(dragged > 0f)
+        assertTrue(idle.hidden)
+        rule.onNodeWithTag("title").performTouchInput { click() }
+        rule.waitForIdle()
+        assertFalse(idle.hidden)
+        assertEquals(0, titleClicks)
     }
 
     @Test

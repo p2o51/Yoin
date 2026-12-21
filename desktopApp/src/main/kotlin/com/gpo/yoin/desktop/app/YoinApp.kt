@@ -634,8 +634,25 @@ class YoinApp(
 
     fun togglePlay() = player.togglePlayPause()
 
-    /** The bar's play-mode button: repeat all → shuffle → shuffle + repeat one → repeat one → repeat all. */
-    fun cyclePlayMode() = setPlayMode(player.state.value.playMode.next())
+    /** The bar's shuffle key and the menu bar's Shuffle: shuffle on / off, repeat kept (shuffle always loops, so off comes back as all). */
+    fun toggleShuffle() {
+        val mode = player.state.value.playMode
+        setPlayMode(playModeOf(!mode.shuffle, mode.repeatChoice))
+    }
+
+    /**
+     * The bar's repeat key (YOI-153): off → all → one → off. Shuffle always loops (the phone's modes), so while
+     * shuffled it steps all → one → all.
+     */
+    fun cycleRepeat() {
+        val mode = player.state.value.playMode
+        val next = when (mode.repeatChoice) {
+            RepeatChoice.OFF -> RepeatChoice.ALL
+            RepeatChoice.ALL -> RepeatChoice.ONE
+            RepeatChoice.ONE -> RepeatChoice.OFF
+        }
+        setPlayMode(playModeOf(mode.shuffle, next))
+    }
 
     /** A play mode from the menu bar's Shuffle / Repeat (or the bar's key), kept in settings. */
     fun setPlayMode(mode: PlayMode) {

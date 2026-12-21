@@ -240,7 +240,7 @@
     </plurals>
     <string name="detail_playlist_backup_failed">歌单备份失败</string>
     <string name="detail_playlist_backup_view">查看</string>
-    <string name="neodb_voices_peek">别人怎么说</string>
+    <string name="neodb_voices_peek">看看别人怎么说</string>
     <string name="neodb_voices_title">NeoDB 上别人怎么说</string>
     <plurals name="neodb_voices_rated">
         <item quantity="other">%1$d 人打过分</item>

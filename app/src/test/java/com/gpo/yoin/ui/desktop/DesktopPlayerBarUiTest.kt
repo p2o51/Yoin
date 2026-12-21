@@ -28,7 +28,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -89,6 +92,7 @@ class DesktopPlayerBarUiTest {
     private var panelOpen by mutableStateOf(false)
     private var pickerOpen by mutableStateOf(false)
     private var canAddToPlaylist by mutableStateOf(true)
+    private var playMode by mutableStateOf(PlayMode.RepeatAll)
     private val rated = mutableListOf<Float>()
     private var likes = 0
     private var clears = 0
@@ -146,7 +150,7 @@ class DesktopPlayerBarUiTest {
                                     ),
                                     positionMs = { 36_000L },
                                     bufferedMs = { 120_000L },
-                                    tools = DesktopBarTools(panelOpen = panelOpen, playMode = PlayMode.RepeatAll),
+                                    tools = DesktopBarTools(panelOpen = panelOpen, playMode = playMode),
                                     volume = DesktopVolume(level = 0.64f),
                                     actions = DesktopBarActions(
                                         onTogglePlayPause = { playing = !playing },
@@ -175,6 +179,7 @@ class DesktopPlayerBarUiTest {
                                             scope.launch { snackbar.showSnackbar(RING_HINT) }
                                         },
                                         onTogglePanel = { panelOpen = !panelOpen },
+                                        onSetPlayMode = { playMode = it },
                                     ),
                                 )
                             }
@@ -607,6 +612,42 @@ class DesktopPlayerBarUiTest {
         rule.onNodeWithTag(DesktopBarTags.COVER).performClick()
         frames(800)
         assertFalse(panelOpen)
+    }
+
+    // ------------------------------------------------------------------------ shuffle and repeat
+
+    @Test
+    fun should_stepOneAxisEach_when_theShuffleAndRepeatKeysAreClicked() {
+        playMode = PlayMode.RepeatAll
+        show(960)
+        val shuffle = rule.onNodeWithTag(DesktopBarTags.SHUFFLE).getBoundsInRoot()
+        val repeat = rule.onNodeWithTag(DesktopBarTags.REPEAT).getBoundsInRoot()
+        assertEquals(32f, (shuffle.right - shuffle.left).value, 0.5f)
+        assertEquals(32f, (repeat.right - repeat.left).value, 0.5f)
+        assertTrue("shuffle, then repeat, one row", shuffle.right <= repeat.left && abs((shuffle.top - repeat.top).value) < 0.5f)
+        rule.onNodeWithTag(DesktopBarTags.SHUFFLE)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+        rule.onNodeWithTag(DesktopBarTags.REPEAT).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Repeat all"))
+
+        rule.onNodeWithTag(DesktopBarTags.SHUFFLE).performClick()
+        frames(400)
+        assertEquals(PlayMode.Shuffle, playMode)
+        rule.onNodeWithTag(DesktopBarTags.SHUFFLE)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+        // Repeat: all → one → off → all, shuffle kept.
+        rule.onNodeWithTag(DesktopBarTags.REPEAT).performClick()
+        frames(400)
+        assertEquals(PlayMode.ShuffleRepeatOne, playMode)
+        rule.onNodeWithTag(DesktopBarTags.REPEAT).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Repeat one"))
+        rule.onNodeWithTag(DesktopBarTags.REPEAT).performClick()
+        frames(400)
+        assertEquals(PlayMode.ShuffleRepeatOff, playMode)
+        rule.onNodeWithTag(DesktopBarTags.SHUFFLE).performClick()
+        frames(400)
+        assertEquals(PlayMode.RepeatOff, playMode)
+        rule.onNodeWithTag(DesktopBarTags.REPEAT).performClick()
+        frames(400)
+        assertEquals(PlayMode.RepeatAll, playMode)
     }
 
     // ------------------------------------------------------------------------------------ renders

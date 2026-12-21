@@ -69,10 +69,6 @@
 
     <!-- Add to playlist, Spotify's "Saved in" sheet (YOI-49); copy as the Mac's popover. -->
     <string name="cmp_playlist_sheet_title">Add to playlist</string>
-    <string name="cmp_playlist_new_title">New playlist</string>
-    <string name="cmp_playlist_name_label">Name</string>
-    <string name="cmp_playlist_create">Create</string>
-    <string name="cmp_playlist_cancel">Cancel</string>
     <string name="cmp_playlist_saved_in">Saved in</string>
     <string name="cmp_playlist_new">New playlist</string>
     <string name="cmp_playlist_find">Find a playlist</string>

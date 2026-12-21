@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,8 +48,11 @@ import kotlinx.coroutines.delay
 
 /** What the two-column player's resting About / Notes slot shows. */
 internal enum class ShelfSlot {
-    /** Room for one line and no facts: the text tabs (About, Note). */
-    Tabs,
+    /**
+     * Room for one line and no facts (the song's About not parsed): a faint hint that fades in once per
+     * open while the user is idle, a tap opening About / Notes (51, YOI-146 — no About / Note tab row).
+     */
+    Hint,
 
     /** Room for one line and the spine has facts: the facts on one line, one at a time. */
     Ticker,
@@ -65,8 +69,28 @@ internal fun shelfSlot(shelf: DualPaneShelf?, tickerItems: List<SpineItem>): She
     shelf == null -> null
     !shelf.oneLine -> ShelfSlot.Block
     tickerItems.isNotEmpty() -> ShelfSlot.Ticker
-    else -> ShelfSlot.Tabs
+    else -> ShelfSlot.Hint
 }
+
+/**
+ * What the two-column player's resting About / Notes slot needs from its host (YOI-146): the About
+ * hint's song in this open ([hintShownFor], null while it hasn't shown), [claimHint], which takes this
+ * open's single showing for a song (false once taken), and [onAboutAtRest], told while the slot shows
+ * the song's About at rest so it is loaded as it would be for the About page.
+ */
+@Immutable
+class NowPlayingShelf(
+    val hintShownFor: String?,
+    val claimHint: (songId: String) -> Boolean,
+    val onAboutAtRest: (shown: Boolean) -> Unit = {},
+)
+
+/** How long the player sits without a touch before the About hint fades in. */
+internal const val ShelfHintIdleMs = 3_000L
+
+/** Whether the About hint may start its idle count: the one-line slot has no facts and nothing else is up. */
+internal fun shelfHintEligible(slot: ShelfSlot?, shelf: NowPlayingShelf?, resting: Boolean): Boolean =
+    slot == ShelfSlot.Hint && shelf != null && shelf.hintShownFor == null && resting
 
 /** The spine's facts the ticker shows: its labelled lines (the album · artist · title fallback isn't a fact). */
 internal fun tickerItems(spineItems: List<SpineItem>): List<SpineItem> = spineItems.filter { it.label.isNotEmpty() }

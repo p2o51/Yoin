@@ -206,4 +206,135 @@ class ImageSongJudgeTest {
         )
         assertEquals(listOf("微光 周杰伦"), searched)
     }
+
+    // ---- The Pixel 11 Pro retest (2026-12-21): near misses are to check, never found ----
+
+    @Test
+    fun should_checkATitleMissingItsSubtitle_insteadOfNotFound() {
+        assertEquals(ImageVerdict.Review, judge.verdict("Cherish", "ILLIT", "", "Cherish (My Love)", "ILLIT"))
+        assertEquals(ImageVerdict.Review, judge.verdict("Cherish (My Love)", "ILLIT", "", "Cherish", "ILLIT"))
+        assertEquals(ImageVerdict.Review, judge.verdict("Cherish (My", "ILLIT", "", "Cherish (My Love)", "ILLIT"))
+        assertEquals(ImageVerdict.Review, judge.verdict("夜曲", "周杰伦", "", "夜曲 - Live", "周杰伦"))
+        assertEquals(ImageVerdict.NotFound, judge.verdict("Cherish", "ILLIT", "", "Perish (Remix)", "ILLIT"))
+    }
+
+    @Test
+    fun should_checkATitleWithMisreadCharacters_neverFindIt() {
+        assertEquals(ImageVerdict.Review, judge.verdict("藩多粒", "JUSF周存", "", "潘多拉", "JUSF周存"))
+        assertEquals(ImageVerdict.Review, judge.verdict("藩多粒パンドーラー", "JUSF周存", "", "潘多拉パンドーラー", "JUSF周存"))
+        assertEquals(ImageVerdict.Review, judge.verdict("末来", "硬糖少女303", "", "未来", "硬糖少女303"))
+        // One character is anything's near miss: never to check by a misread alone.
+        assertEquals(ImageVerdict.NotFound, judge.verdict("末", null, "", "未", "硬糖少女303"))
+        assertEquals(ImageVerdict.NotFound, judge.verdict("晴天", "周杰伦", "", "Lemon", "米津玄師"))
+    }
+
+    @Test
+    fun should_searchTheArtistAlone_when_aMisreadTitleFindsNothing() = runTest {
+        val searched = mutableListOf<String>()
+        val songSearches = mutableListOf<Pair<String, Int>>()
+        // The artist's songs run past a service's default page (Navidrome's 20): the song is 22nd.
+        val songs = (1..21).map { Song("Song $it", "硬糖少女303") } + Song("别怕，未来会来", "硬糖少女303")
+        val judged = judge.judge(
+            candidate = SongCandidate("别怕，末来会来", "硬糖少女303", CandidateRule.Model),
+            readText = "别怕，末来会来\n硬糖少女303",
+            search = { q -> searched += q; emptyList() },
+            titleOf = Song::title,
+            artistOf = Song::artist,
+            searchSongs = { q, count -> songSearches += q to count; songs.take(count) },
+        )
+        assertEquals(ImageVerdict.Review, judged.verdict)
+        assertEquals("别怕，未来会来", judged.hit!!.title)
+        assertEquals(listOf("别怕，末来会来 硬糖少女303", "别怕，末来会来"), searched)
+        assertEquals(listOf("硬糖少女303" to ImageSongJudge.TITLE_SEARCH_DEPTH), songSearches)
+    }
+
+    @Test
+    fun should_notSearchTheArtistAlone_when_theTitleIsAlreadyToCheck() = runTest {
+        val searched = mutableListOf<String>()
+        judge.judge(
+            candidate = SongCandidate("水时计", "冈乐正续", CandidateRule.Model),
+            readText = "水时计\n冈乐正续",
+            search = { q -> searched += q; if (q == "水时计") listOf(Song("水时计", "乐正绫")) else emptyList() },
+            titleOf = Song::title,
+            artistOf = Song::artist,
+        )
+        assertEquals(listOf("水时计 冈乐正续", "水时计"), searched)
+    }
+
+    @Test
+    fun should_lookDeep_when_aNameHasNoArtist() = runTest {
+        val judged = judge.judge(
+            candidate = SongCandidate("微光", null, CandidateRule.Bracketed),
+            readText = "周杰伦\n《微光》",
+            search = { (1..12).map { Song("微光", "Singer $it") } + Song("微光", "周杰伦") },
+            titleOf = Song::title,
+            artistOf = Song::artist,
+        )
+        assertEquals(ImageVerdict.Found, judged.verdict)
+        assertEquals("周杰伦", judged.hit!!.artist)
+    }
+
+    // ---- The device recheck: an artist's songs past any page; the title searched as it likely was ----
+
+    private val others = (1..25).map { Song("Song $it", "JUSF周存") }
+
+    @Test
+    fun should_searchTheMendedTitle_when_theArtistsSongsDoNotHoldIt() = runTest {
+        val searched = mutableListOf<String>()
+        val songSearches = mutableListOf<String>()
+        val judged = judge.judge(
+            candidate = SongCandidate("藩多粒パンドーラー", "JUSF周存", CandidateRule.Model),
+            readText = "藩多粒パンドーラー\nJUSF周存",
+            search = { q -> searched += q; if (q == "潘多拉パンドーラー JUSF周存") listOf(Song("潘多拉パンドーラー", "JUSF周存")) else emptyList() },
+            titleOf = Song::title,
+            artistOf = Song::artist,
+            searchSongs = { q, _ -> songSearches += q; others },
+        )
+        assertEquals(ImageVerdict.Review, judged.verdict)
+        assertEquals("潘多拉パンドーラー", judged.hit!!.title)
+        assertEquals(listOf("藩多粒パンドーラー JUSF周存", "藩多粒パンドーラー", "潘多拉パンドーラー JUSF周存"), searched)
+        assertEquals(listOf("JUSF周存"), songSearches, "the artist-alone search runs as before")
+    }
+
+    @Test
+    fun should_searchTheMendedTitle_forAMisreadCharacter_too() = runTest {
+        val searched = mutableListOf<String>()
+        val judged = judge.judge(
+            candidate = SongCandidate("别怕，末来会来", "硬糖少女303", CandidateRule.Model),
+            readText = "别怕，末来会来\n硬糖少女303",
+            search = { q -> searched += q; if (q == "别怕，未来会来 硬糖少女303") listOf(Song("别怕，未来会来", "硬糖少女303")) else emptyList() },
+            titleOf = Song::title,
+            artistOf = Song::artist,
+            searchSongs = { _, _ -> (1..25).map { Song("Song $it", "硬糖少女303") } },
+        )
+        assertEquals(ImageVerdict.Review, judged.verdict)
+        assertEquals("别怕，未来会来 硬糖少女303", searched.last())
+    }
+
+    @Test
+    fun should_neverFindASongForSure_byTheMendedTitleAlone() = runTest {
+        // One character in twelve: as near as a found song's title, but only the guess turned it up.
+        val judged = judge.judge(
+            candidate = SongCandidate("我们的末来会更好的明天吧", "硬糖少女303", CandidateRule.Model),
+            readText = "",
+            search = { q -> if (q == "我们的未来会更好的明天吧 硬糖少女303") listOf(Song("我们的未来会更好的明天吧", "硬糖少女303")) else emptyList() },
+            titleOf = Song::title,
+            artistOf = Song::artist,
+        )
+        assertEquals(ImageVerdict.Review, judged.verdict)
+    }
+
+    @Test
+    fun should_notSearchAMendedTitle_when_nothingInItIsMisread() = runTest {
+        val searched = mutableListOf<String>()
+        judge.judge(
+            candidate = SongCandidate("Hello", "Adele", CandidateRule.Model),
+            readText = "",
+            search = { q -> searched += q; emptyList() },
+            titleOf = Song::title,
+            artistOf = Song::artist,
+            searchSongs = { _, _ -> emptyList() },
+        )
+        assertEquals(listOf("Hello Adele", "Hello"), searched)
+    }
 }

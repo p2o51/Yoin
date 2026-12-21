@@ -88,6 +88,12 @@ class UiAndCopyGuardrailTest {
         "seamlessly",
     )
 
+    /**
+     * Copy the owner asked for word for word, so the hand-holding rule above does not apply: the two-column
+     * player's About hint (51, YOI-146: 「点击此处以展开关于/笔记」, shown once per open while idle).
+     */
+    private val ownerWordedStringKeys = setOf("np_shelf_hint")
+
     private val legacyGlyphSeparatorStringKeys = setOf(
         "detail_scrap_tab_notes",
         "echoes_card_footer",
@@ -390,7 +396,7 @@ class UiAndCopyGuardrailTest {
                     }
                 }
                 forbiddenCopyBuzzwordsAndImperatives.forEach { term ->
-                    if (Regex(Regex.escape(term), RegexOption.IGNORE_CASE).containsMatchIn(value)) {
+                    if (key !in ownerWordedStringKeys && Regex(Regex.escape(term), RegexOption.IGNORE_CASE).containsMatchIn(value)) {
                         violations += "$rel [$key]: contains imperative hand-holding or buzzword '$term'"
                     }
                 }
