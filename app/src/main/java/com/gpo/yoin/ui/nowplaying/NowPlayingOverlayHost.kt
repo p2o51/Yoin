@@ -32,7 +32,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -75,7 +74,6 @@ import com.gpo.yoin.ui.component.showYoinSnackbar
 import com.gpo.yoin.ui.detail.ScrapbookFocusRequest
 import com.gpo.yoin.ui.detail.TrackMenuHost
 import com.gpo.yoin.ui.experience.LocalShellChromeInsets
-import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.navigation.back.OverlayPlayerVisibility
 import com.gpo.yoin.ui.theme.ScreenCorners
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -506,22 +504,11 @@ fun NowPlayingOverlayHost(
 
     // ── Now Playing overlay ──────────────────────────────────────────────
     val playerTravel = remember { PlayerTravel() }
-    // The entrance / exit as it was before YOI-146 dropped the side panel (the motion is redone
-    // separately): a tall Wide window's full player by the end edge, everything else from the bottom.
-    // Dragged down to close, a release carries on down instead of turning to leave by the end edge.
-    // Read as a flag, so a drag doesn't recompose the host per frame.
-    val draggedDown by remember { derivedStateOf { dismissDragPx > 0f } }
-    val windowInfoNow = LocalYoinWindowInfo.current
-    val entersFromEnd = nowPlayingEntersFromEnd(
-        presentation = presentation,
-        layoutMode = windowInfoNow.layoutMode,
-        heightAtLeastMedium = windowInfoNow.isHeightAtLeastMedium,
-        windowWidth = frame.windowWidth,
-    )
+    // The entrance / exit: rises from the bottom and goes back down on every window (YOI-151) —
+    // the same motion the drag-down and the predictive-back preview already lead into.
     OverlayPlayerVisibility(
         expanded = expanded,
         alreadyOffscreen = !expanded && inkDeparture.value >= 1f,
-        fromEnd = entersFromEnd && !draggedDown,
         modifier = Modifier
             .fillMaxSize()
             .onPlaced { playerTravel.host = it },

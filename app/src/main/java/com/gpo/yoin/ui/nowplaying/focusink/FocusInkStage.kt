@@ -110,6 +110,18 @@ import kotlinx.coroutines.withContext
  * own cover and lyric list. Reduced motion: one still frame, plain cuts.
  */
 
+/**
+ * The governor's miss test: a frame-loop gap longer than 1.6 vsyncs, the vsync never taken shorter than
+ * 60 Hz. An adaptive panel (the Pixel 11 Pro) runs the app at 120 Hz while something moves and drops to
+ * 60 Hz while Focus only drifts; measured against the 8.3 ms seen while entering, every 60 Hz vsync read
+ * as a miss and the ladder fell to its last rung within seconds of every Focus entry. Settled, the
+ * composite never asks for more than 60 Hz, so a 60 Hz vsync is no miss.
+ */
+internal fun focusVsyncMissed(gapNs: Long, shortestNs: Long): Boolean =
+    shortestNs != Long.MAX_VALUE && gapNs > maxOf(shortestNs, FocusGovernorVsyncFloorNs) * 16 / 10
+
+internal const val FocusGovernorVsyncFloorNs = 16_666_667L
+
 /** YOI-47: how far the stage has faded for a Now Playing pull-down at [progress] (0..1). */
 fun focusDismissFade(progress: Float): Float = sstep(0.0, 1.0, progress.toDouble()).toFloat()
 
@@ -550,8 +562,15 @@ private fun FocusInkLayers(
         val baseBrush = remember(gpu) { ShaderBrush(gpu.baseShader) }
         val coverBrush = remember(gpu) { ShaderBrush(gpu.coverShader) }
         val lineBrush = remember(gpu) { ShaderBrush(gpu.lineShader) }
+        // While it draws, the stage is its own offscreen layer: HWUI re-renders it only when the stage
+        // records a new frame (state.tick). Every other frame of the window (the edge dots' ~30 Hz clock,
+        // the controls, a glide elsewhere) composites the cached layer instead of running the full-screen
+        // shaders again, which on a 1280×2856 panel cost ~15 ms of GPU each. Out of Focus: no layer.
+        val layered = placed.graphicsLayer {
+            compositingStrategy = if (state.drawing) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        }
         Box(
-            modifier = placed.drawBehind {
+            modifier = layered.drawBehind {
                 state.tick.longValue
                 if (!state.drawing) return@drawBehind
                 val t0 = System.nanoTime()
@@ -1141,7 +1160,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             val gap = nowNanos - lastVsync
             if (gap in 1 until shortest) shortest = gap
             windowFrames++
-            if (shortest != Long.MAX_VALUE && gap > shortest * 16 / 10) windowMissed++
+            if (focusVsyncMissed(gap, shortest)) windowMissed++
         }
         lastVsync = nowNanos
         if (windowStart == 0L) windowStart = nowNanos
