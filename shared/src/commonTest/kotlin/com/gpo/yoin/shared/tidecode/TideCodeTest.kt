@@ -87,6 +87,10 @@ class TideCodeTest {
 
     @Test
     fun should_keepV2sDotsClearOfTheMark() {
+        // The line drawing fills its slot as the 22dp themed icon enlarged 1.7× did: inside the box, nearly as wide.
+        val (x0, y0, x1, y1) = TideMark.BOUNDS.toList()
+        assertTrue(x0 >= 0 && y0 >= 0 && x1 <= TideCode.MARK_SIZE && y1 <= TideCode.MARK_SIZE, "mark bounds $x0,$y0,$x1,$y1")
+        assertTrue(x1 - x0 > 0.95 * TideCode.MARK_SIZE, "mark width ${x1 - x0}")
         for (id in listOf(0L, TideCode.MAX_ID, 0x5555555555L, 123456789L)) {
             val layout = TideCode.encode(id)
             assertEquals(TideCode.V2_WIDTH, layout.width)

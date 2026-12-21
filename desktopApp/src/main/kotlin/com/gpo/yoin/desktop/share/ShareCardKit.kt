@@ -32,11 +32,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
@@ -299,18 +300,24 @@ fun ShareHead(title: String, artist: String, cover: ImageBitmap?, colors: ShareC
     }
 }
 
-/** The mark's path in its [TideMark.VIEWPORT] box, parsed once (Android `ShareMarkPath`). */
-private val ShareMarkPath: Path by lazy { PathParser().parsePathString(TideMark.PATH).toPath() }
+/** The mark's path ([TideMark.PATH]: the themed icon's line drawing, even–odd), parsed once (Android `YoinShareMarkPath`). */
+private val ShareMarkPath: Path by lazy {
+    PathParser().parsePathString(TideMark.PATH).toPath().apply { fillType = PathFillType.EvenOdd }
+}
 
-/** Draws the mark filling a square of [side] px at the scope's origin. */
+/** Draws the mark filling a square slot of [side] px at the scope's origin, at its final transform (Android `drawYoinShareMark`). */
 private fun DrawScope.drawMark(side: Float, tint: Color) {
-    val k = side / TideMark.VIEWPORT.toFloat()
-    scale(k, k, pivot = Offset.Zero) { drawPath(ShareMarkPath, tint) }
+    val k = TideMark.scale(side.toDouble()).toFloat()
+    withTransform({
+        scale(k, k, pivot = Offset.Zero)
+        translate(-TideMark.ORIGIN_X.toFloat(), -TideMark.ORIGIN_Y.toFloat())
+    }) { drawPath(ShareMarkPath, tint) }
 }
 
 /**
- * The Yoin mark: the three fins, solid, filling a [size] square (Android `ShareMark`). Drawn as a path ([TideMark.PATH],
- * the one the code reader looks for), so it stays sharp when the export scales the image up.
+ * The Yoin mark: the line drawing, filling a [size] slot as Android's 22dp themed icon enlarged 1.7× does (Android
+ * `ShareMark`). Drawn as a path ([TideMark.PATH], the one the code reader looks for) at its final transform, so it
+ * stays sharp when the export scales the image up.
  */
 @Composable
 fun ShareMark(tint: Color, size: Dp = FootCodeHeight) {

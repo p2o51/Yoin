@@ -36,22 +36,22 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.shared.tidecode.TideCode
 import com.gpo.yoin.shared.tidecode.TideMark
-import com.gpo.yoin.ui.component.drawYoinSolidMark
+import com.gpo.yoin.ui.component.drawYoinShareMark
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
 
 /*
  * Yoin's brand on share images: the mark, the 潮汐码 (v2: the mark is its anchor), "Yoin" and "From Yoin".
  *
- * The mark is [TideMark.PATH] (:shared, the same path the code reader looks for) drawn as a path
- * ([drawYoinSolidMark]). A VectorDrawable
- * through painterResource is drawn from a bitmap cached at the layout's size, and the export scales the whole
- * recording up to 1080 / 1440 px, so the mark came out soft; a path stays sharp at any scale.
+ * The mark is the themed icon's line drawing ([TideMark.PATH], :shared, the same path the code reader looks for)
+ * drawn as a path ([drawYoinShareMark]). Through painterResource it was drawn into a bitmap cached at the 22dp slot's
+ * size, which a graphicsLayer enlarged 1.7× and the export scaled up again to 1080 / 1440 px, so the mark came out
+ * soft; a path drawn at its final transform stays sharp at any scale.
  */
 
-/** The Yoin mark: the three fins, solid, filling a [size] square. */
+/** The Yoin mark: the line drawing, filling a [size] slot as the 22dp themed icon enlarged 1.7× did. */
 @Composable
 internal fun ShareMark(tint: Color, size: Dp = FootCodeHeight) {
-    Canvas(Modifier.size(size).testTag(ShareMarkTag)) { drawYoinSolidMark(this.size.width, tint) }
+    Canvas(Modifier.size(size).testTag(ShareMarkTag)) { drawYoinShareMark(this.size.width, tint) }
 }
 
 /** The share's code ID, when the image has one (a shared snapshot's); none: the mark alone, as before codes. */
@@ -63,7 +63,7 @@ internal fun ShareTideCode(id: Long, ink: Color, height: Dp = FootCodeHeight) {
     val layout = remember(id) { TideCode.encode(id) }
     Canvas(Modifier.size(width = height * (layout.width / layout.height).toFloat(), height = height).testTag(ShareTideCodeTag)) {
         val s = size.height / layout.height.toFloat()
-        layout.mark?.let { m -> translate(m.x.toFloat() * s, m.y.toFloat() * s) { drawYoinSolidMark(m.size.toFloat() * s, ink) } }
+        layout.mark?.let { m -> translate(m.x.toFloat() * s, m.y.toFloat() * s) { drawYoinShareMark(m.size.toFloat() * s, ink) } }
         for (d in layout.dots) drawCircle(ink, d.diameter.toFloat() / 2 * s, Offset(d.x.toFloat() * s, d.y.toFloat() * s))
     }
 }

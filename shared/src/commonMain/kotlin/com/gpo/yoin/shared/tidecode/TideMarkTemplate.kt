@@ -1,6 +1,7 @@
 package com.gpo.yoin.shared.tidecode
 
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -9,10 +10,11 @@ import kotlin.math.sqrt
 /**
  * The reader's picture of [TideMark]: its coverage on a fine raster, a coarse and a fine grid of cell means for the
  * search (cell sums come from an integral image, so a cell costs four lookups at any scale), and point templates
- * for the exact fit. All in the mark's box coordinates (design units, the box [TideCode.MARK_SIZE] square).
+ * for the exact fit (softened as an image of the thin drawing is). All in the mark's box coordinates (design
+ * units, the box [TideCode.MARK_SIZE] square).
  */
 internal object TideMarkTemplate {
-    /** The window the search correlates: the fins plus a little paper all round (the paper is half the contrast). */
+    /** The window the search correlates: the drawing plus a little paper all round. */
     const val WIN_X0 = -4.0
     const val WIN_X1 = 48.0
     const val WIN_Y0 = 1.0
@@ -64,8 +66,8 @@ internal object TideMarkTemplate {
         return acc
     }
 
-    /** Mean coverage over the box-coordinate rectangle [x0, x1) × [y0, y1). */
-    fun coverage(x0: Double, y0: Double, x1: Double, y1: Double): Double {
+    /** Mean coverage over the box-coordinate rectangle [x0, x1) × [y0, y1) of [raster] ([cover] or a blur of it). */
+    private fun coverage(raster: FloatArray, x0: Double, y0: Double, x1: Double, y1: Double): Double {
         val i0 = ((x0 - WIN_X0) / RES).toInt()
         val i1 = ((x1 - WIN_X0) / RES).toInt()
         val j0 = ((y0 - WIN_Y0) / RES).toInt()
@@ -75,7 +77,7 @@ internal object TideMarkTemplate {
         for (j in j0 until max(j0 + 1, j1)) {
             for (i in i0 until max(i0 + 1, i1)) {
                 n++
-                if (i in 0 until RW && j in 0 until RH) s += cover[j * RW + i]
+                if (i in 0 until RW && j in 0 until RH) s += raster[j * RW + i]
             }
         }
         return s / n
@@ -147,14 +149,23 @@ internal object TideMarkTemplate {
         return v
     }
 
-    /** The window sampled about every [step] units (the nearest table step; each value its square's coverage). */
+    /**
+     * The window sampled about every [step] units (the nearest table step): each value its square's coverage, the
+     * coverage first blurred by [BLUR] × the step. The mark is a thin line drawing (~1.5 units); an image of it is
+     * softened by the camera or the resize about as much as a pixel, and a template that is not softened alike
+     * correlates poorly with it once it is a few pixels tall.
+     */
     fun points(step: Double): Points {
         var k = 0
         while (k < STEPS - 1 && 0.4 * pow11(k) * 1.05 < step) k++
         return pointTable[k].value
     }
 
+    /** The point template's blur, × its step (a step is a pixel up to codes ~48 px tall). */
+    private const val BLUR = 0.8
+
     private fun buildPoints(st: Double): Points {
+        val blurred = blurred(BLUR * st)
         val xs = ArrayList<Double>()
         val ys = ArrayList<Double>()
         val vs = ArrayList<Double>()
@@ -164,7 +175,7 @@ internal object TideMarkTemplate {
             while (x < WIN_X1) {
                 xs += x
                 ys += y
-                vs += coverage(x - st / 2, y - st / 2, x + st / 2, y + st / 2)
+                vs += coverage(blurred, x - st / 2, y - st / 2, x + st / 2, y + st / 2)
                 x += st
             }
             y += st
@@ -172,6 +183,32 @@ internal object TideMarkTemplate {
         val v = vs.toDoubleArray()
         normalise(v)
         return Points(xs.toDoubleArray(), ys.toDoubleArray(), v)
+    }
+
+    /** [cover] blurred by a Gaussian of [sigma] design units (separable, edges as paper). */
+    private fun blurred(sigma: Double): FloatArray {
+        val r = (3 * sigma / RES).toInt()
+        if (r < 1) return cover
+        val k = DoubleArray(2 * r + 1) { (((it - r) * RES) / sigma).let { d -> exp(-d * d / 2) } }
+        val sum = k.sum()
+        for (i in k.indices) k[i] /= sum
+        val rows = FloatArray(RW * RH)
+        for (j in 0 until RH) {
+            for (i in 0 until RW) {
+                var a = 0.0
+                for (t in -r..r) if (i + t in 0 until RW) a += k[t + r] * cover[j * RW + i + t]
+                rows[j * RW + i] = a.toFloat()
+            }
+        }
+        val out = FloatArray(RW * RH)
+        for (j in 0 until RH) {
+            for (i in 0 until RW) {
+                var a = 0.0
+                for (t in -r..r) if (j + t in 0 until RH) a += k[t + r] * rows[(j + t) * RW + i]
+                out[j * RW + i] = a.toFloat()
+            }
+        }
+        return out
     }
 
     private fun normalise(v: DoubleArray) {

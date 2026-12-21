@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -180,14 +181,22 @@ internal fun DrawScope.drawYoinArm(arm: Int, color: Color, lineColor: Color, alp
 }
 
 /**
- * The mark as one solid silhouette (the three fins of [YoinMark] merged, no centre lines; :shared's [TideMark.PATH],
- * which the 潮汐码 reader looks for), parsed once. Small sizes (share images' 22dp foot) draw this: the arms' thin
- * centre lines and the monochrome icon's 2.2dp outlines go soft there.
+ * The mark as share images draw it: the themed icon's line drawing (:shared's [TideMark.PATH], the same data as
+ * ic_yoin_launcher_monochrome.xml, which the 潮汐码 reader looks for), parsed once, even–odd as the drawable fills.
  */
-private val YoinSolidMarkPath: Path by lazy { PathParser().parsePathString(TideMark.PATH).toPath() }
+private val YoinShareMarkPath: Path by lazy {
+    PathParser().parsePathString(TideMark.PATH).toPath().apply { fillType = PathFillType.EvenOdd }
+}
 
-/** Draws the solid mark ([YoinSolidMarkPath]) filling a square of [side] px at the scope's origin, in [tint]. */
-fun DrawScope.drawYoinSolidMark(side: Float, tint: Color) {
-    val k = side / TideMark.VIEWPORT.toFloat()
-    withTransform({ scale(k, k, pivot = Offset.Zero) }) { drawPath(YoinSolidMarkPath, tint) }
+/**
+ * Draws the line-drawing mark filling a square slot of [side] px at the scope's origin, in [tint], as the 22dp
+ * themed icon enlarged [TideMark.GLYPH_SCALE]× filled it. The path is drawn at its final transform, so the export
+ * rasterises it at its own resolution (painterResource drew it into a bitmap at the slot's size, then scaled that).
+ */
+fun DrawScope.drawYoinShareMark(side: Float, tint: Color) {
+    val k = TideMark.scale(side.toDouble()).toFloat()
+    withTransform({
+        scale(k, k, pivot = Offset.Zero)
+        translate(-TideMark.ORIGIN_X.toFloat(), -TideMark.ORIGIN_Y.toFloat())
+    }) { drawPath(YoinShareMarkPath, tint) }
 }

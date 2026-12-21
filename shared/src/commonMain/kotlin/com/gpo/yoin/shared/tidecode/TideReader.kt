@@ -23,10 +23,13 @@ import kotlin.math.sqrt
  *     (after non-maximum suppression) go on;
  *  b. per candidate, ink spots only in the region the code can reach from it (not the whole image);
  *  c. the code's direction: the angle whose field box (where the slots would be) holds the most spots;
- *  d. the mark's pose (centre, scale, angle) by hill-climbing its correlation with the mark's point template;
+ *  d. the mark's pose (centre, scale, angle) by hill-climbing its correlation with the mark's point template (the
+ *     template softened as an image of the thin line drawing is);
  *  e. the fit grows outwards from the mark's centre over the slots (similarity, affine, then homography), as v1's
- *     does from the rings; then the gates: the whole code inside the image, ≥ MIN_MATCHED dots on slots, the mark
- *     still correlates where the final fit puts it, the gaps are paper; then RS with a tighter budget than v1
+ *     does from the rings, from three scales × five turns about the pose (a line drawing's pose is rougher than a
+ *     solid shape's), and only the three fits that matched the most dots go on; then the gates: the whole code
+ *     inside the image, ≥ MIN_MATCHED dots on slots, the mark still correlates where the final fit puts it, the
+ *     gaps are paper; then RS with a tighter budget than v1
  *     ([V2_BUDGET]): v2 tries more candidates per image than v1 (any dark blob can be a mark), so each must pass
  *     a stricter check.
  *
@@ -743,10 +746,16 @@ internal class TideReader(private val image: TideGray, private val options: Tide
                 trace?.invoke("mark (${r1(c.x)},${r1(c.y)}) field=${field?.let { r1(it * 180 / PI) }}° → pose (${r1(pose.x)},${r1(pose.y)}) s=${r1(pose.s * 100) / 100} a=${r1(pose.a * 180 / PI)}° score=${r1(pose.score * 100) / 100}")
                 if (pose.score < MARK_MIN) return null
             }
+            // (e) The fit grown from a few scales and turns about the pose (the line drawing's pose is rougher than a
+            // solid shape's: a few degrees off sends the first matches to the wrong slots); only the fits that
+            // matched the most dots are read, as many as before the turns.
             val local = SpotIndex(spots)
+            val fits = ArrayList<FitV2>(V2_SCALES.size * V2_TURNS.size)
             for (f in V2_SCALES) {
-                readAtV2(Pose(pose.x, pose.y, pose.s * f, pose.a, pose.score), local, light)?.let { return it }
+                for (turn in V2_TURNS) fits += growV2(Pose(pose.x, pose.y, pose.s * f, pose.a + turn * PI / 180, pose.score), local)
             }
+            fits.sortByDescending { it.matched }
+            for (fit in fits.take(V2_SCALES.size)) readFitV2(fit, light)?.let { return it }
         }
         return null
     }
@@ -881,20 +890,22 @@ internal class TideReader(private val image: TideGray, private val options: Tide
         return if (light) c else -c
     }
 
-    /** (e) One mark pose → a reading, or null. Coordinates as v1's (v2's slots are v1's + [TideCode.V2_SHIFT]). */
-    private fun readAtV2(pose: Pose, spots: SpotIndex, light: Boolean): TideCodeReading? {
+    /** A fit grown from a mark pose: the transform, how many slots matched a dot, and the pose it started from. */
+    private class FitV2(val t: TideTransform, val matched: Int, val pose: Pose)
+
+    /**
+     * (e) From one mark pose: the fit grown outwards from the mark's centre over the slots. Coordinates as v1's (v2's
+     * slots are v1's + [TideCode.V2_SHIFT]).
+     */
+    private fun growV2(pose: Pose, spots: SpotIndex): FitV2 {
         val s = pose.s
         val mx = TideMarkTemplate.CX - TideCode.V2_SHIFT
         val my = TideMarkTemplate.CY
         val ca = cos(pose.a) * s
         val sa = sin(pose.a) * s
         val t0 = TideTransform(doubleArrayOf(ca, -sa, pose.x - (ca * mx - sa * my), sa, ca, pose.y - (sa * mx + ca * my), 0.0, 0.0))
-        val left = -TideCode.V2_SHIFT
-        val right = TideCode.V2_WIDTH - TideCode.V2_SHIFT
-        val bx = doubleArrayOf(left, right, right, left)
-        val by = doubleArrayOf(0.0, 0.0, TideCode.HEIGHT, TideCode.HEIGHT)
-        val cornersX = DoubleArray(4) { t0.x(bx[it], by[it]) }
-        val cornersY = DoubleArray(4) { t0.y(bx[it], by[it]) }
+        val cornersX = DoubleArray(4) { t0.x(V2_BOX_X[it], V2_BOX_Y[it]) }
+        val cornersY = DoubleArray(4) { t0.y(V2_BOX_X[it], V2_BOX_Y[it]) }
         val pad = 0.25 * TideCode.V2_WIDTH * s
         val minX = cornersX.min() - pad
         val maxX = cornersX.max() + pad
@@ -917,8 +928,16 @@ internal class TideReader(private val image: TideGray, private val options: Tide
             t = fitV2(emptyList(), emptyList(), m, homography = true) ?: t
             matched = m.size
         }
+        return FitV2(t, matched, pose)
+    }
+
+    /** (e) A grown fit → a reading, or null: the gates, then RS. */
+    private fun readFitV2(fit: FitV2, light: Boolean): TideCodeReading? {
+        val t = fit.t
+        val matched = fit.matched
+        val pose = fit.pose
         val mark = markScore(t, light)
-        trace?.invoke("hyp v2 (${r1(pose.x)},${r1(pose.y)}) s=${r1(s * 100) / 100} matched=$matched mark=${r1(mark * 100) / 100}")
+        trace?.invoke("hyp v2 (${r1(pose.x)},${r1(pose.y)}) s=${r1(pose.s * 100) / 100} a=${r1(pose.a * 180 / PI)}° matched=$matched mark=${r1(mark * 100) / 100}")
         if (!insideV2(t)) return null
         if (matched < MIN_MATCHED) return null
         if (mark < VERIFY_MIN) return null
@@ -935,8 +954,8 @@ internal class TideReader(private val image: TideGray, private val options: Tide
             ?: return null
         val corners = ArrayList<Double>(8)
         for (k in 0 until 4) {
-            corners += t.x(bx[k], by[k])
-            corners += t.y(bx[k], by[k])
+            corners += t.x(V2_BOX_X[k], V2_BOX_Y[k])
+            corners += t.y(V2_BOX_X[k], V2_BOX_Y[k])
         }
         return TideCodeReading(TideCode.idOf(decoded.codeword), light, decoded.errors, decoded.erasures, corners, TideFormat.V2)
     }
@@ -1177,6 +1196,13 @@ internal class TideReader(private val image: TideGray, private val options: Tide
         private const val FIELD_FROM = 30.0
         private const val FIELD_TO = 185.0
         private val V2_SCALES = doubleArrayOf(1.0, 1.05, 0.95)
+
+        /** Turns (degrees) tried about the mark's pose; the fits that match the most dots are read. */
+        private val V2_TURNS = doubleArrayOf(0.0, -4.0, 4.0, -8.0, 8.0)
+
+        /** v2's code box in v1's coordinates (the slots' frame): the mark's box first. */
+        private val V2_BOX_X = doubleArrayOf(-TideCode.V2_SHIFT, TideCode.V2_WIDTH - TideCode.V2_SHIFT, TideCode.V2_WIDTH - TideCode.V2_SHIFT, -TideCode.V2_SHIFT)
+        private val V2_BOX_Y = doubleArrayOf(0.0, 0.0, TideCode.HEIGHT, TideCode.HEIGHT)
 
         /** Slots within these distances of the mark's centre (design units) join the fit stage by stage. */
         private val GROW_V2 = doubleArrayOf(40.0, 60.0, 85.0, 115.0, 150.0, -1.0)

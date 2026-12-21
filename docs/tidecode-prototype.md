@@ -3,16 +3,17 @@
 2026-12-19 · prototype only: shared Kotlin encoder + decoder + a synthetic degradation bench. No card UI, no server, no app wiring.
 2026-12-21 · step 2: the [real-image test](#real-image-test-2026-12-21) (real share-card exports through real codecs, screenshots, simulated screen photos and prints), and three reader fixes it called for.
 2026-12-21 · **format v2** (51 picked option A): [the Yoin mark is the anchor](#v2-the-yoin-mark-is-the-anchor-2026-12-21); no rings, no lead dot. Cards print v2; the reader still reads v1.
+2026-12-21 · the anchor (and the cards' mark) is the themed icon's **line drawing**, not a solid silhouette (51): [results](#the-line-drawing-as-the-anchor-2026-12-21).
 Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
 
 ## v2: the Yoin mark is the anchor (2026-12-21)
 
-- **Layout** (`TideCode.encode(id)`, default `TideFormat.V2`): the solid mark (`TideMark.PATH`, ic_stat_yoin's three fins cropped to their box) fills a 44 × 44 box at x 0–44; the 75 slots are v1's moved right by 29.5, so the code is **203 × 44** (≈ 101.5 dp at the foot row's 22 dp). Same RS(15, 8), same 40-bit ID.
+- **Layout** (`TideCode.encode(id)`, default `TideFormat.V2`): the mark (`TideMark.PATH`: ic_yoin_launcher_monochrome.xml's "E1b" line drawing, enlarged 1.7× about the 22dp slot's centre as the share foot always drew it; glyph x 0.4–43.7, y 4.7–39.3) fills a 44 × 44 box at x 0–44; the 75 slots are v1's moved right by 29.5, so the code is **203 × 44** (≈ 101.5 dp at the foot row's 22 dp). Same RS(15, 8), same 40-bit ID.
 - **Format separation:** v2 XORs its own mask (`MASK_V2`, picked by `scripts/tidecode/pick_mask_v2.py`): the two masks differ by a word ≥ 6 symbols from every codeword, past either format's budget, so one format's dots never decode as the other's (`TideCodeTest`).
-- **Finder** (`TideReader.markCandidates` → `readMark`): the mark searched on 5 × 4 cell means (integral image, normalised correlation) at every scale (× 1.12 steps) and at −24°, 0°, +24°, refined on a 10 × 8 grid; the best candidates per polarity (STILL 12, FRAME 3) go on. For each: the dots' direction (±48°), a hill climb of the mark's pose (x, y, scale, angle) on the point template, three scale trials, then v1's grow-and-refit from the mark outwards and the same gates (inside, ≥ 12 dots on slots, gap ink ≤ 40%). Reads clean renders to **±60°** (the bar was ±20°; not upside down: v1 read any rotation).
+- **Finder** (`TideReader.markCandidates` → `readMark`): the mark searched on 5 × 4 cell means (integral image, normalised correlation) at every scale (× 1.12 steps) and at −24°, 0°, +24°, refined on a 10 × 8 grid; the best candidates per polarity (STILL 12, FRAME 3) go on. For each: the dots' direction (±48°), a hill climb of the mark's pose (x, y, scale, angle) on the point template (blurred by 0.8 × its step, about a pixel: an image of a thin line drawing is that soft), fits grown from three scales × five turns (0, ±4°, ±8°) about the pose and the three that match the most dots read, v1's grow-and-refit from the mark outwards and the same gates (inside, ≥ 12 dots on slots, gap ink ≤ 40%). Reads clean renders to **±60°** (the bar was ±20°; not upside down: v1 read any rotation).
 - **Acceptance:** v2 accepts **2·errors + erasures ≤ 3** (≤ 1 error, or the 2 least sure symbols erased and no error); v1 now accepts **errors only (≤ 2)**. A random word passes v2 with p ≈ 1.4·10⁻⁸ (errors) / 3·10⁻⁸ (2 erased) per try; v1's dropped 4-erasure try passed one in ~33 000, and no v1 read on the bench ever used an erasure. Trying v2 with budget 4 when the mark matches strongly gained 2 of 90 photo32 reads; not kept.
 - **Scanner** (`TideScanner`): reads the frame's middle band (half its height, the viewfinder's guide), FRAME options (codes ≥ 28 px, coarser search, 3 candidates), every 3rd frame v1 only; a code counts once two of the last 4 frames agree.
-- **Cards:** every share image draws the mark as a path (no more soft bitmap); with a code ID the foot is the v2 code; a story's code and "From Yoin" sit on the backdrop under the card, in the backdrop's on-colour (`YoinShareCards.onBackdrop`, ≥ 3:1 on every tone, theme and palette tested).
+- **Cards:** every share image draws the line-drawing mark as a path at its final transform (Android `drawYoinShareMark`, desktop `ShareMark`), not through painterResource: that drew it into a bitmap at the 22dp slot's size, which a 1.7× graphicsLayer and then the export (1080 / 1440 px) enlarged, so it came out soft; with a code ID the foot is the v2 code; a story's code and "From Yoin" sit on the backdrop under the card, in the backdrop's on-colour (`YoinShareCards.onBackdrop`, ≥ 3:1 on every tone, theme and palette tested).
 
 ### v2 results
 
@@ -33,6 +34,30 @@ All sizes, v1 cards: 4025 of 5376 read by both readers (backward compatibility, 
 Phase-1 option bench (`build/tideicon/`, 3 cards × 30 IDs, the code at a set height; code-less: 3 + 81 production cards, 60 v2 decoys = the real mark + random dots, 15 v1 decoys): v2 reads chat16 90/90, shot18 90/90, photo40 90/90, photo32 11/90 (v1: 37/90; the story's code now sits on the coloured backdrop in light ink, 3/30 there against 29/30 on the old light card). 0 wrong in 1,206 decodes; 0 of 486 code-less or decoy images read.
 
 Speed (JVM on the Mac, one thread, 1080 × 1440 simulated screen photos): a scanner frame (the middle band, FRAME) takes **17 ms median / 34 ms p90 with a code, 34 / 43 ms without**; its v1-only frame (every 3rd) 56–59 ms. A still image (whole, STILL) takes 210–300 ms. A recent phone should be ~2.5–4× slower: **~45–170 ms a v2 frame, ~140–240 ms a v1 frame**.
+
+### The line drawing as the anchor (2026-12-21)
+
+51: the mark is the themed icon's line drawing (ic_yoin_launcher_monochrome.xml, "E1b"); the solid silhouette 7ec888b80 put on the cards and in the code was wrong. The soft mark 51 saw on share images was not the drawing's fault: `ShareMark` drew `painterResource(ic_yoin_launcher_monochrome)` into a 22dp `Icon` and enlarged it with a 1.7× `graphicsLayer`, and the export then scaled the recording up again (to 1080 / 1440 px), so a bitmap cached at the slot's size was enlarged about 3.4× (desktop: the same with 1.5×). Now `TideMark.PATH` is the drawable's own path data (`ShareMarkSourceTest` keeps them identical) and Android / desktop draw it as a path at its final transform, even–odd, the glyph exactly where the 22dp × 1.7 icon put it (desktop's was 1.5×; it now matches Android, as the code's geometry must). The code's layout is unchanged (the drawing spans x 0.4–43.7 of the 44-unit box; the solid spanned 0–44).
+
+Reader changes for a thin drawing (stroke ≈ 1.5 units, 0.5 px at a 16 px code): the pose's point template is blurred by 0.8 × its step (≈ 1 px), and the fit is grown from three scales × five turns (0, ±4°, ±8°) about the pose, the three fits that match the most dots going on to the gates and RS (the same number of RS tries as before). Tried and not kept: re-ranking the search's candidates on the point template (no gain), a slack in the final mark check (no gain), the search turned ±48° as well (clean renders then read to ±60° again, but 2 fewer of 618 hard images and +12% time).
+
+Real-image bench (same 45 pipelines, 7,496 images, whole-image decode; v2 = the solid mark, line = the drawing; "reader unchanged" = 7ec888b80's reader on the line cards), coded images at 22 dp:
+
+| Family | v1 cards, old reader | v2 solid | line, reader unchanged | **line, new reader** |
+|---|---|---|---|---|
+| chat | 560/560 = 100% | 1764/1764 = 100% | 1764/1764 = 100% | 1764/1764 = 100% |
+| shot | 280/320 = 88% | 991/1008 = 98.3% | 966/1008 = 95.8% | 972/1008 = 96.4% |
+| photo | 82/120 = 68% | 371/378 = 98.1% | 350/378 = 92.6% | 363/378 = 96.0% |
+| print | 116/152 = 76% | 451/456 = 98.9% | 443/456 = 97.1% | 451/456 = 98.9% |
+| sweep-chat | 378/400 = 94% | 1247/1260 = 99.0% | 1242/1260 = 98.6% | 1244/1260 = 98.7% |
+| sweep-photo | 117/240 = 49% | 484/756 = 64.0% | 468/756 = 61.9% | 476/756 = 63.0% |
+| **all** | 1533/1792 = 86% | 5308/5622 = 94.4% | 5233/5622 = 93.1% | 5270/5622 = 93.7% |
+
+Where the line loses: a 360 px chat bubble screenshotted and re-sent (code ≈ 9–12 px: 87% → 71%), the hard screen photo (94% → 88%), a screen 34% of the frame (71% → 65%). Everything else is within a few images. **Wrong IDs: 0** in 7,496; **code-less images read: 0** of 1,874 (RS tries on them: mean 14.1, max 85; v2 12.3 / 96). v1 compatibility: the v1 set (7,496 images) reads image for image as before, 4025 of 5376 all sizes, 1533 of 1792 at 22 dp, 0 wrong. Median decode 179 ms (v2 150), p95 425 ms (353).
+
+Phase-1 option bench (rebuilt with line cards and line decoys): chat16 90/90, shot18 90/90, photo40 90/90, photo32 10/90 (v2 11/90; the story's code on its backdrop 4/30, v2 3/30); 0 wrong in 1,206 decodes; 0 of 486 code-less or decoy images read. Clean synthetic renders read to ±40° (±50–60°: some; v2 read to ±60°).
+
+Speed and the scanner (JVM on the Mac, one thread, the 1,512 simulated 1080 × 1440 screen-photo frames): a scanner frame (middle band, FRAME) reads **756 of 1,134** coded frames on its own (v2: 836) in **27 ms median / 43 ms p90**, 41 / 52 ms without a code (v2: 17 / 34, 34 / 43); a still (whole frame) 272 / 381 ms median with / without a code (v2: 208 / 293). FRAME with 5 candidates instead of 3 reads 775 (p90 57 ms), with the finer still-image stride 779 (median 47 ms); not changed.
 
 ## Summary
 
