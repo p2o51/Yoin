@@ -1418,6 +1418,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val col = host.lyricColumn
         val row1Raw = (host.controlsTop - origin.y) / densityPx
         fun dp(rootPx: Float, o: Float) = if (rootPx.isNaN()) Float.NaN else (rootPx - o) / densityPx
+        val inset = host.portraitInsetFraction * hDp
         val geo = focusStageGeometry(
             widthDp = wDp,
             heightDp = hDp,
@@ -1434,6 +1435,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
                 ?: ((coverRoot?.right ?: 0f) / densityPx),
             appCoverBottomDp = handoff.restCover?.takeIf { !host.focusCoverSize.isNaN() }?.let { it[1] + host.focusCoverSize }
                 ?: ((coverRoot?.bottom ?: 0f) / densityPx),
+            coverInsetDp = inset,
         )
         val sp = geo.spine
         if (!(sp?.contentEquals(host.spine) ?: (host.spine == null))) host.spine = sp
@@ -1469,7 +1471,6 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         }
         // Keep the horizontal edges wet until they actually reach the screen edges.
         val fullHeight = (1f - host.controlsShown) * pose
-        val inset = host.portraitInsetFraction * hDp
         val full = when {
             floatAt != null -> lerpRect(geo.coverFull, floatAt, absent)
             inset > 0f -> geo.coverFull.copyOf().apply { this[1] += inset }

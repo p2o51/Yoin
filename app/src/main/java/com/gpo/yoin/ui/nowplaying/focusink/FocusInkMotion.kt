@@ -116,6 +116,8 @@ data class FocusLyricFrame(
     val emergeAt: Float = Float.NaN,
     /** Admit a complete phrase through its own ink animation instead of masking its bottom rows. */
     val wholePhraseEntry: Boolean = false,
+    /** The cover's foot (dp) where the lyrics run under it: a leaving line is gone there, whole at [winTop]. NaN = no edge. */
+    val topGone: Float = Float.NaN,
 )
 
 /** The song's clock for the lyrics: which line is current and when every line started. */

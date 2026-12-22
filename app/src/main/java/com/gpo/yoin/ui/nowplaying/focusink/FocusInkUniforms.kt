@@ -351,6 +351,8 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     val lf = input.frame
     if (lf.edgeFade > 0f) {
         comp.f2("uLyrTop", (lf.winTop - LyricTopFadeGap) * dn, LyricTopFade * dn * lf.edgeFade)
+    } else if (lf.topGone.isFinite()) {
+        comp.f2("uLyrTop", lf.topGone * dn, (lf.winTop - lf.topGone) * dn)
     } else {
         comp.f2("uLyrTop", -1e6f, 0f)
     }
@@ -739,6 +741,9 @@ const val FocusAboutX = 24f
 /** The narrowest window (dp) whose capped column puts the cover top-left with the spine. */
 const val FocusSpineMinWindow = 600f
 
+/** At least this much (dp) for a leaving line to give way in, where the lyrics start on the cover's foot. */
+private const val FocusLeaveFade = 12f
+
 private const val TabletLyricStart = 0.53f
 private const val TabletLyricMargin = 24f
 
@@ -761,6 +766,7 @@ private fun spineBeside(x: Float, side: Float): FloatArray? {
  *  - two columns (landscape, tablets): the cover top-left, its right and bottom edges running into the
  *    pool, the lyrics in the right column, the pool turning the other way (横).
  * [lyricsTopDp] is the app list's top (the ink lyrics hand off at the same place); NaN = the prototype's rule.
+ * [coverInsetDp] is how far a column's cover is set down from the window's top: the lyrics keep clear of its foot there.
  */
 fun focusStageGeometry(
     widthDp: Float,
@@ -774,6 +780,7 @@ fun focusStageGeometry(
     lyricsBottomDp: Float,
     appCoverRightDp: Float,
     appCoverBottomDp: Float,
+    coverInsetDp: Float = 0f,
 ): FocusStageGeometry {
     val scale = (kotlin.math.min(widthDp, heightDp) / 470f).coerceIn(1f, 1.9f)
     if (twoColumn && !lyricLeftDp.isNaN()) {
@@ -830,7 +837,7 @@ fun focusStageGeometry(
     val titleDp = if (titleTopDp.isNaN()) controlsTopDp + 120f else titleTopDp
     val side = if (withSpine) {
         // never so big that a short square window falls under two lines
-        val room = minOf(widthDp - FocusSpineWidth - 2 * FocusSpineGap, titleDp - FocusMinLyricsRoom)
+        val room = minOf(widthDp - FocusSpineWidth - 2 * FocusSpineGap, titleDp - FocusMinLyricsRoom - coverInsetDp)
         kotlin.math.max(halfSide, kotlin.math.min(widthDp * FocusBigCoverMaxShare, room))
     } else {
         halfSide
@@ -863,14 +870,15 @@ fun focusStageGeometry(
         FocusInkLayout.phone(widthDp, heightDp)
     }
     // the app list's top (the hand-off), but never inside the cover's dissolve (short and near-square windows)
+    val foot = side + coverInsetDp
     val winTop = if (withSpine) {
         // the big cover: the two lines sit just under it — or, where the title needs the room, on its
         // dissolving foot (as in 51's sketch, the lines inside the cover's box)
-        kotlin.math.min(side + FocusBigCoverLyricGap, titleDp - FocusTwoLinesDp)
+        kotlin.math.min(foot + FocusBigCoverLyricGap, titleDp - FocusTwoLinesDp)
     } else if (lyricsTopDp.isNaN()) {
-        (controlsTopDp - 199f).coerceIn(side + 40f, side + 83f)
+        (controlsTopDp - 199f).coerceIn(foot + 40f, foot + 83f)
     } else {
-        kotlin.math.max(lyricsTopDp + 14f, side + 24f)
+        kotlin.math.max(lyricsTopDp + 14f, foot + 24f)
     }
     return FocusStageGeometry(
         coverFull = floatArrayOf(if (withSpine) 0f else (widthDp - side) / 2f, 0f, side, side),
@@ -885,6 +893,7 @@ fun focusStageGeometry(
             // the big-cover layouts: as many lines as fit between the cover's foot and the title (at least
             // the line just sung and the current one; the transport's cut clears the controls while shown)
             wholePhraseEntry = widthDp < FocusSpineMinWindow && heightDp > widthDp,
+            topGone = minOf(foot, winTop - FocusLeaveFade),
             emergeAt = if (withSpine) titleDp - FocusTitleClearance else titleDp - FocusTitleRunOn,
         ),
     )

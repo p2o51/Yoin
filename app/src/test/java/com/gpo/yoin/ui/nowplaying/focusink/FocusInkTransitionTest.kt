@@ -126,6 +126,20 @@ class FocusInkTransitionTest {
     }
 
     @Test
+    fun should_keepTheLyricsOffTheCover_when_theCoverIsSetDown() {
+        for ((w, h) in listOf(411f to 914f, 427f to 952f, 360f to 640f, 480f to 1066f, 800f to 1280f)) {
+            val inset = 0.05f * h
+            val top = h * 0.48f
+            val g = focusStageGeometry(w, h, false, 24f, w - 48f, h - 220f, h - 110f, top, h - 230f, 0f, 0f, inset)
+            val foot = g.coverFull[1] + g.coverFull[3] + inset
+            val f = g.frame
+            assertTrue("$w x $h: the line just sung (${f.winTop}) clears the cover's foot ($foot)", f.winTop >= foot + FocusBigCoverLyricGap)
+            assertEquals("$w x $h: a leaving line is gone at the foot", foot, f.topGone, 4.01f)
+            assertTrue("$w x $h: the line just sung is whole", f.topGone < f.winTop)
+        }
+    }
+
+    @Test
     fun should_fitTabletLyricsInsideTheRightMargin() {
         val width = focusWideLyricWidth(1200f, 800f, 590f)
         val tablet = focusStageGeometry(1200f, 800f, true, 570f, width, 0f, 0f, 72f, 740f, 500f, 500f)
