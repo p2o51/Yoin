@@ -213,6 +213,10 @@ struct HomeView: View {
             MemoryLedgerSource.shared.reload(model: model)
             LyricHighlightProcessor.shared.appBecameActive(model)
         }
+        // The account's library connected after its visit had looked for it: the visit it missed (Android watchAccount).
+        .onChange(of: model.store.isReal) { _, ready in
+            if ready, scenePhase == .active { LyricHighlightProcessor.shared.appBecameActive(model) }
+        }
         .onChange(of: memories.isOpen) { _, open in if !open { MemoryLedgerSource.shared.reload(model: model) } }
         // The other accounts' memories for the Memories deck (#178): read when Home shows and after an
         // account is added, removed or switched to, so the deck opens with them.
