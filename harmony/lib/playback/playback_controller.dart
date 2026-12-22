@@ -10,6 +10,7 @@ import '../data/activity/activity.dart';
 import '../data/inbox/inbox_providers.dart';
 import '../data/inbox/inbox_temporary.dart';
 import '../inbox/inbox_strings.dart';
+import '../data/lyrics/lyrics_loader.dart';
 import '../data/lyrics/lyrics_repository.dart';
 import '../data/model/model.dart';
 import '../data/source/music_source.dart';
@@ -1191,6 +1192,15 @@ class PlaybackController extends Notifier<NowPlayingState> {
     }
   }
 
+  /// The app's one lyrics memory: a song fetched ahead reaches the lock screen without another lookup.
+  LyricsLoader? get _lyricsLoader {
+    try {
+      return ref.read(lyricsLoaderProvider);
+    } catch (_) {
+      return null;
+    }
+  }
+
   void _onLyricsChanged(String songKey) {
     if (state.current?.id.toString() != songKey) return;
     _sessionLyricsKey = null;
@@ -1207,8 +1217,8 @@ class PlaybackController extends Notifier<NowPlayingState> {
     final track = state.current;
     final source = ref.read(activeSourceProvider).value;
     if (mirror == null || track == null || source == null) return;
-    final repo = _lyricsRepository;
-    if (repo == null) return;
+    final loader = _lyricsLoader;
+    if (loader == null) return;
     final key = '${track.id}|${source.provider}';
     if (!force && key == _sessionLyricsKey) return;
     _sessionLyricsKey = key;
@@ -1216,7 +1226,7 @@ class PlaybackController extends Notifier<NowPlayingState> {
     unawaited(() async {
       LoadedLyrics? loaded;
       try {
-        loaded = await repo.getLoadedLyrics(track, source);
+        loaded = await loader.load(track, source);
       } catch (e) {
         _log('session lyrics load failed: ${e.runtimeType}');
         return;

@@ -22,6 +22,7 @@ import 'home/home_bubble_tips.dart';
 import 'landing/landing_host.dart';
 import 'neodb/neodb_providers.dart';
 import 'nowplaying/haptics.dart';
+import 'nowplaying/lyrics_prefetch.dart';
 import 'offline/offline_providers.dart';
 import 'platform/motion/system_motion.dart';
 import 'platform/playback/channel_playback_engine.dart';
@@ -118,6 +119,8 @@ class YoinApp extends ConsumerWidget {
     // player on screen: scrobbling, play history, rehydrating the queue and
     // the system's "open Now Playing" all run in it.
     ref.listen(playbackControllerProvider, (_, _) {});
+    // The next songs' lyrics are fetched ahead for every place that shows them.
+    ref.listen(lyricsPrefetchProvider, (_, _) {});
     // The Play service card follows the active account's listening for as
     // long as the app runs, and delivers card taps (lib/cards/play_card.dart).
     ref.listen(playCardPublisherProvider, (_, _) {});

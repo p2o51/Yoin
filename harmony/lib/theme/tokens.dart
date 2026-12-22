@@ -1874,11 +1874,6 @@ abstract final class NowPlayingFocusTokens {
 
   /// The held last line widens by this much at the outro's peak.
   static const double lastLineStretchMax = 0.08;
-
-  /// Next-song lyrics prefetch: wait, then retry this many times, backing off.
-  static const int upNextPrefetchDelayMs = 4000;
-  static const int upNextPrefetchRetries = 2;
-  static const int upNextPrefetchRetryMs = 15000;
 }
 
 /// Now Playing's focus effects (LyricHalftone.kt, NowPlayingSpine.kt,
