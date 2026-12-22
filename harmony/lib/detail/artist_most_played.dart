@@ -171,6 +171,7 @@ class _PlayedRow extends StatelessWidget {
                       if (album.isNotEmpty || duration != null)
                         MetaLine(
                           style: theme.textTheme.bodySmall?.copyWith(fontFeatures: tabular),
+                          overflow: MetaOverflow.share,
                           groups: [
                             if (album.isNotEmpty) MetaPlain(album),
                             if (duration != null) album.isNotEmpty ? MetaMuted(duration) : MetaPlain(duration),

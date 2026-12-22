@@ -61,7 +61,7 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
     _glide = AnimationController.unbounded(vsync: this)..addListener(_onGlide);
     widget.clock.addListener(_onTick);
     _notes.addListener(_onNotes);
-    _lit = currentAnchoredNoteId(_notes.notes, widget.clock.positionMs());
+    _lit = currentAnchoredNoteId(_notes.notes, widget.clock.shownPositionMs());
   }
 
   @override
@@ -93,7 +93,7 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
   }
 
   void _onTick() {
-    final next = currentAnchoredNoteId(_notes.notes, widget.clock.positionMs());
+    final next = currentAnchoredNoteId(_notes.notes, widget.clock.shownPositionMs());
     if (next == _lit) return;
     setState(() => _lit = next);
     WidgetsBinding.instance.addPostFrameCallback((_) => _follow());

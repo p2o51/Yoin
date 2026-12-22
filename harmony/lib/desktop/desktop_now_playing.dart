@@ -73,7 +73,7 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
   /// The song's notes, the draft and delete-with-undo (one per panel, as one per player).
   late final NowPlayingNotes _notes = NowPlayingNotes(
     loadStore: () => ref.read(memoryStoreProvider.future),
-    positionMs: () => ref.read(playheadClockProvider).positionMs(),
+    positionMs: () => ref.read(playheadClockProvider).shownPositionMs(),
     nowMs: () => ref.read(playbackClockProvider).wallMs(),
     seekTo: (ms) => ref.read(nowPlayingViewModelProvider.notifier).seekTo(ms),
   );
@@ -218,11 +218,20 @@ typedef MediaIdKey = (Object?, String?);
 /// Lyrics that follow the playhead, and pick it up again a few seconds after the reader scrolled away
 /// (Android FollowingLyrics).
 class DesktopFollowingLyrics extends StatefulWidget {
-  const DesktopFollowingLyrics({super.key, required this.state, required this.clock, this.horizontalInset = 0});
+  const DesktopFollowingLyrics({
+    super.key,
+    required this.state,
+    required this.clock,
+    this.horizontalInset = 0,
+    this.followScrub = true,
+  });
 
   final NowPlayingContent state;
   final PlayheadClock clock;
   final double horizontalInset;
+
+  /// [LyricsView.followScrub]: off in full-window Focus.
+  final bool followScrub;
 
   @override
   State<DesktopFollowingLyrics> createState() => _DesktopFollowingLyricsState();
@@ -287,6 +296,7 @@ class _DesktopFollowingLyricsState extends State<DesktopFollowingLyrics> {
         durationMs: state.durationMs,
         windowTop: _top,
         horizontalInset: widget.horizontalInset,
+        followScrub: widget.followScrub,
       ),
     );
   }
@@ -456,7 +466,7 @@ class DesktopFocus extends ConsumerWidget {
                           identity,
                           const SizedBox(width: DesktopShellTokens.focusColumnGap),
                           Expanded(
-                            child: DesktopFollowingLyrics(state: content, clock: clock),
+                            child: DesktopFollowingLyrics(state: content, clock: clock, followScrub: false),
                           ),
                         ],
                       )

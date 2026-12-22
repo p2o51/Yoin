@@ -208,6 +208,7 @@ class CandidateMeta extends StatelessWidget {
               groups: groups,
               style: theme.textTheme.bodySmall,
               color: theme.colorScheme.onSurfaceVariant,
+              overflow: MetaOverflow.share,
             ),
           ),
         if (seconds != null && seconds > 0) ...[
@@ -425,6 +426,7 @@ class _SourceReferenceState extends State<SourceReference> {
                             groups: groups,
                             style: theme.textTheme.bodySmall,
                             color: scheme.onSurfaceVariant,
+                            overflow: MetaOverflow.share,
                           ),
                         ),
                       if (seconds != null && seconds > 0) ...[

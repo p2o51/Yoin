@@ -276,7 +276,7 @@ class _StampChip extends StatefulWidget {
 }
 
 class _StampChipState extends State<_StampChip> {
-  late int _second = widget.clock.positionMs() ~/ 1000;
+  late int _second = widget.clock.shownPositionMs() ~/ 1000;
 
   @override
   void initState() {
@@ -300,7 +300,7 @@ class _StampChipState extends State<_StampChip> {
   }
 
   void _onTick() {
-    final second = widget.clock.positionMs() ~/ 1000;
+    final second = widget.clock.shownPositionMs() ~/ 1000;
     if (second != _second) setState(() => _second = second);
   }
 
