@@ -241,6 +241,7 @@ class NowPlayingStrings {
   };
   String get aboutEmpty => _zh ? '这首歌还没有资料。' : 'Nothing about this song yet.'; // detail_scrap_about_empty
   String get aboutReview => _zh ? '关于' : 'About'; // np_about_review
+  String get aboutGenius => 'Genius ↗'; // np_about_genius (the brand alone, in every language)
   String get aboutDuration => _zh ? '时长' : 'Length'; // np_about_duration
   String get aboutChannels => _zh ? '声道' : 'Channels'; // np_about_channels
   String aboutChannelCount(int n) => switch (n) {
