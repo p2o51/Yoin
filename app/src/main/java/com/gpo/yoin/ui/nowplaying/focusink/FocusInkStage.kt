@@ -81,6 +81,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -195,10 +196,14 @@ class FocusInkHost {
     var aboutShown by mutableFloatStateOf(0f)
 
     /**
-     * YOI-47 (51): a tap on the lyrics no longer seeks — it brings the controls back like a tap anywhere,
-     * and stirs the ink a little where it landed ([stirRequest], root px). [lyricArea] is the column the
-     * lines run in (root px), where such a tap belongs to the lyrics.
+     * A tap on a lyric line goes to it ([seekRequest]; 51, after YOI-47 had made every tap the controls'
+     * only) and brings the controls up for a shorter while ([onLyricTap]). [lyricTapAt] is the line at a
+     * point (root px) as drawn now. Elsewhere on the column ([lyricArea], root px) a tap stirs the ink a
+     * little where it landed ([stirRequest], root px).
      */
+    var seekRequest: FocusLyricTap? = null
+    var lyricTapAt: (x: Float, y: Float) -> FocusLyricTap? = { _, _ -> null }
+    var onLyricTap: () -> Unit = {}
     var stirRequest: FloatArray? = null
     var lyricArea: Rect? = null
     var summonRequest: FloatArray? = null
@@ -406,6 +411,7 @@ fun FocusInkStage(
     val tier = remember(context) { focusInkTier(context) }
     val perf = remember { FocusInkPerf.create() }
     val state = remember { FocusInkStageState(perf, tier) }
+    SideEffect { host.lyricTapAt = state::lyricTapAt }
     val scope = rememberCoroutineScope()
     // The original Focus lyric type: the current line in GoogleSansFlexRounded SemiBold, the rest in
     // GoogleSansFlex Normal, resolved the way the app's own list resolves them (CJK falls back to the
@@ -1276,6 +1282,46 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         a != null && (layerRoute || (poolB != null && poolArtKey == a.coverKey)) &&
             (lyricsNow == null || lyricsNow!!.lineCount == 0 || atlas != null || atlasFailed)
 
+    // the frame [lastLines] were laid out in, for a tap on them
+    private var tapFrame: FocusLyricFrame? = null
+    private var tapOrigin = Offset.Zero
+    private var tapDensity = 1f
+    private var tapControls = 0f
+
+    /** The lyric line at a point (root px) of the last frame. */
+    fun lyricTapAt(xRoot: Float, yRoot: Float): FocusLyricTap? {
+        val f = tapFrame ?: return null
+        val lyr = lyricsNow?.takeIf { it.lineCount > 0 } ?: return null
+        return focusLyricTap(
+            lastLines, lyr.metrics, f, tapControls,
+            (xRoot - tapOrigin.x) / tapDensity, (yRoot - tapOrigin.y) / tapDensity,
+        ) { (lyr.startSec(it) * 1000).roundToLong() }
+    }
+
+    /** A tapped line: the song's clock is there at once, and the lines glide from where they are. */
+    private fun seekTo(tap: FocusLyricTap, frame: FocusLyricFrame, nowNanos: Long, reduced: Boolean, controlsShown: Float) {
+        val lyr = lyricsNow?.takeIf { tap.line < it.lineCount } ?: return
+        val from = lyr.lineAt(songSec)
+        val start = lyr.startSec(tap.line)
+        // (a hair on: the player may land just short of the line)
+        val target = start + 1e-3
+        if (tap.line == from || lastLines.isEmpty()) {
+            // the line being sung, from its start: it stays where it is, the ink gives a little
+            if (!reduced) interactions.push(tap.xDp, tap.yDp, FocusInteractParams.Summon * 0.5, 40f, 0.45)
+            scroll.hold()
+        } else {
+            val settled = focusLineStates(
+                lyr, lyr.metrics, frame, start + FocusInkParams.ScrollSec + 0.05, true, controlsShown = controlsShown,
+            ).associate { it.index to it.y }
+            interactions.seek(lastLines, lyr.metrics, frame, from, tap.line, { settled[it] }, reduced)
+            scroll.release(start)
+        }
+        songSec = target
+        motionSec = target
+        seekTarget = target
+        seekHoldUntil = nowNanos + SeekHoldNs
+    }
+
     /** The song clock: the reported position, run on smoothly between its ~250 ms ticks. */
     private fun songClock(dt: Double, reportedMs: Long, playing: Boolean, nowNanos: Long = 0L, scrubbing: Boolean = false): Double {
         clockJumped = false
@@ -1675,6 +1721,11 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
                 ix.push((stir[0] - origin.x) / densityPx, (stir[1] - origin.y) / densityPx, FocusInteractParams.Summon * 0.5, 40f, 0.45)
             }
         }
+        val tapped = host.seekRequest
+        if (tapped != null) {
+            host.seekRequest = null
+            if (settledIn && lyricsNow?.key == songId) seekTo(tapped, geo.frame, nowNanos, reduced, host.controlsShown)
+        }
         val songRaw = if (lyricsNow?.key == songId) songClock(dt, positionMs, playing, nowNanos, host.scrubbing()) else songSec
         // a finger on the progress bar, or a seek: the stack slides there on the list's spring
         // (a line tapped has its own glide)
@@ -1750,12 +1801,16 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         }
         val lines = if (leavingLines.isEmpty()) ownLines else focusSwapLines(ownLines, leavingLines, FocusInkShaders.MaxLines)
         lastLines = ownLines
-        // the lyric column (root px): a tap there belongs to the lyrics (it stirs the ink; no seek)
+        tapFrame = frame.takeIf { settledIn }
+        tapOrigin = origin
+        tapDensity = densityPx
+        tapControls = if (host.twoColumn) 0f else host.controlsShown
+        // the lyric column (root px): a tap there belongs to the lyrics
         host.lyricArea = if (settledIn && lyr != null && lyr.lineCount > 0) {
             Rect(
-                origin.x + (frame.lyricX - 12f) * densityPx,
+                origin.x + (frame.lyricX - FocusLyricMargin) * densityPx,
                 origin.y + (frame.winTop - 24f) * densityPx,
-                origin.x + (frame.lyricX + frame.lyricWidth + 12f) * densityPx,
+                origin.x + (frame.lyricX + frame.lyricWidth + FocusLyricMargin) * densityPx,
                 origin.y + frame.winBottom * densityPx,
             )
         } else {
@@ -1966,7 +2021,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     fun mayIdle(now: Long, appFocus: Float, host: FocusInkHost, tap: FocusTransportTap?): Boolean {
         if (!quietSettled || host.portraitInsetFraction != quietInset || appFocus < 0.999f || handoff.e < 0.999f) return false
         if (!host.backScrub.isNaN() || host.backCommitted || host.dismissProgress() > 0f) return false
-        if (host.stirRequest != null || host.summonRequest != null || host.likeRequest != null) return false
+        if (host.seekRequest != null || host.stirRequest != null || host.summonRequest != null || host.likeRequest != null) return false
         if (tap != null && tap.uptimeMs != lastTapSeen) return false
         if (scroll.on || host.scrubbing()) return false
         if (pendingArt !== art || pendingLyrics !== lyricsNow || host.controlsShown != quietControls) return false
@@ -2217,6 +2272,9 @@ private const val FocusPausedPaceMin = 0.4f
 
 /** YOI-65: an idle vsync is skipped only if the next due step is further away than this. */
 private const val IdleMarginNs = 4_000_000L
+
+/** After a lyric tap, the player's reports from before it are ignored for this long. */
+private const val SeekHoldNs = 1_500_000_000L
 
 /** YOI-65: a new cover's right edge glides to its own place over about this (s). */
 private const val CutGlideSec = 0.35f

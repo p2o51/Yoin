@@ -19,6 +19,7 @@ import com.gpo.yoin.ui.nowplaying.focusink.FocusControlsDim
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkParams
 import com.gpo.yoin.ui.nowplaying.focusink.FocusLineMetric
+import com.gpo.yoin.ui.nowplaying.focusink.FocusLineState
 import com.gpo.yoin.ui.nowplaying.focusink.FocusLyricFrame
 import com.gpo.yoin.ui.nowplaying.focusink.FocusSongClock
 import com.gpo.yoin.ui.nowplaying.focusink.FocusSpineMinWindow
@@ -30,12 +31,14 @@ import com.gpo.yoin.ui.nowplaying.focusink.focusLineBox
 import com.gpo.yoin.ui.nowplaying.focusink.focusLineRoom
 import com.gpo.yoin.ui.nowplaying.focusink.focusLineStates
 import com.gpo.yoin.ui.nowplaying.focusink.focusLyricCut
+import com.gpo.yoin.ui.nowplaying.focusink.focusLyricTap
 import com.gpo.yoin.ui.nowplaying.focusink.focusStageGeometry
 import com.gpo.yoin.ui.nowplaying.focusink.focusWideLyricWidth
 import com.gpo.yoin.ui.nowplaying.focusink.withRoom
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -194,6 +197,7 @@ class FocusInkTransportClearanceTest {
             if (shown == 1f) assertFalse("$what runs into the controls ${controls.top / density}", overControls)
             assertTrue("$what passes the lyric area ${geo.frame.winBottom}", bottom <= geo.frame.winBottom)
             if (width == 701) assertTrue("$what: the lines have the window's width", laid[i].rows.size <= 2)
+            assertEveryLineTakesItsTap(what, focusLineStates(clock, metrics, geo.frame, t, controlsShown = shown), metrics, geo.frame, if (twoColumn) 0f else shown)
             if (twoColumn) continue
             if (shown == 1f) {
                 // the lines round it are above the controls whole, or not there: never sliced through their glyphs
@@ -215,6 +219,36 @@ class FocusInkTransportClearanceTest {
             assertTrue("$what runs onto the cover, whose foot is at $foot", top >= minOf(foot, geo.frame.winTop - room.coverGive) - 0.5f)
             assertTrue("$what starts in the leaving lines' fade (${frame.winTop})", top >= frame.winTop - 0.5f)
         }
+    }
+
+    /** A tap anywhere on a line in sight (any row, the column's far end, the gap to its neighbour) goes to that line. */
+    private fun assertEveryLineTakesItsTap(what: String, lines: List<FocusLineState>, metrics: List<FocusLineMetric>, frame: FocusLyricFrame, shown: Float) {
+        fun tap(x: Float, y: Float) = focusLyricTap(lines, metrics, frame, shown, x, y) { it * 5_000L }
+        fun foot(l: FocusLineState) = l.y + metrics[l.index].heightDp * l.scale
+        fun seen(l: FocusLineState, y: Float) = l.opacityIn * (1f - l.soak) * focusLyricCut(y, frame, shown)
+        val inSight = lines.filter { seen(it, it.y) > 0.5f }
+        assertTrue("$what: the current line is in sight", inSight.any { it.rel == 0 })
+        for (l in inSight) {
+            var y = l.y + 0.5f
+            while (y < foot(l) && seen(l, y) > 0.5f) {
+                for (x in listOf(frame.lyricX - 8f, frame.lyricX + 2f, frame.lyricX + frame.lyricWidth / 2, frame.lyricX + frame.lyricWidth)) {
+                    val hit = tap(x, y)
+                    assertEquals("$what: a tap at $x, $y on line ${l.index}", l.index, hit?.line)
+                    assertEquals(l.index * 5_000L, hit?.startMs)
+                }
+                y += 4f
+            }
+        }
+        for ((a, b) in inSight.zipWithNext()) {
+            val mid = (foot(a) + b.y) / 2
+            if (seen(a, foot(a)) < 0.5f) continue
+            assertEquals("$what: the gap under line ${a.index}", a.index, tap(frame.lyricX, mid - 0.5f)?.line)
+            assertEquals("$what: the gap over line ${b.index}", b.index, tap(frame.lyricX, mid + 0.5f)?.line)
+        }
+        for (l in lines) if (seen(l, l.y) < 0.2f && seen(l, foot(l)) < 0.2f) {
+            assertNotEquals("$what: line ${l.index} has faded", l.index, tap(frame.lyricX, (l.y + foot(l)) / 2)?.line)
+        }
+        assertEquals("$what: beside the column", null, tap(frame.lyricX + frame.lyricWidth + 20f, inSight.first().y + 4f))
     }
 
     /** The same while the next line comes up to be sung, frame by frame: no line is sliced over the controls. */
