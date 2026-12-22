@@ -21,6 +21,19 @@ class ScrubHoldTest {
     }
 
     @Test
+    fun should_keepShowingTheLiveTime_when_theSongPlaysOnAfterTheSeekLanded() {
+        val signal = NowPlayingTransportSignal()
+        signal.scrubPreview(120_000)
+        signal.scrubReleased(120_000)
+        assertEquals(120_050L, signal.shownPositionMs(liveMs = 120_050))
+        // over 900 ms on, still inside the 2.5 s hold: the dragged time must not come back
+        assertEquals(121_200L, signal.shownPositionMs(liveMs = 121_200))
+        // the next drag holds again
+        signal.scrubReleased(60_000)
+        assertEquals(60_000L, signal.shownPositionMs(liveMs = 121_300))
+    }
+
+    @Test
     fun should_dropThePreview_when_theFingerGoesToTheXDuringADrag() {
         val signal = NowPlayingTransportSignal()
         signal.scrubPreview(90_000)
