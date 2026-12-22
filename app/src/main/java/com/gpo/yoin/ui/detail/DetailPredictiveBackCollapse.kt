@@ -414,8 +414,8 @@ fun Modifier.detailBackCollapseTransform(state: DetailBackCollapseState): Modifi
         }
 
         shape = RoundedCornerShape(BackMotionTokens.PopPageCornerRadius * p)
-        // Leaving, too: a tab waiting off the left edge (the album pager's, with its own cover) would ride in
-        // as the page rides out.
+        // Leaving, too: whatever the page keeps off its left edge (an album's other tab) would ride in as the
+        // page rides out.
         clip = p > 0f || exit > 0f
     }
 
