@@ -1,8 +1,12 @@
 package com.gpo.yoin.ui.detail
 
+import android.content.Context
 import android.content.Intent
+import coil3.SingletonImageLoader
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.repository.YoinRepository
+import com.gpo.yoin.ui.component.artworkRequest
+import com.gpo.yoin.ui.theme.loadCoverColorScheme
 
 // Tap-time prefetch. Every way into a detail page — a shell card, the detail
 // column's re-root and push, one page opening another, Now Playing, a widget —
@@ -17,6 +21,20 @@ import com.gpo.yoin.data.repository.YoinRepository
 /** Start loading album [albumId]'s page; see above. */
 fun YoinRepository.prefetchAlbumDetail(albumId: String?) {
     MediaId.parseOrNull(albumId)?.let(::prefetchAlbum)
+}
+
+/** The size the album page's cover decodes at, on every layout with the flying cover. */
+internal const val AlbumHeroCoverPx = 640
+
+/**
+ * Decode the album page's cover and read its colours ahead of the page, so its first frame has both. For a tap
+ * whose page can't start loading yet: another account's album waits for the account switch, and [coverUrl] —
+ * the page's own hero URL, which the memory card already has — is all there is to go on (YOI-157).
+ */
+internal suspend fun warmAlbumCover(context: Context, coverUrl: String?, isDark: Boolean) {
+    if (coverUrl.isNullOrBlank()) return
+    SingletonImageLoader.get(context).enqueue(artworkRequest(context, coverUrl, AlbumHeroCoverPx))
+    loadCoverColorScheme(context, coverUrl, isDark)
 }
 
 /** Start loading artist [artistId]'s page; see above. */

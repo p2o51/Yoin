@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalView
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.perf.YoinPerf
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
+import com.gpo.yoin.ui.experience.CoveredWindowAnimationGate
 import com.gpo.yoin.ui.navigation.back.BackMotionTokens
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -188,7 +189,11 @@ fun rememberDetailEnterIntro(
                     state.slide.snapTo(0f)
                 },
                 noteSlideStarted = {
-                    if (barHandoff) store.noteDetailEnterSlideStarted()
+                    if (barHandoff) {
+                        store.noteDetailEnterSlideStarted()
+                    } else {
+                        CoveredWindowAnimationGate.holdForEnterSlide()
+                    }
                 },
             )
             if (started) state.slideReleased = true
