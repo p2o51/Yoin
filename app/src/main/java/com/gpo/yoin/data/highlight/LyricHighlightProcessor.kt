@@ -163,8 +163,8 @@ class LyricHighlightProcessor(
     }
 
     /**
-     * Why Home has a line or not, once a visit: in the exported log ([PlayTrace]) and the system log on every build
-     * (no names, no account id, no text), so a phone can tell.
+     * Why Home has a line or not, once a visit (in the evening once more for the next day): in the exported log
+     * ([PlayTrace]) and the system log on every build (no names, no account id, no text), so a phone can tell.
      */
     private fun noteGreetings(outcome: String, store: HomeGreetingStore, passed: Int? = null) {
         val line = HomeGreetingSchedule.traceLine(outcome, store.slotNow(), repository.currentProviderId(), passed)
@@ -410,6 +410,10 @@ class LyricHighlightProcessor(
         // Generate today's 3-slot Home greetings once per day before the lyric queue so subsequent opens are instant.
         if (_greetingsEnabled.value && homeGreetingStore != null) {
             if (!runDailyGreetings(homeGreetingStore)) return
+            // In the evening the next day's too: its first opening is over before a visit could write a line.
+            if (homeGreetingStore.writesNextDay() && _greetingsEnabled.value) {
+                if (!runNextDayGreetings(homeGreetingStore)) return
+            }
         }
 
         if (!_optedIn.value) return
@@ -448,24 +452,52 @@ class LyricHighlightProcessor(
             noteGreetings(store.idleReason(profileId), store)
             return true
         }
+        return askForGreetings(
+            store = store,
+            allowed = { now -> budget().allows(now, today(now)) },
+            idle = { store.idleReason(profileId) },
+        ) { store.generateIfNeeded(profileId, provider, playHistoryDao, model) }
+    }
+
+    /** The next day's lines, once today's own are settled ([HomeGreetingSchedule.nextDaySkip]); a log line of its own. */
+    private suspend fun runNextDayGreetings(store: HomeGreetingStore): Boolean {
+        val profileId = repository.currentProfileId() ?: return true
+        val provider = repository.currentProviderId() ?: return true
+        store.nextDaySkip(profileId)?.let { reason ->
+            noteGreetings(NEXT_DAY + reason, store)
+            return true
+        }
+        return askForGreetings(
+            store = store,
+            allowed = { now -> budget().allowsNextDay(now, today(now)) },
+            idle = { store.nextDaySkip(profileId) ?: "skipped: past midnight" },
+            about = NEXT_DAY,
+        ) { store.generateNextDay(profileId, provider, playHistoryDao, model) }
+    }
+
+    /** One [ask] under the visit's guards, its log line (after [about]) and its cost; false ends the visit. */
+    private suspend fun askForGreetings(
+        store: HomeGreetingStore,
+        allowed: (Long) -> Boolean,
+        idle: () -> String,
+        about: String = "",
+        ask: suspend () -> HomeGreetingStore.GenerationOutcome,
+    ): Boolean {
         if (!deviceIsRelaxed()) {
-            noteGreetings("skipped: phone warm, battery saver or low battery", store)
+            noteGreetings(about + "skipped: phone warm, battery saver or low battery", store)
             return false
         }
-        val now = clock()
-        if (!testMode && !budget().allows(now, today(now))) {
-            noteGreetings("skipped: today's budget is spent or AICore asked to wait", store)
+        if (!testMode && !allowed(clock())) {
+            noteGreetings(about + "skipped: today's budget is spent or AICore asked to wait", store)
             return false
         }
-        val outcome = notingAStop("stopped while the model wrote", store) {
-            store.generateIfNeeded(profileId, provider, playHistoryDao, model)
-        }
+        val outcome = notingAStop(about + "stopped while the model wrote", store, ask)
         val said = when (outcome) {
-            HomeGreetingStore.GenerationOutcome.ALREADY_READY -> store.idleReason(profileId)
+            HomeGreetingStore.GenerationOutcome.ALREADY_READY -> idle()
             HomeGreetingStore.GenerationOutcome.FAILED -> "failed (code ${store.lastErrorCode ?: "none"})"
             else -> outcome.name.lowercase().replace('_', ' ')
         }
-        noteGreetings(said, store, store.lastPassed)
+        noteGreetings(about + said, store, store.lastPassed)
         return when (outcome) {
             HomeGreetingStore.GenerationOutcome.GENERATED,
             HomeGreetingStore.GenerationOutcome.UNUSABLE -> {
@@ -881,6 +913,9 @@ class LyricHighlightProcessor(
         private const val TEST_PER_VISIT_LIMIT = 15
         private const val TEST_GAP_MS = 2_000L
         private const val EVENT_LIMIT = 8
+
+        /** Before what came of the next day's greetings, in the log. */
+        private const val NEXT_DAY = "next day "
         const val MIN_BATTERY_PERCENT = 30
 
         /** A song that gave nothing usable is tried again after this (lyrics sources add songs). */

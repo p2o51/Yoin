@@ -259,6 +259,8 @@ struct LyricHighlightBudget: Codable, Hashable, Sendable {
 
     static let dailyLimit = 40
     static let lyricsDailyLimit = 35
+    /// Writing ahead leaves the very last answers to an account that still has no line today.
+    static let nextDayLimit = 38
     static let perVisitLimit = 5
     static let gapMs: Int64 = 8_000
     static let busyBackoffMs: [Int64] = [30_000, 120_000, 600_000]
@@ -271,6 +273,9 @@ struct LyricHighlightBudget: Codable, Hashable, Sendable {
 
     /// Whether one more song may run now.
     func allowsLyrics(now: Int64, today: Int64) -> Bool { allows(now: now, today: today, limit: Self.lyricsDailyLimit) }
+
+    /// Whether the next day's greetings may be written now.
+    func allowsNextDay(now: Int64, today: Int64) -> Bool { allows(now: now, today: today, limit: Self.nextDayLimit) }
 
     private func allows(now: Int64, today: Int64, limit: Int) -> Bool {
         let c = rolled(today)
