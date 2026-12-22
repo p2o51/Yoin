@@ -119,6 +119,24 @@ void main() {
       expect((await r.getLoadedLyrics(song, _Source.apple()))?.providerName, LyricsCachePolicy.manualProvider);
     });
 
+    test('should_readThePick_when_askedAfterItWhileAnOlderLookupStillRuns', () async {
+      final r = repo([]);
+      final song = track(provider: MediaId.providerSubsonic);
+      final gate = Completer<void>();
+      final source = _GatedSource(SyncedLyrics([LyricLine(0, 'server')]), gate.future);
+      final replaced = <String>[];
+      r.addReplacedListener(replaced.add);
+      final before = r.getLoadedLyrics(song, source);
+      await pumpEventQueue();
+      final applied = r.applyLyrics(song, '[00:01.00]mine');
+      await applied;
+      expect(replaced, [song.id.toString()], reason: 'told by the time the pick is in');
+      final after = r.getLoadedLyrics(song, source);
+      gate.complete();
+      expect((await after)?.sheet.rows.single.text, 'mine');
+      expect((await before)?.sheet.rows.single.text, 'server');
+    });
+
     test('should_walkTheChainAndCache_when_serviceHasNoLyrics', () async {
       final qq = _Provider('qq');
       final netease = _Provider('netease', lrc: '[00:01.00]from netease');
@@ -531,5 +549,18 @@ class _Source extends FakeMusicSource implements MusicMetadata {
   Future<TrackNames?> alternateNames(Track track) async {
     alternateAsked++;
     return alternate;
+  }
+}
+
+/// A Subsonic server that answers when [gate] opens.
+class _GatedSource extends _Source {
+  _GatedSource(Lyrics lyrics, this.gate) : super._(MediaId.providerSubsonic, lyrics, const {Capability.lyrics});
+
+  final Future<void> gate;
+
+  @override
+  Future<Lyrics?> getLyrics(Track track) async {
+    await gate;
+    return super.getLyrics(track);
   }
 }

@@ -47,6 +47,22 @@ abstract final class WaveBarMetrics {
   /// The preview bubble stays this long after the finger lifts.
   static const Duration bubbleLinger = Duration(milliseconds: 650);
 
+  /// The drag's return mark (YOI-70; WaveProgressBar.kt CancelMark*): its centre sits this far above the
+  /// touch box's top, and the finger counts as on it from [cancelReach] below that centre.
+  static const double cancelLift = 72;
+  static const double cancelReach = 30;
+  static const double cancelWidth = 64;
+  static const double cancelHeight = 44;
+
+  /// A finger at [y] (in the touch box; negative above it) is on the return mark.
+  static bool onCancelMark(double y) => y <= -(cancelLift - cancelReach);
+
+  /// The mark's centre for a finger at [x] on a bar [width] wide, in the touch box: over the finger, kept on the bar.
+  static Offset cancelCentre(double x, double width) {
+    const half = cancelWidth / 2;
+    return Offset(x.clamp(half, math.max(half, width - half)), -cancelLift);
+  }
+
   /// M3E's amplitude easing (Increasing / DecreasingAmplitudeAnimationSpec):
   /// MotionTokens.DurationLong2 with EasingStandard on the way up and
   /// EasingEmphasizedAccelerate on the way down. M3E's own tween, not a
@@ -141,8 +157,8 @@ abstract final class WaveGeometry {
   }
 
   /// What the head shows (WaveProgressBar.kt `indicatorProgress`): the
-  /// settled progress while paused (even under a finger, where only the
-  /// bubble moves), else the finger's fraction while one is down or
+  /// settled progress while paused (the clock's shown one, which follows a
+  /// drag itself: YOI-70), else the finger's fraction while one is down or
   /// lingering, else the clock.
   static double headFraction({required bool isPlaying, required double? preview, required double settled}) {
     if (!isPlaying) return settled;
@@ -236,6 +252,11 @@ double magnetizeToNotes(double raw, List<double> anchors, double window) {
 /// [PlayheadClock] at paint time; only this painter repaints per tick. Press
 /// shows a preview bubble; a tap seeks on release, a horizontal drag seeks
 /// on drag end (the song keeps playing).
+///
+/// While a finger is on it the clock shows the song there (lyrics and times:
+/// [PlayheadClock.scrubPreview]). In Now Playing a drag also raises the
+/// return mark above the finger ([NowPlayingTransportSignal.scrubMark]):
+/// slide up onto it and let go, and nothing is sought (YOI-70).
 class WaveProgressBar extends StatefulWidget {
   const WaveProgressBar({
     super.key,
@@ -281,6 +302,9 @@ class _WaveProgressBarState extends State<WaveProgressBar> with SingleTickerProv
   double _raw = 0;
   double? _snapped;
 
+  /// The finger is on the return mark: the preview goes back to the song's own time, letting go doesn't seek.
+  bool _onCancel = false;
+
   /// The wave bar's lights (ActionGlow.kt WaveGlow): a held light follows a
   /// scrub, a flash where the playhead lands on release.
   final GlobalRectProbe _glowBounds = GlobalRectProbe();
@@ -315,14 +339,46 @@ class _WaveProgressBarState extends State<WaveProgressBar> with SingleTickerProv
   List<double> get _anchors => noteAnchorFractions(widget.noteAnchorsMs, widget.durationMs ?? 0);
   double get _window => noteWindowFraction(widget.durationMs ?? 0);
 
+  /// What the finger previews: the bubble and head here, the light, and the song's shown time.
+  void _show(double? fraction) {
+    _preview.value = fraction;
+    _glowScrub(fraction);
+    widget.clock.scrubPreview(fraction == null ? null : (fraction * (widget.durationMs ?? 0)).round());
+  }
+
+  /// Raises, moves or (null) takes down the return mark for a finger at [local]. Only where a screen draws it.
+  void _mark(Offset? local, double width) {
+    final signal = _signal;
+    if (signal == null) return;
+    final box = context.findRenderObject();
+    signal.scrubMark.value = local == null || box is! RenderBox || !box.hasSize
+        ? null
+        : ScrubMark(box.localToGlobal(WaveBarMetrics.cancelCentre(local.dx, width)), hot: _onCancel);
+  }
+
+  void _moved(Offset local, double width) {
+    final onCancel = _signal != null && WaveBarMetrics.onCancelMark(local.dy);
+    if (onCancel != _onCancel) {
+      _onCancel = onCancel;
+      YoinHaptics.tick();
+    }
+    _drag(_fractionAt(local, width));
+    _mark(local, width);
+  }
+
+  void _dragOver() {
+    _dragging = false;
+    _onCancel = false;
+    _mark(null, 0);
+  }
+
   void _drag(double raw) {
     final anchors = _anchors;
     final window = _window;
     final before = _raw;
     _raw = raw;
-    _preview.value = magnetizeToNotes(raw, anchors, window);
-    _glowScrub(_preview.value);
-    if (anchors.isEmpty) return;
+    _show(_onCancel ? null : magnetizeToNotes(raw, anchors, window));
+    if (anchors.isEmpty || _onCancel) return;
     // A light tick the moment a note captures the thumb…
     double? captured;
     for (final a in anchors) {
@@ -350,6 +406,13 @@ class _WaveProgressBarState extends State<WaveProgressBar> with SingleTickerProv
   @override
   void dispose() {
     _glowScrub(null);
+    if (_dragging) _signal?.scrubMark.value = null;
+    // Taken away under the finger: the song shows its own time again. Its listeners can't rebuild while
+    // the tree is locked, so once it isn't.
+    if (_preview.value != null) {
+      final clock = widget.clock;
+      scheduleMicrotask(() => clock.scrubPreview(null));
+    }
     _linger?.cancel();
     _amplitude.dispose();
     _preview.dispose();
@@ -362,8 +425,7 @@ class _WaveProgressBarState extends State<WaveProgressBar> with SingleTickerProv
 
   void _press(double fraction) {
     _linger?.cancel();
-    _preview.value = fraction;
-    _glowScrub(fraction);
+    _show(fraction);
   }
 
   void _release({required bool tap}) {
@@ -372,6 +434,7 @@ class _WaveProgressBarState extends State<WaveProgressBar> with SingleTickerProv
     if (fraction != null && _canSeek) {
       tap ? YoinHaptics.lightTick() : YoinHaptics.tick();
       _glowRelease(fraction);
+      widget.clock.scrubReleased((fraction * widget.durationMs!).round());
       widget.onSeek(fraction);
     }
     _scheduleLinger();
@@ -401,10 +464,7 @@ class _WaveProgressBarState extends State<WaveProgressBar> with SingleTickerProv
             // drag that wins next sets it again in the same event).
             onTapCancel: _canSeek
                 ? () {
-                    if (!_dragging) {
-                      _preview.value = null;
-                      _glowScrub(null);
-                    }
+                    if (!_dragging) _show(null);
                   }
                 : null,
             onHorizontalDragStart: _canSeek
@@ -412,21 +472,28 @@ class _WaveProgressBarState extends State<WaveProgressBar> with SingleTickerProv
                     _dragging = true;
                     _raw = _fractionAt(d.localPosition, width);
                     _snapped = null;
+                    _onCancel = false;
                     _press(magnetizeToNotes(_raw, _anchors, _window));
+                    _mark(d.localPosition, width);
                   }
                 : null,
-            onHorizontalDragUpdate: _canSeek ? (d) => _drag(_fractionAt(d.localPosition, width)) : null,
+            onHorizontalDragUpdate: _canSeek ? (d) => _moved(d.localPosition, width) : null,
             onHorizontalDragEnd: _canSeek
                 ? (_) {
-                    _dragging = false;
-                    _release(tap: false);
+                    final calledOff = _onCancel;
+                    _dragOver();
+                    if (calledOff) {
+                      // Let go on the return mark: nothing changes.
+                      YoinHaptics.lightTick();
+                    } else {
+                      _release(tap: false);
+                    }
                   }
                 : null,
             onHorizontalDragCancel: _canSeek
                 ? () {
-                    _dragging = false;
-                    _preview.value = null;
-                    _glowScrub(null);
+                    _dragOver();
+                    _show(null);
                   }
                 : null,
             child: ReportBounds(
@@ -491,7 +558,7 @@ class _SliderSemantics extends StatefulWidget {
 }
 
 class _SliderSemanticsState extends State<_SliderSemantics> {
-  late int _second = widget.clock.positionMs() ~/ 1000;
+  late int _second = widget.clock.shownPositionMs() ~/ 1000;
 
   @override
   void initState() {
@@ -516,7 +583,7 @@ class _SliderSemanticsState extends State<_SliderSemantics> {
   }
 
   void _onTick() {
-    final second = widget.clock.positionMs() ~/ 1000;
+    final second = widget.clock.shownPositionMs() ~/ 1000;
     if (second != _second && mounted) setState(() => _second = second);
   }
 
@@ -629,7 +696,7 @@ class _WaveIndicatorPainter extends CustomPainter {
     final fraction = WaveGeometry.headFraction(
       isPlaying: isPlaying,
       preview: preview.value,
-      settled: clock.progress(now),
+      settled: clock.shownProgress(now),
     );
     final cap = WaveGeometry.capWidth(size);
     final mid = size.height / 2;

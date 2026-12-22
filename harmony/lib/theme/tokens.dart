@@ -508,6 +508,10 @@ abstract final class NowPlayingAboutTokens {
   static const double paragraphGap = 6;
   static const double paragraphInset = 4;
 
+  /// The link at the end of the review: the gap over it, the pointer wash's corner.
+  static const double linkGap = 8;
+  static const double linkCorner = 8;
+
   /// The expanded pane: top padding, bottom room under the Ask bar, the scroll's bottom fade.
   static const double paneTop = 8;
   static const double paneBottom = 96;
@@ -820,6 +824,13 @@ abstract final class MetaLineTokens {
 
   /// A Stat's unit (and a muted group) at this alpha of the ink.
   static const double mutedAlpha = 0.6;
+
+  /// Sharing a line (MetaOverflow.share), the narrowest a later group is drawn before it drops (MetaShareMinWidth).
+  static const double shareMinWidth = 40;
+
+  /// The first text group's part of a shared line, against each later one's (ShareLeadWeight / ShareTrailWeight).
+  static const int shareLeadWeight = 3;
+  static const int shareTrailWeight = 2;
 }
 
 /// An album's version tag after its name (component/AlbumVersionTitle.kt).
@@ -1870,11 +1881,6 @@ abstract final class NowPlayingFocusTokens {
 
   /// The held last line widens by this much at the outro's peak.
   static const double lastLineStretchMax = 0.08;
-
-  /// Next-song lyrics prefetch: wait, then retry this many times, backing off.
-  static const int upNextPrefetchDelayMs = 4000;
-  static const int upNextPrefetchRetries = 2;
-  static const int upNextPrefetchRetryMs = 15000;
 }
 
 /// Now Playing's focus effects (LyricHalftone.kt, NowPlayingSpine.kt,

@@ -1,6 +1,7 @@
 import Foundation
 import FoundationModels
 import Observation
+import os
 import UIKit
 import YoinShared
 
@@ -69,18 +70,54 @@ final class LyricHighlightProcessor {
     @ObservationIgnored let textModel: any OnDeviceTextModel
     @ObservationIgnored private let store: LyricHighlightStore
     @ObservationIgnored private let greetings: HomeGreetingStore
+    /// The visit under way or waiting to start, and the account it is for.
     @ObservationIgnored private var visit: Task<Void, Never>?
+    @ObservationIgnored private var visitProfileId: String?
+    /// The visit started last: cancelled, it may still be letting go of the model.
+    @ObservationIgnored private var lastVisit: Task<Void, Never>?
+    @ObservationIgnored private var visitCount = 0
+    @ObservationIgnored private let inUse: @MainActor (AppModel) -> InUse?
+    @ObservationIgnored private let delay: Duration
+    @ObservationIgnored private let trace: @MainActor (String) -> Void
+    /// The reason no visit could start, noted once until it changes: Yoin asks again on every return to the front.
+    @ObservationIgnored private var notedNoVisit: String?
+    private static let log = Logger(subsystem: "com.gpo.yoin", category: "LyricHighlights")
+
+    /// The account in use; [account] is nil while its library isn't connected.
+    struct InUse {
+        var profileId: String
+        var account: LedgerAccount?
+    }
+
+    static func accountInUse(_ app: AppModel) -> InUse? {
+        app.profiles.active.map { InUse(profileId: $0.id, account: app.store.isReal ? MemoryLedgerSource.account(of: $0) : nil) }
+    }
 
     static let startDelay: Duration = .seconds(10)
     static let retryUnusableAfterMs: Int64 = 30 * LyricHighlightSelector.dayMs
     static let minBattery: Float = 0.3
 
     init(model: any LyricHighlightModel, textModel: any OnDeviceTextModel = AppleOnDeviceTextModel(),
-         store: LyricHighlightStore? = nil, greetings: HomeGreetingStore? = nil) {
+         store: LyricHighlightStore? = nil, greetings: HomeGreetingStore? = nil,
+         inUse: @escaping @MainActor (AppModel) -> InUse? = LyricHighlightProcessor.accountInUse,
+         startDelay: Duration = LyricHighlightProcessor.startDelay,
+         trace: @escaping @MainActor (String) -> Void = { PlayTrace.log($0) }) {
         self.model = model
         self.textModel = textModel
         self.store = store ?? .shared
         self.greetings = greetings ?? .shared
+        self.inUse = inUse
+        delay = startDelay
+        self.trace = trace
+    }
+
+    /// Why Home has a line or not, once a visit: in the exported log (PlayTrace) and the system log (no names, no
+    /// account id, no text), so a phone can tell (Android noteGreetings).
+    private func noteGreetings(_ outcome: String, provider: String?, passed: Int? = nil) {
+        let line = YoinOnDeviceAi.shared.greetingTraceLine(outcome: outcome, slot: greetings.slotNow(), provider: provider,
+                                                           passed: passed.map { KotlinInt(int: Int32($0)) })
+        trace(line)
+        Self.log.info("\(line, privacy: .public)")
     }
 
     /// Asks the system again (Labs opening, its "Check again"); costs no inference.
@@ -91,15 +128,46 @@ final class LyricHighlightProcessor {
         return s
     }
 
-    /// Yoin came to the front: a visit after the start delay. Yoin going to the background stops it.
+    /// Yoin came to the front, or another account came into use there: a visit after the start delay. One under way
+    /// for the same account goes on; one for another account ends (Android watchAccount). Yoin going to the
+    /// background stops it.
     func appBecameActive(_ app: AppModel = .shared) {
         checkNow()
-        guard visit == nil, store.optedIn || store.greetingsEnabled, status == .available else { return }
-        visit = Task { [weak self] in
-            try? await Task.sleep(for: Self.startDelay)
-            await self?.runVisit(app)
-            self?.visit = nil
+        guard visit == nil || visitProfileId != inUse(app)?.profileId else { return }
+        startVisit(app)
+    }
+
+    /// Ends the visit under way, if any, and starts one from the beginning. Only one works at a time: the new one
+    /// waits until the last has let go of the model.
+    private func startVisit(_ app: AppModel) {
+        visit?.cancel()
+        visit = nil
+        let noVisit = !store.greetingsEnabled ? "skipped: switch off"
+            : status != .available ? "skipped: model \(status)" : nil
+        guard store.optedIn || store.greetingsEnabled, status == .available else {
+            if let noVisit, noVisit != notedNoVisit { noteGreetings(noVisit, provider: inUse(app)?.account?.provider) }
+            notedNoVisit = noVisit
+            return
         }
+        notedNoVisit = nil
+        visitCount += 1
+        let count = visitCount
+        let last = lastVisit
+        let account = inUse(app)
+        visitProfileId = account?.profileId
+        let provider = account?.account?.provider
+        let task = Task { [weak self, delay] in
+            await last?.value
+            // Cancelled while waiting, the sleep throws: a visit that was stopped never reaches the model.
+            if (try? await Task.sleep(for: delay)) != nil {
+                await self?.runVisit(app)
+            } else if let self, self.store.greetingsEnabled {
+                self.noteGreetings("stopped before it began", provider: provider)
+            }
+            if let self, self.visitCount == count { self.visit = nil }
+        }
+        visit = task
+        lastVisit = task
     }
 
     func appResignedActive() {
@@ -126,7 +194,13 @@ final class LyricHighlightProcessor {
     /// Labs' Home greeting switch: on starts a visit now; off stops one that only the greetings wanted.
     func setGreetingsEnabled(_ on: Bool) {
         store.greetingsEnabled = on
-        if on { appBecameActive() } else if !store.optedIn { appResignedActive() }
+        if on {
+            // Not appBecameActive: a visit under way is past the greetings and would skip them.
+            checkNow()
+            startVisit(.shared)
+        } else if !store.optedIn {
+            appResignedActive()
+        }
     }
 
     /// Labs' Suggested questions switch (read by AboutFollowUpGenerator when Ask opens).
@@ -157,20 +231,24 @@ final class LyricHighlightProcessor {
     }
 
     private func runVisit(_ app: AppModel) async {
-        let lib = app.store
-        guard lib.isReal, let account = app.profiles.active.flatMap(MemoryLedgerSource.account(of:)) else { return }
-        // Today's 3-slot Home greetings once a day, before the lyric queue, so the next launch opens with them.
-        if store.greetingsEnabled, let profileId = app.profiles.active?.id {
-            guard await runDailyGreetings(profileId: profileId, account: account) else { return }
+        guard let now = inUse(app), let account = now.account else {
+            if store.greetingsEnabled { noteGreetings("skipped: account not ready", provider: nil) }
+            return
         }
-        guard store.optedIn else { return }
+        // Today's 3-slot Home greetings once a day, before the lyric queue, so the next launch opens with them.
+        if store.greetingsEnabled {
+            guard await runDailyGreetings(profileId: now.profileId, account: account) else { return }
+        } else {
+            noteGreetings("skipped: switch off", provider: account.provider)
+        }
+        guard store.optedIn, !Task.isCancelled else { return }
         var done = 0
         for entry in await queue(app, account: account) {
             guard !Task.isCancelled, done < LyricHighlightBudget.perVisitLimit, deviceIsRelaxed() else { break }
             let now = Self.nowMs
-            guard store.budget.allows(now: now, today: Self.today(now)) else { break }
+            guard store.budget.allowsLyrics(now: now, today: Self.today(now)) else { break }
             // Switched accounts mid-visit: the rest of the queue belongs to the old one.
-            guard app.profiles.active.flatMap(MemoryLedgerSource.account(of:)) == account else { break }
+            guard inUse(app)?.account == account else { break }
             switch await process(entry, app: app) {
             case .stop: return
             case .picked, .unusable: done += 1
@@ -185,14 +263,32 @@ final class LyricHighlightProcessor {
     /// Android runDailyGreetings: false stops the visit (warm device, low battery, the budget spent, the model
     /// busy). A language the model doesn't write leaves Home on its static greeting and the visit carries on.
     func runDailyGreetings(profileId: String, account: LedgerAccount) async -> Bool {
-        guard greetings.needsGeneration(profileId: profileId),
-              textModel.supportsLanguage(OnDeviceLanguage.app) else { return true }
-        guard deviceIsRelaxed() else { return false }
+        let provider = account.provider
+        guard greetings.needsGeneration(profileId: profileId) else {
+            noteGreetings(greetings.idleReason(profileId: profileId), provider: provider)
+            return true
+        }
+        guard textModel.supportsLanguage(OnDeviceLanguage.app) else {
+            noteGreetings("skipped: the model doesn't write this language", provider: provider)
+            return true
+        }
+        guard deviceIsRelaxed() else {
+            noteGreetings("skipped: phone warm, Low Power Mode or low battery", provider: provider)
+            return false
+        }
         let now = Self.nowMs
-        guard store.budget.allows(now: now, today: Self.today(now)) else { return false }
+        guard store.budget.allows(now: now, today: Self.today(now)) else {
+            noteGreetings("skipped: today's budget is spent or the model asked to wait", provider: provider)
+            return false
+        }
         let cues = HomeGreetingCues.load(account: account, now: now)
         let outcome = await greetings.generateIfNeeded(profileId: profileId, cues: cues, model: textModel)
-        guard !Task.isCancelled else { return false }
+        let said = switch outcome {
+        case .alreadyReady: greetings.idleReason(profileId: profileId)
+        case .failed where Task.isCancelled: "stopped while the model wrote"
+        default: String(describing: outcome)
+        }
+        noteGreetings(said, provider: provider, passed: greetings.lastPassed)
         switch outcome {
         case .generated, .unusable:
             store.budget = store.budget.afterSuccess(today: Self.today(Self.nowMs))
@@ -202,7 +298,7 @@ final class LyricHighlightProcessor {
             store.budget = store.budget.afterBusy(now: Self.nowMs, today: Self.today(Self.nowMs))
             return false
         case .alreadyReady, .failed:
-            return true
+            return !Task.isCancelled
         }
     }
 

@@ -222,6 +222,7 @@ class _CardBody extends StatelessWidget {
                               ?(album == null ? null : MetaMuted(album)),
                             ],
                             style: text.bodyMedium,
+                            overflow: MetaOverflow.share,
                           ),
                         MetaLine(
                           groups: [

@@ -27,6 +27,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -166,9 +167,9 @@ class BlendViewModelTest {
             clock = { nowMs },
         )
 
-        val messages = mutableListOf<UiText>()
+        val messages = MutableStateFlow(emptyList<UiText>())
         val collector = launch { viewModel.uiState.collect {} }
-        val msgCollector = launch { viewModel.messages.collect { messages += it } }
+        val msgCollector = launch { viewModel.messages.collect { message -> messages.update { it + message } } }
         advanceUntilIdle()
 
         val initial = viewModel.uiState.first { it is BlendDetailUiState.Content } as BlendDetailUiState.Content
@@ -206,7 +207,8 @@ class BlendViewModelTest {
             it is BlendDetailUiState.Content && it.detail.blocks.size == 3
         } as BlendDetailUiState.Content
         assertTrue(afterUnlink.detail.blocks.all { it.kind == BlendBlockKind.TRACK })
-        assertTrue(messages.any { it is UiText.Res && it.id == R.string.blend_msg_unlinked })
+        // The blocks change before unlink returns and sends its message (Room answers on its own thread): wait for it.
+        messages.first { seen -> seen.any { it is UiText.Res && it.id == R.string.blend_msg_unlinked } }
 
         collector.cancel()
         msgCollector.cancel()

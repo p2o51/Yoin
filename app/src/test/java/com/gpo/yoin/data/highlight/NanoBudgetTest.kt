@@ -22,6 +22,18 @@ class NanoBudgetTest {
     }
 
     @Test
+    fun should_keepTheLastAnswersForGreetings_when_songsRunOut() {
+        var budget = NanoBudget()
+        repeat(NanoBudget.LYRICS_DAILY_LIMIT) {
+            assertTrue(budget.allowsLyrics(now, today))
+            budget = budget.afterSuccess(today)
+        }
+        assertFalse(budget.allowsLyrics(now, today))
+        assertTrue(budget.allows(now, today))
+        assertFalse(NanoBudget().afterQuotaExhausted(today).allows(now, today))
+    }
+
+    @Test
     fun should_backOffLonger_onEachBusy() {
         var budget = NanoBudget().afterBusy(now, today)
         assertFalse(budget.allows(now + 29_000L, today))

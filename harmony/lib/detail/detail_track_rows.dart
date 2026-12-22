@@ -455,6 +455,7 @@ class PlaylistTrackRow extends ConsumerWidget {
                           ],
                         ),
                         MetaLine(
+                          overflow: MetaOverflow.share,
                           groups: [
                             if (track.artist?.isNotEmpty ?? false) MetaPlain(track.artist!),
                             if (track.album?.isNotEmpty ?? false) MetaMuted(track.album!),

@@ -155,7 +155,13 @@ class AboutMotionRenders {
                             .background(MaterialTheme.colorScheme.surface)
                             .padding(horizontal = 20.dp, vertical = 16.dp),
                     ) {
-                        AboutFullscreenPane(aboutUiState = state, onRetryCanonical = {}, contentBottomPadding = 24.dp)
+                        AboutFullscreenPane(
+                            aboutUiState = state,
+                            onRetryCanonical = {},
+                            contentBottomPadding = 24.dp,
+                            // The 关于 paragraph ends in the song's Genius link (YOI-154).
+                            geniusUrl = "https://genius.com/search?q=%E4%B8%9C%E4%BA%AC%E6%99%9A%E5%AE%89",
+                        )
                     }
                 }
             }

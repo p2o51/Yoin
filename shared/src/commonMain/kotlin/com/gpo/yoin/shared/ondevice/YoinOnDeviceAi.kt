@@ -80,6 +80,34 @@ object YoinOnDeviceAi {
         avoidRecent: List<String>,
     ): DailyHomeGreetings? = HomeGreetingPrompt.parse(answer, day, localeTag, profileId, cues, avoidRecent)
 
+    /** How many of the raw lines pass the checks of [validateGreetings], for the diagnostics log. */
+    fun passedGreetings(
+        morning: String?,
+        afternoon: String?,
+        evening: String?,
+        localeTag: String,
+        cues: HomeGreetingPrompt.SlotCues,
+        avoidRecent: List<String>,
+    ): Int = HomeGreetingPrompt.passed(listOf(morning, afternoon, evening), localeTag, cues, avoidRecent)
+
+    /** [passedGreetings] for a plain-text answer. */
+    fun passedInAnswer(
+        answer: String,
+        localeTag: String,
+        cues: HomeGreetingPrompt.SlotCues,
+        avoidRecent: List<String>,
+    ): Int = HomeGreetingPrompt.passed(HomeGreetingPrompt.slotsIn(answer), localeTag, cues, avoidRecent)
+
+    fun greetingIdleReason(
+        cached: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        currentSlot: HomeGreetingSlot,
+    ): String = HomeGreetingSchedule.idleReason(cached, today, lang, currentSlot)
+
+    fun greetingTraceLine(outcome: String, slot: HomeGreetingSlot, provider: String?, passed: Int?): String =
+        HomeGreetingSchedule.traceLine(outcome, slot, provider, passed)
+
     fun greetings(
         day: Long,
         localeTag: String,
@@ -130,6 +158,36 @@ object YoinOnDeviceAi {
         lastAttempt: String?,
     ): Boolean = HomeGreetingSchedule.shouldGenerate(cached, today, lang, currentSlot, cuesFingerprint, lastAttempt)
 
+    /** [needsGeneration] with the retries for a missing line ([misses]: the stored [missesAfter]). */
+    fun needsAsk(
+        cached: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        currentSlot: HomeGreetingSlot,
+        lastAttempt: String?,
+        misses: String?,
+    ): Boolean = HomeGreetingSchedule.needsAsk(cached, today, lang, currentSlot, lastAttempt, misses)
+
+    /** [shouldGenerate] with the retries for a missing line. */
+    fun shouldAsk(
+        cached: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        currentSlot: HomeGreetingSlot,
+        cuesFingerprint: String,
+        lastAttempt: String?,
+        misses: String?,
+    ): Boolean =
+        HomeGreetingSchedule.shouldAsk(cached, today, lang, currentSlot, cuesFingerprint, lastAttempt, misses)
+
+    fun missesAfter(
+        misses: String?,
+        stored: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        currentSlot: HomeGreetingSlot,
+    ): String? = HomeGreetingSchedule.missesAfter(misses, stored, today, lang, currentSlot)
+
     fun todays(cached: DailyHomeGreetings?, today: Long, lang: String): DailyHomeGreetings? =
         HomeGreetingSchedule.todays(cached, today, lang)
 
@@ -150,6 +208,8 @@ object YoinOnDeviceAi {
 
     fun cueAlbum(artist: String, album: String, lastPlayedAt: Long): HomeGreetingSchedule.CueAlbum =
         HomeGreetingSchedule.CueAlbum(artist, album, lastPlayedAt)
+
+    fun cueAlbumName(album: String, provider: String): String = HomeGreetingSchedule.cueAlbumName(album, provider)
 
     fun pickCues(
         recent: List<HomeGreetingSchedule.CuePlay>,
