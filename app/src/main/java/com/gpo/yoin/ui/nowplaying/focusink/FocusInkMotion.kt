@@ -604,8 +604,9 @@ fun focusWholeLines(
             val other = sstep(0.0, FocusLineClear.toDouble(), spare)
             k = 1 - (gate + (sungGate - gate) * l.cur) * (1 - (other + (sung - other) * l.cur))
         }
-        // (the current one has its room, the cover's foot gives way; a leaving one goes with its own first row)
-        if (l.rel != 0 && highest.isFinite()) {
+        // (the current one has its room, the cover's foot gives way — not once its song is leaving; a leaving line
+        // goes with its own first row)
+        if ((l.rel != 0 || l.set == 1) && highest.isFinite()) {
             val from = if (l.exitOn) frame.topGone else highest - FocusLeaveFade
             val to = if (l.exitOn) frame.winTop else highest
             k *= sstep(from.toDouble(), to.toDouble(), l.y.toDouble())

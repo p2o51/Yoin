@@ -1805,10 +1805,9 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val leavingLines = if (oldSet != null && sameColumn && swap.leaving && !layerRoute) {
             val lift = travel * swap.dir * swap.outLift()
             val alpha = swap.outAlpha()
-            val beside = frame.edgeFade > 0f
-            focusLineStates(oldSet, oldSet.metrics, frame, swap.oldSec, reduced, controlsShown = host.controlsShown, whole = !beside)
+            focusLineStates(oldSet, oldSet.metrics, frame, swap.oldSec, reduced, controlsShown = host.controlsShown, whole = false)
                 .map { it.copy(y = it.y - lift, yCenter = it.yCenter - lift, entryOp = it.entryOp * alpha, moving = true, set = 1) }
-                .let { if (beside) focusWholeLines(it, oldSet.metrics, frame, host.controlsShown) else it }
+                .let { focusWholeLines(it, oldSet.metrics, frame, host.controlsShown) }
         } else {
             emptyList()
         }

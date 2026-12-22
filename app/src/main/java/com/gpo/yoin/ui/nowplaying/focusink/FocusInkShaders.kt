@@ -343,7 +343,6 @@ uniform vec4 uImpB[6];
 uniform vec4 uDens;
 uniform vec2 uCovShape;   // px corner radius (the app cover's 16 dp at rest, square in focus), melt 0..1
 uniform float uLyrAlpha;  // the ink lyrics' share of the hand-off from the app's list
-uniform vec2 uLyrTop;     // px: the window top where the lyrics are gone, fade length (0: no top fade)
 uniform float uLyrInk;    // the lines' floor under the ink front's gate (entry): they never wait for a far front
 uniform vec3 uLyrCut;     // px: where the lyrics are gone (just above the title), the long fade's length, how much
 uniform vec4 uEdgeM;      // which cover edges run into the pool: left, top, right, bottom
@@ -675,8 +674,6 @@ vec4 linePass(vec2 P, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4, vec4 B4,
   float exitOn = B4.y;
   float seedL = B4.w;
   float lineOp = B4.z;
-  // the two-column window's top edge: the crisp core gives way there; the ink cloud lets go later, softly
-  float topK = uLyrTop.y > 0. ? smoothstep(uLyrTop.x, uLyrTop.x + uLyrTop.y, P.y) : 1.;
   vec2 adv = C4.xy;
   float sc = C4.z;
   vec2 lp = (P - box.xy) / box.zw;
@@ -774,22 +771,17 @@ vec4 linePass(vec2 P, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4, vec4 B4,
     float wn = smoothstep(0., 12. * uPx, min(min(P.x - quad.x, quad.x + quad.z - P.x), min(P.y - quad.y, quad.y + quad.w - P.y)));
     a1 *= gone1 * wn * lineOp;
     a2 *= gone2 * wn * lineOp;
-    if (topK < .999) {
-      a1 = clamp((a1 - (1. - topK)) / max(topK, .001), 0., 1.) * smoothstep(0., .25, topK);
-      a2 *= smoothstep(0., .7, topK);
-    }
     float aa = a1 + a2 * (1. - a1);
     if (aa < .002) return vec4(0.);
     vec3 resw = mix(mix(dstw, c2, a2), c1, a1);
     return covA > .001 ? vec4(c1 * a1 + c2 * a2 * (1. - a1), aa) : vec4(resw - dstw * (1. - aa), aa);
   }
   a *= lineOp;
-  if (topK < .999) a = clamp((a - (1. - topK)) / max(topK, .001), 0., 1.) * smoothstep(0., .25, topK);
   vec3 col = mix(adaptCol(mix(uColR, uColA, cur), fld, cur), dstw, tone);
   if (rimInk > .002) {
     float lum = dot(fld, vec3(.299, .587, .114));
     float low = uDark < .5 ? 1. - smoothstep(.08, .44, lum) : smoothstep(.56, .92, lum);
-    float rimAlpha = rimInk * low * (1. - a) * lineOp * topK * .85;
+    float rimAlpha = rimInk * low * (1. - a) * lineOp * .85;
     return vec4(col * a + uColInv * rimAlpha, a + rimAlpha);
   }
   return vec4(col * a, a);
@@ -1092,7 +1084,6 @@ uniform float uPale;
 uniform float uZoneT;
 uniform float uQuality;
 uniform float uLyrAlpha;
-uniform vec2 uLyrTop;     // px: the window top where the lyrics are gone, fade length (0: no top fade)
 uniform float uLyrInk;    // the lines' floor under the ink front's gate (entry): they never wait for a far front
 uniform vec3 uLyrCut;     // px: where the lyrics are gone (just above the title), the long fade's length, how much
 uniform vec4 uEntA;

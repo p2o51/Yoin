@@ -317,6 +317,14 @@ class FocusInkTransportClearanceTest {
                 ix.step(1 / 60.0, true)
             }
         }
+        // a track change carries the song's lines up onto the cover: each goes whole at its foot, the one sung too
+        for (lift in 0..160 step 4) {
+            val leaving = focusLineStates(clock, metrics, frame, sung, whole = false).map { it.copy(y = it.y - lift, set = 1) }
+            for (l in focusWholeLines(leaving, metrics, frame, 0f)) {
+                if (!frame.topGone.isFinite() || l.shown < 0.02f) continue
+                assertTrue("$what, leaving by $lift: line ${l.index} (${l.shown}) runs onto the cover, ${l.y}", l.y >= frame.topGone)
+            }
+        }
         // the controls coming in over a line at rest: the one sung is never away
         for (k in 0 until clock.lineCount) for (tick in 0..20) {
             val current = focusLineStates(clock, metrics, frame, clock.startSec(k) + 2.5, controlsShown = tick / 20f).first { it.rel == 0 }
