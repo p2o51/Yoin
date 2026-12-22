@@ -2293,8 +2293,33 @@ abstract final class DesktopShellTokens {
   static const double albumHeaderBackGap = 8;
   static const double albumCountInset = 8;
   static const double albumCountBottom = 10;
-  static const double albumHintTop = 4;
-  static const double albumHintBottom = 16;
+  /// The album page's one-time floating hint pill (D8, 3 s, bottom-centred).
+  static const int albumHintMs = 3000;
+  static const double albumHintBottomInset = 16;
+  static const double albumHintHorizontal = 20;
+  static const double albumHintVertical = 12;
+  static const double albumHintCorner = 28;
+  static const double albumHintElevation = 6;
+
+  /// Hover tooltip bubble with shortcut keycaps (Common.kt Tip / TipBubble).
+  static const int tipDelayMs = 450;
+  static const int tipWarmMs = 600;
+  static const double tipGap = 6;
+  static const double tipEdgeInset = 4;
+  static const double tipMaxWidth = 280;
+  static const double tipRadius = 8;
+  static const double tipElevation = 2;
+  static const double tipPaddingStart = 10;
+  static const double tipPaddingEnd = 8;
+  static const double tipPaddingVertical = 5;
+  static const double tipKeysGap = 8;
+  static const double tipKeyCapGap = 2;
+  static const double tipKeyCapMin = 18;
+  static const double tipKeyCapRadius = 5;
+  static const double tipKeyCapPadding = 5;
+  static const double tipKeyCapAlpha = 0.16;
+  static const double tipRise = 4;
+  static const double tipScaleFrom = 0.96;
 
   /// The scrapbook's room beside the list: its inset, ground alpha, close key.
   static const double scrapbookInset = 12;

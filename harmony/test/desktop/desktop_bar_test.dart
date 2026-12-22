@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/desktop/desktop_now_playing.dart';
 import 'package:yoin/desktop/desktop_rate_hold.dart';
+import 'package:yoin/desktop/desktop_tip.dart';
 import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/theme/tokens.dart';
 import 'package:yoin/ui/component/add_to_playlist_sheet.dart';
@@ -87,7 +88,12 @@ void main() {
         await gesture.up();
         await desktopFrames(tester, 20);
         expect(_rating(app), 8.6);
-        expect(find.text('Rated 8.6 · Satellites'), findsOneWidget);
+        expect(find.byKey(const ValueKey('snackbar-score-badge')), findsOneWidget);
+        expect(
+          find.descendant(of: find.byKey(const ValueKey('snackbar-score-badge')), matching: find.text('8.6')),
+          findsOneWidget,
+        );
+        expect(find.text('Rated 8.6 · Satellites'), findsNothing);
         expect(_likes(app), 0, reason: 'a hold is not a like');
         expect(find.byType(AddToPlaylistSheet), findsNothing);
         await desktopFrames(tester, 30);
@@ -315,7 +321,9 @@ void main() {
     await tester.tap(cover);
     await desktopFrames(tester, 40);
     expect(find.byType(DesktopNowPlayingPanel), findsOneWidget);
-    expect(find.byTooltip('Close lyrics, About and Note  ·  Ctrl ⇧ P'), findsOneWidget);
+    final tip = tester.widget<DesktopTip>(find.ancestor(of: cover, matching: find.byType(DesktopTip)));
+    expect(tip.label, 'Close lyrics, About and Note');
+    expect(tip.shortcut, 'Ctrl ⇧ P');
     await tester.tap(cover);
     await desktopFrames(tester, 40);
     expect(find.byType(DesktopNowPlayingPanel), findsNothing);

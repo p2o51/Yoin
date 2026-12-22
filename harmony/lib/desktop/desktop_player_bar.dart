@@ -27,6 +27,7 @@ import '../ui/shapes/shape_path.dart';
 import 'desktop_layout.dart';
 import 'desktop_rate_hold.dart';
 import 'desktop_strings.dart';
+import 'desktop_tip.dart';
 import 'desktop_title_row.dart';
 
 /// Which of the bar's tools are lit.
@@ -215,7 +216,7 @@ class DesktopPlayerBar extends ConsumerWidget {
     );
   }
 
-  /// A release in the rising bar rates ('Rated 8.6 · title'); on the clear button it clears, with Undo for
+  /// A release in the rising bar rates (score badge + title, D8); on the clear button it clears, with Undo for
   /// [DesktopShellTokens.undoSnackbarMs]; anywhere else nothing happens. Now Playing's own rating paths.
   static Future<void> _onRateRelease(
     BuildContext context,
@@ -229,7 +230,13 @@ class DesktopPlayerBar extends ConsumerWidget {
     switch (outcome) {
       case DesktopRated(:final score):
         unawaited(vm.commitRating(score));
-        say(strings.snackRated(formatRating(score), playing.track.title ?? ''));
+        say(
+          playing.track.title ?? '',
+          scoreBadge: SnackbarScoreBadge(
+            score: score,
+            semanticsLabel: strings.snackRatedBadge(formatRating(score)),
+          ),
+        );
       case DesktopRateCleared():
         final cleared = await vm.clearRating();
         if (cleared == null) return;
@@ -307,7 +314,8 @@ class _Transport extends ConsumerWidget {
                       key: const ValueKey('desktop-bar-shuffle'),
                       icon: YoinSymbols.shuffle,
                       label: strings.shuffle,
-                      tooltip: '${strings.shuffle}  ·  Ctrl Alt S',
+                      tooltip: strings.shuffle,
+                      shortcut: 'Ctrl Alt S',
                       lit: mode.shuffled,
                       toggled: mode.shuffled,
                       onTap: () {
@@ -389,6 +397,7 @@ class _ModeKey extends StatefulWidget {
     required this.tooltip,
     required this.lit,
     required this.onTap,
+    this.shortcut,
     this.toggled,
     this.value,
   });
@@ -396,6 +405,7 @@ class _ModeKey extends StatefulWidget {
   final IconData icon;
   final String label;
   final String tooltip;
+  final String? shortcut;
   final bool lit;
   final VoidCallback onTap;
   final bool? toggled;
@@ -435,56 +445,57 @@ class _ModeKeyState extends State<_ModeKey> with SingleTickerProviderStateMixin 
     final colors = Theme.of(context).colorScheme;
     const box = DesktopShellTokens.barModeKey;
     const dot = DesktopShellTokens.barModeDot;
-    return Tooltip(
-      message: widget.tooltip,
-      child: Semantics(
-        button: true,
-        label: widget.label,
-        toggled: widget.toggled,
-        value: widget.value,
-        excludeSemantics: true,
-        child: AnimatedBuilder(
-          animation: _lit.animation,
-          builder: (context, _) {
-            final lit = _lit.value.clamp(0.0, 1.0);
-            final tint = Color.lerp(colors.onSurfaceVariant, colors.primary, lit)!;
-            return Material(
-              type: MaterialType.transparency,
-              shape: const StadiumBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: widget.onTap,
-                hoverColor: tint.withValues(alpha: DesktopShellTokens.barHoverAlpha),
-                highlightColor: tint.withValues(alpha: DesktopShellTokens.barPressAlpha),
-                splashFactory: NoSplash.splashFactory,
-                child: SizedBox.square(
-                  dimension: box,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Icon(widget.icon, size: DesktopShellTokens.barKeyIcon, color: tint),
-                      // The lit dot, 2 under the glyph's foot.
-                      Positioned(
-                        top: (box + DesktopShellTokens.barKeyIcon) / 2 + 2,
-                        child: Opacity(
-                          key: const ValueKey('desktop-bar-mode-dot'),
-                          opacity: lit,
-                          child: Container(
-                            width: dot,
-                            height: dot,
-                            decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
-                          ),
+    final keyButton = Semantics(
+      button: true,
+      label: widget.label,
+      toggled: widget.toggled,
+      value: widget.value,
+      excludeSemantics: true,
+      child: AnimatedBuilder(
+        animation: _lit.animation,
+        builder: (context, _) {
+          final lit = _lit.value.clamp(0.0, 1.0);
+          final tint = Color.lerp(colors.onSurfaceVariant, colors.primary, lit)!;
+          return Material(
+            type: MaterialType.transparency,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: widget.onTap,
+              hoverColor: tint.withValues(alpha: DesktopShellTokens.barHoverAlpha),
+              highlightColor: tint.withValues(alpha: DesktopShellTokens.barPressAlpha),
+              splashFactory: NoSplash.splashFactory,
+              child: SizedBox.square(
+                dimension: box,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Icon(widget.icon, size: DesktopShellTokens.barKeyIcon, color: tint),
+                    // The lit dot, 2 under the glyph's foot.
+                    Positioned(
+                      top: (box + DesktopShellTokens.barKeyIcon) / 2 + 2,
+                      child: Opacity(
+                        key: const ValueKey('desktop-bar-mode-dot'),
+                        opacity: lit,
+                        child: Container(
+                          width: dot,
+                          height: dot,
+                          decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
+    if (widget.shortcut != null) {
+      return DesktopTip(label: widget.tooltip, shortcut: widget.shortcut, above: true, child: keyButton);
+    }
+    return Tooltip(message: widget.tooltip, child: keyButton);
   }
 }
 
@@ -1913,8 +1924,10 @@ class _CoverKeyState extends State<_CoverKey> with TickerProviderStateMixin {
     final strings = DesktopStrings.of(context);
     final enabled = widget.state != null;
     final label = widget.panelOpen ? strings.panelClose : strings.panelOpen;
-    return Tooltip(
-      message: '$label  ·  Ctrl ⇧ P',
+    return DesktopTip(
+      label: label,
+      shortcut: 'Ctrl ⇧ P',
+      above: true,
       child: Semantics(
         button: true,
         label: label,

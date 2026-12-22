@@ -30,14 +30,13 @@ class DesktopStrings {
   String get mute => _zh ? '静音' : 'Mute'; // desktop_mute (HarmonyOS first)
   String get unmute => _zh ? '取消静音' : 'Unmute'; // desktop_unmute (HarmonyOS first)
   // The playback bar, bar v3f (owner 2026-12-05, YOI-43): the ring rates on a long-press; the heart likes on a
-  // click and adds to a playlist on a long-press. HarmonyOS first: Android's keys, its copy still v3e's (a draft
-  // pending the owner's copy review).
-  String get likeHold => _zh ? '喜欢 · 长按添加到播放列表' : 'Like · long-press to add to a playlist'; // desktop_bar_like_hold
+  // click and adds to a playlist on a long-press. Copy aligned with Yoin 5.1 / D8 / YOI-141.
+  String get likeHold => _zh ? '喜欢（长按添加到播放列表）' : 'Like (long-press to add to a playlist)'; // desktop_bar_like_hold
   String get unlikeHold =>
-      _zh ? '取消喜欢 · 长按添加到播放列表' : 'Unlike · long-press to add to a playlist'; // desktop_bar_unlike_hold
+      _zh ? '取消喜欢（长按添加到播放列表）' : 'Unlike (long-press to add to a playlist)'; // desktop_bar_unlike_hold
   String barScore(String score) =>
-      _zh ? '你的评分 $score · 长按评分或清除' : 'Your score $score · long-press to rate or clear'; // desktop_bar_score
-  String get barNotRated => _zh ? '未评分 · 长按评分' : 'Not rated · long-press to rate'; // desktop_bar_not_rated
+      _zh ? '你的评分 $score，长按评分或清除' : 'Your score $score, long-press to rate or clear'; // desktop_bar_score
+  String get barNotRated => _zh ? '未评分，长按评分' : 'Not rated, long-press to rate'; // desktop_bar_not_rated
   String get ringHint =>
       _zh ? '长按评分圈，再向上拖进评分条' : 'Long-press the ring, then drag up into the bar to rate'; // desktop_bar_ring_hint
   String get panelOpen => _zh ? '打开歌词、关于和笔记' : 'Open lyrics, About and Note'; // desktop_bar_panel_open
@@ -45,10 +44,10 @@ class DesktopStrings {
   String get rateDragUp => _zh ? '向上拖动评分' : 'Drag up to rate'; // desktop_rate_drag_up
   String get rateRelease => _zh ? '松手评分' : 'Release to rate'; // desktop_rate_release
   String get rateReleaseClear => _zh ? '松手清除' : 'Release to clear'; // desktop_rate_release_clear
-  String snackRated(String score, String title) => _zh ? '已评 $score · $title' : 'Rated $score · $title'; // desktop_snack_rated
+  String snackRatedBadge(String score) => _zh ? '评分 $score / 10' : 'Rated $score out of 10'; // snack_rated_badge
   String get albumHint => _zh
-      ? '单击歌曲查看剪贴簿 · 双击播放 · 右键查看更多'
-      : 'Click a song for its scrapbook · double-click to play · right-click for more'; // desktop_album_hint
+      ? '轻点以查看剪贴簿，双击以播放，右键点按以查看更多'
+      : 'Click to open the scrapbook, double-click to play, right-click for more'; // desktop_album_hint
 
   // The Library panel (YOI-93; the Mac app's strings, desktopApp composeResources).
   String get libraryTitle => _zh ? '资料库' : 'Library'; // library_title
@@ -58,15 +57,15 @@ class DesktopStrings {
   String get libraryCollapse => _zh ? '收起资料库' : 'Collapse Library'; // library_collapse
   String get libraryExpand => _zh ? '展开资料库' : 'Expand Library'; // rail_expand
   String get libraryResize => _zh ? '调整资料库宽度' : 'Resize the library'; // library_resize
-  String get libraryEmpty => _zh ? '这里还什么都没有' : 'Nothing here yet'; // library_empty
+  String get libraryEmpty => _zh ? '暂无内容' : 'Nothing here yet'; // library_empty
   String get libraryToggle => _zh ? '收起 / 展开资料库' : 'Collapse / expand the library'; // sc_rail
   String get filterAll => _zh ? '全部' : 'All'; // filter_all
-  String get filterPlaylists => _zh ? '歌单' : 'Playlists'; // filter_playlists
+  String get filterPlaylists => _zh ? '播放列表' : 'Playlists'; // filter_playlists
   String get filterAlbums => _zh ? '专辑' : 'Albums'; // filter_albums
-  String get filterArtists => _zh ? '艺人' : 'Artists'; // filter_artists
+  String get filterArtists => _zh ? '艺术家' : 'Artists'; // filter_artists
   String get kindAlbum => _zh ? '专辑' : 'Album'; // kind_album
-  String get kindPlaylist => _zh ? '歌单' : 'Playlist'; // kind_playlist
-  String get kindArtist => _zh ? '艺人' : 'Artist'; // kind_artist
+  String get kindPlaylist => _zh ? '播放列表' : 'Playlist'; // kind_playlist
+  String get kindArtist => _zh ? '艺术家' : 'Artist'; // kind_artist
 
   // ── shared strings the shell reuses ─────────────────────────────────
   String get back => _zh ? '返回' : 'Back'; // shortcut_back
