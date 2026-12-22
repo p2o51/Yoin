@@ -181,19 +181,19 @@
             android:name=".ui.detail.AlbumDetailActivity"
             android:theme="@style/Theme.Yoin.DetailTranslucent"
             android:exported="false"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.detail.ArtistDetailActivity"
             android:theme="@style/Theme.Yoin.DetailTranslucent"
             android:exported="false"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.detail.PlaylistDetailActivity"
             android:theme="@style/Theme.Yoin.DetailTranslucent"
             android:exported="false"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density"
             android:windowSoftInputMode="adjustResize" />
         <!-- Share elsewhere (long-press Share): a sheet in a see-through window over the page. -->
         <activity

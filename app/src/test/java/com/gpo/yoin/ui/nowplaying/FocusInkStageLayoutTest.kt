@@ -157,7 +157,7 @@ class FocusInkStageLayoutTest {
     fun should_handleATurnThemselves_when_windowsHostNowPlaying() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val turn = ActivityInfo.CONFIG_ORIENTATION or ActivityInfo.CONFIG_SCREEN_SIZE or
-            ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE or ActivityInfo.CONFIG_SCREEN_LAYOUT
+            ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE or ActivityInfo.CONFIG_SCREEN_LAYOUT or ActivityInfo.CONFIG_DENSITY
         for (activity in listOf(
             MainActivity::class.java,
             AlbumDetailActivity::class.java,
