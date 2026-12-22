@@ -279,6 +279,7 @@ internal class SpotifyUnreachableWatch(
                     openSpotify()
                 if (opened) autoOpenedFor = start
                 Log.d(tag, "reportUnreachable: openedSpotify=$opened")
+                if (opened) PlayTrace.log("spotify opened to wake it")
                 val message = if (opened) {
                     applicationContext.resources.getString(R.string.player_spotify_opened)
                 } else {
