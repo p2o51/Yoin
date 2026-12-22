@@ -425,6 +425,8 @@ fun NowPlayingOverlayHost(
     // fully expanded (detail = 1, held there by the gesture-gated reconcile).
     // COMMIT runs the real detail 1→0 reshape and the scale springs back to 1;
     // CANCEL just springs the scale back, detail stays 1.
+    // (StageBackPreview.follow collects the events; lint only looks in here)
+    //noinspection NoCollectCallFound
     PredictiveBackHandler(enabled = stageBackLevel) { progress ->
         // Focus drawn by the ink stage takes the same preview, the whole stage at once ([focusBack]): the ink
         // stays as it is under the finger, and its exit plays after the release.
