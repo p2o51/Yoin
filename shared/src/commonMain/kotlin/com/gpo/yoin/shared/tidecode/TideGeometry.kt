@@ -19,9 +19,9 @@ internal class TideTransform(private val h: DoubleArray) {
         return sqrt(abs(ax * by - ay * bx))
     }
 
-    /** False when the code box folds over or its far side goes behind the camera. */
-    fun isSane(): Boolean {
-        val xs = doubleArrayOf(0.0, TideCode.WIDTH, TideCode.WIDTH, 0.0)
+    /** False when the code box ([left]..[right] × 0..44) folds over or its far side goes behind the camera. */
+    fun isSane(left: Double = 0.0, right: Double = TideCode.WIDTH): Boolean {
+        val xs = doubleArrayOf(left, right, right, left)
         val ys = doubleArrayOf(0.0, 0.0, TideCode.HEIGHT, TideCode.HEIGHT)
         var sign = 0
         for (i in 0 until 4) {

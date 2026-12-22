@@ -32,7 +32,7 @@ class TideReaderRobustnessTest {
         g.color = paper
         g.fillRect(0, 0, img.width, img.height)
         val s = codeHeight / TideCode.HEIGHT
-        val ringsOnly = TideCode.encode(0L).copy(dots = emptyList())
+        val ringsOnly = TideCode.encode(0L, TideFormat.V1).copy(dots = emptyList())
         // Decoys first in scan order (above the code), each pair far enough from the next not to pair across.
         for (k in 0 until decoys) {
             val x = 20.0 + (k % 12) * 80.0 - TideCode.RING_UPPER_X * 1.5 * s
@@ -41,7 +41,7 @@ class TideReaderRobustnessTest {
         }
         val x0 = 300.0
         val y0 = 200.0
-        TideLab.drawCode(g, TideCode.encode(id), x0, y0, s, ink)
+        TideLab.drawCode(g, TideCode.encode(id, TideFormat.V1), x0, y0, s, ink)
         if (gapInk) {
             // Ink in the code's gaps: what a code printed over small text or a texture looks like.
             g.color = ink
@@ -56,11 +56,11 @@ class TideReaderRobustnessTest {
         return img
     }
 
-    private fun readTraced(img: BufferedImage): Pair<TideCodeReading?, List<String>> {
+    private fun readTraced(img: BufferedImage, options: TideReadOptions = TideReadOptions.STILL): Pair<TideCodeReading?, List<String>> {
         val lines = ArrayList<String>()
         TideReader.trace = { lines += it }
         try {
-            return TideCode.decode(TideLab.gray(img)) to lines
+            return TideReader(TideLab.gray(img), options).read() to lines
         } finally {
             TideReader.trace = null
         }
@@ -84,8 +84,11 @@ class TideReaderRobustnessTest {
         val id = 0x2468ACE135L
         // The same code reads without the clutter…
         assertEquals(id, TideCode.decode(TideLab.gray(strip(id, codeHeight = 44.0, decoys = 0)))?.id)
-        // …and is refused with ink between its slots, before RS is asked.
-        val (reading, trace) = readTraced(strip(id, codeHeight = 44.0, decoys = 0, gapInk = true))
+        // …and is refused with ink between its slots, before RS is asked (the v1 pass's candidates: the inked gaps
+        // also offer v2 mark candidates, which RS turns away).
+        val inked = strip(id, codeHeight = 44.0, decoys = 0, gapInk = true)
+        assertNull(TideCode.decode(TideLab.gray(inked)))
+        val (reading, trace) = readTraced(inked, TideReadOptions(minCodePx = 14.0, v1 = true, v2 = false))
         assertNull(reading)
         val gaps = trace.filter { it.trimStart().startsWith("gapInk=") }.map { it.substringAfter('=').toDouble() }
         assertTrue(gaps.isNotEmpty() && gaps.all { it > 0.4 }, "gap ink $gaps")

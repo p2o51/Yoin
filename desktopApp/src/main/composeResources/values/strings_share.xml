@@ -23,6 +23,7 @@
     <string name="share_image_failed">Couldn't make the image</string>
     <!-- On the images -->
     <string name="share_card_brand">Yoin</string>
+    <string name="share_card_brand_from">From %1$s</string>
     <string name="share_card_about_eyebrow">About this album</string>
     <string name="share_card_from_service">From %1$s</string>
     <string name="share_card_ai_sign">By %1$s</string>

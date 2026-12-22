@@ -1,18 +1,26 @@
 package com.gpo.yoin.shared.tidecode
 
 /*
- * 潮汐码 (tide code), YOI-146 step 1: a recognition prototype only (no card UI, no server).
+ * 潮汐码 (tide code), YOI-146: a strip of dots that carries a 40-bit ID (docs/tidecode-prototype.md).
  *
- * A strip of dots after the "Yoin" wordmark that carries a 40-bit ID. Changed from the design PDF so it reads
- * reliably (docs/tidecode-prototype.md):
+ * Two formats ([TideFormat]); the reader takes both:
+ *  - **v2** (what cards print): the Yoin mark ([TideMark]) is the anchor. The 75 slots flow out of the mark's right
+ *    fin, there are no rings and no lead dot, and a different whitening mask ([MASK_V2]) so a v1 reading can never
+ *    become a v2 ID or the other way round. Its design box is [V2_WIDTH] × [HEIGHT], the mark's box first.
+ *  - **v1** (the first prototype, kept readable): the strip after the "Yoin" wordmark, as below.
+ *
+ * Changed from the design PDF so it reads reliably:
  *  - every slot is binary (dot or no dot); dot SIZE carries nothing, so blur and JPEG can't turn a large dot small;
  *  - 75 slots on a jittered hex lattice in a fan-shaped envelope (the PDF's 46 ternary slots can't hold 40 bits plus
  *    real error correction);
  *  - Reed–Solomon RS(15, 8) over GF(32), one 5-bit symbol per 5 neighbouring slots, decoded with 3 parity symbols
  *    held back as a check, so a damaged code fails instead of reading as another ID;
- *  - located by the two concentric rings on the right plus a lead dot on the left, never by the wordmark.
+ *  - v1 is located by the two concentric rings on the right plus a lead dot on the left, never by the wordmark;
+ *    v2 by the mark.
  *
- * All coordinates are design units: the code is [WIDTH] × [HEIGHT] (44 = the wordmark's height). The card scales them.
+ * All coordinates are design units: a v1 code is [WIDTH] × [HEIGHT] (44 = the mark's 22dp), a v2 code [V2_WIDTH] ×
+ * [HEIGHT]. The card scales them. v2's slots are v1's shifted right by [V2_SHIFT], so the slots' own geometry (and
+ * the reader's sampling) is the same in both.
  */
 object TideCode {
     const val HEIGHT = 44.0
@@ -57,16 +65,44 @@ object TideCode {
 
     const val SLOT_COUNT = 75
 
-    /** XORed over the slot bits so any ID prints about half its slots (2–3 per symbol for the all-zero ID). */
+    /** v2: the mark's box (the 22dp mark slot), first in the code; its top-left is the code's (0, 0). */
+    const val MARK_SIZE = 44.0
+
+    /** v2: a slot's x is v1's plus this (the mark's box, then ~2dp to the first dots). */
+    const val V2_SHIFT = 29.5
+
+    /** v2: the code's width, the mark's box to the last slot's edge. */
+    const val V2_WIDTH = 203.0
+
+    /** v1: XORed over the slot bits so any ID prints about half its slots (2–3 per symbol for the all-zero ID). */
     private const val MASK = "010100101110110001110010111000110001000101100110101110010011110010001110011"
+
+    /**
+     * v2's mask. Picked so the difference of the two masks, as RS symbols, is 6 symbols from every codeword: a v1 code
+     * read as v2 (or v2 as v1) is a codeword plus that difference, 6 symbol errors from any ID, past what the
+     * decoder accepts (2·errors + erasures ≤ 4). scripts/tidecode/pick_mask_v2.py found it (a seeded random search).
+     */
+    private const val MASK_V2 = "111110100100010001010001100110110110010010111000010011000011111100011010111"
+
+    private fun mask(format: TideFormat) = if (format == TideFormat.V2) MASK_V2 else MASK
+
+    /** The code's width in design units. */
+    fun width(format: TideFormat): Double = if (format == TideFormat.V2) V2_WIDTH else WIDTH
 
     internal fun slotX(i: Int): Double = SLOTS[2 * i]
     internal fun slotY(i: Int): Double = SLOTS[2 * i + 1]
 
-    /** The dots to print for [id]: geometry only, in design units. */
-    fun encode(id: Long): TideCodeLayout {
-        val bits = slotBits(id)
+    /**
+     * What to print for [id], geometry only, in design units: v2's dots after the mark's box ([TideCodeLayout.mark]:
+     * the card draws [TideMark] there), or v1's lead dot, dots and rings.
+     */
+    fun encode(id: Long, format: TideFormat = TideFormat.V2): TideCodeLayout {
+        val bits = slotBits(id, format)
         val dots = ArrayList<TideDot>()
+        if (format == TideFormat.V2) {
+            for (i in 0 until SLOT_COUNT) if (bits[i]) dots += TideDot(slotX(i) + V2_SHIFT, slotY(i), DOT_DIAMETER)
+            return TideCodeLayout(V2_WIDTH, HEIGHT, dots, emptyList(), TideMarkBox(0.0, 0.0, MARK_SIZE))
+        }
         dots += TideDot(ANCHOR_X, ANCHOR_Y, ANCHOR_DIAMETER)
         for (i in 0 until SLOT_COUNT) if (bits[i]) dots += TideDot(slotX(i), slotY(i), DOT_DIAMETER)
         val rings = listOf(
@@ -77,25 +113,31 @@ object TideCode {
     }
 
     /** Which of the 75 slots print a dot for [id]. */
-    fun slotBits(id: Long): BooleanArray {
+    fun slotBits(id: Long, format: TideFormat = TideFormat.V2): BooleanArray {
         require(id in 0..MAX_ID) { "a tide code ID is $ID_BITS bits" }
         val data = IntArray(TideRs.K) { k -> ((id ushr (35 - 5 * k)) and 31L).toInt() }
-        return symbolsToBits(TideRs.encode(data))
+        return symbolsToBits(TideRs.encode(data), format)
     }
 
-    internal fun symbolsToBits(codeword: IntArray): BooleanArray = BooleanArray(SLOT_COUNT) { i ->
-        val bit = (codeword[i / 5] shr (4 - i % 5)) and 1
-        (bit == 1) != (MASK[i] == '1')
-    }
-
-    internal fun bitsToSymbols(bits: BooleanArray): IntArray = IntArray(TideRs.N) { s ->
-        var v = 0
-        for (b in 0 until 5) {
-            val i = 5 * s + b
-            val raw = bits[i] != (MASK[i] == '1')
-            v = (v shl 1) or (if (raw) 1 else 0)
+    internal fun symbolsToBits(codeword: IntArray, format: TideFormat): BooleanArray {
+        val m = mask(format)
+        return BooleanArray(SLOT_COUNT) { i ->
+            val bit = (codeword[i / 5] shr (4 - i % 5)) and 1
+            (bit == 1) != (m[i] == '1')
         }
-        v
+    }
+
+    internal fun bitsToSymbols(bits: BooleanArray, format: TideFormat): IntArray {
+        val m = mask(format)
+        return IntArray(TideRs.N) { s ->
+            var v = 0
+            for (b in 0 until 5) {
+                val i = 5 * s + b
+                val raw = bits[i] != (m[i] == '1')
+                v = (v shl 1) or (if (raw) 1 else 0)
+            }
+            v
+        }
     }
 
     internal fun idOf(codeword: IntArray): Long {
@@ -104,9 +146,25 @@ object TideCode {
         return id
     }
 
-    /** Reads a code from a greyscale image (any polarity, any position); null when none reads cleanly. */
+    /**
+     * Reads a code, v2 or v1, from a greyscale image (any polarity, any position, the code tilted up to ±45°); null
+     * when none reads cleanly. For a still image: it looks everywhere, for codes from 14 px tall. A camera scanner
+     * should use [TideScanner], which also wants two frames to agree.
+     */
     fun decode(image: TideGray): TideCodeReading? = TideReader(image).read()
 }
+
+/** The code's format: what the reader found, and what [TideCode.encode] draws. */
+enum class TideFormat {
+    /** The first prototype: rings and a lead dot, after the "Yoin" wordmark. Only read, no longer printed. */
+    V1,
+
+    /** The Yoin mark is the anchor: what cards print. */
+    V2,
+}
+
+/** Where the mark goes in a v2 code: its box's top-left and side, design units. Cards draw [TideMark.PATH] in it. */
+data class TideMarkBox(val x: Double, val y: Double, val size: Double)
 
 /** A filled dot, design units. */
 data class TideDot(val x: Double, val y: Double, val diameter: Double)
@@ -114,12 +172,18 @@ data class TideDot(val x: Double, val y: Double, val diameter: Double)
 /** A locator ring: an outer ring of [stroke] width with a centre dot. */
 data class TideRing(val x: Double, val y: Double, val outerDiameter: Double, val stroke: Double, val dotDiameter: Double)
 
-data class TideCodeLayout(val width: Double, val height: Double, val dots: List<TideDot>, val rings: List<TideRing>)
+data class TideCodeLayout(
+    val width: Double,
+    val height: Double,
+    val dots: List<TideDot>,
+    val rings: List<TideRing>,
+    val mark: TideMarkBox? = null,
+)
 
 /**
  * A code that read cleanly: the [id], whether the ink was lighter than the card ([lightInk]), how many symbols RS
- * corrected / filled in, and where the code's corners are in the image (x, y pairs: top-left, top-right,
- * bottom-right, bottom-left of the design box).
+ * corrected / filled in, where the code's corners are in the image (x, y pairs: top-left, top-right,
+ * bottom-right, bottom-left of its design box) and its [format].
  */
 data class TideCodeReading(
     val id: Long,
@@ -127,6 +191,7 @@ data class TideCodeReading(
     val correctedSymbols: Int,
     val erasedSymbols: Int,
     val corners: List<Double>,
+    val format: TideFormat = TideFormat.V1,
 )
 
 /** An 8-bit greyscale image, row-major; [luma] holds unsigned bytes (0 = black). */

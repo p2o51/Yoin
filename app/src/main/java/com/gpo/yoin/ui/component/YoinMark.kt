@@ -7,12 +7,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
+import com.gpo.yoin.shared.tidecode.TideMark
 
 /**
  * Per-arm animation state for [YoinMark], expressed in the mark's native
@@ -176,4 +178,25 @@ internal val YoinMarkHub: Offset get() = PIVOT
  */
 internal fun DrawScope.drawYoinArm(arm: Int, color: Color, lineColor: Color, alpha: Float = 1f) {
     drawMarkArm(YoinMarkArms[arm], color, lineColor, alpha)
+}
+
+/**
+ * The mark as share images draw it: the themed icon's line drawing (:shared's [TideMark.PATH], the same data as
+ * ic_yoin_launcher_monochrome.xml, which the 潮汐码 reader looks for), parsed once, even–odd as the drawable fills.
+ */
+private val YoinShareMarkPath: Path by lazy {
+    PathParser().parsePathString(TideMark.PATH).toPath().apply { fillType = PathFillType.EvenOdd }
+}
+
+/**
+ * Draws the line-drawing mark filling a square slot of [side] px at the scope's origin, in [tint], as the 22dp
+ * themed icon enlarged [TideMark.GLYPH_SCALE]× filled it. The path is drawn at its final transform, so the export
+ * rasterises it at its own resolution (painterResource drew it into a bitmap at the slot's size, then scaled that).
+ */
+fun DrawScope.drawYoinShareMark(side: Float, tint: Color) {
+    val k = TideMark.scale(side.toDouble()).toFloat()
+    withTransform({
+        scale(k, k, pivot = Offset.Zero)
+        translate(-TideMark.ORIGIN_X.toFloat(), -TideMark.ORIGIN_Y.toFloat())
+    }) { drawPath(YoinShareMarkPath, tint) }
 }
