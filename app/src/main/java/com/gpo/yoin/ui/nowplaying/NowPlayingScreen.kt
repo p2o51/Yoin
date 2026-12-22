@@ -5715,6 +5715,9 @@ private fun ExpandedDetailPage(
             credits = state.lyricCredits,
             facts = state.spineFacts,
             contentBottomPadding = aboutBottomPadding,
+            geniusUrl = remember(state.songTitle, state.artist, state.isSong) {
+                if (state.isSong) geniusSearchUrl(state.songTitle, state.artist) else null
+            },
             modifier = modifier,
         )
         // An Inbox entry's own audio (Inbox phase 2): no notes until it is kept in a library.

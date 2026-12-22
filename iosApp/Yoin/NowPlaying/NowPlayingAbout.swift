@@ -69,17 +69,21 @@ struct AboutSong: Equatable {
     var artist: String
     var album: String
 
-    init(_ t: PlayableTrack) {
-        title = t.title
-        artist = t.artist
-        album = t.album
-    }
-
     var key: SongAboutStore.Entry.SongKey { SongAboutStore.key(title: title, artist: artist, album: album) }
     /// Android asks only with a title and an artist.
     var askable: Bool {
         !title.trimmingCharacters(in: .whitespaces).isEmpty && !artist.trimmingCharacters(in: .whitespaces).isEmpty
     }
+    /// The song on Genius (YOI-154, `:shared` YoinGeniusLink): its search page. Nil without a title.
+    var geniusUrl: URL? { YoinGeniusLink.shared.searchUrl(title: title, artist: artist).flatMap(URL.init(string:)) }
+}
+
+extension AboutSong {
+    init(_ t: PlayableTrack) { self.init(title: t.title, artist: t.artist, album: t.album) }
+
+    /// The song About links to on Genius: [t], unless it is a podcast episode (Android `isSpotifyNonSong`).
+    @MainActor
+    static func onGenius(_ t: PlayableTrack) -> AboutSong? { SpotifyEpisodes.isEpisode(t) ? nil : AboutSong(t) }
 }
 
 extension NowPlayingData {
@@ -149,7 +153,10 @@ struct NowPlayingAboutView: View {
     /// The credits the lyrics source wrote into the lyrics (Android `credits`): they answer lyricist,
     /// composer and producer before Gemini, with or without it; expanded, the rest sit behind "N more".
     var credits: SongCredits? = nil
+    /// The song Gemini's review links to on Genius (YOI-154), expanded only; nil for no link (a podcast episode).
+    var geniusSong: AboutSong? = nil
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openURL) private var openURL
     /// The long-pressed row whose sheet is up.
     @State private var menuFor: AboutEntrySheet.Target?
     @State private var pressed = 0
@@ -662,10 +669,48 @@ struct NowPlayingAboutView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Android `AboutParagraphSection`: a small heading (labelLarge, primary) over the text (bodyMedium, onSurface).
+    /// Where [item] links to on Genius: Gemini's review on the expanded page, not its answers, the listener's own
+    /// entries or the small window's read-only rows.
+    static func geniusUrl(_ item: Item, song: AboutSong?, expanded: Bool) -> URL? {
+        guard expanded, item.entry?.kind == SongAboutStore.Kind.canonical,
+              item.entry?.entryKey == SongAboutStore.Canon.review else { return nil }
+        return song?.geniusUrl
+    }
+
+    /// Android `AboutParagraphSection`: the paragraph, ending in 「Genius ↗」 where it has a link.
     private func paragraphView(_ item: Item) -> some View {
         let thinking = item.entry.map { loader.regenerating.contains($0.ref) } ?? false
         return VStack(alignment: .leading, spacing: 0) {
+            paragraphText(item, thinking: thinking)
+            if let url = Self.geniusUrl(item, song: geniusSong, expanded: expanded) {
+                // Beside the text's own reveal, so VoiceOver reads it as a button of its own; it comes and goes with it.
+                AboutReveal(generating: thinking) { Color.clear.frame(height: 0) } content: { geniusLink(url) }
+            }
+        }
+    }
+
+    /// labelLarge in the primary, 8 under the text; a finger may land 12 around it.
+    private func geniusLink(_ url: URL) -> some View {
+        Button { openURL(url) } label: {
+            HStack(spacing: 2) {
+                Text(verbatim: "Genius").yoinRole(Tokens.type.labelLarge)
+                // The font has no ↗ of its own: the symbol, turned to point out.
+                YoinIcon("north_west", size: 16).scaleEffect(x: -1)
+            }
+            .foregroundStyle(scheme.primary)
+            .padding(12)
+            .contentShape(.rect)
+            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 8, style: .continuous).inset(by: 8))
+        }
+        .buttonStyle(.plain).pointerHighlight()
+        .padding(-12)
+        .padding(.top, 8)
+        .accessibilityIdentifier("np.about.genius")
+    }
+
+    /// A small heading (labelLarge, primary) over the text (bodyMedium, onSurface).
+    private func paragraphText(_ item: Item, thinking: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             Text(item.label)
                 .yoinRole(Tokens.type.labelLarge)
                 .foregroundStyle(scheme.primary)
