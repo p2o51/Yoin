@@ -845,6 +845,12 @@ class FocusInkHandoff {
     var focusLyricsTop = Float.NaN
         private set
 
+    /** The window changed under the stage: its latched places are the old window's. The progress goes on. */
+    fun relayout() {
+        restCover = null
+        focusLyricsTop = Float.NaN
+    }
+
     val active: Boolean get() = e > 0.001f || target > 0f
 
     /** Heading into Focus (or staying there). */

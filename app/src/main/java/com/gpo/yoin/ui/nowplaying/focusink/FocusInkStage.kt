@@ -1026,6 +1026,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     /** The stage's progress hasn't come back to rest (keeps the frame loop running). */
     var stageActive by mutableStateOf(false)
     val handoff = FocusInkHandoff()
+    private var window = 0f to 0f
 
     /** The layer route: forced for A/B (`log.tag.FocusInkLayer`), or after the texture route failed. */
     var layerRoute by mutableStateOf(debugFlag("FocusInkLayer"))
@@ -1281,6 +1282,11 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val lvl = FocusInkLevels[level]
         val poolPx = focusPoolPx(wDp, hDp, lvl.poolPx)
         poolSize = (wDp * poolPx).roundToInt().coerceAtLeast(1) to (hDp * poolPx).roundToInt().coerceAtLeast(1)
+
+        if (window != wDp to hDp) {
+            if (window.first > 0f) handoff.relayout()
+            window = wDp to hDp
+        }
 
         // ---- the stage's own progress: follows the app's focus direction on a slower spring ----
         val appCover = coverRoot?.let {

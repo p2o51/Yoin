@@ -116,4 +116,18 @@ class FocusInkHandoffTest {
         }
         assertTrue("a plain .35 s fade, took $t s", t in 0.33..0.5)
     }
+
+    @Test
+    fun should_keepItsProgress_andLatchTheNewWindow_when_theWindowTurns() {
+        val h = FocusInkHandoff()
+        h.step(0f, dt, reduced = false, appCover = restCover, appLyricsTop = 500f)
+        repeat(120) { h.step(1f, dt, reduced = false, appCover = focusCover, appLyricsTop = 500f) }
+        assertEquals(1f, h.e, 0f)
+        assertEquals(500f, h.focusLyricsTop, 0f)
+        h.relayout()
+        assertEquals("the old window's card is no place to fly back to", null, h.restCover)
+        h.step(1f, dt, reduced = false, appCover = focusCover, appLyricsTop = 96f)
+        assertEquals("Focus stays open", 1f, h.e, 0f)
+        assertEquals(96f, h.focusLyricsTop, 0f)
+    }
 }

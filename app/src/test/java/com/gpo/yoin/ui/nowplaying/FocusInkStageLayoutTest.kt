@@ -1,5 +1,8 @@
 package com.gpo.yoin.ui.nowplaying
 
+import android.app.Application
+import android.content.ComponentName
+import android.content.pm.ActivityInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,16 +10,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.gpo.yoin.MainActivity
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.player.PlayMode
+import com.gpo.yoin.ui.detail.AlbumDetailActivity
+import com.gpo.yoin.ui.detail.ArtistDetailActivity
+import com.gpo.yoin.ui.detail.PlaylistDetailActivity
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -105,6 +119,56 @@ class FocusInkStageLayoutTest {
         }
     }
 
+    /**
+     * Turning the window over swaps the layouts under the stage. The stage must stay composed through it: once
+     * dropped, it comes back at rest and plays its whole entry over the new window, the lyrics unreadable meanwhile.
+     */
+    @Test
+    @Config(qualifiers = "w914dp-h914dp")
+    fun should_keepTheStage_when_theWindowTurnsInFocus() {
+        var turned by mutableStateOf(false)
+        val seen = mutableListOf<Boolean>()
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            Frame(if (turned) 914 else 411, if (turned) 411 else 914) {
+                SideEffect { seen += host.eligible }
+                host.eligible
+                Player(if (turned) NowPlayingPresentation.Landscape else NowPlayingPresentation.Phone)
+            }
+        }
+        rule.mainClock.advanceTimeBy(3_000L)
+        for (landscape in listOf(true, false)) {
+            rule.runOnIdle {
+                assertTrue(host.eligible)
+                seen.clear()
+                turned = landscape
+            }
+            rule.mainClock.advanceTimeBy(3_000L)
+            rule.runOnIdle {
+                assertFalse("the stage was dropped turning to landscape=$landscape: $seen", false in seen)
+                assertTrue(host.eligible)
+                assertEquals(landscape, host.twoColumn)
+            }
+        }
+    }
+
+    /** Every window that hosts Now Playing turns in place: recreated, it would play Focus's entry again. */
+    @Test
+    fun should_handleATurnThemselves_when_windowsHostNowPlaying() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val turn = ActivityInfo.CONFIG_ORIENTATION or ActivityInfo.CONFIG_SCREEN_SIZE or
+            ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE or ActivityInfo.CONFIG_SCREEN_LAYOUT
+        for (activity in listOf(
+            MainActivity::class.java,
+            AlbumDetailActivity::class.java,
+            ArtistDetailActivity::class.java,
+            PlaylistDetailActivity::class.java,
+        )) {
+            val info = context.packageManager.getActivityInfo(ComponentName(context, activity), 0)
+            assertEquals(activity.simpleName, turn, info.configChanges and turn)
+        }
+    }
+
     private val host = FocusInkHost()
 
     private fun setPlayer(
@@ -117,31 +181,40 @@ class FocusInkStageLayoutTest {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             Frame(width, height) {
-                NowPlayingScreen(
-                    uiState = playing().copy(lyrics = lyrics),
-                    positionMs = { 147_000L },
-                    bufferedMs = { 180_000L },
-                    hasAudioSpectrum = false,
-                    onTogglePlayPause = {},
-                    onSkipNext = {},
-                    onSkipPrevious = {},
-                    onSeek = {},
-                    onRatingChange = {},
-                    onToggleFavorite = {},
-                    onAddCurrentToPlaylist = {},
-                    onSkipToQueueItem = {},
-                    aboutUiState = AboutUiState.Ready(emptyList()),
-                    stageMode = NowPlayingStageMode.Immersive,
-                    detailPage = NowPlayingDetailPage.Lyrics,
-                    presentation = presentation,
-                    enlarged = if (enlarged) nowPlayingEnlargedSpec(width.dp) else null,
-                )
+                Player(presentation, if (enlarged) nowPlayingEnlargedSpec(width.dp) else null, lyrics)
             }
         }
         rule.mainClock.advanceTimeBy(3_000L)
         // The controls use Android uptime for inactivity and Compose time for the spring.
         ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
         rule.mainClock.advanceTimeBy(5_000L)
+    }
+
+    @Composable
+    private fun Player(
+        presentation: NowPlayingPresentation,
+        enlarged: NowPlayingEnlargedSpec? = null,
+        lyrics: List<LyricLine> = playing().lyrics,
+    ) {
+        NowPlayingScreen(
+            uiState = playing().copy(lyrics = lyrics),
+            positionMs = { 147_000L },
+            bufferedMs = { 180_000L },
+            hasAudioSpectrum = false,
+            onTogglePlayPause = {},
+            onSkipNext = {},
+            onSkipPrevious = {},
+            onSeek = {},
+            onRatingChange = {},
+            onToggleFavorite = {},
+            onAddCurrentToPlaylist = {},
+            onSkipToQueueItem = {},
+            aboutUiState = AboutUiState.Ready(emptyList()),
+            stageMode = NowPlayingStageMode.Immersive,
+            detailPage = NowPlayingDetailPage.Lyrics,
+            presentation = presentation,
+            enlarged = enlarged,
+        )
     }
 
     @Composable

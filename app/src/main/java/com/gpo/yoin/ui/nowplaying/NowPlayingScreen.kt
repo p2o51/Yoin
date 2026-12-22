@@ -1722,6 +1722,8 @@ private fun CompactPlayingContent(
         }
         val inkColumnLeft = ((maxWidth - lyricBudget.focusStageWidth) / 2 + inkPadding).value
         val inkColumnWidth = (lyricBudget.focusStageWidth - inkPadding * 2).value
+        // Said, never taken back on leaving: the layout that takes over says its own. Between the two the
+        // stage must stay composed, or it restarts at rest and replays its entry over the turned window.
         SideEffect {
             if (focusInkHost != null) {
                 focusInkHost.eligible = focusInkEligible
@@ -1734,10 +1736,6 @@ private fun CompactPlayingContent(
                     focusInkHost.lyricColumn = inkColumnLeft to inkColumnWidth
                 }
             }
-        }
-        DisposableEffect(focusInkHost) {
-            // another layout takes over (rotation, a wider window): it shows the earlier focus
-            onDispose { focusInkHost?.eligible = false }
         }
         val stageWidth = budget.stageWidth
         // Focus narrows the column to the cover, centred: the cover keeps the
@@ -3036,9 +3034,6 @@ private fun TwoColumnPlayingContent(
             focusInkHost.twoColumn = true
             focusInkHost.portraitInsetFraction = 0f
         }
-    }
-    DisposableEffect(focusInkHost) {
-        onDispose { focusInkHost?.eligible = false }
     }
     val inkDensity = LocalDensity.current.density
     LaunchedEffect(focusOffered, stageMode) {
