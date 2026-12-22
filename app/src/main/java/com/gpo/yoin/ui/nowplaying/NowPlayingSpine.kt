@@ -149,6 +149,10 @@ private val SpineCreditKeys = listOf(
     SongAboutEntry.CANON_PRODUCER,
 )
 
+/** The facts without the file's own (format, depth, rates): Focus leaves those out. */
+internal fun SpineSourceFacts.withoutQuality(): SpineSourceFacts =
+    copy(format = null, bitDepth = null, samplingRateHz = null, bitRateKbps = null)
+
 /** The labels the spine needs, so the item list stays a pure function. */
 internal interface SpineLabels {
     fun about(entryKey: String): String

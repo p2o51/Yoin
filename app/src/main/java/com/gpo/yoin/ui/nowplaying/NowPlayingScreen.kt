@@ -207,7 +207,6 @@ import com.gpo.yoin.data.model.YoinDevice
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.player.PlayMode
-import com.gpo.yoin.player.SpatialPlayback
 import com.gpo.yoin.shared.nowplaying.NowPlayingStage
 import com.gpo.yoin.shared.tokens.YoinTokens
 import com.gpo.yoin.symbols.YoinSymbols
@@ -6030,16 +6029,20 @@ internal fun CompactBottomHero(
     }
 }
 
-/** What the spine reads for [state]: the cached About credits and the server's facts. */
+/** What the spine reads for [state]: the cached About credits and the server's facts ([quality]: the file's own among them). */
 @Composable
-private fun rememberNowPlayingSpineItems(state: NowPlayingUiState.Playing, aboutUiState: AboutUiState): List<SpineItem> {
+private fun rememberNowPlayingSpineItems(
+    state: NowPlayingUiState.Playing,
+    aboutUiState: AboutUiState,
+    quality: Boolean = true,
+): List<SpineItem> {
     val labels = rememberSpineLabels()
     val aboutEntries = (aboutUiState as? AboutUiState.Ready)?.entries.orEmpty()
-    return remember(aboutEntries, state.lyricCredits, state.spineFacts, state.songId, labels) {
+    return remember(aboutEntries, state.lyricCredits, state.spineFacts, state.songId, labels, quality) {
         spineItems(
             entries = aboutEntries,
             credits = state.lyricCredits,
-            facts = state.spineFacts,
+            facts = if (quality) state.spineFacts else state.spineFacts?.withoutQuality(),
             albumName = state.albumName,
             artist = state.artist,
             title = state.songTitle,
@@ -6912,24 +6915,25 @@ private fun BottomPillsPreview() {
 /**
  * What is playing, as format tags after the artist ("FLAC 24/96", "Opus 192",
  * "5.1"), then "Spatial" while the system spatializes it; nothing when nothing
- * is known (Spotify, Apple Music). They fade in and out on the effects spring
- * as the decoder reports.
+ * is known (Spotify, Apple Music). They fade in and out on the effects spring:
+ * once per open, for a few seconds ([OpeningFormatTags]); the artist, to their
+ * left, stays put and takes the room they leave.
  */
 @Composable
 private fun NowPlayingFormatTags(state: NowPlayingUiState.Playing) {
+    val lastFormat = remember { mutableStateOf<PlayingFormat?>(null) }
     AnimatedVisibility(
-        visible = state.formatTags.isNotEmpty(),
+        visible = state.formatTags.isNotEmpty() && LocalOpeningFormatTags.current?.shown != false,
         enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
         exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard),
     ) {
+        // (a song without tags as they leave keeps the ones it had)
+        val format = state.playingFormat() ?: lastFormat.value ?: return@AnimatedVisibility
+        SideEffect { lastFormat.value = format }
         AudioFormatTagRow(
-            tags = state.formatTags,
-            transcodedFrom = state.transcodedFrom,
-            accentTag = if (state.spatialPlayback == SpatialPlayback.Spatialized) {
-                stringResource(R.string.np_format_spatial)
-            } else {
-                null
-            },
+            tags = format.tags,
+            transcodedFrom = format.transcodedFrom,
+            accentTag = if (format.spatialized) stringResource(R.string.np_format_spatial) else null,
             modifier = Modifier.padding(start = 8.dp),
         )
     }
@@ -7010,10 +7014,6 @@ internal fun rememberFocusTextColor(base: Color, dim: Boolean): Color {
     return androidx.compose.ui.graphics.lerp(base, tone, shown)
 }
 
-
-/**
- * Focus v15's spine (owner, round 5): on near-square, portrait-tablet and two-column windows the album's
- * spine (书脊, [NowPlayingSpine]) stands on the pool beside the top-left cover, where the stage puts it
 /** How far the app's own text and keys over the pool have taken its ink. */
 private fun FocusInkHost.textShown(): Float {
     // round 7c: continuous with the stage (a step and its own tween lagged 200 ms behind Focus's end)
@@ -7037,6 +7037,10 @@ internal fun rememberFocusKeyColors(base: KeyColors, pick: (FocusKeyInks) -> Foc
         androidx.compose.ui.graphics.lerp(base.glyph, glyph, shown),
     )
 }
+
+/**
+ * Focus v15's spine (owner, round 5): on near-square, portrait-tablet and two-column windows the album's
+ * spine (书脊, [NowPlayingSpine]) stands on the pool beside the top-left cover, where the stage puts it
  * ([FocusInkHost.spine]); it comes in with the stage's last stretch and leaves first.
  */
 @Composable
@@ -7045,7 +7049,7 @@ private fun FocusInkSpine(host: FocusInkHost, state: NowPlayingUiState.Playing, 
     // composed only while the stage is up (it is the stage's; at rest the layout has its own)
     val up by remember(host) { derivedStateOf { host.poolActive && host.stageProgress > 0.001f } }
     if (!up) return
-    val items = rememberNowPlayingSpineItems(state, aboutUiState)
+    val items = rememberNowPlayingSpineItems(state, aboutUiState, quality = false)
     if (items.isEmpty()) return
     NowPlayingSpine(
         items = items,
@@ -7077,7 +7081,7 @@ private fun FocusInkAbout(host: FocusInkHost, state: NowPlayingUiState.Playing, 
     val rect = host.aboutBlock ?: return
     val up by remember(host) { derivedStateOf { host.poolActive && host.stageProgress > 0.001f } }
     if (!up) return
-    val credits = rememberNowPlayingSpineItems(state, aboutUiState)
+    val credits = rememberNowPlayingSpineItems(state, aboutUiState, quality = false)
     val portrait = !host.twoColumn
     val items = remember(credits, portrait) {
         // The fallback repeats the artist and title already printed just below.

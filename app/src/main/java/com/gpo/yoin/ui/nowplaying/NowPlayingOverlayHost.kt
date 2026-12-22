@@ -240,7 +240,14 @@ fun NowPlayingOverlayHost(
     NowPlayingReopenEffect(expanded) {
         viewModel.resetFocusForOpen()
         viewModel.resetShelfHintForOpen()
+        viewModel.openingTags.onOpen()
     }
+    OpeningFormatTagsEffect(
+        tags = viewModel.openingTags,
+        state = nowPlayingUiState as? NowPlayingUiState.Playing,
+        expanded = expanded,
+        focus = stageMode == NowPlayingStageMode.Immersive,
+    )
     val expandedNow by rememberUpdatedState(expanded)
     var dismissDragPx by remember { mutableStateOf(0f) }
     var predictiveBackProgress by remember { mutableStateOf(0f) }
@@ -694,6 +701,8 @@ fun NowPlayingOverlayHost(
                         NowPlayingTemporaryActions(onKeep = viewModel::openKeep, onLockedHint = viewModel::showLockedHint)
                     },
                     LocalFocusInkHost provides focusInkHost,
+                    LocalOpeningFormatTags provides viewModel.openingTags,
+                    LocalPlayingFormat provides (nowPlayingUiState as? NowPlayingUiState.Playing)?.playingFormat(),
                     LocalNowPlayingQueueSheet provides
                         NowPlayingQueueSheetHost(queueSheetOpen, viewModel::setQueueSheetOpen),
                 ) {
