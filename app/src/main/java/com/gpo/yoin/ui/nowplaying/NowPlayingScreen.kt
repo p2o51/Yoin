@@ -3011,8 +3011,7 @@ private fun TwoColumnPlayingContent(
     val coverMenu = rememberCoverMenuState()
     val focusLike = rememberFocusLike(state, onToggleFavorite, LocalFocusInkHost.current)
     val density = LocalDensity.current
-    val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-    val dualMetrics = rememberDualPaneMetrics(navBottom = navBottom)
+    val barMetrics = rememberDualPaneMetrics(navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() })
     val pageInset = if (dense) DensePageInset else WidePageInset
     val keySize = if (dense) DenseKeySize else LyricKeySize
 
@@ -3537,17 +3536,25 @@ private fun TwoColumnPlayingContent(
                 // window, the empty page stepping away (layout v4).
                 // Lyrics that turn up late (or turn out to be none) shift between the two, never pop (YOI-47).
                 val lyricsLaid = if (maxWidth > maxHeight) rememberFocusLyricsLaid(state.songId, hasSyncedLyrics, state.lyricsLoading) else 1f
-                fun dualBudget(lyrics: Boolean) = resolveDualPaneBudget(
+                fun dualBudget(lyrics: Boolean, metrics: DualPaneMetrics) = resolveDualPaneBudget(
                     rowWidth = contentWidth - sideInsets - WideFramePadding * 2,
                     contentHeight = maxHeight - topInset,
                     barHeight = WideTopBarHeight,
-                    metrics = dualMetrics,
+                    metrics = metrics,
                     wide = wide,
                     lyrics = lyrics,
                     shelf = true,
                 )
-                val lyricBudget = remember(contentWidth, maxHeight, topInset, sideInsets, dualMetrics, wide) { dualBudget(true) }
-                val noLyricBudget = remember(contentWidth, maxHeight, topInset, sideInsets, dualMetrics, wide) { dualBudget(false) }
+                // A window without a navigation bar (a desktop window, the upper half of a split) keeps the
+                // bar's air under the title, or what a short one has of it before the title would leave the stack.
+                val dualMetrics = remember(contentWidth, maxHeight, topInset, sideInsets, barMetrics, wide) {
+                    WideBottomAir.map { barMetrics.copy(navBottom = maxOf(it, barMetrics.navBottom)) }
+                        .firstOrNull { dualBudget(true, it).titleForm != DualPaneTitleForm.TopBar } ?: barMetrics
+                }
+                val navBottom = dualMetrics.navBottom
+                val bottomBar = WindowInsets.navigationBars.union(WindowInsets(bottom = navBottom))
+                val lyricBudget = remember(contentWidth, maxHeight, topInset, sideInsets, dualMetrics, wide) { dualBudget(true, dualMetrics) }
+                val noLyricBudget = remember(contentWidth, maxHeight, topInset, sideInsets, dualMetrics, wide) { dualBudget(false, dualMetrics) }
                 val budget = lyricBudget.copy(focusLift = lerpDp(noLyricBudget.focusLift, lyricBudget.focusLift, lyricsLaid))
                 SideEffect { focusInkHost?.lyricsLaid = lyricsLaid }
                 val shelf = budget.shelf
@@ -3658,7 +3665,7 @@ private fun TwoColumnPlayingContent(
                                     .fillMaxHeight()
                                     .padding(end = WideColumnGap)
                                     // Clears the nav bar like the right column's tools.
-                                    .navigationBarsPadding()
+                                    .windowInsetsPadding(bottomBar.only(WindowInsetsSides.Bottom))
                                     .graphicsLayer { alpha = 1f - leftPageNow() }
                                     .retreatInput(leftPageNow),
                                 horizontalAlignment = Alignment.Start,
@@ -3784,7 +3791,7 @@ private fun TwoColumnPlayingContent(
                                     pageActions(
                                         Modifier
                                             .fillMaxWidth()
-                                            .navigationBarsPadding()
+                                            .windowInsetsPadding(bottomBar.only(WindowInsetsSides.Bottom))
                                             .imePadding(),
                                         actionsHeight,
                                         AskBarFocusedHeight,
@@ -3795,7 +3802,7 @@ private fun TwoColumnPlayingContent(
                                         alpha = 1f,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .navigationBarsPadding(),
+                                            .windowInsetsPadding(bottomBar.only(WindowInsetsSides.Bottom)),
                                     ) {
                                         Box(
                                             modifier = Modifier
@@ -6108,6 +6115,9 @@ private const val HeroOneLineArtistShare = 0.4f
 
 private val WideColumnGap = 24.dp
 private val WideFramePadding = 24.dp
+
+/** The least air under the wide two columns: what a tablet's navigation bar gives them, or a short window's half of it. */
+private val WideBottomAir = listOf(32.dp, 16.dp)
 
 /** The standard rating column beside the two-pane cover (the side minus its gap). */
 private val DualPaneRatingColumn = 56.dp
