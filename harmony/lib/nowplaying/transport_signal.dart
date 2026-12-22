@@ -63,6 +63,22 @@ class RenderReportBounds extends RenderProxyBox {
   }
 }
 
+/// The return mark over a dragged wave bar (YOI-70, Android ScrubMark): [center] in global px; [hot] the
+/// finger is on it, and letting go there calls the drag off.
+@immutable
+final class ScrubMark {
+  const ScrubMark(this.center, {required this.hot});
+
+  final Offset center;
+  final bool hot;
+
+  @override
+  bool operator ==(Object other) => other is ScrubMark && other.center == center && other.hot == hot;
+
+  @override
+  int get hashCode => Object.hash(center, hot);
+}
+
 /// The shared signal Now Playing's controls publish to the background
 /// (NowPlayingAuroraBackground.kt NowPlayingTransportSignal), so it can answer
 /// the *finger*, not just the committed state:
@@ -123,6 +139,9 @@ class NowPlayingTransportSignal {
 
   /// A finger held on the rating bar or the wave bar.
   final ValueNotifier<GlowHold?> glowHold = ValueNotifier(null);
+
+  /// The wave bar's drag: its return mark, or null while no drag runs (scrub_cancel_mark.dart draws it).
+  final ValueNotifier<ScrubMark?> scrubMark = ValueNotifier(null);
 
   /// Something is being fetched for the lyrics (a translation): the slow sweep runs.
   final ValueNotifier<bool> lyricsWaiting = ValueNotifier(false);
@@ -300,6 +319,7 @@ class NowPlayingTransportSignal {
     tapDots.dispose();
     glowFires.dispose();
     glowHold.dispose();
+    scrubMark.dispose();
     lyricsWaiting.dispose();
     lyricLineChanges.dispose();
     lineTaps.dispose();

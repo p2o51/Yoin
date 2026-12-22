@@ -671,7 +671,7 @@ class _ElapsedTime extends StatefulWidget {
 }
 
 class _ElapsedTimeState extends State<_ElapsedTime> {
-  late String _text = formatPlaybackTime(widget.clock.positionMs());
+  late String _text = formatPlaybackTime(widget.clock.shownPositionMs());
 
   @override
   void initState() {
@@ -696,7 +696,7 @@ class _ElapsedTimeState extends State<_ElapsedTime> {
   }
 
   void _onTick() {
-    final next = formatPlaybackTime(widget.clock.positionMs());
+    final next = formatPlaybackTime(widget.clock.shownPositionMs());
     if (next != _text && mounted) setState(() => _text = next);
   }
 

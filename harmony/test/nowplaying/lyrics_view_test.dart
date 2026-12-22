@@ -80,5 +80,55 @@ void main() {
       final afterCenter = tester.getCenter(activeFinder);
       expect(afterCenter.dy, inInclusiveRange(40, 480));
     });
+
+    for (final (mode, follows) in [
+      (LyricsListMode.full, true),
+      (LyricsListMode.window, true),
+      (LyricsListMode.focus, false),
+    ]) {
+      testWidgets('should_${follows ? 'followTheFinger' : 'keepTheSongsTime'}_when_scrubbedIn_${mode.name}', (
+        tester,
+      ) async {
+        final sheet = LyricSheet([for (var i = 0; i < 40; i++) LyricRow('line $i', startMs: i * 4000)]);
+        final autoFollow = ValueNotifier<bool>(true);
+        addTearDown(autoFollow.dispose);
+        final clock = PlayheadClock(now: () => 0);
+        addTearDown(clock.dispose);
+        clock.update(const Playhead(entryId: 'e0', positionMs: 8100, sampledAtMs: 0, durationMs: 200000));
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 390,
+                height: 300,
+                child: LyricsView(
+                  mode: mode,
+                  lyrics: LyricsReady(sheet),
+                  songKey: 'track:0',
+                  clock: clock,
+                  autoFollow: autoFollow,
+                  onSeek: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        double y(int line) => tester.getCenter(find.text('line $line')).dy;
+        final resting = y(2);
+        expect(resting, inInclusiveRange(0, 300));
+        clock.scrubPreview(120100);
+        await tester.pumpAndSettle();
+        if (follows) {
+          expect(y(30), inInclusiveRange(0, 300));
+          expect(y(2), lessThan(0));
+        } else {
+          expect(y(2), resting);
+        }
+        clock.scrubPreview(null);
+        await tester.pumpAndSettle();
+        expect(y(2), closeTo(resting, 1));
+      });
+    }
   });
 }

@@ -1256,7 +1256,7 @@ class _TimeLabelState extends State<_TimeLabel> {
   }
 
   String _format() {
-    final position = widget.clock.positionMs();
+    final position = widget.clock.shownPositionMs();
     if (!widget.remaining) return formatPlaybackTime(position);
     final duration = widget.durationMs ?? 0;
     return '-${formatPlaybackTime(math.max(0, duration - position))}';
