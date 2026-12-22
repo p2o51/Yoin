@@ -187,6 +187,15 @@ class FocusInkTransportClearanceTest {
             assertTrue("$what passes the lyric area ${geo.frame.winBottom}", bottom <= geo.frame.winBottom)
             if (width == 701) assertTrue("$what: the lines have the window's width", laid[i].rows.size <= 2)
             if (twoColumn) continue
+            if (shown == 1f) {
+                // the lines round it are above the controls whole, or not there: never sliced through their glyphs
+                val limit = geo.frame.row1 - FocusInkParams.LyricCutGap.toFloat()
+                for (other in focusLineStates(clock, metrics, geo.frame, t, controlsShown = 1f)) {
+                    if (other.rel == 0 || other.opacityIn < 0.01f) continue
+                    val foot = other.y + metrics[other.index].heightDp * other.scale
+                    assertTrue("$what: line ${other.index} shows (${other.opacityIn}) down to $foot, the controls' mask is at $limit", foot <= limit)
+                }
+            }
             val frame = geo.frame.withRoom(room)
             var y = top
             while (y <= bottom) {

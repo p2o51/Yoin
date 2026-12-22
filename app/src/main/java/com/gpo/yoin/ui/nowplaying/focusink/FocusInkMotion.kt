@@ -114,8 +114,6 @@ data class FocusLyricFrame(
      * lines as fit"); the transport's cut still clears the controls while they show.
      */
     val emergeAt: Float = Float.NaN,
-    /** How long (dp) the dimming over the shown controls takes to come in: shorter where the current line sits close. */
-    val dimFade: Float = FocusInkParams.LyricCutFade.toFloat(),
     /** Admit a complete phrase through its own ink animation instead of masking its bottom rows. */
     val wholePhraseEntry: Boolean = false,
     /** The cover's foot (dp) where the lyrics run under it: a leaving line is gone there, whole at [winTop]. NaN = no edge. */
@@ -293,31 +291,32 @@ private class FocusLyricStack(private val n: Int, private val metrics: List<Focu
  * Room for the whole current line in a single column: over the title at ease, over the controls while they
  * show. Where it would run past, the lines go up by [lift]; the line before, by then over the cover, steps
  * away ([drop] 0..1); and where even that leaves no room the cover's foot gives way ([coverGive], dp). All
- * zero where the line is whole anyway. [dimFade]: how gently the dimming over the controls may come in ([FocusLyricFrame.dimFade]).
+ * zero where the line is whole anyway.
  */
-data class FocusLineRoom(val lift: Float = 0f, val drop: Float = 0f, val coverGive: Float = 0f, val dimFade: Float = DimFade) {
+data class FocusLineRoom(val lift: Float = 0f, val drop: Float = 0f, val coverGive: Float = 0f) {
     fun toward(other: FocusLineRoom, t: Float) = FocusLineRoom(
         lift + (other.lift - lift) * t,
         drop + (other.drop - drop) * t,
         coverGive + (other.coverGive - coverGive) * t,
-        dimFade + (other.dimFade - dimFade) * t,
     )
 
     /** One step of the glide to [target] (the share [k] of what is left), landing on it. */
     fun glide(target: FocusLineRoom, k: Float): FocusLineRoom {
         val next = toward(target, k)
-        val left = maxOf(abs(target.lift - next.lift), abs(target.coverGive - next.coverGive), abs(target.dimFade - next.dimFade))
+        val left = maxOf(abs(target.lift - next.lift), abs(target.coverGive - next.coverGive))
         return if (left < 0.25f && abs(target.drop - next.drop) < 0.01f) target else next
     }
 
     companion object {
-        internal val DimFade = FocusInkParams.LyricCutFade.toFloat()
         val None = FocusLineRoom()
     }
 }
 
-/** The dimming over the controls comes in over at least this much (dp), right under a current line set close to them. */
-const val FocusDimFadeMin = 6f
+/** The mask over the shown controls comes in over this much (dp): the lines above it are whole, the others gone. */
+const val FocusDimFade = 6f
+
+/** A line steps out whole as its foot comes this near (dp) to that mask (its last row's own leading is below the glyphs). */
+private const val FocusLineClear = 10f
 
 /** A current line may reach this far (share) into the fade toward the title and still read as whole. */
 private const val FocusCutReach = 0.25f
@@ -339,9 +338,8 @@ private fun FocusLyricStack.room(c: Int, frame: FocusLyricFrame, controlsShown: 
     val ease = under(cut[0] - cut[2] * (1f - FocusCutReach))
     if (controlsShown <= 0f) return ease
     val gone = frame.row1 - FocusInkParams.LyricCutGap.toFloat()
-    val over = under(minOf(gone - FocusDimFadeMin, cut[0] - cut[2] * (1f - FocusCutReach)))
-    val fade = (gone - (line.endInclusive - over.lift)).coerceIn(FocusDimFadeMin, FocusLineRoom.DimFade)
-    return ease.toward(over, controlsShown).copy(dimFade = fade)
+    val over = under(minOf(gone - FocusDimFade, cut[0] - cut[2] * (1f - FocusCutReach)))
+    return ease.toward(over, controlsShown)
 }
 
 /** [FocusLineRoom] for the line playing at [nowSec], with the controls showing by [controlsShown]. */
@@ -506,6 +504,11 @@ fun focusLineStates(
         }
         if (rel < 0) opIn *= 1 - stack.room(i + 1, frame, controlsShown).drop * (if (rel == -1) e else 1.0)
         y -= lift
+        if (rel != -currentSlot && controlsShown > 0f && frame.edgeFade <= 0f && frame.row1.isFinite()) {
+            // over the shown controls a line is there whole or not at all, never sliced through its glyphs
+            val spare = frame.row1 - FocusInkParams.LyricCutGap.toFloat() - (y + hdp(i) * sc.toFloat())
+            opIn *= 1 - controlsShown * (1 - cur) * (1 - sstep(0.0, FocusLineClear.toDouble(), spare.toDouble()))
+        }
         val yc = y + hdp(i) * sc.toFloat() / 2
         val pos = (i - (idx - 1 + e)).toFloat()
         val tone = focusTone(abs(pos - 1), cur.toFloat(), frame.edgeFade)

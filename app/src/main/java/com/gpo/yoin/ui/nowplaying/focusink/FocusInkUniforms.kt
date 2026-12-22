@@ -594,7 +594,7 @@ fun focusLyricCutLine(frame: FocusLyricFrame): FloatArray {
 fun focusLyricDimLine(frame: FocusLyricFrame, controlsDim: Float): FloatArray {
     val k = controlsDim.coerceIn(0f, 1f)
     val top = frame.row1 - FocusInkParams.LyricCutGap.toFloat()
-    return floatArrayOf(top, FocusControlsDim * k, frame.dimFade)
+    return floatArrayOf(top, FocusControlsDim * k, FocusDimFade)
 }
 
 /** The long fade toward the title: this share of the window, within these bounds (dp). */
@@ -767,7 +767,7 @@ internal fun focusWideLyricWidth(width: Float, height: Float, available: Float):
 internal fun FocusLyricFrame.withRoom(room: FocusLineRoom): FocusLyricFrame {
     if (room == FocusLineRoom.None || !topGone.isFinite()) return this
     val slack = (winTop - topGone - FocusLeaveFade).coerceAtLeast(0f)
-    return copy(topGone = topGone - room.coverGive, winTop = winTop - room.coverGive - slack * room.drop, dimFade = room.dimFade)
+    return copy(topGone = topGone - room.coverGive, winTop = winTop - room.coverGive - slack * room.drop)
 }
 
 /**
@@ -928,7 +928,9 @@ fun focusStageGeometry(
             lyricWidth = lyricWidthDp,
             // the big-cover layouts: as many lines as fit between the cover's foot and the title (at least
             // the line just sung and the current one; the transport's cut clears the controls while shown)
-            wholePhraseEntry = widthDp < FocusSpineMinWindow && heightDp > widthDp,
+            // (and where the window is too short for the long fade toward the title: there it sliced the next line)
+            wholePhraseEntry = (widthDp < FocusSpineMinWindow && heightDp > widthDp) ||
+                (if (titleTopDp.isNaN()) controlsTopDp + 120f else titleTopDp) - winTop < FocusLongFadeMinWindow,
             topGone = minOf(foot, winTop - FocusLeaveFade),
             emergeAt = if (withSpine) titleDp - FocusTitleClearance else titleDp - FocusTitleRunOn,
         ),
