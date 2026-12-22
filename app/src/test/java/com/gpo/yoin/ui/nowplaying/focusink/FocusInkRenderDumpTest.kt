@@ -50,13 +50,12 @@ class FocusInkRenderDumpTest {
                 Scene("stvincent", true, owner, 11.2, "entry-wide-%.2f".format(sec), e = e, w = 1280f, h = 800f, twoColumn = true),
             )
         } + (0..10).flatMap { k ->
-            val sec = k * 0.05
-            val e = (1f - (sec / FocusExitSec).toFloat()).coerceAtLeast(0f)
+            val e = 1f - k / 10f
             listOf(
-                Scene("stvincent", true, owner, 11.2, "exit-phone-%.2f".format(sec), e = e, outward = true),
-                Scene("stvincent", false, owner, 11.2, "exit-phone-%.2f".format(sec), e = e, outward = true),
-                Scene("stvincent", true, owner, 11.2, "exit-square-%.2f".format(sec), e = e, w = 673f, h = 800f, outward = true),
-                Scene("stvincent", true, owner, 11.2, "exit-wide-%.2f".format(sec), e = e, w = 1280f, h = 800f, twoColumn = true, outward = true),
+                Scene("stvincent", true, owner, 11.2, "exit-phone-%.1f".format(e), e = e, outward = true),
+                Scene("stvincent", false, owner, 11.2, "exit-phone-%.1f".format(e), e = e, outward = true),
+                Scene("stvincent", true, owner, 11.2, "exit-square-%.1f".format(e), e = e, w = 673f, h = 800f, outward = true),
+                Scene("stvincent", true, owner, 11.2, "exit-wide-%.1f".format(e), e = e, w = 1280f, h = 800f, twoColumn = true, outward = true),
             )
         } + listOf(
             // a two-column window (tablet landscape) and a near-square one (an unfolded Fold)

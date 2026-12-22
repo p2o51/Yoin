@@ -249,6 +249,7 @@ import com.gpo.yoin.ui.nowplaying.compact.NoteCompactPane
 import com.gpo.yoin.ui.theme.ContinuousRoundedCornerShape
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
 import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
+import com.gpo.yoin.ui.theme.ScreenCorners
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -296,6 +297,8 @@ fun NowPlayingScreen(
     // Back-preview scale, read in the draw phase only (a gesture frame must
     // not recompose the player).
     backPreview: StageBackPreview = StageBackPreview.Rest,
+    // Focus's: the ink and all that is drawn over it, as one card with the screen's corners
+    focusBackPreview: StageBackPreview = StageBackPreview.Rest,
     // +1 = forward skip (next / auto-advance), −1 = back — forwarded to the
     // single-column body for its directional cover ride-in.
     skipDirection: Int = 1,
@@ -664,7 +667,9 @@ fun NowPlayingScreen(
                     // the dots burst as the stage's band opens (round 7c: they spent their burst unseen)
                     bandBirthAt = { if (focusInkHost.drivesFocus) 0.5f else 0.02f },
                     focusPoolOpaque = {
-                        focusInkHost.poolActive && focusInkHost.stageProgress >= 0.995f && focusInkHost.dismissProgress() <= 0f
+                        focusInkHost.poolActive && focusInkHost.stageProgress >= 0.995f && focusInkHost.dismissProgress() <= 0f &&
+                            // (a back preview shows the room round the card)
+                            focusBackPreview.progress.value <= 0f
                     },
                     bandOverlay = focusBandOverlay,
                     darkRoom = darkRoom,
@@ -689,6 +694,7 @@ fun NowPlayingScreen(
                     onHot = scheme.onPrimary,
                 ),
         ) {
+          Box(Modifier.fillMaxSize().backPreviewTransform(focusBackPreview, corner = { ScreenCorners.radius })) {
             if (uiState is NowPlayingUiState.Playing) {
               // The stage shrinks in place with the rest on a predictive-back preview.
               Box(
@@ -821,6 +827,7 @@ fun NowPlayingScreen(
                     onClaimLyricIdleHint = onClaimLyricIdleHint,
                 )
             }
+          }
         }
       }
     }

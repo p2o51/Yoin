@@ -15,8 +15,10 @@ import org.junit.Test
 class FocusFirstNotesTest {
 
     @Test
-    fun previewKeepsHiddenControlsOffTheInkUntilCommit() {
-        assertEquals(1f, focusIdleAmount(1f, 0.768f), 1e-5f)
+    fun hiddenControlsComeBackWithTheCoverOnTheWayOut() {
+        // (a back preview leaves the pose at 1: it moves the finished picture)
+        assertEquals(1f, focusIdleAmount(1f, 1f), 0f)
+        assertEquals(0.4f, focusIdleAmount(1f, 0.4f), 0f)
         assertEquals(0f, focusIdleAmount(0f, 0.9f), 0f)
         assertEquals(0f, focusIdleAmount(1f, 0f), 0f)
     }

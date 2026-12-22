@@ -8,8 +8,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
-import com.gpo.yoin.ui.nowplaying.focusink.FocusBackScrubDepth
-import com.gpo.yoin.ui.nowplaying.focusink.focusExitPose
 import com.gpo.yoin.ui.theme.YoinMotion
 import kotlinx.coroutines.delay
 
@@ -61,7 +59,7 @@ internal fun focusPortraitInset(linePresence: Float): Float =
 
 /** A preview should never wake the transport. After commit it returns with the cover. */
 internal fun focusIdleAmount(idle: Float, pose: Float): Float =
-    minOf(idle, pose / focusExitPose(1f - FocusBackScrubDepth)).coerceIn(0f, 1f)
+    minOf(idle, pose).coerceIn(0f, 1f)
 
 private fun lerpD(a: Dp, b: Dp, t: Float): Dp = a + (b - a) * t
 

@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.nowplaying.focusink
 
+import androidx.compose.animation.core.SpringSpec
+import com.gpo.yoin.ui.theme.YoinMotion
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -840,15 +842,14 @@ data class FocusEntry(
 /** The script's own time scale (s): [FocusEntry.tau] is e × this independently of playback speed. */
 const val FocusEntryRefSec = 0.9
 
-/** Entry / exit / reduced-motion durations (s). */
+/** Entry / reduced-motion durations (s); the exit runs on a spring ([FocusInkHandoff]). */
 const val FocusEntrySec = 0.52
-const val FocusExitSec = 0.40
 const val FocusReducedSec = 0.35
 
 /** quintic smootherstep */
 fun smoother(x: Float): Float = x * x * x * (x * (x * 6f - 15f) + 10f)
 
-/** Unit slope at the start of a back gesture, easing to a stop on the resting card. */
+/** The cover starts home at the exit's own speed and eases to a stop on the resting card. */
 internal fun focusExitPose(x: Float): Float = x * x * (2f - x)
 
 /**
@@ -969,9 +970,7 @@ class FocusInkHandoff {
     private var v = 0f
     private var target = 0f
     private var lastApp = 0f
-    private var scrubStart = Float.NaN
     private var exitPath = false
-    private var settleBack = false
 
     fun entry(reduced: Boolean): FocusEntry = focusEntry(e, reduced, outward = exitPath)
 
@@ -995,9 +994,9 @@ class FocusInkHandoff {
     val inward: Boolean get() = target >= 1f
 
     /**
-     * One frame: [appFocus] the app's focus progress; returns the stage's. [scrub] (0..1, NaN = none): a
-     * predictive back gesture holds the exit there (YOI-47) — the stage follows the finger on the exit's
-     * own curve; let go, the app's request decides (commit: on out from where it is; cancel: back in).
+     * One frame: [appFocus] the app's focus progress; returns the stage's. In over [FocusEntrySec]; out on the
+     * spring the player's other stages settle on, whatever asked for it (a back gesture's release, 3-button
+     * back, a tap on the cover). A back gesture's preview is not here: it moves the finished picture.
      */
     fun step(
         appFocus: Float,
@@ -1005,25 +1004,10 @@ class FocusInkHandoff {
         reduced: Boolean,
         appCover: FloatArray?,
         appLyricsTop: Float,
-        scrub: Float = Float.NaN,
     ): Float {
         val a = appFocus.coerceIn(0f, 1f)
         if (e == 1f) exitPath = true
         if (e == 0f) exitPath = false
-        if (!scrub.isNaN() && a >= 0.999f && e > 0f) {
-            // Android already smooths the gesture. Track it directly, relative to the pose
-            // where the finger caught the stage (even partway through entry).
-            if (scrubStart.isNaN()) scrubStart = e
-            target = 0f
-            lastApp = a
-            e = scrubStart * (1f - scrub.coerceIn(0f, 1f) * FocusBackScrubDepth)
-            v = 0f
-            return e
-        }
-        if (!scrubStart.isNaN()) {
-            settleBack = a >= 0.999f && exitPath
-            scrubStart = Float.NaN
-        }
         target = when {
             a >= 0.999f -> 1f
             a <= 0.001f -> 0f
@@ -1037,40 +1021,56 @@ class FocusInkHandoff {
         if (a <= 0.001f && e <= 0f && appCover != null) restCover = appCover.copyOf()
         if (a >= 0.999f && e >= 1f && !appLyricsTop.isNaN()) focusLyricsTop = appLyricsTop
         // Keep the ink and type on the same clock, carrying velocity across a reversal.
-        val sign = if (target > e) 1f else if (target < e) -1f else 0f
-        val dur = if (reduced) FocusReducedSec else if (sign > 0f) (if (settleBack) FocusBackSettleSec else FocusEntrySec) else FocusExitSec
-        val rate = sign / dur.toFloat()
         val h = dt.toFloat().coerceIn(0f, 0.05f)
-        v += (rate - v) * (1f - kotlin.math.exp(-h / 0.04f))
-        e += v * h
+        if (target <= 0f && !reduced) {
+            leave(h)
+        } else {
+            val sign = if (target > e) 1f else if (target < e) -1f else 0f
+            val rate = sign / (if (reduced) FocusReducedSec else FocusEntrySec).toFloat()
+            v += (rate - v) * (1f - kotlin.math.exp(-h / 0.04f))
+            e += v * h
+        }
         if (e >= 1f && target >= 1f) {
             e = 1f
             v = 0f
-            settleBack = false
-        } else if (e <= 0f && target <= 0f) {
-            settleBack = false
-            e = 0f
+        } else if (e <= FocusExitRest && target <= 0f) {
+            // home; the stage lets go once the app's own cover has arrived under it
+            e = if (a > AppHome && !reduced) HoldAtRest else 0f
             v = 0f
         }
         e = e.coerceIn(0f, 1f)
         return e
     }
 
+    /** The exit's spring over [dt] s, from the speed it has (an entry caught half-way turns round). */
+    private fun leave(dt: Float) {
+        val damp = 2f * exitDamping * sqrt(exitStiffness)
+        var left = dt
+        while (left > 1e-6f) {
+            val h = min(left, 0.001f)
+            v += (-exitStiffness * e - damp * v) * h
+            e += v * h
+            left -= h
+        }
+    }
+
+    private companion object {
+        private val spec = YoinMotion.stageSettleSpring<Float>() as? SpringSpec<Float>
+        val exitStiffness = spec?.stiffness ?: 700f
+        val exitDamping = spec?.dampingRatio ?: 0.85f
+    }
 }
 
-/** A cancelled predictive back gesture settles back into Focus over this (s, at full depth): light, quick. */
-const val FocusBackSettleSec = 0.32
+/** Closer to rest than this, the app's own player has taken over (the cover is within a pixel of its place). */
+private const val FocusExitRest = 0.004f
 
-/**
- * How far a full predictive back gesture takes Focus's exit before the release decides (YOI-47). The owner's
- * back rule (YOI-65): the finger only previews about the first 20% of the motion; the release plays the rest.
- */
-const val FocusBackScrubDepth = 0.2f
+/** The app's focus progress at which its cover stands still. */
+private const val AppHome = 0.004f
+private const val HoldAtRest = 1e-4f
 
-/** The preview only transforms the player. Move the lyrics once the user commits. */
+/** Leaving, the lyrics go home with the cover from the first frame, and are there before the list takes over. */
 internal fun FocusEntry.lyricReturnProgress(): Float =
-    if (!outward || reduced || e >= 1f - FocusBackScrubDepth) 0f
-    else 1f - sstep(0.40, (1f - FocusBackScrubDepth).toDouble(), e.toDouble()).toFloat()
+    if (!outward || reduced) 0f else 1f - sstep(0.40, 1.0, e.toDouble()).toFloat()
 
 /** Each visible line lands on its counterpart. Offscreen lines follow the current one. */
 internal inline fun focusReturnLines(
@@ -1090,8 +1090,9 @@ internal inline fun focusReturnLines(
 }
 
 // Hand the lines to the list only once they have landed on its rows (lyricReturnProgress is 1 from
-// e .40 down). The two layouts wrap a long line differently, so a long cross-fade showed both at once.
-internal fun focusReturnInkShare(e: Float): Float = sstep(0.31, 0.40, e.toDouble()).toFloat()
+// e .40 down). The two layouts wrap a long line differently, so a long cross-fade showed both at once: about
+// three frames on the exit's spring.
+internal fun focusReturnInkShare(e: Float): Float = sstep(0.15, 0.40, e.toDouble()).toFloat()
 
 /** Interpolate between player ticks, but never sing a new line on a stalled player. */
 internal fun FocusSongClock.interpolatedTime(reported: Double, estimate: Double): Double {

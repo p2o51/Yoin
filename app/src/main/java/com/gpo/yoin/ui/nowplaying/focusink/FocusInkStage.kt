@@ -220,12 +220,6 @@ class FocusInkHost {
     /** YOI-47: a tap at ([x], [y]) root px is on the lyric column. */
     fun onLyrics(x: Float, y: Float): Boolean = lyricArea?.contains(Offset(x, y)) == true
 
-    /** YOI-47: a predictive back gesture's progress (0..1) while it holds Focus's exit; NaN = none. */
-    var backScrub = Float.NaN
-
-    /** The gesture was let go: the scrub holds until the exit request reaches the stage. */
-    var backCommitted = false
-
     /** YOI-47: the Now Playing pull-down's progress (0..1): Focus fades and hands its cover to the app's. */
     var dismissProgress: () -> Float = { 0f }
 
@@ -1413,11 +1407,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             floatArrayOf(it.left / densityPx, it.top / densityPx, it.width / densityPx, it.height / densityPx)
         }
         val appLyricsTop = if (host.lyricsTop.isNaN()) Float.NaN else (host.lyricsTop - origin.y) / densityPx
-        if (host.backCommitted && appFocus < 0.999f) {
-            host.backCommitted = false
-            host.backScrub = Float.NaN
-        }
-        val e = handoff.step(appFocus, dt, reduced, appCover, appLyricsTop, host.backScrub)
+        val e = handoff.step(appFocus, dt, reduced, appCover, appLyricsTop)
         val armedNow = preparedFor(art)
         if (host.armed != armedNow) host.armed = armedNow
         val drives = host.eligible && armedNow
@@ -1433,7 +1423,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         // eased value — no snap at either end or at a reversal (round 7c: on the way out it only returned in
         // the exit's last .15 s)
         val chromeTarget = if (reduced) e else if (handoff.inward || e > 0.6f) 1f else 0f
-        chromeK += (chromeTarget - chromeK) * (1f - kotlin.math.exp(-dt.toFloat() / 0.1f))
+        chromeK += (chromeTarget - chromeK) * (1f - kotlin.math.exp(-dt.toFloat() / (if (handoff.inward) 0.1f else 0.05f)))
         if (abs(chromeK - chromeTarget) < 1e-3f) chromeK = chromeTarget
         host.entryChrome = if (host.twoColumn) en.chrome else chromeK
         // the edge dots bloom with the water once the colour ink reaches the screen's edges, not before
@@ -1861,7 +1851,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
 
         // Keep the composite in step with the moving frame. The background pool still
         // runs at its own lower rate, and a settled screen can skip idle frames.
-        val stageMoving = (e > 1e-5f && e < 0.999f) || !host.backScrub.isNaN() ||
+        val stageMoving = (e > 1e-5f && e < 0.999f) ||
             host.portraitInsetFraction != quietInset || (absent > 0f && absent < 1f)
         val moving = stageMoving || change.on || poolIn < 1f || ix.active || ix.seek != null || scroll.on || ix.reducedFade < 1f ||
             !arriveT.isNaN() || !likeT.isNaN() || swap.leaving || (lyr != null && swap.entering(lyr.key)) ||
@@ -2020,7 +2010,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
      */
     fun mayIdle(now: Long, appFocus: Float, host: FocusInkHost, tap: FocusTransportTap?): Boolean {
         if (!quietSettled || host.portraitInsetFraction != quietInset || appFocus < 0.999f || handoff.e < 0.999f) return false
-        if (!host.backScrub.isNaN() || host.backCommitted || host.dismissProgress() > 0f) return false
+        if (host.dismissProgress() > 0f) return false
         if (host.seekRequest != null || host.stirRequest != null || host.summonRequest != null || host.likeRequest != null) return false
         if (tap != null && tap.uptimeMs != lastTapSeen) return false
         if (scroll.on || host.scrubbing()) return false

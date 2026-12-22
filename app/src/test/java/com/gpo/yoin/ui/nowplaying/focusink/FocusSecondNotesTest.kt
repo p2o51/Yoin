@@ -15,31 +15,7 @@ class FocusSecondNotesTest {
     }
     private val metrics = List(clock.lineCount) { FocusLineMetric(heightDp = lh, widthDp = 300f) }
 
-    // ---- 1. predictive back ----
-
-    @Test
-    fun should_followTheBackGesture_thenGoOnOut_orSettleBackIn() {
-        fun inFocus() = FocusInkHandoff().apply { repeat(200) { step(1f, 1 / 60.0, false, null, Float.NaN) } }
-        val h = inFocus()
-        assertEquals(1f, h.e, 1e-4f)
-        // the finger at 40 %: the exit is held there, on its own (outward) curve
-        repeat(30) { h.step(1f, 1 / 60.0, false, null, Float.NaN, scrub = 0.4f) }
-        assertEquals(1f - 0.4f * FocusBackScrubDepth, h.e, 0.01f)
-        assertTrue(!h.inward)
-        // cancelled: back in, on a short light settle (not the whole entry again)
-        repeat(27) { h.step(1f, 1 / 60.0, false, null, Float.NaN) }
-        assertEquals("settled within ~0.45 s", 1f, h.e, 1e-4f)
-        // committed: the exit goes on from where the finger left it, never back in first
-        val c = inFocus()
-        repeat(30) { c.step(1f, 1 / 60.0, false, null, Float.NaN, scrub = 0.5f) }
-        var last = c.e
-        repeat(60) {
-            c.step(0f, 1 / 60.0, false, null, Float.NaN)
-            assertTrue("no bump back in", c.e <= last + 1e-5f)
-            last = c.e
-        }
-        assertEquals(0f, c.e, 1e-4f)
-    }
+    // ---- 1. predictive back: FocusBackPreviewTest ----
 
     // ---- 2. the column runs to the title, fading; dimmed under the shown controls ----
 
