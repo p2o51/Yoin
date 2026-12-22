@@ -1,5 +1,6 @@
 package com.gpo.yoin.data.integration.neodb
 
+import com.gpo.yoin.shared.nowplaying.YoinGeniusLink
 import java.net.URLEncoder
 import java.time.Instant
 import kotlinx.serialization.json.JsonObject
@@ -124,14 +125,7 @@ internal object NeoDbVoicesParsing {
             .filter { it.isNotEmpty() }
 
     /** "A, B & C feat. D" → "A", "B", "C", "D", as written. */
-    internal fun artistNames(artistName: String?): List<String> =
-        artistName.orEmpty()
-            .split(ArtistSeparators)
-            .map(String::trim)
-            .filter(String::isNotEmpty)
-
-    private val ArtistSeparators =
-        Regex("""\s*(?:,|&|/|、|;|＆|，|\bfeat\.?|\bft\.|\bwith\b|\bx\b)\s*""", RegexOption.IGNORE_CASE)
+    internal fun artistNames(artistName: String?): List<String> = YoinGeniusLink.artistNames(artistName)
 
     internal fun artistAgreement(keys: List<String>, itemArtists: List<String>): ArtistAgreement {
         val names = itemArtists.map { normalizeName(it) }.filter { it.isNotEmpty() }
@@ -153,15 +147,7 @@ internal object NeoDbVoicesParsing {
     }
 
     /** "OK Computer (Remastered) [Deluxe]" → "OK Computer"; a title that is only brackets stays as it is. */
-    fun withoutTrailingBrackets(title: String): String {
-        var t = title.trim()
-        while (true) {
-            val stripped = t.replace(Regex("""\s*[(\[（【][^()\[\]（）【】]*[)\]）】]\s*$"""), "")
-            if (stripped == t || stripped.isBlank()) break
-            t = stripped
-        }
-        return t
-    }
+    fun withoutTrailingBrackets(title: String): String = YoinGeniusLink.withoutTrailingBrackets(title)
 
     fun albumVoices(instance: String, item: ShelfItem.Item): NeoDbAlbumVoices? {
         val uuid = item.uuid?.takeUnless(String::isBlank) ?: return null
