@@ -634,10 +634,10 @@ class BottomBarUiTest {
         }
     }
 
-    /** Ink 7.5 dp down and right of the repeat key's centre: past the loop, only the line is there. */
+    /** Ink 3 dp down and right of the repeat key's centre: inside the loop, only the line is there. */
     private fun DesktopComposeUiTest.struck(): Boolean {
         val px = onNodeWithTag(BarTags.REPEAT).captureToImage().toPixelMap()
-        val at = (px.width * (0.5f + 7.5f / 32f)).toInt()
+        val at = (px.width * (0.5f + 3f / 32f)).toInt()
         return abs(px[at, at].luminance() - px[px.width / 2, 2].luminance()) > 0.1f
     }
 

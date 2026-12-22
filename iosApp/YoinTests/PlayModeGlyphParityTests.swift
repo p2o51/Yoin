@@ -27,11 +27,11 @@ final class PlayModeGlyphParityTests: XCTestCase {
         let box = CGRect(x: 0, y: 0, width: 100, height: 100)
         XCTAssertTrue(RepeatOffLine(progress: 0).path(in: box).isEmpty)
         let half = RepeatOffLine(progress: 0.5).path(in: box).boundingRect
-        XCTAssertEqual(half.minX, 8, accuracy: 0.01)
+        XCTAssertEqual(half.minX, 18, accuracy: 0.01)
         XCTAssertEqual(half.maxY, 50, accuracy: 0.01)
         let whole = RepeatOffLine(progress: 1).path(in: box).boundingRect
-        XCTAssertEqual(whole.maxX, 92, accuracy: 0.01)
-        XCTAssertEqual(whole.maxY, 92, accuracy: 0.01)
+        XCTAssertEqual(whole.maxX, 82, accuracy: 0.01)
+        XCTAssertEqual(whole.maxY, 82, accuracy: 0.01)
     }
 
     func test_should_weigh_what_the_symbol_lines_do_when_repeat_is_off() throws {

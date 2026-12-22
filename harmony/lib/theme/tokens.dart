@@ -1983,8 +1983,8 @@ abstract final class RepeatOffSlashTokens {
   /// The gap it cuts in the symbol, in line widths (the line included).
   static const double halo = 2.2;
 
-  /// From the symbol's corners to the line's ends.
-  static const double inset = 0.08;
+  /// From the symbol's corners to the line's ends: as far as the repeat arrows reach.
+  static const double inset = 0.18;
 }
 
 /// The desktop shell (Android ui/desktop/DesktopShellMetrics.kt, DesktopLayout.kt, DesktopPlayerBar.kt,

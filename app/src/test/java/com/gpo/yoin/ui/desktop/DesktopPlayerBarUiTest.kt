@@ -668,10 +668,10 @@ class DesktopPlayerBarUiTest {
         assertFalse("repeat one: the line is gone", struck())
     }
 
-    /** Whether the repeat key has ink 7.5dp down and right of its centre: past the loop, only the line is there. */
+    /** Whether the repeat key has ink 3dp down and right of its centre: inside the loop, only the line is there. */
     private fun struck(): Boolean {
         val px = rule.onNodeWithTag(DesktopBarTags.REPEAT).captureToImage().toPixelMap()
-        val at = (px.width * (0.5f + 7.5f / 32f)).toInt()
+        val at = (px.width * (0.5f + 3f / 32f)).toInt()
         val behind = px[px.width / 2, 2]
         return abs(px[at, at].luminance() - behind.luminance()) > 0.1f
     }

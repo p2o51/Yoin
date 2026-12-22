@@ -126,8 +126,8 @@ object YoinTokens {
         /** The gap it cuts in the symbol, in line widths (the line included). */
         const val HALO = 2.2
 
-        /** From the symbol's corners to the line's ends. */
-        const val INSET = 0.08
+        /** From the symbol's corners to the line's ends: the line reaches as far as the repeat arrows do, no further. */
+        const val INSET = 0.18
     }
 
     /**

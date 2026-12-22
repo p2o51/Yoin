@@ -143,7 +143,7 @@ class YoinTokensTest {
     fun should_match_the_symbols_line_when_repeat_is_struck_through() {
         val r = YoinTokens.RepeatOffSlash
         // Yoin Symbols draw 1.5 on a 24 artboard; HarmonyOS copies these three (tokens.dart).
-        assertEquals(listOf(1.5 / 24, 2.2, 0.08), listOf(r.STROKE, r.HALO, r.INSET))
+        assertEquals(listOf(1.5 / 24, 2.2, 0.18), listOf(r.STROKE, r.HALO, r.INSET))
     }
 
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
