@@ -50,29 +50,61 @@ fun focusWrap(text: String, maxWidthDp: Float, measure: FocusTextMeasure): List<
         if (hasSpace && w.isNotBlank() && measure.widthDp(w) > maxWidthDp) codePoints(w).forEach(::push) else push(w)
     }
     rows += cur.trim()
-    // If a short word is stranded, rebalance the final pair without adding another row
-    // or moving a break inside a word that already needed character wrapping.
+    // A short word stranded on the last row: break the lines again, evenly, over the same number of rows.
     if (rows.size >= 2 && hasSpace && rows.last().none { it.isWhitespace() } && measure.widthDp(rows.last()) < maxWidthDp * .35f) {
-        val previous = rows.lastIndex - 1
-        val pair = rows[previous] + " " + rows.last()
-        if (text.trimEnd().endsWith(pair)) {
-            var best = measure.widthDp(rows[previous])
-            for (i in rows[previous].indices.reversed()) {
-                if (!pair[i].isWhitespace()) continue
-                val right = pair.substring(i + 1).trimStart()
-                val width = measure.widthDp(right)
-                if (width > maxWidthDp) break
-                val left = pair.substring(0, i).trimEnd()
-                val longest = maxOf(measure.widthDp(left), width)
-                if (longest < best) {
-                    rows[previous] = left
-                    rows[previous + 1] = right
-                    best = longest
+        // only the rows broken at a space: a break inside a word that needed character wrapping stays
+        val end = text.trimEnd()
+        var from = rows.lastIndex
+        var tail = rows.last()
+        while (from > 0 && end.endsWith(rows[from - 1] + " " + tail)) tail = rows[--from] + " " + tail
+        if (from < rows.lastIndex) {
+            val even = evenRows(tail.split(' '), rows.size - from, maxWidthDp, measure)
+            for (i in even.indices) rows[from + i] = even[i]
+        }
+    }
+    return rows
+}
+
+/**
+ * [words] over exactly [count] rows, none wider than [maxWidthDp], as even as they go (the least sum of squared
+ * widths). Evening only the last two rows took words from the middle one: a long row, a short one, a long one.
+ */
+private fun evenRows(words: List<String>, count: Int, maxWidthDp: Float, measure: FocusTextMeasure): List<String> {
+    val n = words.size
+    val cost = Array(n) { i ->
+        FloatArray(n + 1) { j ->
+            if (j <= i) {
+                Float.POSITIVE_INFINITY
+            } else {
+                val w = measure.widthDp(words.subList(i, j).joinToString(" "))
+                if (w > maxWidthDp) Float.POSITIVE_INFINITY else w * w
+            }
+        }
+    }
+    // best[r][j]: the first j words over r rows; cut[r][j]: where the last of them starts
+    val best = Array(count + 1) { FloatArray(n + 1) { Float.POSITIVE_INFINITY } }
+    val cut = Array(count + 1) { IntArray(n + 1) }
+    best[0][0] = 0f
+    for (r in 1..count) {
+        for (j in r..n) {
+            for (i in r - 1 until j) {
+                val c = best[r - 1][i] + cost[i][j]
+                if (c < best[r][j]) {
+                    best[r][j] = c
+                    cut[r][j] = i
                 }
             }
         }
     }
-    return rows
+    if (best[count][n].isInfinite()) return emptyList()
+    val out = ArrayList<String>(count)
+    var j = n
+    for (r in count downTo 1) {
+        val i = cut[r][j]
+        out += words.subList(i, j).joinToString(" ")
+        j = i
+    }
+    return out.asReversed()
 }
 
 private fun codePoints(s: String): List<String> {

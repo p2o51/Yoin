@@ -28,6 +28,18 @@ class FocusInkTextTest {
     }
 
     @Test
+    fun should_evenEveryRow_when_aThreeRowLineStrandsItsLastWord() {
+        // (a 427 dp phone broke it "…past / the cranes and the / sleeping cargo ships": the middle row fell short)
+        val rows = focusWrap("I watch it drift beyond the bridge, past the cranes and the sleeping cargo ships", 390f, mono)
+        assertEquals(listOf("I watch it drift beyond the", "bridge, past the cranes and", "the sleeping cargo ships"), rows)
+    }
+
+    @Test
+    fun should_keepTheBreakInsideAWord_when_eveningTheRest() {
+        assertEquals(listOf("abcdefghij", "kl mn", "op qr"), focusWrap("abcdefghijkl mn op qr", 100f, mono))
+    }
+
+    @Test
     fun should_wrapAtCharacters_when_theLineHasNoSpaces() {
         assertEquals(listOf("把今天折成", "一张薄纸"), focusWrap("把今天折成一张薄纸", 50f, mono))
     }
