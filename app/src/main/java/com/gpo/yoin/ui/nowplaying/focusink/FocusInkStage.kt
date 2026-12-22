@@ -280,6 +280,8 @@ private class FocusTrackArt(
     val band: Bitmap,
     /** YOI-65: its faces and column detail, read once when the cover loads (where a side edge may stand). */
     val subjects: FocusCoverSubjects = FocusCoverSubjects.None,
+    /** The white or black bars it is printed with: the stage shows, and reads, the picture inside them. */
+    val matte: FocusCoverMatte = FocusCoverMatte.None,
 ) {
     /** The artwork itself (its URL; the key is "song|url"): consecutive songs of one album share it. */
     val coverKey: String get() = key.substringAfter('|').ifEmpty { key }
@@ -1505,7 +1507,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             inset > 0f || room.coverGive > 0f -> focusCoverGiving(geo.coverFull, inset, room.coverGive)
             else -> geo.coverFull
         }
-        val layout = when {
+        val plainLayout = when {
             floatAt != null -> focusFloatingLayout(geo.layout, absent, fullHeight)
             inset > 0f -> geo.layout.copy(
                 // Use a short upper wash to preserve lettering printed near the top.
@@ -1515,6 +1517,28 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             else -> geo.layout
         }
         val cover = focusEntryRect(rest, full, en)
+        // a cover printed with wide white or black bars: its edges draw in off them with the melt (and back out
+        // on leaving, onto the app's own cover) — before its edges dissolve, so no white is ever dissolved; on a
+        // track change they glide to the new cover's
+        val melt = if (reduced) e else en.melt
+        val barsOff = if (reduced) melt else sstep(0.0, 0.45, melt.toDouble()).toFloat()
+        val matteTarget = a.matte.inset
+        val matteK = if (reduced || e <= 0.001f || matteInset == null) 1f else 1f - kotlin.math.exp(-dt.toFloat() / CutGlideSec)
+        val bars = FloatArray(4) { i ->
+            val from = matteInset?.get(i) ?: 0f
+            val to = from + (matteTarget[i] - from) * matteK
+            if (abs(to - matteTarget[i]) < 5e-4f) matteTarget[i] else to
+        }
+        matteInset = bars
+        val matteMoving = !bars.contentEquals(matteTarget)
+        val picture = focusMatteRect(cover, bars, barsOff)
+        val pictureFull = focusMatteRect(full, bars, 1f)
+        val layout = if (bars.all { it == 0f }) {
+            plainLayout
+        } else {
+            val depth = layoutFadeBottom(a, plainLayout) * pictureFull[3] * plainLayout.sideFeather
+            plainLayout.withMatte(bars, barsOff, (FocusMatteFeather * min(pictureFull[2], pictureFull[3]) / depth.coerceAtLeast(1f)).coerceAtMost(1f))
+        }
 
         // ---- the pool's first texture for this song: bleed in when it lands (if it wasn't ready already) ----
         val newest = gpu.latestPool
@@ -1527,10 +1551,9 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         if (e <= 0.001f && poolReady) poolIn = 1f
         val fronts = focusEntryFronts(en, cover, wDp, hDp, poolIn)
         val coverCorner = 16f * densityPx * (1f - if (reduced) e else en.geo)
-        val melt = if (reduced) e else en.melt
         // YOI-65: where a dissolving right edge stands for this cover (clear of its faces), eased in with the
         // melt and out for the centred composition; a new cover's edge glides to its own place
-        val cutTarget = coverCutFor(a, layout, full, if (host.twoColumn) frame.lyricX else Float.NaN)
+        val cutTarget = coverCutFor(a, plainLayout, pictureFull, if (host.twoColumn) frame.lyricX - pictureFull[0] else Float.NaN)
         val cutGlide = if (reduced || cutK.isNaN()) 1f else 1f - kotlin.math.exp(-dt.toFloat() / CutGlideSec)
         cutK = if (cutK.isNaN()) cutTarget.k else cutK + (cutTarget.k - cutK) * cutGlide
         cutF = if (cutF.isNaN()) cutTarget.f else cutF + (cutTarget.f - cutF) * cutGlide
@@ -1703,7 +1726,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             host.portraitInsetFraction != quietInset || (absent > 0f && absent < 1f)
         val moving = stageMoving || change.on || poolIn < 1f || ix.active || ix.seek != null || ix.reducedFade < 1f ||
             !arriveT.isNaN() || !likeT.isNaN() || swap.leaving || (lyr != null && swap.entering(lyr.key)) ||
-            cutK != cutTarget.k || cutF != cutTarget.f || roomEase != easeTarget || roomOver != overTarget ||
+            cutK != cutTarget.k || cutF != cutTarget.f || matteMoving || roomEase != easeTarget || roomOver != overTarget ||
             lines.any { it.entry > 0f || (it.rel == 0 && it.cur < 0.999f) || (it.exitOn && it.soak < 0.5f) }
         val gap = when {
             uncapped || stageMoving -> 0L
@@ -1729,7 +1752,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         // two columns, where they sit beside them)
         val controlsShown = if (host.twoColumn) 0f else host.controlsShown
         val sig = (
-            (signature(ft, songAt, e, poolMix, poolIn, change, cover, lines.size, shownAtlas, a, dark, drawFrame.row1, drawFrame.winTop) * 31 + controlsShown.toBits()) * 31 +
+            (signature(ft, songAt, e, poolMix, poolIn, change, picture, lines.size, shownAtlas, a, dark, drawFrame.row1, drawFrame.winTop) * 31 + controlsShown.toBits()) * 31 +
                 likeT.hashCode()
             ) * 31 + (coverCut.k.toBits() * 31 + coverCut.f.toBits())
         if (sig == lastSig && !poolDue && !owed) return false
@@ -1740,7 +1763,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             widthDp = wDp, heightDp = hDp, density = densityPx, poolPx = poolPx, dark = dark,
             fieldTime = ft, spin = change.spin + if (en.on && !reduced) en.spin else 0f, poolSeed = poolSeed!!, shown = look,
             lingering = lingering, paletteSpread = change.paletteSpread, paletteSeed = paletteSeed,
-            cover = cover, coverOn = coverA.art != null,
+            cover = picture, coverOn = coverA.art != null,
             coverSizeA = (coverA.art?.width ?: 1).toFloat() to (coverA.art?.height ?: 1).toFloat(),
             coverSizeB = (coverB.art?.width ?: 1).toFloat() to (coverB.art?.height ?: 1).toFloat(),
             edge = a.edge, coverTopLuminance = a.topLuminance, track = change, trackSeed = trackSeed,
@@ -1762,13 +1785,15 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             advDt = ((nowNanos - lastPoolRequest) / 1e9).toFloat().coerceIn(0.016f, 0.12f),
             flowK = ix.flowK,
             entryFronts = fronts,
-            focusCover = full,
+            focusCover = pictureFull,
             coverCorner = coverCorner,
             melt = melt,
             lyricsAlpha = if (en.outward) ho.lyricsOwned else 1f,
             controlsShown = controlsShown,
             like = if (likeT.isNaN()) null else floatArrayOf(likeX, likeY, likeT.toFloat(), if (likeStill) 1f else 0f),
             coverCut = coverCut,
+            coverMapA = focusMatteSampling(coverA.matte, bars, barsOff),
+            coverMapB = focusMatteSampling(coverB.matte, bars, barsOff),
         )
         focusInkUniforms(input, uniforms)
         val old = oldArt ?: a
@@ -1803,7 +1828,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val lr = layerRoute
         // The base takes the background's ~30 Hz frame; the cover every frame while it moves (its rect, the
         // entry's fray and soak, a track change, its edge gliding, the like's heart), else the background's too.
-        val coverMoving = stageMoving || change.on || !likeT.isNaN() || cutK != cutTarget.k || cutF != cutTarget.f
+        val coverMoving = stageMoving || change.on || !likeT.isNaN() || cutK != cutTarget.k || cutF != cutTarget.f || matteMoving
         val withBase = bgDue
         val withCover = bgDue || coverMoving
         gpu.setComposite(lr, uniforms.composite, withBase, withCover)
@@ -1871,6 +1896,9 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     private var cutF = Float.NaN
     private var cutArt: FocusTrackArt? = null
     private var cutValue = FocusCoverCut.Full
+
+    // the wide bars the cover's edges stand clear of just now (left, top, right, bottom)
+    private var matteInset: FloatArray? = null
 
     // the current line's room at ease and over the controls, gliding from line to line
     private var roomEase = FocusLineRoom.None
@@ -1975,16 +2003,37 @@ private suspend fun loadTrackArt(
         val art = bitmap?.let { b ->
             if (b.config == Bitmap.Config.ARGB_8888) b else b.copy(Bitmap.Config.ARGB_8888, false)
         }
-        val source = art?.let { b ->
-            val px = IntArray(b.width * b.height)
-            b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+        val pixels = art?.let { b -> IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) } }
+        // the white or black bars it may be printed with: everything below reads the picture inside them
+        val matte = if (art != null && pixels != null) focusCoverMatte(pixels, art.width, art.height) else FocusCoverMatte.None
+        val inside = if (matte.none) {
+            art
+        } else {
+            art?.let { b ->
+                val w = matte.window
+                Bitmap.createBitmap(
+                    b, (w[0] * b.width).roundToInt(), (w[1] * b.height).roundToInt(),
+                    (w[2] * b.width).toInt().coerceAtLeast(1), (w[3] * b.height).toInt().coerceAtLeast(1),
+                )
+            }
+        }
+        val source = inside?.let { b ->
+            val px = if (b === art && pixels != null) pixels else IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
             FocusInkSource.from(px, b.width, b.height)
         } ?: FocusInkSource(IntArray(40 * 40) { 0xFF808080.toInt() }, IntArray(32 * 32) { 0xFF808080.toInt() }, 0.2f)
-        val art128 = art?.scale(128, 128)
+        // the blurred copies keep the cover's own place, its bars painted over: no white in the blur beside them
+        val plain = if (matte.none || art == null || pixels == null) {
+            art
+        } else {
+            createBitmap(art.width, art.height).apply {
+                setPixels(focusMatteFilled(pixels, art.width, art.height, matte), 0, art.width, 0, 0, art.width, art.height)
+            }
+        }
+        val art128 = plain?.scale(128, 128)
         val art32 = art128?.scale(64, 64)?.scale(32, 32)
         // YOI-65: the cover's subjects, once per cover, here off the main thread (cached with the art)
-        val subjects = art?.let { b ->
-            val detail = art128?.let { s ->
+        val subjects = inside?.let { b ->
+            val detail = (if (matte.none) art128 else b.scale(128, 128))?.let { s ->
                 val px = IntArray(s.width * s.height)
                 s.getPixels(px, 0, s.width, 0, 0, s.width, s.height)
                 focusColumnDetail(px, s.width, s.height)
@@ -2000,12 +2049,14 @@ private suspend fun loadTrackArt(
             art32 = art32?.toHardware(),
             paper = if (stillDark == null) FocusPaper else null,
             palette = palette,
-            topLuminance = source.topLuminance,
+            // (off a letterbox the status bar stands on the paper, not on the picture)
+            topLuminance = if (matte.inset[1] > 0f) relativeLuminance(palette.paper).toFloat() else source.topLuminance,
             // keyed on the artwork, not the song: one album's songs share their cover's wave edge (YOI-47)
             edge = FocusEdgeShape.of(url ?: key),
             small = bitmapOf(palette.small, 32).toHardware(),
             band = bitmapOf(palette.band, 32).toHardware(),
             subjects = subjects,
+            matte = matte,
         )
     }
 }

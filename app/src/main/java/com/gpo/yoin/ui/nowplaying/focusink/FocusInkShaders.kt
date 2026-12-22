@@ -363,6 +363,10 @@ uniform float uCovOn;
 uniform vec4 uCovR;
 uniform vec2 uCovSizeA;
 uniform vec2 uCovSizeB;
+uniform vec4 uCovMapA;    // the cover inside its white / black bars (FocusCoverMatte): uv offset and scale, and
+uniform vec4 uCovClipA;   // the uv it keeps inside; the whole cover without bars
+uniform vec4 uCovMapB;
+uniform vec4 uCovClipB;
 uniform float uFB;
 uniform float uFBLyr;
 uniform vec4 uEdgeV;
@@ -392,17 +396,21 @@ uniform vec4 uLC[16];
 """
 
     private const val FN_COVER_SHARP = """
+vec2 coverUv(float b, vec2 uv) {
+  return b < .5 ? clamp(uCovMapA.xy + uv * uCovMapA.zw, uCovClipA.xy, uCovClipA.zw) : clamp(uCovMapB.xy + uv * uCovMapB.zw, uCovClipB.xy, uCovClipB.zw);
+}
 vec3 coverSharp(float b, vec2 uv) {
-  return b < .5 ? uCovA.eval(clamp(uv, 0., 1.) * uCovSizeA).rgb : uCovB.eval(clamp(uv, 0., 1.) * uCovSizeB).rgb;
+  vec2 c = coverUv(b, uv);
+  return b < .5 ? uCovA.eval(c * uCovSizeA).rgb : uCovB.eval(c * uCovSizeB).rgb;
 }
 // a cover blurred by a mip level 0..5.2 (pre-shrunk copies at 128 and 32 px instead of mipmaps)
 """
 
     private const val FN_COVER = """
 vec3 coverLod(float b, vec2 uv, float lod) {
-  vec2 c = clamp(uv, 0., 1.);
-  vec3 s = coverSharp(b, c);
+  vec3 s = coverSharp(b, uv);
   if (lod < .01) return s;
+  vec2 c = coverUv(b, uv);
   vec3 m1 = b < .5 ? uCovA1.eval(c * 128.).rgb : uCovB1.eval(c * 128.).rgb;
   vec3 m2 = b < .5 ? uCovA2.eval(c * 32.).rgb : uCovB2.eval(c * 32.).rgb;
   vec3 x = mix(s, m1, clamp(lod / 3., 0., 1.));
@@ -975,6 +983,10 @@ uniform float uGrain;
 uniform vec4 uCovR;
 uniform vec2 uCovSizeA;
 uniform vec2 uCovSizeB;
+uniform vec4 uCovMapA;    // the cover inside its white / black bars (FocusCoverMatte): uv offset and scale, and
+uniform vec4 uCovClipA;   // the uv it keeps inside; the whole cover without bars
+uniform vec4 uCovMapB;
+uniform vec4 uCovClipB;
 uniform float uFB;
 uniform vec4 uEdgeV;
 uniform vec2 uEdgeT;
@@ -1016,6 +1028,10 @@ uniform float uCovOn;
 uniform vec4 uCovR;
 uniform vec2 uCovSizeA;
 uniform vec2 uCovSizeB;
+uniform vec4 uCovMapA;    // the cover inside its white / black bars (FocusCoverMatte): uv offset and scale, and
+uniform vec4 uCovClipA;   // the uv it keeps inside; the whole cover without bars
+uniform vec4 uCovMapB;
+uniform vec4 uCovClipB;
 uniform float uFBLyr;
 uniform float uUnderB;
 uniform vec3 uColA;

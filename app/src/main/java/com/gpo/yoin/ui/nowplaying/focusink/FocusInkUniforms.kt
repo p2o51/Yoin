@@ -180,6 +180,9 @@ class FocusInkFrameInput(
      * already eased in with the melt ([FocusCoverCut.Full]: the rect's own edge, the layout's band).
      */
     val coverCut: FocusCoverCut = FocusCoverCut.Full,
+    /** Where the two covers are sampled, inside their white or black bars ([focusMatteSampling]). */
+    val coverMapA: FloatArray = focusMatteSampling(FocusCoverMatte.None, FloatArray(4), 0f),
+    val coverMapB: FloatArray = coverMapA,
 )
 
 /**
@@ -382,6 +385,14 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     comp.f4("uCovX", covX[0] * dn, covX[1] * dn, covX[2] * dn, covX[3] * dn)
     comp.f2("uCovSizeA", input.coverSizeA.first, input.coverSizeA.second)
     comp.f2("uCovSizeB", input.coverSizeB.first, input.coverSizeB.second)
+    input.coverMapA.let { m ->
+        comp.f4("uCovMapA", m[0], m[1], m[2], m[3])
+        comp.f4("uCovClipA", m[4], m[5], m[6], m[7])
+    }
+    input.coverMapB.let { m ->
+        comp.f4("uCovMapB", m[0], m[1], m[2], m[3])
+        comp.f4("uCovClipB", m[4], m[5], m[6], m[7])
+    }
     comp.f1("uFB", fadeBottom)
     comp.f1("uFBLyr", FocusInkParams.CoverFadeBottom.toFloat())
     comp.f4("uEdgeV", input.edge.seedX, input.edge.seedY, input.edge.undulation, input.edge.tendrils * input.melt)
