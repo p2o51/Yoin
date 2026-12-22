@@ -628,10 +628,20 @@ object YoinMotion {
         easing = BackMotionTokens.EmphasizedEasing,
     )
 
-    private val nav3SlideSpring = spring<androidx.compose.ui.unit.IntOffset>(
+    private fun <T> pageSlideSpring() = spring<T>(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = 420f,
     )
+
+    private val nav3SlideSpring = pageSlideSpring<androidx.compose.ui.unit.IntOffset>()
+
+    /**
+     * A detail window's page leaving by the right edge ([com.gpo.yoin.ui.detail.DetailBackCollapseState]): the
+     * ride a Navigation 3 pop takes, so a page closes the same way with "Slide page transitions" on or off. It
+     * slows into its end like the opening's EMPHASIZED ride and never overshoots. That curve itself fits the
+     * opening's 96dp but not a whole width: two thirds of it would be gone in the first three frames.
+     */
+    fun pageSlideOutSpring(): FiniteAnimationSpec<Float> = pageSlideSpring()
 
     private val nav3DimFadeSpec = tween<Float>(durationMillis = 280)
 
