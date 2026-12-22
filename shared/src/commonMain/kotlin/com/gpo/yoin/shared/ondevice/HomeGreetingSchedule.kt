@@ -1,5 +1,8 @@
 package com.gpo.yoin.shared.ondevice
 
+import com.gpo.yoin.shared.release.YoinReleaseMarks
+import com.gpo.yoin.shared.sync.SyncProviders
+
 /**
  * When Home's on-device greetings are generated, kept and shown (pure; the state lives in each app's store:
  * Android `HomeGreetingStore` on SharedPreferences, iOS `HomeGreetingStore` on UserDefaults). Moved out of
@@ -9,6 +12,9 @@ package com.gpo.yoin.shared.ondevice
  *   evening the rest;
  * - one generation a day per account and language, retried only when the listening cues changed; mid-day, new
  *   cues refresh only the slots still to come, at most [MAX_DAILY_REFRESHES] times, never in the evening;
+ * - a time of day left without a line (nothing usable came back) is asked for again, at most [MAX_SLOT_MISSES]
+ *   fruitless answers per time of day with the same cues and [MAX_DAILY_MISSES] a day, and the answer may fill the
+ *   slot on screen: only the static greeting gives way, a line already there never changes (YOI-156);
  * - a 7-day phrase history per language so the model is told what not to repeat;
  * - the cues: the latest play (morning), the week's most-played other artist (afternoon), a rated / noted song
  *   not heard for 14+ days or else an album not played for 3+ days (evening).
@@ -16,6 +22,12 @@ package com.gpo.yoin.shared.ondevice
 object HomeGreetingSchedule {
 
     const val MAX_DAILY_REFRESHES = 2
+
+    /** Answers with the same cues that may leave a line missing in one time of day: the ask and one retry. */
+    const val MAX_SLOT_MISSES = 2
+
+    /** Answers a day (per account and language) that may leave a line missing, whatever the cues. */
+    const val MAX_DAILY_MISSES = 4
 
     /** How many recent plays the cues read (Android `getRecentHistory` limit). */
     const val RECENT_HISTORY_LIMIT = 60
@@ -110,13 +122,86 @@ object HomeGreetingSchedule {
         return lastAttempt != attemptVal
     }
 
+    /** Whether the slot on screen or one still to come has no line today, so Home says (or will say) the static one. */
+    fun missesLine(cached: DailyHomeGreetings?, today: Long, lang: String, currentSlot: HomeGreetingSlot): Boolean {
+        val existing = todays(cached, today, lang) ?: return true
+        return HomeGreetingSlot.entries.any { it >= currentSlot && existing.textFor(it) == null }
+    }
+
+    /**
+     * [needsGeneration] with the retries: whether a visit should read the cues and ask [shouldAsk]. [misses] is the
+     * stored [missesAfter] value.
+     */
+    fun needsAsk(
+        cached: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        currentSlot: HomeGreetingSlot,
+        lastAttempt: String?,
+        misses: String?,
+    ): Boolean {
+        if (missesLine(cached, today, lang, currentSlot) &&
+            missCounts(misses, today, lang, currentSlot).second < MAX_DAILY_MISSES
+        ) {
+            return true
+        }
+        return todays(cached, today, lang) != null && needsGeneration(cached, today, lang, currentSlot, lastAttempt)
+    }
+
+    /**
+     * [shouldGenerate] with the retries: a missing line is asked for again while the counts in [misses] allow it
+     * (cues not tried yet need only the day's count).
+     */
+    fun shouldAsk(
+        cached: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        currentSlot: HomeGreetingSlot,
+        cuesFp: String,
+        lastAttempt: String?,
+        misses: String?,
+    ): Boolean {
+        if (missesLine(cached, today, lang, currentSlot)) {
+            val (inSlot, inDay) = missCounts(misses, today, lang, currentSlot)
+            val newCues = lastAttempt != attemptValue(today, lang, cuesFp)
+            if (inDay < MAX_DAILY_MISSES && (newCues || inSlot < MAX_SLOT_MISSES)) return true
+        }
+        return todays(cached, today, lang) != null &&
+            shouldGenerate(cached, today, lang, currentSlot, cuesFp, lastAttempt)
+    }
+
+    /**
+     * The miss counts to store after the model answered and [stored] is what the account now holds: one more when a
+     * line is still missing, else [misses] as it was.
+     */
+    fun missesAfter(
+        misses: String?,
+        stored: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        currentSlot: HomeGreetingSlot,
+    ): String? {
+        if (!missesLine(stored, today, lang, currentSlot)) return misses
+        val (inSlot, inDay) = missCounts(misses, today, lang, currentSlot)
+        return "$today|$lang|${currentSlot.name}|${inSlot + 1}|${inDay + 1}"
+    }
+
+    /** (this time of day's, today's) misses in the stored value; zeros for another day or language. */
+    private fun missCounts(raw: String?, today: Long, lang: String, slot: HomeGreetingSlot): Pair<Int, Int> {
+        val parts = raw?.split('|')?.takeIf { it.size == 5 } ?: return 0 to 0
+        if (parts[0] != today.toString() || parts[1] != lang) return 0 to 0
+        val inSlot = if (parts[2] == slot.name) parts[3].toIntOrNull() ?: 0 else 0
+        return inSlot to (parts[4].toIntOrNull() ?: 0)
+    }
+
     /** [cached] when it is today's in [lang] and holds a greeting; what a refresh merges into. */
     fun todays(cached: DailyHomeGreetings?, today: Long, lang: String): DailyHomeGreetings? =
         cached?.takeIf { it.day == today && it.localeTag == lang && it.hasAny() }
 
     /**
-     * What to store after a generation: [fresh] as it is the first time today, else [existing] with only the
-     * slots after [currentSlot] taken from [fresh] (the one on screen never changes under the listener).
+     * What to store after a generation: [fresh] as it is the first time today, else [existing] with the slots after
+     * [currentSlot] refreshed from [fresh] when the cues changed, and any slot from [currentSlot] on that has no
+     * line filled. A line on screen never changes under the listener.
      */
     fun merged(
         existing: DailyHomeGreetings?,
@@ -134,21 +219,24 @@ object HomeGreetingSchedule {
         fresh: DailyHomeGreetings,
         currentSlot: HomeGreetingSlot,
         cuesFp: String,
-    ): DailyHomeGreetings = when (currentSlot) {
-        HomeGreetingSlot.MORNING -> existing.copy(
-            afternoon = fresh.afternoon ?: existing.afternoon,
-            evening = fresh.evening ?: existing.evening,
-            cuesFingerprint = cuesFp,
-            refreshCount = existing.refreshCount + 1,
-        )
-        HomeGreetingSlot.AFTERNOON -> existing.copy(
-            evening = fresh.evening ?: existing.evening,
-            cuesFingerprint = cuesFp,
-            refreshCount = existing.refreshCount + 1,
-        )
-        HomeGreetingSlot.EVENING -> existing.copy(
-            cuesFingerprint = cuesFp,
-            refreshCount = existing.refreshCount + 1,
+    ): DailyHomeGreetings {
+        // A retry with the same cues (or past the day's refreshes) only fills what is missing.
+        val refreshes = existing.cuesFingerprint != cuesFp && existing.refreshCount < MAX_DAILY_REFRESHES
+        fun line(slot: HomeGreetingSlot): String? {
+            val old = existing.textFor(slot)
+            val new = fresh.textFor(slot)
+            return when {
+                slot < currentSlot -> old
+                slot > currentSlot && refreshes -> new ?: old
+                else -> old ?: new
+            }
+        }
+        return existing.copy(
+            morning = line(HomeGreetingSlot.MORNING),
+            afternoon = line(HomeGreetingSlot.AFTERNOON),
+            evening = line(HomeGreetingSlot.EVENING),
+            cuesFingerprint = if (refreshes) cuesFp else existing.cuesFingerprint,
+            refreshCount = if (refreshes) existing.refreshCount + 1 else existing.refreshCount,
         )
     }
 
@@ -188,6 +276,17 @@ object HomeGreetingSchedule {
             .takeLast(MAX_HISTORY_ITEMS)
             .joinToString("\n") { (d, p) -> "$d\t$p" }
     }
+
+    /**
+     * An album's name as a cue: without Apple Music's " - Single" / " - EP" ([provider] applemusic), as every list
+     * shows it. The suffix alone pushed a line past [HomeGreetingPrompt.MAX_ZH_WIDTH]. Other services' names stay.
+     */
+    fun cueAlbumName(album: String, provider: String): String =
+        if (provider == SyncProviders.APPLE_MUSIC) {
+            YoinReleaseMarks.nameWithoutKindSuffix(album, YoinReleaseMarks.appleMusicReleaseType(album, null, null))
+        } else {
+            album
+        }
 
     /**
      * The three cues from local history: [recent] newest first (up to [RECENT_HISTORY_LIMIT]), [rediscover] the

@@ -130,6 +130,36 @@ object YoinOnDeviceAi {
         lastAttempt: String?,
     ): Boolean = HomeGreetingSchedule.shouldGenerate(cached, today, lang, currentSlot, cuesFingerprint, lastAttempt)
 
+    /** [needsGeneration] with the retries for a missing line ([misses]: the stored [missesAfter]). */
+    fun needsAsk(
+        cached: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        currentSlot: HomeGreetingSlot,
+        lastAttempt: String?,
+        misses: String?,
+    ): Boolean = HomeGreetingSchedule.needsAsk(cached, today, lang, currentSlot, lastAttempt, misses)
+
+    /** [shouldGenerate] with the retries for a missing line. */
+    fun shouldAsk(
+        cached: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        currentSlot: HomeGreetingSlot,
+        cuesFingerprint: String,
+        lastAttempt: String?,
+        misses: String?,
+    ): Boolean =
+        HomeGreetingSchedule.shouldAsk(cached, today, lang, currentSlot, cuesFingerprint, lastAttempt, misses)
+
+    fun missesAfter(
+        misses: String?,
+        stored: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        currentSlot: HomeGreetingSlot,
+    ): String? = HomeGreetingSchedule.missesAfter(misses, stored, today, lang, currentSlot)
+
     fun todays(cached: DailyHomeGreetings?, today: Long, lang: String): DailyHomeGreetings? =
         HomeGreetingSchedule.todays(cached, today, lang)
 
@@ -150,6 +180,8 @@ object YoinOnDeviceAi {
 
     fun cueAlbum(artist: String, album: String, lastPlayedAt: Long): HomeGreetingSchedule.CueAlbum =
         HomeGreetingSchedule.CueAlbum(artist, album, lastPlayedAt)
+
+    fun cueAlbumName(album: String, provider: String): String = HomeGreetingSchedule.cueAlbumName(album, provider)
 
     fun pickCues(
         recent: List<HomeGreetingSchedule.CuePlay>,

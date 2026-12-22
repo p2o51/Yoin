@@ -336,7 +336,8 @@ object HomeGreetingPrompt {
     /**
      * Validates and trims three candidate slots (shared by structured output [HomeGreetingSchema] and raw-text
      * [parse]). Drops slots that fail length, script, tone, example-bleed, or 7-day repeat checks. Returns null
-     * only when fewer than two valid slots survive (or zero when 7-day dedup filtered repeats).
+     * only when fewer than two slots are fit to show, not counting repeats against the answer: a good line is kept
+     * when the others only repeat this week's (YOI-156), and nothing is left when all three do.
      */
     fun validateSlots(
         morning: String?,
@@ -355,11 +356,16 @@ object HomeGreetingPrompt {
             .toSet()
         val recentNorm = avoidRecent.mapTo(HashSet(), ::normalizePhrase)
 
+        var repeats = 0
+
         fun check(raw: String?): String? {
             val clean = sanitize(raw, lang) ?: return null
             if (leakedExampleEntity(clean, allowedNames)) return null
             val norm = normalizePhrase(clean)
-            if (norm.isNotEmpty() && norm in recentNorm) return null
+            if (norm.isNotEmpty() && norm in recentNorm) {
+                repeats++
+                return null
+            }
             return clean
         }
 
@@ -367,7 +373,7 @@ object HomeGreetingPrompt {
         val cleanAfternoon = check(afternoon)
         val cleanEvening = check(evening)
         val validCount = listOfNotNull(cleanMorning, cleanAfternoon, cleanEvening).size
-        if (validCount < 2) return null
+        if (validCount == 0 || validCount + repeats < 2) return null
         return DailyHomeGreetings(
             day = day,
             localeTag = lang,

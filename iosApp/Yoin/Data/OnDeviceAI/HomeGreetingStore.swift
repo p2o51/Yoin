@@ -62,6 +62,7 @@ final class HomeGreetingStore {
 
     private static let greetingsKey = "onDeviceHomeGreetings"
     private static let attemptsKey = "onDeviceHomeGreetingsAttempted"
+    private static let missesKey = "onDeviceHomeGreetingsMisses"
     private static func historyKey(_ lang: String) -> String { "onDeviceHomeGreetingsHistory_\(lang)" }
 
     private var ai: YoinOnDeviceAi { .shared }
@@ -101,10 +102,12 @@ final class HomeGreetingStore {
                              isNoon: ai.isNoonHour(hour: Int32(h)))
     }
 
-    /// Whether a visit should look at [profileId]'s greetings (nothing today yet, or an upcoming slot may refresh).
+    /// Whether a visit should look at [profileId]'s greetings (a line is missing and may be asked for, or an
+    /// upcoming slot may refresh).
     func needsGeneration(profileId: String) -> Bool {
-        ai.needsGeneration(cached: greetings[profileId]?.kotlin, today: today(), lang: lang,
-                           currentSlot: ai.slotAtHour(hour: Int32(hour())), lastAttempt: attempt(profileId))
+        ai.needsAsk(cached: greetings[profileId]?.kotlin, today: today(), lang: lang,
+                    currentSlot: ai.slotAtHour(hour: Int32(hour())), lastAttempt: attempt(profileId),
+                    misses: misses(profileId))
     }
 
     /// Generates (or refreshes the upcoming slots of) today's greetings from [cues], asking [model] at most once.
@@ -116,8 +119,9 @@ final class HomeGreetingStore {
         let slot = ai.slotAtHour(hour: Int32(hour(date)))
         let cached = greetings[profileId]?.kotlin
         let fp = cues.fingerprint()
-        guard ai.shouldGenerate(cached: cached, today: today, lang: lang, currentSlot: slot, cuesFingerprint: fp,
-                                lastAttempt: attempt(profileId)) else { return .alreadyReady }
+        let misses = misses(profileId)
+        guard ai.shouldAsk(cached: cached, today: today, lang: lang, currentSlot: slot, cuesFingerprint: fp,
+                           lastAttempt: attempt(profileId), misses: misses) else { return .alreadyReady }
         let avoid = ai.recentHistory(raw: defaults.string(forKey: Self.historyKey(lang)) ?? "", today: today)
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = timeZone()
@@ -153,11 +157,19 @@ final class HomeGreetingStore {
         var attempts = defaults.dictionary(forKey: Self.attemptsKey) as? [String: String] ?? [:]
         attempts[profileId] = ai.attemptValue(day: today, lang: lang, cuesFingerprint: fp)
         defaults.set(attempts, forKey: Self.attemptsKey)
-        guard let candidate else { return .unusable }
 
-        // The slot on screen and the ones before it never change under the listener; only the upcoming ones do.
-        let merged = StoredHomeGreetings(ai.merged(existing: ai.todays(cached: cached, today: today, lang: lang),
-                                                   fresh: candidate, currentSlot: slot, cuesFingerprint: fp))
+        // The slot on screen as the answer lands: the hour may have turned while the model wrote.
+        let slotNow = ai.slotAtHour(hour: Int32(hour()))
+        // Lines already there for past slots and the one on screen stay; upcoming ones refresh, missing ones fill.
+        let existing = ai.todays(cached: cached, today: today, lang: lang)
+        let stored = candidate.map { ai.merged(existing: existing, fresh: $0, currentSlot: slotNow, cuesFingerprint: fp) }
+        var allMisses = defaults.dictionary(forKey: Self.missesKey) as? [String: String] ?? [:]
+        allMisses[profileId] = ai.missesAfter(misses: misses, stored: stored ?? existing, today: today, lang: lang,
+                                              currentSlot: slotNow)
+        defaults.set(allMisses, forKey: Self.missesKey)
+        guard let stored else { return .unusable }
+
+        let merged = StoredHomeGreetings(stored)
         save(merged)
         if let history = ai.recordHistory(raw: defaults.string(forKey: Self.historyKey(lang)) ?? "", today: today,
                                           phrases: [merged.morning, merged.afternoon, merged.evening].compactMap { $0 }) {
@@ -171,11 +183,16 @@ final class HomeGreetingStore {
         greetings = [:]
         defaults.removeObject(forKey: Self.greetingsKey)
         defaults.removeObject(forKey: Self.attemptsKey)
+        defaults.removeObject(forKey: Self.missesKey)
         for l in ["en", "zh"] { defaults.removeObject(forKey: Self.historyKey(l)) }
     }
 
     private func attempt(_ profileId: String) -> String? {
         (defaults.dictionary(forKey: Self.attemptsKey) as? [String: String])?[profileId]
+    }
+
+    private func misses(_ profileId: String) -> String? {
+        (defaults.dictionary(forKey: Self.missesKey) as? [String: String])?[profileId]
     }
 
     private func save(_ g: StoredHomeGreetings) {

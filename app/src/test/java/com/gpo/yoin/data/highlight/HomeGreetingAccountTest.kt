@@ -1,0 +1,369 @@
+package com.gpo.yoin.data.highlight
+
+import android.app.Application
+import android.content.Context
+import androidx.core.content.edit
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.gpo.yoin.data.local.PlayHistory
+import com.gpo.yoin.data.local.PlayHistoryDao
+import com.gpo.yoin.data.local.YoinDatabase
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.repository.YoinRepository
+import com.gpo.yoin.ui.home.memoryBubbleIdleRange
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import java.time.ZoneOffset
+import java.util.Locale
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * YOI-156: an Apple Music account that only ever said 下午好. One test per suspected cause: the ones that were
+ * real are fixed here, the ones ruled out stay ruled out.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class HomeGreetingAccountTest {
+
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    /** 2027-01-15T14:00Z: afternoon. */
+    private val afternoon = 1_800_000_000_000L + 6 * HOUR
+
+    private var now = afternoon
+
+    private val profileId = MutableStateFlow<String?>("spotify-1")
+    private val providerId = MutableStateFlow<String?>(MediaId.PROVIDER_SPOTIFY)
+
+    private val repository = mockk<YoinRepository> {
+        every { currentProfileId() } answers { profileId.value }
+        every { currentProviderId() } answers { providerId.value }
+        every { currentProfileIdFlow } returns profileId
+        every { activeProviderId } returns providerId
+    }
+
+    /** Answers [reply] after [callMs]; counts the calls and how many ran at once. */
+    private class FakeModel(var callMs: Long = 1_000L, val stubborn: Boolean = false) : LyricHighlightModel {
+        var reply: (Int) -> NanoAnswer = { n ->
+            NanoAnswer.Text("""{"morning":"早上第${n}句歌词","afternoon":"午后第${n}句歌词","evening":"夜里第${n}句歌词"}""")
+        }
+        val prompts = mutableListOf<String>()
+        var running = 0
+        var mostAtOnce = 0
+
+        override suspend fun status(): NanoStatus = NanoStatus.AVAILABLE
+        override suspend fun baseModelName(): String = "nano-test"
+        override suspend fun download(): Boolean = true
+        override suspend fun answer(prompt: String): NanoAnswer {
+            prompts += prompt
+            val n = prompts.size
+            running++
+            mostAtOnce = maxOf(mostAtOnce, running)
+            try {
+                if (stubborn) withContext(NonCancellable) { delay(callMs) } else delay(callMs)
+            } finally {
+                running--
+            }
+            return reply(n)
+        }
+    }
+
+    private lateinit var store: HomeGreetingStore
+
+    @Before
+    fun freshStore() {
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { clear() }
+        store = HomeGreetingStore(
+            context = app,
+            clock = { now },
+            zoneId = { ZoneOffset.UTC },
+            localeProvider = { Locale.SIMPLIFIED_CHINESE },
+        ).also { it.clear() }
+    }
+
+    private fun TestScope.processor(model: FakeModel, playHistoryDao: PlayHistoryDao? = null): LyricHighlightProcessor =
+        LyricHighlightProcessor(
+            context = app,
+            repository = repository,
+            dao = mockk(),
+            albumRatingDao = mockk(),
+            model = model,
+            currentTrack = { null },
+            profileStartupDone = MutableStateFlow(true),
+            clock = { now },
+            playHistoryDao = playHistoryDao,
+            homeGreetingStore = store,
+            dispatcher = StandardTestDispatcher(testScheduler),
+        ).also { it.setGreetingsEnabled(true) }
+
+    private fun switchToAppleMusic() {
+        // ProfileManager.switchTo publishes the source first, then the id.
+        providerId.value = MediaId.PROVIDER_APPLE_MUSIC
+        profileId.value = APPLE
+    }
+
+    private fun line(id: String, slot: HomeGreetingSlot = HomeGreetingSlot.AFTERNOON) = store.cachedFor(slot, id)
+
+    // ── a) the account switch ───────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun should_writeTheNewAccountsLines_when_theAccountChangesInFront() = runTest {
+        val model = FakeModel()
+        val processor = processor(model)
+        processor.onForeground()
+        advanceTimeBy(60_000L)
+        assertEquals("午后第1句歌词", line("spotify-1"))
+        assertNull(line(APPLE))
+
+        switchToAppleMusic()
+        advanceTimeBy(LyricHighlightProcessor.START_DELAY_MS - 1)
+        assertEquals("the start delay holds for a switch too", 1, model.prompts.size)
+        advanceTimeBy(5_000L)
+
+        assertEquals("午后第2句歌词", line(APPLE))
+        assertEquals("午后第1句歌词", line("spotify-1"))
+        advanceTimeBy(600_000L)
+        assertEquals("one ask per account", 2, model.prompts.size)
+        processor.onBackground()
+    }
+
+    @Test
+    fun should_dropTheOldAccountsAsk_when_theAccountChangesDuringIt() = runTest {
+        val model = FakeModel(callMs = 20_000L)
+        val processor = processor(model)
+        processor.onForeground()
+        advanceTimeBy(LyricHighlightProcessor.START_DELAY_MS + 5_000L)
+        assertEquals(1, model.running)
+
+        switchToAppleMusic()
+        runCurrent()
+        assertEquals("the old ask is let go at once", 0, model.running)
+        advanceTimeBy(60_000L)
+
+        assertNull(line("spotify-1"))
+        assertEquals("午后第2句歌词", line(APPLE))
+        assertEquals(1, model.mostAtOnce)
+        processor.onBackground()
+    }
+
+    @Test
+    fun should_keepEachLineWithItsAccount_when_theOldAskCannotBeStopped() = runTest {
+        val model = FakeModel(callMs = 40_000L, stubborn = true)
+        val processor = processor(model)
+        processor.onForeground()
+        advanceTimeBy(LyricHighlightProcessor.START_DELAY_MS + 1_000L)
+
+        switchToAppleMusic()
+        // Back and forth while the old call is still at work: none of the later visits may overtake it.
+        providerId.value = MediaId.PROVIDER_SPOTIFY
+        profileId.value = "spotify-1"
+        runCurrent()
+        switchToAppleMusic()
+        advanceTimeBy(200_000L)
+
+        assertEquals("午后第1句歌词", line("spotify-1"))
+        assertEquals("午后第2句歌词", line(APPLE))
+        assertEquals("never two model calls at once", 1, model.mostAtOnce)
+        processor.onBackground()
+    }
+
+    @Test
+    fun should_waitForTheSource_when_theAccountIsReadyAfterTheVisitBegan() = runTest {
+        profileId.value = APPLE
+        providerId.value = null
+        val model = FakeModel()
+        val processor = processor(model)
+        processor.onForeground()
+        advanceTimeBy(30_000L)
+        assertEquals(0, model.prompts.size)
+
+        providerId.value = MediaId.PROVIDER_APPLE_MUSIC
+        advanceTimeBy(30_000L)
+        assertNotNull(line(APPLE))
+        processor.onBackground()
+    }
+
+    @Test
+    fun should_askNothing_when_theAccountChangesBehindOrTheSwitchIsOff() = runTest {
+        val model = FakeModel()
+        val processor = processor(model)
+        processor.onForeground()
+        processor.onBackground()
+        switchToAppleMusic()
+        advanceTimeBy(60_000L)
+        assertEquals("AICore refuses in the background", 0, model.prompts.size)
+
+        processor.setGreetingsEnabled(false)
+        processor.onForeground()
+        profileId.value = "spotify-1"
+        providerId.value = MediaId.PROVIDER_SPOTIFY
+        advanceTimeBy(60_000L)
+        assertEquals(0, model.prompts.size)
+        processor.onBackground()
+    }
+
+    // ── c) the retry, and the day's budget ──────────────────────────────────────────────────────────────
+
+    @Test
+    fun should_tryAgainOnce_when_theAnswerWasThrownAway() = runTest {
+        profileId.value = APPLE
+        providerId.value = MediaId.PROVIDER_APPLE_MUSIC
+        val model = FakeModel()
+        val good = model.reply
+        model.reply = { NanoAnswer.Text("放松一下") }
+        val processor = processor(model)
+        repeat(6) {
+            processor.onForeground()
+            advanceTimeBy(60_000L)
+            processor.onBackground()
+            runCurrent()
+        }
+        assertEquals("the ask and one retry this afternoon", 2, model.prompts.size)
+        assertNull(line(APPLE))
+
+        // The evening gets a try of its own.
+        now = afternoon + 5 * HOUR
+        model.reply = good
+        processor.onForeground()
+        advanceTimeBy(60_000L)
+        assertNotNull(line(APPLE, HomeGreetingSlot.EVENING))
+        processor.onBackground()
+    }
+
+    @Test
+    fun should_leaveRoomForGreetings_when_songsHaveUsedTheirShareOfTheDay() = runTest {
+        val today = NanoBudget.dayOf(now, java.util.TimeZone.getDefault().getOffset(now))
+        var songs = NanoBudget()
+        while (songs.allowsLyrics(now, today)) songs = songs.afterSuccess(today)
+        assertEquals(NanoBudget.LYRICS_DAILY_LIMIT, songs.usedToday)
+        spend(today, songs.usedToday)
+        val model = FakeModel()
+        val processor = processor(model)
+        processor.onForeground()
+        advanceTimeBy(60_000L)
+        assertNotNull(line("spotify-1"))
+        processor.onBackground()
+
+        // The whole day's 40 spent: nobody asks.
+        spend(today, NanoBudget.DAILY_LIMIT)
+        switchToAppleMusic()
+        val late = processor(model)
+        late.onForeground()
+        advanceTimeBy(60_000L)
+        assertNull(line(APPLE))
+        assertEquals(1, model.prompts.size)
+        late.onBackground()
+    }
+
+    private fun spend(today: Long, used: Int) =
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putLong("budget_day", today)
+            putInt("budget_used", used)
+        }
+
+    // ── what the account reads and shows ────────────────────────────────────────────────────────────────
+
+    @Test
+    fun should_readAppleMusicsOwnHistory_andNameAlbumsAsTheListsDo() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(app, YoinDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            fun play(profile: String, provider: String, artist: String, album: String, agoMs: Long) = PlayHistory(
+                songId = "$artist-$agoMs", profileId = profile, provider = provider, title = "t", artist = artist,
+                album = album, albumId = album, coverArtId = null, playedAt = now - agoMs, durationMs = 1L,
+                completedPercent = 0f,
+            )
+            val dao = database.playHistoryDao()
+            dao.insert(play("spotify-1", MediaId.PROVIDER_SPOTIFY, "Radiohead", "In Rainbows", HOUR / 2))
+            dao.insert(play(APPLE, MediaId.PROVIDER_APPLE_MUSIC, "SZA", "girl, get up. - Single", HOUR))
+            dao.insert(play(APPLE, MediaId.PROVIDER_APPLE_MUSIC, "ILLIT", "SUPER REAL ME - EP", 2 * HOUR))
+
+            val model = FakeModel(callMs = 0L)
+            val outcome = store.generateIfNeeded(APPLE, MediaId.PROVIDER_APPLE_MUSIC, dao, model)
+
+            assertEquals(HomeGreetingStore.GenerationOutcome.GENERATED, outcome)
+            val prompt = model.prompts.single()
+            assertTrue(prompt, "早·刚听过：SZA《girl, get up.》\n" in prompt)
+            assertTrue(prompt, "午·这周常听：ILLIT《SUPER REAL ME》" in prompt)
+            assertFalse(prompt, "Radiohead" in prompt)
+            assertEquals("午后第1句歌词", line(APPLE))
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun should_writeEverydayLines_when_theAccountHasNoHistoryHere() = runBlocking {
+        val model = FakeModel(callMs = 0L)
+        assertTrue(store.needsGeneration(APPLE))
+        assertEquals(
+            HomeGreetingStore.GenerationOutcome.GENERATED,
+            store.generateIfNeeded(APPLE, MediaId.PROVIDER_APPLE_MUSIC, null, model),
+        )
+        assertNotNull(line(APPLE))
+    }
+
+    @Test
+    fun should_neverSwapTheLineOnScreen_when_theHourTurnsWhileTheModelWrites() = runBlocking {
+        now = afternoon - 4 * HOUR // 10:00, morning
+        val model = FakeModel(callMs = 0L)
+        store.generateIfNeeded(APPLE, MediaId.PROVIDER_APPLE_MUSIC, null, model)
+        val good = model.reply
+        model.reply = { n ->
+            now = afternoon // the answer lands in the afternoon
+            good(n)
+        }
+        val history = mockk<PlayHistoryDao> {
+            every { getRecentHistory(any(), any(), any()) } returns MutableStateFlow(
+                listOf(
+                    PlayHistory(
+                        songId = "s", title = "t", artist = "SZA", album = "SOS", albumId = "a", coverArtId = null,
+                        playedAt = now, durationMs = 1L, completedPercent = 0f,
+                    ),
+                ),
+            )
+            coEvery { getRediscoverSongs(any(), any(), any(), any()) } returns emptyList()
+            coEvery { getAlbumAggregates(any(), any(), any()) } returns emptyList()
+        }
+        store.generateIfNeeded(APPLE, MediaId.PROVIDER_APPLE_MUSIC, history, model)
+        assertEquals(2, model.prompts.size)
+        assertEquals("午后第1句歌词", line(APPLE))
+        assertEquals("夜里第2句歌词", line(APPLE, HomeGreetingSlot.EVENING))
+    }
+
+    /**
+     * Not changed by YOI-156: on a cold start the greeting steps aside for the Memories bubble before any visit has
+     * written a line, so an account's first opening of the day always says the plain greeting.
+     */
+    @Test
+    fun should_haveSaidThePlainGreeting_when_theFirstOpeningOfTheDayIsStillWaiting() {
+        assertTrue(memoryBubbleIdleRange(greetingUp = true).last < LyricHighlightProcessor.START_DELAY_MS)
+    }
+
+    private companion object {
+        const val APPLE = "apple-1"
+        const val PREFS = "lyric_highlights"
+        const val HOUR = 3_600_000L
+    }
+}

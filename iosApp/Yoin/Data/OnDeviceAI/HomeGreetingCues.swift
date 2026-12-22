@@ -4,7 +4,8 @@ import YoinShared
 /// The three listening cues Home's greetings are written around, read from this device's history (Android
 /// HomeGreetingStore.loadSlotCues over Room): the latest play, the week's most-played other artist, and a rated or
 /// noted song not heard for 14+ days (else an album not played for 3+ days). The picks are `:shared`'s
-/// `YoinOnDeviceAi.pickCues`; this gathers its rows the way Android's queries do.
+/// `YoinOnDeviceAi.pickCues`; this gathers its rows the way Android's queries do. Albums go by the name the lists
+/// show (`cueAlbumName`: without Apple Music's " - Single" / " - EP").
 enum HomeGreetingCues {
     @MainActor
     static func load(account: LedgerAccount, now: Int64) -> HomeGreetingPrompt.SlotCues {
@@ -25,7 +26,7 @@ enum HomeGreetingCues {
     static func cues(recent: [PlayEvent], plays: [PlayEvent], rating: (String) -> Double?, noteCount: [String: Int],
                      now: Int64) -> HomeGreetingPrompt.SlotCues {
         let ai = YoinOnDeviceAi.shared
-        return ai.pickCues(recent: recent.map { ai.cuePlay(artist: $0.artist, album: $0.album, playedAt: $0.startedAt) },
+        return ai.pickCues(recent: recent.map { ai.cuePlay(artist: $0.artist, album: albumName($0), playedAt: $0.startedAt) },
                            rediscover: rediscover(plays: plays, rating: rating, noteCount: noteCount, now: now),
                            albums: albums(plays: plays), now: now)
     }
@@ -51,7 +52,7 @@ enum HomeGreetingCues {
             default: return a.0.startedAt != b.0.startedAt ? a.0.startedAt < b.0.startedAt : a.0.songId < b.0.songId
             }
         }
-        return picked.prefix(Int(ai.rediscoverLimit)).map { ai.recentPlay(artist: $0.0.artist, album: $0.0.album) }
+        return picked.prefix(Int(ai.rediscoverLimit)).map { ai.recentPlay(artist: $0.0.artist, album: albumName($0.0)) }
     }
 
     /// Android `getAlbumAggregates`: albums by their newest play, newest first, named by that play.
@@ -65,6 +66,10 @@ enum HomeGreetingCues {
         return latest.values
             .sorted { $0.startedAt != $1.startedAt ? $0.startedAt > $1.startedAt : ($0.albumId ?? "") < ($1.albumId ?? "") }
             .prefix(Int(ai.albumAggregateLimit))
-            .map { ai.cueAlbum(artist: $0.artist, album: $0.album, lastPlayedAt: $0.startedAt) }
+            .map { ai.cueAlbum(artist: $0.artist, album: albumName($0), lastPlayedAt: $0.startedAt) }
+    }
+
+    private static func albumName(_ p: PlayEvent) -> String {
+        YoinOnDeviceAi.shared.cueAlbumName(album: p.album, provider: p.provider)
     }
 }
