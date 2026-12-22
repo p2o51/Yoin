@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -222,6 +223,111 @@ class MemoriesViewModelTest {
         }
         assertEquals(sessionBefore, sessionStore.state.value.memories)
         assertEquals(2, sessionStore.state.value.memories.currentPage)
+    }
+
+    @Test
+    fun should_keep_the_deck_in_place_when_switching_to_a_cards_account() = runTest {
+        stubTwoAccounts()
+        val viewModel = buildViewModel(otherProfiles = otherAccounts(PROFILE_A, PROFILE_B))
+        advanceUntilIdle()
+        val before = viewModel.uiState.value as MemoriesUiState.Content
+        val theirs = before.memories.indexOfFirst { it.otherProfile?.id == PROFILE_B }
+        viewModel.setCurrentPage(theirs)
+        val sessionBefore = sessionStore.state.value.memories
+
+        val states = mutableListOf<MemoriesUiState>()
+        backgroundScope.launch { viewModel.uiState.collect(states::add) }
+        activeProfileId.value = PROFILE_B
+        // the shell hears of the same switch as a new music configuration
+        viewModel.onConfigurationChanged()
+        advanceUntilIdle()
+
+        // never a spinner, never another deck: the same cards, on the same page
+        states.forEach { state ->
+            val content = state as MemoriesUiState.Content
+            assertEquals(before.deckRevision, content.deckRevision)
+            assertEquals(before.memories.map { it.stableId }, content.memories.map { it.stableId })
+        }
+        assertEquals(sessionBefore, sessionStore.state.value.memories)
+        // each card says whose it is from the account now in use
+        val after = viewModel.uiState.value as MemoriesUiState.Content
+        assertEquals(
+            before.memories.map { if (it.otherProfile == null) PROFILE_A else null },
+            after.memories.map { it.otherProfile?.id },
+        )
+    }
+
+    @Test
+    fun should_reload_the_deck_when_the_account_in_use_is_edited() = runTest {
+        stubTwoAccounts()
+        val viewModel = buildViewModel(otherProfiles = otherAccounts(PROFILE_A, PROFILE_B))
+        advanceUntilIdle()
+        activeProfileId.value = PROFILE_B
+        viewModel.onConfigurationChanged()
+        advanceUntilIdle()
+
+        val states = mutableListOf<MemoriesUiState>()
+        backgroundScope.launch { viewModel.uiState.collect(states::add) }
+        viewModel.onConfigurationChanged()
+        advanceUntilIdle()
+
+        assertTrue(MemoriesUiState.Loading in states)
+        assertTrue(viewModel.uiState.value is MemoriesUiState.Content)
+    }
+
+    @Test
+    fun should_keep_a_card_the_new_account_deals_no_more_when_switching_to_a_cards_account() = runTest {
+        stubTwoAccounts()
+        val viewModel = buildViewModel(otherProfiles = otherAccounts(PROFILE_A, PROFILE_B))
+        advanceUntilIdle()
+        val before = viewModel.uiState.value as MemoriesUiState.Content
+
+        // the account just left has fewer memories in the deck than the one in use
+        coEvery { repository.getOtherProfileAlbumMemoryCandidates(PROFILE_A, any(), any(), any()) } returns emptyList()
+        activeProfileId.value = PROFILE_B
+        advanceUntilIdle()
+
+        val after = viewModel.uiState.value as MemoriesUiState.Content
+        assertEquals(before.memories.map { it.stableId }, after.memories.map { it.stableId })
+        assertEquals(
+            before.memories.map { if (it.otherProfile == null) PROFILE_A else null },
+            after.memories.map { it.otherProfile?.id },
+        )
+    }
+
+    @Test
+    fun should_deal_a_new_deck_when_the_account_left_cannot_be_named() = runTest {
+        stubTwoAccounts()
+        // the account just left can't be switched back to (it needs its owner)
+        val viewModel = buildViewModel(otherProfiles = otherAccounts(PROFILE_B))
+        advanceUntilIdle()
+
+        val states = mutableListOf<MemoriesUiState>()
+        backgroundScope.launch { viewModel.uiState.collect(states::add) }
+        activeProfileId.value = PROFILE_B
+        advanceUntilIdle()
+
+        assertTrue(MemoriesUiState.Loading in states)
+        val after = viewModel.uiState.value as MemoriesUiState.Content
+        assertTrue(after.memories.all { it.stableId.startsWith("album:$PROFILE_B:") })
+    }
+
+    @Test
+    fun should_deal_a_new_deck_when_switching_to_an_account_without_a_card() = runTest {
+        stubTwoAccounts()
+        val viewModel = buildViewModel(otherProfiles = otherAccounts(PROFILE_A, PROFILE_B))
+        advanceUntilIdle()
+        val before = viewModel.uiState.value as MemoriesUiState.Content
+        val shown = before.memories[sessionStore.state.value.memories.currentPage].sourceActivityId
+
+        val states = mutableListOf<MemoriesUiState>()
+        backgroundScope.launch { viewModel.uiState.collect(states::add) }
+        activeProfileId.value = "profile-c"
+        advanceUntilIdle()
+
+        assertTrue(MemoriesUiState.Loading in states)
+        val after = viewModel.uiState.value as MemoriesUiState.Content
+        assertEquals(shown, after.memories[sessionStore.state.value.memories.currentPage].sourceActivityId)
     }
 
     @Test
@@ -441,7 +547,8 @@ class MemoriesViewModelTest {
     private fun buildViewModel(
         playback: MemoriesPlayback? = null,
         // YoinRepository.awaitActiveSource over [activeSource]; unbounded unless a test bounds it.
-        awaitSource: suspend (timeoutMs: Long) -> MusicSource? = { activeSource.filterNotNull().first() }
+        awaitSource: suspend (timeoutMs: Long) -> MusicSource? = { activeSource.filterNotNull().first() },
+        otherProfiles: OtherMemoryProfiles? = null,
     ): MemoriesViewModel {
         every { repository.observeMemorySignalStamp() } returns memorySignal
         coEvery { repository.awaitActiveSource(any()) } coAnswers { awaitSource(firstArg()) }
@@ -453,13 +560,44 @@ class MemoriesViewModelTest {
                 repository = repository,
                 sessionStore = sessionStore,
                 randomSeed = 42L,
-            ),
+            ).also { coordinator -> coordinator.otherProfiles = otherProfiles },
             sessionStore = sessionStore,
             repository = repository,
             activeProfileId = activeProfileId,
             playback = playback,
             titleStore = titleStore,
         )
+    }
+
+    /** Two memories of each of two accounts, dealt as own or another's by the account in use. */
+    private fun stubTwoAccounts() {
+        val all = listOf(PROFILE_A, PROFILE_B).flatMap { id ->
+            buildAlbumCandidates(count = 2).map { it.copy(profileId = id, albumId = "$id-${it.albumId}") }
+        }
+        stubCandidates(emptyList())
+        coEvery { repository.getAlbumMemoryCandidates(limit = 48) } answers {
+            all.filter { it.profileId == activeProfileId.value }
+        }
+        coEvery { repository.getOtherProfileAlbumMemoryCandidates(any(), any(), any(), any()) } answers {
+            all.filter { it.profileId == firstArg<String>() }
+        }
+        every { repository.currentProfileId() } answers { activeProfileId.value.orEmpty() }
+        every { repository.resolveCoverUrl(any(), any()) } returns null
+        coEvery { repository.getOrGenerateAlbumMemoryTitle(any(), any(), any()) } returns null
+        coEvery { repository.getCachedAlbumFor(any(), any()) } returns null
+        coEvery { repository.getRatings(any(), any()) } returns emptyMap()
+        coEvery { repository.getAlbumRatingRow(any(), any()) } returns null
+        coEvery { repository.getAlbumNotesOnce(any(), any()) } returns emptyList()
+        coEvery { repository.getSongNotesOnce(any(), any()) } returns emptyList()
+        coEvery { repository.getCachedAlbumMemoryTitle(any(), any()) } returns null
+        coEvery { repository.isNeoDBConfigured() } returns false
+    }
+
+    /** The accounts of [ids] not in use. */
+    private fun otherAccounts(vararg ids: String) = OtherMemoryProfiles {
+        ids.filter { it != activeProfileId.value }.map { id ->
+            MemoryProfileSource(MemoryOtherProfile(id, id), MediaId.PROVIDER_SUBSONIC) { _, _ -> null }
+        }
     }
 
     private fun stubCandidates(candidates: List<AlbumMemoryCandidate>) {
@@ -520,4 +658,9 @@ class MemoriesViewModelTest {
         playbackSongs = emptyList(),
         tracks = emptyList(),
     )
+
+    private companion object {
+        const val PROFILE_A = "profile-a"
+        const val PROFILE_B = "profile-b"
+    }
 }

@@ -68,20 +68,39 @@ class HomeGreetingStore(
     }
 
     /**
-     * True when [profileId] either needs initial generation today or may be eligible for an upcoming-slot refresh
-     * (checked against actual listening cues inside [generateIfNeeded] before calling Nano).
+     * True when [profileId] either needs initial generation today, still misses a line it may ask for again, or may
+     * be eligible for an upcoming-slot refresh (checked against actual listening cues inside [generateIfNeeded] before calling Nano).
      */
     fun needsGeneration(profileId: String): Boolean {
         val now = clock()
         val today = dayOf(now)
         val lang = HomeGreetingPrompt.normalizeLocale(localeProvider().toLanguageTag())
-        return HomeGreetingSchedule.needsGeneration(
+        return HomeGreetingSchedule.needsAsk(
             cached = _greetings.value[profileId],
             today = today,
             lang = lang,
             currentSlot = currentSlotAt(now),
             lastAttempt = prefs.getString(attemptedKey(profileId), null),
+            misses = prefs.getString(missesKey(profileId), null),
         )
+    }
+
+    /** For the diagnostics log: how many of the last answer's 3 lines passed the checks, null without an answer. */
+    var lastPassed: Int? = null
+        private set
+
+    /** For the diagnostics log: AICore's error code when the last ask failed. */
+    var lastErrorCode: Int? = null
+        private set
+
+    /** The time of day Home shows now. */
+    fun slotNow(): HomeGreetingSlot = currentSlotAt(clock())
+
+    /** Why a visit has nothing to ask for [profileId] ([HomeGreetingSchedule.idleReason]). */
+    fun idleReason(profileId: String): String {
+        val now = clock()
+        val lang = HomeGreetingPrompt.normalizeLocale(localeProvider().toLanguageTag())
+        return HomeGreetingSchedule.idleReason(_greetings.value[profileId], dayOf(now), lang, currentSlotAt(now))
     }
 
     /**
@@ -94,6 +113,8 @@ class HomeGreetingStore(
         playHistoryDao: PlayHistoryDao?,
         model: LyricHighlightModel,
     ): GenerationOutcome {
+        lastPassed = null
+        lastErrorCode = null
         val now = clock()
         val today = dayOf(now)
         val lang = HomeGreetingPrompt.normalizeLocale(localeProvider().toLanguageTag())
@@ -105,13 +126,15 @@ class HomeGreetingStore(
         val cuesFp = cues.fingerprint()
         val attemptVal = HomeGreetingSchedule.attemptValue(today, lang, cuesFp)
 
-        val generate = HomeGreetingSchedule.shouldGenerate(
+        val misses = prefs.getString(missesKey(profileId), null)
+        val generate = HomeGreetingSchedule.shouldAsk(
             cached = cached,
             today = today,
             lang = lang,
             currentSlot = currentSlot,
             cuesFp = cuesFp,
             lastAttempt = prefs.getString(attemptedKey(profileId), null),
+            misses = misses,
         )
         if (!generate) return GenerationOutcome.ALREADY_READY
 
@@ -139,16 +162,20 @@ class HomeGreetingStore(
         )
 
         val candidate: DailyHomeGreetings? = when (typed) {
-            is NanoTypedAnswer.Value -> HomeGreetingPrompt.validateSlots(
-                morning = typed.value.morning,
-                afternoon = typed.value.afternoon,
-                evening = typed.value.evening,
-                day = today,
-                localeTag = lang,
-                profileId = profileId,
-                cues = cues,
-                avoidRecent = avoidRecent,
-            )
+            is NanoTypedAnswer.Value -> {
+                val slots = listOf(typed.value.morning, typed.value.afternoon, typed.value.evening)
+                lastPassed = HomeGreetingPrompt.passed(slots, lang, cues, avoidRecent)
+                HomeGreetingPrompt.validateSlots(
+                    morning = typed.value.morning,
+                    afternoon = typed.value.afternoon,
+                    evening = typed.value.evening,
+                    day = today,
+                    localeTag = lang,
+                    profileId = profileId,
+                    cues = cues,
+                    avoidRecent = avoidRecent,
+                )
+            }
             NanoTypedAnswer.Unsupported -> {
                 val prompt = HomeGreetingPrompt.buildPrompt(
                     cues = cues,
@@ -165,31 +192,48 @@ class HomeGreetingStore(
                         topK = TOP_K,
                     )
                 ) {
-                    is NanoAnswer.Text -> HomeGreetingPrompt.parse(
-                        answer = answer.text,
-                        day = today,
-                        localeTag = lang,
-                        profileId = profileId,
-                        cues = cues,
-                        avoidRecent = avoidRecent,
-                    )
+                    is NanoAnswer.Text -> {
+                        val slots = HomeGreetingPrompt.slotsIn(answer.text)
+                        lastPassed = HomeGreetingPrompt.passed(slots, lang, cues, avoidRecent)
+                        HomeGreetingPrompt.parse(
+                            answer = answer.text,
+                            day = today,
+                            localeTag = lang,
+                            profileId = profileId,
+                            cues = cues,
+                            avoidRecent = avoidRecent,
+                        )
+                    }
                     NanoAnswer.Busy -> return GenerationOutcome.BUSY
                     NanoAnswer.QuotaExhausted -> return GenerationOutcome.QUOTA_EXHAUSTED
                     NanoAnswer.NotForeground -> return GenerationOutcome.NOT_FOREGROUND
-                    is NanoAnswer.Failed -> return GenerationOutcome.FAILED
+                    is NanoAnswer.Failed -> {
+                        lastErrorCode = answer.code
+                        return GenerationOutcome.FAILED
+                    }
                 }
             }
             NanoTypedAnswer.Busy -> return GenerationOutcome.BUSY
             NanoTypedAnswer.QuotaExhausted -> return GenerationOutcome.QUOTA_EXHAUSTED
             NanoTypedAnswer.NotForeground -> return GenerationOutcome.NOT_FOREGROUND
-            is NanoTypedAnswer.Failed -> return GenerationOutcome.FAILED
+            is NanoTypedAnswer.Failed -> {
+                lastErrorCode = typed.code
+                return GenerationOutcome.FAILED
+            }
         }
 
-        prefs.edit { putString(attemptedKey(profileId), attemptVal) }
-        if (candidate == null) return GenerationOutcome.UNUSABLE
-
-        // Preserve past and currently displayed slots so Home never flickers; update upcoming slots only.
-        val finalGreetings = HomeGreetingSchedule.merged(existing, candidate, currentSlot, cuesFp)
+        // The slot on screen as the answer lands: the hour may have turned while the model wrote.
+        val slotNow = currentSlotAt(clock())
+        // Lines already there for past slots and the one on screen stay; upcoming ones refresh, missing ones fill.
+        val finalGreetings = candidate?.let { HomeGreetingSchedule.merged(existing, it, slotNow, cuesFp) }
+        prefs.edit {
+            putString(attemptedKey(profileId), attemptVal)
+            putString(
+                missesKey(profileId),
+                HomeGreetingSchedule.missesAfter(misses, finalGreetings ?: existing, today, lang, slotNow),
+            )
+        }
+        if (finalGreetings == null) return GenerationOutcome.UNUSABLE
         saveProfileGreetings(finalGreetings)
         recordRecentHistory(
             lang = lang,
@@ -212,22 +256,25 @@ class HomeGreetingStore(
         now: Long,
     ): HomeGreetingPrompt.SlotCues {
         if (playHistoryDao == null) return HomeGreetingPrompt.SlotCues()
+        fun albumName(album: String) = HomeGreetingSchedule.cueAlbumName(album, provider)
         return withTimeoutOrNull(HISTORY_TIMEOUT_MS) {
             runSuspendCatching {
                 val recent = playHistoryDao.getRecentHistory(profileId, provider, RECENT_HISTORY_LIMIT).first()
-                    .map { row -> HomeGreetingSchedule.CuePlay(row.artist, row.album, row.playedAt) }
+                    .map { row -> HomeGreetingSchedule.CuePlay(row.artist, albumName(row.album), row.playedAt) }
                 // Evening cue: a rated/noted Rediscover track unplayed for 14+ days, or an older played album.
                 val rediscoverCutoff = now - REDISCOVER_AGE_MS
                 val rediscover = runSuspendCatching {
                     playHistoryDao.getRediscoverSongs(profileId, provider, rediscoverCutoff, REDISCOVER_LIMIT)
                 }.getOrDefault(emptyList())
-                    .map { song -> HomeGreetingPrompt.RecentPlay(song.artist, song.album) }
+                    .map { song -> HomeGreetingPrompt.RecentPlay(song.artist, albumName(song.album)) }
                 // The album aggregates are read only when no Rediscover song gives the evening cue.
                 val albums = if (HomeGreetingSchedule.pickCuesNeedsAlbums(recent, rediscover, now)) {
                     runSuspendCatching {
                         playHistoryDao.getAlbumAggregates(profileId, provider, ALBUM_AGGREGATE_LIMIT)
                     }.getOrDefault(emptyList())
-                        .map { agg -> HomeGreetingSchedule.CueAlbum(agg.artistName, agg.albumName, agg.lastPlayedAt ?: 0L) }
+                        .map { agg ->
+                            HomeGreetingSchedule.CueAlbum(agg.artistName, albumName(agg.albumName), agg.lastPlayedAt ?: 0L)
+                        }
                 } else {
                     emptyList()
                 }
@@ -305,6 +352,7 @@ class HomeGreetingStore(
 
     private fun profilePrefix(profileId: String): String = "p_${profileId.hashCode().toUInt().toString(16)}_"
     private fun attemptedKey(profileId: String): String = profilePrefix(profileId) + SUFFIX_ATTEMPTED
+    private fun missesKey(profileId: String): String = profilePrefix(profileId) + SUFFIX_MISSES
     private fun historyKey(lang: String): String = "recent_history_$lang"
 
     companion object {
@@ -318,6 +366,7 @@ class HomeGreetingStore(
         private const val SUFFIX_CUES_FP = "cues_fp"
         private const val SUFFIX_REFRESH_COUNT = "refresh_count"
         private const val SUFFIX_ATTEMPTED = "attempted"
+        private const val SUFFIX_MISSES = "misses"
 
         private const val RECENT_HISTORY_LIMIT = HomeGreetingSchedule.RECENT_HISTORY_LIMIT
         private const val REDISCOVER_LIMIT = HomeGreetingSchedule.REDISCOVER_LIMIT

@@ -746,7 +746,13 @@ private fun AlbumDetailContent(
                         .fillMaxSize()
                         .then(
                             if (barLayout == AlbumBarLayout.Compact || barLayout == AlbumBarLayout.Short) {
-                                Modifier.stagedBeat(progress = { stagedReveal.hero }, rise = 20.dp, scaleFrom = 0.94f)
+                                // Opaque: it lies on the butterfly blocks, which a fade shows through it.
+                                Modifier.stagedBeat(
+                                    progress = { stagedReveal.hero },
+                                    rise = 20.dp,
+                                    scaleFrom = 0.94f,
+                                    fade = false,
+                                )
                             } else {
                                 Modifier
                             },
@@ -773,7 +779,7 @@ private fun AlbumDetailContent(
                     border = null,
                     shadowElevation = 0.dp,
                     tonalElevation = 3.dp,
-                    requestSizePx = 640,
+                    requestSizePx = AlbumHeroCoverPx,
                 )
             }
         }

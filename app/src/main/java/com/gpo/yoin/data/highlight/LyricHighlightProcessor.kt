@@ -22,18 +22,25 @@ import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.repository.YoinRepository
+import com.gpo.yoin.player.PlayTrace
+import com.gpo.yoin.shared.ondevice.HomeGreetingSchedule
 import com.gpo.yoin.util.runSuspendCatching
 import java.util.TimeZone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,7 +51,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * AICore refuses inference unless the app is the top foreground app (a WorkManager job or a foreground
  * service gets BACKGROUND_USE_BLOCKED), so this follows the process lifecycle: [START_DELAY_MS] after Yoin
- * comes to the foreground it works through up to [NanoBudget.PER_VISIT_LIMIT] songs, [NanoBudget.GAP_MS]
+ * comes to the foreground (or another account comes into use) it works through up to [NanoBudget.PER_VISIT_LIMIT] songs, [NanoBudget.GAP_MS]
  * apart, and stops the moment Yoin leaves the foreground. The song playing now goes first (its lyrics are
  * usually loaded already), then the [LyricHighlightSelector] queue. Nothing runs while the phone is warm, on
  * battery saver, or below [MIN_BATTERY_PERCENT] and not charging; [NanoBudget] caps the day and backs off
@@ -68,28 +75,69 @@ class LyricHighlightProcessor(
     private val testMode: Boolean = false,
     private val playHistoryDao: PlayHistoryDao? = null,
     private val homeGreetingStore: HomeGreetingStore? = null,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val trace: (String) -> Unit = PlayTrace::log,
 ) {
     private val scope = CoroutineScope(
-        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, error ->
+        SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, error ->
             Log.w(TAG, "Lyric highlight visit stopped", error)
         },
     )
     private val prefs: SharedPreferences by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     private val visitLock = Any()
     private var visit: Job? = null
+    private var accountWatch: Job? = null
 
     private fun startVisitIfIdle() {
         synchronized(visitLock) {
-            if (visit?.isActive == true) return
-            visit = scope.launch { runVisit() }
+            if (visit?.isActive != true) launchVisit()
+        }
+    }
+
+    /** Ends the visit under way, if any, and starts one from the beginning (start delay and all). */
+    private fun restartVisit() {
+        synchronized(visitLock) { launchVisit() }
+    }
+
+    /** Only one visit works at a time: the new one waits until the last has let go of the model. */
+    private fun launchVisit() {
+        val last = visit
+        last?.cancel()
+        visit = scope.launch {
+            // Waited for even when this visit is cancelled meanwhile, so the next one never overtakes the last.
+            withContext(NonCancellable) { last?.join() }
+            runVisit()
         }
     }
 
     private fun cancelVisit() {
-        val active = synchronized(visitLock) {
-            visit.also { visit = null }
+        synchronized(visitLock) { visit }?.cancel()
+    }
+
+    /**
+     * Another account in use while Yoin stays in front: its greetings and songs get a visit of their own, and the
+     * old account's ends. What the old visit had already stored stays with the old account.
+     */
+    private fun watchAccount() {
+        synchronized(visitLock) {
+            if (accountWatch?.isActive == true) return
+            val seen = repository.currentProfileId() to repository.currentProviderId()
+            accountWatch = scope.launch {
+                combine(repository.currentProfileIdFlow, repository.activeProviderId) { id, provider -> id to provider }
+                    .distinctUntilChanged()
+                    .dropWhile { it == seen }
+                    .collect { (id, provider) ->
+                        when {
+                            id == null || provider == null -> cancelVisit()
+                            _optedIn.value || _greetingsEnabled.value -> restartVisit()
+                        }
+                    }
+            }
         }
-        active?.cancel()
+    }
+
+    private fun stopWatchingAccount() {
+        synchronized(visitLock) { accountWatch.also { accountWatch = null } }?.cancel()
     }
 
     private val _status = MutableStateFlow(cachedStatus())
@@ -112,6 +160,24 @@ class LyricHighlightProcessor(
         if (!testMode) return
         Log.i(TAG, message)
         _events.value = (listOf(message) + _events.value).take(EVENT_LIMIT)
+    }
+
+    /**
+     * Why Home has a line or not, once a visit: in the exported log ([PlayTrace]) and the system log on every build
+     * (no names, no account id, no text), so a phone can tell.
+     */
+    private fun noteGreetings(outcome: String, store: HomeGreetingStore, passed: Int? = null) {
+        val line = HomeGreetingSchedule.traceLine(outcome, store.slotNow(), repository.currentProviderId(), passed)
+        trace(line)
+        if (testMode) note(line) else Log.i(TAG, line)
+    }
+
+    /** Runs [step]; a visit ended meanwhile (Yoin left the front, another account) is noted as [stopped]. */
+    private suspend fun <T> notingAStop(stopped: String, store: HomeGreetingStore?, step: suspend () -> T): T = try {
+        step()
+    } catch (e: CancellationException) {
+        if (store != null) noteGreetings(stopped, store)
+        throw e
     }
 
     private val _optedIn by lazy { MutableStateFlow(prefs.getBoolean(KEY_OPTED_IN, false)) }
@@ -197,7 +263,8 @@ class LyricHighlightProcessor(
         prefs.edit { putBoolean(KEY_GREETINGS_ENABLED, on) }
         _greetingsEnabled.value = on
         if (on && inForeground()) {
-            startVisitIfIdle()
+            // Not startVisitIfIdle: a lyric visit under way is past the greetings and would skip them.
+            restartVisit()
         } else if (!on && !_optedIn.value) {
             cancelVisit()
         }
@@ -301,11 +368,13 @@ class LyricHighlightProcessor(
 
     internal fun onForeground() {
         startVisitIfIdle()
+        watchAccount()
     }
 
     internal fun onBackground() {
         // Leaving the foreground: AICore would refuse the next call anyway. A pick in flight is
         // dropped, never half-written.
+        stopWatchingAccount()
         cancelVisit()
     }
 
@@ -317,6 +386,7 @@ class LyricHighlightProcessor(
         profileStartupDone.first { it }
         val wantsLyrics = _optedIn.value
         val wantsGreetings = _greetingsEnabled.value && homeGreetingStore != null
+        if (!wantsGreetings) homeGreetingStore?.let { noteGreetings("skipped: switch off", it) }
         if (!wantsLyrics && !wantsGreetings) {
             note("Waiting for the opt-in")
             return
@@ -328,8 +398,14 @@ class LyricHighlightProcessor(
             nano = checkStatus()
             note("Nano after download: $nano")
         }
-        if (nano != NanoStatus.AVAILABLE) return
-        delay(if (testMode) TEST_START_DELAY_MS else START_DELAY_MS)
+        val greetings = homeGreetingStore.takeIf { wantsGreetings }
+        if (nano != NanoStatus.AVAILABLE) {
+            greetings?.let { noteGreetings("skipped: model ${nano.name.lowercase()}", it) }
+            return
+        }
+        notingAStop("stopped before it began", greetings) {
+            delay(if (testMode) TEST_START_DELAY_MS else START_DELAY_MS)
+        }
 
         // Generate today's 3-slot Home greetings once per day before the lyric queue so subsequent opens are instant.
         if (_greetingsEnabled.value && homeGreetingStore != null) {
@@ -348,7 +424,7 @@ class LyricHighlightProcessor(
                 break
             }
             val now = clock()
-            if (!testMode && !budget().allows(now, today(now))) break
+            if (!testMode && !budget().allowsLyrics(now, today(now))) break
             // Switched accounts mid-visit: the rest of the queue belongs to the old one.
             if (!stillActive(entry)) break
             val started = clock()
@@ -362,18 +438,34 @@ class LyricHighlightProcessor(
     }
 
     private suspend fun runDailyGreetings(store: HomeGreetingStore): Boolean {
-        val profileId = repository.currentProfileId() ?: return true
-        val provider = repository.currentProviderId() ?: return true
-        if (!store.needsGeneration(profileId)) return true
+        val profileId = repository.currentProfileId()
+        val provider = repository.currentProviderId()
+        if (profileId == null || provider == null) {
+            noteGreetings("skipped: account not ready", store)
+            return true
+        }
+        if (!store.needsGeneration(profileId)) {
+            noteGreetings(store.idleReason(profileId), store)
+            return true
+        }
         if (!deviceIsRelaxed()) {
-            note("Greetings paused: phone warm, battery saver or low battery")
+            noteGreetings("skipped: phone warm, battery saver or low battery", store)
             return false
         }
         val now = clock()
-        if (!testMode && !budget().allows(now, today(now))) return false
-        val started = clock()
-        val outcome = store.generateIfNeeded(profileId, provider, playHistoryDao, model)
-        note("Greetings: ${outcome.name.lowercase()} (${clock() - started} ms)")
+        if (!testMode && !budget().allows(now, today(now))) {
+            noteGreetings("skipped: today's budget is spent or AICore asked to wait", store)
+            return false
+        }
+        val outcome = notingAStop("stopped while the model wrote", store) {
+            store.generateIfNeeded(profileId, provider, playHistoryDao, model)
+        }
+        val said = when (outcome) {
+            HomeGreetingStore.GenerationOutcome.ALREADY_READY -> store.idleReason(profileId)
+            HomeGreetingStore.GenerationOutcome.FAILED -> "failed (code ${store.lastErrorCode ?: "none"})"
+            else -> outcome.name.lowercase().replace('_', ' ')
+        }
+        noteGreetings(said, store, store.lastPassed)
         return when (outcome) {
             HomeGreetingStore.GenerationOutcome.GENERATED,
             HomeGreetingStore.GenerationOutcome.UNUSABLE -> {
