@@ -176,10 +176,10 @@ import com.gpo.yoin.ui.memories.MemoriesScreen
 import com.gpo.yoin.ui.memories.MemoriesViewModel
 import com.gpo.yoin.ui.memories.MemoryEntityType
 import com.gpo.yoin.ui.memories.MemoryEntry
-import com.gpo.yoin.ui.memories.MemorySwitchGate
 import com.gpo.yoin.ui.memories.MemorySwitchNotice
 import com.gpo.yoin.ui.memories.rememberMemoriesHomeBehind
 import com.gpo.yoin.ui.memories.rememberMemoriesHostPose
+import com.gpo.yoin.ui.memories.rememberMemoryAlbumOpen
 import com.gpo.yoin.ui.memories.rememberMemorySwitchGate
 import com.gpo.yoin.ui.memories.toPlaybackActivityContext
 import com.gpo.yoin.ui.navigation.back.OverlayChromeVisibility
@@ -2522,38 +2522,6 @@ private fun markDetailClick(route: DetailPaneRoute, via: String) {
     }
     YoinPerf.detailClick(kind, route.entityId, via)
 }
-
-/**
- * [open] for a Memories stamp's album, starting the album's tap-time prefetch first (ui/detail/DetailPrefetch.kt).
- * Remembered per [open] — a lambda the compiler already memoizes on what it captures — so the deck keeps getting
- * the same callback instance across recompositions and can still skip them.
- */
-@Composable
-private fun rememberMemoryAlbumOpen(
-    repository: YoinRepository,
-    accountSwitcher: AccountSwitcherViewModel,
-    switchGate: MemorySwitchGate,
-    open: (MemoryEntry) -> Unit,
-): (MemoryEntry) -> Unit =
-    remember(repository, accountSwitcher, switchGate, open) {
-        { memory ->
-            val go = {
-                repository.prefetchAlbumDetail("${memory.entityProvider}:${memory.entityId}")
-                open(memory)
-            }
-            // Another account's memory: its album is that account's, so switch there first (the deck keeps
-            // the card in view across the switch) and open the album once the account is in use. The first
-            // time, the one-off notice asks before switching.
-            val owner = memory.otherProfile
-            if (owner == null) {
-                go()
-            } else {
-                switchGate.request(owner, memory.title, opensAlbum = true) {
-                    accountSwitcher.switchTo(owner.id, onLanded = go)
-                }
-            }
-        }
-    }
 
 /** How long playing another account's memory track waits for that account's source after the switch. */
 private const val OtherProfileSourceWaitMs = 10_000L

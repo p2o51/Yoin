@@ -81,6 +81,9 @@ class MemoriesViewModel(
     private var refreshJob: Job? = null
     private var seekJob: Job? = null
 
+    /** An account switch is being written onto the painted deck ([keepDeckAcrossSwitch]). */
+    private var restampingDeck = false
+
     /**
      * Reviews being saved from a diary's blank page, by [MemoryEntry.stableId]. A draft stays here until the
      * write lands, and stays after a failed one, so the blank page reopens with it.
@@ -123,14 +126,19 @@ class MemoriesViewModel(
 
     init {
         viewModelScope.launch {
+            var left: String? = null
             activeProfileId
-                .collect {
-                    // The deck shows every account's memories, so the card in view stays in view across a
-                    // switch (Go to album on another account's memory switches to it): rebuilt stopped on it.
-                    val shown = shownMemoryId()
-                    deckCoordinator.invalidate()
-                    sessionStore.clearMemories()
-                    if (shown != null) ensureLoadedFocused(shown) else ensureLoaded(force = true)
+                .collect { active ->
+                    // The deck shows every account's memories, so it stays up across a switch to one of its
+                    // cards' accounts (Go to album, or playing a track, on another account's memory).
+                    if (!keepDeckAcrossSwitch(left, active)) {
+                        // Any other switch deals a new deck, stopped on the card in view.
+                        val shown = shownMemoryId()
+                        deckCoordinator.invalidate()
+                        sessionStore.clearMemories()
+                        if (shown != null) ensureLoadedFocused(shown) else ensureLoaded(force = true)
+                    }
+                    left = active
                     refreshNeoDbConfigured()
                 }
         }
@@ -269,6 +277,42 @@ class MemoriesViewModel(
 
     fun refresh() {
         ensureLoaded(force = true)
+    }
+
+    /**
+     * The account in use just became one the painted deck has a card of: keep that deck — same cards, same page,
+     * same `deckRevision` — and only change whose each card is, then refresh it in place. A new deck would fade
+     * out to the spinner and back in under the album page opening at that very moment, the same card doubled over
+     * itself (YOI-157). False (nothing changed) when there is no such deck to keep.
+     */
+    private suspend fun keepDeckAcrossSwitch(left: String?, active: String?): Boolean {
+        val isSwitchToACard = active != null && active != left &&
+            (_uiState.value as? MemoriesUiState.Content)?.memories.orEmpty().any { it.otherProfile?.id == active }
+        if (!isSwitchToACard) return false
+        // Both belong to the account just left.
+        adjacentDeckJob?.cancel()
+        refreshJob?.cancel()
+        restampingDeck = true
+        try {
+            val content = _uiState.value as? MemoriesUiState.Content ?: return false
+            val restamped = deckCoordinator.restampDeck(content.memories, left, active) ?: return false
+            // a load, or an edit to a card, landed meanwhile
+            val latest = _uiState.value as? MemoriesUiState.Content ?: return false
+            if (latest.memories.map(MemoryEntry::sourceActivityId) !=
+                content.memories.map(MemoryEntry::sourceActivityId)
+            ) {
+                return false
+            }
+            val owners = restamped.associate { it.sourceActivityId to it.otherProfile }
+            _uiState.value = latest.copy(
+                memories = latest.memories.map { it.copy(otherProfile = owners[it.sourceActivityId]) },
+                isLoadingAdjacentDeck = false,
+            )
+        } finally {
+            restampingDeck = false
+        }
+        refreshDeckInPlace()
+        return true
     }
 
     /** The card in view (its [MemoryEntry.sourceActivityId]), or null with no deck painted. */
@@ -454,6 +498,7 @@ class MemoriesViewModel(
             // then refresh whatever it painted.
             initialLoadJob?.join()
             adjacentDeckJob?.join()
+            repository.awaitActiveSource(ACTIVE_SOURCE_WAIT_MS)
             val content = _uiState.value as? MemoriesUiState.Content ?: return@launch
             val profileId = activeProfileId.value
             val deckId = sessionState.value.deckId
@@ -549,6 +594,8 @@ class MemoriesViewModel(
         val store = titleStore ?: return
         viewModelScope.launch {
             store.observeTitles().collect { titles ->
+                // Whose each card is isn't known yet; the refresh that follows reads the titles again.
+                if (restampingDeck) return@collect
                 val content = _uiState.value as? MemoriesUiState.Content ?: return@collect
                 val patched = content.memories.map { entry ->
                     // the store follows the account in use; another account's card keeps its own title
