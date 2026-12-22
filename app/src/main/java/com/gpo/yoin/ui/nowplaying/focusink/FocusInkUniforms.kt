@@ -344,7 +344,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     comp.f1("uSideK", lay.sideFeather)
     comp.f1("uFlowK", lay.flowTear)
     comp.f2("uSubj", input.coverCut.k, input.coverCut.f)
-    val bed = if (lay.edges[3] > 0f && input.frame.edgeFade <= 0f) focusInkBed(input.lines) else null
+    val bed = if (lay.edges[3] > 0f && input.frame.edgeFade <= 0f) focusInkBed(input.lines, input.frame) else null
     if (bed == null) {
         comp.f4("uBed", 0f, 1f, 0f, 0f)
     } else {
@@ -476,17 +476,20 @@ private fun focusSeen(l: FocusLineState): Float =
  * from just above the first line there is to read; it follows the lines as they move, and lets go of a leaving one as
  * that dries. Null: no lines.
  */
-internal fun focusInkBed(lines: List<FocusLineState>): FloatArray? {
+internal fun focusInkBed(lines: List<FocusLineState>, frame: FocusLyricFrame): FloatArray? {
     var top = Float.NaN
     var strength = 0f
     // from the lowest up: each line lifts the bed to itself as far as it is there to be read
     for (l in lines.asReversed()) {
-        val there = focusSeen(l)
+        // (a leaving line is gone within a few frames; the bed lets go of it at the pace it dries)
+        val there = if (l.exitOn) focusSeen(l.copy(opacityIn = 1f)) else focusSeen(l)
         if (there <= 0f) continue
         top = if (top.isNaN()) l.y else minOf(top, top + (l.y - top) * there)
         strength = maxOf(strength, there)
     }
     if (top.isNaN()) return null
+    // (a line gliding away takes no more of the cover along than the lines may stand on)
+    if (frame.topGone.isFinite()) top = maxOf(top, minOf(frame.winTop, frame.topGone + FocusLeaveFade))
     val whole = top - FocusBedMargin
     return floatArrayOf(whole - FocusBedFeather, whole, FocusBedDepth * strength)
 }

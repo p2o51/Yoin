@@ -218,7 +218,7 @@ internal fun PlaybackControls(
         // first gives up its side padding, then every control steps 56 → 48.
         // The play-mode button is measured before the transport group, so it is
         // never the one that gets cut.
-        BoxWithConstraints(modifier = modifier.fillMaxWidth().graphicsLayer { alpha = 1f - away }) {
+        BoxWithConstraints(modifier = modifier.fillMaxWidth().graphicsLayer { alpha = focusKeysAlpha(away) }) {
             val fit = rememberPlaybackControlsFit(
                 maxWidth = maxWidth,
                 controlSize = controlSize,

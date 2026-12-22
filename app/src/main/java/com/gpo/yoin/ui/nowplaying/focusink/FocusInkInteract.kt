@@ -378,7 +378,11 @@ fun focusSeekLines(lines: List<FocusLineState>, glide: FocusSeekGlide?, enDur: D
     for (g in glide.ghosts) {
         if (g.index in present) continue
         val y = g.y + glide.dist * eS
-        out += g.copy(y = y, yCenter = y + (g.yCenter - g.y), entryOp = g.entryOp * fade, moving = true)
+        // (no longer the line being sung: it has no room of its own, and no ground)
+        out += g.copy(
+            rel = if (g.rel == 0) -1 else g.rel, cur = g.cur * fade,
+            y = y, yCenter = y + (g.yCenter - g.y), entryOp = g.entryOp * fade, moving = true,
+        )
     }
     return out
 }

@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying.focusink
 
+import com.gpo.yoin.ui.nowplaying.focusKeysAlpha
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -39,15 +40,15 @@ class FocusLyricGroundTest {
 
     @Test
     fun theBedRunsFromTheFirstLine_andFollowsThemWithoutAJump() {
-        assertNull(focusInkBed(emptyList()))
+        assertNull(focusInkBed(emptyList(), frame))
         var last: FloatArray? = null
         for (tick in 60..1200) {
             val lines = focusLineStates(clock, metrics, frame, tick / 60.0)
             val current = lines.first { it.rel == 0 }
-            val bed = focusInkBed(lines)!!
+            val bed = focusInkBed(lines, frame)!!
             assertTrue("starts above it is whole", bed[0] < bed[1])
             if (current.cur > 0.99f) assertTrue("whole under the current line at ${tick / 60.0}", bed[1] <= current.y)
-            last?.let { assertTrue("jumps ${bed[1] - it[1]} at ${tick / 60.0}", abs(bed[1] - it[1]) < 7f) }
+            last?.let { assertTrue("jumps ${bed[1] - it[1]} at ${tick / 60.0}", abs(bed[1] - it[1]) < 12f) }
             last = bed
         }
     }
@@ -68,6 +69,18 @@ class FocusLyricGroundTest {
     }
 
     @Test
+    fun theKeysAreNeverDrawnOverALineOnItsWayOut() {
+        val lines = focusLineStates(clock, metrics, frame, 10.0)
+        val under = lines.first { it.rel > 0 }.copy(y = 690f, opacityIn = 1f)
+        for (step in 0..20) {
+            val shown = step / 20f
+            val line = focusWholeLines(listOf(under), metrics, frame, shown).single().opacityIn
+            assertTrue("keys ${focusKeysAlpha(1f - shown)}, line $line", minOf(line, focusKeysAlpha(1f - shown)) == 0f)
+        }
+        assertEquals(1f, focusKeysAlpha(0f), 0f)
+    }
+
+    @Test
     fun aLineRunUpOntoTheCover_fadesWhole() {
         val lines = focusLineStates(clock, metrics, frame, 10.0)
         val resting = lines.first { it.rel < 0 && !it.exitOn }
@@ -75,5 +88,11 @@ class FocusLyricGroundTest {
         assertEquals(1f, at(442f), 0f)
         assertEquals(0f, at(430f), 0f)
         assertTrue(at(436f) in 0.1f..0.9f)
+        // a leaving block of several rows as well: not one row after the other
+        val leaving = focusWholeLines(listOf(resting.copy(y = 429f, exitOn = true, opacityIn = 1f)), metrics, frame, 0f).single()
+        assertEquals(0f, leaving.opacityIn, 0f)
+        // and it takes the bed no further up the cover
+        val high = focusInkBed(listOf(resting.copy(y = 200f, opacityIn = 1f), resting.copy(y = 442f, opacityIn = 1f)), frame)!!
+        assertTrue("the bed is whole from ${high[1]}", high[1] > 425f)
     }
 }

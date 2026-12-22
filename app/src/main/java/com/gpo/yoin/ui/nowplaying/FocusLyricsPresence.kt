@@ -61,6 +61,14 @@ internal fun focusPortraitInset(linePresence: Float): Float =
 internal fun focusIdleAmount(idle: Float, pose: Float): Float =
     minOf(idle, pose).coerceIn(0f, 1f)
 
+/**
+ * How much of the keys shows with the transport this far [away]: they come in once the lyrics have begun to make room,
+ * and are gone before those take it back, so a line and a key are never drawn over each other.
+ */
+internal fun focusKeysAlpha(away: Float): Float = ((1f - away - FocusKeysAfter) / (1f - FocusKeysAfter)).coerceIn(0f, 1f)
+
+private const val FocusKeysAfter = 0.3f
+
 private fun lerpD(a: Dp, b: Dp, t: Float): Dp = a + (b - a) * t
 
 /** The column's pose part way between [a] (no lyrics) and [b] (lyrics). */

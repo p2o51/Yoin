@@ -277,7 +277,13 @@ class FocusInkTransportClearanceTest {
     private fun assertNoSlicedLineWhileMoving(what: String, clock: FocusSongClock, metrics: List<FocusLineMetric>, frame: FocusLyricFrame) {
         val limit = frame.row1 - FocusInkParams.LyricCutGap.toFloat()
         val keys = frame.row1 - 2f
+        // (a tall line with the controls up: the cover's foot gives way by this much)
+        val give = metrics.indices.maxOf { focusLineRoom(clock, metrics, frame, clock.startSec(it) + 2.5, 1f).coverGive }
         fun check(at: String, lines: List<FocusLineState>, shown: Float) {
+            for (l in lines) {
+                if (!frame.topGone.isFinite() || l.rel == 0 || l.opacityIn * l.entryOp < 0.02f) continue
+                assertTrue("$what, $at: line ${l.index} (${l.opacityIn}) runs onto the cover, ${l.y}", l.y >= frame.topGone - give - 0.5f || frame.edgeFade > 0f)
+            }
             if (shown < 0.3f) return
             for (l in lines) {
                 if (l.exitOn || l.opacityIn * l.entryOp < 0.02f) continue
