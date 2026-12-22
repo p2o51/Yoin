@@ -107,7 +107,7 @@ class TipSteppedScenesTest {
 
         // 2. The sheet: a link pasted, kept (the share sheet's receipt).
         assertTrue(advanceUntil(8_000) { captionShown(R.string.tip_inbox_step_2) })
-        assertTrue("the sheet", advanceUntil(9_000) { shown(context.getString(R.string.inbox_sheet_paste)) })
+        assertTrue("the sheet", advanceUntil(9_000) { shown(context.getString(R.string.inbox_add_text_hint)) })
         assertTrue("kept", advanceUntil(11_000) { shown(context.getString(R.string.share_inbox_saved)) })
 
         // 3. A row opened: its accounts.

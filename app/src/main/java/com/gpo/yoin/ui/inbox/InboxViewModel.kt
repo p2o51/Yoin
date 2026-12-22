@@ -11,6 +11,7 @@ import com.gpo.yoin.data.inbox.InboxDedupe
 import com.gpo.yoin.data.inbox.InboxDraft
 import com.gpo.yoin.data.inbox.InboxEntry
 import com.gpo.yoin.data.inbox.InboxKind
+import com.gpo.yoin.data.inbox.InboxKnownMatch
 import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
@@ -25,11 +26,14 @@ import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.inbox.image.ImageSong
 import com.gpo.yoin.data.inbox.image.InboxImages
+import com.gpo.yoin.data.inbox.image.InboxPictureCode
+import com.gpo.yoin.data.inbox.image.InboxPictureCodeReader
 import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.openin.OpenInWay
 import com.gpo.yoin.data.openin.MusicLinkMetadata
+import com.gpo.yoin.data.recognition.AudioFileRecognizer
 import com.gpo.yoin.data.recognition.RecognitionError
 import com.gpo.yoin.data.recognition.RecognitionState
 import com.gpo.yoin.data.recognition.RecognizeLog
@@ -39,11 +43,11 @@ import com.gpo.yoin.data.recognition.SongRecognizer
 import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.shared.openin.YoinMusicLink
-import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.shared.openin.YoinTextSongListParser
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
+import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -60,6 +64,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -96,8 +101,6 @@ class InboxViewModel internal constructor(
     private val shareLink: (String) -> StateFlow<ShareToInboxState> = { MutableStateFlow(ShareToInboxState.NoLink(it)) },
     /** The kept link's 在 Yoin 中打开 (Open in Yoin's routing for kept links, as the share sheet's). */
     private val openSharedLink: suspend (YoinMusicLink, MusicLinkMetadata?) -> OpenInWay? = { _, _ -> null },
-    /** The services turned off in Magic links (by name): left out of the sheet's "links from …" line. */
-    disabledLinkServices: Flow<Set<String>> = flowOf(emptySet()),
     /** Live progress of any shared Inbox playlist currently auto-matching. */
     activePlaylistMatch: StateFlow<InboxPlaylistMatchProgress?> = MutableStateFlow(null),
     /** Shared Inbox playlist entry ids currently queued or running in the auto-matcher. */
@@ -116,6 +119,20 @@ class InboxViewModel internal constructor(
     private val sweepFiles: (delayMs: Long) -> Unit = {},
     /** Pictures put in from the drop area (YOI-97): 选图片's picks, a pasted picture. Null: not kept. */
     private val keepImages: (suspend (List<InboxImages.SharedImage>, InboxOrigin) -> List<InboxImages.Imported>)? = null,
+    /**
+     * The songs typed or pasted words name (YOI-146: [InboxImages.songsInText], the pictures' own path); null (or a
+     * throw) when the look-up didn't go through: Gemini Nano waits for Yoin on screen, or no account answered in
+     * time. Null: words are only searched for.
+     */
+    private val songsInText: (suspend (String) -> List<ImageSong>?)? = null,
+    /** A photo's or a picked picture's code, read before it is kept (YOI-146: tide code, then album barcode). */
+    private val pictureCodes: InboxPictureCodeReader = InboxPictureCodeReader.None,
+    /** Library's search for words no song was found for (as the picture page's Yoin 搜索). */
+    private val searchInYoin: (String) -> Unit = {},
+    /** An audio file picked in the sheet's 文件 (YOI-146), kept as one shared in is. */
+    private val keepAudio: ((InboxAudioFiles.SharedAudio) -> StateFlow<ShareToInboxState>)? = null,
+    /** 识别 on an entry's own audio file; null where the build has no recognizer for files. */
+    private val fileRecognizer: AudioFileRecognizer? = null,
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -132,7 +149,6 @@ class InboxViewModel internal constructor(
         recognition = container.songRecognition,
         shareLink = container.shareToInbox::share,
         openSharedLink = container.openInCoordinator::openKept,
-        disabledLinkServices = container.openInSettingsStore.disabledServices,
         activePlaylistMatch = container.inboxPlaylistMatcher.active,
         pendingPlaylistIds = container.inboxPlaylistMatcher.pendingEntryIds,
         enqueuePlaylistMatch = container.inboxPlaylistMatcher::enqueue,
@@ -144,6 +160,11 @@ class InboxViewModel internal constructor(
             val importer = container.inboxImages
             images.take(InboxImages.MAX_PER_SHARE).map { importer.import(it, origin, appName = null) }
         },
+        songsInText = { text -> container.inboxImages.songsInText(text) },
+        pictureCodes = com.gpo.yoin.data.inbox.image.InboxPictureCodes(container.appContext),
+        searchInYoin = container.openInCoordinator::searchLibrary,
+        keepAudio = { audio -> container.shareToInbox.shareFiles(listOf(audio), appName = null, label = null) },
+        fileRecognizer = container.songRecognition?.file,
         sweepFiles = { delayMs ->
             container.backgroundScope.launch {
                 delay(delayMs)
@@ -289,16 +310,20 @@ class InboxViewModel internal constructor(
     }
 
     private val _sheet = MutableStateFlow(InboxSheetState())
-    val sheet: StateFlow<InboxSheetState> = combine(_sheet, listedKeys, disabledLinkServices) { sheet, keys, off ->
+    val sheet: StateFlow<InboxSheetState> = combine(_sheet, listedKeys) { sheet, keys ->
         sheet.copy(
-            linkServices = YoinMusicLinkService.entries.filterNot { it.name in off },
             barcode = (sheet.barcode as? InboxBarcodeState.Found)
                 ?.let { it.copy(hit = it.hit.copy(inInbox = it.hit.draftKey() in keys)) }
                 ?: sheet.barcode,
+            text = (sheet.text as? InboxTextState.Found)
+                ?.let { found -> found.copy(hits = found.hits.map { it.copy(inInbox = it.draftKey() in keys) }) }
+                ?: sheet.text,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, InboxSheetState())
 
     private var pasteJob: Job? = null
+    private var textJob: Job? = null
+    private var pictureJob: Job? = null
     private var barcodeJob: Job? = null
     private var recognizeJob: Job? = null
     private var recognizer: SongRecognizer? = null
@@ -500,12 +525,17 @@ class InboxViewModel internal constructor(
     /** The sheet goes (its back, a tap above it, a drag, or a landing done): any listen stops with it. */
     fun closeSheet() {
         pasteJob?.cancel()
+        textJob?.cancel()
+        pictureJob?.cancel()
         barcodeJob?.cancel()
         stopListening()
         // Dismissed mid-flight: the row shows its cover at once rather than waiting for a flight that won't come.
         _landing.update { if (it != null && !it.landed) it.copy(landed = true) else it }
-        _sheet.update { it.copy(open = false, recognize = InboxRecognizeState.Idle, quietHint = false) }
+        _sheet.update { it.copy(open = false, leaving = false, recognize = InboxRecognizeState.Idle, quietHint = false) }
     }
+
+    /** The sheet's work is done (a picture kept, a file in): it sinks, then [closeSheet] once it has gone. */
+    private fun leaveSheet() = _sheet.update { if (it.open) it.copy(leaving = true) else it }
 
     fun showMode(mode: InboxSheetMode) = _sheet.update { it.copy(mode = mode) }
 
@@ -533,9 +563,8 @@ class InboxViewModel internal constructor(
     fun pasteLink(text: String?, fromField: Boolean = false) {
         pasteJob?.cancel()
         val pasted = text?.trim().orEmpty()
-        val noLink = if (fromField) InboxPasteProblem.NoLink else InboxPasteProblem.ClipboardHasNoLink
         if (pasted.isEmpty()) {
-            _sheet.update { it.copy(pasteField = true, pasteProblem = noLink.takeUnless { fromField }) }
+            _sheet.update { it.copy(pasteField = true, pasteProblem = InboxPasteProblem.ClipboardEmpty.takeUnless { fromField }) }
             return
         }
         pasteJob = viewModelScope.launch {
@@ -549,12 +578,12 @@ class InboxViewModel internal constructor(
                     when (shared) {
                         ShareToInboxState.Saving -> Unit
                         is ShareToInboxState.NoLink -> {
-                            // No link, but a song list (#yoin:#120): the confirm page instead of the field's "no link".
+                            // No link, but a song list (#yoin:#120): the confirm page; other words, the songs they name.
                             val draft = textListDraft(shared.text)
                             if (draft != null) {
                                 _sheet.update { it.copy(mode = InboxSheetMode.TextList, textList = draft, pasteField = false, pasteProblem = null) }
                             } else {
-                                _sheet.update { it.copy(pasteField = true, pasteProblem = noLink) }
+                                readText(shared.text)
                             }
                         }
                         is ShareToInboxState.Kept -> _sheet.update {
@@ -619,30 +648,231 @@ class InboxViewModel internal constructor(
         viewModelScope.launch { openSharedLink(link, kept.metadata)?.let { leftOver(kept.entryId, it) } }
     }
 
-    /** Adds a barcode result (the sheet stays, the result reading 已在收件箱). */
-    fun add(hit: InboxHitUi) {
-        viewModelScope.launch { coordinator.add(hit.draft) }
+    // ── Words typed or pasted (YOI-146) ─────────────────────────────────────────────────────────────
+
+    /**
+     * Words that were no link and no song list: the songs they name, picked out as a picture's text is (Gemini Nano,
+     * else the AI service in Settings, else the rules) and looked for in every account; the sheet lists them to add.
+     * None found: Library's search for the words is offered. The look-up not gone through (no account answered, or
+     * not in time) is no "none found": the sheet says it couldn't connect, with 重试 ([retryTyped]).
+     */
+    private fun readText(text: String) {
+        textJob?.cancel()
+        _sheet.update { it.copy(mode = InboxSheetMode.Text, text = InboxTextState.Reading(text), pasteField = false, pasteProblem = null) }
+        val read = songsInText
+        textJob = viewModelScope.launch {
+            val songs = if (read == null) {
+                emptyList()
+            } else {
+                try {
+                    read(text)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            val active = activeProfileId.value
+            val source = activeSource.value
+            val hits = songs.orEmpty()
+                .filter { it.found || it.state == ImageSong.REVIEW }
+                .sortedByDescending { it.found }
+                .take(MAX_TEXT_HITS)
+                .map { typedHit(it, active, source) }
+            val next = when {
+                songs == null -> InboxTextState.Failed(text)
+                hits.isEmpty() -> InboxTextState.None(text)
+                else -> InboxTextState.Found(text, hits)
+            }
+            _sheet.update { if (it.mode != InboxSheetMode.Text) it else it.copy(text = next) }
+        }
     }
 
-    /** A barcode read off an album: its release, as an album to add. */
-    fun onBarcode(code: String) {
-        barcodeJob?.cancel()
-        _sheet.update { it.copy(mode = InboxSheetMode.Barcode, barcode = InboxBarcodeState.Looking(code)) }
-        barcodeJob = viewModelScope.launch {
-            val release = try {
-                barcodeLookup(code)
+    /** 重试 after a look-up that didn't go through: the same words asked again. */
+    fun retryTyped() {
+        val failed = _sheet.value.text as? InboxTextState.Failed ?: return
+        readText(failed.text)
+    }
+
+    /** No song in the words: Library's search for them (the sheet goes). */
+    fun searchTyped() {
+        val words = when (val text = _sheet.value.text) {
+            is InboxTextState.None -> text.text
+            is InboxTextState.Found -> text.text
+            is InboxTextState.Failed -> text.text
+            else -> return
+        }
+        closeSheet()
+        searchInYoin(words.trim())
+    }
+
+    /** Back from the words' songs to the ways in, the words still in the field. */
+    fun backToPick() {
+        textJob?.cancel()
+        _sheet.update { it.copy(mode = InboxSheetMode.Pick, text = InboxTextState.Idle) }
+    }
+
+    private fun typedHit(song: ImageSong, active: String?, source: MusicSource?): InboxHitUi {
+        val title = song.title ?: song.candidateTitle
+        val artist = song.artist ?: song.candidateArtist.orEmpty()
+        val profileId = song.profileId
+        val provider = song.provider
+        val mediaId = song.mediaId
+        val draft = InboxDraft(
+            kind = InboxKind.Song,
+            title = title,
+            artist = artist,
+            album = song.album,
+            artworkUrl = (song.coverKey?.let(CoverRef::fromStorageKey) as? CoverRef.Url)?.url,
+            coverKey = song.coverKey?.takeIf { CoverRef.fromStorageKey(it) !is CoverRef.Url },
+            coverProfileId = profileId,
+            durationSec = song.durationSec,
+            origin = InboxOrigin.Typed,
+            originProvider = provider,
+            originId = mediaId,
+            known = if (profileId != null && provider != null && mediaId != null && song.found) {
+                InboxKnownMatch(profileId, InboxMatch(provider, InboxMatch.State.Found(mediaId = mediaId, title = title, detail = song.album)))
+            } else {
+                null
+            },
+        )
+        return InboxHitUi(
+            key = "typed:${song.key}",
+            kind = InboxKind.Song,
+            title = title,
+            line = listOfNotNull(artist.takeIf(String::isNotBlank), song.album).joinToString(" · "),
+            coverUrl = songCover(song, active, source),
+            inInbox = false,
+            draft = draft,
+        )
+    }
+
+    // ── Pictures and files from the sheet (YOI-146) ─────────────────────────────────────────────────
+
+    /**
+     * A photo just taken ([InboxOrigin.Camera]) or pictures picked ([InboxOrigin.Picked]). One picture is read for a
+     * code first — a tide code, then an album's barcode, whose album the sheet then shows as a scan's was; otherwise
+     * (or several pictures) they are kept as pictures, their songs read after, and the sheet goes.
+     */
+    fun takePictures(images: List<InboxImages.SharedImage>, origin: InboxOrigin) {
+        if (images.isEmpty()) return
+        pictureJob?.cancel()
+        val single = images.singleOrNull()
+        if (single == null) {
+            keepPictures(images, origin)
+            leaveSheet()
+            return
+        }
+        _sheet.update { it.copy(mode = InboxSheetMode.Picture) }
+        pictureJob = viewModelScope.launch {
+            val code = try {
+                pictureCodes.read(single)
             } catch (c: CancellationException) {
                 throw c
             } catch (_: Exception) {
                 null
             }
-            val next = if (release == null) {
-                InboxBarcodeState.None(code)
+            when (code) {
+                is InboxPictureCode.Barcode -> onBarcode(code.code, origin)
+                // The tide code's look-up isn't on main yet (draft PR #673): kept as a picture meanwhile.
+                is InboxPictureCode.Tide, null -> {
+                    keepPictures(images, origin)
+                    _sheet.update { if (it.mode == InboxSheetMode.Picture) it.copy(mode = InboxSheetMode.Pick) else it }
+                    leaveSheet()
+                }
+            }
+        }
+    }
+
+    /**
+     * An audio file picked in 文件: kept as one shared in is (copied in, its tags read; it plays at once), the sheet
+     * goes and the Inbox opens its row, the file's page (play, 改名, 识别).
+     */
+    fun keepAudioFile(audio: InboxAudioFiles.SharedAudio) {
+        val keep = keepAudio ?: return
+        viewModelScope.launch {
+            val kept = keep(audio).first { it !is ShareToInboxState.Saving }
+            when (kept) {
+                is ShareToInboxState.Kept -> {
+                    leaveSheet()
+                    reveal(kept.entryId)
+                }
+                else -> notices.post(AppNotice(UiText.Res(R.string.inbox_add_file_failed)))
+            }
+        }
+    }
+
+    /** Where each file's 识别 is, by entry id. */
+    val fileRecognition: StateFlow<Map<String, InboxFileRecognition>> get() = _fileRecognition
+    private val _fileRecognition = MutableStateFlow<Map<String, InboxFileRecognition>>(emptyMap())
+
+    /** 识别 is offered on files: the build has a recognizer that reads them. */
+    val canRecognizeFiles: Boolean get() = fileRecognizer != null
+
+    /**
+     * 识别 on [id]'s own audio file: a short excerpt matched as a listen is; found, the entry takes the song's title
+     * and artist and is looked for again in every account (as 改名 does), so it matches the song there.
+     */
+    fun recognizeFile(id: String) {
+        val recognizer = fileRecognizer ?: return
+        if (_fileRecognition.value[id] == InboxFileRecognition.Working) return
+        _fileRecognition.update { it + (id to InboxFileRecognition.Working) }
+        viewModelScope.launch {
+            val file = coordinator.repository.original(id)?.filePath?.let(::File)?.takeIf(File::exists)
+            val answer = if (file == null) {
+                RecognitionState.Error(RecognitionError.Microphone)
             } else {
-                InboxBarcodeState.Found(code, barcodeHit(code, release))
+                try {
+                    recognizer.recognize(file)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: Exception) {
+                    RecognitionState.Error(RecognitionError.Unavailable)
+                }
+            }
+            val next = when (answer) {
+                is RecognitionState.Match -> {
+                    coordinator.rename(id, answer.track.title, answer.track.artist)
+                    InboxFileRecognition.Matched
+                }
+                RecognitionState.NoMatch -> InboxFileRecognition.NoMatch
+                is RecognitionState.Error -> if (answer.reason == RecognitionError.Network) InboxFileRecognition.Offline else InboxFileRecognition.Failed
+                else -> InboxFileRecognition.Failed
+            }
+            _fileRecognition.update { it + (id to next) }
+        }
+    }
+
+    /** Adds a barcode result (the sheet stays, the result reading 已在收件箱). */
+    fun add(hit: InboxHitUi) {
+        viewModelScope.launch { coordinator.add(hit.draft) }
+    }
+
+    /**
+     * A barcode read off an album ([origin]: the picture's, a photo or 选图片's pick): its release, as an album to add.
+     * MusicBrainz not reached (offline, timed out, a server error) is no "no album": [InboxBarcodeState.Failed], with
+     * 重试 ([retryBarcode]).
+     */
+    fun onBarcode(code: String, origin: InboxOrigin? = _sheet.value.barcodeOrigin) {
+        barcodeJob?.cancel()
+        _sheet.update { it.copy(mode = InboxSheetMode.Barcode, barcode = InboxBarcodeState.Looking(code), barcodeOrigin = origin) }
+        barcodeJob = viewModelScope.launch {
+            val next = try {
+                val release = barcodeLookup(code)
+                if (release == null) InboxBarcodeState.None(code) else InboxBarcodeState.Found(code, barcodeHit(code, release))
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                InboxBarcodeState.Failed(code)
             }
             _sheet.update { it.copy(barcode = next) }
         }
+    }
+
+    /** 重试 after MusicBrainz couldn't be reached: the same code looked up again. */
+    fun retryBarcode() {
+        val failed = _sheet.value.barcode as? InboxBarcodeState.Failed ?: return
+        onBarcode(failed.code)
     }
 
     // ── 听歌识曲 ─────────────────────────────────────────────────────────────────────────────────────
@@ -906,6 +1136,9 @@ class InboxViewModel internal constructor(
 
     internal companion object {
         const val COVER_PX = 256
+
+        /** At most this many of the songs typed words name are listed. */
+        const val MAX_TEXT_HITS = 5
 
         /** How long typing rests before the pictures' words are asked. */
         const val SEARCH_SETTLE_MS = 150L

@@ -44,6 +44,8 @@ import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import com.gpo.yoin.R
+import com.gpo.yoin.shared.tokens.YoinTokens
+import com.gpo.yoin.ui.settings.monogramOf
 import com.gpo.yoin.ui.component.doodle.DoodleInk
 import com.gpo.yoin.ui.component.doodle.DoodleViewBoxHeight
 import com.gpo.yoin.ui.component.doodle.DoodleViewBoxWidth
@@ -192,7 +194,37 @@ internal fun WidgetCover(
     entity: WidgetEntity = WidgetEntity.ALBUM,
     modifier: GlanceModifier = GlanceModifier,
     radius: Dp = 4.dp,
+    // A playlist's name: with no cover, its letter cover (the app's LetterCover.kt, in the widget's theme).
+    letterName: String? = null,
 ) {
+    if (bitmap == null && letterName != null && entity == WidgetEntity.PLAYLIST) {
+        val letter = monogramOf(letterName)
+        val colors = GlanceTheme.colors
+        val (face, ink) = when (YoinTokens.LetterCover.tone(letter)) {
+            0 -> colors.secondaryContainer to colors.onSecondaryContainer
+            1 -> colors.primaryContainer to colors.onPrimaryContainer
+            2 -> colors.tertiaryContainer to colors.onTertiaryContainer
+            else -> colors.secondaryContainer to colors.onSecondaryContainer
+        }
+        Box(
+            modifier = modifier.size(size).widgetPanel(face, radius)
+                .then(description?.let { said -> GlanceModifier.semantics { contentDescription = said } } ?: GlanceModifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (letter.isEmpty()) {
+                Image(
+                    provider = ImageProvider(SymbolsR.drawable.ic_yoin_playlist),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(ink),
+                    modifier = GlanceModifier.size(size * YoinTokens.LetterCover.GLYPH_FRACTION.toFloat()),
+                )
+            } else {
+                val letterSize = (size.value * YoinTokens.LetterCover.LETTER_FRACTION).toFloat().sp
+                Text(letter, maxLines = 1, style = widgetText(ink, letterSize, FontWeight.Medium))
+            }
+        }
+        return
+    }
     if (bitmap == null) {
         Box(
             modifier = modifier.size(size).widgetPanel(GlanceTheme.colors.surfaceVariant, if (entity == WidgetEntity.ARTIST) size / 2 else radius),
@@ -446,7 +478,7 @@ private fun CpWide(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt)
             ) {
                 ui.recents.take(shelfCount).forEachIndexed { i, item ->
                     if (i > 0) Spacer(modifier = GlanceModifier.defaultWeight())
-                    WidgetCover(art.recents.getOrNull(i), shelfCover, "recent:${item.id}", bitmaps, item.title, item.entity, GlanceModifier.clickable(openRecent(context, item)))
+                    WidgetCover(art.recents.getOrNull(i), shelfCover, "recent:${item.id}", bitmaps, item.title, item.entity, GlanceModifier.clickable(openRecent(context, item)), letterName = item.title)
                 }
                 if (ui.recents.size < shelfCount) Spacer(modifier = GlanceModifier.defaultWeight())
             }
@@ -499,7 +531,7 @@ private fun CpLarge(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt
                     ui.recents.take(count).forEachIndexed { i, item ->
                         if (i > 0) Spacer(modifier = GlanceModifier.defaultWeight())
                         Column(modifier = GlanceModifier.width(shelfCover).clickable(openRecent(context, item))) {
-                            WidgetCover(art.recents.getOrNull(i), shelfCover, "recent:${item.id}", bitmaps, null, item.entity)
+                            WidgetCover(art.recents.getOrNull(i), shelfCover, "recent:${item.id}", bitmaps, null, item.entity, letterName = item.title)
                             Spacer(modifier = GlanceModifier.height(5.dp))
                             Text(item.title, maxLines = 1, style = widgetText(GlanceTheme.colors.onSecondaryContainer, 12.sp))
                         }

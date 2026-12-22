@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -36,7 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -44,7 +44,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -64,6 +63,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLocale
@@ -91,7 +92,10 @@ import com.gpo.yoin.shared.playlist.PlaylistPickerSort
 import com.gpo.yoin.shared.playlist.PlaylistPicks
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
+import com.gpo.yoin.ui.component.LetterCoverFace
 import com.gpo.yoin.ui.component.MetaGroup
+import com.gpo.yoin.ui.component.rememberLetterCoverColors
+import com.gpo.yoin.ui.settings.monogramOf
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.MorphProgressShape
 import com.gpo.yoin.ui.component.YoinDropdownMenu
@@ -101,6 +105,8 @@ import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.sheetScrollEdge
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.newname.NewNameKind
+import com.gpo.yoin.ui.newname.NewNameSheet
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -167,7 +173,8 @@ fun PlaylistPickerSheet(state: PlaylistPickerUiState, actions: PlaylistPickerAct
             actions = PlaylistPickerActions(
                 onToggle = { haptics.performTick(); actions.onToggle(it) },
                 onToggleLiked = { haptics.performTick(); actions.onToggleLiked() },
-                onNewPlaylist = { haptics.performConfirm(); actions.onNewPlaylist(it) },
+                // No haptic here: the naming sheet gives its own on 创建.
+                onNewPlaylist = actions.onNewPlaylist,
                 onUnstageNew = { haptics.performTick(); actions.onUnstageNew(it) },
                 onQuery = actions.onQuery,
                 onSort = actions.onSort,
@@ -181,8 +188,9 @@ fun PlaylistPickerSheet(state: PlaylistPickerUiState, actions: PlaylistPickerAct
 @Composable
 internal fun PlaylistPickerContent(state: PlaylistPickerUiState, actions: PlaylistPickerActions, modifier: Modifier = Modifier) {
     var naming by rememberSaveable { mutableStateOf(false) }
+    val newPlaylistFocus = remember { FocusRequester() }
     Column(modifier = modifier) {
-        TitleRow(state, onNewPlaylist = { naming = true })
+        TitleRow(state, newPlaylistFocus = newPlaylistFocus, onNewPlaylist = { naming = true })
         state.note?.let { note ->
             // Said here, not on a snackbar: one shown as the sheet opens sits behind it.
             Text(
@@ -206,8 +214,11 @@ internal fun PlaylistPickerContent(state: PlaylistPickerUiState, actions: Playli
         }
     }
     if (naming) {
-        NewPlaylistDialog(
-            initial = state.query.trim(),
+        // Named the way Library's 新建播放列表 is (YOI-146 A); what was typed in the search starts the name.
+        NewNameSheet(
+            kind = NewNameKind.Playlist,
+            initialName = state.query.trim(),
+            returnFocus = newPlaylistFocus,
             onDismiss = { naming = false },
             onCreate = { name ->
                 naming = false
@@ -279,7 +290,7 @@ private fun LazyListScope.pickerItems(state: PlaylistPickerUiState, actions: Pla
  * loading indicator just right of it while Saved in is still being read, and New playlist at the end.
  */
 @Composable
-private fun TitleRow(state: PlaylistPickerUiState, onNewPlaylist: () -> Unit) {
+private fun TitleRow(state: PlaylistPickerUiState, newPlaylistFocus: FocusRequester, onNewPlaylist: () -> Unit) {
     val checkingLabel = stringResource(R.string.cmp_playlist_checking)
     Row(
         modifier = Modifier
@@ -312,7 +323,7 @@ private fun TitleRow(state: PlaylistPickerUiState, onNewPlaylist: () -> Unit) {
         }
         Spacer(Modifier.weight(1f))
         if (state.canCreate) {
-            TextButton(onClick = onNewPlaylist, modifier = Modifier.handPointer()) {
+            TextButton(onClick = onNewPlaylist, modifier = Modifier.focusRequester(newPlaylistFocus).handPointer()) {
                 Icon(YoinSymbols.Add, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.cmp_playlist_new), style = MaterialTheme.typography.titleSmall)
@@ -467,7 +478,7 @@ private fun PlaylistRow(row: PlaylistPickerRow, picks: PlaylistPicks, onToggle: 
         pending = picks.isPending(row.key),
         onToggle = onToggle,
         modifier = modifier,
-    ) { PlaylistCover(row.coverUrl) }
+    ) { PlaylistCover(row.coverUrl, row.name) }
 }
 
 @Composable
@@ -565,7 +576,7 @@ private fun ToggleRow(
 }
 
 @Composable
-private fun PlaylistCover(url: String?) {
+private fun PlaylistCover(url: String?, name: String) {
     var failed by remember(url) { mutableStateOf(false) }
     Box(
         modifier = Modifier
@@ -583,7 +594,15 @@ private fun PlaylistCover(url: String?) {
                 onError = { failed = true },
             )
         } else {
-            Icon(YoinSymbols.Playlist, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            // No artwork: the playlist's letter cover, as Library shows it (LetterCover.kt).
+            val colors = rememberLetterCoverColors(name)
+            LetterCoverFace(
+                letter = remember(name) { monogramOf(name) },
+                face = colors.face,
+                ink = colors.ink,
+                glyph = YoinSymbols.Playlist,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }
@@ -652,37 +671,6 @@ private fun PickerToggleMark(on: Boolean, pending: Boolean) {
             )
         }
     }
-}
-
-@Composable
-private fun NewPlaylistDialog(initial: String, onDismiss: () -> Unit, onCreate: (String) -> Unit) {
-    var name by rememberSaveable { mutableStateOf(initial) }
-    val valid = name.trim().isNotEmpty()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.cmp_playlist_new_title)) },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.cmp_playlist_name_label)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (valid) onCreate(name.trim()) }),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onCreate(name.trim()) },
-                enabled = valid,
-                modifier = Modifier.handPointer(enabled = valid),
-            ) { Text(stringResource(R.string.cmp_playlist_create)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.handPointer()) { Text(stringResource(R.string.cmp_playlist_cancel)) }
-        },
-    )
 }
 
 /** "Updated today / yesterday / 3 days ago / last week / in November" (the Mac's `updatedLabel`). */

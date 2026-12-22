@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
+import com.gpo.yoin.ui.settings.monogramOf
 import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -174,7 +175,7 @@ internal fun ExpressiveSectionPanel(
     }
 }
 
-/** The type icon [ExpressiveMediaArtwork] shows with no artwork, or under a failed one. */
+/** The type icon (or letter cover) [ExpressiveMediaArtwork] shows with no artwork, or under a failed one. */
 internal const val ARTWORK_FALLBACK_TAG = "artworkFallback"
 
 /** What an [ExpressiveMediaArtwork] last showed: the icon for no url ([hadNoModel]), or a url's artwork. */
@@ -200,6 +201,9 @@ internal fun ExpressiveMediaArtwork(
     requestSizePx: Int? = null,
     reveal: ArtworkReveal = ArtworkReveal.Crossfade,
     revealDirection: Int = 1,
+    // A playlist's (or Blend's) name: with no artwork, or under a failed one, its letter cover (LetterCover.kt)
+    // stands in for [fallbackIcon], which is then drawn only for a name with no letter. Null: the icon alone.
+    fallbackName: String? = null,
 ) {
     val artworkModifier = if (interactionSource != null) {
         modifier.elasticPress(interactionSource)
@@ -238,7 +242,7 @@ internal fun ExpressiveMediaArtwork(
         shadowElevation = shadowElevation,
         border = border,
     ) {
-        if (LocalInspectionMode.current) {
+        if (LocalInspectionMode.current && (artworkModel != null || fallbackName == null)) {
             Image(
                 painter = painterResource(id = R.drawable.ic_yoin_launcher_foreground),
                 contentDescription = contentDescription,
@@ -246,7 +250,16 @@ internal fun ExpressiveMediaArtwork(
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            if (artworkModel == null || retry.fallbackUnder) {
+            if ((artworkModel == null || retry.fallbackUnder) && fallbackName != null) {
+                val colors = rememberLetterCoverColors(fallbackName)
+                LetterCoverFace(
+                    letter = remember(fallbackName) { monogramOf(fallbackName) },
+                    face = colors.face,
+                    ink = colors.ink,
+                    glyph = fallbackIcon,
+                    modifier = Modifier.fillMaxSize().testTag(ARTWORK_FALLBACK_TAG),
+                )
+            } else if (artworkModel == null || retry.fallbackUnder) {
                 Box(
                     modifier = Modifier.fillMaxSize().testTag(ARTWORK_FALLBACK_TAG),
                     contentAlignment = Alignment.Center,

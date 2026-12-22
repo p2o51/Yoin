@@ -124,6 +124,7 @@ import com.gpo.yoin.ui.inbox.InboxTextListActions
 import com.gpo.yoin.ui.inbox.InboxViewModel
 import com.gpo.yoin.ui.inbox.TakeInboxLaunch
 import com.gpo.yoin.ui.inbox.openKeptElsewhere
+import com.gpo.yoin.ui.inbox.unfocusableWhile
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.CoverRef
@@ -320,18 +321,9 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
         }
     }
     val openCapacity = remember(context) { { context.startActivity(InboxCapacityActivity.intent(context)) } }
-    // 选图片 (YOI-97): the system photo picker, no permission asked; up to the most one share keeps.
-    val pickImages = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(
-            com.gpo.yoin.data.inbox.image.InboxImages.MAX_PER_SHARE,
-        ),
-    ) { uris ->
-        viewModel.keepPictures(
-            uris.map { com.gpo.yoin.data.inbox.image.sharedImageOf(context.contentResolver, it) },
-            com.gpo.yoin.data.inbox.InboxOrigin.Picked,
-        )
-    }
-    TakeInboxLaunch(viewModel, onShowInbox = { selected = true })
+    // The sheet's sources (YOI-146): the camera app, the photo picker and the file picker, no permission asked.
+    val sources = com.gpo.yoin.ui.inbox.rememberInboxAddSources(viewModel)
+    TakeInboxLaunch(viewModel, onShowInbox = { selected = true }, onTakePhoto = { sources.takePhoto?.invoke() })
     val chip = LibraryInboxChip(
         selected = selected,
         full = state.full,
@@ -350,7 +342,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             viewModel.reveal(row.id)
         }
     }
-    return LibraryInboxSlot(chip, found = found, onOpenFound = openFound) { modifier ->
+    return LibraryInboxSlot(chip, found = found, onOpenFound = openFound, sheetOpen = sheet.open) { modifier ->
         InboxPane(
             state = state,
             onAddToLibrary = viewModel::addToLibrary,
@@ -381,13 +373,13 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             InboxAddSheet(
                 state = sheet,
                 onDismiss = viewModel::closeSheet,
-                onPickImages = {
-                    pickImages.launch(
-                        androidx.activity.result.PickVisualMediaRequest(
-                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
-                        ),
-                    )
-                },
+                onPickImages = sources.pickImages,
+                onTakePhoto = sources.takePhoto,
+                onPickAudio = sources.pickAudio,
+                onSearchTyped = viewModel::searchTyped,
+                onBackToPick = viewModel::backToPick,
+                onRetryTyped = viewModel::retryTyped,
+                onRetryBarcode = viewModel::retryBarcode,
                 // A copied picture goes in as one; text (a link, a song list) through the sheet's paste.
                 onPastePicture = { picture ->
                     viewModel.keepPictures(
@@ -397,7 +389,6 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
                 },
                 onPasteText = viewModel::pasteLink,
                 onAdd = viewModel::add,
-                onBarcode = viewModel::onBarcode,
                 onModeChange = viewModel::showMode,
                 onIdentify = viewModel::identify,
                 onMicPermission = viewModel::onMicPermission,
@@ -430,6 +421,9 @@ class LibraryInboxSlot(
     val chip: LibraryInboxChip,
     val found: com.gpo.yoin.ui.inbox.InboxFoundUi? = null,
     val onOpenFound: (com.gpo.yoin.ui.inbox.InboxRowUi, Boolean) -> Unit = { _, _ -> },
+    // The "+" sheet is up: Library's search field takes no focus meanwhile (a hardware key in the sheet's field would
+    // otherwise land focus there, and open search under the sheet).
+    val sheetOpen: Boolean = false,
     val content: @Composable (Modifier) -> Unit,
 )
 
@@ -720,6 +714,7 @@ fun LibraryScreen(
                 chip = slot.chip,
                 found = slot.found,
                 onOpenFound = { row, archived -> leaveSearchAccount { slot.onOpenFound(row, archived) } },
+                sheetOpen = slot.sheetOpen,
                 content = slot.content,
             )
         }
@@ -1245,6 +1240,7 @@ private fun LibraryContentBody(
         Box(
             modifier = Modifier
                 .then(if (avatarInCorner) Modifier.fillMaxWidth() else Modifier)
+                .unfocusableWhile(inbox?.sheetOpen == true)
                 .onFocusChanged { focusState ->
                     if (focusState.hasFocus && pendingHideKeyboard) {
                         inputFocusTick += 1
@@ -1898,37 +1894,6 @@ private fun AlbumGridItem(
     )
 }
 
-@Composable
-internal fun CreatePlaylistDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (name: String) -> Unit,
-) {
-    var name by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.library_playlist_dialog_title)) },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.library_playlist_name_label)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(name.trim()) },
-                enabled = name.trim().isNotEmpty(),
-                modifier = Modifier.handPointer(enabled = name.trim().isNotEmpty()),
-            ) { Text(stringResource(R.string.library_playlist_create)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.handPointer()) { Text(stringResource(R.string.library_playlist_cancel)) }
-        },
-    )
-}
-
 /** One playlist as Library and Search list it; [trailingContent] at the row's end (a picker's add button). */
 @Composable
 internal fun PlaylistListItem(
@@ -1960,6 +1925,7 @@ internal fun PlaylistListItem(
                 modifier = Modifier.size(48.dp).seamDissolve(),
                 shape = YoinArtworkShapes.Thumb,
                 fallbackIcon = YoinSymbols.Playlist,
+                fallbackName = playlist.name,
                 // Full-bleed: the sub-1f fractions were placeholders for the
                 // removed animated backdrop shape and just left ghost margins.
                 fillFraction = 1f,

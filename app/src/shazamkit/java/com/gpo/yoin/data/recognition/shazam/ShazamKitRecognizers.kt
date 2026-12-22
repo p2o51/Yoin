@@ -2,15 +2,18 @@ package com.gpo.yoin.data.recognition.shazam
 
 import android.content.Context
 import com.gpo.yoin.data.recognition.AudioChunk
+import com.gpo.yoin.data.recognition.AudioFileRecognizer
 import com.gpo.yoin.data.recognition.MicrophoneCapture
 import com.gpo.yoin.data.recognition.RecognitionError
 import com.gpo.yoin.data.recognition.RecognitionException
+import com.gpo.yoin.data.recognition.RecognitionState
 import com.gpo.yoin.data.recognition.RecognizeLog
 import com.gpo.yoin.data.recognition.RecognizedTrack
 import com.gpo.yoin.data.recognition.SongRecognizer
 import com.gpo.yoin.data.recognition.StreamResult
 import com.gpo.yoin.data.recognition.StreamingMatcher
 import com.gpo.yoin.data.recognition.StreamingSongRecognizer
+import com.gpo.yoin.data.recognition.decodeAudioExcerpt
 import com.shazam.shazamkit.AudioSampleRateInHz
 import com.shazam.shazamkit.DeveloperToken
 import com.shazam.shazamkit.DeveloperTokenProvider
@@ -40,6 +43,53 @@ object ShazamKitRecognizers {
     /** [developerToken]: Yoin's MusicKit developer JWT (AppleMusicDeveloperTokenProvider.token). */
     fun create(context: Context, developerToken: suspend () -> String): SongRecognizer? =
         StreamingSongRecognizer(MicrophoneCapture(context.applicationContext)) { openSession(developerToken) }
+
+    /**
+     * 识别 on a file (YOI-146): a 12 s excerpt decoded on the device ([decodeAudioExcerpt]), signed by the SDK's
+     * [com.shazam.shazamkit.SignatureGenerator] and matched once on the Shazam catalogue. The file never leaves the
+     * device; only the signature goes to Apple, as with the microphone.
+     */
+    fun createFile(context: Context, developerToken: suspend () -> String): AudioFileRecognizer? = AudioFileRecognizer { file ->
+        val excerpt = decodeAudioExcerpt(file) ?: return@AudioFileRecognizer RecognitionState.Error(RecognitionError.Microphone)
+        try {
+            developerToken()
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            return@AudioFileRecognizer RecognitionState.Error(RecognitionError.Unavailable)
+        }
+        val catalog = ShazamKit.createShazamCatalog(
+            DeveloperTokenProvider { DeveloperToken(runBlocking(Dispatchers.IO) { developerToken() }) },
+        )
+        val generator = when (val made = ShazamKit.createSignatureGenerator(AudioSampleRateInHz.SAMPLE_RATE_48000)) {
+            is ShazamKitResult.Success -> made.data
+            is ShazamKitResult.Failure -> return@AudioFileRecognizer RecognitionState.Error(RecognitionError.Unavailable)
+        }
+        val session = when (val made = ShazamKit.createSession(catalog)) {
+            is ShazamKitResult.Success -> made.data
+            is ShazamKitResult.Failure -> return@AudioFileRecognizer RecognitionState.Error(RecognitionError.Unavailable)
+        }
+        val signature = try {
+            // In chunks as the microphone's would come, each stamped where it sits in the excerpt.
+            var offset = 0
+            while (offset < excerpt.bytes.size) {
+                val length = minOf(FILE_CHUNK_BYTES, excerpt.bytes.size - offset)
+                generator.append(excerpt.bytes.copyOfRange(offset, offset + length), length, offset / 2 * 1000L / excerpt.sampleRate)
+                offset += length
+            }
+            generator.generateSignature()
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            return@AudioFileRecognizer RecognitionState.NoMatch
+        }
+        RecognizeLog.d { "file: ${excerpt.durationMs} ms signed, matching" }
+        when (val answer = session.match(signature).toStreamResult()) {
+            is StreamResult.Match -> RecognitionState.Match(answer.track)
+            StreamResult.NoMatch -> RecognitionState.NoMatch
+            is StreamResult.Failed -> RecognitionState.Error(answer.error)
+        }
+    }
 
     private suspend fun openSession(developerToken: suspend () -> String): StreamingMatcher {
         // Fetched up front, so the SDK's blocking provideDeveloperToken() below reads the provider's cache (it
@@ -106,6 +156,9 @@ internal fun MatchResult.toStreamResult(): StreamResult = when (this) {
         -> StreamResult.NoMatch
     }
 }
+
+/** What one append to the signature generator takes: a tenth of a second of 48 kHz 16-bit mono. */
+private const val FILE_CHUNK_BYTES = 48_000 / 10 * 2
 
 /** Above this |frequencySkew| (a 2% pitch shift) a match waits to be heard again. */
 private const val MaxConfidentSkew = .02f

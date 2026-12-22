@@ -113,6 +113,11 @@ data class InboxImageScreenState(
     val addingAll: Boolean = false,
     /** Playlists can be picked here (the page has the Add to playlist sheet). */
     val canAddAll: Boolean = true,
+    /**
+     * A photo or pick kept as its one song (YOI-146, [com.gpo.yoin.ui.inbox.isSongFirst]): the song leads the page, the
+     * picture a thumbnail beside it (a tap shows it whole).
+     */
+    val songFirst: Boolean = false,
 ) {
     /** The text went to the AI service set up in Settings: the page says so (reading on the device goes unsaid). */
     val textSent: Boolean get() = namesBy == NamesBy.Cloud

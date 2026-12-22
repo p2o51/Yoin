@@ -179,21 +179,38 @@ private fun Workbench(
             }
             return@Column
         }
+        // Kept as its one song (YOI-146): the song leads, the picture a thumbnail that opens it whole.
+        val hero = state.found.firstOrNull()?.takeIf { state.songFirst }
+        var showPicture by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        val picture: @Composable (Dp?) -> Unit = { maxHeight ->
+            if (hero == null) {
+                PictureWithLines(state, maxHeight = maxHeight)
+            } else {
+                SongFirstHeader(hero, state, actions, pictureShown = showPicture, onPicture = { showPicture = !showPicture })
+                AnimatedVisibility(
+                    visible = showPicture,
+                    enter = YoinMotion.expandVertically(role = YoinMotionRole.Expressive) + YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+                    exit = YoinMotion.shrinkVertically(role = YoinMotionRole.Expressive) + YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+                ) {
+                    PictureWithLines(state, maxHeight = maxHeight, modifier = Modifier.padding(top = 12.dp))
+                }
+            }
+        }
         if (wide) {
-            // Side by side: the picture on the start, its songs and tools on the end.
+            // Side by side: the picture (or the song) on the start, its songs and tools on the end.
             Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                    PictureWithLines(state, maxHeight = null)
+                    picture(null)
                 }
                 Column(Modifier.weight(1f).widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                    Panel(state, actions, tools)
+                    Panel(state, actions, tools, leadSong = hero?.key)
                 }
             }
         } else {
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                PictureWithLines(state, maxHeight = 520.dp)
+                picture(520.dp)
                 Spacer(Modifier.height(12.dp))
-                Panel(state, actions, tools)
+                Panel(state, actions, tools, leadSong = hero?.key)
                 Spacer(Modifier.height(24.dp))
             }
         }
@@ -348,7 +365,7 @@ private fun OcrLine.scaled(scale: Float) = Rect(left * scale, top * scale, right
  * comes first.
  */
 @Composable
-private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageActions, tools: ImageTools) {
+private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageActions, tools: ImageTools, leadSong: String? = null) {
     val scheme = MaterialTheme.colorScheme
     StatusLine(state)
     state.clipboardPrompt?.let { words ->
@@ -360,7 +377,8 @@ private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageA
         Spacer(Modifier.height(12.dp))
         ImageToolRow(state, actions, tools)
     }
-    val found = state.found
+    // The song a song-first page leads with is drawn above, not again here.
+    val found = state.found.filterNot { it.key == leadSong }
     val review = state.review
     val notFound = state.notFound
     if (found.isNotEmpty()) {
@@ -391,12 +409,8 @@ private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageA
         Spacer(Modifier.height(12.dp))
         Text(quiet, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
     }
-    // The names read but not looked for (no account could be asked): the names, then the way on.
-    val unlooked = state.unlooked
-    if (unlooked.isNotEmpty()) {
-        Spacer(Modifier.height(8.dp))
-        unlooked.forEach { song -> NotFoundRow(song, actions) }
-    }
+    // The names read but not looked for (no account could be asked): the way on first, where it shows without a
+    // scroll under a tall picture, then the names.
     when (state.lookupTrouble) {
         ImageLookupTrouble.NoAccount -> {
             Spacer(Modifier.height(12.dp))
@@ -411,10 +425,16 @@ private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageA
             Spacer(Modifier.height(4.dp))
             QuietButton(YoinSymbols.Refresh, stringResource(R.string.inbox_image_look_again), onClick = actions::lookAgain)
         }
-        null -> if (state.reading == InboxImageReading.Done && state.songs.isNotEmpty() && found.isEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            QuietButton(YoinSymbols.Refresh, stringResource(R.string.inbox_image_look_again), onClick = actions::lookAgain)
-        }
+        null -> Unit
+    }
+    val unlooked = state.unlooked
+    if (unlooked.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        unlooked.forEach { song -> NotFoundRow(song, actions) }
+    }
+    if (state.lookupTrouble == null && state.reading == InboxImageReading.Done && state.songs.isNotEmpty() && found.isEmpty()) {
+        Spacer(Modifier.height(4.dp))
+        QuietButton(YoinSymbols.Refresh, stringResource(R.string.inbox_image_look_again), onClick = actions::lookAgain)
     }
     if (!wordsFirst) {
         Spacer(Modifier.height(16.dp))
@@ -480,6 +500,83 @@ private val PickHeight = 56.dp
 
 /** About how long the word picker takes to grow open. */
 private const val OPEN_SETTLE_MS = 450L
+
+/**
+ * A song-first page's head (YOI-146): the song found in the photo, large — its cover (a tap plays), name and artist,
+ * 收进资料库, 改 and ✕ — with the picture as a small print beside it; a tap on the print shows the picture whole.
+ */
+@Composable
+private fun SongFirstHeader(
+    song: ImageSongUi,
+    state: InboxImageScreenState,
+    actions: InboxImageActions,
+    pictureShown: Boolean,
+    onPicture: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = rememberYoinHaptics()
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier
+                .size(SongFirstCover)
+                .squeezeClick(label = stringResource(R.string.inbox_play)) {
+                    haptics.performClick()
+                    actions.play(song.key)
+                },
+        ) {
+            WidgetBackdropArtwork(
+                model = song.coverUrl,
+                kind = InboxKind.Song.shapeKind(),
+                contentDescription = song.title,
+                extractBackdropColors = true,
+                requestSizePx = 384,
+                pressMorph = false,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(song.title, style = MaterialTheme.typography.headlineSmall, color = scheme.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            song.artist?.let {
+                Text(it, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            song.accountName?.let {
+                Text(stringResource(R.string.inbox_image_in_account, it), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SaveButton(saved = song.saved, onSave = {
+                    haptics.performConfirm()
+                    actions.save(song.key)
+                })
+                IconButton(onClick = { actions.openFix(song.key) }, modifier = Modifier.handPointer()) {
+                    Icon(YoinSymbols.Edit, contentDescription = stringResource(R.string.inbox_image_fix), tint = scheme.onSurfaceVariant)
+                }
+                IconButton(onClick = { actions.tearOff(song.key) }, modifier = Modifier.handPointer()) {
+                    Icon(YoinSymbols.Close, contentDescription = stringResource(R.string.inbox_image_tear_off), tint = scheme.onSurfaceVariant)
+                }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        val path = state.filePath
+        if (path != null) {
+            AsyncImage(
+                model = File(path),
+                contentDescription = imageName(state.asImageUi()),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(SongFirstThumb)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(scheme.surfaceContainerHigh)
+                    .then(if (pictureShown) Modifier.background(scheme.primary.copy(alpha = 0.12f)) else Modifier)
+                    .squeezeClick(label = stringResource(R.string.inbox_image_open), onClick = onPicture),
+            )
+        }
+    }
+}
+
+private val SongFirstCover = 120.dp
+private val SongFirstThumb = 64.dp
 
 /**
  * Where reading got while it works, and, when the names were asked of the AI service in Settings, that the text went

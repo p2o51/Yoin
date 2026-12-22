@@ -137,6 +137,31 @@ class MacMenusTest {
     }
 
     @Test
+    fun should_stepOneAxisEach_when_theBarsShuffleAndRepeatKeysAreClicked() {
+        val (app, _) = app(mode = PlayMode.REPEAT_OFF)
+        // Repeat: off → all → one → off, shuffle kept.
+        app.cycleRepeat()
+        assertEquals(PlayMode.REPEAT_ALL, app.playback.value.playMode)
+        app.cycleRepeat()
+        assertEquals(PlayMode.REPEAT_ONE, app.playback.value.playMode)
+        app.cycleRepeat()
+        assertEquals(PlayMode.REPEAT_OFF, app.playback.value.playMode)
+        assertEquals("REPEAT_OFF", app.store.data.value.settings.playMode, "kept in settings")
+        // Shuffle: on / off, repeat kept; shuffle always loops, so repeat off comes back as all.
+        app.toggleShuffle()
+        assertEquals(PlayMode.SHUFFLE, app.playback.value.playMode)
+        app.cycleRepeat()
+        assertEquals(PlayMode.SHUFFLE_REPEAT_ONE, app.playback.value.playMode)
+        app.cycleRepeat()
+        assertEquals(PlayMode.SHUFFLE, app.playback.value.playMode, "shuffled, repeat one steps back to all")
+        app.cycleRepeat()
+        app.toggleShuffle()
+        assertEquals(PlayMode.REPEAT_ONE, app.playback.value.playMode)
+        app.toggleShuffle()
+        assertEquals(PlayMode.SHUFFLE_REPEAT_ONE, app.playback.value.playMode)
+    }
+
+    @Test
     fun should_mapEveryPlayModeBack_when_splitIntoShuffleAndRepeat() {
         PlayMode.entries.forEach { m -> assertEquals(m, playModeOf(m.shuffle, m.repeatChoice), "$m") }
     }

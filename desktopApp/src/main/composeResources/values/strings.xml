@@ -35,10 +35,8 @@
     <string name="bar_play_pill">Play</string>
     <string name="bar_previous">Previous</string>
     <string name="bar_queue">Queue</string>
-    <string name="bar_play_mode">Play mode</string>
     <string name="bar_mode_repeat_all">Repeat all</string>
     <string name="bar_mode_shuffle">Shuffle</string>
-    <string name="bar_mode_shuffle_repeat_one">Shuffle, repeat one</string>
     <string name="bar_mode_repeat_one">Repeat one</string>
     <string name="bar_mode_repeat_off">Repeat off</string>
     <string name="bar_volume">Volume</string>

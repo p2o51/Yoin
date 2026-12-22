@@ -49,6 +49,12 @@ data class ImageSong(
     /** What to search for it again (改, 换一首): the words read. */
     val query: String get() = listOfNotNull(candidateTitle, candidateArtist).joinToString(" ")
 
+    /**
+     * What 改 opens searching for: the song a search turned up for it (水时计 by 乐正绫, not the misread "水时计 冈乐正续"
+     * that finds nothing), else the words read.
+     */
+    val fixQuery: String get() = title?.takeIf { mediaId != null }?.let { listOfNotNull(it, artist).joinToString(" ") } ?: query
+
     companion object {
         // ImageVerdict's codes.
         const val FOUND = "found"
@@ -84,6 +90,7 @@ data class ImageName(
     val rule: String,
     val lines: List<Int> = emptyList(),
     val swappable: Boolean = false,
+    val doubtful: Boolean = false,
 ) {
     fun candidate() = SongCandidate(
         title = title,
@@ -92,6 +99,7 @@ data class ImageName(
         lines = lines,
         swappable = swappable,
         album = album,
+        doubtful = doubtful,
     )
 
     companion object {
@@ -99,7 +107,10 @@ data class ImageName(
         private val serializer = ListSerializer(serializer())
 
         fun of(candidate: SongCandidate) =
-            ImageName(candidate.title, candidate.artist, candidate.album, candidate.rule.name, candidate.lines, candidate.swappable)
+            ImageName(
+                candidate.title, candidate.artist, candidate.album, candidate.rule.name, candidate.lines, candidate.swappable,
+                candidate.doubtful,
+            )
 
         fun encode(candidates: List<SongCandidate>): String = json.encodeToString(serializer, candidates.map(::of))
 
@@ -129,6 +140,9 @@ class ImageSongFinder(
     /** A search hit in one account: the [track] and the service it came from. */
     private data class Hit(val track: Track, val provider: String)
 
+    /** Whether there is any account to look in (none: [find]'s null is no account to ask, not none answering). */
+    suspend fun hasAccounts(): Boolean = accounts.profiles().isNotEmpty()
+
     suspend fun find(candidates: List<SongCandidate>, readText: String): List<ImageSong>? {
         val profiles = accounts.profiles()
         val found = judge.find(candidates, profiles, accountTimeoutMs) { profile, candidate ->
@@ -137,6 +151,7 @@ class ImageSongFinder(
                     candidate = candidate,
                     readText = readText,
                     search = { query -> source.library().search(query).tracks.map { Hit(it, source.id) } },
+                    searchSongs = { query, count -> source.library().searchSongs(query, count).tracks.map { Hit(it, source.id) } },
                     titleOf = { it.track.title },
                     artistOf = { it.track.artist },
                 )
@@ -168,7 +183,7 @@ class ImageSongFinder(
         return try {
             accounts.withSource(profileId) { source ->
                 source.library().search(listOfNotNull(title, song.artist).joinToString(" ")).tracks
-                    .take(SEARCH_DEPTH)
+                    .take(ADD_ALL_DEPTH)
                     .firstOrNull { judge.verdict(title, song.artist, readText, it.title, it.artist) == ImageVerdict.Found }
                     ?.id
             }
@@ -228,8 +243,8 @@ class ImageSongFinder(
     companion object {
         private val judge = ImageSongJudge(AppMatching)
 
-        /** How many of a search's songs are weighed. */
-        const val SEARCH_DEPTH = ImageSongJudge.SEARCH_DEPTH
+        /** How many of 全部收进歌单's search's songs are weighed: as deep as a title's (one page; no more searches). */
+        const val ADD_ALL_DEPTH = ImageSongJudge.TITLE_SEARCH_DEPTH
 
         /**
          * [ImageSong.FOUND], [ImageSong.REVIEW] or [ImageSong.NOT_FOUND] for [track] against a candidate [title] by

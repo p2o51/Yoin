@@ -1,16 +1,23 @@
 package com.gpo.yoin.ui.nowplaying
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.font.FontWeight
+import com.gpo.yoin.shared.share.YoinShareCards
 import com.gpo.yoin.ui.theme.YoinTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -20,8 +27,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The images' feet (owner device check 2026-11-25): a Note story's 「写于 …」 keeps its distance from the
- * mark and is never cut, even zoomed in; About is signed by the AI only when the AI wrote something on it.
+ * The images' feet (owner device check 2026-11-25): a Note story's 「写于 …」 is never cut, even zoomed in, and
+ * the brand sits on the backdrop under the card (2026-12-21); About is signed by the AI only when the AI wrote
+ * something on it.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -32,18 +40,32 @@ class ShareImageTest {
     val rule = createComposeRule()
 
     private var shown by mutableStateOf<Triple<ShareContent, ShareLayout, LyricsShareFormat>?>(null)
+    private var brand by mutableStateOf(StoryBrandDefault)
+    private var code by mutableStateOf<Long?>(null)
     private var started = false
 
-    private fun draw(content: ShareContent, layout: ShareLayout, format: LyricsShareFormat) {
+    private fun draw(
+        content: ShareContent,
+        layout: ShareLayout,
+        format: LyricsShareFormat,
+        storyBrand: StoryBrand = StoryBrandDefault,
+        tideCode: Long? = null,
+    ) {
         if (!started) {
             started = true
             rule.setContent {
                 YoinTheme {
-                    shown?.let { (c, l, f) -> ShareImage(content = c, layout = l, format = f, tone = ShareTone.Soft) }
+                    CompositionLocalProvider(LocalStoryBrand provides brand, LocalShareTideCode provides code) {
+                        shown?.let { (c, l, f) -> ShareImage(content = c, layout = l, format = f, tone = ShareTone.Soft) }
+                    }
                 }
             }
         }
-        rule.runOnIdle { shown = Triple(content, layout, format) }
+        rule.runOnIdle {
+            shown = Triple(content, layout, format)
+            brand = storyBrand
+            code = tideCode
+        }
         rule.waitForIdle()
     }
 
@@ -56,17 +78,86 @@ class ShareImageTest {
     }
 
     @Test
-    fun should_spaceAndKeepTheWholeDate_when_aNoteStoryIsZoomedIn() {
-        for (layout in listOf(ShareLayout.NoteBig, ShareLayout.NoteTimeline)) {
-            draw(PreviewShareContent, layout, LyricsShareFormat.Story)
-            val brand = rule.onNodeWithText("Yoin").getBoundsInRoot()
-            val sign = rule.onNodeWithTag(ShareSignTag).getBoundsInRoot()
-            // At least the 16dp gap between "Yoin" and the sign (more once the story zooms in).
-            assertTrue("$layout: sign at ${sign.left}, brand ends ${brand.right}", sign.left - brand.right >= 16.dp)
-            assertInsideImage("Written")
-            // The sign's text stays inside its own slot (wrapping, never running under the mark).
-            val written = rule.onNode(hasText("Written", substring = true)).getUnclippedBoundsInRoot()
-            assertTrue("$layout: text starts ${written.left}, slot ${sign.left}", written.left >= sign.left - 0.5.dp)
+    fun should_putTheBrandOnTheBackdrop_andTheDateOnItsOwnLine_when_aNoteStoryIsZoomedIn() =
+        assertStoryFeet(written = "Written", from = "From Yoin")
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w400dp-h800dp")
+    fun should_putTheBrandOnTheBackdrop_when_aChineseNoteStoryIsZoomedIn() =
+        assertStoryFeet(written = "写于", from = "来自 Yoin")
+
+    /**
+     * 51 (2026-12-21): a story's brand leaves the card for the backdrop under it, the code (or the mark) at the
+     * bottom left, "From Yoin" at the bottom right, inside the frame's chrome margin; the card keeps only its date,
+     * on its own line at the right, whole at the longest dates. A Card keeps its foot: the code, or the mark + "Yoin".
+     */
+    private fun assertStoryFeet(written: String, from: String) {
+        for (storyBrand in StoryBrand.entries) {
+            for (tideCode in listOf(null, SomeCode)) {
+                for (createdAt in LongDates) {
+                    val content = PreviewShareContent.copy(note = PreviewShareContent.note!!.copy(createdAt = createdAt))
+                    for (layout in listOf(ShareLayout.NoteBig, ShareLayout.NoteTimeline)) {
+                        draw(content, layout, LyricsShareFormat.Story, storyBrand, tideCode)
+                        assertStoryFoot("$layout $storyBrand $tideCode $createdAt", written, from, storyBrand, tideCode)
+                    }
+                }
+            }
+        }
+        draw(PreviewShareContent, ShareLayout.NoteBig, LyricsShareFormat.Card)
+        val mark = rule.onNodeWithTag(ShareMarkTag, useUnmergedTree = true).getBoundsInRoot()
+        val wordmark = rule.onNodeWithText("Yoin").getBoundsInRoot()
+        assertTrue("a Card keeps \"Yoin\" beside the mark", wordmark.left > mark.right && wordmark.top < mark.bottom)
+        draw(PreviewShareContent, ShareLayout.NoteBig, LyricsShareFormat.Card, tideCode = SomeCode)
+        val codeBox = rule.onNodeWithTag(ShareTideCodeTag, useUnmergedTree = true).getBoundsInRoot()
+        rule.onNodeWithText("Yoin").assertDoesNotExist()
+        assertTrue("a Card's code is 22dp tall", ((codeBox.bottom - codeBox.top) - FootCodeHeight).value in -0.5f..0.5f)
+        val date = rule.onNode(hasText(written, substring = true)).getUnclippedBoundsInRoot()
+        assertTrue("a Card's date $date clear of its code $codeBox", date.left >= codeBox.right)
+    }
+
+    private fun assertStoryFoot(what: String, written: String, from: String, storyBrand: StoryBrand, tideCode: Long?) {
+        val image = rule.onNodeWithTag(ShareImageTag).getBoundsInRoot()
+        val row = rule.onNodeWithTag(StoryBrandRowTag, useUnmergedTree = true).getBoundsInRoot()
+        // The row is on the backdrop, inside the frame: clear of the chrome a story app draws at the edges.
+        val margin = (YoinShareCards.storyMarginVerticalDp - 0.5f).dp
+        assertTrue("$what: row $row in the frame of $image", row.bottom <= image.bottom - margin && row.top >= image.top + margin)
+        assertTrue("$what: row $row inside the side margins", row.left >= image.left + 27.5.dp && row.right <= image.right - 27.5.dp)
+        // The code (or the mark) at the start of the row; "From Yoin" at its end, not bold but its brand.
+        val brandMark = rule.onAllNodesWithTag(if (tideCode != null) ShareTideCodeTag else ShareMarkTag, useUnmergedTree = true)
+        brandMark.assertCountEquals(1)
+        val markBox = brandMark.onFirst().getBoundsInRoot()
+        assertTrue("$what: brand $markBox starts the row $row", (markBox.left - row.left).value in -0.5f..0.5f)
+        // The code is larger on the backdrop than a card's; the mark alone is not, and the row is as tall either way.
+        val brandHeight = if (tideCode != null) StoryCodeHeight else FootCodeHeight
+        assertTrue("$what: brand $markBox is $brandHeight tall", ((markBox.bottom - markBox.top) - brandHeight).value in -0.5f..0.5f)
+        assertTrue("$what: row $row is $StoryCodeHeight tall", ((row.bottom - row.top) - StoryCodeHeight).value in -0.5f..0.5f)
+        rule.onAllNodesWithTag(ShareWordmarkTag, useUnmergedTree = true).assertCountEquals(0)
+        when (storyBrand) {
+            StoryBrand.MarkOnly -> rule.onAllNodesWithTag(ShareFromBrandTag, useUnmergedTree = true).assertCountEquals(0)
+            StoryBrand.OwnLine -> {
+                val brand = rule.onNodeWithText(from).getBoundsInRoot()
+                assertTrue("$what: \"$from\" $brand ends the row $row", (brand.right - row.right).value in -0.5f..0.5f)
+                assertTrue("$what: \"$from\" $brand clear of $markBox", brand.left >= markBox.right + 15.5.dp)
+            }
+        }
+        // The date: in the card above the row, at the right, whole, on a line of its own.
+        val date = rule.onNode(hasText(written, substring = true)).getUnclippedBoundsInRoot()
+        assertTrue("$what: date $date above the row $row", date.bottom <= row.top)
+        assertTrue("$what: date $date on the right", date.right > (image.left + image.right) / 2)
+        assertInsideImage(written)
+        val sign = rule.onNodeWithTag(ShareSignTag).getBoundsInRoot()
+        assertTrue("$what: date starts ${date.left}, slot ${sign.left}", date.left >= sign.left - 0.5.dp)
+    }
+
+    @Test
+    fun should_setOnlyTheBrandAsTheWordmark_inFromYoin() {
+        // 51 (2026-12-21): 「来自」 / "From" regular; only "Yoin" is the bold rounded wordmark. The translation places it.
+        for ((template, text, at) in listOf(Triple("From %1\$s", "From Yoin", 5), Triple("来自 %1\$s", "来自 Yoin", 3))) {
+            val styled = fromBrandText(template, "Yoin")
+            assertEquals(text, styled.text)
+            val span = styled.spanStyles.single()
+            assertEquals(at until at + 4, span.start until span.end)
+            assertEquals(FontWeight.SemiBold, span.item.fontWeight)
         }
     }
 
@@ -114,5 +205,13 @@ class ShareImageTest {
         }
         draw(RichShareContent, ShareLayout.NoteBig, LyricsShareFormat.Story)
         rule.onNode(hasText("南北寻光", substring = true)).assertExists()
+    }
+
+    private companion object {
+        /** The longest dates: September 30, 2026 (en) and 2026年12月31日 (zh), noon UTC. */
+        val LongDates = listOf(1_790_769_600_000L, 1_798_718_400_000L)
+
+        /** A code ID to print. */
+        const val SomeCode = 123_456_789L
     }
 }

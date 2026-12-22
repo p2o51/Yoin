@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,6 +30,9 @@ import com.gpo.yoin.data.model.CoverSizes
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
+import com.gpo.yoin.ui.component.LetterCoverFace
+import com.gpo.yoin.ui.component.rememberLetterCoverColors
+import com.gpo.yoin.ui.settings.monogramOf
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.util.runSuspendCatching
 import java.util.concurrent.ConcurrentHashMap
@@ -106,9 +110,22 @@ internal fun BlendCoverCollage(
     modifier: Modifier = Modifier,
     shape: Shape = if (size >= 100.dp) YoinArtworkShapes.Cover else YoinArtworkShapes.Thumb,
     requestSizePx: Int = if (size >= 100.dp) CoverSizes.heroPx else CoverSizes.rowPx,
+    // The Blend's title: with no covers yet, its letter cover (LetterCover.kt), the one the 新建 sheet showed.
+    title: String? = null,
 ) {
     val slots = coverRefs.take(4)
     when {
+        slots.isEmpty() && title != null -> {
+            val colors = rememberLetterCoverColors(title)
+            LetterCoverFace(
+                letter = remember(title) { monogramOf(title) },
+                face = colors.face,
+                ink = colors.ink,
+                glyph = YoinSymbols.Waves,
+                modifier = modifier.size(size).clip(shape),
+            )
+        }
+
         slots.isEmpty() -> {
             Box(
                 modifier = modifier

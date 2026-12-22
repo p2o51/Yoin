@@ -2,6 +2,8 @@
 
 package com.gpo.yoin.ui.blend
 
+import com.gpo.yoin.ui.newname.NewNameKind
+import com.gpo.yoin.ui.newname.NewNameSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -101,7 +103,9 @@ internal fun BlendListContent(
     onDeleteBlend: (blendId: String, title: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showCreateDialog by remember { mutableStateOf(false) }
+    // YOI-146: a new Blend is named in sheet A, as a new playlist is.
+    var naming by remember { mutableStateOf(false) }
+    val startCreate: () -> Unit = { naming = true }
     var renameTarget by remember { mutableStateOf<BlendSummary?>(null) }
     var deleteTarget by remember { mutableStateOf<BlendSummary?>(null) }
 
@@ -115,7 +119,7 @@ internal fun BlendListContent(
         is BlendListUiState.Ready -> {
             if (state.blends.isEmpty()) {
                 BlendListEmptyState(
-                    onCreateClick = { showCreateDialog = true },
+                    onCreateClick = startCreate,
                     modifier = modifier,
                 )
             } else {
@@ -124,7 +128,7 @@ internal fun BlendListContent(
                     coverResolver = coverResolver,
                     nowMs = nowMs,
                     onBlendClick = onBlendClick,
-                    onCreateClick = { showCreateDialog = true },
+                    onCreateClick = startCreate,
                     onRenameRequest = { renameTarget = it },
                     onDeleteRequest = { deleteTarget = it },
                     modifier = modifier,
@@ -133,15 +137,14 @@ internal fun BlendListContent(
         }
     }
 
-    if (showCreateDialog) {
-        BlendTitleDialog(
-            title = stringResource(R.string.blend_create_title),
-            confirmLabel = stringResource(R.string.blend_create_confirm),
-            onConfirm = { title ->
-                showCreateDialog = false
+    if (naming) {
+        NewNameSheet(
+            kind = NewNameKind.Blend,
+            onDismiss = { naming = false },
+            onCreate = { title ->
+                naming = false
                 onCreateBlend(title)
             },
-            onDismiss = { showCreateDialog = false },
         )
     }
 
@@ -355,6 +358,7 @@ private fun BlendSummaryCard(
                 coverRefs = summary.coverRefs,
                 resolver = coverResolver,
                 size = 64.dp,
+                title = summary.title,
             )
             Spacer(modifier = Modifier.width(14.dp))
             Column(

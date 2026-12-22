@@ -20,6 +20,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
@@ -519,6 +524,84 @@ class BottomBarUiTest {
             onNodeWithTag(BarTags.COVER).performMouseInput { click(center) }
             frames(400)
             assertTrue(!sc.app.panelOpen)
+        }
+    }
+
+    /** The bar room alone (PNG), cut out of the window. */
+    private fun DesktopComposeUiTest.shootBar(name: String) {
+        val img = onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage()
+        val b = boundsOf(BarTags.BAR)
+        val pad = 8 * SCALE
+        val x = ((b.left * SCALE) - pad).toInt().coerceAtLeast(0)
+        val y = ((b.top * SCALE) - pad).toInt().coerceAtLeast(0)
+        val w = ((b.width * SCALE) + 2 * pad).toInt().coerceAtMost(img.width - x)
+        val h = ((b.height * SCALE) + 2 * pad).toInt().coerceAtMost(img.height - y)
+        val out = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
+        out.createGraphics().apply { drawImage(img, -x, -y, null); dispose() }
+        ImageIO.write(out, "png", File(shots, "$name.png"))
+    }
+
+    /** YOI-153: the bar in every play mode, light and dark, at 1280 and the window's least width (PNGs). */
+    @Test
+    fun theBarInEveryPlayMode() {
+        for (dark in listOf(false, true)) for (w in listOf(1280, ShellLayout.MIN_WINDOW_W.toInt())) {
+            val sc = scene(rating = 9.2f)
+            run(w) {
+                setContent { Harness(sc.app, w, dark) }
+                frames(1200)
+                for (mode in PlayMode.entries) {
+                    sc.app.setPlayMode(mode)
+                    frames(900)
+                    onAllNodes(isRoot()).onFirst().performMouseInput { moveTo(Offset(1f, 1f)) }
+                    frames(200)
+                    shootBar("bar-mode-${mode.name.lowercase()}-${if (dark) "dark" else "light"}-$w")
+                }
+            }
+        }
+    }
+
+    /** YOI-153: two keys, each stepping its own axis; shuffle is a switch, repeat names its state. */
+    @Test
+    fun theShuffleAndRepeatKeysEachStepOneAxis() {
+        val sc = scene(rating = 9.2f)
+        run(ShellLayout.MIN_WINDOW_W.toInt()) {
+            setContent { Harness(sc.app, ShellLayout.MIN_WINDOW_W.toInt(), dark = false) }
+            frames(1200)
+            val shuffle = boundsOf(BarTags.SHUFFLE)
+            val repeat = boundsOf(BarTags.REPEAT)
+            val bar = boundsOf(BarTags.BAR)
+            assertEquals(32f, shuffle.width, 0.5f, "shuffle's 32 dp key")
+            assertEquals(32f, repeat.width, 0.5f, "repeat's 32 dp key")
+            assertTrue(shuffle.right <= repeat.left, "shuffle, then repeat: $shuffle $repeat")
+            assertTrue(abs(shuffle.top - repeat.top) < 0.5f, "one row")
+            assertTrue(bar.left < shuffle.left && repeat.right < bar.right, "inside the bar at the least width")
+            onNodeWithTag(BarTags.SHUFFLE).assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+            onNodeWithTag(BarTags.REPEAT).assertContentDescriptionContains("Repeat all")
+
+            onNodeWithTag(BarTags.SHUFFLE).performMouseInput { click(center) }
+            frames(600)
+            assertEquals(PlayMode.SHUFFLE, sc.app.playback.value.playMode)
+            onNodeWithTag(BarTags.SHUFFLE).assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+
+            onNodeWithTag(BarTags.REPEAT).performMouseInput { click(center) }
+            frames(600)
+            assertEquals(PlayMode.SHUFFLE_REPEAT_ONE, sc.app.playback.value.playMode)
+            onNodeWithTag(BarTags.REPEAT).assertContentDescriptionContains("Repeat one")
+            // Shuffled, repeat one steps back to all (shuffle always loops).
+            onNodeWithTag(BarTags.REPEAT).performMouseInput { click(center) }
+            frames(600)
+            assertEquals(PlayMode.SHUFFLE, sc.app.playback.value.playMode)
+
+            onNodeWithTag(BarTags.SHUFFLE).performMouseInput { click(center) }
+            frames(600)
+            assertEquals(PlayMode.REPEAT_ALL, sc.app.playback.value.playMode)
+            onNodeWithTag(BarTags.REPEAT).performMouseInput { click(center) }
+            frames(600)
+            onNodeWithTag(BarTags.REPEAT).performMouseInput { click(center) }
+            frames(600)
+            assertEquals(PlayMode.REPEAT_OFF, sc.app.playback.value.playMode)
+            onNodeWithTag(BarTags.REPEAT).assertContentDescriptionContains("Repeat off")
+            assertEquals("REPEAT_OFF", sc.app.store.data.value.settings.playMode, "kept in settings")
         }
     }
 

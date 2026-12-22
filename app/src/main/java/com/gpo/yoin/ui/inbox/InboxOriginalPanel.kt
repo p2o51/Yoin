@@ -35,7 +35,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -44,6 +47,7 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxOriginal
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinContainerShapes
@@ -116,6 +120,9 @@ internal fun InboxOriginalPanel(
     onArchive: () -> Unit,
     onOpenLink: (() -> Unit)?,
     onOpenTracks: (() -> Unit)?,
+    // 识别 (YOI-146): a file's audio matched to its song; null offers none.
+    onRecognize: (() -> Unit)? = null,
+    recognition: InboxFileRecognition? = null,
 ) {
     var renaming by rememberSaveable(row.id) { mutableStateOf(false) }
     Surface(
@@ -131,6 +138,8 @@ internal fun InboxOriginalPanel(
                 onRename = { renaming = true },
                 onDownload = onDownload,
                 onOpenTracks = onOpenTracks,
+                onRecognize = onRecognize,
+                recognition = recognition,
             )
             Destinations(row, onPlayOn = onPlayOn, onAdd = onAdd, onPlayPlaylist = onPlayPlaylist)
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -172,6 +181,8 @@ private fun OriginalCapsule(
     onRename: () -> Unit,
     onDownload: () -> Unit,
     onOpenTracks: (() -> Unit)?,
+    onRecognize: (() -> Unit)?,
+    recognition: InboxFileRecognition?,
 ) {
     val haptics = rememberYoinHaptics()
     val share = original.type == InboxOriginal.Type.NavidromeShare
@@ -235,6 +246,7 @@ private fun OriginalCapsule(
                     }
                 }
                 if (!share) {
+                    if (onRecognize != null) RecognizeFileButton(recognition, onRecognize)
                     TextButton(onClick = onRename, modifier = Modifier.handPointer()) {
                         Icon(YoinSymbols.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -259,6 +271,44 @@ private fun OriginalCapsule(
                 }
             }
         }
+    }
+}
+
+/**
+ * 识别 on the file (YOI-146): its audio matched to a song, the entry then named for it and looked for again in every
+ * account. Working, it says so; what went wrong is said in its place (a tap tries again); found, a quiet tick.
+ */
+@Composable
+private fun RecognizeFileButton(recognition: InboxFileRecognition?, onRecognize: () -> Unit) {
+    val haptics = rememberYoinHaptics()
+    val working = recognition == InboxFileRecognition.Working
+    val label = when (recognition) {
+        null -> R.string.inbox_file_identify
+        InboxFileRecognition.Working -> R.string.inbox_file_identifying
+        InboxFileRecognition.Matched -> R.string.inbox_file_identified
+        InboxFileRecognition.NoMatch -> R.string.inbox_file_no_match
+        InboxFileRecognition.Offline -> R.string.inbox_file_offline
+        InboxFileRecognition.Failed -> R.string.inbox_file_failed
+    }
+    TextButton(
+        onClick = {
+            haptics.performClick()
+            onRecognize()
+        },
+        enabled = !working && recognition != InboxFileRecognition.Matched,
+        modifier = Modifier.handPointer().semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        if (working) {
+            YoinLoadingIndicator(size = 16.dp)
+        } else {
+            Icon(
+                if (recognition == InboxFileRecognition.Matched) YoinSymbols.Check else YoinSymbols.Waves,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -83,6 +83,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,6 +105,8 @@ import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.player.DesktopPlaybackState
 import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.player.PlayMode
+import com.gpo.yoin.desktop.app.RepeatChoice
+import com.gpo.yoin.desktop.app.repeatChoice
 import com.gpo.yoin.desktop.ported.component.RatingColumnBar
 import com.gpo.yoin.desktop.ported.component.WaveProgressBar
 import com.gpo.yoin.desktop.ported.component.formatTrackDuration
@@ -129,7 +133,6 @@ import com.gpo.yoin.desktop.res.bar_mode_repeat_all
 import com.gpo.yoin.desktop.res.bar_mode_repeat_off
 import com.gpo.yoin.desktop.res.bar_mode_repeat_one
 import com.gpo.yoin.desktop.res.bar_mode_shuffle
-import com.gpo.yoin.desktop.res.bar_mode_shuffle_repeat_one
 import com.gpo.yoin.desktop.res.bar_mute
 import com.gpo.yoin.desktop.res.bar_next
 import com.gpo.yoin.desktop.res.bar_not_rated
@@ -137,7 +140,6 @@ import com.gpo.yoin.desktop.res.bar_note
 import com.gpo.yoin.desktop.res.bar_panel_close
 import com.gpo.yoin.desktop.res.bar_panel_open
 import com.gpo.yoin.desktop.res.bar_pause_pill
-import com.gpo.yoin.desktop.res.bar_play_mode
 import com.gpo.yoin.desktop.res.bar_play_pill
 import com.gpo.yoin.desktop.res.bar_previous
 import com.gpo.yoin.desktop.res.bar_queue
@@ -215,12 +217,14 @@ object BarTags {
     const val RATE_BAR = "bar.rateBar"
     const val COVER = "bar.cover"
     const val TITLE = "bar.title"
+    const val SHUFFLE = "bar.shuffle"
+    const val REPEAT = "bar.repeat"
 }
 
 /**
  * The bottom bar, bar v3e (owner 2026-12-04, YOI-18; prototype desktop.js dkBar3): a 72 dp room framed
- * 8 dp in from the window's sides and bottom. Left, Now Playing's two rows — [play pill][Next] … [play
- * mode] over [Previous] 0:36 ~~~ 4:07 — then the volume. Right: Focus · Queue · Devices · Note, the
+ * 8 dp in from the window's sides and bottom. Left, Now Playing's two rows — [play pill][Next] … [shuffle]
+ * [repeat] over [Previous] 0:36 ~~~ 4:07 — then the volume. Right: Focus · Queue · Devices · Note, the
  * score ring stacked above the heart (hold the ring to rate, [RateHoldState]; hold the heart to add to a playlist), the title and artist
  * right-aligned, the cover and the arrow that opens / closes the panel.
  *
@@ -306,8 +310,8 @@ private val ToolKey = ShellLayout.BAR_TOOL_KEY.dp
 // ------------------------------------------------------------------------------------------ left
 
 /**
- * Now Playing's two rows (prototype .b3-ctl): the play pill and Next, the play-mode key at the row's
- * end; below, Previous, the position, the wave and the length.
+ * Now Playing's two rows (prototype .b3-ctl): the play pill and Next, shuffle and repeat at the row's
+ * end (YOI-153); below, Previous, the position, the wave and the length.
  */
 @Composable
 private fun TransportColumn(app: YoinApp, s: BarPlaybackSlice, dur: Long, waveWidth: Dp) {
@@ -322,7 +326,9 @@ private fun TransportColumn(app: YoinApp, s: BarPlaybackSlice, dur: Long, waveWi
                 keys = "$CMD →", enabled = enabled, tint = on, modifier = Modifier.latencyTarget("next"),
             )
             Spacer(Modifier.weight(1f))
-            PlayModeKey(s.playMode) { app.cyclePlayMode() }
+            ShuffleKey(s.playMode.shuffle) { app.toggleShuffle() }
+            Spacer(Modifier.width(2.dp))
+            RepeatKey(s.playMode.repeatChoice) { app.cycleRepeat() }
         }
         Row(Modifier.height(26.dp), verticalAlignment = Alignment.CenterVertically) {
             BarKey(
@@ -422,6 +428,7 @@ private fun BarKey(
     width: Dp = 36.dp,
     height: Dp = 36.dp,
     iconSize: Dp = 20.dp,
+    role: Role = Role.Button,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit = {},
 ) {
@@ -433,7 +440,7 @@ private fun BarKey(
         Box(
             modifier.size(width, height).clip(YoinShapeTokens.Full)
                 .drawBehind { if (veil > 0f) drawRect(tint.copy(alpha = veil)) }
-                .desktopClickable(enabled = enabled, fire = ClickFire.Release, interactionSource = source, indication = null, focusShape = YoinShapeTokens.Full, onClick = onClick),
+                .desktopClickable(enabled = enabled, fire = ClickFire.Release, role = role, interactionSource = source, indication = null, focusShape = YoinShapeTokens.Full, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, label, tint = if (enabled) tint else tint.copy(alpha = 0.38f), modifier = Modifier.size(iconSize))
@@ -443,31 +450,45 @@ private fun BarKey(
 }
 
 /**
- * Yoin's one play-mode key (Android PlayModeButton) where the prototype draws shuffle + repeat: the
- * DesktopPlayer's modes are the phone's four (repeat all → shuffle → shuffle + repeat one → repeat one),
- * lit in the primary colour with the prototype's "on" dot off repeat-all.
+ * The shuffle key (YOI-153; the owner's YOI-18 sketch draws shuffle and repeat as two keys): a switch, the
+ * crossing strands lit in the primary colour with the prototype's "on" dot while shuffled.
  */
 @Composable
-private fun PlayModeKey(mode: PlayMode, onClick: () -> Unit) {
-    val lit = mode != PlayMode.REPEAT_ALL
+private fun ShuffleKey(on: Boolean, onClick: () -> Unit) {
+    ModeKey(
+        rememberPlayModeSymbolPainter(SymbolPlayMode.Shuffle), stringResource(Res.string.bar_mode_shuffle), lit = on, onClick = onClick,
+        role = Role.Switch, modifier = Modifier.testTag(BarTags.SHUFFLE).semantics { toggleableState = ToggleableState(on) },
+    )
+}
+
+/**
+ * The repeat key (YOI-153): off → all → one → off ([YoinApp.cycleRepeat]; all ↔ one while shuffled, which always
+ * loops), the loop morphing to repeat one's; lit with the dot while it repeats. Its name says the state.
+ */
+@Composable
+private fun RepeatKey(repeat: RepeatChoice, onClick: () -> Unit) {
+    val label = stringResource(
+        when (repeat) {
+            RepeatChoice.OFF -> Res.string.bar_mode_repeat_off
+            RepeatChoice.ALL -> Res.string.bar_mode_repeat_all
+            RepeatChoice.ONE -> Res.string.bar_mode_repeat_one
+        },
+    )
+    ModeKey(
+        rememberPlayModeSymbolPainter(if (repeat == RepeatChoice.ONE) SymbolPlayMode.RepeatOne else SymbolPlayMode.RepeatAll),
+        label, lit = repeat != RepeatChoice.OFF, onClick = onClick, modifier = Modifier.testTag(BarTags.REPEAT),
+    )
+}
+
+/** A bare mode glyph (32 dp key): `onSurfaceVariant` at rest, lit in the primary colour with a 2 dp dot under it. */
+@Composable
+private fun ModeKey(icon: Painter, label: String, lit: Boolean, onClick: () -> Unit, role: Role = Role.Button, modifier: Modifier = Modifier) {
     val tint by animateColorAsState(
         if (lit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         YoinMotion.defaultEffectsSpec(),
     )
-    val state = stringResource(
-        when (mode) {
-            PlayMode.REPEAT_ALL -> Res.string.bar_mode_repeat_all
-            PlayMode.SHUFFLE -> Res.string.bar_mode_shuffle
-            PlayMode.SHUFFLE_REPEAT_ONE -> Res.string.bar_mode_shuffle_repeat_one
-            PlayMode.REPEAT_ONE -> Res.string.bar_mode_repeat_one
-            PlayMode.REPEAT_OFF -> Res.string.bar_mode_repeat_off
-        },
-    )
     val dot by animateFloatAsState(if (lit) 1f else 0f, YoinMotion.fastSpatialSpring())
-    BarKey(
-        rememberPlayModeSymbolPainter(mode.toSymbol()), stringResource(Res.string.text_with_state, stringResource(Res.string.bar_play_mode), state), onClick,
-        tint = tint, width = 32.dp, height = 32.dp,
-    ) {
+    BarKey(icon, label, onClick, tint = tint, width = ModeKeySize, height = ModeKeySize, role = role, modifier = modifier) {
         if (dot > 0.01f) {
             Box(
                 Modifier.fillMaxSize().drawBehind {
@@ -479,12 +500,7 @@ private fun PlayModeKey(mode: PlayMode, onClick: () -> Unit) {
     }
 }
 
-private fun PlayMode.toSymbol(): SymbolPlayMode = when (this) {
-    PlayMode.REPEAT_ALL, PlayMode.REPEAT_OFF -> SymbolPlayMode.RepeatAll
-    PlayMode.SHUFFLE -> SymbolPlayMode.Shuffle
-    PlayMode.SHUFFLE_REPEAT_ONE -> SymbolPlayMode.ShuffleRepeatOne
-    PlayMode.REPEAT_ONE -> SymbolPlayMode.RepeatOne
-}
+private val ModeKeySize = 32.dp
 
 /**
  * The speaker key (mute / unmute) and a slim slider (prototype .b3-vol). It sets the app's own volume

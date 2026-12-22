@@ -20,8 +20,8 @@
     <string name="home_tip_widgets">长按桌面空白处，在微件列表里找到 Yoin，把「播放」或「Memories」拖到桌面上</string>
     <!-- Inbox (YOI-63): the "+" sheet's three ways in on the home screen. -->
     <string name="widget_inbox_label">收件箱</string>
-    <string name="widget_inbox_description">粘贴链接、识别歌曲或扫描专辑条码，加入收件箱</string>
-    <string name="widget_inbox_paste">粘贴链接</string>
-    <string name="widget_inbox_identify">识别歌曲</string>
-    <string name="widget_inbox_scan">扫描条码</string>
+    <string name="widget_inbox_description">把图像、听歌识曲、链接和文本加入收件箱</string>
+    <string name="widget_inbox_image">图像</string>
+    <string name="widget_inbox_text">链接和文本</string>
+    <string name="widget_inbox_identify">听歌识曲</string>
 </resources>

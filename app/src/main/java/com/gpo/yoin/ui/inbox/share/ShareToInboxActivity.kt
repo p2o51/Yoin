@@ -41,7 +41,6 @@ import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.image.InboxImages
 import com.gpo.yoin.data.inbox.image.sharedImageOf
 import com.gpo.yoin.ui.inbox.image.InboxImageActivity
-import android.provider.OpenableColumns
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxAudioFiles
 import com.gpo.yoin.data.inbox.InboxPlaylistTrack
@@ -145,25 +144,7 @@ class ShareToInboxActivity : ComponentActivity() {
     }
 
     /** A shared file as the Inbox reads it: its name, type and size from the provider, opened on demand. */
-    private fun sharedAudioOf(uri: Uri): InboxAudioFiles.SharedAudio {
-        val resolver = contentResolver
-        var name: String? = null
-        var size: Long? = null
-        runCatching {
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let(cursor::getString)
-                    size = cursor.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getLong)
-                }
-            }
-        }
-        return InboxAudioFiles.SharedAudio(
-            name = name ?: uri.lastPathSegment,
-            mimeType = runCatching { resolver.getType(uri) }.getOrNull() ?: intent?.type,
-            sizeBytes = size,
-            open = { resolver.openInputStream(uri) },
-        )
-    }
+    private fun sharedAudioOf(uri: Uri): InboxAudioFiles.SharedAudio = com.gpo.yoin.data.inbox.sharedAudioOf(contentResolver, uri, intent?.type)
 
     /** The app the files came from, as it names itself ("微信"); null for a file manager or when unknown. */
     private fun sourceAppName(): String? {

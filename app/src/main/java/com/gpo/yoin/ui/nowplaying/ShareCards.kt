@@ -50,7 +50,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -148,7 +147,7 @@ internal fun ShareImage(
     }
 }
 
-/** The 9:16 story: a poster edge to edge, or the card centred on the tone's backdrop, zoomed to fit. */
+/** The 9:16 story: a poster edge to edge, or the card on the tone's backdrop, zoomed to fit, the brand under it. */
 @Composable
 private fun ShareStory(content: ShareContent, layout: ShareLayout, colors: ShareCardColors) {
     if (layout.storyIsPoster) {
@@ -169,16 +168,8 @@ private fun ShareStory(content: ShareContent, layout: ShareLayout, colors: Share
             }
         }
     } else {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(colors.backdrop)
-                .padding(horizontal = StoryHorizontalMargin, vertical = StoryVerticalMargin),
-            contentAlignment = Alignment.Center,
-        ) {
-            ZoomToFit(maxZoom = YoinShareCards.storyMaxZoom(layout)) {
-                ShareBody(content, layout, colors, ShareFrame.StoryCard, Modifier)
-            }
+        StoryOnBackdrop(colors.backdrop, colors.onBackdrop, YoinShareCards.storyMaxZoom(layout)) {
+            ShareBody(content, layout, colors, ShareFrame.StoryCard, Modifier)
         }
     }
 }
@@ -203,6 +194,7 @@ private fun ShareBody(
                 coverArtUrl = content.song.coverArtUrl,
                 colors = colors,
                 shape = if (frame == ShareFrame.StoryCard) YoinContainerShapes.Panel else RectangleShape,
+                story = frame != ShareFrame.Card,
                 modifier = modifier,
             )
         }
@@ -269,38 +261,47 @@ private fun ShareHead(song: ShareSong, colors: ShareCardColors, coverSize: Dp = 
     }
 }
 
-/** The app's monochrome mark, scaled to fill its slot (see [MonochromeGlyphScale]). */
+/**
+ * Who made the image, then, at the end, who wrote the words ("由 Gemini 整理", "写于 …"). On a Card: the code when
+ * the image has one ([LocalShareTideCode]; the mark is its anchor), else the mark + "Yoin". A Story's card
+ * ([ShareFrame.StoryCard]) carries only the sign, right-aligned on its own line: the brand sits on the backdrop under
+ * the card ([StoryOnBackdrop]). A poster's foot is [PosterFoot].
+ */
 @Composable
-internal fun ShareMark(tint: Color, size: Dp = 22.dp) {
-    Icon(
-        painter = painterResource(R.drawable.ic_yoin_launcher_monochrome),
-        contentDescription = null,
-        tint = tint,
-        modifier = Modifier
-            .size(size)
-            .graphicsLayer {
-                scaleX = MonochromeGlyphScale
-                scaleY = MonochromeGlyphScale
-            },
-    )
-}
-
-/** The mark + "Yoin", then, at the end, who wrote the words ("由 Gemini 整理", "写于 …"). */
-@Composable
-internal fun ShareFoot(colors: ShareCardColors, sign: (@Composable () -> Unit)? = null, ink: Color = colors.content) {
+internal fun ShareFoot(
+    colors: ShareCardColors,
+    sign: (@Composable () -> Unit)? = null,
+    ink: Color = colors.content,
+    frame: ShareFrame = ShareFrame.Card,
+) {
+    when (frame) {
+        ShareFrame.StoryCard -> {
+            if (sign != null) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    Box(Modifier.testTag(ShareSignTag), contentAlignment = Alignment.CenterEnd) { sign() }
+                }
+            }
+            return
+        }
+        ShareFrame.Poster -> {
+            PosterFoot(sign, ink)
+            return
+        }
+        ShareFrame.Card -> Unit
+    }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        ShareMark(ink)
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = stringResource(R.string.np_share_brand),
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = ink,
-        )
+        val code = LocalShareTideCode.current
+        if (code != null) {
+            ShareTideCode(code, ink)
+        } else {
+            ShareMark(ink)
+            Spacer(Modifier.width(6.dp))
+            ShareWordmark(ink)
+        }
         if (sign == null) {
             Spacer(Modifier.weight(1f))
         } else {
-            // The sign keeps its distance from the mark and wraps (right-aligned) rather than ever being cut:
-            // a story zoomed in lays the card out narrower.
+            // The sign keeps its distance from the brand and wraps (right-aligned) rather than ever being cut.
             Spacer(Modifier.width(SignGap))
             Box(Modifier.weight(1f).testTag(ShareSignTag), contentAlignment = Alignment.CenterEnd) { sign() }
         }
@@ -491,7 +492,7 @@ private fun LyricsPlayerBody(content: ShareContent, colors: ShareCardColors, fra
             PlayerBar(excerpt, content.song.durationMs, colors)
         }
         Spacer(Modifier.height(24.dp))
-        ShareFoot(colors)
+        ShareFoot(colors, frame = frame)
     }
 }
 
@@ -597,11 +598,7 @@ private fun LyricsVerticalBody(content: ShareContent, colors: ShareCardColors, f
             Spacer(Modifier.weight(1f))
             ShareMark(colors.content)
             Spacer(Modifier.width(6.dp))
-            Text(
-                text = stringResource(R.string.np_share_brand),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.content,
-            )
+            ShareWordmark(colors.content)
         }
     }
 }
@@ -698,7 +695,7 @@ private fun AboutReceiptBody(content: ShareContent, colors: ShareCardColors, fra
             )
         }
         Spacer(Modifier.height(24.dp))
-        ShareFoot(colors, sign = aiSignOrNull(content, colors))
+        ShareFoot(colors, sign = aiSignOrNull(content, colors), frame = frame)
     }
 }
 
@@ -753,7 +750,7 @@ private fun AboutQuoteBody(content: ShareContent, colors: ShareCardColors, frame
         )
         ShareHead(content.song, colors, coverSize = 32.dp)
         Spacer(Modifier.height(24.dp))
-        ShareFoot(colors, sign = aiSignOrNull(content, colors))
+        ShareFoot(colors, sign = aiSignOrNull(content, colors), frame = frame)
     }
 }
 
@@ -837,7 +834,7 @@ private fun AboutLinerBody(content: ShareContent, colors: ShareCardColors, frame
                 )
             }
         }
-        Box(Modifier.padding(top = 24.dp)) { ShareFoot(colors, sign = aiSignOrNull(content, colors)) }
+        Box(Modifier.padding(top = 24.dp)) { ShareFoot(colors, sign = aiSignOrNull(content, colors), frame = frame) }
     }
 }
 
@@ -876,7 +873,7 @@ private fun NoteBigBody(content: ShareContent, colors: ShareCardColors, frame: S
             modifier = Modifier.padding(top = if (note.positionMs != null) 12.dp else 20.dp),
         )
         Spacer(Modifier.height(24.dp))
-        ShareFoot(colors, sign = { NoteSign(note, colors.secondary) })
+        ShareFoot(colors, sign = { NoteSign(note, colors.secondary) }, frame = frame)
     }
 }
 
@@ -938,7 +935,7 @@ private fun NoteClippingBody(content: ShareContent, colors: ShareCardColors, fra
                 )
             }
         }
-        Box(Modifier.padding(top = 24.dp)) { ShareFoot(colors, ink = scheme.onSurface) }
+        Box(Modifier.padding(top = 24.dp)) { ShareFoot(colors, ink = scheme.onSurface, frame = frame) }
     }
 }
 
@@ -1052,7 +1049,7 @@ private fun NoteTimelineBody(content: ShareContent, colors: ShareCardColors, fra
             )
         }
         Spacer(Modifier.height(24.dp))
-        ShareFoot(colors, sign = { NoteSign(note, colors.secondary) })
+        ShareFoot(colors, sign = { NoteSign(note, colors.secondary) }, frame = frame)
     }
 }
 
@@ -1105,9 +1102,8 @@ private fun Modifier.dotPaper(dot: Color): Modifier = drawBehind {
 
 internal const val ShareImageTag = "shareImage"
 internal const val ShareSignTag = "shareSign"
-
-/** At least this between the mark's "Yoin" and the sign. */
-private val SignGap = 16.dp
+internal const val ShareWordmarkTag = "shareWordmark"
+internal const val ShareMarkTag = "shareMark"
 
 private val CardPadding = 24.dp
 private val PaddingValuesPoster = 28.dp
