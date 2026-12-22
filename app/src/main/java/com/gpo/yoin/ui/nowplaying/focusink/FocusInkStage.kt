@@ -287,6 +287,11 @@ private class FocusTrackArt(
     val coverKey: String get() = key.substringAfter('|').ifEmpty { key }
 }
 
+/**
+ * One song's lines as laid out in one window. After a turn the window has another column width and maybe
+ * another type size, while the rows can be the very same: glyphs are only ever drawn by [buildAtlas], at the
+ * width and size these rows were measured at, never at what the window happens to have by then.
+ */
 internal class FocusTrackLyrics(
     val key: String,
     val starts: DoubleArray,
@@ -297,7 +302,33 @@ internal class FocusTrackLyrics(
     override val lineCount: Int get() = starts.size
     override fun startSec(i: Int): Double = starts[i]
     val metrics: List<FocusLineMetric> = layouts.map { it.metric }
+
+    fun buildAtlas(regular: IntRange, bold: IntRange): FocusInkAtlas =
+        checkNotNull(atlasBuilder).build(layouts, columnWidthDp, regular, bold)
+
+    companion object {
+        /** [texts] laid out in a column [columnWidthDp] wide, at [builder]'s type size. */
+        fun laidOut(
+            key: String,
+            starts: DoubleArray,
+            texts: List<String>,
+            columnWidthDp: Float,
+            builder: FocusInkAtlasBuilder,
+        ) = FocusTrackLyrics(
+            key = key,
+            starts = starts,
+            layouts = focusLayoutLines(texts, columnWidthDp, builder.activeSizeDp, builder.measure),
+            columnWidthDp = columnWidthDp,
+            atlasBuilder = builder,
+        )
+    }
 }
+
+/**
+ * The glyphs asked for: this very layout ([track] by identity, not its rows, which a turn can leave equal)
+ * and the lines wanted.
+ */
+internal data class FocusAtlasAsk(val track: FocusTrackLyrics, val regular: IntRange, val bold: IntRange)
 
 /** A hardware copy (uploaded off the RenderThread, by HWUI's bitmap uploader); the original if that fails. */
 private fun Bitmap.toHardware(): Bitmap = runCatching { copy(Bitmap.Config.HARDWARE, false) }.getOrNull() ?: this
@@ -436,12 +467,12 @@ fun FocusInkStage(
     }
     LaunchedEffect(songId, synced, builder, lyricWidthDp) {
         val laid = withContext(Dispatchers.Default) {
-            FocusTrackLyrics(
+            FocusTrackLyrics.laidOut(
                 key = songId,
-                columnWidthDp = lyricWidthDp,
-                atlasBuilder = builder,
                 starts = DoubleArray(synced.size) { synced[it].startMs!! / 1000.0 },
-                layouts = focusLayoutLines(synced.map { it.text }, lyricWidthDp, activeSizeDp, builder.measure),
+                texts = synced.map { it.text },
+                columnWidthDp = lyricWidthDp,
+                builder = builder,
             )
         }
         state.pendingLyrics = laid
@@ -489,21 +520,18 @@ fun FocusInkStage(
         host = host,
         transportTap = latestTap(),
         rebuildAtlas = { track, regular, bold ->
-            // An equal set of rows can have a different width or type scale after rotation.
-            // Render with the exact metrics that measured this generation.
             val layouts = track.layouts
-            val ask = Triple(track, regular, bold)
+            val ask = FocusAtlasAsk(track, regular, bold)
             // one build at a time, and the same window not twice (a column too tall for one texture
             // holds less than it was asked: asking again would only build the same again)
             if (state.atlasJob?.isActive != true && ask != state.lastAtlasAsk) {
                 state.lastAtlasAsk = ask
-                val widthDp = track.columnWidthDp
                 state.atlasJob = scope.launch {
                     val built = withContext(Dispatchers.Default) {
                         val a0 = System.nanoTime()
                         Trace.beginSection("FocusInk.atlas")
                         try {
-                            runCatching { checkNotNull(track.atlasBuilder).build(layouts, widthDp, regular, bold).toHardware() }
+                            runCatching { track.buildAtlas(regular, bold).toHardware() }
                                 .onFailure {
                                     Log.w(TAG, "focus atlas", it)
                                     state.atlasFailed = true
@@ -1142,7 +1170,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     var atlasJob: Job? = null
 
     /** The last window asked of the atlas builder: the same ask isn't repeated while one is held back. */
-    var lastAtlasAsk: Triple<FocusTrackLyrics, IntRange, IntRange>? = null
+    var lastAtlasAsk: FocusAtlasAsk? = null
 
     /** The glyphs could not be drawn (logged): the app's own lyric list shows instead. */
     @Volatile var atlasFailed = false
@@ -1661,7 +1689,10 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         // the song before, leaving: frozen at its last playhead, drifting up and dissolving (the texture route
         // binds its glyphs per line; the fallback route has one atlas and lets it go at once)
         val oldSet = swap.old
-        val leavingLines = if (oldSet != null && swap.leaving && !layerRoute) {
+        // (laid out for another width — the window turned as the song changed — they go at once: drawn in this
+        // column their glyphs would be squeezed)
+        val sameColumn = oldSet != null && (oldSet.columnWidthDp.isNaN() || abs(oldSet.columnWidthDp - frame.lyricWidth) < 0.5f)
+        val leavingLines = if (oldSet != null && sameColumn && swap.leaving && !layerRoute) {
             val lift = travel * swap.dir * swap.outLift()
             val alpha = swap.outAlpha()
             focusLineStates(oldSet, oldSet.metrics, frame, swap.oldSec, reduced, controlsShown = host.controlsShown)

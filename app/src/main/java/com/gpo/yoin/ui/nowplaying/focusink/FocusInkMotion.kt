@@ -507,7 +507,9 @@ fun focusLineStates(
         if (rel != -currentSlot && controlsShown > 0f && frame.edgeFade <= 0f && frame.row1.isFinite()) {
             // over the shown controls a line is there whole or not at all, never sliced through its glyphs
             val spare = frame.row1 - FocusInkParams.LyricCutGap.toFloat() - (y + hdp(i) * sc.toFloat())
-            opIn *= 1 - controlsShown * (1 - cur) * (1 - sstep(0.0, FocusLineClear.toDouble(), spare.toDouble()))
+            // (the line coming up to be sung too, until its last row is clear; sung, it rests just above the mask)
+            val clear = FocusLineClear + (FocusDimFade - 0.5 - FocusLineClear) * cur
+            opIn *= 1 - controlsShown * (1 - sstep(0.0, clear, spare.toDouble()))
         }
         val yc = y + hdp(i) * sc.toFloat() / 2
         val pos = (i - (idx - 1 + e)).toFloat()

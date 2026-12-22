@@ -18,6 +18,8 @@ import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.nowplaying.focusink.FocusControlsDim
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkParams
+import com.gpo.yoin.ui.nowplaying.focusink.FocusLineMetric
+import com.gpo.yoin.ui.nowplaying.focusink.FocusLyricFrame
 import com.gpo.yoin.ui.nowplaying.focusink.FocusSongClock
 import com.gpo.yoin.ui.nowplaying.focusink.FocusSpineMinWindow
 import com.gpo.yoin.ui.nowplaying.focusink.FocusTextMeasure
@@ -175,6 +177,7 @@ class FocusInkTransportClearanceTest {
             coverInsetDp = inset,
         )
         val clock = clockOf(longLines.size)
+        if (!twoColumn) assertNoSlicedLine("$width x $height", clock, metrics, geo.frame)
         val pad = FocusInkParams.Pad.toFloat()
         for (shown in listOf(0f, 1f)) for (i in longLines.indices) {
             val t = i * 5.0 + 4.5
@@ -211,6 +214,19 @@ class FocusInkTransportClearanceTest {
             val foot = focusCoverGiving(geo.coverFull, inset, room.coverGive).let { it[1] + it[3] }
             assertTrue("$what runs onto the cover, whose foot is at $foot", top >= minOf(foot, geo.frame.winTop - room.coverGive) - 0.5f)
             assertTrue("$what starts in the leaving lines' fade (${frame.winTop})", top >= frame.winTop - 0.5f)
+        }
+    }
+
+    /** The same while the next line comes up to be sung, frame by frame: no line is sliced over the controls. */
+    private fun assertNoSlicedLine(what: String, clock: FocusSongClock, metrics: List<FocusLineMetric>, frame: FocusLyricFrame) {
+        val limit = frame.row1 - FocusInkParams.LyricCutGap.toFloat()
+        for (tick in 0 until clock.lineCount * 5 * 30) {
+            val t = tick / 30.0
+            for (line in focusLineStates(clock, metrics, frame, t, controlsShown = 1f)) {
+                if (line.exitOn || line.opacityIn < 0.02f) continue
+                val foot = line.y + metrics[line.index].heightDp * line.scale
+                assertTrue("$what at $t: line ${line.index} (${line.cur}) shows (${line.opacityIn}) down to $foot, past $limit", foot <= limit)
+            }
         }
     }
 
