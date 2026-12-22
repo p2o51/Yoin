@@ -90,6 +90,7 @@ import '../library/add_to_playlist_flow.dart';
 import '../ui/component/track_menu_sheet.dart';
 import 'queue_sheet.dart';
 import 'rating_and_heart.dart';
+import 'scrub_cancel_mark.dart';
 import 'stage_budget.dart';
 import 'stage_tabs.dart';
 import 'transport.dart';
@@ -220,7 +221,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
   /// The song's notes, the draft and delete-with-undo (one per player).
   late final NowPlayingNotes _notes = NowPlayingNotes(
     loadStore: () => ref.read(memoryStoreProvider.future),
-    positionMs: () => ref.read(playheadClockProvider).positionMs(),
+    positionMs: () => ref.read(playheadClockProvider).shownPositionMs(),
     nowMs: () => ref.read(playbackClockProvider).wallMs(),
     seekTo: (ms) {
       // A note row: the seek's buffering is not a play/pause, and a faint band lights at the row.
@@ -1129,6 +1130,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
                     ),
                   },
                 ),
+                // The wave bar drag's return mark: over everything, so no row clips it (YOI-70).
+                Positioned.fill(child: ScrubCancelMark(signal: _signal)),
               ],
             ),
           ),
