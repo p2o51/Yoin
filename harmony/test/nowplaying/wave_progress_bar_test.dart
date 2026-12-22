@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/nowplaying/playhead_clock.dart';
+import 'package:yoin/nowplaying/transport_signal.dart';
 import 'package:yoin/nowplaying/wave_progress_bar.dart';
 import 'package:yoin/playback/playhead.dart';
 
@@ -150,5 +151,117 @@ void main() {
     expect(seeked, closeTo(0.25, 1e-9));
     await tester.pump(WaveBarMetrics.bubbleLinger);
     clock.dispose();
+  });
+
+  group('scrubbing (YOI-70)', () {
+    late PlayheadClock clock;
+    late NowPlayingTransportSignal signal;
+    late List<double> seeks;
+
+    Future<Rect> pump(WidgetTester tester, {bool withSignal = true}) async {
+      clock = PlayheadClock(now: () => 0)
+        ..update(const Playhead(entryId: 'e', positionMs: 20000, sampledAtMs: 0, durationMs: 200000));
+      signal = NowPlayingTransportSignal();
+      seeks = [];
+      final bar = Center(
+        child: SizedBox(
+          width: 200,
+          child: WaveProgressBar(clock: clock, isPlaying: false, durationMs: 200000, onSeek: seeks.add),
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: withSignal ? NowPlayingSignalScope(signal: signal, child: bar) : bar,
+          ),
+        ),
+      );
+      return tester.getRect(find.byType(WaveProgressBar));
+    }
+
+    Future<void> finish(WidgetTester tester) async {
+      await tester.pump(const Duration(milliseconds: scrubHoldMaxMs));
+      await tester.pumpWidget(const SizedBox());
+      signal.dispose();
+      clock.dispose();
+    }
+
+    testWidgets('should_previewTheSongThere_when_draggedAndSeekOnlyOnRelease', (tester) async {
+      final box = await pump(tester);
+      final finger = await tester.startGesture(Offset(box.left + 20, box.center.dy));
+      await finger.moveTo(Offset(box.left + 60, box.center.dy));
+      await finger.moveTo(Offset(box.left + 100, box.center.dy));
+      expect(clock.shownPositionMs(), 100000);
+      expect(clock.positionMs(), 20000);
+      expect(seeks, isEmpty);
+      final mark = signal.scrubMark.value!;
+      expect(mark.hot, isFalse);
+      expect(mark.center, Offset(box.left + 100, box.top - WaveBarMetrics.cancelLift));
+      await finger.up();
+      expect(seeks, [0.5]);
+      expect(signal.scrubMark.value, isNull);
+      expect(clock.shownPositionMs(), 100000, reason: 'held until the player gets there');
+      await finish(tester);
+    });
+
+    testWidgets('should_callTheDragOff_when_liftedOnTheReturnMark', (tester) async {
+      final box = await pump(tester);
+      final finger = await tester.startGesture(Offset(box.left + 20, box.center.dy));
+      await finger.moveTo(Offset(box.left + 100, box.center.dy));
+      await finger.moveTo(Offset(box.left + 100, box.top - WaveBarMetrics.cancelLift));
+      expect(signal.scrubMark.value!.hot, isTrue);
+      expect(clock.shownPositionMs(), 20000, reason: 'on the mark, the song shows where it is');
+      await finger.up();
+      expect(seeks, isEmpty);
+      expect(signal.scrubMark.value, isNull);
+      expect(clock.shownPositionMs(), 20000);
+      await finish(tester);
+    });
+
+    testWidgets('should_previewAgain_when_slidBackOffTheReturnMark', (tester) async {
+      final box = await pump(tester);
+      final finger = await tester.startGesture(Offset(box.left + 20, box.center.dy));
+      await finger.moveTo(Offset(box.left + 100, box.center.dy));
+      await finger.moveTo(Offset(box.left + 100, box.top - WaveBarMetrics.cancelLift));
+      await finger.moveTo(Offset(box.left + 150, box.center.dy));
+      expect(signal.scrubMark.value!.hot, isFalse);
+      expect(clock.shownPositionMs(), 150000);
+      await finger.up();
+      expect(seeks, [0.75]);
+      await finish(tester);
+    });
+
+    testWidgets('should_keepTheMarkOnTheBar_when_theFingerIsAtItsEnd', (tester) async {
+      final box = await pump(tester);
+      final finger = await tester.startGesture(Offset(box.left + 100, box.center.dy));
+      await finger.moveTo(Offset(box.left + 150, box.center.dy));
+      await finger.moveTo(Offset(box.right - 1, box.center.dy));
+      expect(signal.scrubMark.value!.center.dx, box.right - WaveBarMetrics.cancelWidth / 2);
+      await finger.up();
+      await finish(tester);
+    });
+
+    testWidgets('should_seekAsBefore_when_noScreenDrawsTheMark', (tester) async {
+      // The desktop player: the preview, no return mark, so lifting high above the bar still seeks.
+      final box = await pump(tester, withSignal: false);
+      final finger = await tester.startGesture(Offset(box.left + 20, box.center.dy));
+      await finger.moveTo(Offset(box.left + 100, box.center.dy));
+      await finger.moveTo(Offset(box.left + 100, box.top - WaveBarMetrics.cancelLift));
+      expect(clock.shownPositionMs(), 100000);
+      await finger.up();
+      expect(seeks, [0.5]);
+      await finish(tester);
+    });
+
+    testWidgets('should_dropThePreview_when_theBarIsTakenAwayUnderTheFinger', (tester) async {
+      final box = await pump(tester);
+      final finger = await tester.startGesture(Offset(box.left + 20, box.center.dy));
+      await finger.moveTo(Offset(box.left + 100, box.center.dy));
+      await tester.pumpWidget(const SizedBox());
+      expect(clock.shownPositionMs(), 20000);
+      expect(signal.scrubMark.value, isNull);
+      await finger.up();
+      await finish(tester);
+    });
   });
 }

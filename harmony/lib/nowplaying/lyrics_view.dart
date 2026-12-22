@@ -150,7 +150,11 @@ class LyricsView extends StatelessWidget {
     this.showTranslation = false,
     this.pullDown,
     this.oneLine = false,
+    this.followScrub = true,
   });
+
+  /// The lines follow a finger on the wave bar before it seeks (YOI-70). Off in Focus, which keeps the song's own time.
+  final bool followScrub;
 
   /// Window list where the budget folds the resting lyrics to one line (16:9 phones, the narrow side
   /// panel; Android OneLineLyricRow): synced lyrics show the current line alone (the next one before the
@@ -252,6 +256,7 @@ class LyricsView extends StatelessWidget {
         showTranslation: showTranslation && mode == LyricsListMode.full,
         pullDown: mode == LyricsListMode.window ? pullDown : null,
         oneLine: mode == LyricsListMode.window && oneLine,
+        followScrub: followScrub && mode != LyricsListMode.focus,
       ),
     };
   }
@@ -276,9 +281,13 @@ class _LyricsList extends StatefulWidget {
     required this.showTranslation,
     this.pullDown,
     this.oneLine = false,
+    this.followScrub = true,
   });
 
   final PullDownHandoff? pullDown;
+
+  /// [LyricsView.followScrub].
+  final bool followScrub;
 
   /// [LyricsView.oneLine] (window list only).
   final bool oneLine;
@@ -466,6 +475,11 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
       _recomputeOutro();
       _evaluateOutro();
     }
+    if (oldWidget.followScrub != widget.followScrub) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _onTick();
+      });
+    }
     if (oldWidget.showTranslation != widget.showTranslation && _full && _following) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _seat(animate: true);
@@ -490,7 +504,9 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
     super.dispose();
   }
 
-  int _activeNow() => activeLyricIndex(widget.sheet.rows, widget.clock.positionMs());
+  int _shownMs() => widget.followScrub ? widget.clock.shownPositionMs() : widget.clock.positionMs();
+
+  int _activeNow() => activeLyricIndex(widget.sheet.rows, _shownMs());
 
   void _recomputeOutro() {
     final rows = widget.sheet.rows;
@@ -503,14 +519,16 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
 
   /// Reads the playhead into the outro's quantized steps; true when any moved.
   bool _evaluateOutro({bool initial = false}) {
-    final pos = widget.clock.positionMs();
+    final pos = _shownMs();
+    // Only the song itself hands over to the next one, never a finger passing the end of the bar.
+    final live = widget.clock.positionMs();
     final stretch = _outro?.outroProgress(pos) ?? 0.0;
     final timing = _following ? _upNextTiming : null;
     final reveal = timing?.outroProgress(pos) ?? 0.0;
     final handing = timing != null && widget.upNext != null && pos >= timing.handoffAtMs;
     if (timing != null &&
         widget.upNext != null &&
-        pos >= timing.handoffAtMs - NowPlayingFocusTokens.upNextHandoffTickSlackMs) {
+        live >= timing.handoffAtMs - NowPlayingFocusTokens.upNextHandoffTickSlackMs) {
       _stagedTo = widget.upNext!.songKey;
     }
     final changed = stretch != _stretch || reveal != _reveal || handing != _handingOver;
@@ -518,7 +536,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
     _reveal = reveal;
     _handingOver = handing;
     if (changed || initial) _applyOutro(snap: initial);
-    if (!initial) _publishHandover(timing != null && widget.upNext != null && pos >= _handoverStagedAt(timing));
+    if (!initial) _publishHandover(timing != null && widget.upNext != null && live >= _handoverStagedAt(timing));
     return changed;
   }
 

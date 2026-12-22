@@ -178,6 +178,7 @@ Widget _twoColumnPager(
           child: LyricsView(
             mode: LyricsListMode.full,
             showTranslation: state.showTranslation,
+            followScrub: controller.stage != NowPlayingStage.immersive,
             lyrics: state.lyrics,
             songKey: state.songKey,
             clock: clock,

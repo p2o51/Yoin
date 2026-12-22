@@ -72,6 +72,65 @@ void main() {
     clock.dispose();
   });
 
+  group('scrub', () {
+    late int now;
+    late PlayheadClock clock;
+    Playhead at(int ms, {String entry = 'e', bool playing = true}) =>
+        Playhead(entryId: entry, positionMs: ms, sampledAtMs: now, isPlaying: playing, durationMs: 200000);
+
+    setUp(() {
+      now = 0;
+      clock = PlayheadClock(now: () => now)..update(at(10000));
+    });
+
+    testWidgets('should_showTheFingersTime_when_previewing', (tester) async {
+      var notified = 0;
+      clock.addListener(() => notified++);
+      clock.scrubPreview(100000);
+      expect(notified, 1, reason: 'the lyrics and times redraw at once, paused or not');
+      expect(clock.shownPositionMs(), 100000);
+      expect(clock.shownProgress(), 0.5);
+      expect(clock.positionMs(), 10000, reason: 'the song itself is untouched');
+      clock.scrubPreview(null);
+      expect(clock.shownPositionMs(), 10000);
+      clock.dispose();
+    });
+
+    testWidgets('should_holdTheSeeksTime_when_releasedUntilItLands', (tester) async {
+      clock.scrubPreview(100000);
+      clock.scrubReleased(100000);
+      // The bar clears its own preview after the linger; a tick from before the seek may still come.
+      clock.scrubPreview(null);
+      now = 500;
+      clock.update(at(10500));
+      expect(clock.shownPositionMs(), 100000);
+      clock.update(at(100200));
+      expect(clock.shownPositionMs(), 100200);
+      // Landed for good: played on past the target within the hold's time, the song's own time shows.
+      now = 1900;
+      clock.update(at(101600));
+      expect(clock.shownPositionMs(), 101600);
+      clock.dispose();
+    });
+
+    testWidgets('should_letGo_when_theSeekNeverLands', (tester) async {
+      clock.update(at(10000, playing: false));
+      clock.scrubReleased(100000);
+      await tester.pump(const Duration(milliseconds: scrubHoldMaxMs - 1));
+      expect(clock.shownPositionMs(), 100000);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(clock.shownPositionMs(), 10000);
+      clock.dispose();
+    });
+
+    testWidgets('should_letGo_when_theSongChangesWhileTheSeekLands', (tester) async {
+      clock.scrubReleased(100000);
+      clock.update(at(0, entry: 'e2'));
+      expect(clock.shownPositionMs(), 0);
+      clock.dispose();
+    });
+  });
+
   test('should_shareOneWavePhase_when_sameInstant', () {
     final clock = PlayheadClock(now: () => 1500);
     expect(clock.wavePhase(), closeTo(3.14159, 1e-4));

@@ -424,7 +424,7 @@ class ActivityHeroCard extends StatelessWidget {
         padding: const EdgeInsets.all(HomeBentoMetrics.heroPadding),
         child: Row(
           children: [
-            BackdropCover(cover: entry.cover, kind: entry.kind, size: HomeBentoMetrics.heroCover),
+            BackdropCover(cover: entry.cover, kind: entry.kind, size: HomeBentoMetrics.heroCover, songId: entry.songId),
             const SizedBox(width: HomeBentoMetrics.heroGap),
             Expanded(
               child: Column(
@@ -541,7 +541,12 @@ class ActivitySmallCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                BackdropCover(cover: entry.cover, kind: entry.kind, size: HomeBentoMetrics.smallCover),
+                BackdropCover(
+                  cover: entry.cover,
+                  kind: entry.kind,
+                  size: HomeBentoMetrics.smallCover,
+                  songId: entry.songId,
+                ),
                 const SizedBox(width: HomeBentoMetrics.smallGap),
                 Expanded(
                   child: Column(
@@ -582,7 +587,7 @@ class ActivityWideCard extends StatelessWidget {
         padding: const EdgeInsets.all(HomeBentoMetrics.widePadding),
         child: Row(
           children: [
-            BackdropCover(cover: entry.cover, kind: entry.kind, size: HomeBentoMetrics.wideCover),
+            BackdropCover(cover: entry.cover, kind: entry.kind, size: HomeBentoMetrics.wideCover, songId: entry.songId),
             const SizedBox(width: HomeBentoMetrics.wideGap),
             Expanded(
               child: Column(

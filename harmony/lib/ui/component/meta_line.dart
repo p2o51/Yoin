@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show precisionErrorTolerance;
 import 'package:flutter/material.dart';
 
 import '../../data/release/release_marks.dart';
@@ -76,10 +77,88 @@ MetaStats durationMetaGroup(int seconds, {required String hourUnit, required Str
 /// another script (Android unitSetsFlush).
 bool unitSetsFlush(String unit) => unit.isNotEmpty && RegExp(r'^[A-Za-z]+$').hasMatch(unit);
 
-/// Groups separated by a 12dp gap — never a dot — dropping trailing groups
-/// whole when they don't fit; the first group ellipsizes instead.
+/// What a [MetaLine] does with groups that don't all fit (Android MetaOverflow).
+enum MetaOverflow {
+  /// Whole groups drop from the end ("12 tracks  44 min" loses the minutes); the first ends in an ellipsis.
+  dropTrailing,
+
+  /// For a pair of names (a song row's artist and album): the text groups share the width and each ends in an
+  /// ellipsis, the first with up to 3/5 of it. A later group squeezed under [MetaLineTokens.shareMinWidth]
+  /// drops instead of showing a lone "…". Counts and kinds keep their width.
+  share,
+}
+
+/// The widths a [MetaOverflow.share] line gives its groups; 0 = dropped (metaLineShareWidths). Every group has
+/// its [natural] width when they all fit. Otherwise the [fixed] ones keep theirs and the others split the rest
+/// by weight, the first 3 and each later one 2: one shorter than its share keeps its natural width and hands
+/// the difference on, so a short album beside a long artist shows whole. A later group left under [minShare]
+/// drops from the end and the line is shared again; the first never drops, only cut to the line.
+List<double> metaLineShareWidths({
+  required List<double> natural,
+  required List<bool> fixed,
+  required double gap,
+  required double maxWidth,
+  required double minShare,
+}) {
+  if (maxWidth <= 0) return List.filled(natural.length, 0);
+  for (var count = natural.length; count > 0; count--) {
+    final widths = _shareAmong(natural.sublist(0, count), fixed, gap, maxWidth);
+    final starved =
+        // Groups that keep their width can still be too wide together.
+        widths.fold<double>(gap * (count - 1), (sum, w) => sum + w) > maxWidth + precisionErrorTolerance ||
+        [for (var i = 1; i < count; i++) i].any((i) => widths[i] <= 0 || widths[i] < math.min(minShare, natural[i]));
+    if (starved && count > 1) continue;
+    return [for (final w in widths) math.min(w, maxWidth), ...List.filled(natural.length - count, 0)];
+  }
+  return const [];
+}
+
+List<double> _shareAmong(List<double> natural, List<bool> fixed, double gap, double maxWidth) {
+  final gaps = gap * (natural.length - 1);
+  if (natural.fold<double>(gaps, (sum, w) => sum + w) <= maxWidth) return natural;
+  final widths = [...natural];
+  final open = [
+    for (var i = 0; i < natural.length; i++)
+      if (!fixed[i]) i,
+  ];
+  var room = maxWidth - gaps;
+  for (var i = 0; i < natural.length; i++) {
+    if (fixed[i]) room -= natural[i];
+  }
+  final lead = open.firstOrNull;
+  int weight(int i) => i == lead ? MetaLineTokens.shareLeadWeight : MetaLineTokens.shareTrailWeight;
+  // Water-filling: whoever needs less than its share takes only what it needs.
+  while (open.isNotEmpty) {
+    final weights = open.fold(0, (sum, i) => sum + weight(i));
+    final share = math.max(0.0, room);
+    final satisfied = [
+      for (final i in open)
+        if (natural[i] * weights <= share * weight(i)) i,
+    ];
+    if (satisfied.isEmpty) {
+      for (final i in open) {
+        widths[i] = share * weight(i) / weights;
+      }
+      break;
+    }
+    for (final i in satisfied) {
+      room -= natural[i];
+      open.remove(i);
+    }
+  }
+  return widths;
+}
+
+/// Groups separated by a 12dp gap — never a dot. When they don't all fit, [overflow] says what gives.
 class MetaLine extends StatelessWidget {
-  const MetaLine({super.key, required this.groups, this.style, this.color, this.centered = false});
+  const MetaLine({
+    super.key,
+    required this.groups,
+    this.style,
+    this.color,
+    this.centered = false,
+    this.overflow = MetaOverflow.dropTrailing,
+  });
 
   final List<MetaGroup> groups;
   final TextStyle? style;
@@ -87,6 +166,8 @@ class MetaLine extends StatelessWidget {
 
   /// Sit centred in the width (a centred card's artist line) instead of at the start.
   final bool centered;
+
+  final MetaOverflow overflow;
 
   @override
   Widget build(BuildContext context) {
@@ -146,8 +227,31 @@ class MetaLine extends StatelessWidget {
           return Row(mainAxisSize: MainAxisSize.min, children: children);
         }
 
+        final alignment = centered ? MainAxisAlignment.center : MainAxisAlignment.start;
+        if (overflow == MetaOverflow.share && count < parts.length) {
+          final shared = metaLineShareWidths(
+            natural: widths,
+            fixed: [for (final g in groups) g is! MetaPlain && g is! MetaMuted],
+            gap: MetaLineTokens.groupGap,
+            maxWidth: constraints.maxWidth,
+            minShare: MetaLineTokens.shareMinWidth,
+          );
+          return Row(
+            mainAxisAlignment: alignment,
+            children: [
+              for (final (i, width) in shared.indexed)
+                if (width > 0) ...[
+                  if (i > 0) const SizedBox(width: MetaLineTokens.groupGap),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: width),
+                    child: group(groups[i], parts[i], flexible: i == 0),
+                  ),
+                ],
+            ],
+          );
+        }
         return Row(
-          mainAxisAlignment: centered ? MainAxisAlignment.center : MainAxisAlignment.start,
+          mainAxisAlignment: alignment,
           children: [
             Flexible(child: group(groups.first, parts.first, flexible: true)),
             for (var i = 1; i < count; i++) ...[
