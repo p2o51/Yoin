@@ -725,7 +725,7 @@ internal class TideReader(private val image: TideGray, private val options: Tide
         if (s * TideCode.DOT_DIAMETER < MIN_DOT_PX) return null
         // (b) The region the code can reach from this mark (tilted up to ±45°).
         val x0 = (c.x - 40 * s).toInt().coerceAtLeast(0)
-        val x1 = (c.x + 205 * s).toInt().coerceAtMost(w)
+        val x1 = (c.x + 210 * s).toInt().coerceAtMost(w)
         val y0 = (c.y - 150 * s).toInt().coerceAtLeast(0)
         val y1 = (c.y + 150 * s).toInt().coerceAtMost(h)
         if (x1 - x0 < 8 || y1 - y0 < 8) return null
@@ -864,7 +864,7 @@ internal class TideReader(private val image: TideGray, private val options: Tide
     /** As [markScore], the mark where the code's fit [t] puts it. */
     private fun markScore(t: TideTransform, light: Boolean): Double {
         val mx = TideMarkTemplate.CX - TideCode.V2_SHIFT
-        val my = TideMarkTemplate.CY
+        val my = TideCode.MARK_TOP + TideMarkTemplate.CY
         val s = t.scaleAt(mx, my)
         return markScoreBy(s, light) { u, v -> doubleArrayOf(t.x(mx + u, my + v), t.y(mx + u, my + v)) }
     }
@@ -900,7 +900,7 @@ internal class TideReader(private val image: TideGray, private val options: Tide
     private fun growV2(pose: Pose, spots: SpotIndex): FitV2 {
         val s = pose.s
         val mx = TideMarkTemplate.CX - TideCode.V2_SHIFT
-        val my = TideMarkTemplate.CY
+        val my = TideCode.MARK_TOP + TideMarkTemplate.CY
         val ca = cos(pose.a) * s
         val sa = sin(pose.a) * s
         val t0 = TideTransform(doubleArrayOf(ca, -sa, pose.x - (ca * mx - sa * my), sa, ca, pose.y - (sa * mx + ca * my), 0.0, 0.0))
@@ -1193,8 +1193,8 @@ internal class TideReader(private val image: TideGray, private val options: Tide
         private const val FINE_MIN = 0.45
         private const val MARK_MIN = 0.4
         private const val VERIFY_MIN = 0.35
-        private const val FIELD_FROM = 30.0
-        private const val FIELD_TO = 185.0
+        private const val FIELD_FROM = 34.0
+        private const val FIELD_TO = 189.0
         private val V2_SCALES = doubleArrayOf(1.0, 1.05, 0.95)
 
         /** Turns (degrees) tried about the mark's pose; the fits that match the most dots are read. */
@@ -1205,7 +1205,7 @@ internal class TideReader(private val image: TideGray, private val options: Tide
         private val V2_BOX_Y = doubleArrayOf(0.0, 0.0, TideCode.HEIGHT, TideCode.HEIGHT)
 
         /** Slots within these distances of the mark's centre (design units) join the fit stage by stage. */
-        private val GROW_V2 = doubleArrayOf(40.0, 60.0, 85.0, 115.0, 150.0, -1.0)
+        private val GROW_V2 = doubleArrayOf(44.0, 64.0, 89.0, 119.0, 154.0, -1.0)
 
         /**
          * v2's RS budget, 2·errors + erasures ≤ 3 (v1: 4), and no 4-erasure try: errors ≤ 1, or the 2 least sure
