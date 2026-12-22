@@ -473,13 +473,11 @@ private fun focusSeen(l: FocusLineState): Float =
 
 /**
  * The ink's bed under the lyrics (dp): where it starts, where it is whole, and how much of it there is. It is whole
- * a little above the current line and thins out over the lines before it; it follows them as they move, and lets go of a
- * leaving line as that dries. Null: no lines.
+ * from just above the first line there is to read; it follows the lines as they move, and lets go of a leaving one as
+ * that dries. Null: no lines.
  */
 internal fun focusInkBed(lines: List<FocusLineState>): FloatArray? {
     var top = Float.NaN
-    var sung = 0f
-    var sungAt = 0f
     var strength = 0f
     // from the lowest up: each line lifts the bed to itself as far as it is there to be read
     for (l in lines.asReversed()) {
@@ -487,12 +485,10 @@ internal fun focusInkBed(lines: List<FocusLineState>): FloatArray? {
         if (there <= 0f) continue
         top = if (top.isNaN()) l.y else minOf(top, top + (l.y - top) * there)
         strength = maxOf(strength, there)
-        sung += l.cur * there
-        sungAt += l.cur * there * l.y
     }
     if (top.isNaN()) return null
-    val whole = (if (sung > 0.01f) top + (sungAt / sung - top) * minOf(1f, sung) * FocusBedRise else top) - FocusBedMargin
-    return floatArrayOf(minOf(top, whole) - FocusBedFeather, whole, FocusBedDepth * strength)
+    val whole = top - FocusBedMargin
+    return floatArrayOf(whole - FocusBedFeather, whole, FocusBedDepth * strength)
 }
 
 /**
@@ -531,7 +527,7 @@ internal fun focusSungBox(lines: List<FocusLineState>, metrics: List<FocusLineMe
 /** The [paper] at a luminance that carries the current line's type: thinned under dark type, deepened under light. */
 internal fun focusSungGround(paper: Rgb, dark: Boolean): Rgb {
     val lum = relativeLuminance(paper)
-    if (if (dark) lum <= 0.12 else lum >= 0.31) return paper
+    if (if (dark) lum <= 0.095 else lum >= 0.33) return paper
     val end = if (dark) 0.0 else 1.0
     var low = 0.0
     var high = 1.0
@@ -539,14 +535,13 @@ internal fun focusSungGround(paper: Rgb, dark: Boolean): Rgb {
     repeat(16) {
         val mid = (low + high) / 2
         val l = relativeLuminance(at(mid))
-        if (if (dark) l > 0.12 else l < 0.31) low = mid else high = mid
+        if (if (dark) l > 0.095 else l < 0.33) low = mid else high = mid
     }
     return at(high)
 }
 
-/** From the first line to the current one, the bed is whole by this share of the way, less a margin (dp); it starts this far (dp) above. */
-private const val FocusBedRise = 0.15f
-private const val FocusBedMargin = 6f
+/** The bed is whole this far (dp) above its first line, and starts this much (dp) higher still. */
+private const val FocusBedMargin = 8f
 private const val FocusBedFeather = 30f
 
 /** How far (dp) the bed's edge wanders, and how much of the cover gives way at most. */

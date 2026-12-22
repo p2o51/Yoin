@@ -424,7 +424,7 @@ vec3 sungGround(vec3 c, vec2 P) {
   c = clamp(c, 0., 1.);
   float lu = groundLum(c);
   float lg = groundLum(uGround);
-  float t = uDark > .5 ? (lu - .15) / max(lu - lg, .001) : (.265 - lu) / max(lg - lu, .001);
+  float t = uDark > .5 ? (lu - .125) / max(lu - lg, .001) : (.285 - lu) / max(lg - lu, .001);
   return sqrt(mix(c * c, uGround * uGround, w * clamp(t, 0., 1.)));
 }
 """
@@ -559,7 +559,9 @@ vec4 coverPass(vec2 P, float gr) {
     Lw += tear * uFlowK * melt;
   }
   // a narrowed band wanders as much less (YOI-65: the wide layouts' narrow band stays at the cover's edge)
-  Lw = L + (Lw - L) * min(uSubj.y, 1.);
+  // (the far edges, drawn in off a cover's bars, keep all of it: straight there, the picture read as a box)
+  float free = max(min(1., uEdgeM.x * 4.) * (1. - smoothstep(W * .3, W * .5, L.x)), min(1., uEdgeM.y * 4.) * (1. - smoothstep(H * .3, H * .5, L.y)));
+  Lw = L + (Lw - L) * mix(min(uSubj.y, 1.), 1., free);
   float eB = 1e3;
   if (uEdgeM.w > .001) eB = min(eB, (H - Lw.y) / (bD * uEdgeM.w));
   if (uEdgeM.z > .001) eB = min(eB, (Wd - Lw.x) / (sDR * uEdgeM.z));

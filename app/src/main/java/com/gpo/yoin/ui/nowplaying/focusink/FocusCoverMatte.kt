@@ -52,7 +52,7 @@ private const val MaxBar = 0.30f
 private const val MaxFrame = 0.20f
 
 /** The wide bars' edges dissolve over this share of the picture's shorter side. */
-internal const val FocusMatteFeather = 0.15f
+internal const val FocusMatteFeather = 0.24f
 
 /** An inset this deep has its edge dissolving in full. */
 private const val MatteEdgeFull = 0.04f
