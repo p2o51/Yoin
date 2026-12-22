@@ -13,6 +13,7 @@ import com.gpo.yoin.data.model.Track
 const val EXTRA_SPOTIFY_URI_TYPE = "spotify.uriType"
 
 private const val URI_TYPE_TRACK = "track"
+private const val URI_TYPE_LOCAL = "local"
 private val SPOTIFY_ID = Regex("[A-Za-z0-9]+")
 
 /** The kind segment of a Spotify URI ("track" for `spotify:track:…`), or null when [uri] isn't one. */
@@ -33,6 +34,15 @@ fun spotifyTrackUriOrNull(track: Track): String? {
     if (type != null && type != URI_TYPE_TRACK) return null
     val rawId = track.id.rawId.takeIf(SPOTIFY_ID::matches) ?: return null
     return "spotify:$URI_TYPE_TRACK:$rawId"
+}
+
+/**
+ * Whether [track] is something other than a song that App Remote reported: a podcast episode, an audiobook
+ * chapter, an ad. Tracks and local files are songs; so is every track without the extra.
+ */
+fun isSpotifyNonSong(track: Track): Boolean {
+    val type = track.extras[EXTRA_SPOTIFY_URI_TYPE] ?: return false
+    return type != URI_TYPE_TRACK && type != URI_TYPE_LOCAL
 }
 
 /** The `spotify:album:` URI for [id], or null when [id] isn't a Spotify album id. */
