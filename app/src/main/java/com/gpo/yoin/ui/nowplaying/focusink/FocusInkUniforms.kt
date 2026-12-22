@@ -165,11 +165,6 @@ class FocusInkFrameInput(
     val melt: Float = 1f,
     /** The ink lyrics' share of the hand-off from the app's list (0..1). */
     val lyricsAlpha: Float = 1f,
-    /**
-     * How much of the transport shows (0..1): the ink lyrics fade out above its first row by this much
-     * ([FocusInkParams.LyricCutGap] / [FocusInkParams.LyricCutFade]), and run on into it once it hides.
-     */
-    val controlsShown: Float = 0f,
     /** YOI-47: the leaving song's lines ([FocusLineState.set] 1): their metrics and glyph slots. */
     val metricsOld: List<FocusLineMetric> = emptyList(),
     val slotsOld: (Int) -> FocusAtlasSlot? = { null },
@@ -349,6 +344,16 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     comp.f1("uSideK", lay.sideFeather)
     comp.f1("uFlowK", lay.flowTear)
     comp.f2("uSubj", input.coverCut.k, input.coverCut.f)
+    val bed = if (lay.edges[3] > 0f && input.frame.edgeFade <= 0f) focusInkBed(input.lines) else null
+    if (bed == null) {
+        comp.f4("uBed", 0f, 1f, 0f, 0f)
+    } else {
+        comp.f4("uBed", bed[0] * dn, bed[1] * dn, bed[2] * input.lyricsAlpha * input.melt, FocusBedWander * dn)
+    }
+    val sung = focusSungBox(input.lines, input.metrics, input.metricsOld, fr)
+    comp.f4("uSung", (sung?.get(0) ?: 0f) * dn, (sung?.get(1) ?: 0f) * dn, (sung?.get(2) ?: 0f) * dn, (sung?.get(3) ?: 0f) * dn)
+    comp.f1("uSungK", (sung?.get(4) ?: 0f) * input.lyricsAlpha * input.melt)
+    comp.d3("uGround", focusSungGround(shown.water, dark))
     focusEntryUniforms(input, comp)
     comp.f2("uCovShape", input.coverCorner, input.melt)
     comp.f1("uLyrAlpha", input.lyricsAlpha)
@@ -365,8 +370,6 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     comp.f1("uLyrInk", input.entry?.let { if (it.on && !it.outward) sstep(0.25, 0.42, it.e.toDouble()).toFloat() else 1f } ?: 1f)
     val cut = focusLyricCutLine(input.frame)
     comp.f3("uLyrCut", cut[0] * dn, cut[2] * dn, cut[1])
-    val dim = focusLyricDimLine(input.frame, input.controlsShown)
-    comp.f3("uLyrDim", dim[0] * dn, dim[2] * dn, dim[1])
     val lk = input.like
     if (lk != null) comp.f4("uLike", lk[0] * dn, lk[1] * dn, lk[2], lk[3]) else comp.f4("uLike", 0f, 0f, -1f, 0f)
     run {
@@ -464,6 +467,92 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     return out
 }
 
+/** How far a line is there to be read, for its ground: whole a little before the line is, gone as it dries. */
+private fun focusSeen(l: FocusLineState): Float =
+    (2f * l.opacityIn * l.entryOp).coerceAtMost(1f) * (1f - sstep(0.0, 0.6, l.soak.toDouble()).toFloat())
+
+/**
+ * The ink's bed under the lyrics (dp): where it starts, where it is whole, and how much of it there is. It is whole
+ * a little above the current line and thins out over the lines before it; it follows them as they move, and lets go of a
+ * leaving line as that dries. Null: no lines.
+ */
+internal fun focusInkBed(lines: List<FocusLineState>): FloatArray? {
+    var top = Float.NaN
+    var sung = 0f
+    var sungAt = 0f
+    var strength = 0f
+    // from the lowest up: each line lifts the bed to itself as far as it is there to be read
+    for (l in lines.asReversed()) {
+        val there = focusSeen(l)
+        if (there <= 0f) continue
+        top = if (top.isNaN()) l.y else minOf(top, top + (l.y - top) * there)
+        strength = maxOf(strength, there)
+        sung += l.cur * there
+        sungAt += l.cur * there * l.y
+    }
+    if (top.isNaN()) return null
+    val whole = (if (sung > 0.01f) top + (sungAt / sung - top) * minOf(1f, sung) * FocusBedRise else top) - FocusBedMargin
+    return floatArrayOf(minOf(top, whole) - FocusBedFeather, whole, FocusBedDepth * strength)
+}
+
+/**
+ * The line being sung (dp: left, top, right, bottom, and how much of it there is). Through a line change it takes in
+ * both lines, each from its own middle outward, so neither is without its ground and nothing jumps. Null: none.
+ */
+internal fun focusSungBox(lines: List<FocusLineState>, metrics: List<FocusLineMetric>, old: List<FocusLineMetric>, frame: FocusLyricFrame): FloatArray? {
+    fun there(l: FocusLineState) = l.cur * focusSeen(l)
+    fun metric(l: FocusLineState) = (if (l.set == 1) old else metrics).getOrNull(l.index)
+    var sum = 0f
+    var middle = 0f
+    for (l in lines) {
+        if (metric(l) == null) continue
+        sum += there(l)
+        middle += there(l) * l.yCenter
+    }
+    if (sum <= 0.01f) return null
+    middle /= sum
+    var top = middle
+    var bottom = middle
+    var width = 0f
+    for (l in lines) {
+        val m = metric(l) ?: continue
+        val share = (there(l) * 2f).coerceAtMost(1f)
+        if (share <= 0f) continue
+        val half = m.heightDp * l.scale / 2f
+        top = minOf(top, middle + (l.yCenter - half - middle) * share)
+        bottom = maxOf(bottom, middle + (l.yCenter + half - middle) * share)
+        width = maxOf(width, m.widthDp * l.scale * share)
+    }
+    // a column's ground runs across the window like the cover's foot it stands on; beside a cover it keeps to its side
+    val left = if (frame.edgeFade > 0f) frame.lyricX else -1e4f
+    return floatArrayOf(left, top, if (frame.edgeFade > 0f) frame.lyricX + width else 1e4f, bottom, sum.coerceAtMost(1f))
+}
+
+/** The [paper] at a luminance that carries the current line's type: thinned under dark type, deepened under light. */
+internal fun focusSungGround(paper: Rgb, dark: Boolean): Rgb {
+    val lum = relativeLuminance(paper)
+    if (if (dark) lum <= 0.12 else lum >= 0.31) return paper
+    val end = if (dark) 0.0 else 1.0
+    var low = 0.0
+    var high = 1.0
+    fun at(t: Double) = DoubleArray(3) { paper[it] + (end - paper[it]) * t }
+    repeat(16) {
+        val mid = (low + high) / 2
+        val l = relativeLuminance(at(mid))
+        if (if (dark) l > 0.12 else l < 0.31) low = mid else high = mid
+    }
+    return at(high)
+}
+
+/** From the first line to the current one, the bed is whole by this share of the way, less a margin (dp); it starts this far (dp) above. */
+private const val FocusBedRise = 0.15f
+private const val FocusBedMargin = 6f
+private const val FocusBedFeather = 30f
+
+/** How far (dp) the bed's edge wanders, and how much of the cover gives way at most. */
+private const val FocusBedWander = 14f
+private const val FocusBedDepth = 0.96f
+
 /** Tracing paper: the fine grain's share of round 6's (focus-entry refinement 3: −13 %). */
 const val FocusPaperGrain = 0.87f
 
@@ -555,18 +644,11 @@ enum class FocusInkTier(val startLevel: Int) {
  * pillar from the top); the two-column cover's right edge met the pool steeply at the top. Wider, and
  * wandering along their length ([FocusInkShaders] coverPass).
  */
-/**
- * The ink lyrics' alpha at [yDp] (stage dp): the column's long fade down to the title, times the dimming
- * under the controls while they show — the shader's `uLyrCut` and `uLyrDim`.
- */
-fun focusLyricCut(yDp: Float, frame: FocusLyricFrame, controlsShown: Float): Float {
-    fun at(line: FloatArray): Float {
-        val end = line[0]
-        val start = end - line[2]
-        val t = ((yDp - start) / (end - start)).coerceIn(0f, 1f)
-        return 1f - line[1] * t * t * (3f - 2f * t)
-    }
-    return at(focusLyricCutLine(frame)) * at(focusLyricDimLine(frame, controlsShown))
+/** The ink lyrics' alpha at [yDp] (stage dp): the column's long fade down to the title, the shader's `uLyrCut`. */
+fun focusLyricCut(yDp: Float, frame: FocusLyricFrame): Float {
+    val (end, depth, length) = focusLyricCutLine(frame)
+    val t = ((yDp - (end - length)) / length).coerceIn(0f, 1f)
+    return 1f - depth * t * t * (3f - 2f * t)
 }
 
 /**
@@ -587,16 +669,6 @@ fun focusLyricCutLine(frame: FocusLyricFrame): FloatArray {
     return floatArrayOf(end, 1f, fade)
 }
 
-/**
- * YOI-47 (51): while the controls show over the lyrics, the lines under them are dimmed further so the
- * controls read clearly ([controlsDim] 0..1: how much they show there; 0 where they sit beside the lyrics).
- */
-fun focusLyricDimLine(frame: FocusLyricFrame, controlsDim: Float): FloatArray {
-    val k = controlsDim.coerceIn(0f, 1f)
-    val top = frame.row1 - FocusInkParams.LyricCutGap.toFloat()
-    return floatArrayOf(top, FocusControlsDim * k, FocusDimFade)
-}
-
 /** The long fade toward the title: this share of the window, within these bounds (dp). */
 const val FocusLyricFadeShare = 0.36f
 const val FocusLyricFadeMin = 28f
@@ -604,9 +676,6 @@ const val FocusLyricFadeMax = 260f
 
 /** Below this window height (dp) the column has only its two lines' room: no long fade. */
 const val FocusLongFadeMinWindow = 220f
-
-/** How far the lines under the shown controls are dimmed (their alpha × 1 − this). */
-const val FocusControlsDim = 1f
 
 /** The two-column window's top edge: the lyrics are gone this far (dp) above its top, over [LyricTopFade] dp. */
 const val LyricTopFadeGap = 64f

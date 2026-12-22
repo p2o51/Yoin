@@ -1280,14 +1280,13 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     private var tapFrame: FocusLyricFrame? = null
     private var tapOrigin = Offset.Zero
     private var tapDensity = 1f
-    private var tapControls = 0f
 
     /** The lyric line at a point (root px) of the last frame. */
     fun lyricTapAt(xRoot: Float, yRoot: Float): FocusLyricTap? {
         val f = tapFrame ?: return null
         val lyr = lyricsNow?.takeIf { it.lineCount > 0 } ?: return null
         return focusLyricTap(
-            lastLines, lyr.metrics, f, tapControls,
+            lastLines, lyr.metrics, f,
             (xRoot - tapOrigin.x) / tapDensity, (yRoot - tapOrigin.y) / tapDensity,
         ) { (lyr.startSec(it) * 1000).roundToLong() }
     }
@@ -1575,7 +1574,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val overTarget = roomAt(1f)
         roomEase = roomEase.glide(easeTarget, roomK)
         roomOver = roomOver.glide(overTarget, roomK)
-        val room = roomEase.toward(roomOver, host.controlsShown)
+        val room = roomEase.toward(roomOver, focusRoomShare(host.controlsShown))
         val drawFrame = frame.withRoom(room)
         val rest = handoff.restCover ?: appCover ?: geo.coverFull
         // YOI-47: without lyrics (or none yet) the centred composition — the cover where the app's own cover
@@ -1751,7 +1750,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             )
             val live = focusLineStates(
                 lyr, lyr.metrics, frame, songAt, reduced,
-                controlsShown = host.controlsShown, scroll = at, calmBefore = scroll.calmBefore,
+                controlsShown = host.controlsShown, scroll = at, calmBefore = scroll.calmBefore, whole = false,
             )
             linesBelow = (live.lastOrNull()?.rel ?: 0).coerceAtLeast(0) + 1
             val lines = if (returnProgress > 0f) {
@@ -1772,6 +1771,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
                         ls.map { it.copy(y = it.y + drop, yCenter = it.yCenter + drop, entryOp = it.entryOp * alpha, moving = true) }
                     }
                 }
+                .let { focusWholeLines(it, lyr.metrics, drawFrame, host.controlsShown) }
         } else {
             emptyList()
         }
@@ -1794,7 +1794,6 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         tapFrame = frame.takeIf { settledIn }
         tapOrigin = origin
         tapDensity = densityPx
-        tapControls = if (host.twoColumn) 0f else host.controlsShown
         // the lyric column (root px): a tap there belongs to the lyrics
         host.lyricArea = if (settledIn && lyr != null && lyr.lineCount > 0) {
             Rect(
@@ -1918,7 +1917,6 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             coverCorner = coverCorner,
             melt = melt,
             lyricsAlpha = if (en.outward) ho.lyricsOwned else 1f,
-            controlsShown = controlsShown,
             like = if (likeT.isNaN()) null else floatArrayOf(likeX, likeY, likeT.toFloat(), if (likeStill) 1f else 0f),
             coverCut = coverCut,
             coverMapA = focusMatteSampling(coverA.matte, bars, barsOff),

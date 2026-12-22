@@ -413,7 +413,6 @@ class FocusInkRenderDumpTest {
             poolMix = 1f, poolScale = poolPx / density, layout = layout,
             entry = en.takeIf { it.on }, entryFronts = fronts, focusCover = coverFull,
             coverCorner = 16f * density * (1f - en.geo), melt = en.melt, lyricsAlpha = 1f,
-            controlsShown = s.controlsShown,
             interactions = ixx, advDt = 0.05f, flowK = fk,
             like = if (s.interact == "like" || s.interact == "likeStill") {
                 floatArrayOf(likeAt[0], likeAt[1], s.at.toFloat(), if (s.interact == "likeStill") 1f else 0f)

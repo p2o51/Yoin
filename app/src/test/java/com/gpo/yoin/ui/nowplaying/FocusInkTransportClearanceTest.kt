@@ -15,8 +15,8 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
-import com.gpo.yoin.ui.nowplaying.focusink.FocusControlsDim
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
+import com.gpo.yoin.ui.nowplaying.focusink.FocusInkInteractions
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkParams
 import com.gpo.yoin.ui.nowplaying.focusink.FocusLineMetric
 import com.gpo.yoin.ui.nowplaying.focusink.FocusLineState
@@ -32,7 +32,9 @@ import com.gpo.yoin.ui.nowplaying.focusink.focusLineRoom
 import com.gpo.yoin.ui.nowplaying.focusink.focusLineStates
 import com.gpo.yoin.ui.nowplaying.focusink.focusLyricCut
 import com.gpo.yoin.ui.nowplaying.focusink.focusLyricTap
+import com.gpo.yoin.ui.nowplaying.focusink.focusSeekLines
 import com.gpo.yoin.ui.nowplaying.focusink.focusStageGeometry
+import com.gpo.yoin.ui.nowplaying.focusink.focusWholeLines
 import com.gpo.yoin.ui.nowplaying.focusink.focusWideLyricWidth
 import com.gpo.yoin.ui.nowplaying.focusink.withRoom
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -180,7 +182,10 @@ class FocusInkTransportClearanceTest {
             coverInsetDp = inset,
         )
         val clock = clockOf(longLines.size)
-        if (!twoColumn) assertNoSlicedLine("$width x $height", clock, metrics, geo.frame)
+        if (!twoColumn) {
+            assertNoSlicedLine("$width x $height", clock, metrics, geo.frame)
+            assertNoSlicedLineWhileMoving("$width x $height", clock, metrics, geo.frame)
+        }
         val pad = FocusInkParams.Pad.toFloat()
         for (shown in listOf(0f, 1f)) for (i in longLines.indices) {
             val t = i * 5.0 + 4.5
@@ -197,7 +202,7 @@ class FocusInkTransportClearanceTest {
             if (shown == 1f) assertFalse("$what runs into the controls ${controls.top / density}", overControls)
             assertTrue("$what passes the lyric area ${geo.frame.winBottom}", bottom <= geo.frame.winBottom)
             if (width == 701) assertTrue("$what: the lines have the window's width", laid[i].rows.size <= 2)
-            assertEveryLineTakesItsTap(what, focusLineStates(clock, metrics, geo.frame, t, controlsShown = shown), metrics, geo.frame, if (twoColumn) 0f else shown)
+            assertEveryLineTakesItsTap(what, focusLineStates(clock, metrics, geo.frame, t, controlsShown = shown), metrics, geo.frame)
             if (twoColumn) continue
             if (shown == 1f) {
                 // the lines round it are above the controls whole, or not there: never sliced through their glyphs
@@ -211,7 +216,7 @@ class FocusInkTransportClearanceTest {
             val frame = geo.frame.withRoom(room)
             var y = top
             while (y <= bottom) {
-                val a = focusLyricCut(y, frame, shown)
+                val a = focusLyricCut(y, frame)
                 assertTrue("$what fades to $a at $y", a >= 0.84f)
                 y += 1f
             }
@@ -222,10 +227,10 @@ class FocusInkTransportClearanceTest {
     }
 
     /** A tap anywhere on a line in sight (any row, the column's far end, the gap to its neighbour) goes to that line. */
-    private fun assertEveryLineTakesItsTap(what: String, lines: List<FocusLineState>, metrics: List<FocusLineMetric>, frame: FocusLyricFrame, shown: Float) {
-        fun tap(x: Float, y: Float) = focusLyricTap(lines, metrics, frame, shown, x, y) { it * 5_000L }
+    private fun assertEveryLineTakesItsTap(what: String, lines: List<FocusLineState>, metrics: List<FocusLineMetric>, frame: FocusLyricFrame) {
+        fun tap(x: Float, y: Float) = focusLyricTap(lines, metrics, frame, x, y) { it * 5_000L }
         fun foot(l: FocusLineState) = l.y + metrics[l.index].heightDp * l.scale
-        fun seen(l: FocusLineState, y: Float) = l.opacityIn * (1f - l.soak) * focusLyricCut(y, frame, shown)
+        fun seen(l: FocusLineState, y: Float) = l.opacityIn * (1f - l.soak) * focusLyricCut(y, frame)
         val inSight = lines.filter { seen(it, it.y) > 0.5f }
         assertTrue("$what: the current line is in sight", inSight.any { it.rel == 0 })
         for (l in inSight) {
@@ -251,16 +256,62 @@ class FocusInkTransportClearanceTest {
         assertEquals("$what: beside the column", null, tap(frame.lyricX + frame.lyricWidth + 20f, inSight.first().y + 4f))
     }
 
-    /** The same while the next line comes up to be sung, frame by frame: no line is sliced over the controls. */
+    /** The same while the next line comes up to be sung, frame by frame: it shows once it is off the keys, whole. */
     private fun assertNoSlicedLine(what: String, clock: FocusSongClock, metrics: List<FocusLineMetric>, frame: FocusLyricFrame) {
         val limit = frame.row1 - FocusInkParams.LyricCutGap.toFloat()
+        val keys = frame.row1 - 2f
         for (tick in 0 until clock.lineCount * 5 * 30) {
             val t = tick / 30.0
             for (line in focusLineStates(clock, metrics, frame, t, controlsShown = 1f)) {
                 if (line.exitOn || line.opacityIn < 0.02f) continue
                 val foot = line.y + metrics[line.index].heightDp * line.scale
-                assertTrue("$what at $t: line ${line.index} (${line.cur}) shows (${line.opacityIn}) down to $foot, past $limit", foot <= limit)
+                assertTrue("$what at $t: line ${line.index} (${line.cur}) shows (${line.opacityIn}) down to $foot, past $limit", foot <= if (line.cur > 0f) keys else limit)
             }
+        }
+    }
+
+    /**
+     * The same while the lines glide to a tapped line or slide under a finger on the progress bar, the controls
+     * coming in or going meanwhile: a line is whole or gone at the controls' edge, at every frame.
+     */
+    private fun assertNoSlicedLineWhileMoving(what: String, clock: FocusSongClock, metrics: List<FocusLineMetric>, frame: FocusLyricFrame) {
+        val limit = frame.row1 - FocusInkParams.LyricCutGap.toFloat()
+        val keys = frame.row1 - 2f
+        fun check(at: String, lines: List<FocusLineState>, shown: Float) {
+            if (shown < 0.3f) return
+            for (l in lines) {
+                if (l.exitOn || l.opacityIn * l.entryOp < 0.02f) continue
+                // (the line sung thins as it passes them, and is clear by the time they are in)
+                if (l.cur > 0f && shown < 0.7f) continue
+                val foot = l.y + metrics[l.index].heightDp * l.scale
+                assertTrue("$what, $at, controls $shown: line ${l.index} (${l.cur}) shows (${l.opacityIn}) down to $foot, past $limit", foot <= if (l.cur > 0f) keys else limit)
+            }
+        }
+        val from = 4
+        val sung = clock.startSec(from) + 2.5
+        for (rising in listOf(true, false)) for (to in listOf(from - 1, from + 1, from + 2, from + 3)) {
+            fun shownAt(t: Double) = (t / 0.2).coerceIn(0.0, 1.0).toFloat().let { if (rising) it else 1f - it }
+            val before = focusLineStates(clock, metrics, frame, sung, controlsShown = shownAt(0.0))
+            val settled = focusLineStates(clock, metrics, frame, clock.startSec(to) + 2.5, true, controlsShown = 1f).associate { it.index to it.y }
+            val ix = FocusInkInteractions()
+            ix.seek(before, metrics, frame, from, to, { settled[it] }, false)
+            for (tick in 0..60) {
+                val t = tick / 60.0
+                val shown = shownAt(t)
+                val lines = focusLineStates(clock, metrics, frame, clock.startSec(to) + t, controlsShown = shown, whole = false)
+                check("tapped $to at $t", focusWholeLines(focusSeekLines(lines, ix.seek), metrics, frame, shown), shown)
+                ix.step(1 / 60.0, true)
+            }
+        }
+        // the controls coming in over a line at rest: the one sung is never away
+        for (k in 0 until clock.lineCount) for (tick in 0..20) {
+            val current = focusLineStates(clock, metrics, frame, clock.startSec(k) + 2.5, controlsShown = tick / 20f).first { it.rel == 0 }
+            assertTrue("$what: line $k thins to ${current.opacityIn} at ${tick / 20f}", current.opacityIn > 0.25f)
+        }
+        var at = 1f
+        while (at < clock.lineCount - 1f) {
+            for (shown in listOf(0.3f, 0.6f, 1f)) check("dragged to $at", focusLineStates(clock, metrics, frame, at.toDouble(), controlsShown = shown, scroll = at), shown)
+            at += 0.03f
         }
     }
 
@@ -378,7 +429,8 @@ class FocusInkTransportClearanceTest {
         var t = 0.0
         while (t < texts.size * 5.0) {
             var fullyShown = 0
-            for (line in focusLineStates(clock, metrics, frame, t)) {
+            // where the lines may give way to the controls, count them as the controls hide (and above the title)
+            for (line in focusLineStates(clock, metrics, frame, t, controlsShown = if (twoLinesWithControls) host.controlsShown else 0f)) {
                 if (line.rel <= -2) continue
                 val box = focusLineBox(line, metrics[line.index], frame, density)
                 val top = box[1] + pad * line.scale
@@ -386,18 +438,16 @@ class FocusInkTransportClearanceTest {
                 var y = top
                 var whole = true
                 while (y <= bottom) {
-                    val a = focusLyricCut(y, frame, host.controlsShown)
-                    // YOI-47 (51): under the shown controls the lines are dimmed (not cut), so the keys read clearly
-                    if (a > 1f - FocusControlsDim + 0.01f) {
+                    val a = focusLyricCut(y, frame) * line.opacityIn
+                    // YOI-47 (51): no line under the shown controls, so the keys read clearly
+                    if (twoLinesWithControls && a > 0.01f) {
                         assertTrue(
                             "t=$t line ${line.index}: ink at y=$y with alpha $a, ${playTop - y} dp above the PAUSE row",
                             y <= playTop - FocusInkParams.LyricCutGap.toFloat() + 0.5f,
                         )
                     }
-                    // a long current line's last row may reach into the fade's soft start; where the lines
-                    // may give way to the controls, count them as the controls hide (and above the title)
-                    val shown = if (twoLinesWithControls) a else focusLyricCut(y, frame, 0f)
-                    if (shown < 0.85f || y > host.titleTop / density) whole = false
+                    // a long current line's last row may reach into the fade's soft start
+                    if (a < 0.85f || y > host.titleTop / density) whole = false
                     y += 1f
                 }
                 if (whole) fullyShown++

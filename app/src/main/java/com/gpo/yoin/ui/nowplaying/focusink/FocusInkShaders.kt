@@ -346,11 +346,14 @@ uniform float uLyrAlpha;  // the ink lyrics' share of the hand-off from the app'
 uniform vec2 uLyrTop;     // px: the window top where the lyrics are gone, fade length (0: no top fade)
 uniform float uLyrInk;    // the lines' floor under the ink front's gate (entry): they never wait for a far front
 uniform vec3 uLyrCut;     // px: where the lyrics are gone (just above the title), the long fade's length, how much
-uniform vec3 uLyrDim;     // px: the controls' top, fade length, how much the lines under them are dimmed
 uniform vec4 uEdgeM;      // which cover edges run into the pool: left, top, right, bottom
 uniform vec4 uCovX;       // px: the cover pass's reach — its rect grown past the dissolving edges (the dye runs on)
 uniform float uFlowK;     // how much the pool's ink tears the cover's dissolving edge (0 = the noise alone)
 uniform float uSideK;     // the side edges' dissolve depth, × the bottom's
+uniform vec4 uSung;       // px: the line being sung (left, top, right, bottom), its share (sungGround)
+uniform float uSungK;
+uniform vec3 uGround;
+uniform vec4 uBed;        // px: the ink's bed under the lyrics (inkBed): starts, whole, how much, its edge's wander
 uniform vec2 uSubj;       // YOI-65: the right edge's place (share of the cover's width), its band's width ×
 uniform vec2 uScr;
 uniform float uPx;
@@ -393,6 +396,37 @@ uniform vec4 uLUvB[16];
 uniform vec4 uLA[16];
 uniform vec4 uLB[16];
 uniform vec4 uLC[16];
+"""
+
+    /** What the lyrics sit on ([focusInkBed], [focusSungBox]). */
+    private const val FN_GROUND = """
+float groundLum(vec3 c) { return dot(c * c, vec3(.2126, .7152, .0722)); }
+// Where the lyrics run over the cover's foot, the ink carries on up under them: past uBed.x (none) to uBed.y
+// (whole) the cover gives way, but only where its colour fights the lyrics' (dark under dark type, light under
+// light): the rest of the picture stays.
+float inkBed(vec2 P, vec3 c) {
+  if (uBed.z <= .001 || P.y < uBed.x - uBed.w) return 1.;
+  float n = (vn(P / uPx / 70. + vec2(3.)) - .5) * 2.;
+  float b = smoothstep(uBed.x, uBed.y, P.y + n * uBed.w * (1. - smoothstep(uBed.x, uBed.y, P.y)));
+  float lu = groundLum(c);
+  return 1. - uBed.z * b * mix(1. - smoothstep(.2, .34, lu), smoothstep(.07, .16, lu), uDark);
+}
+// The line being sung reads at 4.5:1 or better: round it the paper's own ink (uGround: the paper, thinned for
+// dark type, deepened for light) comes up through whatever is there, as far as that takes and no further. A
+// ground that already carries the line is untouched. Its reach is wide and uneven: ink, never a box.
+vec3 sungGround(vec3 c, vec2 P) {
+  if (uSungK <= .001) return c;
+  vec2 q = max(max(uSung.xy - P, P - uSung.zw), vec2(0.)) / uPx;
+  if (max(q.x, q.y) > 130.) return c;
+  float n = vn(P / uPx / 95. + vec2(11.)) * .7 + vn(P / uPx / 37. + vec2(4., 9.)) * .3 - .5;
+  float w = uSungK * (1. - smoothstep(6., 72. + 60. * n, length(q * vec2(.62, 1.))));
+  if (w <= 0.) return c;
+  c = clamp(c, 0., 1.);
+  float lu = groundLum(c);
+  float lg = groundLum(uGround);
+  float t = uDark > .5 ? (lu - .15) / max(lu - lg, .001) : (.265 - lu) / max(lg - lu, .001);
+  return sqrt(mix(c * c, uGround * uGround, w * clamp(t, 0., 1.)));
+}
 """
 
     private const val FN_COVER_SHARP = """
@@ -500,9 +534,9 @@ vec4 coverPass(vec2 P, float gr) {
     vec3 c0 = covC(vec2(uv.x, clamp(uv.y, 0., 1.)));
     float printAlpha = printedInk(c0, melt);
     c0 = uScrim.y > 0. ? mix(c0, c0 * .32, sh0) : mix(c0, mix(c0, vec3(1.), .85), sh0);
-    float ta = ra * printAlpha * (1. - .14 * uEntC.y);
+    float ta = ra * printAlpha * (1. - .14 * uEntC.y) * inkBed(P, covC(vec2(uv.x, clamp(uv.y, 0., 1.))));
     // the paper's grain comes onto the cover with the melt: at rest it is the app's own clean print
-    return vec4((c0 + gr * uGrain * melt) * ta, ta);
+    return vec4((sungGround(c0, P) + gr * uGrain * melt) * ta, ta);
   }
   // ink in water: three octaves of warp, each riding the last, drifting on the pool's clock
   float et = uEdgeT.x * uEdgeT.y;
@@ -581,6 +615,8 @@ vec4 coverPass(vec2 P, float gr) {
   float wash = smoothstep(.1, .95, fb) * (.22 + .14 * tend);
   c = mix(c, fieldAt(P), wash);
   c *= 1. - .055 * tide * (1. - uSolid);
+  a *= inkBed(P, c);
+  c = sungGround(c, P);
   // Keep pigment in the irregular front only. A second contour at a fixed depth
   // traced the printed rectangle through low-contrast skies.
   float sh = 1. - smoothstep(0., uScrim.z, L.y);
@@ -943,7 +979,12 @@ uniform vec4 uDampC;
 uniform vec4 uImpA[6];
 uniform vec4 uImpB[6];
 uniform vec4 uDens;
-""" + FN_ENTRY + FN_DENS + FN_LIKE + """
+uniform vec4 uBed;
+uniform vec4 uSung;
+uniform float uSungK;
+uniform vec3 uGround;
+uniform float uDark;
+""" + FN_GROUND + FN_ENTRY + FN_DENS + FN_LIKE + """
 half4 main(float2 fc) {
   vec3 fld = fieldSmooth(fc);
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
@@ -958,6 +999,7 @@ half4 main(float2 fc) {
   vec2 dq = fc / uPx;
   float pm = vn(dq / 46.) * .55 + vn(dq / 17. + 5.) * .3 + vn(dq / 7. + 9.) * .15 - .5;
   col *= 1. + .045 * pm;
+  col = sungGround(col - gr * uGrain, fc) + gr * uGrain;
   col = applyDens(col, fc);
   col = likeInk(col, fc);
   // entering: the room the app shows, wetted by a darker translucent front (and its faint tide-line), then
@@ -998,12 +1040,17 @@ uniform float uBleedSoft;
 uniform vec4 uEdgeM;
 uniform float uSideK;
 uniform vec2 uSubj;
+uniform vec4 uBed;
+uniform vec4 uSung;
+uniform float uSungK;
+uniform vec3 uGround;
+uniform float uDark;
 uniform vec4 uCovX;
 uniform float uFlowK;
 uniform vec2 uCovShape;
 uniform vec3 uEntC;
 uniform float uT;
-""" + FIELD_TEXTURE + FN_COVER_SHARP + FN_COVER + FN_LIKE + """
+""" + FIELD_TEXTURE + FN_GROUND + FN_COVER_SHARP + FN_COVER + FN_LIKE + """
 half4 main(float2 fc) {
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
   vec4 o = coverPass(fc, gr);
@@ -1045,7 +1092,6 @@ uniform float uLyrAlpha;
 uniform vec2 uLyrTop;     // px: the window top where the lyrics are gone, fade length (0: no top fade)
 uniform float uLyrInk;    // the lines' floor under the ink front's gate (entry): they never wait for a far front
 uniform vec3 uLyrCut;     // px: where the lyrics are gone (just above the title), the long fade's length, how much
-uniform vec3 uLyrDim;     // px: the controls' top, fade length, how much the lines under them are dimmed
 uniform vec4 uEntA;
 uniform vec4 uEntR;
 uniform vec4 uEntR2;
@@ -1061,8 +1107,7 @@ uniform vec4 uLC4;
 half4 main(float2 fc) {
   vec4 o = linePass(fc, uBox, uQuad, uUvR, uUvB, uLA4, uLB4, uLC4);
   if (o.a <= 0.) return half4(0.);
-  float cut = (1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, fc.y)) *
-    (1. - uLyrDim.z * smoothstep(uLyrDim.x - uLyrDim.y, uLyrDim.x, fc.y));
+  float cut = (1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, fc.y));
   // a line comes up only where the colour ink is full: at the front its gather haze would show its quad
   return half4(giveWay(o, cut) * (uLyrAlpha * max(smoothstep(.2, .75, entMask(fc).x), uLyrInk)));
 }
@@ -1084,7 +1129,7 @@ half4 main(float2 fc) {
 uniform shader uField;
 """ + COMPOSITE_HEAD + """
 vec3 fieldAt(vec2 fc) { return uField.eval(fc).rgb + 0. * uPoolMix + 0. * uPoolScale.x; }
-""" + FN_COVER_SHARP + FN_COVER + FN_GLYPH + FN_LINE + FN_ENTRY + FN_DENS + FN_LIKE + """
+""" + FN_GROUND + FN_COVER_SHARP + FN_COVER + FN_GLYPH + FN_LINE + FN_ENTRY + FN_DENS + FN_LIKE + """
 half4 main(float2 fc) {
   vec2 P = fc;
   vec3 fld = fieldAt(fc);
@@ -1098,6 +1143,7 @@ half4 main(float2 fc) {
   vec2 dq = P / uPx;
   float pm = vn(dq / 46.) * .55 + vn(dq / 17. + 5.) * .3 + vn(dq / 7. + 9.) * .15 - .5;
   col *= 1. + .045 * pm;
+  col = sungGround(col - gr * uGrain, fc) + gr * uGrain;
   col = applyDens(col, P);
   vec3 em = entMask(P);
   float rev = em.x;
@@ -1112,8 +1158,7 @@ half4 main(float2 fc) {
   }
   // the like's heart and ring over the pool and the cover alike (YOI-47; under the lyrics)
   if (uLike.z >= 0. && alpha > .002) col = likeInk(col / alpha, P) * alpha;
-  float cut = (1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, P.y)) *
-    (1. - uLyrDim.z * smoothstep(uLyrDim.x - uLyrDim.y, uLyrDim.x, P.y));
+  float cut = (1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, P.y));
   if (uLyrAlpha > .002 && P.y >= uLyrY.x && P.y <= uLyrY.y) {
     for (int i = 0; i < 16; i++) {
       if (float(i) >= uLineCount) break;

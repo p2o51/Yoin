@@ -21,29 +21,28 @@ class FocusSecondNotesTest {
 
     @Test
     fun should_runTheLyricsDownToTheTitle_fadingOut_andDimThemUnderTheControls() {
-        val atTop = focusLyricCut(frame.winTop + 10f, frame, 0f)
-        val aboveControls = focusLyricCut(frame.row1 - 30f, frame, 0f)
-        val underControls = focusLyricCut(frame.row1 + 40f, frame, 0f)
-        val atTitle = focusLyricCut(frame.winBottom - 6f, frame, 0f)
+        val atTop = focusLyricCut(frame.winTop + 10f, frame)
+        val aboveControls = focusLyricCut(frame.row1 - 30f, frame)
+        val underControls = focusLyricCut(frame.row1 + 40f, frame)
+        val atTitle = focusLyricCut(frame.winBottom - 6f, frame)
         assertEquals(1f, atTop, 1e-4f)
         assertEquals(1f, aboveControls, 1e-4f)
         // at ease the lines run on under the controls' place, fainter and fainter to the title
         assertTrue(underControls in 0.2f..0.98f)
         assertTrue(atTitle < underControls)
         assertTrue(atTitle < 0.05f)
-        // the controls showing dim the lines under them further
-        assertTrue(focusLyricCut(frame.row1 + 40f, frame, 1f) < underControls * (1f - FocusControlsDim) + 0.02f)
         // upcoming lines show down there (not stopping at the controls)
         val lines = focusLineStates(clock, metrics, frame, 4.5)
         assertTrue(lines.any { it.y > frame.row1 })
+        // the controls showing: none of them
+        assertTrue(focusLineStates(clock, metrics, frame, 4.5, controlsShown = 1f).none { it.y > frame.row1 && it.opacityIn > 0f })
     }
 
     @Test
     fun should_showWholePhrasesWithoutAMask_onPortraitPhones() {
         val phone = focusStageGeometry(400f, 890f, false, 40f, 320f, 694f, 813f, 428f, 813f, 0f, 0f).frame
         assertTrue(phone.wholePhraseEntry)
-        assertEquals(1f, focusLyricCut(798f, phone, 0f), 0f)
-        assertEquals(0f, focusLyricCut(734f, phone, 1f), 0f)
+        assertEquals(1f, focusLyricCut(798f, phone), 0f)
         val wrapped = metrics.mapIndexed { i, m -> if (i == 7) m.copy(heightDp = 2 * lh) else m }
         fun lines(sec: Double) = focusLineStates(clock, wrapped, phone, sec)
         assertTrue(lines(6.0).none { it.index == 7 })

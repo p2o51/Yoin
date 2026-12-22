@@ -315,14 +315,20 @@ data class FocusLineRoom(val lift: Float = 0f, val drop: Float = 0f, val coverGi
     }
 }
 
-/** The mask over the shown controls comes in over this much (dp): the lines above it are whole, the others gone. */
+/** The current line keeps this much (dp) clear of the shown controls' edge. */
 const val FocusDimFade = 6f
 
-/** A line steps out whole as its foot comes this near (dp) to that mask (its last row's own leading is below the glyphs). */
+/** The other lines step out whole as their foot comes this near (dp) to it (the last row's own leading is below the glyphs). */
 private const val FocusLineClear = 10f
+
+/** The controls are only this far (share) in when the lines under them are gone. */
+private const val FocusControlsGate = 0.2
 
 /** A current line may reach this far (share) into the fade toward the title and still read as whole. */
 private const val FocusCutReach = 0.25f
+
+/** How far the lines have made room for the controls showing by [shown]: ahead of them, so the current one is clear early. */
+internal fun focusRoomShare(shown: Float): Float = sstep(0.0, 0.6, shown.toDouble()).toFloat()
 
 private fun FocusLyricStack.room(c: Int, frame: FocusLyricFrame, controlsShown: Float): FocusLineRoom {
     // (two columns: the controls sit beside the lyrics, and the window keeps its own overflow)
@@ -342,7 +348,7 @@ private fun FocusLyricStack.room(c: Int, frame: FocusLyricFrame, controlsShown: 
     if (controlsShown <= 0f) return ease
     val gone = frame.row1 - FocusInkParams.LyricCutGap.toFloat()
     val over = under(minOf(gone - FocusDimFade, cut[0] - cut[2] * (1f - FocusCutReach)))
-    return ease.toward(over, controlsShown)
+    return ease.toward(over, focusRoomShare(controlsShown))
 }
 
 /** [FocusLineRoom] for the line playing at [nowSec], with the controls showing by [controlsShown]. */
@@ -392,6 +398,7 @@ fun focusScrollPose(clock: FocusSongClock, nowSec: Double, calmBefore: Double = 
  * 0..1 = how much the controls show over the column ([FocusLineRoom]). A finite [scroll] ([focusScrollPose]'s
  * lines) carries the stack instead of the clock: it slides, lines come and go at its ends by fading, and none
  * of the ink's own entries and exits run. Lines that started before [calmBefore] (s) have finished theirs.
+ * [whole] = false: the caller still moves the lines, and then runs [focusWholeLines] itself.
  */
 fun focusLineStates(
     clock: FocusSongClock,
@@ -403,6 +410,7 @@ fun focusLineStates(
     controlsShown: Float = 0f,
     scroll: Float = Float.NaN,
     calmBefore: Double = Double.NEGATIVE_INFINITY,
+    whole: Boolean = true,
 ): List<FocusLineState> {
     val n = clock.lineCount
     if (n == 0 || metrics.size < n) return emptyList()
@@ -434,7 +442,7 @@ fun focusLineStates(
     val b = stackAt(idx)
     val ca = idx - 1
     // the whole current line keeps its room, moving over with the scroll
-    val lift = stack.room(ca, frame, controlsShown).toward(stack.room(idx, frame, controlsShown), e.toFloat()).lift
+    val room = stack.room(ca, frame, controlsShown).toward(stack.room(idx, frame, controlsShown), e.toFloat())
     val xd = FocusInkParams.ExitDur
     val emerge = if (frame.emergeAt.isNaN()) frame.row1 + FocusInkParams.Emerge.toFloat() else frame.emergeAt
     val out = ArrayList<FocusLineState>(16)
@@ -542,14 +550,7 @@ fun focusLineStates(
             advY = 16 * enP
         }
         if (rel < 0) opIn *= 1 - stack.room(i + 1, frame, controlsShown).drop * (if (rel == -1) e else 1.0)
-        y -= lift
-        if (rel != -currentSlot && controlsShown > 0f && frame.edgeFade <= 0f && frame.row1.isFinite()) {
-            // over the shown controls a line is there whole or not at all, never sliced through its glyphs
-            val spare = frame.row1 - FocusInkParams.LyricCutGap.toFloat() - (y + hdp(i) * sc.toFloat())
-            // (the line coming up to be sung too, until its last row is clear; sung, it rests just above the mask)
-            val clear = FocusLineClear + (FocusDimFade - 0.5 - FocusLineClear) * cur
-            opIn *= 1 - controlsShown * (1 - sstep(0.0, clear, spare.toDouble()))
-        }
+        y -= room.lift
         val yc = y + hdp(i) * sc.toFloat() / 2
         val pos = (i - (idx - 1 + e)).toFloat()
         val tone = focusTone(abs(pos - 1), cur.toFloat(), frame.edgeFade)
@@ -564,7 +565,43 @@ fun focusLineStates(
             arrival = if (rel == 0 && !reducedMotion) min(1.0, into / min(span, 1.65)).toFloat() else 0f,
         )
     }
-    return out
+    return if (whole) focusWholeLines(out, metrics, frame.withRoom(room), controlsShown) else out
+}
+
+/**
+ * A single column's lines where they are drawn, after every move (the scroll, a seek's glide, a track change): a
+ * line that would cross the shown controls' edge, or run up onto the cover, fades as a whole and is never sliced
+ * through its glyphs. It is gone before the controls have come in over it, and back only as they leave.
+ */
+fun focusWholeLines(
+    lines: List<FocusLineState>,
+    metrics: List<FocusLineMetric>,
+    frame: FocusLyricFrame,
+    controlsShown: Float,
+): List<FocusLineState> {
+    if (frame.edgeFade > 0f) return lines
+    val limit = frame.row1 - FocusInkParams.LyricCutGap.toFloat()
+    fun gate(end: Double) = if (limit.isFinite()) sstep(0.0, end, controlsShown.toDouble()) else 0.0
+    val gate = gate(FocusControlsGate)
+    // (the current line is on its way clear by then: it thins as it passes, and is never away)
+    val sungGate = gate(0.7)
+    val highest = if (frame.topGone.isFinite()) minOf(frame.winTop, frame.topGone + FocusLeaveFade) else Float.NaN
+    return lines.map { l ->
+        val m = metrics.getOrNull(l.index) ?: return@map l
+        var k = 1.0
+        if (gate > 0.0) {
+            val spare = (limit - (l.y + m.heightDp * l.scale)).toDouble()
+            // the one sung comes up (or stays) as soon as it is off the keys, the others once well clear of them
+            val sung = sstep(-FocusInkParams.LyricCutGap * 0.7, 0.0, spare)
+            val other = sstep(0.0, FocusLineClear.toDouble(), spare)
+            k = 1 - (gate + (sungGate - gate) * l.cur) * (1 - (other + (sung - other) * l.cur))
+        }
+        // (a leaving line dries there in its own way; the current one has its room, the cover's foot gives way)
+        if (!l.exitOn && l.rel != 0 && highest.isFinite() && l.y < highest) {
+            k *= sstep((highest - FocusLeaveFade).toDouble(), highest.toDouble(), l.y.toDouble())
+        }
+        if (k >= 1.0) l else l.copy(opacityIn = (l.opacityIn * k).toFloat())
+    }
 }
 
 /** The new line is the main disturbance. Older ink diffuses more gently above it. */
