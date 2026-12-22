@@ -481,7 +481,10 @@ fun NowPlayingScreen(
         stageProgress?.immersiveDriver = { if (focusInkHost.drivesFocus) focusInkHost.appPose else null }
         onDispose { stageProgress?.immersiveDriver = null }
     }
-    SideEffect { focusInkHost.dismissProgress = dismissFraction }
+    SideEffect {
+        focusInkHost.dismissProgress = dismissFraction
+        focusInkHost.scrubbing = { transportSignal.scrubbing }
+    }
     // The edge dots (EdgeDotBand) keep their short reminder over the v15 pool.
     val focusBandOverlay = remember { FocusBandOverlay() }
 

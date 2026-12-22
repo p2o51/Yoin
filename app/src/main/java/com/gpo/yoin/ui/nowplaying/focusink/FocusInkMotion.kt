@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.nowplaying.focusink
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -355,10 +356,40 @@ fun focusLineRoom(
     return FocusLyricStack(n, metrics, frame).room(clock.lineAt(nowSec), frame, controlsShown)
 }
 
+/** From a line's start to the next one's (s); the last line has all the time there is. */
+private fun FocusSongClock.interval(k: Int): Double =
+    if (k in 0 until lineCount - 1) (startSec(k + 1) - startSec(k)).coerceAtLeast(0.001) else Double.POSITIVE_INFINITY
+
+/** Seconds since line [k] started at [nowSec]; a line that started before [calmBefore] did so long ago. */
+private fun FocusSongClock.since(k: Int, nowSec: Double, calmBefore: Double): Double {
+    if (k < 0 || lineCount == 0) return nowSec + 1e3
+    val start = startSec(k.coerceAtMost(lineCount - 1))
+    return if (start < calmBefore) 1e3 else nowSec - start
+}
+
+/** How far (0..1) the stack has scrolled on to the line playing at [nowSec]. */
+private fun FocusSongClock.scrolled(nowSec: Double, calmBefore: Double): Double {
+    val idx = lineAt(nowSec)
+    val span = interval(idx)
+    val progress = (max(0.0, since(idx, nowSec, calmBefore)) / min(span, FocusInkParams.ScrollSec)).coerceIn(0.0, 1.0)
+    // Finish each move before the next timestamp. Dense passages approach a continuous scroll.
+    val cadence = sstep(0.45, 1.3, span)
+    return progress + (focusEase(progress) - progress) * cadence
+}
+
+/**
+ * Where the stack stands at [nowSec], in lines: i = line i rests as the current one, i − 0.4 = it has 40 % of
+ * its scroll to go. [FocusLyricScroll] takes over from here.
+ */
+fun focusScrollPose(clock: FocusSongClock, nowSec: Double, calmBefore: Double = Double.NEGATIVE_INFINITY): Float =
+    (clock.lineAt(nowSec) - 1 + clock.scrolled(nowSec, calmBefore)).toFloat()
+
 /**
  * The prototype's pass 1: where every lyric line sits and what it is doing at song time [nowSec].
  * [metrics] per line; [reducedMotion] = a static frame (no glides, every exit already gone); [controlsShown]
- * 0..1 = how much the controls show over the column ([FocusLineRoom]).
+ * 0..1 = how much the controls show over the column ([FocusLineRoom]). A finite [scroll] ([focusScrollPose]'s
+ * lines) carries the stack instead of the clock: it slides, lines come and go at its ends by fading, and none
+ * of the ink's own entries and exits run. Lines that started before [calmBefore] (s) have finished theirs.
  */
 fun focusLineStates(
     clock: FocusSongClock,
@@ -368,9 +399,12 @@ fun focusLineStates(
     reducedMotion: Boolean = false,
     track: FocusTrackPhase = FocusTrackPhase.None,
     controlsShown: Float = 0f,
+    scroll: Float = Float.NaN,
+    calmBefore: Double = Double.NEGATIVE_INFINITY,
 ): List<FocusLineState> {
     val n = clock.lineCount
     if (n == 0 || metrics.size < n) return emptyList()
+    val carried = !scroll.isNaN()
     val stack = FocusLyricStack(n, metrics, frame)
     val sR = stack.sR
     val g = stack.g
@@ -382,20 +416,18 @@ fun focusLineStates(
         val k = i - c + currentSlot
         return if (k in 0 until stack.span) this[k] else Float.NaN
     }
-    val idx = clock.lineAt(nowSec)
-    fun since(k: Int): Double = if (k < 0) nowSec + 1e3 else nowSec - clock.startSec(k.coerceAtMost(n - 1))
+    val idx = if (carried) ceil(scroll - 1e-4f).toInt().coerceIn(-1, n - 1) else clock.lineAt(nowSec)
+    fun since(k: Int): Double = if (carried) 1e3 else clock.since(k, nowSec, calmBefore)
     val into = max(0.0, since(idx))
-    // Finish each move before the next timestamp. Dense passages approach a continuous scroll.
-    fun interval(k: Int): Double = if (k in 0 until n - 1) {
-        (clock.startSec(k + 1) - clock.startSec(k)).coerceAtLeast(0.001)
-    } else {
-        Double.POSITIVE_INFINITY
-    }
+    fun interval(k: Int): Double = clock.interval(k)
     val span = interval(idx)
     val glideSec = min(span, FocusInkParams.LeaveGlideSec)
-    val progress = (into / min(span, FocusInkParams.ScrollSec)).coerceIn(0.0, 1.0)
     val cadence = sstep(0.45, 1.3, span)
-    val e = if (reducedMotion) 1.0 else progress + (focusEase(progress) - progress) * cadence
+    val e = when {
+        carried -> (scroll - (idx - 1)).toDouble().coerceIn(0.0, 1.0)
+        reducedMotion -> 1.0
+        else -> clock.scrolled(nowSec, calmBefore)
+    }
     val a = stackAt(idx - 1)
     val b = stackAt(idx)
     val ca = idx - 1
@@ -436,7 +468,7 @@ fun focusLineStates(
             yb.isNaN() -> ya - 30 * e
             else -> ya + (yb - ya) * e
         }.toFloat()
-        if (rel == -currentSlot && !ya.isNaN() && !yb.isNaN()) {
+        if (rel == -currentSlot && !carried && !ya.isNaN() && !yb.isNaN()) {
             val x = if (reducedMotion) 1.0 else min(1.0, into / glideSec)
             y = (ya + (yb - ya) * (1 - (1 - x) * (1 - x))).toFloat()
         }
@@ -449,7 +481,9 @@ fun focusLineStates(
             val wasIn = ya < limit
             if (!inNow) continue
             var age = Double.POSITIVE_INFINITY
-            if (!wasIn) {
+            if (carried) {
+                if (!wasIn) opIn = e
+            } else if (!wasIn) {
                 age = into
             } else {
                 for (m in 1..2) {
@@ -477,9 +511,12 @@ fun focusLineStates(
             enP = (1 - sstep(0.0, 1.0, x)).pow(1.3)
             opIn = sstep(0.0, 0.25, x)
         }
-        var soak = if (rel <= -currentSlot) (if (reducedMotion) 1.0 else min(1.0, tsince / exitDuration)) else 0.0
-        var start = if (rel <= -currentSlot) (if (reducedMotion) 1.0 else sstep(0.0, 0.16, tsince)) else 0.0
-        var exitOn = rel <= -currentSlot
+        val leaves = rel <= -currentSlot && !carried
+        var soak = if (leaves) (if (reducedMotion) 1.0 else min(1.0, tsince / exitDuration)) else 0.0
+        var start = if (leaves) (if (reducedMotion) 1.0 else sstep(0.0, 0.16, tsince)) else 0.0
+        var exitOn = leaves
+        // carried, the topmost line fades as it goes: at the end of its slide it is as gone as an exit
+        if (carried && rel == -currentSlot) opIn *= 1 - e
         var trEn = false
         val stg = ((rel + 1) * 0.09).coerceIn(0.0, 0.45)
         val trM = track.m.toDouble()

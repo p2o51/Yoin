@@ -221,6 +221,14 @@ fun focusAtlasWindow(lines: List<FocusLineState>, lineCount: Int): IntRange {
     return lo.coerceAtLeast(0)..hi.coerceAtMost(lineCount - 1)
 }
 
+/** The lines to have ready while the stack is carried to line [current]: those round it, and some to go on. */
+fun focusCarriedWindow(current: Int, above: Int, below: Int, lineCount: Int): IntRange {
+    val c = current.coerceIn(0, maxOf(0, lineCount - 1))
+    return (c - above - CarriedMargin).coerceAtLeast(0)..(c + below + CarriedMargin).coerceAtMost(lineCount - 1)
+}
+
+private const val CarriedMargin = 2
+
 /** Lines that need the bold (current-size) glyphs: the current one, the one just sung, the next. */
 fun focusBoldWindow(current: Int, lineCount: Int): IntRange =
     (current - 1).coerceAtLeast(0)..(current + 2).coerceAtMost(lineCount - 1)

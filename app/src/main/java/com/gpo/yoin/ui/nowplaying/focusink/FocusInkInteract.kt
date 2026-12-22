@@ -145,6 +145,12 @@ class FocusInkInteractions {
         seek = null
     }
 
+    /** The song goes elsewhere (a drag on the progress bar): the tapped line's glide gives way to it. */
+    fun dropSeek() {
+        seek = null
+        reducedFade = 1f
+    }
+
     /**
      * A ring from a transport key: "play" pushes outward, "pause" draws in a little, "next" / "prev" sweep
      * the ink right / left on a faster front.

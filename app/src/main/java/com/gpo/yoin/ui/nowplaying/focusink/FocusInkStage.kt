@@ -206,6 +206,9 @@ class FocusInkHost {
     /** YOI-47: a double tap on the cover liked the song here (root px): the heart and the ring, next frame. */
     var likeRequest: FloatArray? = null
 
+    /** A finger is dragging the progress bar: the song's time is the finger's. */
+    var scrubbing: () -> Boolean = { false }
+
     /** A tap at ([x], [y]) root px is the transport's: it shows, and the tap is on it or within [marginPx] of it. */
     fun onControls(x: Float, y: Float, marginPx: Float): Boolean = focusTapOnControls(x, y, controlsRect, controlsShown, marginPx)
 
@@ -1139,8 +1142,17 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     private var lastTapSeen = 0L
     private var seekTarget = Double.NaN
     private var motionSec = Double.NaN
+    private var scrollFor: FocusTrackLyrics? = null
+
+    /** How many lines showed after the current one in the last frame, and one more. */
+    private var linesBelow = 4
 
     private fun motionClock(lyr: FocusTrackLyrics, raw: Double, dt: Double, playing: Boolean): Double {
+        // (carried by a drag or a seek, the lines go where the song is, back as well as on)
+        if (scroll.on) {
+            motionSec = raw
+            return raw
+        }
         if (motionSec.isNaN() || abs(motionSec - raw) > 3.0 || raw > motionSec) motionSec = raw
         if (!playing && lyr.lineCount > 0) {
             val i = lyr.lineAt(motionSec).coerceAtLeast(0)
@@ -1153,6 +1165,10 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         return motionSec
     }
     private var seekHoldUntil = 0L
+
+    // the stack while the song's clock skips: a drag on the progress bar, a seek
+    private val scroll = FocusLyricScroll()
+    private var clockJumped = false
     private var chromeK = 0f
     private var quietInset = 0f
     private var poolArtKey: String? = null
@@ -1261,7 +1277,15 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             (lyricsNow == null || lyricsNow!!.lineCount == 0 || atlas != null || atlasFailed)
 
     /** The song clock: the reported position, run on smoothly between its ~250 ms ticks. */
-    private fun songClock(dt: Double, reportedMs: Long, playing: Boolean, nowNanos: Long = 0L): Double {
+    private fun songClock(dt: Double, reportedMs: Long, playing: Boolean, nowNanos: Long = 0L, scrubbing: Boolean = false): Double {
+        clockJumped = false
+        if (scrubbing) {
+            // the time under the finger, frame for frame
+            songSec = reportedMs / 1000.0
+            lastReported = reportedMs
+            seekHoldUntil = 0L
+            return songSec
+        }
         if (reportedMs != lastReported) {
             val rep = reportedMs / 1000.0
             // a lyric-tap seek jumps the clock at once; the player's stale reports are ignored until it gets there
@@ -1270,7 +1294,8 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
                 if (playing) songSec += dt
                 return songSec
             }
-            val jump = lastReported == Long.MIN_VALUE || abs(rep - songSec) > 0.35 || !playing
+            clockJumped = lastReported != Long.MIN_VALUE && abs(rep - songSec) > 0.35
+            val jump = lastReported == Long.MIN_VALUE || clockJumped || !playing
             songSec = if (jump) rep else songSec + (rep - songSec) * 0.25
             lastReported = reportedMs
         } else if (playing) {
@@ -1650,7 +1675,15 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
                 ix.push((stir[0] - origin.x) / densityPx, (stir[1] - origin.y) / densityPx, FocusInteractParams.Summon * 0.5, 40f, 0.45)
             }
         }
-        val songRaw = if (lyricsNow?.key == songId) songClock(dt, positionMs, playing, nowNanos) else songSec
+        val songRaw = if (lyricsNow?.key == songId) songClock(dt, positionMs, playing, nowNanos, host.scrubbing()) else songSec
+        // a finger on the progress bar, or a seek: the stack slides there on the list's spring
+        // (a line tapped has its own glide)
+        if (lyricsNow !== scrollFor) {
+            if (lyricsNow?.key != scrollFor?.key) scroll.reset()
+            scrollFor = lyricsNow
+        }
+        if (host.scrubbing()) ix.dropSeek()
+        if (host.scrubbing() || clockJumped) scroll.hold()
         // paused, the lyrics' clock runs on only until the current line's motion has settled, then holds; on
         // play the song catches up with it (focus-interact)
         val song = lyricsNow?.let { lm -> motionClock(lm, songRaw, dt, playing) } ?: songRaw
@@ -1664,7 +1697,22 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val enLines = arrivalEntry(lyr, shownAtlas != null, e, en, dt, reduced || swapIn)
         val travel = (frame.winBottom - frame.winTop) * FocusLyricSwap.Travel
         val ownLines = if (lyr != null && lyr.lineCount > 0) {
-            val live = focusLineStates(lyr, lyr.metrics, frame, songAt, reduced, controlsShown = host.controlsShown)
+            val at = scroll.step(
+                dt = dt,
+                clock = lyr,
+                nowSec = songAt,
+                scrubbing = host.scrubbing(),
+                jumped = clockJumped,
+                reduced = reduced,
+                held = shownAtlas?.regularRange,
+                above = frame.history + 1,
+                below = linesBelow,
+            )
+            val live = focusLineStates(
+                lyr, lyr.metrics, frame, songAt, reduced,
+                controlsShown = host.controlsShown, scroll = at, calmBefore = scroll.calmBefore,
+            )
+            linesBelow = (live.lastOrNull()?.rel ?: 0).coerceAtLeast(0) + 1
             val lines = if (returnProgress > 0f) {
                 focusReturnLines(live, returnProgress) { rank ->
                     dp(host.listLineCenterPx?.invoke(rank) ?: Float.NaN, origin.y)
@@ -1714,7 +1762,12 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             null
         }
         if (lyr != null && ownLines.isNotEmpty()) {
-            val win = focusAtlasWindow(ownLines, lyr.lineCount).let { it.first..min(lyr.lineCount - 1, it.last + 1) }
+            // carried, the glyphs wanted are those round the line under the finger, wherever the stack is by now
+            val win = if (scroll.on) {
+                focusCarriedWindow(lyr.lineAt(songAt), frame.history + 1, linesBelow, lyr.lineCount)
+            } else {
+                focusAtlasWindow(ownLines, lyr.lineCount).let { it.first..min(lyr.lineCount - 1, it.last + 1) }
+            }
             val boldWin = focusBoldWindow(lyr.lineAt(songAt).coerceAtLeast(0), lyr.lineCount)
             val have = atlas?.takeIf { atlasLayouts === lyr.layouts }
             if (have == null || !have.holds(win, boldWin)) {
@@ -1755,7 +1808,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         // runs at its own lower rate, and a settled screen can skip idle frames.
         val stageMoving = (e > 1e-5f && e < 0.999f) || !host.backScrub.isNaN() ||
             host.portraitInsetFraction != quietInset || (absent > 0f && absent < 1f)
-        val moving = stageMoving || change.on || poolIn < 1f || ix.active || ix.seek != null || ix.reducedFade < 1f ||
+        val moving = stageMoving || change.on || poolIn < 1f || ix.active || ix.seek != null || scroll.on || ix.reducedFade < 1f ||
             !arriveT.isNaN() || !likeT.isNaN() || swap.leaving || (lyr != null && swap.entering(lyr.key)) ||
             cutK != cutTarget.k || cutF != cutTarget.f || matteMoving || roomEase != easeTarget || roomOver != overTarget ||
             lines.any { it.entry > 0f || (it.rel == 0 && it.cur < 0.999f) || (it.exitOn && it.soak < 0.5f) }
@@ -1915,6 +1968,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         if (!host.backScrub.isNaN() || host.backCommitted || host.dismissProgress() > 0f) return false
         if (host.stirRequest != null || host.summonRequest != null || host.likeRequest != null) return false
         if (tap != null && tap.uptimeMs != lastTapSeen) return false
+        if (scroll.on || host.scrubbing()) return false
         if (pendingArt !== art || pendingLyrics !== lyricsNow || host.controlsShown != quietControls) return false
         if (now >= minOf(lastDraw + quietGap, lastPoolRequest + poolPeriod) - IdleMarginNs) return false
         // a skipped vsync is not a missed one: the governor measures from here

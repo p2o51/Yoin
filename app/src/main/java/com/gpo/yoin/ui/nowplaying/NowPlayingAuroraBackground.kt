@@ -166,6 +166,9 @@ class NowPlayingTransportSignal {
         scrubReleasedAtMs = 0L
     }
 
+    /** The finger is on the bar right now (not the hold after its release). */
+    internal val scrubbing: Boolean get() = scrubPreviewMs != null && scrubReleasedAtMs == 0L
+
     internal fun scrubReleased(ms: Long) {
         scrubPreviewMs = ms
         scrubReleasedAtMs = SystemClock.uptimeMillis()
