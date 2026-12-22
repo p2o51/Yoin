@@ -1218,6 +1218,7 @@ class _SongCell extends ConsumerWidget {
         size: env.gridWidth,
         requestSize: libraryCoverRequestSize,
         pressMorph: false,
+        songId: track.id,
       ),
       title: SeamFade(
         fontSize: text.titleSmall?.fontSize ?? 14,

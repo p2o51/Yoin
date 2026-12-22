@@ -5,6 +5,7 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../../app/providers.dart';
 import '../../data/model/model.dart';
+import '../../detail/playback_projection.dart' show trackPlayStateProvider;
 import '../../theme/motion.dart';
 import '../../theme/tokens.dart';
 import '../../ui/component/seam/seam_dissolve.dart' show SeamDissolve, SeamPrint;
@@ -114,7 +115,13 @@ class BackdropCover extends ConsumerWidget {
     this.kindTag,
     this.pressMorph = true,
     this.bandOpacity,
+    this.songId,
   });
+
+  /// The song behind the cover: while it is the current one, the backdrop holds the rounded Triangle a press
+  /// morphs to (YOI-72), so the playing cell stands out at a glance. Null: an album, a playlist, or a place
+  /// that doesn't say what is playing.
+  final MediaId? songId;
 
   /// The band's marks fade with this (Library's grid ↔ list switch: gone in a list row); null = shown.
   final Animation<double>? bandOpacity;
@@ -128,8 +135,8 @@ class BackdropCover extends ConsumerWidget {
   /// The release's kind worth a label ("EP", "Single"; [coverKindTag]), first on the band.
   final String? kindTag;
 
-  /// The shape morphs toward the Triangle while pressed. Off for Library's grid: one static shape per
-  /// cover (Android pressMorph = false), a grid holds dozens of them.
+  /// The shape morphs toward the Triangle while pressed. Off for Library's grid: a static shape per
+  /// cover (Android pressMorph = false; only the playing song's moves), a grid holds dozens of them.
   final bool pressMorph;
 
   final CoverRef? cover;
@@ -151,6 +158,8 @@ class BackdropCover extends ConsumerWidget {
       final image = resolveHomeCover(ref, context, cover, requestSize: requestSize, side: size);
       return HomeArtwork(image: image, kind: kind, size: size, circle: true);
     }
+    final song = songId;
+    final playing = song != null && ref.watch(trackPlayStateProvider(song).select((s) => s.current));
     final artworkSide = size * HomeBackdropMetrics.artworkFraction;
     final image = resolveHomeCover(ref, context, cover, requestSize: requestSize, side: artworkSide);
     final fallback = Theme.of(context).colorScheme.secondaryContainer;
@@ -170,9 +179,7 @@ class BackdropCover extends ConsumerWidget {
                   fit: StackFit.expand,
                   children: [
                     SeamDissolve(
-                      child: pressMorph
-                          ? _MorphingShape(kind: kind, color: base)
-                          : CustomPaint(painter: BackdropShapePainter(kind, base, kAlwaysDismissedAnimation)),
+                      child: _BackdropShape(kind: kind, color: base, held: playing, pressMorph: pressMorph),
                     ),
                     if (version != null || explicit || kindTag != null)
                       _fadedBy(
@@ -225,52 +232,81 @@ class BackdropCover extends ConsumerWidget {
 Widget _fadedBy(Animation<double>? opacity, Widget child) =>
     opacity == null ? child : FadeTransition(opacity: opacity, child: child);
 
-class _MorphingShape extends StatefulWidget {
-  const _MorphingShape({required this.kind, required this.color});
+/// The backdrop's shape: [kind]'s own, or the rounded Triangle while [held] (the song playing now, YOI-72)
+/// or pressed (with [pressMorph]), sprung there and back. A shape that is neither stays a plain static
+/// outline with no spring behind it: Library's grid holds dozens of cells that never play.
+class _BackdropShape extends StatefulWidget {
+  const _BackdropShape({required this.kind, required this.color, required this.held, required this.pressMorph});
   final HomeCardKind kind;
   final Color color;
+  final bool held;
+  final bool pressMorph;
 
   @override
-  State<_MorphingShape> createState() => _MorphingShapeState();
+  State<_BackdropShape> createState() => _BackdropShapeState();
 }
 
-class _MorphingShapeState extends State<_MorphingShape> with SingleTickerProviderStateMixin {
-  late final SpringValue _morph = SpringValue(vsync: this, initial: 0, spring: YoinSprings.fastSpatial);
+class _BackdropShapeState extends State<_BackdropShape> with SingleTickerProviderStateMixin {
+  SpringValue? _morph;
+  ValueListenable<bool>? _pressed;
+
+  /// Built the first time the shape has somewhere to go; opens on the triangle when the song already plays.
+  SpringValue _spring({double initial = 0}) =>
+      _morph ??= SpringValue(vsync: this, initial: initial, spring: YoinSprings.fastSpatial);
 
   @override
   void initState() {
     super.initState();
-    // Create eagerly: a lazy field first read in dispose() would build a ticker on a dead element.
-    _morph;
+    if (widget.held) _spring(initial: 1);
   }
-  ValueListenable<bool>? _pressed;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final pressed = PressedScope.maybeOf(context);
-    if (!identical(pressed, _pressed)) {
-      _pressed?.removeListener(_onPressed);
-      _pressed = pressed?..addListener(_onPressed);
-    }
+    _listen();
   }
+
+  void _listen() {
+    final pressed = widget.pressMorph ? PressedScope.maybeOf(context) : null;
+    if (identical(pressed, _pressed)) return;
+    _pressed?.removeListener(_onPressed);
+    _pressed = pressed?..addListener(_onPressed);
+  }
+
+  double get _target => widget.held || (_pressed?.value ?? false) ? 1 : 0;
 
   void _onPressed() {
     if (MediaQuery.disableAnimationsOf(context)) return;
-    _morph.animateTo(_pressed!.value ? 1 : 0);
+    if (_morph == null) {
+      // The static outline gives way to one that follows the spring.
+      setState(_spring);
+    }
+    _morph!.animateTo(_target);
+  }
+
+  @override
+  void didUpdateWidget(_BackdropShape oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _listen();
+    if (widget.held == oldWidget.held) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _spring().snapTo(widget.held ? 1 : 0);
+    } else {
+      _spring().animateTo(_target);
+    }
   }
 
   @override
   void dispose() {
     _pressed?.removeListener(_onPressed);
-    _morph.dispose();
+    _morph?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => CustomPaint(
-        painter: BackdropShapePainter(widget.kind, widget.color, _morph.animation),
-      );
+    painter: BackdropShapePainter(widget.kind, widget.color, _morph?.animation ?? kAlwaysDismissedAnimation),
+  );
 }
 
 /// Paints [kind]'s backdrop in [color], pressed [morph] of the way to the
