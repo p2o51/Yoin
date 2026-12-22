@@ -218,6 +218,13 @@ internal fun PlaybackControls(
         // first gives up its side padding, then every control steps 56 → 48.
         // The play-mode button is measured before the transport group, so it is
         // never the one that gets cut.
+        // In Focus the keys are the pool's ink: one hue, the strongest the darkest (or, on dark paper, the lightest)
+        val scheme = MaterialTheme.colorScheme
+        val playInk = rememberFocusKeyColors(KeyColors(scheme.primary, scheme.onPrimary)) { it.strong }
+        val nextInk = rememberFocusKeyColors(KeyColors(scheme.primary, scheme.onPrimary)) { it.middle }
+        val previousInk = rememberFocusKeyColors(KeyColors(scheme.secondary, scheme.onSecondary)) { it.middle }
+        val trackInk = rememberFocusTextColor(scheme.surfaceContainerHighest, dim = false)
+        val bubbleInk = rememberFocusKeyColors(KeyColors(scheme.secondaryContainer, scheme.onSecondaryContainer)) { it.middle }
         BoxWithConstraints(modifier = modifier.fillMaxWidth().graphicsLayer { alpha = focusKeysAlpha(away) }) {
             val fit = rememberPlaybackControlsFit(
                 maxWidth = maxWidth,
@@ -271,8 +278,8 @@ internal fun PlaybackControls(
                             keyBounds[KeyPrevious] = bounds
                         }.handPointer(),
                     colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = MaterialTheme.colorScheme.onSecondary,
+                        containerColor = previousInk.fill,
+                        contentColor = previousInk.glyph,
                     ),
                 ) {
                     Icon(
@@ -313,8 +320,8 @@ internal fun PlaybackControls(
                         interactionSource = playInteractionSource,
                         contentPadding = PaddingValues(horizontal = playHorizontalPadding),
                         colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            containerColor = playInk.fill,
+                            contentColor = playInk.glyph,
                         ),
                         elevation = null,
                     ) {
@@ -378,8 +385,8 @@ internal fun PlaybackControls(
                             }.handPointer(),
                         interactionSource = nextInteractionSource,
                         colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            containerColor = nextInk.fill,
+                            contentColor = nextInk.glyph,
                         ),
                     ) {
                         Icon(
@@ -483,6 +490,10 @@ internal fun PlaybackControls(
                                         onSeek(fraction)
                                     },
                                     isPlaying = isPlaying,
+                                    trackColor = trackInk,
+                                    progressColor = playInk.fill,
+                                    bubbleColors = bubbleInk.fill to bubbleInk.glyph,
+                                    noteColors = playInk.fill to playInk.glyph,
                                     noteAnchorsMs = noteAnchorsMs,
                                     animating = live,
                                     actedScrub = actedScrub,
@@ -867,8 +878,12 @@ private fun PlayModeHalf(
     )
 }
 
+/** A key's container and the symbol on it. */
+internal class KeyColors(val fill: Color, val glyph: Color)
+
 /**
- * Container and symbol colours for a lit (`primary`) or resting (`tertiaryContainer`) part.
+ * Container and symbol colours for a lit (`primary`) or resting (`tertiaryContainer`) part; in Focus the pool's ink at
+ * its strongest and at a mere tint.
  */
 @Composable
 private fun playModeColors(lit: Boolean): Pair<Color, Color> {
@@ -882,7 +897,8 @@ private fun playModeColors(lit: Boolean): Pair<Color, Color> {
         animationSpec = YoinMotion.defaultEffectsSpec(),
         label = "playModeContent",
     )
-    return container to content
+    val ink = rememberFocusKeyColors(KeyColors(container, content)) { if (lit) it.strong else it.quiet }
+    return ink.fill to ink.glyph
 }
 
 private fun PlayMode.toSymbol(): SymbolPlayMode = when (this) {

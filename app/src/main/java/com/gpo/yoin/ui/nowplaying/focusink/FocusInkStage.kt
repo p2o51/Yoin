@@ -183,6 +183,17 @@ class FocusInkHost {
     var textTitle by mutableStateOf(Color.Unspecified)
     var textDim by mutableStateOf(Color.Unspecified)
 
+    /** The transport's keys in the pool's ink. */
+    var keyInks by mutableStateOf<FocusKeyInks?>(null)
+        private set
+    private var keyInksOf: FocusInkPalette? = null
+
+    internal fun inkKeys(palette: FocusInkPalette) {
+        if (keyInksOf === palette) return
+        keyInksOf = palette
+        keyInks = focusKeyInks(palette)
+    }
+
     /** Where the stage stands the album's spine (stage dp, x y w h), or null: the layout draws it there in focus. */
     var spine by mutableStateOf<FloatArray?>(null)
 
@@ -1515,6 +1526,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val tDim = Color(target.dim.toArgb())
         if (host.textTitle != tTitle) host.textTitle = tTitle
         if (host.textDim != tDim) host.textDim = tDim
+        host.inkKeys(target)
         val sh = shown
         if (sh == null) {
             shown = FocusInkShown(target)

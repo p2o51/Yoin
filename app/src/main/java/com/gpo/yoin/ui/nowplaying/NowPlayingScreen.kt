@@ -3,6 +3,9 @@ import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkStage
 import com.gpo.yoin.ui.nowplaying.focusink.FocusSpineMinWindow
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
+import com.gpo.yoin.ui.nowplaying.focusink.FocusKeyInk
+import com.gpo.yoin.ui.nowplaying.focusink.FocusKeyInks
+import com.gpo.yoin.ui.nowplaying.focusink.toArgb
 import androidx.compose.ui.layout.positionInRoot
 import com.gpo.yoin.ui.nowplaying.focusink.focusDismissFade
 import androidx.compose.ui.layout.boundsInRoot
@@ -7001,9 +7004,7 @@ private const val FocusLyricTapIdleMs = 2_000L
 @Composable
 internal fun rememberFocusTextColor(base: Color, dim: Boolean): Color {
     val host = LocalFocusInkHost.current ?: return base
-    // round 7c: continuous with the stage (a step and its own tween lagged 200 ms behind Focus's end)
-    val p = if (host.poolActive) host.stageProgress else 0f
-    val shown = p.let { x -> val t = ((x - 0.25f) / 0.5f).coerceIn(0f, 1f); t * t * (3f - 2f * t) }
+    val shown = host.textShown()
     val tone = if (dim) host.textDim else host.textTitle
     if (shown <= 0.001f || tone == Color.Unspecified) return base
     return androidx.compose.ui.graphics.lerp(base, tone, shown)
@@ -7013,6 +7014,29 @@ internal fun rememberFocusTextColor(base: Color, dim: Boolean): Color {
 /**
  * Focus v15's spine (owner, round 5): on near-square, portrait-tablet and two-column windows the album's
  * spine (书脊, [NowPlayingSpine]) stands on the pool beside the top-left cover, where the stage puts it
+/** How far the app's own text and keys over the pool have taken its ink. */
+private fun FocusInkHost.textShown(): Float {
+    // round 7c: continuous with the stage (a step and its own tween lagged 200 ms behind Focus's end)
+    val p = if (poolActive) stageProgress else 0f
+    val t = ((p - 0.25f) / 0.5f).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+/** A transport key's fill and glyph: [base] outside Focus, [pick]'s ink in it, on the same clock as the title's. */
+@Composable
+internal fun rememberFocusKeyColors(base: KeyColors, pick: (FocusKeyInks) -> FocusKeyInk): KeyColors {
+    val host = LocalFocusInkHost.current ?: return base
+    val key = pick(host.keyInks ?: return base)
+    // (another cover's ink, or a play mode that lights up, comes in over the effects spring)
+    val fill by animateColorAsState(Color(key.fill.toArgb()), YoinMotion.defaultEffectsSpec(), label = "focusKeyFill")
+    val glyph by animateColorAsState(Color(key.glyph.toArgb()), YoinMotion.defaultEffectsSpec(), label = "focusKeyGlyph")
+    val shown = host.textShown()
+    if (shown <= 0.001f) return base
+    return KeyColors(
+        androidx.compose.ui.graphics.lerp(base.fill, fill, shown),
+        androidx.compose.ui.graphics.lerp(base.glyph, glyph, shown),
+    )
+}
  * ([FocusInkHost.spine]); it comes in with the stage's last stretch and leaves first.
  */
 @Composable
