@@ -534,7 +534,8 @@ vec4 coverPass(vec2 P, float gr) {
     vec3 c0 = covC(vec2(uv.x, clamp(uv.y, 0., 1.)));
     float printAlpha = printedInk(c0, melt);
     c0 = uScrim.y > 0. ? mix(c0, c0 * .32, sh0) : mix(c0, mix(c0, vec3(1.), .85), sh0);
-    float ta = ra * printAlpha * (1. - .14 * uEntC.y) * inkBed(P, covC(vec2(uv.x, clamp(uv.y, 0., 1.))));
+    // melted, the card's edge (widened toward a dissolving side) no longer cuts into the far sides
+    float ta = mix(ra, 1., melt) * printAlpha * (1. - .14 * uEntC.y) * inkBed(P, covC(vec2(uv.x, clamp(uv.y, 0., 1.))));
     // the paper's grain comes onto the cover with the melt: at rest it is the app's own clean print
     return vec4((sungGround(c0, P) + gr * uGrain * melt) * ta, ta);
   }

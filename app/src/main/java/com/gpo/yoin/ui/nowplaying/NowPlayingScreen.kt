@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.nowplaying
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkStage
+import com.gpo.yoin.ui.nowplaying.focusink.FocusSoloAboutHeight
 import com.gpo.yoin.ui.nowplaying.focusink.FocusSpineMinWindow
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import com.gpo.yoin.ui.nowplaying.focusink.FocusKeyInk
@@ -91,6 +92,7 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -1747,7 +1749,8 @@ private fun CompactPlayingContent(
             if (focusInkHost != null) {
                 focusInkHost.eligible = focusInkEligible
                 focusInkHost.twoColumn = false
-                focusInkHost.fullHeightTarget = false
+                focusInkHost.soloCover = null
+                focusInkHost.columnShown = 1f
                 focusInkHost.portraitInsetFraction = if (maxHeight > maxWidth) focusPortraitInset(linePresence) else 0f
                 focusInkHost.lyricsLaid = lyricsLaid
                 val c = focusInkHost.lyricColumn
@@ -3088,7 +3091,6 @@ private fun TwoColumnPlayingContent(
     val atEase = focusIdleAmount(focusIdleProgress, focus)
     // Focus v15: the About facts show under the cover as the controls (in the same place) step away
     SideEffect {
-        focusInkHost?.fullHeightTarget = focusIdleEligible && focusIdle.idle
         focusInkHost?.aboutShown = if (dense) 0f else atEase
         focusInkHost?.controlsShown = 1f - atEase.coerceIn(0f, 1f)
     }
@@ -3554,6 +3556,7 @@ private fun TwoColumnPlayingContent(
             .lyricToolsTouchTracker(shelfHintIdle),
     ) {
         val stageHeight = maxHeight
+        val stageWidth = maxWidth
         // Only the wide form has room for the spine; it syncs its pages where it decides.
         if (form != TwoColumnForm.Wide) pageSync(false)
         when (form) {
@@ -3594,7 +3597,20 @@ private fun TwoColumnPlayingContent(
                 val lyricBudget = remember(contentWidth, maxHeight, topInset, sideInsets, dualMetrics, wide) { dualBudget(true, dualMetrics) }
                 val noLyricBudget = remember(contentWidth, maxHeight, topInset, sideInsets, dualMetrics, wide) { dualBudget(false, dualMetrics) }
                 val budget = lyricBudget.copy(focusLift = lerpDp(noLyricBudget.focusLift, lyricBudget.focusLift, lyricsLaid))
-                SideEffect { focusInkHost?.lyricsLaid = lyricsLaid }
+                val cutout = WindowInsets.displayCutout
+                val frameLeft = with(density) { frameInsets.getLeft(density, layoutDirection).toDp() }
+                val contentLeft = (maxWidth - contentWidth) / 2 + frameLeft + WideFramePadding
+                val solo = rememberFocusSolo(
+                    width = maxWidth,
+                    height = stageHeight,
+                    textLeft = maxOf(contentLeft, with(density) { cutout.getLeft(density, layoutDirection).toDp() } + WideFramePadding),
+                    textRight = maxOf(
+                        (maxWidth - contentWidth) / 2 + sideInsets - frameLeft,
+                        with(density) { cutout.getRight(density, layoutDirection).toDp() },
+                    ) + WideFramePadding,
+                    columnMin = FocusSoloColumnMin,
+                )
+                SideEffect { focusInkHost?.laySolo(solo, lyricsLaid) }
                 val shelf = budget.shelf
                 pageSync(shelf != null)
                 // The resting slot shows the song's About (its facts, or the page): load it as the About
@@ -3694,8 +3710,12 @@ private fun TwoColumnPlayingContent(
                             // at its right, the controls under them, the title set at the bottom. It
                             // steps aside while the left page is open.
                             val slotWidth = lerpDp(restPose.slot, focusPose.slot, focus)
-                            val rowWidth = contentWidth - sideInsets - WideFramePadding * 2
-                            val centreOffset = (rowWidth - slotWidth) / 2 * centred
+                            // the keys and the title, on their way into the one column beside the cover
+                            val inColumn = Modifier
+                                .offset(x = (solo.columnX - contentLeft) * solo.moved(centred))
+                                .wrapContentWidth(Alignment.Start, unbounded = true)
+                                .width(lerpDp(slotWidth, solo.columnWidth, solo.moved(centred)))
+                                .graphicsLayer { alpha = solo.shown(centred) }
                             Column(
                                 modifier = Modifier
                                     .zIndex(centred)
@@ -3709,16 +3729,14 @@ private fun TwoColumnPlayingContent(
                                 horizontalAlignment = Alignment.Start,
                             ) {
                                 Spacer(modifier = Modifier.height(focusLift))
-                                // Only the art and its keys cross the screen. Metadata keeps its
-                                // original reading edge even as a late lyric column opens.
+                                // Only the art crosses the screen: the rest keeps the title's reading edge.
                                 val coverTop = topInset + budget.frameTop + (WideTopBarHeight + budget.barGap) * barShown + focusLift
-                                val centreArt = centreOffset + (focusPose.slot - focusPose.cover) / 2 * centred
-                                Box(Modifier.offset(x = centreArt)) {
+                                Box(Modifier.givesHeight(centred)) {
                                     coverWithRating(
                                         lerpDp(restPose.cover, focusPose.cover, focus),
                                         lerpDp(restPose.ratingSide, focusPose.ratingSide, focus),
                                         restPose.slot - restPose.cover - DualPaneRatingColumn,
-                                        fullHeightArtwork(stageHeight, coverTop, centred * atEase),
+                                        soloArtwork(solo.cover, contentLeft, coverTop, centred),
                                     )
                                 }
                                 Spacer(
@@ -3775,13 +3793,15 @@ private fun TwoColumnPlayingContent(
                                     )
                                     Spacer(modifier = Modifier.height(shelf.gap * (1f - focus)))
                                 }
-                                transport(Modifier.offset(x = centreOffset).width(slotWidth))
+                                // Without lyrics the keys come down to the title, over the About facts.
+                                val under = if (shelf != null) focus else 1f
+                                if (centred > 0f) Spacer(Modifier.weight((under * centred).coerceAtLeast(ShelfWeightFloor)))
+                                transport(inColumn)
                                 // The title sinks to the bottom (owner 2026-11-06 「文字优先靠下」).
                                 Spacer(
-                                    modifier = Modifier.weight(
-                                        if (shelf != null) focus.coerceIn(ShelfWeightFloor, 1f) else 1f,
-                                    ),
+                                    modifier = Modifier.weight((under * (1f - centred)).coerceIn(ShelfWeightFloor, 1f)),
                                 )
+                                Spacer(modifier = Modifier.height(FocusSoloAboutHeight.dp * centred))
                                 if (!titleInBar) {
                                     Spacer(modifier = Modifier.height(restPose.transportToTitle))
                                     WideTitleBlock(
@@ -3789,10 +3809,8 @@ private fun TwoColumnPlayingContent(
                                         twoLines = budget.titleForm == DualPaneTitleForm.TwoLines,
                                         albumRoute = albumRoute,
                                         artistRoute = artistRoute,
-                                        modifier = Modifier
-                                            .width(slotWidth)
-                                            // Focus v15 keeps the About facts above it (under the cover)
-                                            .onGloballyPositioned { c -> focusInkHost?.titleTop = c.positionInRoot().y },
+                                        // Focus v15 keeps the About facts above it (under the cover)
+                                        modifier = inColumn.reportFocusTitle(focusInkHost),
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(focusLift))
@@ -3926,23 +3944,29 @@ private fun TwoColumnPlayingContent(
                     // Keep the lyric column fixed. Only the left stack moves as the keys fade.
                     val ease = atEase.coerceIn(0f, 1f)
                     val inkSide = lerpDp(geometry.focusCover, geometry.easeCover, ease)
-                    val centredSide = (maxHeight - titleRow - 12.dp - (controls - titleRow) * (1f - ease))
-                        .coerceIn(0.dp, maxWidth)
-                    val coverSide = lerpDp(
-                        lerpDp(geometry.restCover, geometry.focusCover, focus) +
-                            (geometry.easeCover - geometry.focusCover) * ease,
-                        centredSide,
-                        centred,
-                    )
-                    SideEffect {
-                        focusInkHost?.lyricsLaid = lyricsLaid
-                        focusInkHost?.focusCoverSize = inkSide.value
-                    }
-                    // Centre on the display, compensating for the asymmetric camera inset.
+                    val coverSide = lerpDp(geometry.restCover, geometry.focusCover, focus) +
+                        (geometry.easeCover - geometry.focusCover) * ease
                     val direction = LocalLayoutDirection.current
                     val insets = stableSystemBars().union(WindowInsets.displayCutout.only(WindowInsetsSides.Start)).asPaddingValues()
-                    val centreOffset = (maxWidth - geometry.leftWidth +
-                        insets.calculateEndPadding(direction) - insets.calculateStartPadding(direction)) / 2 * centred
+                    val contentLeft = insets.calculateStartPadding(direction) + DenseFramePadding
+                    val solo = rememberFocusSolo(
+                        width = stageWidth,
+                        height = stageHeight,
+                        textLeft = contentLeft,
+                        textRight = insets.calculateEndPadding(direction) + DenseFramePadding + endCutout,
+                        columnMin = FocusSoloDenseColumnMin,
+                    )
+                    SideEffect {
+                        focusInkHost?.laySolo(solo, lyricsLaid)
+                        focusInkHost?.focusCoverSize = inkSide.value
+                    }
+                    val moved = solo.moved(centred)
+                    val columnX = (solo.columnX - contentLeft) * moved
+                    val columnWidth = lerpDp(geometry.leftWidth, solo.columnWidth, moved)
+                    // Without lyrics the keys stand over the title, not under it: they never cross it, but go and
+                    // come up in their other place.
+                    val keysOver = centred >= 0.5f
+                    val keysLift = titleRow + FocusSoloAboutHeight.dp + DenseTitleToProgress + 8.dp
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
@@ -3954,17 +3978,12 @@ private fun TwoColumnPlayingContent(
                                 .fillMaxHeight()
                                 .zIndex(centred),
                         ) {
-                            Box(
-                                Modifier
-                                    .align(Alignment.TopCenter)
-                                    .offset(x = centreOffset)
-                                    .requiredWidth(lerpDp(geometry.leftWidth, centredSide, centred)),
-                            ) {
+                            Box(Modifier.align(Alignment.TopStart).fillMaxWidth()) {
                                 coverWithRating(
                                     coverSide,
                                     lerpDp(DualPaneRatingSide, 0.dp, focus),
                                     geometry.leftWidth - geometry.restCover - DualPaneRatingColumn,
-                                    fullHeightArtwork(stageHeight, insets.calculateTopPadding() + DenseFrameVertical, centred * ease),
+                                    soloArtwork(solo.cover, contentLeft, insets.calculateTopPadding() + DenseFrameVertical, centred),
                                 )
                             }
                             DenseTitleBlock(
@@ -3973,11 +3992,22 @@ private fun TwoColumnPlayingContent(
                                 artistRoute = artistRoute,
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
-                                    .offset(y = -(controls - titleRow) * (1f - ease))
-                                    .fillMaxWidth()
-                                    .height(titleRow),
+                                    .offset(x = columnX, y = -(controls - titleRow) * (1f - ease) * (1f - moved))
+                                    .wrapContentWidth(Alignment.Start, unbounded = true)
+                                    .width(columnWidth)
+                                    .height(titleRow)
+                                    .graphicsLayer { alpha = solo.shown(centred) }
+                                    .reportFocusTitle(focusInkHost),
+                                titleLast = moved,
                             )
-                            transport(Modifier.align(Alignment.BottomStart).offset(x = centreOffset).fillMaxWidth())
+                            transport(
+                                Modifier
+                                    .align(Alignment.BottomStart)
+                                    .offset(x = columnX, y = if (keysOver) -keysLift else 0.dp)
+                                    .wrapContentWidth(Alignment.Start, unbounded = true)
+                                    .width(columnWidth)
+                                    .graphicsLayer { alpha = minOf(solo.shown(centred), abs(2f * centred - 1f)) },
+                            )
                         }
                         Spacer(modifier = Modifier.width(DenseColumnGap))
                         // RIGHT: one top row (back, album, tabs, icons), the page, its actions.
@@ -4557,7 +4587,12 @@ private fun DenseTitleBlock(
     albumRoute: NowPlayingRouteInteraction?,
     artistRoute: NowPlayingRouteInteraction?,
     modifier: Modifier = Modifier,
+    // Focus without lyrics sets the title lowest, as everywhere else in Focus: 0..1 on the way there.
+    titleLast: Float = 0f,
 ) {
+    val (titleHeight, artistHeight) = with(LocalDensity.current) {
+        MaterialTheme.typography.titleLarge.lineHeight.toDp() to MaterialTheme.typography.labelLarge.lineHeight.toDp()
+    }
     Column(modifier = modifier) {
         NowPlayingMarqueeTitle(
             text = state.songTitle,
@@ -4566,9 +4601,16 @@ private fun DenseTitleBlock(
             color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurface, dim = false),
             stretchScale = 1f,
             modifier = Modifier
+                .offset(y = artistHeight * titleLast)
                 .routeTap(albumRoute),
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // (the artist doesn't cross the title: gone by half way, it comes up over it)
+        Row(
+            modifier = Modifier
+                .offset(y = if (titleLast < 0.5f) 0.dp else -titleHeight)
+                .graphicsLayer { alpha = abs(2f * titleLast - 1f) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             MarqueeText(
                 text = state.artist,
                 style = MaterialTheme.typography.labelLarge,
@@ -4723,19 +4765,52 @@ private val DensePageInset = 16.dp
 private val DenseFramePadding = 16.dp
 private val DenseFrameVertical = 8.dp
 
-// Expand the actual artwork (including its tap target) without moving the title or transport.
+// Takes the actual artwork (and its tap target) from its slot at [slotX], [slotY] in the window to [target]
+// (window dp, x y w h) without moving the title or transport.
 // The ink stage reads this same rectangle via reportFocusCover, including during the return.
-private fun fullHeightArtwork(height: Dp, top: Dp, progress: Float): Modifier {
+private fun soloArtwork(target: FloatArray, slotX: Dp, slotY: Dp, progress: Float): Modifier {
     if (progress <= 0f) return Modifier
     val amount = progress.coerceAtMost(1f)
     return Modifier.layout { measurable, constraints ->
         val slot = constraints.maxWidth
-        val side = slot + ((height.roundToPx() - slot) * amount).roundToInt()
+        val side = slot + ((target[2].dp.roundToPx() - slot) * amount).roundToInt()
         val art = measurable.measure(Constraints.fixed(side, side))
         layout(slot, constraints.maxHeight) {
-            art.place((slot - side) / 2, -(top.toPx() * amount).roundToInt())
+            art.place(
+                ((target[0].dp - slotX).toPx() * amount).roundToInt(),
+                ((target[1].dp - slotY).toPx() * amount).roundToInt(),
+            )
         }
     }
+}
+
+/** Gives [share] of its height back to the column it stands in; its content stays where it was. */
+private fun Modifier.givesHeight(share: Float): Modifier = if (share <= 0f) {
+    this
+} else {
+    layout { measurable, constraints ->
+        val content = measurable.measure(constraints)
+        layout(content.width, (content.height * (1f - share)).roundToInt().coerceAtLeast(0)) { content.place(0, 0) }
+    }
+}
+
+/** Where the title stands: the About facts over the pool keep to it. */
+private fun Modifier.reportFocusTitle(host: FocusInkHost?): Modifier = if (host == null) {
+    this
+} else {
+    onGloballyPositioned { c ->
+        val at = c.positionInRoot()
+        host.titleTop = at.y
+        host.titleLeft = at.x
+    }
+}
+
+private fun FocusInkHost.laySolo(solo: FocusSolo, laid: Float) {
+    lyricsLaid = laid
+    soloCover = solo.cover
+    soloSide = solo.side
+    columnWidth = solo.columnWidth.value
+    columnShown = solo.shown(1f - laid)
 }
 private val DenseColumnGap = 20.dp
 private val DenseRowGap = 6.dp
@@ -7110,8 +7185,11 @@ private fun FocusInkAbout(host: FocusInkHost, state: NowPlayingUiState.Playing, 
             .width(minOf(rect[2].dp, 360.dp) + FocusWetPad * 2)
             .graphicsLayer {
                 val p = ((host.stageProgress - FocusSpineFrom) / (1f - FocusSpineFrom)).coerceIn(0f, 1f)
-                // the centred composition (no lyrics) keeps the cover and the title alone (YOI-47)
-                alpha = p * p * (3f - 2f * p) * host.aboutShown * host.lyricsLaid
+                // Beside the lyrics they stand where the controls do, and take turns with them. Without lyrics two
+                // columns have room for both; a single one keeps the cover and the title alone (YOI-47).
+                val solo = if (portrait) 0f else 1f - host.lyricsLaid
+                val shown = host.aboutShown * host.lyricsLaid + (1f - host.aboutShown * host.lyricsLaid) * solo * solo
+                alpha = p * p * (3f - 2f * p) * shown * host.columnShown
             },
     ) {
         Crossfade(targetState = page.coerceIn(0, pages - 1), animationSpec = tween(FocusAboutFadeMs), label = "focusAbout") { pg ->

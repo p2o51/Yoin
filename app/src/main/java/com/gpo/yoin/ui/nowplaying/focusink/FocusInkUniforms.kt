@@ -702,16 +702,16 @@ fun focusCoverReach(cover: FloatArray, layout: FocusInkLayout, fadeDepth: Float,
 
 /**
  * YOI-47: a song without lyrics (or none yet) is the centred composition — the cover floats where the
- * app's cover settles. At [fullHeight] only the sides dissolve. [k] 0..1 eases [base] (the lyric layout)
- * into it; the pool's turn and pattern stay the lyric layout's (they would jump).
+ * app's cover settles, or stands in the window's corner ([edges], [focusSoloEdges]). [k] 0..1 eases [base] (the
+ * lyric layout) into it; the pool's turn and pattern stay the lyric layout's (they would jump).
  */
-fun focusFloatingLayout(base: FocusInkLayout, k: Float, fullHeight: Float = 0f): FocusInkLayout {
+fun focusFloatingLayout(base: FocusInkLayout, k: Float, edges: FloatArray = floatArrayOf(1f, 1f, 1f, 1f)): FocusInkLayout {
     if (k <= 0f) return base
     val t = k.coerceIn(0f, 1f)
     fun l(a: Float, b: Float) = a + (b - a) * t
     return base.copy(
-        edges = FloatArray(4) { l(base.edges[it], if (it % 2 == 0) 1f else 1f - fullHeight) },
-        far = FloatArray(4) { l(base.far[it], if (it % 2 == 0) 0f else fullHeight) },
+        edges = FloatArray(4) { l(base.edges[it], edges[it]) },
+        far = FloatArray(4) { l(base.far[it], 1f - edges[it]) },
         general = true,
         layK = l(base.layK, 1f),
         sideFeather = l(base.sideFeather, FloatingSideFeather),
@@ -723,6 +723,13 @@ fun focusFloatingLayout(base: FocusInkLayout, k: Float, fullHeight: Float = 0f):
         flowTear = l(base.flowTear, 0f),
     )
 }
+
+/**
+ * The dissolving edges of a cover flush against the window's right side ([side] 0) or left (1): the one toward the
+ * text, and the foot of one that is less than the window's height ([short]). Between the two, both sides.
+ */
+fun focusSoloEdges(side: Float, short: Boolean): FloatArray =
+    floatArrayOf(minOf(1f, 2f * (1f - side)), 0f, minOf(1f, 2f * side), if (short) 1f else 0f)
 
 /**
  * The floating cover's dissolve: its bottom's depth × [FloatingFeather], the sides and the top the same
@@ -816,6 +823,9 @@ internal fun focusPortraitAbout(left: Float, top: Float, width: Float): FloatArr
 
 /** Two columns: About shares the title's left edge. */
 const val FocusAboutX = 24f
+
+/** The About facts' room (dp) over the artist in two columns without lyrics: two rows. */
+const val FocusSoloAboutHeight = 58f
 
 /** The narrowest window (dp) whose capped column puts the cover top-left with the spine. */
 const val FocusSpineMinWindow = 600f

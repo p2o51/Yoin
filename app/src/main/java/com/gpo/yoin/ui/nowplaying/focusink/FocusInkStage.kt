@@ -173,11 +173,19 @@ class FocusInkHost {
 
     /**
      * 0..1: the layout's share of the lyric layout (YOI-47): 1 lyrics, 0 the centred composition of a song
-     * without lyrics. The cover grows to the display height as controls recede. Eased by the layout.
+     * without lyrics. Eased by the layout.
      */
     var lyricsLaid by mutableFloatStateOf(1f)
     var portraitInsetFraction = 0f
-    var fullHeightTarget = false
+
+    /**
+     * Two columns without lyrics: the cover's place (stage dp, x y w h), and on which side it is (0 right, 1 left,
+     * [focusSoloEdges]); null: a single column. [columnShown] is how much of the text beside it shows.
+     */
+    var soloCover: FloatArray? = null
+    var soloSide = 0f
+    var columnWidth = Float.NaN
+    var columnShown by mutableFloatStateOf(1f)
 
     /** The pool's own text tones (the palette's title and dim): the app's texts over the pool take them. */
     var textTitle by mutableStateOf(Color.Unspecified)
@@ -1213,17 +1221,10 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         pose: Float,
         wDp: Float,
         hDp: Float,
-        fullHeightTarget: Boolean,
     ): FloatArray? {
         if (floatLatchWin != wDp to hDp) {
             floatLatch = null
             floatLatchWin = wDp to hDp
-        }
-        // The hidden-controls destination is known before the first layout pass.
-        // Extrapolating the moving app rectangle here makes the artwork jump sideways.
-        if (fullHeightTarget) {
-            floatLatch = floatArrayOf((wDp - hDp) / 2f, 0f, hDp, hDp)
-            return floatLatch
         }
         if (appCover == null) return floatLatch
         if (pose >= 0.999f) {
@@ -1568,7 +1569,13 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val ab = portraitAbout ?: geo.about?.let { t ->
             val titleTop = dp(host.titleTop, origin.y)
             val end = if (titleTop.isNaN()) hDp - 120f else titleTop - 8f
-            if (end - t[1] < 24f) null else floatArrayOf(t[0], t[1], t[2], end)
+            val x = dp(host.titleLeft, origin.x).takeIf { it.isFinite() } ?: t[0]
+            when {
+                // without lyrics they stand right over the artist, in the title's column
+                host.twoColumn && host.lyricsLaid < 0.5f -> floatArrayOf(x, end - FocusSoloAboutHeight, host.columnWidth, end)
+                end - t[1] < 24f -> null
+                else -> floatArrayOf(x, t[1], t[2], end)
+            }
         }
         if (!(ab?.contentEquals(host.aboutBlock) ?: (host.aboutBlock == null))) host.aboutBlock = ab
         val returnProgress = if (host.twoColumn && e > 0f && host.listLineCenterPx != null) en.lyricReturnProgress() else 0f
@@ -1593,22 +1600,19 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         // settles. Late lyrics shift it back as the layout eases (lyricsLaid).
         val absent = (1f - host.lyricsLaid).coerceIn(0f, 1f)
         val floatAt = if (absent > 0.001f) {
-            // A predictive-back transform also changes the app cover's root bounds. Never
-            // feed that scaled rectangle back into the destination while the frame springs home.
-            val centered = host.fullHeightTarget && (e < 1f || host.controlsShown < 0.001f)
-            floatingCover(appCover, rest, pose, wDp, hDp, centered)
+            host.soloCover ?: floatingCover(appCover, rest, pose, wDp, hDp)
         } else {
             null
         }
-        // Keep the horizontal edges wet until they actually reach the screen edges.
-        val fullHeight = (1f - host.controlsShown) * pose
         val full = when {
             floatAt != null -> lerpRect(geo.coverFull, floatAt, absent)
             inset > 0f || room.coverGive > 0f -> focusCoverGiving(geo.coverFull, inset, room.coverGive)
             else -> geo.coverFull
         }
         val plainLayout = when {
-            floatAt != null -> focusFloatingLayout(geo.layout, absent, fullHeight)
+            floatAt != null && host.soloCover != null ->
+                focusFloatingLayout(geo.layout, absent, focusSoloEdges(host.soloSide, floatAt[3] < hDp - 0.5f))
+            floatAt != null -> focusFloatingLayout(geo.layout, absent)
             inset > 0f -> geo.layout.copy(
                 // Use a short upper wash to preserve lettering printed near the top.
                 edges = geo.layout.edges.copyOf().apply { this[1] = 0.55f * host.portraitInsetFraction / FocusPortraitInsetFraction },
@@ -1653,7 +1657,12 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val coverCorner = 16f * densityPx * (1f - if (reduced) e else en.geo)
         // YOI-65: where a dissolving right edge stands for this cover (clear of its faces), eased in with the
         // melt and out for the centred composition; a new cover's edge glides to its own place
-        val cutTarget = coverCutFor(a, plainLayout, pictureFull, if (host.twoColumn) frame.lyricX - pictureFull[0] else Float.NaN)
+        // (the cover without lyrics dissolves toward its column alike on either side)
+        val cutTarget = if (absent > 0.5f) {
+            FocusCoverCut.Full
+        } else {
+            coverCutFor(a, plainLayout, pictureFull, if (host.twoColumn) frame.lyricX - pictureFull[0] else Float.NaN)
+        }
         val cutGlide = if (reduced || cutK.isNaN()) 1f else 1f - kotlin.math.exp(-dt.toFloat() / CutGlideSec)
         cutK = if (cutK.isNaN()) cutTarget.k else cutK + (cutTarget.k - cutK) * cutGlide
         cutF = if (cutF.isNaN()) cutTarget.f else cutF + (cutTarget.f - cutF) * cutGlide

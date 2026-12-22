@@ -12,7 +12,7 @@ import com.gpo.yoin.ui.theme.YoinMotion
 import kotlinx.coroutines.delay
 
 /**
- * Focus with or without lyrics (YOI-47): 1 lays Focus out around its lyrics, 0 is the centred composition
+ * Focus with or without lyrics (YOI-47): 1 lays Focus out around its lyrics, 0 is the layout without them
  * (the cover and the title, no empty lyric column). Lines decide at once. Loading holds the last layout
  * for [FocusLyricsLoadingHoldMs] (a quick fetch moves nothing), then counts as none. A song with no lyrics,
  * or none yet, is 0.
