@@ -22,8 +22,11 @@ import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.repository.YoinRepository
+import com.gpo.yoin.player.PlayTrace
+import com.gpo.yoin.shared.ondevice.HomeGreetingSchedule
 import com.gpo.yoin.util.runSuspendCatching
 import java.util.TimeZone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -73,6 +76,7 @@ class LyricHighlightProcessor(
     private val playHistoryDao: PlayHistoryDao? = null,
     private val homeGreetingStore: HomeGreetingStore? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val trace: (String) -> Unit = PlayTrace::log,
 ) {
     private val scope = CoroutineScope(
         SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, error ->
@@ -158,9 +162,22 @@ class LyricHighlightProcessor(
         _events.value = (listOf(message) + _events.value).take(EVENT_LIMIT)
     }
 
-    /** Why Home has a line or not: in the system log on every build (no names, no text), so a phone can tell. */
-    private fun noteGreetings(message: String) {
-        if (testMode) note("Greetings $message") else Log.i(TAG, "Greetings $message")
+    /**
+     * Why Home has a line or not, once a visit: in the exported log ([PlayTrace]) and the system log on every build
+     * (no names, no account id, no text), so a phone can tell.
+     */
+    private fun noteGreetings(outcome: String, store: HomeGreetingStore, passed: Int? = null) {
+        val line = HomeGreetingSchedule.traceLine(outcome, store.slotNow(), repository.currentProviderId(), passed)
+        trace(line)
+        if (testMode) note(line) else Log.i(TAG, line)
+    }
+
+    /** Runs [step]; a visit ended meanwhile (Yoin left the front, another account) is noted as [stopped]. */
+    private suspend fun <T> notingAStop(stopped: String, store: HomeGreetingStore?, step: suspend () -> T): T = try {
+        step()
+    } catch (e: CancellationException) {
+        if (store != null) noteGreetings(stopped, store)
+        throw e
     }
 
     private val _optedIn by lazy { MutableStateFlow(prefs.getBoolean(KEY_OPTED_IN, false)) }
@@ -369,6 +386,7 @@ class LyricHighlightProcessor(
         profileStartupDone.first { it }
         val wantsLyrics = _optedIn.value
         val wantsGreetings = _greetingsEnabled.value && homeGreetingStore != null
+        if (!wantsGreetings) homeGreetingStore?.let { noteGreetings("skipped: switch off", it) }
         if (!wantsLyrics && !wantsGreetings) {
             note("Waiting for the opt-in")
             return
@@ -380,8 +398,14 @@ class LyricHighlightProcessor(
             nano = checkStatus()
             note("Nano after download: $nano")
         }
-        if (nano != NanoStatus.AVAILABLE) return
-        delay(if (testMode) TEST_START_DELAY_MS else START_DELAY_MS)
+        val greetings = homeGreetingStore.takeIf { wantsGreetings }
+        if (nano != NanoStatus.AVAILABLE) {
+            greetings?.let { noteGreetings("skipped: model ${nano.name.lowercase()}", it) }
+            return
+        }
+        notingAStop("stopped before it began", greetings) {
+            delay(if (testMode) TEST_START_DELAY_MS else START_DELAY_MS)
+        }
 
         // Generate today's 3-slot Home greetings once per day before the lyric queue so subsequent opens are instant.
         if (_greetingsEnabled.value && homeGreetingStore != null) {
@@ -414,21 +438,34 @@ class LyricHighlightProcessor(
     }
 
     private suspend fun runDailyGreetings(store: HomeGreetingStore): Boolean {
-        val profileId = repository.currentProfileId() ?: return true
-        val provider = repository.currentProviderId() ?: return true
-        if (!store.needsGeneration(profileId)) return true
+        val profileId = repository.currentProfileId()
+        val provider = repository.currentProviderId()
+        if (profileId == null || provider == null) {
+            noteGreetings("skipped: account not ready", store)
+            return true
+        }
+        if (!store.needsGeneration(profileId)) {
+            noteGreetings(store.idleReason(profileId), store)
+            return true
+        }
         if (!deviceIsRelaxed()) {
-            noteGreetings("paused: phone warm, battery saver or low battery")
+            noteGreetings("skipped: phone warm, battery saver or low battery", store)
             return false
         }
         val now = clock()
         if (!testMode && !budget().allows(now, today(now))) {
-            noteGreetings("not now: today's budget is spent or AICore asked to wait")
+            noteGreetings("skipped: today's budget is spent or AICore asked to wait", store)
             return false
         }
-        val started = clock()
-        val outcome = store.generateIfNeeded(profileId, provider, playHistoryDao, model)
-        noteGreetings("${outcome.name.lowercase()} for $provider (${clock() - started} ms)")
+        val outcome = notingAStop("stopped while the model wrote", store) {
+            store.generateIfNeeded(profileId, provider, playHistoryDao, model)
+        }
+        val said = when (outcome) {
+            HomeGreetingStore.GenerationOutcome.ALREADY_READY -> store.idleReason(profileId)
+            HomeGreetingStore.GenerationOutcome.FAILED -> "failed (code ${store.lastErrorCode ?: "none"})"
+            else -> outcome.name.lowercase().replace('_', ' ')
+        }
+        noteGreetings(said, store, store.lastPassed)
         return when (outcome) {
             HomeGreetingStore.GenerationOutcome.GENERATED,
             HomeGreetingStore.GenerationOutcome.UNUSABLE -> {

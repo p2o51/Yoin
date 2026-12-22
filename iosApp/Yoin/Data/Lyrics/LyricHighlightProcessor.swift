@@ -78,6 +78,9 @@ final class LyricHighlightProcessor {
     @ObservationIgnored private var visitCount = 0
     @ObservationIgnored private let inUse: @MainActor (AppModel) -> InUse?
     @ObservationIgnored private let delay: Duration
+    @ObservationIgnored private let trace: @MainActor (String) -> Void
+    /// The reason no visit could start, noted once until it changes: Yoin asks again on every return to the front.
+    @ObservationIgnored private var notedNoVisit: String?
     private static let log = Logger(subsystem: "com.gpo.yoin", category: "LyricHighlights")
 
     /// The account in use; [account] is nil while its library isn't connected.
@@ -97,13 +100,24 @@ final class LyricHighlightProcessor {
     init(model: any LyricHighlightModel, textModel: any OnDeviceTextModel = AppleOnDeviceTextModel(),
          store: LyricHighlightStore? = nil, greetings: HomeGreetingStore? = nil,
          inUse: @escaping @MainActor (AppModel) -> InUse? = LyricHighlightProcessor.accountInUse,
-         startDelay: Duration = LyricHighlightProcessor.startDelay) {
+         startDelay: Duration = LyricHighlightProcessor.startDelay,
+         trace: @escaping @MainActor (String) -> Void = { PlayTrace.log($0) }) {
         self.model = model
         self.textModel = textModel
         self.store = store ?? .shared
         self.greetings = greetings ?? .shared
         self.inUse = inUse
         delay = startDelay
+        self.trace = trace
+    }
+
+    /// Why Home has a line or not, once a visit: in the exported log (PlayTrace) and the system log (no names, no
+    /// account id, no text), so a phone can tell (Android noteGreetings).
+    private func noteGreetings(_ outcome: String, provider: String?, passed: Int? = nil) {
+        let line = YoinOnDeviceAi.shared.greetingTraceLine(outcome: outcome, slot: greetings.slotNow(), provider: provider,
+                                                           passed: passed.map { KotlinInt(int: Int32($0)) })
+        trace(line)
+        Self.log.info("\(line, privacy: .public)")
     }
 
     /// Asks the system again (Labs opening, its "Check again"); costs no inference.
@@ -128,15 +142,28 @@ final class LyricHighlightProcessor {
     private func startVisit(_ app: AppModel) {
         visit?.cancel()
         visit = nil
-        guard store.optedIn || store.greetingsEnabled, status == .available else { return }
+        let noVisit = !store.greetingsEnabled ? "skipped: switch off"
+            : status != .available ? "skipped: model \(status)" : nil
+        guard store.optedIn || store.greetingsEnabled, status == .available else {
+            if let noVisit, noVisit != notedNoVisit { noteGreetings(noVisit, provider: inUse(app)?.account?.provider) }
+            notedNoVisit = noVisit
+            return
+        }
+        notedNoVisit = nil
         visitCount += 1
         let count = visitCount
         let last = lastVisit
-        visitProfileId = inUse(app)?.profileId
+        let account = inUse(app)
+        visitProfileId = account?.profileId
+        let provider = account?.account?.provider
         let task = Task { [weak self, delay] in
             await last?.value
             // Cancelled while waiting, the sleep throws: a visit that was stopped never reaches the model.
-            if (try? await Task.sleep(for: delay)) != nil { await self?.runVisit(app) }
+            if (try? await Task.sleep(for: delay)) != nil {
+                await self?.runVisit(app)
+            } else if let self, self.store.greetingsEnabled {
+                self.noteGreetings("stopped before it began", provider: provider)
+            }
             if let self, self.visitCount == count { self.visit = nil }
         }
         visit = task
@@ -204,10 +231,15 @@ final class LyricHighlightProcessor {
     }
 
     private func runVisit(_ app: AppModel) async {
-        guard let now = inUse(app), let account = now.account else { return }
+        guard let now = inUse(app), let account = now.account else {
+            if store.greetingsEnabled { noteGreetings("skipped: account not ready", provider: nil) }
+            return
+        }
         // Today's 3-slot Home greetings once a day, before the lyric queue, so the next launch opens with them.
         if store.greetingsEnabled {
             guard await runDailyGreetings(profileId: now.profileId, account: account) else { return }
+        } else {
+            noteGreetings("skipped: switch off", provider: account.provider)
         }
         guard store.optedIn, !Task.isCancelled else { return }
         var done = 0
@@ -231,21 +263,32 @@ final class LyricHighlightProcessor {
     /// Android runDailyGreetings: false stops the visit (warm device, low battery, the budget spent, the model
     /// busy). A language the model doesn't write leaves Home on its static greeting and the visit carries on.
     func runDailyGreetings(profileId: String, account: LedgerAccount) async -> Bool {
-        guard greetings.needsGeneration(profileId: profileId),
-              textModel.supportsLanguage(OnDeviceLanguage.app) else { return true }
+        let provider = account.provider
+        guard greetings.needsGeneration(profileId: profileId) else {
+            noteGreetings(greetings.idleReason(profileId: profileId), provider: provider)
+            return true
+        }
+        guard textModel.supportsLanguage(OnDeviceLanguage.app) else {
+            noteGreetings("skipped: the model doesn't write this language", provider: provider)
+            return true
+        }
         guard deviceIsRelaxed() else {
-            Self.log.info("Greetings paused: warm, Low Power Mode or low battery")
+            noteGreetings("skipped: phone warm, Low Power Mode or low battery", provider: provider)
             return false
         }
         let now = Self.nowMs
         guard store.budget.allows(now: now, today: Self.today(now)) else {
-            Self.log.info("Greetings not now: today's budget is spent or the model asked to wait")
+            noteGreetings("skipped: today's budget is spent or the model asked to wait", provider: provider)
             return false
         }
         let cues = HomeGreetingCues.load(account: account, now: now)
         let outcome = await greetings.generateIfNeeded(profileId: profileId, cues: cues, model: textModel)
-        // Why Home has a line or not (no names, no text), so a phone can tell.
-        Self.log.info("Greetings \(String(describing: outcome), privacy: .public) for \(account.provider, privacy: .public)")
+        let said = switch outcome {
+        case .alreadyReady: greetings.idleReason(profileId: profileId)
+        case .failed where Task.isCancelled: "stopped while the model wrote"
+        default: String(describing: outcome)
+        }
+        noteGreetings(said, provider: provider, passed: greetings.lastPassed)
         switch outcome {
         case .generated, .unusable:
             store.budget = store.budget.afterSuccess(today: Self.today(Self.nowMs))

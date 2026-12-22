@@ -186,6 +186,21 @@ object HomeGreetingSchedule {
         return "$today|$lang|${currentSlot.name}|${inSlot + 1}|${inDay + 1}"
     }
 
+    /** Why a visit doesn't ask for [cached]'s account: every line is there, or the tries for the missing one are used. */
+    fun idleReason(cached: DailyHomeGreetings?, today: Long, lang: String, currentSlot: HomeGreetingSlot): String =
+        if (missesLine(cached, today, lang, currentSlot)) "skipped: no tries left for now" else "skipped: already written"
+
+    /**
+     * A visit's one line in the exported diagnostics log (both apps' PlayTrace): what came of the greetings, the
+     * time of day, the service and, when the model answered, how many of its 3 lines passed the checks. Never a
+     * name, an account id or a greeting's text.
+     */
+    fun traceLine(outcome: String, slot: HomeGreetingSlot, provider: String?, passed: Int?): String = buildString {
+        append("greetings ").append(outcome).append(" · ").append(slot.name.lowercase())
+        provider?.let { append(" · ").append(it) }
+        passed?.let { append(" · ").append(it).append(" of 3 lines passed") }
+    }
+
     /** (this time of day's, today's) misses in the stored value; zeros for another day or language. */
     private fun missCounts(raw: String?, today: Long, lang: String, slot: HomeGreetingSlot): Pair<Int, Int> {
         val parts = raw?.split('|')?.takeIf { it.size == 5 } ?: return 0 to 0

@@ -80,6 +80,34 @@ object YoinOnDeviceAi {
         avoidRecent: List<String>,
     ): DailyHomeGreetings? = HomeGreetingPrompt.parse(answer, day, localeTag, profileId, cues, avoidRecent)
 
+    /** How many of the raw lines pass the checks of [validateGreetings], for the diagnostics log. */
+    fun passedGreetings(
+        morning: String?,
+        afternoon: String?,
+        evening: String?,
+        localeTag: String,
+        cues: HomeGreetingPrompt.SlotCues,
+        avoidRecent: List<String>,
+    ): Int = HomeGreetingPrompt.passed(listOf(morning, afternoon, evening), localeTag, cues, avoidRecent)
+
+    /** [passedGreetings] for a plain-text answer. */
+    fun passedInAnswer(
+        answer: String,
+        localeTag: String,
+        cues: HomeGreetingPrompt.SlotCues,
+        avoidRecent: List<String>,
+    ): Int = HomeGreetingPrompt.passed(HomeGreetingPrompt.slotsIn(answer), localeTag, cues, avoidRecent)
+
+    fun greetingIdleReason(
+        cached: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        currentSlot: HomeGreetingSlot,
+    ): String = HomeGreetingSchedule.idleReason(cached, today, lang, currentSlot)
+
+    fun greetingTraceLine(outcome: String, slot: HomeGreetingSlot, provider: String?, passed: Int?): String =
+        HomeGreetingSchedule.traceLine(outcome, slot, provider, passed)
+
     fun greetings(
         day: Long,
         localeTag: String,

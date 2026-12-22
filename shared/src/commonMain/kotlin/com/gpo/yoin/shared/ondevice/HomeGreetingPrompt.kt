@@ -314,17 +314,11 @@ object HomeGreetingPrompt {
         avoidRecent: Collection<String> = emptyList(),
     ): DailyHomeGreetings? {
         if (answer.isNullOrBlank()) return null
-        val body = answer.trim()
-            .removePrefix("```json")
-            .removePrefix("```")
-            .removeSuffix("```")
-            .replace('“', '"')
-            .replace('”', '"')
-            .trim()
+        val (morning, afternoon, evening) = slotsIn(answer)
         return validateSlots(
-            morning = MORNING_RE.find(body)?.groupValues?.get(1),
-            afternoon = AFTERNOON_RE.find(body)?.groupValues?.get(1),
-            evening = EVENING_RE.find(body)?.groupValues?.get(1),
+            morning = morning,
+            afternoon = afternoon,
+            evening = evening,
             day = day,
             localeTag = localeTag,
             profileId = profileId,
@@ -332,6 +326,29 @@ object HomeGreetingPrompt {
             avoidRecent = avoidRecent,
         )
     }
+
+    /** The three raw lines (morning, afternoon, evening) in a plain-text answer; null where it has none. */
+    fun slotsIn(answer: String): List<String?> {
+        val body = answer.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .replace('“', '"')
+            .replace('”', '"')
+            .trim()
+        return listOf(MORNING_RE, AFTERNOON_RE, EVENING_RE).map { it.find(body)?.groupValues?.get(1) }
+    }
+
+    /**
+     * How many of the raw lines [slots] pass the checks of [validateSlots], kept or not (an answer with one good
+     * line can still be thrown away): for the diagnostics log.
+     */
+    fun passed(
+        slots: List<String?>,
+        localeTag: String,
+        cues: SlotCues = SlotCues(),
+        avoidRecent: Collection<String> = emptyList(),
+    ): Int = checkSlots(slots, normalizeLocale(localeTag), cues, avoidRecent).first.count { it != null }
 
     /**
      * Validates and trims three candidate slots (shared by structured output [HomeGreetingSchema] and raw-text
@@ -350,6 +367,27 @@ object HomeGreetingPrompt {
         avoidRecent: Collection<String> = emptyList(),
     ): DailyHomeGreetings? {
         val lang = normalizeLocale(localeTag)
+        val (clean, repeats) = checkSlots(listOf(morning, afternoon, evening), lang, cues, avoidRecent)
+        val validCount = clean.count { it != null }
+        if (validCount == 0 || validCount + repeats < 2) return null
+        return DailyHomeGreetings(
+            day = day,
+            localeTag = lang,
+            profileId = profileId,
+            morning = clean[0],
+            afternoon = clean[1],
+            evening = clean[2],
+            cuesFingerprint = cues.fingerprint(),
+        )
+    }
+
+    /** Each of [slots] as it may be shown, or null; and how many were dropped only as this week's repeats. */
+    private fun checkSlots(
+        slots: List<String?>,
+        lang: String,
+        cues: SlotCues,
+        avoidRecent: Collection<String>,
+    ): Pair<List<String?>, Int> {
         val allowedNames = cues.allPlays()
             .flatMap { listOf(it.artist.lowercase(), it.album.lowercase()) }
             .filter(String::isNotEmpty)
@@ -369,20 +407,8 @@ object HomeGreetingPrompt {
             return clean
         }
 
-        val cleanMorning = check(morning)
-        val cleanAfternoon = check(afternoon)
-        val cleanEvening = check(evening)
-        val validCount = listOfNotNull(cleanMorning, cleanAfternoon, cleanEvening).size
-        if (validCount == 0 || validCount + repeats < 2) return null
-        return DailyHomeGreetings(
-            day = day,
-            localeTag = lang,
-            profileId = profileId,
-            morning = cleanMorning,
-            afternoon = cleanAfternoon,
-            evening = cleanEvening,
-            cuesFingerprint = cues.fingerprint(),
-        )
+        val clean = slots.map(::check)
+        return clean to repeats
     }
 
     /** True when [text] mentions a few-shot example artist/album that was NOT in the user's own cues. */

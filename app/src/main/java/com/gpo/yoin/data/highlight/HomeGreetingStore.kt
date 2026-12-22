@@ -85,6 +85,24 @@ class HomeGreetingStore(
         )
     }
 
+    /** For the diagnostics log: how many of the last answer's 3 lines passed the checks, null without an answer. */
+    var lastPassed: Int? = null
+        private set
+
+    /** For the diagnostics log: AICore's error code when the last ask failed. */
+    var lastErrorCode: Int? = null
+        private set
+
+    /** The time of day Home shows now. */
+    fun slotNow(): HomeGreetingSlot = currentSlotAt(clock())
+
+    /** Why a visit has nothing to ask for [profileId] ([HomeGreetingSchedule.idleReason]). */
+    fun idleReason(profileId: String): String {
+        val now = clock()
+        val lang = HomeGreetingPrompt.normalizeLocale(localeProvider().toLanguageTag())
+        return HomeGreetingSchedule.idleReason(_greetings.value[profileId], dayOf(now), lang, currentSlotAt(now))
+    }
+
     /**
      * Generates (or refreshes upcoming slots of) today's 3 daily greetings using only local listening history.
      * Returns [GenerationOutcome.ALREADY_READY] with zero AICore calls if today's greetings are already up to date.
@@ -95,6 +113,8 @@ class HomeGreetingStore(
         playHistoryDao: PlayHistoryDao?,
         model: LyricHighlightModel,
     ): GenerationOutcome {
+        lastPassed = null
+        lastErrorCode = null
         val now = clock()
         val today = dayOf(now)
         val lang = HomeGreetingPrompt.normalizeLocale(localeProvider().toLanguageTag())
@@ -142,16 +162,20 @@ class HomeGreetingStore(
         )
 
         val candidate: DailyHomeGreetings? = when (typed) {
-            is NanoTypedAnswer.Value -> HomeGreetingPrompt.validateSlots(
-                morning = typed.value.morning,
-                afternoon = typed.value.afternoon,
-                evening = typed.value.evening,
-                day = today,
-                localeTag = lang,
-                profileId = profileId,
-                cues = cues,
-                avoidRecent = avoidRecent,
-            )
+            is NanoTypedAnswer.Value -> {
+                val slots = listOf(typed.value.morning, typed.value.afternoon, typed.value.evening)
+                lastPassed = HomeGreetingPrompt.passed(slots, lang, cues, avoidRecent)
+                HomeGreetingPrompt.validateSlots(
+                    morning = typed.value.morning,
+                    afternoon = typed.value.afternoon,
+                    evening = typed.value.evening,
+                    day = today,
+                    localeTag = lang,
+                    profileId = profileId,
+                    cues = cues,
+                    avoidRecent = avoidRecent,
+                )
+            }
             NanoTypedAnswer.Unsupported -> {
                 val prompt = HomeGreetingPrompt.buildPrompt(
                     cues = cues,
@@ -168,24 +192,34 @@ class HomeGreetingStore(
                         topK = TOP_K,
                     )
                 ) {
-                    is NanoAnswer.Text -> HomeGreetingPrompt.parse(
-                        answer = answer.text,
-                        day = today,
-                        localeTag = lang,
-                        profileId = profileId,
-                        cues = cues,
-                        avoidRecent = avoidRecent,
-                    )
+                    is NanoAnswer.Text -> {
+                        val slots = HomeGreetingPrompt.slotsIn(answer.text)
+                        lastPassed = HomeGreetingPrompt.passed(slots, lang, cues, avoidRecent)
+                        HomeGreetingPrompt.parse(
+                            answer = answer.text,
+                            day = today,
+                            localeTag = lang,
+                            profileId = profileId,
+                            cues = cues,
+                            avoidRecent = avoidRecent,
+                        )
+                    }
                     NanoAnswer.Busy -> return GenerationOutcome.BUSY
                     NanoAnswer.QuotaExhausted -> return GenerationOutcome.QUOTA_EXHAUSTED
                     NanoAnswer.NotForeground -> return GenerationOutcome.NOT_FOREGROUND
-                    is NanoAnswer.Failed -> return GenerationOutcome.FAILED
+                    is NanoAnswer.Failed -> {
+                        lastErrorCode = answer.code
+                        return GenerationOutcome.FAILED
+                    }
                 }
             }
             NanoTypedAnswer.Busy -> return GenerationOutcome.BUSY
             NanoTypedAnswer.QuotaExhausted -> return GenerationOutcome.QUOTA_EXHAUSTED
             NanoTypedAnswer.NotForeground -> return GenerationOutcome.NOT_FOREGROUND
-            is NanoTypedAnswer.Failed -> return GenerationOutcome.FAILED
+            is NanoTypedAnswer.Failed -> {
+                lastErrorCode = typed.code
+                return GenerationOutcome.FAILED
+            }
         }
 
         // The slot on screen as the answer lands: the hour may have turned while the model wrote.

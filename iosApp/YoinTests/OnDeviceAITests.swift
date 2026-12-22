@@ -681,7 +681,11 @@ final class OnDeviceAITests: XCTestCase {
         func answer(_ prompt: String) async -> OnDeviceAnswer { .failed }
     }
 
-    private final class InUse { var id = "spotify" }
+    private final class InUse {
+        var id = "spotify"
+        /// What went to the exported log.
+        var traced: [String] = []
+    }
 
     private func visits(_ model: FakeOnDeviceTextModel, _ inUse: InUse, delay: Duration = .milliseconds(60))
         -> (LyricHighlightProcessor, HomeGreetingStore, LyricHighlightStore) {
@@ -693,7 +697,7 @@ final class OnDeviceAITests: XCTestCase {
         let processor = LyricHighlightProcessor(
             model: FakeLyricModel(), textModel: model, store: store, greetings: greetings,
             inUse: { _ in .init(profileId: inUse.id, account: LedgerAccount(provider: "subsonic", scope: scope)) },
-            startDelay: delay)
+            startDelay: delay, trace: { inUse.traced.append($0) })
         return (processor, greetings, store)
     }
 
@@ -740,6 +744,28 @@ final class OnDeviceAITests: XCTestCase {
         await wait("the visit after coming back") { greetings.greetings["spotify"] != nil }
         XCTAssertEqual(model.greetingCalls.count, 1)
         processor.appResignedActive()
+    }
+
+    /// YOI-156: Settings › Export log says what came of each visit, without names or text.
+    func testAVisitLeavesOneLineInTheExportedLog() async {
+        let model = FakeOnDeviceTextModel()
+        model.languages = [OnDeviceLanguage.app]
+        let inUse = InUse()
+        let (processor, greetings, _) = visits(model, inUse)
+        let account = LedgerAccount(provider: "applemusic", scope: "yoi156-\(UUID().uuidString)")
+        let slot = greetings.slotNow().name.lowercased()
+        model.greetingReply = .failed
+        _ = await processor.runDailyGreetings(profileId: "secret-id", account: account)
+        model.greetingReply = .value(OnDeviceGreetingSlots(morning: "Coffee and a record", afternoon: "Halfway there",
+                                                           evening: "Lights low, music on"))
+        _ = await processor.runDailyGreetings(profileId: "secret-id", account: account)
+        XCTAssertEqual(inUse.traced, ["greetings failed · \(slot) · applemusic",
+                                      "greetings generated · \(slot) · applemusic · 3 of 3 lines passed"])
+        inUse.traced = []
+        processor.appBecameActive()
+        processor.appResignedActive()
+        await wait("the stopped visit's line") { !inUse.traced.isEmpty }
+        XCTAssertEqual(inUse.traced, ["greetings stopped before it began · \(slot) · subsonic"])
     }
 
     func testSongsLeaveTheLastAnswersOfTheDayToTheGreetings() {

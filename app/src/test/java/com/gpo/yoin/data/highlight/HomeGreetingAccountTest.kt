@@ -92,6 +92,9 @@ class HomeGreetingAccountTest {
 
     private lateinit var store: HomeGreetingStore
 
+    /** What went to the exported log. */
+    private val traced = mutableListOf<String>()
+
     @Before
     fun freshStore() {
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { clear() }
@@ -116,6 +119,7 @@ class HomeGreetingAccountTest {
             playHistoryDao = playHistoryDao,
             homeGreetingStore = store,
             dispatcher = StandardTestDispatcher(testScheduler),
+            trace = { traced += it },
         ).also { it.setGreetingsEnabled(true) }
 
     private fun switchToAppleMusic() {
@@ -282,6 +286,51 @@ class HomeGreetingAccountTest {
             putLong("budget_day", today)
             putInt("budget_used", used)
         }
+
+    // ── the exported log ────────────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun should_logOneLineAVisit_withoutNamesOrText() = runTest {
+        profileId.value = APPLE
+        providerId.value = MediaId.PROVIDER_APPLE_MUSIC
+        val model = FakeModel()
+        val good = model.reply
+        val processor = processor(model)
+        fun visit(ms: Long = 60_000L) {
+            processor.onForeground()
+            advanceTimeBy(ms)
+            processor.onBackground()
+            runCurrent()
+        }
+        visit(3_000L)
+        model.reply = { NanoAnswer.Failed(4) }
+        visit()
+        // One good line of three: the answer is thrown away, and the log says how close it was.
+        model.reply = { NanoAnswer.Text("""{"morning":"放松一下","afternoon":"午后来一首","evening":"放松一下"}""") }
+        visit()
+        visit()
+        visit()
+        now = afternoon + 5 * HOUR
+        model.reply = good
+        visit()
+        visit()
+        processor.setGreetingsEnabled(false)
+        visit()
+
+        assertEquals(
+            listOf(
+                "greetings stopped before it began · afternoon · applemusic",
+                "greetings failed (code 4) · afternoon · applemusic",
+                "greetings unusable · afternoon · applemusic · 1 of 3 lines passed",
+                "greetings unusable · afternoon · applemusic · 1 of 3 lines passed",
+                "greetings skipped: no tries left for now · afternoon · applemusic",
+                "greetings generated · evening · applemusic · 3 of 3 lines passed",
+                "greetings skipped: already written · evening · applemusic",
+                "greetings skipped: switch off · evening · applemusic",
+            ),
+            traced,
+        )
+    }
 
     // ── what the account reads and shows ────────────────────────────────────────────────────────────────
 

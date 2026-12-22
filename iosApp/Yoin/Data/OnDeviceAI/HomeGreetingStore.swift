@@ -110,9 +110,21 @@ final class HomeGreetingStore {
                     misses: misses(profileId))
     }
 
+    /// For the diagnostics log: how many of the last answer's 3 lines passed the checks, nil without an answer.
+    @ObservationIgnored private(set) var lastPassed: Int?
+
+    /// The time of day Home shows now.
+    func slotNow() -> HomeGreetingSlot { ai.slotAtHour(hour: Int32(hour())) }
+
+    /// Why a visit has nothing to ask for [profileId] (shared HomeGreetingSchedule.idleReason).
+    func idleReason(profileId: String) -> String {
+        ai.greetingIdleReason(cached: greetings[profileId]?.kotlin, today: today(), lang: lang, currentSlot: slotNow())
+    }
+
     /// Generates (or refreshes the upcoming slots of) today's greetings from [cues], asking [model] at most once.
     func generateIfNeeded(profileId: String, cues: HomeGreetingPrompt.SlotCues,
                           model: any OnDeviceTextModel) async -> Outcome {
+        lastPassed = nil
         let date = now()
         let today = today(date)
         let lang = lang
@@ -136,6 +148,8 @@ final class HomeGreetingStore {
                                           avoidRecent: avoid),
             temperature: Double(ai.greetingTemperature), maxTokens: Int(ai.greetingMaxOutputTokens)) {
         case .value(let slots):
+            lastPassed = Int(ai.passedGreetings(morning: slots.morning, afternoon: slots.afternoon, evening: slots.evening,
+                                                localeTag: lang, cues: cues, avoidRecent: avoid))
             candidate = ai.validateGreetings(morning: slots.morning, afternoon: slots.afternoon, evening: slots.evening,
                                              day: today, localeTag: lang, profileId: profileId, cues: cues,
                                              avoidRecent: avoid)
@@ -145,6 +159,7 @@ final class HomeGreetingStore {
             switch await model.text(prompt, temperature: Double(ai.greetingTemperature),
                                     maxTokens: Int(ai.greetingMaxOutputTokens)) {
             case .text(let answer):
+                lastPassed = Int(ai.passedInAnswer(answer: answer, localeTag: lang, cues: cues, avoidRecent: avoid))
                 candidate = ai.parseGreetings(answer: answer, day: today, localeTag: lang, profileId: profileId,
                                               cues: cues, avoidRecent: avoid)
             case .busy: return .busy
@@ -159,7 +174,7 @@ final class HomeGreetingStore {
         defaults.set(attempts, forKey: Self.attemptsKey)
 
         // The slot on screen as the answer lands: the hour may have turned while the model wrote.
-        let slotNow = ai.slotAtHour(hour: Int32(hour()))
+        let slotNow = slotNow()
         // Lines already there for past slots and the one on screen stay; upcoming ones refresh, missing ones fill.
         let existing = ai.todays(cached: cached, today: today, lang: lang)
         let stored = candidate.map { ai.merged(existing: existing, fresh: $0, currentSlot: slotNow, cuesFingerprint: fp) }

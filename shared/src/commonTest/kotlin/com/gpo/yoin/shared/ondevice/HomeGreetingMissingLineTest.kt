@@ -125,4 +125,33 @@ class HomeGreetingMissingLineTest {
         assertFalse(HomeGreetingSchedule.missesLine(day(null, "午", "晚"), today, "zh", HomeGreetingSlot.AFTERNOON))
         assertTrue(HomeGreetingSchedule.missesLine(day("早", "午", null), today, "zh", HomeGreetingSlot.MORNING))
     }
+
+    @Test
+    fun should_countThePassedLines_alsoOfAnAnswerThatIsThrownAway() {
+        val answer = """{"morning":"放松一下","afternoon":"午后来一首","evening":"放松一下"}"""
+        assertNull(HomeGreetingPrompt.parse(answer, today, "zh-Hans", "apple"))
+        assertEquals(1, HomeGreetingPrompt.passed(HomeGreetingPrompt.slotsIn(answer), "zh-Hans"))
+        assertEquals(0, HomeGreetingPrompt.passed(HomeGreetingPrompt.slotsIn("no json"), "zh-Hans"))
+    }
+
+    @Test
+    fun should_sayWhatCameOfTheVisit_inOneLine() {
+        assertEquals(
+            "greetings unusable · afternoon · applemusic · 1 of 3 lines passed",
+            HomeGreetingSchedule.traceLine("unusable", HomeGreetingSlot.AFTERNOON, "applemusic", 1),
+        )
+        assertEquals(
+            "greetings busy · evening",
+            HomeGreetingSchedule.traceLine("busy", HomeGreetingSlot.EVENING, null, null),
+        )
+        val noEvening = day("早", "午", null)
+        assertEquals(
+            "skipped: no tries left for now",
+            HomeGreetingSchedule.idleReason(noEvening, today, "zh", HomeGreetingSlot.AFTERNOON),
+        )
+        assertEquals(
+            "skipped: already written",
+            HomeGreetingSchedule.idleReason(day("早", "午", "晚"), today, "zh", HomeGreetingSlot.AFTERNOON),
+        )
+    }
 }
