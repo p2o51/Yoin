@@ -45,6 +45,12 @@ import kotlinx.coroutines.launch
  * playback started under a covering page, recomposed the shell every frame while frozen. It is thawed for
  * [SettleMs] to land, then frozen again; one still busy right after that refreeze backs off further, while a
  * later, separate episode starts the back-off over.
+ *
+ * The slide a page enters with comes before all that, and there the clock is not enough: a memory's album from
+ * another account slides in while the hidden Home beneath reloads for that account. The two windows share one
+ * render thread, and on the Pixel Tablet some of those slides fell to every other frame (YOI-157, 2026-12-22). So
+ * for the slide the windows beneath keep the frame they have ([holdForEnterSlide]): no draw at all, whatever asked
+ * for it. A page the shell recedes under does not hold it, since that ride is drawn there.
  */
 internal class CoveredWindowAnimationGate(
     private val activity: ComponentActivity,
@@ -63,6 +69,10 @@ internal class CoveredWindowAnimationGate(
     private var drawWindowStart = 0L
     private var drawsInWindow = 0
     private var drawWatchInstalled = false
+
+    /** Installed while the window is held: cancels each draw, and the last frame stays on screen. */
+    private var holding: ViewTreeObserver.OnPreDrawListener? = null
+    private val releaseHold = Runnable { release() }
     private val drawWatch = ViewTreeObserver.OnDrawListener {
         if (frozen == null) return@OnDrawListener
         val now = SystemClock.uptimeMillis()
@@ -95,6 +105,7 @@ internal class CoveredWindowAnimationGate(
 
     override fun onResume(owner: LifecycleOwner) {
         cancel()
+        release()
         thaw()
         // A Yoin window came to the front: the paused Yoin windows beneath it are covered by Yoin again.
         gates.forEach { gate -> if (gate !== this) gate.onPeerResumed() }
@@ -104,11 +115,13 @@ internal class CoveredWindowAnimationGate(
         // Stopped: Compose pauses this window's clock itself and it does not draw. Holding it frozen would only
         // leave the next reveal (an ON_START back preview) on stale state.
         cancel()
+        release()
         thaw()
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
         cancel()
+        release()
         thaw()
         removeDrawWatch()
         gates.remove(this)
@@ -118,6 +131,7 @@ internal class CoveredWindowAnimationGate(
     fun onRevealChanged(revealedKey: String?) {
         if (isRevealed(revealedKey)) {
             cancel()
+            release()
             thaw()
         } else if (isPausedVisible) {
             schedule(FreezeDelayMs)
@@ -144,6 +158,23 @@ internal class CoveredWindowAnimationGate(
     private fun cancel() {
         handler.removeCallbacks(freeze)
         handler.removeCallbacks(settle)
+    }
+
+    private fun hold() {
+        if (holding != null || !isPausedVisible || isRevealed(revealed.value)) return
+        val listener = ViewTreeObserver.OnPreDrawListener { false }
+        activity.window.decorView.viewTreeObserver.addOnPreDrawListener(listener)
+        holding = listener
+        handler.postDelayed(releaseHold, EnterHoldMs)
+    }
+
+    private fun release() {
+        val listener = holding ?: return
+        holding = null
+        handler.removeCallbacks(releaseHold)
+        val decor = activity.window.decorView
+        decor.viewTreeObserver.removeOnPreDrawListener(listener)
+        decor.invalidate()
     }
 
     private fun freezeIfCovered() {
@@ -214,6 +245,12 @@ internal class CoveredWindowAnimationGate(
             gates += gate
         }
 
+        /**
+         * A page starts its enter slide over windows that have no part in it: they keep their last frame until it
+         * is in ([EnterHoldMs]), or until one of them is revealed, resumed or stopped.
+         */
+        fun holdForEnterSlide() = gates.forEach { it.hold() }
+
         private val NeverCovered: State<Boolean> = mutableStateOf(false)
 
         /**
@@ -221,6 +258,9 @@ internal class CoveredWindowAnimationGate(
          * recede ride the shell plays beneath an entering detail).
          */
         const val FreezeDelayMs = 2_500L
+
+        /** The enter slide (450 ms, DetailEnterIntro) and the frame it starts on. */
+        const val EnterHoldMs = 500L
 
         /** A frozen window drawing this many frames inside [BusyWindowMs] is busy (≥ 16 fps sustained). */
         const val BusyDraws = 8
