@@ -189,6 +189,9 @@ targets:
         # The dev build's Spotify Client ID (Config/Spotify.local.xcconfig, not in git, as
         # Android's local.properties); Settings › Spotify overrides it at runtime.
         YoinSpotifyClientID: $(YOIN_SPOTIFY_CLIENT_ID)
+        # YES in a testers' build: Spotify on this iPhone plays the album or playlist itself, after a wake too
+        # (YOI-156, SpotifyAudioOutput.contextStartEnabled).
+        YoinSpotifyContextStart: $(YOIN_SPOTIFY_CONTEXT_START)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gpo.yoin

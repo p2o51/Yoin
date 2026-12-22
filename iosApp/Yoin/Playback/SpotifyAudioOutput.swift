@@ -67,9 +67,30 @@ final class SpotifyAudioOutput: AudioOutput {
     private var handedList: [Item] = []
     /// The album or playlist the queue was started from (set by the app on each start): played as
     /// Spotify's own context on this iPhone, so Spotify carries on through it while Yoin is away.
-    var contextPlan: SpotifyContextPlan?
-    /// This iPhone plays [contextPlan] as a context (the current start went that way).
+    var contextPlan: SpotifyContextPlan? { didSet { contextRefused = false } }
+    /// This iPhone plays [contextPlan] as a context, and the queue is it: Spotify runs it by itself.
     private var contextActive = false
+    /// The album or playlist Spotify falls back on after what is in its queue (YOI-156): the one the last
+    /// context start here landed on, until a song is played alone. Kept over a load that skips in Spotify.
+    private var underContext: String?
+    /// Spotify didn't take [contextPlan] as a context: not tried again until the next start from a page.
+    private var contextRefused = false
+    /// The account Spotify said may pick its songs (asked once; a free account is asked at each start).
+    private var picksSongs: String?
+    /// A song started alone is being moved onto [contextPlan] (see handOff). [moveSent]: the command is out,
+    /// and Spotify's states are its own until it is seen to land.
+    private var moving: UUID?
+    private var moveSent = false
+    /// The move was tried for this start or song already; the hold last logged.
+    private var moveTried: String?
+    private var moveHoldLogged: String?
+    /// Yoin went to the background while a move was under way: it leaves (background) once that is done.
+    private var leaveAfterMove = false
+    /// Yoin asked iOS to keep it running after it opened Spotify (see armWakeWindow). [probing]: it is
+    /// connecting from the background, before any handback.
+    private var wakeWindow: UUID?
+    private var probing = false
+    var appInBackground: @MainActor () -> Bool = { UIApplication.shared.applicationState == .background }
     /// The handed list went stale mid-song (the queue changed): re-handed at the next song, not now.
     private var staleHandoff = false
     private var generation = 0
@@ -264,6 +285,7 @@ final class SpotifyAudioOutput: AudioOutput {
         handedNext = nil
         handedList = []
         contextActive = false
+        resetMove()
         staleHandoff = false
         failedHere = false
         refused = nil
@@ -543,11 +565,7 @@ final class SpotifyAudioOutput: AudioOutput {
             else if Self.advancesBySkip(item, queued: queuedHere) {
                 return startBySkipHere(item, gen: gen)
             }
-            if Self.contextStartEnabled, let plan = contextPlan, let events,
-               let index = plan.contextIndex(of: item, following: events.outputQueueSnapshot()) {
-                return startContextHere(item, plan: plan, index: index, gen: gen)
-            }
-            return startSingleHere(item, gen: gen)
+            return startSongHere(item, gen: gen)
         }
         guard gen == generation else { return }
         if let failure = remote.lastConnectFailure {
@@ -581,7 +599,9 @@ final class SpotifyAudioOutput: AudioOutput {
         noteWake()
         localRefusalHandledGen = nil
         awaitingWake = true
+        underContext = nil
         armWakeDeadline(item, gen: gen)
+        armWakeWindow(gen: gen)
         remote.wake(playing: item.trackURI)
     }
 
@@ -617,25 +637,378 @@ final class SpotifyAudioOutput: AudioOutput {
         }
     }
 
-    /// The album / playlist context start on this iPhone (C-F1) is off until it has run on a real
-    /// iPhone: on build 11 a start from an album page played in Spotify but Yoin held at 0:00 with
-    /// "Playback unavailable" (51, 2026-11-06 23:03). `-spotifyContextStart YES` turns it on for QA.
-    nonisolated static var contextStartEnabled: Bool { UserDefaults.standard.bool(forKey: "spotifyContextStart") }
+    /// The album / playlist context start on this iPhone (C-F1), and the move onto it after a wake (YOI-156),
+    /// are off until they have run on a real iPhone. (The 0:00 hold on build 11, 2026-11-06 23:03, was the
+    /// wake's: Yoin read Spotify's state 1 ms after the connection, before it had a song, and played over it;
+    /// 1d39ff026.) On with `-spotifyContextStart YES`, or in a build made with
+    /// `YOIN_SPOTIFY_CONTEXT_START=YES` (Config/GoogleSignIn.xcconfig).
+    nonisolated static var contextStartEnabled: Bool {
+        contextStart(launch: UserDefaults.standard.object(forKey: "spotifyContextStart"),
+                     build: Bundle.main.object(forInfoDictionaryKey: "YoinSpotifyContextStart"))
+    }
 
-    /// The queue is the album or playlist it was started from: Spotify plays that as its own context
-    /// from the song (playItem + skipToTrackIndex), with Yoin's shuffle and repeat, and carries on
-    /// through it by itself while iOS suspends Yoin. A context that can't be read starts the song alone.
-    private func startContextHere(_ item: Item, plan: SpotifyContextPlan, index: Int, gen: Int) {
-        PlayTrace.log("SP context start \(plan.uri) at=\(index)")
-        remote.playContext(plan.uri, index: index) { [weak self] error in
-            guard let self, gen == self.generation else { return }
-            if let error {
-                PlayTrace.log("SP context play failed \(error.localizedDescription): the song alone")
+    /// The launch argument wins over the build's setting, off as well as on.
+    nonisolated static func contextStart(launch: Any?, build: Any?) -> Bool {
+        let on: (Any?) -> Bool? = { value in
+            if let b = value as? Bool { return b }
+            guard let s = value as? String, !s.isEmpty else { return nil }
+            return (s as NSString).boolValue
+        }
+        return on(launch) ?? on(build) ?? false
+    }
+
+    // MARK: The listener's album or playlist on this iPhone (YOI-156, SpotifyHandoff)
+
+    /// Where the album or playlist the queue came from has [item]; nil: off, or it doesn't.
+    private func move(for item: Item) -> SpotifyHandoff.Move? {
+        guard Self.contextStartEnabled, isHere, let plan = contextPlan, let events else { return nil }
+        return SpotifyHandoff.move(plan: plan, item: item, snapshot: events.outputQueueSnapshot(),
+                                   queuedInSpotify: !queuedHere.isEmpty)
+    }
+
+    /// A song over a live connection: from the listener's album or playlist when there is one, else alone.
+    private func startSongHere(_ item: Item, gen: Int) {
+        guard let move = move(for: item), !contextRefused else {
+            if Self.contextStartEnabled {
+                PlayTrace.log("SP handoff: \(item.trackId) starts alone (\(contextPlan == nil ? "no album or playlist behind the queue" : contextRefused ? "refused before" : "not in \(contextPlan?.uri ?? "-")"))")
+            }
+            return startSingleHere(item, gen: gen)
+        }
+        startContextHere(item, move: move, gen: gen)
+    }
+
+    /// Spotify plays the album or playlist from the song (playItem + skipToTrackIndex) and carries on through
+    /// it while iOS suspends Yoin. One that Spotify refuses, or that isn't seen playing the song within
+    /// [SpotifyHandoff.settleSec], starts the song alone as before.
+    private func startContextHere(_ item: Item, move: SpotifyHandoff.Move, gen: Int) {
+        Task { [weak self] in
+            guard let self else { return }
+            if await self.cannotPickSongs() {
+                guard gen == self.generation else { return }
+                PlayTrace.log("SP handoff: the account can't pick songs (Spotify Free): the song alone")
+                self.contextRefused = true
                 return self.startSingleHere(item, gen: gen)
             }
-            self.startedHere(item, context: true)
+            guard gen == self.generation else { return }
+            let wanted: @MainActor () -> Bool = { [weak self] in self?.generation == gen }
+            let landing = await self.playInContext(item, move, alive: wanted, gate: wanted)
+            guard gen == self.generation else { return }
+            switch landing {
+            case .landed:
+                self.underContext = move.uri
+                // The queue may have been edited while the start was on its way.
+                self.startedHere(item, context: self.move(for: item)?.exact ?? false)
+            case .alone:
+                self.contextRefused = true
+                self.startedHere(item)
+            case .elsewhere, .refused, .stalled, .dropped:
+                PlayTrace.log("SP handoff fallback: \(item.trackId) alone")
+                self.contextRefused = true
+                self.startSingleHere(item, gen: gen)
+            }
         }
     }
+
+    /// Spotify Free plays what it likes of an album or playlist (ios-sdk issue 118): it isn't started that way.
+    private func cannotPickSongs() async -> Bool {
+        let account = remote.account
+        if picksSongs == account { return false }
+        let may = await remote.canPlayOnDemand(within: SpotifyHandoff.askSec)
+        if may == true { picksSongs = account }
+        return may == false
+    }
+
+    /// Asks Spotify for [move] and watches until it plays [item] from there, as long as [alive]. [gate]: asked
+    /// right before the play goes out.
+    private func playInContext(_ item: Item, _ move: SpotifyHandoff.Move, alive: @MainActor () -> Bool,
+                               gate: @escaping @MainActor () -> Bool) async -> SpotifyHandoff.Landing {
+        PlayTrace.log("SP context start \(move.uri) at=\(move.index) song=\(item.trackId) exact=\(move.exact)")
+        // With its shuffle on, Spotify starts a song of its own choice (ios-sdk issue 196).
+        remote.setShuffle(false)
+        let sent = Date()
+        var answeredAt: Date?
+        var failure: Error?
+        var state: RemotePlayerState?
+        // Once this gives up, a play still waiting on the album or playlist's reading never goes out.
+        var open = true
+        defer { open = false }
+        remote.playContext(move.uri, index: move.index, while: { open && gate() }) { error in
+            answeredAt = Date()
+            failure = error
+        }
+        var outcome = SpotifyHandoff.Landing.refused("no answer")
+        while Date().timeIntervalSince(sent) < SpotifyHandoff.settleSec {
+            try? await Task.sleep(for: .milliseconds(SpotifyHandoff.checkGapMs))
+            guard alive() else { return .dropped }
+            guard let at = answeredAt else { continue }
+            if state == nil { outcome = .stalled }
+            if let failure {
+                outcome = (failure as NSError) == SpotifyRemote.noLongerWanted ? .dropped : .refused(failure.localizedDescription)
+                break
+            }
+            if let s = state {
+                let song = isSong(s, item)
+                outcome = song && !(s.isPaused && wantsPlay) ? .alone : .stalled
+                if let landing = SpotifyHandoff.landing(isSong: song, uri: s.uri, paused: s.isPaused && wantsPlay,
+                                                        contextURI: s.contextURI, wanted: move.uri,
+                                                        sinceAnswerSec: Date().timeIntervalSince(at)) {
+                    outcome = landing
+                    break
+                }
+            }
+            // Read afresh for the next look: a state from before the answer says nothing of it.
+            remote.getPlayerState { if let s = $0 { state = s } }
+        }
+        PlayTrace.log("SP context \(outcome) in \(Int(Date().timeIntervalSince(sent) * 1000)) ms, Spotify on \(state?.uri ?? "-") of \(state?.contextURI ?? "-") paused=\(state.map { "\($0.isPaused)" } ?? "-") pos=\(state?.positionMs ?? -1)")
+        return outcome
+    }
+
+    /// A state is on [item]: its uri, or the copy of it Spotify plays in this market (remembered as such).
+    private func isSong(_ s: RemotePlayerState, _ item: Item) -> Bool {
+        if s.uri == item.trackURI || (item == current && ownURI(s.uri) == item.trackURI) { return true }
+        guard !s.uri.hasPrefix("spotify:local:"), let meta = trackMetadata?(item.trackId),
+              Self.isSameSong(title: s.title, artist: s.artist, title: meta.title, artist: meta.artist) else { return false }
+        if item == current { relinkedURI = s.uri }
+        return true
+    }
+
+    /// The queue's song plays here, started alone (a wake can only start one song): Spotify is moved onto the
+    /// album or playlist it came from, once per song and only near its start.
+    private func handOffIfDue(positionSec: Double, contextURI: String?) {
+        guard Self.contextStartEnabled, moving == nil, !starting, !silent, let item = current, isHere,
+              !onSpotifysOwnSong, wantsPlay, playing, remote.isConnected, !remote.broken,
+              moveTried != item.trackURI else { return }
+        let move = move(for: item)
+        // Spotify is on it already (an album's song started alone can be): nothing starts over.
+        if let move, move.exact, !contextActive, handedNext == nil, SpotifyHandoff.isContext(contextURI, move.uri) {
+            PlayTrace.log("SP handoff: Spotify is in \(move.uri) already")
+            return enterContext(move)
+        }
+        switch SpotifyHandoff.step(move, contextActive: contextActive, under: underContext, refused: contextRefused,
+                                   handedNext: handedNext != nil, positionSec: positionSec) {
+        case .none:
+            if move == nil, moveHoldLogged != item.trackURI {
+                moveHoldLogged = item.trackURI
+                PlayTrace.log("SP handoff none: \(contextPlan == nil ? "no album or playlist behind the queue" : "\(item.trackId) isn't in \(contextPlan?.uri ?? "-")"); one next song at a time")
+            }
+        case .hold(let why):
+            guard moveHoldLogged != item.trackURI else { return }
+            moveHoldLogged = item.trackURI
+            PlayTrace.log("SP handoff held: \(why)")
+        case .go(let move):
+            handOff(item, move)
+        }
+    }
+
+    private func handOff(_ item: Item, _ move: SpotifyHandoff.Move) {
+        let token = UUID(), gen = generation
+        moving = token
+        moveTried = item.trackURI
+        Task { [weak self] in
+            guard let self else { return }
+            let mine: @MainActor () -> Bool = { [weak self] in self?.moving == token && self?.generation == gen }
+            if let why = await self.handOffBlocked(move) {
+                guard mine() else { return }
+                PlayTrace.log("SP handoff not needed or not possible: \(why)")
+                return self.endMove()
+            }
+            guard mine() else { return }
+            PlayTrace.log("SP handoff: \(item.trackId) onto \(move.uri) at=\(move.index) exact=\(move.exact) from \(String(format: "%.1f", self.currentTimeSec)) s")
+            self.moveSent = true
+            // Paused meanwhile: the play isn't sent (it would sound).
+            let landing = await self.playInContext(item, move, alive: mine,
+                                                   gate: { [weak self] in mine() && self?.wantsPlay == true })
+            guard mine() else { return }
+            switch landing {
+            case .landed:
+                self.enterContext(self.move(for: item) ?? move)
+                self.settleMove()
+            case .alone:
+                self.contextRefused = true
+            case .dropped:
+                // Paused before it went out: asked again when the song plays on.
+                self.moveTried = nil
+            case .refused, .elsewhere, .stalled:
+                self.contextRefused = true
+                await self.keepPlaying(item, after: landing, while: mine)
+                guard mine() else { return }
+            }
+            self.endMove()
+        }
+    }
+
+    /// What stands against moving the song, asked of Spotify before anything is sent; nil: nothing.
+    private func handOffBlocked(_ move: SpotifyHandoff.Move) async -> String? {
+        async let free = cannotPickSongs()
+        async let read = readPlayer(within: SpotifyHandoff.askSec)
+        // Only an album goes on by itself after one of its songs.
+        async let queue = move.exact && move.uri.hasPrefix("spotify:album:") ? readQueue(within: SpotifyHandoff.askSec) : nil
+        let (isFree, now, spotifys) = await (free, read, queue)
+        if isFree {
+            contextRefused = true
+            return "the account can't pick songs (Spotify Free)"
+        }
+        if let now, !effectiveDevice.matches(now) { return "Spotify plays on \(now.deviceName)" }
+        if let spotifys, let events {
+            let upcoming = events.outputUpcoming(limit: 3).compactMap { Item($0)?.trackURI }
+            if SpotifyHandoff.alreadyFollows(spotifys: spotifys, upcoming: upcoming) { return "Spotify's own next songs are the queue's" }
+        }
+        return nil
+    }
+
+    private func readPlayer(within sec: Double) async -> SpotifySource.PlayerNow? {
+        guard let control else { return nil }
+        return await answer(within: sec) { done in Task { done((try? await control.playerNow()) ?? nil) } }
+    }
+
+    private func readQueue(within sec: Double) async -> [String]? {
+        guard let control else { return nil }
+        return await answer(within: sec) { done in Task { done((try? await control.playerQueue())?.map(\.uri)) } }
+    }
+
+    /// Spotify is in the album or playlist. [exact]: it runs the queue from here, with Yoin's repeat; else
+    /// Yoin goes on handing its next song.
+    private func enterContext(_ move: SpotifyHandoff.Move) {
+        underContext = move.uri
+        contextActive = move.exact
+        modesQuietUntil = Date().addingTimeInterval(Self.modesQuietSec)
+        let snapshot = events?.outputQueueSnapshot() ?? OutputQueueSnapshot()
+        remote.setRepeat(Self.repeatHere(snapshot, context: move.exact))
+        if move.exact {
+            handedNext = next
+            enqueueWhenPlaying = false
+        }
+    }
+
+    /// The moved song started over: it goes back to where it was, and stays paused if it was meanwhile.
+    private func settleMove() {
+        let at = currentTimeSec
+        if at >= SpotifyHandoff.seekMinSec {
+            PlayTrace.log("SP handoff: back to \(String(format: "%.1f", at)) s")
+            remote.seek(toMs: Int(at * 1000))
+        }
+        if !wantsPlay { remote.pause() }
+    }
+
+    /// A move that didn't land: Spotify still on the song is left alone; anything else gets the song alone
+    /// again from where it was (the start before YOI-156, with its own checks and its failure banner).
+    private func keepPlaying(_ item: Item, after landing: SpotifyHandoff.Landing, while mine: @MainActor () -> Bool) async {
+        if case .refused = landing {
+            let s = await answer(within: SpotifyHandoff.askSec) { remote.getPlayerState($0) }
+            guard mine() else { return }
+            if let s, isSong(s, item), s.isPaused != wantsPlay { return PlayTrace.log("SP handoff fallback: \(item.trackId) plays on alone") }
+        }
+        guard remote.isConnected, !remote.broken else {
+            PlayTrace.log("SP handoff fallback: App Remote is gone; reading me/player")
+            return connectHereOrPoll()
+        }
+        PlayTrace.log("SP handoff fallback: \(item.trackId) alone from \(String(format: "%.1f", currentTimeSec)) s")
+        pendingStart = currentTimeSec
+        lastTime = pendingStart
+        lastTick = Date()
+        starting = true
+        // Never another trip to Spotify for this: a song that won't start says so.
+        wokeHere = true
+        startSingleHere(item, gen: generation)
+    }
+
+    /// The move is over: Spotify's states count again, and one is read now.
+    private func endMove() {
+        moving = nil
+        let wasSent = moveSent
+        moveSent = false
+        if leaveAfterMove {
+            leaveAfterMove = false
+            if appInBackground(), wakeWindow == nil { return background() }
+        }
+        if !contextActive, !starting, nextToHand {
+            enqueueWhenPlaying = true
+            armEnqueueCheck()
+        }
+        guard wasSent, !starting else { return }
+        let gen = generation
+        remote.getPlayerState { [weak self] s in
+            guard let self, let s, gen == self.generation, self.moving == nil else { return }
+            self.playerState(s)
+        }
+    }
+
+    private func resetMove() {
+        moving = nil
+        moveSent = false
+        moveTried = nil
+        moveHoldLogged = nil
+        leaveAfterMove = false
+    }
+
+    /// The queue isn't the album or playlist any more (an edit, shuffle): Yoin hands its next song again, over
+    /// a Spotify that would go on through the album or playlist.
+    private func leaveContextIfQueueLeft() {
+        guard contextActive, let events else { return }
+        let snapshot = events.outputQueueSnapshot()
+        guard snapshot.shuffle || contextPlan?.follows(snapshot) != true else { return }
+        PlayTrace.log("SP handoff: the queue left \(underContext ?? "-") (shuffle=\(snapshot.shuffle)); one next song at a time")
+        contextActive = false
+        handedNext = nil
+        guard isHere, remote.isConnected else { return }
+        modesQuietUntil = Date().addingTimeInterval(Self.modesQuietSec)
+        remote.setShuffle(false)
+        remote.setRepeat(Self.repeatHere(snapshot, context: false))
+    }
+
+    /// Spotify's own repeat here: Yoin's while it runs the queue itself, or for a queue of one song on repeat
+    /// one; else off (the engine runs the queue).
+    nonisolated static func repeatHere(_ snapshot: OutputQueueSnapshot, context: Bool) -> SPTAppRemotePlaybackOptionsRepeatMode {
+        context || (snapshot.urls.count == 1 && snapshot.repeatMode == .one) ? spotifyRepeat(snapshot.repeatMode) : .off
+    }
+
+    /// The listener may stay in Spotify after the jump, and iOS suspends Yoin seconds after it left: iOS is
+    /// asked to keep it running a little (about 30 s), and with no handback Yoin connects from the background,
+    /// so the start is finished and the album or playlist (or the next song) handed over all the same. Past
+    /// [SpotifyHandoff.wakeWindowSec] nothing more can be done until the listener comes back.
+    private func armWakeWindow(gen: Int) {
+        guard Self.contextStartEnabled else { return }
+        let token = UUID()
+        wakeWindow = token
+        let task = BackgroundTime(name: "spotify-wake") { [weak self] in
+            guard let self, self.wakeWindow == token else { return }
+            PlayTrace.log("SP wake window: iOS ends it")
+            self.wakeWindow = nil
+            self.remote.dropForBackground()
+        }
+        Task { [weak self] in
+            defer { task.end() }
+            let start = Date()
+            var awaySince: Date?
+            var done = false
+            while let self, self.wakeWindow == token, gen == self.generation, !done,
+                  Date().timeIntervalSince(start) < SpotifyHandoff.wakeWindowSec {
+                try? await Task.sleep(for: .milliseconds(Self.wakeWindowTickMs))
+                guard self.wakeWindow == token, gen == self.generation else { break }
+                guard self.appInBackground() else {
+                    // Back in front (or never left): the usual path has it.
+                    if awaySince != nil || Date().timeIntervalSince(start) > SpotifyHandoff.handbackSec * 2 { break }
+                    continue
+                }
+                if awaySince == nil { awaySince = Date() }
+                if self.remote.isConnected {
+                    done = !self.starting && !self.awaitingWake && self.moving == nil && self.connectionSpoke
+                } else if Date().timeIntervalSince(awaySince ?? start) >= SpotifyHandoff.handbackSec {
+                    PlayTrace.log("SP wake window: no handback yet, connecting from the background")
+                    self.probing = true
+                    _ = await self.remote.connect(timeout: Self.localConnectSec)
+                    self.probing = false
+                }
+            }
+            guard let self, self.wakeWindow == token else { return }
+            self.wakeWindow = nil
+            guard self.appInBackground() else { return }
+            PlayTrace.log("SP wake window over: \(done ? "handed over from the background (context=\(self.contextActive))" : "not handed over; Spotify goes on by itself until Yoin is opened")")
+            self.background()
+        }
+    }
+
+    nonisolated static let wakeWindowTickMs = 250
 
     /// The song alone through App Remote (the engine's next goes into Spotify's queue).
     private func startSingleHere(_ item: Item, gen: Int) {
@@ -646,6 +1019,7 @@ final class SpotifyAudioOutput: AudioOutput {
                 if let issue = Self.refusal(error.localizedDescription) { return self.refuse(issue, gen: gen) }
                 self.playFailed(item, gen: gen)
             } else {
+                self.underContext = nil
                 self.startedHere(item)
             }
         }
@@ -897,7 +1271,9 @@ final class SpotifyAudioOutput: AudioOutput {
         noteWake()
         wokeHere = true
         awaitingWake = true
+        underContext = nil
         armWakeDeadline(item, gen: gen)
+        armWakeWindow(gen: gen)
         remote.wake(playing: item.trackURI)
     }
 
@@ -924,6 +1300,8 @@ final class SpotifyAudioOutput: AudioOutput {
     /// the connection (foreground → connectHereOrPoll), which finishes the wake as usual.
     private func handleRemoteConnectFailure(_ failure: SpotifyRemote.ConnectFailure) {
         guard awaitingWake, starting, let item = current else { return }
+        // Yoin's own early try from the background (armWakeWindow): Spotify may still be opening.
+        if probing, appInBackground() { return PlayTrace.log("SP wake window: Spotify isn't answering yet") }
         let gen = generation
         switch failure {
         case .localRefused:
@@ -964,6 +1342,10 @@ final class SpotifyAudioOutput: AudioOutput {
         wakeDeadlineTask?.cancel()
         wakeDeadlineTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.wakeDeadlineSec))
+            // Still in Spotify, with Yoin kept running (armWakeWindow): nothing is decided behind the listener.
+            while !Task.isCancelled, let self, self.wakeWindow != nil, self.appInBackground() {
+                try? await Task.sleep(for: .milliseconds(Self.wakeWindowTickMs))
+            }
             guard !Task.isCancelled, let self, gen == self.generation, self.awaitingWake else { return }
             PlayTrace.log("SP wake brought no connection in \(Int(Self.wakeDeadlineSec)) s: asking me/player")
             self.confirmOnWeb(item, gen: gen) { [weak self] in
@@ -1062,10 +1444,7 @@ final class SpotifyAudioOutput: AudioOutput {
         // runs the queue), except a single-track queue in Repeat One which uses Spotify's track repeat.
         if remote.isConnected {
             remote.setShuffle(context && snapshot.shuffle)
-            let repeatSetting = (context || (snapshot.urls.count == 1 && snapshot.repeatMode == .one))
-                ? Self.spotifyRepeat(snapshot.repeatMode)
-                : .off
-            remote.setRepeat(repeatSetting)
+            remote.setRepeat(Self.repeatHere(snapshot, context: context))
         }
         let hadSeek = pendingSeekDuringStart || pendingStart > 1
         let startTarget = pendingStart
@@ -1108,6 +1487,10 @@ final class SpotifyAudioOutput: AudioOutput {
                 guard let self, gen == self.generation, self.enqueueWhenPlaying else { return }
                 guard self.remote.isConnected, !self.remote.broken, let s = await self.remoteState() else { continue }
                 guard gen == self.generation else { return }
+                // The state after a wake may be the only one for a while: the album or playlist goes on it.
+                if self.ownURI(s.uri) == self.current?.trackURI, !s.isPaused {
+                    self.handOffIfDue(positionSec: Double(s.positionMs) / 1000, contextURI: s.contextURI)
+                }
                 if Self.readyToEnqueue(waiting: self.enqueueWhenPlaying, stateURI: self.ownURI(s.uri),
                                        current: self.current?.trackURI, paused: s.isPaused, positionMs: s.positionMs),
                    Self.enqueueDue(durationMs: s.durationMs, positionMs: s.positionMs) {
@@ -1121,7 +1504,7 @@ final class SpotifyAudioOutput: AudioOutput {
 
     /// The engine's next is still to go into Spotify's queue (nothing handed, a song of Yoin's playing here).
     private var nextToHand: Bool {
-        isHere && !contextActive && !onSpotifysOwnSong && current != nil && next != nil && handedNext == nil && !starting
+        isHere && !contextActive && moving == nil && !onSpotifysOwnSong && current != nil && next != nil && handedNext == nil && !starting
     }
 
     nonisolated static func spotifyRepeat(_ mode: RepeatMode) -> SPTAppRemotePlaybackOptionsRepeatMode {
@@ -1134,15 +1517,15 @@ final class SpotifyAudioOutput: AudioOutput {
 
     func playModesDidChange(shuffle: Bool, repeatMode: RepeatMode) {
         // Context queues sync shuffle + repeat; non-context queues sync .track only for a single-song repeat-one queue.
+        // A shuffled queue is Yoin's order, not one Spotify would pick.
+        if contextActive {
+            leaveContextIfQueueLeft()
+            if !contextActive { scheduleRehand() }
+        }
         guard isHere, !silent, remote.isConnected else { return }
         modesQuietUntil = Date().addingTimeInterval(Self.modesQuietSec)
-        if contextActive {
-            remote.setShuffle(shuffle)
-            remote.setRepeat(Self.spotifyRepeat(repeatMode))
-            return
-        }
-        let snapshot = events?.outputQueueSnapshot() ?? OutputQueueSnapshot()
-        remote.setRepeat(snapshot.urls.count == 1 && repeatMode == .one ? .track : .off)
+        remote.setRepeat(Self.repeatHere(events?.outputQueueSnapshot() ?? OutputQueueSnapshot(repeatMode: repeatMode),
+                                         context: contextActive))
     }
 
     private var enqueueWhenPlaying = false
@@ -1191,7 +1574,7 @@ final class SpotifyAudioOutput: AudioOutput {
 
     /// The engine's next, queued in Spotify once per song.
     private func enqueueNext(retried: Bool = false, done: (() -> Void)? = nil) {
-        guard isHere, !contextActive, !onSpotifysOwnSong, handedNext == nil || retried, let next, remote.isConnected else {
+        guard isHere, !contextActive, moving == nil, !onSpotifysOwnSong, handedNext == nil || retried, let next, remote.isConnected else {
             done?()
             return
         }
@@ -1405,6 +1788,8 @@ final class SpotifyAudioOutput: AudioOutput {
     private func finishWake(_ current: Item, _ finish: WakeFinish, gen: Int) {
         guard gen == generation else { return }
         PlayTrace.log("SP woken \(finish == .resume ? "paused on the song: resume" : "without the song: play it")")
+        // Nothing to keep playing: straight from the album or playlist.
+        if finish == .play, Self.contextStartEnabled { return startSongHere(current, gen: gen) }
         let done: (Error?) -> Void = { [weak self] error in
             guard let self, gen == self.generation else { return }
             if let error {
@@ -1453,6 +1838,18 @@ final class SpotifyAudioOutput: AudioOutput {
         foregroundWatchTask = nil
         stopPolling()
         stopWatching()
+        // A move under way, or the window after a wake: Yoin leaves once that is done (they call this again).
+        if wakeWindow != nil, awaitingWake || starting || moving != nil || !remote.isConnected { return }
+        if moving != nil {
+            leaveAfterMove = true
+            let task = BackgroundTime(name: "spotify-move") { [weak self] in self?.remote.dropForBackground() }
+            Task { [weak self] in
+                while let self, self.moving != nil { try? await Task.sleep(for: .milliseconds(Self.wakeWindowTickMs)) }
+                task.end()
+            }
+            return
+        }
+        leaveContextIfQueueLeft()
         // The next goes into Spotify's queue before the connection closes, so Spotify carries on to it
         // while Yoin is away (audit 11-15 #15); the close waits for its answer, under a background task.
         guard nextToHand, !silent, remote.isConnected, !remote.broken else { return remote.dropForBackground() }
@@ -1463,7 +1860,7 @@ final class SpotifyAudioOutput: AudioOutput {
         let finish = { [weak self] in
             guard let self, self.leaving == token else { return }
             self.leaving = nil
-            if UIApplication.shared.applicationState == .background { self.remote.dropForBackground() }
+            if self.appInBackground() { self.remote.dropForBackground() }
             if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
         }
         enqueueNext(done: finish)
@@ -1783,8 +2180,9 @@ final class SpotifyAudioOutput: AudioOutput {
     func preload(_ next: URL?) {
         self.next = Item(next)
         // A context carries on by itself: its next is the engine's while the queue follows it unshuffled.
-        if contextActive, let snapshot = events?.outputQueueSnapshot() {
-            handedNext = contextPlan?.follows(snapshot) == true && !snapshot.shuffle ? self.next : nil
+        leaveContextIfQueueLeft()
+        if contextActive {
+            handedNext = self.next
             return
         }
         scheduleRehand()
@@ -2849,6 +3247,9 @@ final class SpotifyAudioOutput: AudioOutput {
         refused = nil
         resetStart()
         SpotifyPlayingDevice.shared.name = nil
+        resetMove()
+        wakeWindow = nil
+        underContext = nil
         wantsPlay = false
         starting = false
         current = nil
@@ -3179,13 +3580,16 @@ final class SpotifyAudioOutput: AudioOutput {
             wantsPlay = playing
             events?.outputPlayingDidChangeExternally(playing)
         }
-        _ = justAdvanced
+        if justAdvanced { moveTried = nil }
+        handOffIfDue(positionSec: lastTime, contextURI: s.contextURI)
     }
 
     private func apply(_ s: State) {
         PlayTrace.log("SP state \(s.uri) paused=\(s.isPaused) pos=\(s.positionMs) starting=\(starting) wantsPlay=\(wantsPlay)")
         // P0-5: never let an old track's clock, duration, or play state leak while a new start is in flight.
         guard !starting else { return }
+        // A move onto the album or playlist starts the song over: its states aren't the listener's doing.
+        guard !moveSent else { return }
         var uri = s.uri
         if let current, uri != current.trackURI,
            relinkedURI == nil, !uri.hasPrefix("spotify:local:"),
@@ -3293,6 +3697,7 @@ final class SpotifyAudioOutput: AudioOutput {
                 wantsPlay = playing
                 events?.outputPlayingDidChangeExternally(playing)
             }
+            handOffIfDue(positionSec: lastTime, contextURI: s.contextURI)
             return
         }
         let wasExternal = externalURI != nil
@@ -3316,7 +3721,8 @@ final class SpotifyAudioOutput: AudioOutput {
                 return
             }
         }
-        if isHere, !contextActive {
+        // In a context, only a song it doesn't have can be a leftover.
+        if isHere, !contextActive || contextPlan?.trackIds.contains(where: { "spotify:track:\($0)" == uri }) == false {
             let atBoundary = lengthBefore > 0 && reachedSec >= lengthBefore - Self.carriedOnWindowSec
             var queuedOutcome = Self.queuedSong(uri: uri, queued: queuedHere, next: next, atBoundary: atBoundary)
             if case .notQueued = queuedOutcome, atBoundary, let next,
@@ -3352,7 +3758,8 @@ final class SpotifyAudioOutput: AudioOutput {
             let snapshot = events.outputQueueSnapshot()
             let upcoming = events.outputUpcoming(limit: Self.handOffLimit).compactMap(Item.init)
             if let target = Self.jumpTarget(uri: uri, handed: handedList, upcoming: upcoming,
-                                            context: contextActive ? contextPlan : nil, snapshot: snapshot,
+                                            context: contextActive && contextPlan?.follows(snapshot) == true ? contextPlan : nil,
+                                            snapshot: snapshot,
                                             title: s.title, artist: s.artist, metadata: trackMetadata) {
                 clearExternalBeforeQueueReturn()
                 if events.outputDidJump(to: Self.streamURL(trackId: target.trackId)) {
@@ -3392,6 +3799,8 @@ final class SpotifyAudioOutput: AudioOutput {
             consumeQueued(through: uri)
         }
         sawCurrent = false
+        // What Spotify plays after its own song isn't Yoin's to know.
+        if externalURI != uri, !contextActive { underContext = nil }
         // A quiet pause was for the song before (audit 11-15 #38).
         if externalURI != uri { quietPause = false }
         externalURI = uri
@@ -3544,6 +3953,27 @@ struct SpotifyPlaybackError: Error, LocalizedError {
     var errorDescription: String? { message }
 }
 
+/// Time iOS gives Yoin after it left the foreground, ended exactly once.
+@MainActor
+private final class BackgroundTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(name: String, expired: @escaping @MainActor () -> Void) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            MainActor.assumeIsolated {
+                expired()
+                self?.end()
+            }
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+
 /// The Connect device Yoin is a remote for (nil: this iPhone), shown by Now Playing.
 @MainActor
 @Observable
@@ -3572,7 +4002,8 @@ struct SpotifyContextPlan: Equatable, Sendable {
         return snapshot.shuffle ? ids.sorted() == trackIds.sorted() : ids == trackIds
     }
 
-    /// Where [item] sits in the context, when the queue still follows it.
+    /// Where [item] sits in the context, when the queue still follows it (SpotifyHandoff.move tells two
+    /// copies of a song apart).
     func contextIndex(of item: SpotifyAudioOutput.Item, following snapshot: OutputQueueSnapshot) -> Int? {
         guard follows(snapshot), let i = trackIds.firstIndex(of: item.trackId), indices.indices.contains(i) else { return nil }
         return indices[i]

@@ -95,6 +95,8 @@ struct OutputQueueSnapshot: Equatable {
     var userQueued = false
     var shuffle = false
     var repeatMode: RepeatMode = .all
+    /// Where the current song is in [urls] (a song can be in a playlist twice).
+    var currentIndex: Int?
 }
 
 extension AudioOutputEvents {
