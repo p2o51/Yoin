@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import '../data/about/song_about_store.dart';
 import '../data/ai/ai_service.dart' show AboutFields;
 import '../data/model/model.dart';
+import '../data/neodb/neodb_voices.dart' show NeoDbVoicesParsing;
 import '../platform/storage/stores.dart';
 import '../ui/component/audio_format_tags.dart';
 
@@ -470,6 +471,16 @@ List<AboutParagraph> aboutParagraphs(List<SongAboutEntry> entries, String review
           row,
         ),
   ];
+}
+
+/// Where About's 「Genius ↗」 goes (YOI-154; `:shared` YoinGeniusLink.searchUrl): Genius's search for the song, its
+/// title (without a trailing "(Remastered)") and first credited artist. Only a link: nothing of what Genius says is
+/// fetched or shown. Null without a title.
+String? geniusSearchUrl(String title, String? artist) {
+  final name = NeoDbVoicesParsing.withoutTrailingBrackets(title);
+  if (name.isEmpty) return null;
+  final query = NeoDbVoicesParsing.query(name, NeoDbVoicesParsing.artistNames(artist).firstOrNull);
+  return 'https://genius.com/search?q=${Uri.encodeQueryComponent(query).replaceAll('+', '%20')}';
 }
 
 /// One page of the collapsed About: a few receipt lines, or one paragraph.

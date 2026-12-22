@@ -27,6 +27,7 @@ import '../playback/keep_screen_on.dart';
 import '../playback/playback_context.dart';
 import '../playback/playback_controller.dart';
 import '../playback/playhead.dart';
+import '../platform/browser/url_opener.dart';
 import '../platform/storage/stores.dart';
 import '../settings/settings_screen.dart' show openSettings;
 import '../shell/shell_state.dart';
@@ -2462,6 +2463,7 @@ class _AboutFullPage extends ConsumerWidget {
     final vm = ref.read(nowPlayingAboutProvider.notifier);
     final strings = NowPlayingStrings.of(context);
     final say = ref.read(playbackControllerProvider.notifier).showMessage;
+    final genius = geniusSearchUrl(track.title ?? '', track.artist);
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: inset),
       child: AboutPane(
@@ -2470,6 +2472,7 @@ class _AboutFullPage extends ConsumerWidget {
         onOpenSettings: () => _leaveTo(controller, openSettings),
         credits: ref.watch(_lyricCreditsProvider),
         facts: AboutSourceFacts.of(track),
+        onOpenGenius: genius == null ? null : () => unawaited(ref.read(urlOpenerProvider).open(Uri.parse(genius))),
         actions: AboutEntryActions(
           regenerating: about.regenerating,
           canManage: () => track.albumId != null,
@@ -3387,7 +3390,10 @@ class _IdleContent extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (size != null) ...[
-                SizedBox.fromSize(size: size, child: const NoteEmptyDoodle(doodle: NoteDoodle.stroke)),
+                SizedBox.fromSize(
+                  size: size,
+                  child: const NoteEmptyDoodle(doodle: NoteDoodle.stroke),
+                ),
                 const SizedBox(height: DoodleTokens.gap),
               ],
               Text(label, style: theme.textTheme.titleMedium!.copyWith(color: theme.colorScheme.onSurfaceVariant)),
