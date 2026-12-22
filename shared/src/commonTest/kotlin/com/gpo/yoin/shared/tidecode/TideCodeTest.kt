@@ -87,7 +87,7 @@ class TideCodeTest {
 
     @Test
     fun should_keepV2sDotsClearOfTheMark() {
-        // The line drawing fills its slot as the 22dp themed icon enlarged 1.7× did: inside the box, nearly as wide.
+        // The line drawing fills its box's width as the themed icon enlarged 1.7× does: inside the box, nearly as wide.
         val (x0, y0, x1, y1) = TideMark.BOUNDS.toList()
         assertTrue(x0 >= 0 && y0 >= 0 && x1 <= TideCode.MARK_SIZE && y1 <= TideCode.MARK_SIZE, "mark bounds $x0,$y0,$x1,$y1")
         assertTrue(x1 - x0 > 0.95 * TideCode.MARK_SIZE, "mark width ${x1 - x0}")
@@ -101,6 +101,26 @@ class TideCodeTest {
                 assertTrue(d.x + d.diameter / 2 <= layout.width)
             }
         }
+    }
+
+    @Test
+    fun should_drawTheMarkAsTallAsTheDots_centredOnThem() {
+        // 51 (2026-12-22): the mark slightly larger. Its ink spans the dots' own height, never past the code's box.
+        val mark = assertNotNull(TideCode.encode(42L).mark)
+        val (x0, y0, _, y1) = TideMark.BOUNDS.toList()
+        val top = mark.y + y0
+        val bottom = mark.y + y1
+        val ys = (0 until TideCode.SLOT_COUNT).map { TideCode.slotY(it) }
+        val dotsTop = ys.min() - TideCode.DOT_DIAMETER / 2
+        val dotsBottom = ys.max() + TideCode.DOT_DIAMETER / 2
+        assertTrue(top >= 0 && bottom <= TideCode.HEIGHT, "mark ink y $top–$bottom")
+        assertEquals(dotsTop, top, 0.5)
+        assertEquals(dotsBottom, bottom, 0.5)
+        // It starts at the code's left edge: a card's content edge.
+        assertTrue(mark.x + x0 in 0.0..0.6, "mark ink starts at ${mark.x + x0}")
+        // The reader looks for it apart from the dots: its window ends before the first dot that can print.
+        val firstDot = TideCode.V2_SHIFT + (0 until TideCode.SLOT_COUNT).minOf { TideCode.slotX(it) } - TideCode.DOT_DIAMETER / 2
+        assertTrue(mark.x + TideMarkTemplate.WIN_X1 <= firstDot, "window ends at ${TideMarkTemplate.WIN_X1}, dots start at $firstDot")
     }
 
     @Test
@@ -140,6 +160,20 @@ class TideCodeTest {
         val reading = assertNotNull(TideCode.decode(light))
         assertEquals(id, reading.id)
         assertEquals(true, reading.lightInk)
+    }
+
+    @Test
+    fun should_readLargeCleanCodes_whoseDotsLookLikeSmallMarks() {
+        // A card's own export (88 px) and larger: a printed dot looks a little like a 14 px mark, and there are dozens;
+        // the code's mark must still come first.
+        val rnd = Random(88)
+        for ((height, degrees) in listOf(84.0 to 0.0, 88.0 to 4.0, 120.0 to -5.0, 140.0 to 6.0)) {
+            repeat(3) {
+                val id = rnd.nextLong(TideCode.MAX_ID + 1)
+                val img = TideRaster.render(TideCode.encode(id), height, degrees * PI / 180, paper = 236, ink = 38)
+                assertEquals(id, TideCode.decode(img)?.id, "h=$height angle=$degrees°")
+            }
+        }
     }
 
     @Test

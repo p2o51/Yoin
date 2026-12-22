@@ -49,10 +49,13 @@ import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
  * soft; a path drawn at its final transform stays sharp at any scale.
  */
 
-/** The Yoin mark: the line drawing, filling a [size] slot as the 22dp themed icon enlarged 1.7× did. */
+/** The Yoin mark alone, exactly as a [height]-tall 潮汐码 draws it: the drawing as tall as the code's dots would be. */
 @Composable
-internal fun ShareMark(tint: Color, size: Dp = FootCodeHeight) {
-    Canvas(Modifier.size(size).testTag(ShareMarkTag)) { drawYoinShareMark(this.size.width, tint) }
+internal fun ShareMark(tint: Color, height: Dp = FootCodeHeight) {
+    Canvas(Modifier.size(width = height * (TideCode.MARK_SIZE / TideCode.HEIGHT).toFloat(), height = height).testTag(ShareMarkTag)) {
+        val s = size.height / TideCode.HEIGHT.toFloat()
+        translate(top = TideCode.MARK_TOP.toFloat() * s) { drawYoinShareMark(TideCode.MARK_SIZE.toFloat() * s, tint) }
+    }
 }
 
 /** The share's code ID, when the image has one (a shared snapshot's); none: the mark alone, as before codes. */
@@ -231,7 +234,7 @@ internal const val ShareTideCodeTag = "shareTideCode"
 internal const val ShareFromBrandTag = "shareFromBrand"
 internal const val StoryBrandRowTag = "storyBrandRow"
 
-/** The mark's slot (and the 潮汐码's height): the foot row's 22dp. */
+/** The mark's (and the 潮汐码's) height: the foot row's 22dp. */
 internal val FootCodeHeight = 22.dp
 
 /**
@@ -240,7 +243,7 @@ internal val FootCodeHeight = 22.dp
  */
 internal val StoryCodeHeight = 28.dp
 
-/** The v2 潮汐码's width at [FootCodeHeight]: the mark's box and the dots after it (~101dp). */
+/** The v2 潮汐码's width at [FootCodeHeight]: the mark's box and the dots after it (~106dp). */
 internal val FootCodeWidth = FootCodeHeight * (TideCode.V2_WIDTH / TideCode.HEIGHT).toFloat()
 
 /** At least this between the brand and the sign (or "From Yoin"). */
