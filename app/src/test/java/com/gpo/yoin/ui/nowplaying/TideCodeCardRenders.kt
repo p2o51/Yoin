@@ -42,7 +42,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * YOI-146 real-image check (not an assertion, not card UI): the real share-image export (the same
  * [ShareImage] + [recordForExport] the sheet saves) with the v2 潮汐码 the card itself draws ([LocalShareTideCode]:
- * the mark, then its dots, 22 dp tall × a story's zoom; on a story, on the backdrop under the card), [IDS_PER_CASE]
+ * the mark, then its dots: 22 dp tall on a card, 28 dp on a story's backdrop, under the card), [IDS_PER_CASE]
  * IDs a case, plus the image without a code. Writes the PNGs and one manifest line per image for the recognition
  * bench (docs/tidecode-prototype.md, "Real-image test"). Skipped unless `YOIN_TIDECODE_CARD_DIR` names a directory:
  *
@@ -111,7 +111,8 @@ class TideCodeCardRenders(
             val scale = export.width.toDouble() / (image.right - image.left).value
             fun px(dp: Dp, origin: Dp) = (dp - origin).value * scale
             val bmp = export.asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
-            val file = if (id == null) "$case--none.png" else "$case--h22--$id.png"
+            val dpTall = if (format == LyricsShareFormat.Story && rowOnBackdrop()) StoryCodeHeight.value.toInt() else FootCodeHeight.value.toInt()
+            val file = if (id == null) "$case--none.png" else "$case--h$dpTall--$id.png"
             write(dir, file, bmp)
             // Where the code is, in the export's pixels; the code's ink is the row's (the backdrop's on a story).
             val box = id?.let { rule.onNodeWithTag(ShareTideCodeTag, useUnmergedTree = true).getBoundsInRoot() }
@@ -162,7 +163,7 @@ class TideCodeCardRenders(
     private fun hex(argb: Int) = "%08X".format(argb)
 
     companion object {
-        /** Codes a case: the card always prints it at the foot row's 22 dp, so the IDs vary, not the size. */
+        /** Codes a case: a card always prints it at 22 dp and a story's backdrop at 28 dp, so the IDs vary, not the size. */
         private const val IDS_PER_CASE = 3
 
         /** Cover seeds besides the app default: the playing palette follows the cover. */

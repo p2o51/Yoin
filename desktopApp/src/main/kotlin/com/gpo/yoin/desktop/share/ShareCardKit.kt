@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -338,11 +339,11 @@ fun ShareTideCode(id: Long, ink: Color, height: Dp = FootCodeHeight) {
     }
 }
 
-/** The code when the image has one ([LocalShareTideCode]), else the mark. */
+/** The code, [codeHeight] tall, when the image has one ([LocalShareTideCode]), else the mark. */
 @Composable
-private fun ShareCodeOrMark(ink: Color) {
+private fun ShareCodeOrMark(ink: Color, codeHeight: Dp = FootCodeHeight) {
     val id = LocalShareTideCode.current
-    if (id != null) ShareTideCode(id, ink) else ShareMark(ink)
+    if (id != null) ShareTideCode(id, ink, codeHeight) else ShareMark(ink)
 }
 
 /** Which frame a body draws in (Android `ShareFrame`): the card, a Story's card on its backdrop, or a poster Story. */
@@ -435,8 +436,11 @@ val LocalStoryBrand = staticCompositionLocalOf { StoryBrandDefault }
 /** Under a Story's card, on the backdrop: the code (or the mark) at the start, "From Yoin" at the end (Android `StoryBrandRow`). */
 @Composable
 fun StoryBrandRow(ink: Color, brand: StoryBrand = LocalStoryBrand.current) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().testTag(StoryBrandRowTag)) {
-        ShareCodeOrMark(ink)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().heightIn(min = StoryCodeHeight).testTag(StoryBrandRowTag),
+    ) {
+        ShareCodeOrMark(ink, codeHeight = StoryCodeHeight)
         Spacer(Modifier.weight(1f).width(SignGap))
         if (brand == StoryBrand.OwnLine) ShareFromBrand(ink)
     }
@@ -507,6 +511,9 @@ private val SignGap = 16.dp
 
 /** The mark's slot (and the 潮汐码's height): the foot row's 22dp (Android `FootCodeHeight`). */
 private val FootCodeHeight = 22.dp
+
+/** The 潮汐码's height on a Story's backdrop (Android `StoryCodeHeight`). */
+private val StoryCodeHeight = 28.dp
 
 /** The v2 潮汐码's width at [FootCodeHeight] (Android `FootCodeWidth`). */
 private val FootCodeWidth = FootCodeHeight * (TideCode.V2_WIDTH / TideCode.HEIGHT).toFloat()

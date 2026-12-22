@@ -57,6 +57,15 @@ Where the line loses: a 360 px chat bubble screenshotted and re-sent (code ≈ 9
 
 Phase-1 option bench (rebuilt with line cards and line decoys): chat16 90/90, shot18 90/90, photo40 90/90, photo32 10/90 (v2 11/90; the story's code on its backdrop 4/30, v2 3/30); 0 wrong in 1,206 decodes; 0 of 486 code-less or decoy images read. Clean synthetic renders read to ±40° (±50–60°: some; v2 read to ±60°).
 
+**Story code at 28 dp (51, 2026-12-22):** the code on a story's backdrop is 28 dp tall (`StoryCodeHeight`); cards keep 22 dp, and so do poster stories and the mark alone. Screen-photo model, the light Soft story, 30 IDs, 22 dp and 28 dp compared at the same nine camera distances (named by the 22 dp code's height in the frame):
+
+| 22 dp code's height | 16 px | 19 | 22 | 25 | 28 | 32 | 34 | 36 | 40 | all |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 22 dp | 0 | 21 | 18 | 30 | 30 | 4 | 5 | 27 | 30 | 165/270 = 61% |
+| 28 dp | 9 | 30 | 24 | 30 | 30 | 11 | 8 | 29 | 30 | 201/270 = 74% |
+
+0 wrong. The low photo32 number is a dip at one distance (32–34), not a size limit: both sizes read there far worse than from farther away, which looks like the model's screen moiré (not isolated). 28 dp mostly buys distance; it does not remove the dip.
+
 Speed and the scanner (JVM on the Mac, one thread, the 1,512 simulated 1080 × 1440 screen-photo frames): a scanner frame (middle band, FRAME) reads **756 of 1,134** coded frames on its own (v2: 836) in **27 ms median / 43 ms p90**, 41 / 52 ms without a code (v2: 17 / 34, 34 / 43); a still (whole frame) 272 / 381 ms median with / without a code (v2: 208 / 293). FRAME with 5 candidates instead of 3 reads 775 (p90 57 ms), with the finer still-image stride 779 (median 47 ms); not changed.
 
 ## Summary

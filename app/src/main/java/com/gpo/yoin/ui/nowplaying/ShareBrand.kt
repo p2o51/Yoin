@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,11 +69,11 @@ internal fun ShareTideCode(id: Long, ink: Color, height: Dp = FootCodeHeight) {
     }
 }
 
-/** The code when the image has one ([LocalShareTideCode]), else the mark. */
+/** The code, [codeHeight] tall, when the image has one ([LocalShareTideCode]), else the mark. */
 @Composable
-internal fun ShareCodeOrMark(ink: Color) {
+internal fun ShareCodeOrMark(ink: Color, codeHeight: Dp = FootCodeHeight) {
     val id = LocalShareTideCode.current
-    if (id != null) ShareTideCode(id, ink) else ShareMark(ink)
+    if (id != null) ShareTideCode(id, ink, codeHeight) else ShareMark(ink)
 }
 
 /** "Yoin" beside the mark, in the rounded cut (51, 2026-12-21). */
@@ -149,11 +150,14 @@ internal fun StoryOnBackdrop(backdrop: Color, onBackdrop: Color, maxZoom: Float,
     }
 }
 
-/** The code (or the mark) at the start, "From Yoin" at the end ([LocalStoryBrand]). */
+/** The code (or the mark) at the start, "From Yoin" at the end ([LocalStoryBrand]); as tall with a code as without. */
 @Composable
 internal fun StoryBrandRow(ink: Color, brand: StoryBrand = LocalStoryBrand.current) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().testTag(StoryBrandRowTag)) {
-        ShareCodeOrMark(ink)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().heightIn(min = StoryCodeHeight).testTag(StoryBrandRowTag),
+    ) {
+        ShareCodeOrMark(ink, codeHeight = StoryCodeHeight)
         Spacer(Modifier.weight(1f).width(SignGap))
         if (brand == StoryBrand.OwnLine) ShareFromBrand(ink)
     }
@@ -229,6 +233,12 @@ internal const val StoryBrandRowTag = "storyBrandRow"
 
 /** The mark's slot (and the 潮汐码's height): the foot row's 22dp. */
 internal val FootCodeHeight = 22.dp
+
+/**
+ * The 潮汐码's height on a story's backdrop (51, 2026-12-22): larger than a card's, so a photo of a screen reads it from
+ * farther away. The mark alone keeps [FootCodeHeight].
+ */
+internal val StoryCodeHeight = 28.dp
 
 /** The v2 潮汐码's width at [FootCodeHeight]: the mark's box and the dots after it (~101dp). */
 internal val FootCodeWidth = FootCodeHeight * (TideCode.V2_WIDTH / TideCode.HEIGHT).toFloat()

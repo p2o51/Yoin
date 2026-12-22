@@ -127,7 +127,10 @@ class ShareImageTest {
         brandMark.assertCountEquals(1)
         val markBox = brandMark.onFirst().getBoundsInRoot()
         assertTrue("$what: brand $markBox starts the row $row", (markBox.left - row.left).value in -0.5f..0.5f)
-        assertTrue("$what: the code is 22dp tall", ((markBox.bottom - markBox.top) - FootCodeHeight).value in -0.5f..0.5f)
+        // The code is larger on the backdrop than a card's; the mark alone is not, and the row is as tall either way.
+        val brandHeight = if (tideCode != null) StoryCodeHeight else FootCodeHeight
+        assertTrue("$what: brand $markBox is $brandHeight tall", ((markBox.bottom - markBox.top) - brandHeight).value in -0.5f..0.5f)
+        assertTrue("$what: row $row is $StoryCodeHeight tall", ((row.bottom - row.top) - StoryCodeHeight).value in -0.5f..0.5f)
         rule.onAllNodesWithTag(ShareWordmarkTag, useUnmergedTree = true).assertCountEquals(0)
         when (storyBrand) {
             StoryBrand.MarkOnly -> rule.onAllNodesWithTag(ShareFromBrandTag, useUnmergedTree = true).assertCountEquals(0)
