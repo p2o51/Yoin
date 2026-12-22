@@ -28,13 +28,15 @@ fun interface FocusTextMeasure {
 data class FocusLineLayout(val rows: List<String>, val metric: FocusLineMetric)
 
 /**
- * The prototype's greedy wrap: words where the text has spaces, else characters. One addition: a
- * single word wider than the column is broken into characters too (the prototype let a long
- * space-free CJK run overflow).
+ * The prototype's greedy wrap: words where the text has spaces, else characters. Additions: a single word
+ * wider than the column is broken into characters too (the prototype let a long space-free CJK run overflow);
+ * between CJK characters a row neither starts with closing punctuation nor ends on an opening mark, and a
+ * Latin word among them stays whole; and a short last row is evened out with the rows before it.
  */
 fun focusWrap(text: String, maxWidthDp: Float, measure: FocusTextMeasure): List<String> {
     val hasSpace = text.any { it.isWhitespace() }
-    val tokens = if (hasSpace) splitKeepingSpaces(text) else codePoints(text)
+    fun pieces(word: String) = cjkUnits(word).flatMap { if (measure.widthDp(it) > maxWidthDp) codePoints(it) else listOf(it) }
+    val tokens = if (hasSpace) splitKeepingSpaces(text) else pieces(text)
     val rows = ArrayList<String>()
     var cur = ""
     fun push(t: String) {
@@ -47,41 +49,99 @@ fun focusWrap(text: String, maxWidthDp: Float, measure: FocusTextMeasure): List<
         }
     }
     for (w in tokens) {
-        if (hasSpace && w.isNotBlank() && measure.widthDp(w) > maxWidthDp) codePoints(w).forEach(::push) else push(w)
+        if (hasSpace && w.isNotBlank() && measure.widthDp(w) > maxWidthDp) pieces(w).forEach(::push) else push(w)
     }
     rows += cur.trim()
-    // A short word stranded on the last row: break the lines again, evenly, over the same number of rows.
-    if (rows.size >= 2 && hasSpace && rows.last().none { it.isWhitespace() } && measure.widthDp(rows.last()) < maxWidthDp * .35f) {
-        // only the rows broken at a space: a break inside a word that needed character wrapping stays
+    // A short word (or a character or two) stranded on the last row: break the lines again, evenly, over the
+    // same number of rows.
+    if (rows.size >= 2 && rows.last().none { it.isWhitespace() } && measure.widthDp(rows.last()) < maxWidthDp * .35f) {
+        // only the rows broken at a space or between CJK characters: a break inside a word that needed
+        // character wrapping stays
         val end = text.trimEnd()
         var from = rows.lastIndex
         var tail = rows.last()
-        while (from > 0 && end.endsWith(rows[from - 1] + " " + tail)) tail = rows[--from] + " " + tail
+        while (from > 0) {
+            val before = rows[from - 1]
+            tail = when {
+                end.endsWith("$before $tail") -> "$before $tail"
+                end.endsWith(before + tail) && (before.last().isCjk() || tail.first().isCjk()) -> before + tail
+                else -> break
+            }
+            from--
+        }
         if (from < rows.lastIndex) {
-            val even = evenRows(tail.split(' '), rows.size - from, maxWidthDp, measure)
+            val even = evenRows(tail, rows.size - from, maxWidthDp, measure)
             for (i in even.indices) rows[from + i] = even[i]
         }
     }
     return rows
 }
 
+/** Han, kana and their full-width punctuation: a row may break beside one. (Hangul breaks at its spaces.) */
+private fun Char.isCjk(): Boolean = when (Character.UnicodeScript.of(code)) {
+    Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA -> true
+    else -> this in '\u3000'..'\u303F' || this in '\uFF00'..'\uFFEF' || this == 'ー' || isSurrogate()
+}
+
+/** No row starts with these: closing marks, and in Japanese the small kana and the long-vowel mark. */
+private const val NoRowStart = "、。，．！？；：）」』】》〉〕］｝”’…‥・ー々ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ,.!?;:)]}%~～"
+
+/** No row ends on these. */
+private const val NoRowEnd = "（「『【《〈〔［｛“‘([{"
+
+/** A row may end here as a phrase does. */
+private const val PhraseEnd = "、。，．！？；：）」』】》…,.!?;:"
+
+/** [word] at the places a row may break in it: beside CJK characters, their punctuation kept to them. */
+private fun cjkUnits(word: String): List<String> {
+    if (word.none { it.isCjk() }) return if (word.isEmpty()) emptyList() else listOf(word)
+    val out = ArrayList<String>()
+    for (c in codePoints(word)) {
+        val last = out.lastOrNull()
+        val joins = last != null && (
+            c[0] in NoRowStart || last.last() in NoRowEnd || (!c[0].isCjk() && !last.last().isCjk())
+            )
+        if (joins) out[out.lastIndex] = last + c else out += c
+    }
+    return out
+}
+
+/** How much a break inside a CJK phrase costs, as a share of the column: a comma close to the middle wins. */
+private const val InnerBreak = 0.2f
+
 /**
- * [words] over exactly [count] rows, none wider than [maxWidthDp], as even as they go (the least sum of squared
+ * [text] over exactly [count] rows, none wider than [maxWidthDp], as even as they go (the least sum of squared
  * widths). Evening only the last two rows took words from the middle one: a long row, a short one, a long one.
  */
-private fun evenRows(words: List<String>, count: Int, maxWidthDp: Float, measure: FocusTextMeasure): List<String> {
-    val n = words.size
+private fun evenRows(text: String, count: Int, maxWidthDp: Float, measure: FocusTextMeasure): List<String> {
+    // each unit with the offset it starts at; a row is the text between two of them, trimmed
+    val starts = ArrayList<Int>()
+    var at = 0
+    for (word in splitKeepingSpaces(text)) {
+        if (word.isNotBlank()) {
+            var o = at
+            for (u in cjkUnits(word)) {
+                starts += o
+                o += u.length
+            }
+        }
+        at += word.length
+    }
+    val n = starts.size
+    fun row(i: Int, j: Int) = text.substring(starts[i], if (j < n) starts[j] else text.length).trim()
+    val inner = (InnerBreak * maxWidthDp).let { it * it }
     val cost = Array(n) { i ->
         FloatArray(n + 1) { j ->
             if (j <= i) {
                 Float.POSITIVE_INFINITY
             } else {
-                val w = measure.widthDp(words.subList(i, j).joinToString(" "))
-                if (w > maxWidthDp) Float.POSITIVE_INFINITY else w * w
+                val w = measure.widthDp(row(i, j))
+                val before = if (j < n) text[starts[j] - 1] else ' '
+                if (w > maxWidthDp) Float.POSITIVE_INFINITY else w * w + if (before.isWhitespace() || before in PhraseEnd) 0f else inner
             }
         }
     }
-    // best[r][j]: the first j words over r rows; cut[r][j]: where the last of them starts
+    // best[r][j]: the first j units over r rows; cut[r][j]: where the last of them starts
     val best = Array(count + 1) { FloatArray(n + 1) { Float.POSITIVE_INFINITY } }
     val cut = Array(count + 1) { IntArray(n + 1) }
     best[0][0] = 0f
@@ -96,12 +156,12 @@ private fun evenRows(words: List<String>, count: Int, maxWidthDp: Float, measure
             }
         }
     }
-    if (best[count][n].isInfinite()) return emptyList()
+    if (n == 0 || best[count][n].isInfinite()) return emptyList()
     val out = ArrayList<String>(count)
     var j = n
     for (r in count downTo 1) {
         val i = cut[r][j]
-        out += words.subList(i, j).joinToString(" ")
+        out += row(i, j)
         j = i
     }
     return out.asReversed()

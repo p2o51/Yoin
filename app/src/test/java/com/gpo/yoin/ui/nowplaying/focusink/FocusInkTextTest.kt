@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.nowplaying.focusink
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Focus v15's lyric wrap (the prototype's `buildAtlas` rules). */
@@ -42,6 +43,54 @@ class FocusInkTextTest {
     @Test
     fun should_wrapAtCharacters_when_theLineHasNoSpaces() {
         assertEquals(listOf("把今天折成", "一张薄纸"), focusWrap("把今天折成一张薄纸", 50f, mono))
+    }
+
+    @Test
+    fun should_avoidStrandingACharacterOrTwo_when_theLineIsChinese() {
+        // (a tablet in landscape left "地方" alone on its last row)
+        assertEquals(
+            listOf("我们把黄昏折成小船，", "顺着河流一直漂到看不见的地方"),
+            focusWrap("我们把黄昏折成小船，顺着河流一直漂到看不见的地方", 220f, mono),
+        )
+        // no comma near the middle: as even as it goes
+        assertEquals(listOf("顺着河流一直漂", "到看不见的地方"), focusWrap("顺着河流一直漂到看不见的地方", 120f, mono))
+        // three rows stay three, none of them short
+        val three = focusWrap("我们把黄昏折成小船顺着河流一直漂到看不见的地方", 110f, mono)
+        assertEquals(3, three.size)
+        assertTrue("$three", three.all { it.length in 7..8 })
+    }
+
+    @Test
+    fun should_neverStartARowWithClosingPunctuation() {
+        val lines = listOf(
+            "慢一点，再慢一点，让这首歌留在桥上。",
+            "他说：「灯火一盏一盏熄灭」，只剩下我们！",
+            "「夜が明けるまで、ずっと歌っていたい」と、彼女は言った。",
+            "ずっとそばにいて、キャンドルのひかりがきえるまで…",
+            "我把OK写在窗上（像从前一样），然后say goodbye。",
+        )
+        for (line in lines) for (chars in 5..24) {
+            val rows = focusWrap(line, chars * 10f, mono)
+            assertEquals(line.filterNot { it.isWhitespace() }, rows.joinToString("").filterNot { it.isWhitespace() })
+            assertTrue("$rows", rows.drop(1).none { it.first() in "，。、！」）…っゃー" })
+            assertTrue("$rows", rows.dropLast(1).none { it.last() in "「（" })
+            assertTrue("$chars: $rows", rows.all { it.length <= chars })
+        }
+    }
+
+    @Test
+    fun should_evenJapanese_when_itsLastRowIsShort() {
+        assertEquals(
+            listOf("夜が明けるまで、", "ずっと歌っていたい"),
+            focusWrap("夜が明けるまで、ずっと歌っていたい", 150f, mono),
+        )
+    }
+
+    @Test
+    fun should_keepEnglishWordsWhole_when_theyStandAmongChinese() {
+        assertEquals(listOf("今晚的harbour", "没有灯也没有人"), focusWrap("今晚的harbour没有灯也没有人", 150f, mono))
+        // with spaces, the phrases between them go together
+        assertEquals(listOf("晚风 paper", "lanterns 再见"), focusWrap("晚风 paper lanterns 再见", 170f, mono))
     }
 
     @Test
