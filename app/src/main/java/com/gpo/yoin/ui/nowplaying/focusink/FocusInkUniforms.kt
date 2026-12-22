@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying.focusink
 
+import com.gpo.yoin.ui.nowplaying.FocusTimedPortraitInsetFraction
 import kotlin.math.min
 
 /*
@@ -835,10 +836,16 @@ fun focusStageGeometry(
     // as the spine keeps its strip and two lyric lines and the title still fit below; the lyrics may be
     // two lines (the one just sung and the current one)
     val titleDp = if (titleTopDp.isNaN()) controlsTopDp + 120f else titleTopDp
+    // the inset timed lyrics leave over the cover: its size counts only this much, so it keeps from song to song
+    val held = minOf(coverInsetDp, heightDp * FocusTimedPortraitInsetFraction)
     val side = if (withSpine) {
-        // never so big that a short square window falls under two lines
-        val room = minOf(widthDp - FocusSpineWidth - 2 * FocusSpineGap, titleDp - FocusMinLyricsRoom - coverInsetDp)
+        // never so big that a short square window falls under two lines — set down, its foot stays above them
+        val lines = if (held > 0f) FocusTwoLinesDp + held else FocusMinLyricsRoom
+        val room = minOf(widthDp - FocusSpineWidth - 2 * FocusSpineGap, titleDp - lines)
         kotlin.math.max(halfSide, kotlin.math.min(widthDp * FocusBigCoverMaxShare, room))
+    } else if (capped) {
+        // the cover and the lyrics' inset over it share the half: on a short phone the lyrics have none to spare
+        halfSide - held
     } else {
         halfSide
     }

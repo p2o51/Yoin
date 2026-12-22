@@ -54,7 +54,7 @@ internal const val FocusLyricsLoadingHoldMs = 1_200L
 
 /** Keep the artwork clear of the status bar while leaving more room for timed lines. */
 internal const val FocusPortraitInsetFraction = 0.08f
-private const val FocusTimedPortraitInsetFraction = 0.05f
+internal const val FocusTimedPortraitInsetFraction = 0.05f
 
 internal fun focusPortraitInset(linePresence: Float): Float =
     androidx.compose.ui.util.lerp(FocusPortraitInsetFraction, FocusTimedPortraitInsetFraction, linePresence)

@@ -136,7 +136,13 @@ class FocusInkTransitionTest {
             assertTrue("$w x $h: the line just sung (${f.winTop}) clears the cover's foot ($foot)", f.winTop >= foot + FocusBigCoverLyricGap)
             assertEquals("$w x $h: a leaving line is gone at the foot", foot, f.topGone, 4.01f)
             assertTrue("$w x $h: the line just sung is whole", f.topGone < f.winTop)
+            // a short phone's lyrics keep their half: the current line must still clear the controls
+            if (w < FocusSpineMinWindow && w > h / 2f) assertEquals("$w x $h", h / 2f, foot, 0.01f)
         }
+        // a near-square window: the two lines take the title's room, the cover's foot stays above them
+        val square = focusStageGeometry(701f, 841f, false, 24f, 653f, 610f, 750f, Float.NaN, Float.NaN, 0f, 0f, 42f)
+        assertEquals(600f, square.frame.winTop, 0.01f)
+        assertEquals(600f, square.coverFull[3] + 42f, 0.1f)
     }
 
     @Test

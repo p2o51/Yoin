@@ -18,7 +18,9 @@ import com.gpo.yoin.ui.nowplaying.focusink.FocusControlsDim
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkParams
 import com.gpo.yoin.ui.nowplaying.focusink.FocusSongClock
+import com.gpo.yoin.ui.nowplaying.focusink.FocusSpineMinWindow
 import com.gpo.yoin.ui.nowplaying.focusink.FocusTextMeasure
+import com.gpo.yoin.ui.nowplaying.focusink.focusActiveSize
 import com.gpo.yoin.ui.nowplaying.focusink.focusLayoutLines
 import com.gpo.yoin.ui.nowplaying.focusink.focusLineBox
 import com.gpo.yoin.ui.nowplaying.focusink.focusLineStates
@@ -131,10 +133,13 @@ class FocusInkTransportClearanceTest {
             lyricsBottomDp = Float.NaN,
             appCoverRightDp = 0f,
             appCoverBottomDp = 0f,
+            coverInsetDp = host.portraitInsetFraction * height,
         )
         val frame = geo.frame
-        val measure = FocusTextMeasure { it.length * FocusInkParams.FsActive.toFloat() * 0.5f }
-        val laid = focusLayoutLines(texts, frame.lyricWidth, FocusInkParams.FsActive.toFloat(), measure)
+        // the size the stage sets there (a portrait phone's is smaller)
+        val size = focusActiveSize(frame.lyricWidth, portraitPhone = width < FocusSpineMinWindow && height > width).toFloat()
+        val measure = FocusTextMeasure { it.length * size * 0.5f }
+        val laid = focusLayoutLines(texts, frame.lyricWidth, size, measure)
         assertTrue("some lines wrap to two rows", laid.any { it.rows.size >= 2 })
         val metrics = laid.map { it.metric }
         val clock = object : FocusSongClock {
