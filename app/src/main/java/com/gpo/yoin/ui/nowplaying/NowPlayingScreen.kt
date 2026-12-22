@@ -1257,7 +1257,10 @@ private fun PlayingContent(
             ).togetherWith(
                 YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) +
                     YoinMotion.scaleOut(role = YoinMotionRole.Expressive, targetScale = 0.88f),
-            )
+                // Both bodies fill the window, so the container takes its new size at once. Animated, it was
+                // for a while taller than a window just turned and hung centred out of it; a density change
+                // on the way (a fold) left the reported places there, and Focus's lyrics off the screen.
+            ) using null
         },
         label = "nowPlayingPosture",
     ) { body ->

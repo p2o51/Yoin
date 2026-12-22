@@ -3,10 +3,12 @@ package com.gpo.yoin.ui.nowplaying
 import android.app.Application
 import android.content.ComponentName
 import android.content.pm.ActivityInfo
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -39,6 +41,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
+import kotlin.math.abs
 
 /**
  * Focus v15 is the focus every layout hands over to (device check 2026-12-05: a near-square 673 × 800
@@ -150,6 +153,36 @@ class FocusInkStageLayoutTest {
                 assertEquals(landscape, host.twoColumn)
             }
         }
+    }
+
+    /**
+     * Tablet check at 640 x 360 dp: the swap's container shrank from the old window's height, so the player hung
+     * centred out of the turned window, and a density change on the way left its reported places there. The
+     * lyrics must be laid out inside the new window from its first frames.
+     */
+    @Test
+    @Config(qualifiers = "w914dp-h914dp")
+    fun should_reportTheLyricsInsideTheWindow_when_theWindowTurnsInFocus() {
+        var turned by mutableStateOf(false)
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            Frame(if (turned) 914 else 411, if (turned) 411 else 914) {
+                // (as the app hosts the player: the pill morphs into its cover; the frame alone keeps its size)
+                SharedTransitionLayout(Modifier.size(if (turned) 914.dp else 411.dp, if (turned) 411.dp else 914.dp)) {
+                    Player(if (turned) NowPlayingPresentation.Landscape else NowPlayingPresentation.Phone)
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(3_000L)
+        rule.runOnIdle { turned = true }
+        val tops = mutableListOf<Float>()
+        repeat(60) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.runOnIdle { if (host.twoColumn) tops += host.lyricsTop }
+        }
+        assertTrue("the two columns were laid out", tops.isNotEmpty())
+        // (the swap scales in from 0.88 round the middle: at most a few dp off its place)
+        assertTrue("the lyrics were off their place: $tops", tops.all { abs(it - tops.last()) < 60f })
     }
 
     /** Every window that hosts Now Playing turns in place: recreated, it would play Focus's entry again. */

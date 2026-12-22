@@ -1151,19 +1151,23 @@ private const val HoldAtRest = 1e-4f
 internal fun FocusEntry.lyricReturnProgress(): Float =
     if (!outward || reduced) 0f else 1f - sstep(0.40, 1.0, e.toDouble()).toFloat()
 
-/** Each visible line lands on its counterpart. Offscreen lines follow the current one. */
+/**
+ * Each line lands on its row in the list. A line the list has no row for (Focus shows more of them where its type
+ * is smaller) goes with its neighbour toward the current one: following the current line, it was run over by it.
+ */
 internal inline fun focusReturnLines(
     lines: List<FocusLineState>,
     progress: Float,
     center: (Int) -> Float,
 ): List<FocusLineState> {
     if (progress <= 0f) return lines
-    val current = lines.firstOrNull { it.rel == 0 } ?: return lines
-    val delta = center(0) - current.yCenter
-    if (!delta.isFinite()) return lines
+    if (lines.none { it.rel == 0 }) return lines
+    if (!center(0).isFinite()) return lines
+    val moves = lines.associate { it.rel to center(it.rel) - it.yCenter }
     return lines.map { line ->
-        val target = center(line.rel)
-        val dy = (if (target.isFinite()) target - line.yCenter else delta) * progress
+        var rel = line.rel
+        while (rel != 0 && moves[rel]?.isFinite() != true) rel += if (rel > 0) -1 else 1
+        val dy = moves.getValue(rel) * progress
         line.copy(y = line.y + dy, yCenter = line.yCenter + dy, moving = true)
     }
 }

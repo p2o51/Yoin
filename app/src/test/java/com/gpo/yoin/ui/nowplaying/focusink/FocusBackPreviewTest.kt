@@ -58,6 +58,22 @@ class FocusBackPreviewTest {
         assertEquals(0f, alpha, 0f)
     }
 
+    /**
+     * Tablet check at 640 x 360 dp: the list ended after the next line, Focus showed two more; its rows further
+     * apart, that next line slid over the one after it on the way back.
+     */
+    @Test
+    fun linesTheListHasNoRowForKeepTheirDistanceOnTheWayBack() {
+        val order = lines.sortedBy { it.rel }
+        val rows = order.map { it.rel }.filter { it in -1..1 }.associateWith { 180f + it * 84f }
+        for (step in 1..10) {
+            val shifted = focusReturnLines(lines, step / 10f) { rows[it] ?: Float.NaN }.sortedBy { it.rel }
+            for ((above, below) in shifted.zipWithNext()) {
+                assertTrue("rel ${below.rel} came too near at $step", below.yCenter - above.yCenter >= 42f - 0.001f)
+            }
+        }
+    }
+
     @Test
     fun theListTakesOverOnlyAfterTheLinesHaveLanded() {
         for (i in 100 downTo 0) {
