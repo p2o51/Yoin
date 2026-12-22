@@ -128,7 +128,7 @@ fun focusLyricTap(
     fun bottom(l: FocusLineState) = l.y + metrics[l.index].heightDp * l.scale
     fun gap(l: FocusLineState) = max(max(l.y - y, y - bottom(l)), 0f)
     fun shown(l: FocusLineState) =
-        l.opacityIn * l.entryOp * (1f - l.soak) * focusLyricCut(y.coerceIn(l.y, bottom(l)), frame)
+        l.shown * (1f - l.soak) * focusLyricCut(y.coerceIn(l.y, bottom(l)), frame)
     val (seen, gone) = lines.filter { it.set == 0 && it.index in metrics.indices }.partition { shown(it) >= FocusTapSeen }
     val nearest = seen.minByOrNull { gap(it) } ?: return null
     if (gap(nearest) > (if (gone.any { gap(it) == 0f }) 0f else FocusTapReach)) return null

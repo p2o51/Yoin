@@ -358,9 +358,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     comp.f2("uCovShape", input.coverCorner, input.melt)
     comp.f1("uLyrAlpha", input.lyricsAlpha)
     val lf = input.frame
-    if (lf.edgeFade > 0f) {
-        comp.f2("uLyrTop", (lf.winTop - LyricTopFadeGap) * dn, LyricTopFade * dn * lf.edgeFade)
-    } else if (lf.topGone.isFinite()) {
+    if (lf.topGone.isFinite()) {
         comp.f2("uLyrTop", lf.topGone * dn, (lf.winTop - lf.topGone) * dn)
     } else {
         comp.f2("uLyrTop", -1e6f, 0f)
@@ -431,7 +429,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         if (count >= n) break
         // a line that can't show takes no slot (nor a line pass): YOI-47, the coming song's lines wait unseen
         // while the old ones dissolve — packed first, they pushed the leaving block out of the slots
-        if (l.opacityIn * l.entryOp <= 1e-4f) continue
+        if (l.shown <= 1e-4f) continue
         val slot = (if (l.set == 1) input.slotsOld(l.index) else input.slots(l.index)) ?: continue
         val metric = (if (l.set == 1) input.metricsOld else input.metrics).getOrNull(l.index) ?: continue
         val b = focusLineBox(l, metric, fr, dn)
@@ -452,7 +450,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         lb[o] = l.start
         lb[o + 1] = if (l.exitOn) 1f else 0f
         // the line's own opacity: its entry fade-in and how far it has surfaced while Focus comes in
-        lb[o + 2] = l.opacityIn * l.entryOp
+        lb[o + 2] = l.shown
         lb[o + 3] = (((l.index % 97) + 97) % 97) * 7.31f
         lc[o] = l.advX
         lc[o + 1] = l.advY
@@ -469,7 +467,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
 
 /** How far a line is there to be read, for its ground: whole a little before the line is, gone as it dries. */
 private fun focusSeen(l: FocusLineState): Float =
-    (2f * l.opacityIn * l.entryOp).coerceAtMost(1f) * (1f - sstep(0.0, 0.6, l.soak.toDouble()).toFloat())
+    (2f * l.shown).coerceAtMost(1f) * (1f - sstep(0.0, 0.6, l.soak.toDouble()).toFloat())
 
 /**
  * The ink's bed under the lyrics (dp): where it starts, where it is whole, and how much of it there is. It is whole
@@ -651,10 +649,18 @@ fun focusLyricCut(yDp: Float, frame: FocusLyricFrame): Float {
 /**
  * YOI-47 (51): the lyric column runs on down to just above the title and fades out toward it over a long
  * stretch — never a hard cut above the controls. (y where they are gone, how much, the fade's length; dp.)
+ * No mask where the lines fade each as a whole: phones, and beside a cover ([focusWholeLines]).
  */
 fun focusLyricCutLine(frame: FocusLyricFrame): FloatArray {
     // Keep a positive shader span even with zero mask strength (smoothstep requires distinct edges).
-    if (frame.wholePhraseEntry) return floatArrayOf(frame.winBottom, 0f, 1f)
+    if (frame.wholePhraseEntry || frame.edgeFade > 0f) return floatArrayOf(frame.winBottom, 0f, 1f)
+    val (end, fade) = focusLyricFadeLine(frame)
+    return floatArrayOf(end, 1f, fade)
+}
+
+/** The column's fade toward its foot (dp): where it ends, and its length. */
+internal fun focusLyricFadeLine(frame: FocusLyricFrame): FloatArray {
+    if (frame.wholePhraseEntry) return floatArrayOf(frame.winBottom, 1f)
     val end = frame.winBottom - 4f
     val win = frame.winBottom - frame.winTop
     // (a window of two lines — the big square cover's — keeps a short fade at the title: there is no room)
@@ -663,7 +669,7 @@ fun focusLyricCutLine(frame: FocusLyricFrame): FloatArray {
     // lines above them stay whole, those running on under them go faint toward the title (and dim further
     // while the controls show)
     val fade = if (frame.edgeFade > 0f) long else minOf(long, (end - (frame.row1 - FocusInkParams.LyricCutGap.toFloat())).coerceAtLeast(FocusLyricFadeMin))
-    return floatArrayOf(end, 1f, fade)
+    return floatArrayOf(end, fade)
 }
 
 /** The long fade toward the title: this share of the window, within these bounds (dp). */
@@ -674,7 +680,7 @@ const val FocusLyricFadeMax = 260f
 /** Below this window height (dp) the column has only its two lines' room: no long fade. */
 const val FocusLongFadeMinWindow = 220f
 
-/** The two-column window's top edge: the lyrics are gone this far (dp) above its top, over [LyricTopFade] dp. */
+/** The two-column window's top edge: a line starting there is gone this far (dp) above its top, over [LyricTopFade] dp. */
 const val LyricTopFadeGap = 64f
 const val LyricTopFade = 56f
 

@@ -185,6 +185,14 @@ class FocusInkTransportClearanceTest {
         if (!twoColumn) {
             assertNoSlicedLine("$width x $height", clock, metrics, geo.frame)
             assertNoSlicedLineWhileMoving("$width x $height", clock, metrics, geo.frame)
+        } else {
+            for (rows in listOf(1, 2, 3, 4)) {
+                // (every line as long, and long ones among short ones)
+                val row = metrics.minOf { it.heightDp }
+                val tall = metrics.mapIndexed { i, m -> m.copy(heightDp = row * if (i % 3 == 1) 1 else rows) }
+                assertColumnEndsBetweenLines("$width x $height, $rows rows", clock, tall, geo.frame, height.toFloat())
+            }
+            assertColumnEndsBetweenLines("$width x $height", clock, metrics, geo.frame, height.toFloat())
         }
         val pad = FocusInkParams.Pad.toFloat()
         for (shown in listOf(0f, 1f)) for (i in longLines.indices) {
@@ -230,7 +238,7 @@ class FocusInkTransportClearanceTest {
     private fun assertEveryLineTakesItsTap(what: String, lines: List<FocusLineState>, metrics: List<FocusLineMetric>, frame: FocusLyricFrame) {
         fun tap(x: Float, y: Float) = focusLyricTap(lines, metrics, frame, x, y) { it * 5_000L }
         fun foot(l: FocusLineState) = l.y + metrics[l.index].heightDp * l.scale
-        fun seen(l: FocusLineState, y: Float) = l.opacityIn * (1f - l.soak) * focusLyricCut(y, frame)
+        fun seen(l: FocusLineState, y: Float) = l.opacityIn * l.edge * (1f - l.soak) * focusLyricCut(y, frame)
         val inSight = lines.filter { seen(it, it.y) > 0.5f }
         assertTrue("$what: the current line is in sight", inSight.any { it.rel == 0 })
         for (l in inSight) {
@@ -318,6 +326,57 @@ class FocusInkTransportClearanceTest {
         while (at < clock.lineCount - 1f) {
             for (shown in listOf(0.3f, 0.6f, 1f)) check("dragged to $at", focusLineStates(clock, metrics, frame, at.toDouble(), controlsShown = shown, scroll = at), shown)
             at += 0.03f
+        }
+    }
+
+    /**
+     * Beside a cover the column ends between lines: no pixel mask is left there, and whatever shows of a line, all
+     * its rows show alike and stand inside the column — at rest, through every scroll, a tap's glide, a drag of the
+     * progress bar, and lines carried on by a track change. The rule reads only the frame it draws in, so a turn keeps it.
+     */
+    private fun assertColumnEndsBetweenLines(what: String, clock: FocusSongClock, metrics: List<FocusLineMetric>, frame: FocusLyricFrame, height: Float) {
+        assertTrue("$what: a window ${frame.winTop}..${frame.winBottom} in $height", frame.winTop > 0f && frame.winBottom <= height)
+        var y = 0f
+        while (y < height) {
+            assertEquals("$what: a mask across the rows at $y", 1f, focusLyricCut(y, frame), 0f)
+            y += 2f
+        }
+        val room = frame.winBottom - frame.winTop
+        fun check(at: String, lines: List<FocusLineState>, settled: Boolean = false) {
+            for (l in lines) {
+                val h = metrics[l.index].heightDp * l.scale
+                if (l.rel == 0 && settled && metrics[l.index].heightDp < room) {
+                    assertEquals("$what, $at: the current line ${l.index} is whole", 1f, l.shown, 0.001f)
+                }
+                if (l.shown * (1f - l.soak) < 0.02f || metrics[l.index].heightDp > room) continue
+                assertTrue("$what, $at: line ${l.index} (${l.shown}) runs to ${l.y + h}, past ${frame.winBottom}", l.y + h <= frame.winBottom + 0.01f)
+                assertTrue("$what, $at: line ${l.index} (${l.shown}) starts at ${l.y}, over the window's top", l.y >= 0f)
+            }
+        }
+        for (tick in 0 until clock.lineCount * 5 * 30) {
+            val t = tick / 30.0
+            check("$t", focusLineStates(clock, metrics, frame, t), settled = t % 5.0 > 3.0)
+        }
+        val from = 4
+        for (to in listOf(1, from - 1, from + 1, from + 3)) {
+            val before = focusLineStates(clock, metrics, frame, clock.startSec(from) + 2.5)
+            val settled = focusLineStates(clock, metrics, frame, clock.startSec(to) + 2.5, true).associate { it.index to it.y }
+            val ix = FocusInkInteractions()
+            ix.seek(before, metrics, frame, from, to, { settled[it] }, false)
+            for (tick in 0..60) {
+                val lines = focusLineStates(clock, metrics, frame, clock.startSec(to) + tick / 60.0, whole = false)
+                check("tapped $to, frame $tick", focusWholeLines(focusSeekLines(lines, ix.seek), metrics, frame, 0f))
+                ix.step(1 / 60.0, true)
+            }
+        }
+        var at = 0f
+        while (at < clock.lineCount - 1f) {
+            check("dragged to $at", focusLineStates(clock, metrics, frame, at.toDouble(), scroll = at))
+            at += 0.03f
+        }
+        for (carried in listOf(-120f, -40f, 40f, 120f)) {
+            val lines = focusLineStates(clock, metrics, frame, clock.startSec(from) + 2.5, whole = false).map { it.copy(y = it.y + carried) }
+            check("carried by $carried", focusWholeLines(lines, metrics, frame, 0f))
         }
     }
 

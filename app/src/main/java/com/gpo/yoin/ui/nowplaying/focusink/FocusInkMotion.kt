@@ -158,9 +158,14 @@ data class FocusLineState(
     val arrival: Float = 0f,
     /** Entering Focus: how far this line has surfaced out of the ink (1 = settled; [focusEntryLines]). */
     val entryOp: Float = 1f,
+    /** Beside a cover: how far this line, all its rows, has faded toward the column's top or foot ([focusWholeLines]). */
+    val edge: Float = 1f,
     /** 0: the song's own lines (its glyph atlas); 1: the song before's, leaving in a track change ([FocusLyricSwap]). */
     val set: Int = 0,
-)
+) {
+    /** How much of the line shows, but for its drying ([soak]). */
+    val shown: Float get() = opacityIn * entryOp * edge
+}
 
 /**
  * R3's tone by distance [d] from the line after the current one, as the prototype's steps (.05 up to
@@ -262,7 +267,7 @@ private class FocusLyricStack(private val n: Int, private val metrics: List<Focu
             // (its last row resting where the column's fade begins: whole, as Now Playing's last line rests above
             // its list's bottom fade)
             // (and where the controls sit over the column, above them: whole whether they show or not)
-            val fadeAt = focusLyricCutLine(frame).let { it[0] - it[2] }
+            val fadeAt = focusLyricFadeLine(frame).let { it[0] - it[1] }
             val aboveControls = if (frame.edgeFade > 0f) Float.MAX_VALUE else frame.row1 - (FocusInkParams.LyricCutGap + FocusInkParams.LyricCutFade).toFloat()
             val winEnd = minOf(fadeAt, frame.winBottom - FocusEndTail, aboveControls).coerceAtLeast(frame.winTop + oneRow)
             var shift = focusEndShift(frame.winTop, winEnd, out[currentSlot], out[endK] + h(n - 1))
@@ -569,9 +574,10 @@ fun focusLineStates(
 }
 
 /**
- * A single column's lines where they are drawn, after every move (the scroll, a seek's glide, a track change): a
- * line that would cross the shown controls' edge, or run up onto the cover, fades as a whole and is never sliced
- * through its glyphs. It is gone before the controls have come in over it, and back only as they leave.
+ * The lines where they are drawn, after every move (the scroll, a seek's glide, a track change). In a single
+ * column a line that would cross the shown controls' edge, or run up onto the cover, fades as a whole and is never
+ * sliced through its glyphs. It is gone before the controls have come in over it, and back only as they leave.
+ * Beside a cover the column's own ends do the same ([focusColumnEdge]).
  */
 fun focusWholeLines(
     lines: List<FocusLineState>,
@@ -579,7 +585,9 @@ fun focusWholeLines(
     frame: FocusLyricFrame,
     controlsShown: Float,
 ): List<FocusLineState> {
-    if (frame.edgeFade > 0f) return lines
+    if (frame.edgeFade > 0f) {
+        return lines.map { l -> metrics.getOrNull(l.index)?.let { l.copy(edge = focusColumnEdge(l, it, frame)) } ?: l }
+    }
     val limit = frame.row1 - FocusInkParams.LyricCutGap.toFloat()
     fun gate(end: Double) = if (limit.isFinite()) sstep(0.0, end, controlsShown.toDouble()) else 0.0
     val gate = gate(FocusControlsGate)
@@ -605,6 +613,35 @@ fun focusWholeLines(
         if (k >= 1.0) l else l.copy(opacityIn = (l.opacityIn * k).toFloat())
     }
 }
+
+/**
+ * How much of [line] the two-column window's ends leave: its long fade toward the foot, taken where the last row
+ * stands and laid over the whole line, so a wrapped line whose last row has no room goes with it; and at the top
+ * the same by the first row. The current line keeps out of the long fades: it is there once all of it is in the
+ * window, whose top it may stand a gap over (the stack lifts it for its last row's sake).
+ */
+private fun focusColumnEdge(line: FocusLineState, metric: FocusLineMetric, frame: FocusLyricFrame): Float {
+    val height = metric.heightDp * line.scale
+    val foot = line.y + height
+    val inside = sstep(0.0, FocusEdgeIn.toDouble(), (frame.winBottom - foot).toDouble())
+    val (gone, length) = focusLyricFadeLine(frame)
+    val lastRow = foot - minOf(height, (FocusInkParams.FsActive * FocusInkParams.LineHeight).toFloat() * line.scale) / 2
+    val down = 1 - sstep((gone - length).toDouble(), gone.toDouble(), lastRow.toDouble())
+    val top = (frame.winTop - LyricTopFadeGap).coerceAtLeast(0f)
+    val up = sstep(top.toDouble(), (top + LyricTopFade).coerceAtMost(frame.winTop).toDouble(), line.y.toDouble())
+    val other = down * inside * up
+    // (one taller than the window has nowhere to be whole: it stays)
+    val sung = if (metric.heightDp > frame.winBottom - frame.winTop) {
+        1.0
+    } else {
+        val whole = (frame.winTop - FocusInkParams.Gap.toFloat() - 2f).coerceAtLeast(top + 1f)
+        inside * sstep(top.toDouble(), whole.toDouble(), line.y.toDouble())
+    }
+    return (other + (sung - other) * line.cur).toFloat()
+}
+
+/** A line is wholly there this far (dp) inside the column's foot: less than the current one always rests from it. */
+private const val FocusEdgeIn = 8f
 
 /** The new line is the main disturbance. Older ink diffuses more gently above it. */
 fun focusStirs(
