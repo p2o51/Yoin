@@ -22,6 +22,7 @@ import '../nowplaying/now_playing_view_model.dart';
 import '../nowplaying/nowplaying_strings.dart';
 import '../nowplaying/playhead_clock.dart';
 import '../nowplaying/stage_tabs.dart';
+import '../platform/browser/url_opener.dart';
 import '../playback/playback_controller.dart';
 import '../playback/playhead.dart';
 import '../settings/settings_screen.dart' show openSettings;
@@ -82,7 +83,11 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
   @override
   void initState() {
     super.initState();
-    _barHeight = SpringValue(vsync: this, initial: NowPlayingNoteTokens.barIdleHeight, spring: YoinSprings.defaultSpatial);
+    _barHeight = SpringValue(
+      vsync: this,
+      initial: NowPlayingNoteTokens.barIdleHeight,
+      spring: YoinSprings.defaultSpatial,
+    );
     if (widget.writeRequest > 0) _write();
     WidgetsBinding.instance.addPostFrameCallback((_) => _opened(widget.page));
   }
@@ -301,6 +306,7 @@ class _AboutPage extends ConsumerWidget {
     final strings = NowPlayingStrings.of(context);
     final say = ref.read(playbackControllerProvider.notifier).showMessage;
     final track = state.track;
+    final genius = geniusSearchUrl(track.title ?? '', track.artist);
     void onNavigator(void Function(BuildContext navigator) open) {
       final navigator = appNavigatorKey.currentContext;
       if (navigator != null) open(navigator);
@@ -312,6 +318,7 @@ class _AboutPage extends ConsumerWidget {
       onOpenSettings: () => onNavigator(openSettings),
       credits: state.lyricCredits,
       facts: AboutSourceFacts.of(track),
+      onOpenGenius: genius == null ? null : () => unawaited(ref.read(urlOpenerProvider).open(Uri.parse(genius))),
       actions: AboutEntryActions(
         regenerating: about.regenerating,
         canManage: () => track.albumId != null,

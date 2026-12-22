@@ -186,7 +186,7 @@ abstract final class NeoDbVoicesParsing {
   ];
 
   /// "A, B & C feat. D" → "A", "B", "C", "D", as written.
-  static List<String> _artistNames(String? artistName) => [
+  static List<String> artistNames(String? artistName) => [
     for (final part in (artistName ?? '').split(_artistSplit))
       if (part.trim().isNotEmpty) part.trim(),
   ];
@@ -558,7 +558,7 @@ abstract final class ElsewhereLinksParsing {
   /// Null without an artist: a title alone ("Museum") names too many albums.
   static String? musicBrainzQuery(String albumName, String? artist) {
     final title = NeoDbVoicesParsing.withoutTrailingBrackets(albumName);
-    final names = NeoDbVoicesParsing._artistNames(artist);
+    final names = NeoDbVoicesParsing.artistNames(artist);
     if (title.trim().isEmpty || names.isEmpty) return null;
     return 'releasegroup:${_phrase(title)} AND artist:${_phrase(names.first)}';
   }

@@ -508,6 +508,10 @@ abstract final class NowPlayingAboutTokens {
   static const double paragraphGap = 6;
   static const double paragraphInset = 4;
 
+  /// The link at the end of the review: the gap over it, the pointer wash's corner.
+  static const double linkGap = 8;
+  static const double linkCorner = 8;
+
   /// The expanded pane: top padding, bottom room under the Ask bar, the scroll's bottom fade.
   static const double paneTop = 8;
   static const double paneBottom = 96;
