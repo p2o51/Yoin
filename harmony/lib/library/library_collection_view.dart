@@ -1257,7 +1257,10 @@ class _SongCell extends ConsumerWidget {
           ? null
           : SeamFade(
               fontSize: text.bodySmall?.fontSize ?? 12,
-              child: MetaLine(groups: [if (artist.isNotEmpty) MetaPlain(artist), if (album.isNotEmpty) MetaMuted(album)]),
+              child: MetaLine(
+                overflow: MetaOverflow.share,
+                groups: [if (artist.isNotEmpty) MetaPlain(artist), if (album.isNotEmpty) MetaMuted(album)],
+              ),
             ),
       trailing: duration.isEmpty
           ? null

@@ -824,6 +824,13 @@ abstract final class MetaLineTokens {
 
   /// A Stat's unit (and a muted group) at this alpha of the ink.
   static const double mutedAlpha = 0.6;
+
+  /// Sharing a line (MetaOverflow.share), the narrowest a later group is drawn before it drops (MetaShareMinWidth).
+  static const double shareMinWidth = 40;
+
+  /// The first text group's part of a shared line, against each later one's (ShareLeadWeight / ShareTrailWeight).
+  static const int shareLeadWeight = 3;
+  static const int shareTrailWeight = 2;
 }
 
 /// An album's version tag after its name (component/AlbumVersionTitle.kt).
