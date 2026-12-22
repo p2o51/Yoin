@@ -114,6 +114,8 @@ data class FocusLyricFrame(
      * lines as fit"); the transport's cut still clears the controls while they show.
      */
     val emergeAt: Float = Float.NaN,
+    /** How long (dp) the dimming over the shown controls takes to come in: shorter where the current line sits close. */
+    val dimFade: Float = FocusInkParams.LyricCutFade.toFloat(),
     /** Admit a complete phrase through its own ink animation instead of masking its bottom rows. */
     val wholePhraseEntry: Boolean = false,
     /** The cover's foot (dp) where the lyrics run under it: a leaving line is gone there, whole at [winTop]. NaN = no edge. */
@@ -215,32 +217,20 @@ fun FocusSongClock.lineAt(nowSec: Double): Int {
     return ans
 }
 
-/**
- * The prototype's pass 1: where every lyric line sits and what it is doing at song time [nowSec].
- * [metrics] per line; [reducedMotion] = a static frame (no glides, every exit already gone).
- */
-fun focusLineStates(
-    clock: FocusSongClock,
-    metrics: List<FocusLineMetric>,
-    frame: FocusLyricFrame,
-    nowSec: Double,
-    reducedMotion: Boolean = false,
-    track: FocusTrackPhase = FocusTrackPhase.None,
-): List<FocusLineState> {
-    val n = clock.lineCount
-    if (n == 0 || metrics.size < n) return emptyList()
+/** Where the lines rest around each current line: the window's stack, memoised per current line. */
+private class FocusLyricStack(private val n: Int, private val metrics: List<FocusLineMetric>, private val frame: FocusLyricFrame) {
     val sR = (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat()
     val g = FocusInkParams.Gap.toFloat()
-    val oneRow = (FocusInkParams.FsActive * FocusInkParams.LineHeight).toFloat()
+    private val oneRow = (FocusInkParams.FsActive * FocusInkParams.LineHeight).toFloat()
     fun hdp(i: Int) = if (i in 0 until n) metrics[i].heightDp else oneRow
     val currentSlot = frame.history + 1 // slot zero is the line dissolving above the window
-    val stackSpan = currentSlot + 13
+    val span = currentSlot + 13
     // Tops through c+12 when line c is current (NaN = not in the window); a few float
     // arrays per frame instead of boxed maps, memoised per c (the entry lookback asks again)
-    val memo = HashMap<Int, FloatArray>(8)
-    val shifts = HashMap<Int, Float>(8)
+    private val memo = HashMap<Int, FloatArray>(8)
+    private val shifts = HashMap<Int, Float>(8)
     fun stackAt(c: Int): FloatArray = memo.getOrPut(c) {
-        val out = FloatArray(stackSpan) { Float.NaN }
+        val out = FloatArray(span) { Float.NaN }
         val y0 = frame.winTop
         fun h(i: Int) = hdp(i) * if (i == c) 1f else sR
         var y = y0
@@ -253,7 +243,7 @@ fun focusLineStates(
         }
         // Long wrapped history may extend into the top fade, never push the current line off screen.
         val overflow = (y + h(c) + g - frame.winBottom).coerceAtLeast(0f).coerceAtMost(y - y0)
-        if (frame.history > 1 && overflow > 0f) {
+        if (frame.edgeFade > 0f && overflow > 0f) {
             for (slot in 1 until currentSlot) out[slot] -= overflow
             y -= overflow
         }
@@ -267,7 +257,7 @@ fun focusLineStates(
         // YOI-47 (51): the end of the song as Now Playing's list ends it (lyricsEndClampScrollOffsetPx): once
         // the last line is in the window the lines stop where it ends, and the sung line walks on down
         val endK = n - 1 - c + currentSlot
-        if (endK in currentSlot until stackSpan && !out[endK].isNaN() && !out[currentSlot].isNaN()) {
+        if (endK in currentSlot until span && !out[endK].isNaN() && !out[currentSlot].isNaN()) {
             // (its last row resting where the column's fade begins: whole, as Now Playing's last line rests above
             // its list's bottom fade)
             // (and where the controls sit over the column, above them: whole whether they show or not)
@@ -277,7 +267,7 @@ fun focusLineStates(
             var shift = focusEndShift(frame.winTop, winEnd, out[currentSlot], out[endK] + h(n - 1))
             // and never lower than the song's first line sits at its start (a list can't scroll above its top)
             val firstK = currentSlot - c
-            if (firstK in 0 until stackSpan && !out[firstK].isNaN()) {
+            if (firstK in 0 until span && !out[firstK].isNaN()) {
                 val natural = frame.winTop + oneRow * sR + g
                 shift = minOf(shift, (natural - out[firstK]).coerceAtLeast(0f))
             }
@@ -290,9 +280,109 @@ fun focusLineStates(
         stackAt(c)
         return shifts[c] ?: 0f
     }
+
+    /** The current line [c]'s top and bottom at rest, or null before the song's first line. */
+    fun current(c: Int): ClosedFloatingPointRange<Float>? {
+        if (c !in 0 until n) return null
+        val top = stackAt(c)[currentSlot]
+        return if (top.isNaN()) null else top..top + hdp(c)
+    }
+}
+
+/**
+ * Room for the whole current line in a single column: over the title at ease, over the controls while they
+ * show. Where it would run past, the lines go up by [lift]; the line before, by then over the cover, steps
+ * away ([drop] 0..1); and where even that leaves no room the cover's foot gives way ([coverGive], dp). All
+ * zero where the line is whole anyway. [dimFade]: how gently the dimming over the controls may come in ([FocusLyricFrame.dimFade]).
+ */
+data class FocusLineRoom(val lift: Float = 0f, val drop: Float = 0f, val coverGive: Float = 0f, val dimFade: Float = DimFade) {
+    fun toward(other: FocusLineRoom, t: Float) = FocusLineRoom(
+        lift + (other.lift - lift) * t,
+        drop + (other.drop - drop) * t,
+        coverGive + (other.coverGive - coverGive) * t,
+        dimFade + (other.dimFade - dimFade) * t,
+    )
+
+    /** One step of the glide to [target] (the share [k] of what is left), landing on it. */
+    fun glide(target: FocusLineRoom, k: Float): FocusLineRoom {
+        val next = toward(target, k)
+        val left = maxOf(abs(target.lift - next.lift), abs(target.coverGive - next.coverGive), abs(target.dimFade - next.dimFade))
+        return if (left < 0.25f && abs(target.drop - next.drop) < 0.01f) target else next
+    }
+
+    companion object {
+        internal val DimFade = FocusInkParams.LyricCutFade.toFloat()
+        val None = FocusLineRoom()
+    }
+}
+
+/** The dimming over the controls comes in over at least this much (dp), right under a current line set close to them. */
+const val FocusDimFadeMin = 6f
+
+/** A current line may reach this far (share) into the fade toward the title and still read as whole. */
+private const val FocusCutReach = 0.25f
+
+private fun FocusLyricStack.room(c: Int, frame: FocusLyricFrame, controlsShown: Float): FocusLineRoom {
+    // (two columns: the controls sit beside the lyrics, and the window keeps its own overflow)
+    if (frame.edgeFade > 0f || !frame.row1.isFinite()) return FocusLineRoom.None
+    val line = current(c) ?: return FocusLineRoom.None
+    // as high as a line goes without running onto the cover
+    val highest = if (frame.topGone.isFinite()) frame.topGone + FocusLeaveFade else frame.winTop
+    val slack = (frame.winTop - highest).coerceAtLeast(0f)
+    fun under(limit: Float): FocusLineRoom {
+        val lift = line.endInclusive - limit
+        if (lift <= 0f) return FocusLineRoom.None
+        val drop = sstep(slack.toDouble(), (slack + g).toDouble(), lift.toDouble()).toFloat()
+        return FocusLineRoom(lift, drop, (highest - (line.start - lift)).coerceAtLeast(0f))
+    }
+    val cut = focusLyricCutLine(frame)
+    val ease = under(cut[0] - cut[2] * (1f - FocusCutReach))
+    if (controlsShown <= 0f) return ease
+    val gone = frame.row1 - FocusInkParams.LyricCutGap.toFloat()
+    val over = under(minOf(gone - FocusDimFadeMin, cut[0] - cut[2] * (1f - FocusCutReach)))
+    val fade = (gone - (line.endInclusive - over.lift)).coerceIn(FocusDimFadeMin, FocusLineRoom.DimFade)
+    return ease.toward(over, controlsShown).copy(dimFade = fade)
+}
+
+/** [FocusLineRoom] for the line playing at [nowSec], with the controls showing by [controlsShown]. */
+fun focusLineRoom(
+    clock: FocusSongClock,
+    metrics: List<FocusLineMetric>,
+    frame: FocusLyricFrame,
+    nowSec: Double,
+    controlsShown: Float,
+): FocusLineRoom {
+    val n = clock.lineCount
+    if (n == 0 || metrics.size < n) return FocusLineRoom.None
+    return FocusLyricStack(n, metrics, frame).room(clock.lineAt(nowSec), frame, controlsShown)
+}
+
+/**
+ * The prototype's pass 1: where every lyric line sits and what it is doing at song time [nowSec].
+ * [metrics] per line; [reducedMotion] = a static frame (no glides, every exit already gone); [controlsShown]
+ * 0..1 = how much the controls show over the column ([FocusLineRoom]).
+ */
+fun focusLineStates(
+    clock: FocusSongClock,
+    metrics: List<FocusLineMetric>,
+    frame: FocusLyricFrame,
+    nowSec: Double,
+    reducedMotion: Boolean = false,
+    track: FocusTrackPhase = FocusTrackPhase.None,
+    controlsShown: Float = 0f,
+): List<FocusLineState> {
+    val n = clock.lineCount
+    if (n == 0 || metrics.size < n) return emptyList()
+    val stack = FocusLyricStack(n, metrics, frame)
+    val sR = stack.sR
+    val g = stack.g
+    val currentSlot = stack.currentSlot
+    fun hdp(i: Int) = stack.hdp(i)
+    fun stackAt(c: Int) = stack.stackAt(c)
+    fun shiftAt(c: Int) = stack.shiftAt(c)
     fun FloatArray.at(c: Int, i: Int): Float {
         val k = i - c + currentSlot
-        return if (k in 0 until stackSpan) this[k] else Float.NaN
+        return if (k in 0 until stack.span) this[k] else Float.NaN
     }
     val idx = clock.lineAt(nowSec)
     fun since(k: Int): Double = if (k < 0) nowSec + 1e3 else nowSec - clock.startSec(k.coerceAtMost(n - 1))
@@ -311,6 +401,8 @@ fun focusLineStates(
     val a = stackAt(idx - 1)
     val b = stackAt(idx)
     val ca = idx - 1
+    // the whole current line keeps its room, moving over with the scroll
+    val lift = stack.room(ca, frame, controlsShown).toward(stack.room(idx, frame, controlsShown), e.toFloat()).lift
     val xd = FocusInkParams.ExitDur
     val emerge = if (frame.emergeAt.isNaN()) frame.row1 + FocusInkParams.Emerge.toFloat() else frame.emergeAt
     val out = ArrayList<FocusLineState>(16)
@@ -412,6 +504,8 @@ fun focusLineStates(
             advX = frame.dir * FocusInkParams.EnDrift * enP
             advY = 16 * enP
         }
+        if (rel < 0) opIn *= 1 - stack.room(i + 1, frame, controlsShown).drop * (if (rel == -1) e else 1.0)
+        y -= lift
         val yc = y + hdp(i) * sc.toFloat() / 2
         val pos = (i - (idx - 1 + e)).toFloat()
         val tone = focusTone(abs(pos - 1), cur.toFloat(), frame.edgeFade)

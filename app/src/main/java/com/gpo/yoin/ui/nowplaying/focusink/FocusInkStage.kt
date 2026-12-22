@@ -149,6 +149,9 @@ class FocusInkHost {
     /** The ink lyrics' column (dp): left edge and width. NaN = the stage's own phone rule. */
     var lyricColumn by mutableStateOf(Float.NaN to Float.NaN)
 
+    /** The column width (dp) the lyric type is sized for, where the lines run wider than it; NaN = [lyricColumn]'s. */
+    var lyricTypeColumn by mutableFloatStateOf(Float.NaN)
+
     /** Root px, written on layout, read per frame (plain fields: no recomposition per frame). */
     var controlsTop = Float.NaN
     var titleTop = Float.NaN
@@ -381,7 +384,8 @@ fun FocusInkStage(
     }.coerceAtLeast(120f)
     state.lyricWidthDp = lyricWidthDp
     val portraitPhone = !host.twoColumn && window.height > window.width && screenWidthDp < FocusSpineMinWindow
-    val activeSizeDp = (focusActiveSize(lyricWidthDp, portraitPhone) * density.fontScale).toFloat()
+    val typeColumnDp = host.lyricTypeColumn.takeIf { !host.twoColumn && it.isFinite() } ?: lyricWidthDp
+    val activeSizeDp = (focusActiveSize(typeColumnDp, portraitPhone) * density.fontScale).toFloat()
     val fonts = LocalFontFamilyResolver.current
     val currentFace = remember(fonts) {
         fonts.resolve(GoogleSansFlexRounded, FontWeight.SemiBold).value as? Typeface ?: Typeface.DEFAULT_BOLD
@@ -1472,6 +1476,16 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         } else {
             geo.frame
         }
+        // the whole current line's room, over the title at ease and over the controls while they show: the
+        // lines take it themselves (focusLineStates), the cover's foot and the masks glide after them
+        val roomK = if (reduced || e <= 0.001f) 1f else 1f - kotlin.math.exp(-dt.toFloat() / CutGlideSec)
+        fun roomAt(shown: Float) = lyricsNow?.let { focusLineRoom(it, it.metrics, frame, songSec, shown) } ?: FocusLineRoom.None
+        val easeTarget = roomAt(0f)
+        val overTarget = roomAt(1f)
+        roomEase = roomEase.glide(easeTarget, roomK)
+        roomOver = roomOver.glide(overTarget, roomK)
+        val room = roomEase.toward(roomOver, host.controlsShown)
+        val drawFrame = frame.withRoom(room)
         val rest = handoff.restCover ?: appCover ?: geo.coverFull
         // YOI-47: without lyrics (or none yet) the centred composition — the cover where the app's own cover
         // settles. Late lyrics shift it back as the layout eases (lyricsLaid).
@@ -1488,7 +1502,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val fullHeight = (1f - host.controlsShown) * pose
         val full = when {
             floatAt != null -> lerpRect(geo.coverFull, floatAt, absent)
-            inset > 0f -> geo.coverFull.copyOf().apply { this[1] += inset }
+            inset > 0f || room.coverGive > 0f -> focusCoverGiving(geo.coverFull, inset, room.coverGive)
             else -> geo.coverFull
         }
         val layout = when {
@@ -1599,7 +1613,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val enLines = arrivalEntry(lyr, shownAtlas != null, e, en, dt, reduced || swapIn)
         val travel = (frame.winBottom - frame.winTop) * FocusLyricSwap.Travel
         val ownLines = if (lyr != null && lyr.lineCount > 0) {
-            val live = focusLineStates(lyr, lyr.metrics, frame, songAt, reduced)
+            val live = focusLineStates(lyr, lyr.metrics, frame, songAt, reduced, controlsShown = host.controlsShown)
             val lines = if (returnProgress > 0f) {
                 focusReturnLines(live, returnProgress) { rank ->
                     dp(host.listLineCenterPx?.invoke(rank) ?: Float.NaN, origin.y)
@@ -1627,7 +1641,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val leavingLines = if (oldSet != null && swap.leaving && !layerRoute) {
             val lift = travel * swap.dir * swap.outLift()
             val alpha = swap.outAlpha()
-            focusLineStates(oldSet, oldSet.metrics, frame, swap.oldSec, reduced)
+            focusLineStates(oldSet, oldSet.metrics, frame, swap.oldSec, reduced, controlsShown = host.controlsShown)
                 .map { it.copy(y = it.y - lift, yCenter = it.yCenter - lift, entryOp = it.entryOp * alpha, moving = true, set = 1) }
         } else {
             emptyList()
@@ -1689,7 +1703,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             host.portraitInsetFraction != quietInset || (absent > 0f && absent < 1f)
         val moving = stageMoving || change.on || poolIn < 1f || ix.active || ix.seek != null || ix.reducedFade < 1f ||
             !arriveT.isNaN() || !likeT.isNaN() || swap.leaving || (lyr != null && swap.entering(lyr.key)) ||
-            cutK != cutTarget.k || cutF != cutTarget.f ||
+            cutK != cutTarget.k || cutF != cutTarget.f || roomEase != easeTarget || roomOver != overTarget ||
             lines.any { it.entry > 0f || (it.rel == 0 && it.cur < 0.999f) || (it.exitOn && it.soak < 0.5f) }
         val gap = when {
             uncapped || stageMoving -> 0L
@@ -1715,7 +1729,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         // two columns, where they sit beside them)
         val controlsShown = if (host.twoColumn) 0f else host.controlsShown
         val sig = (
-            (signature(ft, songAt, e, poolMix, poolIn, change, cover, lines.size, shownAtlas, a, dark, frame.row1, frame.winTop) * 31 + controlsShown.toBits()) * 31 +
+            (signature(ft, songAt, e, poolMix, poolIn, change, cover, lines.size, shownAtlas, a, dark, drawFrame.row1, drawFrame.winTop) * 31 + controlsShown.toBits()) * 31 +
                 likeT.hashCode()
             ) * 31 + (coverCut.k.toBits() * 31 + coverCut.f.toBits())
         if (sig == lastSig && !poolDue && !owed) return false
@@ -1730,7 +1744,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             coverSizeA = (coverA.art?.width ?: 1).toFloat() to (coverA.art?.height ?: 1).toFloat(),
             coverSizeB = (coverB.art?.width ?: 1).toFloat() to (coverB.art?.height ?: 1).toFloat(),
             edge = a.edge, coverTopLuminance = a.topLuminance, track = change, trackSeed = trackSeed,
-            frame = frame, lines = if (shownAtlas == null) leavingLines else lines,
+            frame = drawFrame, lines = if (shownAtlas == null) leavingLines else lines,
             metrics = lyr?.metrics.orEmpty(), slots = { shownAtlas?.slot(it) },
             metricsOld = oldSet?.metrics.orEmpty(), slotsOld = { swap.oldAtlas?.slot(it) },
             stirs = entryStirs(if (lyr != null && !reduced) focusStirs(ownLines, lyr.metrics, frame, change.on) else emptyList(), en, cover, change.on),
@@ -1857,6 +1871,10 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     private var cutF = Float.NaN
     private var cutArt: FocusTrackArt? = null
     private var cutValue = FocusCoverCut.Full
+
+    // the current line's room at ease and over the controls, gliding from line to line
+    private var roomEase = FocusLineRoom.None
+    private var roomOver = FocusLineRoom.None
 
     private fun coverCutFor(a: FocusTrackArt, lay: FocusInkLayout, full: FloatArray, lyricLeft: Float): FocusCoverCut {
         // only where the cover's right edge runs into the pool beside it (two columns, the big cover)

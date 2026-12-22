@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.player.PlayMode
@@ -21,13 +22,18 @@ import com.gpo.yoin.ui.nowplaying.focusink.FocusSongClock
 import com.gpo.yoin.ui.nowplaying.focusink.FocusSpineMinWindow
 import com.gpo.yoin.ui.nowplaying.focusink.FocusTextMeasure
 import com.gpo.yoin.ui.nowplaying.focusink.focusActiveSize
+import com.gpo.yoin.ui.nowplaying.focusink.focusCoverGiving
 import com.gpo.yoin.ui.nowplaying.focusink.focusLayoutLines
 import com.gpo.yoin.ui.nowplaying.focusink.focusLineBox
+import com.gpo.yoin.ui.nowplaying.focusink.focusLineRoom
 import com.gpo.yoin.ui.nowplaying.focusink.focusLineStates
 import com.gpo.yoin.ui.nowplaying.focusink.focusLyricCut
 import com.gpo.yoin.ui.nowplaying.focusink.focusStageGeometry
+import com.gpo.yoin.ui.nowplaying.focusink.focusWideLyricWidth
+import com.gpo.yoin.ui.nowplaying.focusink.withRoom
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -69,6 +75,152 @@ class FocusInkTransportClearanceTest {
         check(411, 914, NowPlayingPresentation.Phone, enlarged = false)
     }
 
+    @Test
+    @Config(qualifiers = "w360dp-h640dp")
+    fun should_keepTheCurrentLineWhole_when_aSmallPhone() = checkCurrentLine(360, 640, NowPlayingPresentation.Phone)
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp")
+    fun should_keepTheCurrentLineWhole_when_aPhone() = checkCurrentLine(411, 914, NowPlayingPresentation.Phone)
+
+    @Test
+    @Config(qualifiers = "w448dp-h997dp")
+    fun should_keepTheCurrentLineWhole_when_aLargePhone() = checkCurrentLine(448, 997, NowPlayingPresentation.Phone)
+
+    @Test
+    @Config(qualifiers = "w417dp-h800dp")
+    fun should_keepTheCurrentLineWhole_when_aThirdOfATablet() = checkCurrentLine(417, 800, NowPlayingPresentation.Phone)
+
+    @Test
+    @Config(qualifiers = "w600dp-h960dp")
+    fun should_keepTheCurrentLineWhole_when_aSmallTablet() = checkCurrentLine(600, 960, NowPlayingPresentation.Enlarged)
+
+    @Test
+    @Config(qualifiers = "w635dp-h800dp")
+    fun should_keepTheCurrentLineWhole_when_halfATablet() = checkCurrentLine(635, 800, NowPlayingPresentation.Enlarged)
+
+    @Test
+    @Config(qualifiers = "w673dp-h800dp")
+    fun should_keepTheCurrentLineWhole_when_aNearSquareWindow() = checkCurrentLine(673, 800, NowPlayingPresentation.Enlarged)
+
+    @Test
+    @Config(qualifiers = "w701dp-h841dp")
+    fun should_keepTheCurrentLineWhole_when_aFoldable() = checkCurrentLine(701, 841, NowPlayingPresentation.Enlarged)
+
+    @Test
+    @Config(qualifiers = "w800dp-h1280dp")
+    fun should_keepTheCurrentLineWhole_when_aTabletInPortrait() = checkCurrentLine(800, 1280, NowPlayingPresentation.Enlarged)
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land")
+    fun should_keepTheCurrentLineWhole_when_aSmallPhoneOnItsSide() = checkCurrentLine(640, 360, NowPlayingPresentation.Landscape)
+
+    @Test
+    @Config(qualifiers = "w914dp-h411dp-land")
+    fun should_keepTheCurrentLineWhole_when_aPhoneOnItsSide() = checkCurrentLine(914, 411, NowPlayingPresentation.Landscape)
+
+    @Test
+    @Config(qualifiers = "w690dp-h720dp")
+    fun should_keepTheCurrentLineWhole_when_aSquareWindow() = checkCurrentLine(690, 720, NowPlayingPresentation.DualPane)
+
+    @Test
+    @Config(qualifiers = "w841dp-h701dp-land")
+    fun should_keepTheCurrentLineWhole_when_aFoldableOnItsSide() = checkCurrentLine(841, 701, NowPlayingPresentation.DualPane)
+
+    @Test
+    @Config(qualifiers = "w800dp-h840dp")
+    fun should_keepTheCurrentLineWhole_when_twoThirdsOfATablet() = checkCurrentLine(800, 840, NowPlayingPresentation.DualPane)
+
+    @Test
+    @Config(qualifiers = "w921dp-h528dp-land")
+    fun should_keepTheCurrentLineWhole_when_aDesktopWindow() = checkCurrentLine(921, 528, NowPlayingPresentation.DualPane)
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land")
+    fun should_keepTheCurrentLineWhole_when_aTabletInLandscape() = checkCurrentLine(1280, 800, NowPlayingPresentation.DualPane)
+
+    /**
+     * Every row of the current line is whole, with long lines before and after it: over the title at ease, and
+     * clear of the controls (and off the cover) while they show.
+     */
+    private fun checkCurrentLine(width: Int, height: Int, presentation: NowPlayingPresentation) {
+        val (host, density) = compose(width, height, presentation, presentation == NowPlayingPresentation.Enlarged, longLines, bottomBar = if (width >= 600) 32.dp else 16.dp)
+        val twoColumn = host.twoColumn
+        val titleTop = host.titleTop / density
+        val controls = checkNotNull(host.controlsRect)
+        val inset = host.portraitInsetFraction * height
+        val col = host.lyricColumn
+        val columnWidth = if (twoColumn) focusWideLyricWidth(width.toFloat(), height.toFloat(), col.second) else col.second
+        val typeColumn = host.lyricTypeColumn.takeIf { it.isFinite() } ?: columnWidth
+        val size = focusActiveSize(typeColumn, portraitPhone = !twoColumn && width < FocusSpineMinWindow && height > width).toFloat()
+        val laid = focusLayoutLines(longLines, columnWidth, size) { it.length * size * 0.5f }
+        val metrics = laid.map { it.metric }
+        val geo = focusStageGeometry(
+            widthDp = width.toFloat(),
+            heightDp = height.toFloat(),
+            twoColumn = twoColumn,
+            lyricLeftDp = col.first,
+            lyricWidthDp = columnWidth,
+            controlsTopDp = host.controlsTop / density,
+            titleTopDp = titleTop,
+            lyricsTopDp = host.lyricsTop / density,
+            lyricsBottomDp = if (twoColumn) host.lyricsBottom / density else Float.NaN,
+            appCoverRightDp = 0f,
+            appCoverBottomDp = 0f,
+            coverInsetDp = inset,
+        )
+        val clock = clockOf(longLines.size)
+        val pad = FocusInkParams.Pad.toFloat()
+        for (shown in listOf(0f, 1f)) for (i in longLines.indices) {
+            val t = i * 5.0 + 4.5
+            val room = focusLineRoom(clock, metrics, geo.frame, t, shown)
+            val line = focusLineStates(clock, metrics, geo.frame, t, controlsShown = shown).single { it.rel == 0 }
+            val box = focusLineBox(line, metrics[i], geo.frame, density)
+            val top = box[1] + pad
+            val bottom = box[1] + box[3] - pad
+            val what = "$width × $height, controls $shown, line $i (${laid[i].rows.size} rows, $top..$bottom)"
+            assertEquals("$what is settled", 1f, line.cur, 0.001f)
+            val right = geo.frame.lyricX + metrics[i].widthDp
+            val overControls = geo.frame.lyricX < controls.right / density && right > controls.left / density &&
+                top < controls.bottom / density && bottom > controls.top / density
+            if (shown == 1f) assertFalse("$what runs into the controls ${controls.top / density}", overControls)
+            assertTrue("$what passes the lyric area ${geo.frame.winBottom}", bottom <= geo.frame.winBottom)
+            if (width == 701) assertTrue("$what: the lines have the window's width", laid[i].rows.size <= 2)
+            if (twoColumn) continue
+            val frame = geo.frame.withRoom(room)
+            var y = top
+            while (y <= bottom) {
+                val a = focusLyricCut(y, frame, shown)
+                assertTrue("$what fades to $a at $y", a >= 0.84f)
+                y += 1f
+            }
+            val foot = focusCoverGiving(geo.coverFull, inset, room.coverGive).let { it[1] + it[3] }
+            assertTrue("$what runs onto the cover, whose foot is at $foot", top >= minOf(foot, geo.frame.winTop - room.coverGive) - 0.5f)
+            assertTrue("$what starts in the leaving lines' fade (${frame.winTop})", top >= frame.winTop - 0.5f)
+        }
+    }
+
+    /** The mock song's longest lines, long ones back to back. */
+    private val longLines = listOf(
+        "The harbour lights are coming on",
+        "We fold the evening into boats and send them all the way down where the river goes",
+        "I watch it drift beyond the bridge, past the cranes and the sleeping cargo ships",
+        "We fold the evening into boats and send them all the way down where the river goes",
+        "Your name is written on the sail",
+        "Somebody is singing on the other shore, I can almost hear the words",
+        "I watch it drift beyond the bridge, past the cranes and the sleeping cargo ships",
+        "The tide comes in, the tide goes out",
+        "Paper lanterns, paper lanterns",
+        "Hold the light a little longer",
+        "I don't want the night to end before you finish the line",
+        "We fold the evening into boats and send them all the way down where the river goes",
+    )
+
+    private fun clockOf(lines: Int) = object : FocusSongClock {
+        override val lineCount = lines
+        override fun startSec(i: Int) = i * 5.0
+    }
+
     private fun check(
         width: Int,
         height: Int,
@@ -76,6 +228,18 @@ class FocusInkTransportClearanceTest {
         enlarged: Boolean,
         twoLinesWithControls: Boolean = true,
     ) {
+        val (host, density) = compose(width, height, presentation, enlarged, texts)
+        checkLines(width, height, host, density, twoLinesWithControls)
+    }
+
+    private fun compose(
+        width: Int,
+        height: Int,
+        presentation: NowPlayingPresentation,
+        enlarged: Boolean,
+        lyrics: List<String>,
+        bottomBar: Dp = 16.dp,
+    ): Pair<FocusInkHost, Float> {
         val host = FocusInkHost()
         var density = 1f
         rule.mainClock.autoAdvance = false
@@ -83,10 +247,10 @@ class FocusInkTransportClearanceTest {
             density = LocalDensity.current.density
             YoinTheme {
                 ProvidePreviewWindow(widthDp = width, heightDp = height) {
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = 24.dp, bottom = 16.dp)) {
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = 24.dp, bottom = bottomBar)) {
                         CompositionLocalProvider(LocalFocusInkHost provides host) {
                             NowPlayingScreen(
-                                uiState = playing(),
+                                uiState = playing(lyrics),
                                 positionMs = { 20_000L },
                                 bufferedMs = { 0L },
                                 hasAudioSpectrum = false,
@@ -112,7 +276,10 @@ class FocusInkTransportClearanceTest {
         rule.mainClock.advanceTimeBy(3_000L)
         assertTrue("the stage takes this layout", host.eligible)
         assertEquals("the controls show (no idle count runs on Robolectric's still clock)", 1f, host.controlsShown, 0f)
+        return host to density
+    }
 
+    private fun checkLines(width: Int, height: Int, host: FocusInkHost, density: Float, twoLinesWithControls: Boolean) {
         val play = rule.onAllNodesWithTag(TransportPlayTag, useUnmergedTree = true).fetchSemanticsNodes()
         assertTrue(play.isNotEmpty())
         val playTop = play.minOf { it.boundsInRoot.top } / density
@@ -142,10 +309,7 @@ class FocusInkTransportClearanceTest {
         val laid = focusLayoutLines(texts, frame.lyricWidth, size, measure)
         assertTrue("some lines wrap to two rows", laid.any { it.rows.size >= 2 })
         val metrics = laid.map { it.metric }
-        val clock = object : FocusSongClock {
-            override val lineCount = texts.size
-            override fun startSec(i: Int) = i * 5.0
-        }
+        val clock = clockOf(texts.size)
         val pad = FocusInkParams.Pad.toFloat()
         var t = 0.0
         while (t < texts.size * 5.0) {
@@ -186,7 +350,7 @@ class FocusInkTransportClearanceTest {
         if (it % 3 == 1) "Letters records and ash on linoleum, the beginning of every road $it" else "Letters records and ash $it"
     }
 
-    private fun playing() = NowPlayingUiState.Playing(
+    private fun playing(texts: List<String>) = NowPlayingUiState.Playing(
         songTitle = "Goodnight, Tokyo",
         artist = "The Meridians",
         albumName = "Glass Orchard",

@@ -1720,8 +1720,14 @@ private fun CompactPlayingContent(
         } else {
             horizontalPadding
         }
-        val inkColumnLeft = ((maxWidth - lyricBudget.focusStageWidth) / 2 + inkPadding).value
-        val inkColumnWidth = (lyricBudget.focusStageWidth - inkPadding * 2).value
+        // (near square, a height-bound column is a phone's or less beside the big ink cover: a long line has
+        // no room for its rows under it. The lines take the window's width there, their type stays)
+        val inkSqueezed = maxWidth >= FocusSpineMinWindow.dp && maxHeight < maxWidth * InkNearSquare &&
+            lyricBudget.focusStageWidth < stageMaxWidth
+        val inkStageWidth = if (inkSqueezed) maxWidth else lyricBudget.focusStageWidth
+        val inkColumnLeft = ((maxWidth - inkStageWidth) / 2 + inkPadding).value
+        val inkColumnWidth = (inkStageWidth - inkPadding * 2).value
+        val inkTypeColumn = if (inkSqueezed) (lyricBudget.focusStageWidth - inkPadding * 2).value else Float.NaN
         // Said, never taken back on leaving: the layout that takes over says its own. Between the two the
         // stage must stay composed, or it restarts at rest and replays its entry over the turned window.
         SideEffect {
@@ -1735,6 +1741,7 @@ private fun CompactPlayingContent(
                 if (c.first != inkColumnLeft || c.second != inkColumnWidth) {
                     focusInkHost.lyricColumn = inkColumnLeft to inkColumnWidth
                 }
+                if (!focusInkHost.lyricTypeColumn.equals(inkTypeColumn)) focusInkHost.lyricTypeColumn = inkTypeColumn
             }
         }
         val stageWidth = budget.stageWidth
@@ -6118,6 +6125,9 @@ private val WideFramePadding = 24.dp
 
 /** The least air under the wide two columns: what a tablet's navigation bar gives them, or a short window's half of it. */
 private val WideBottomAir = listOf(32.dp, 16.dp)
+
+/** Taller than this × its width, a window leaves the ink lyrics their rows under the big cover at the column's width. */
+private const val InkNearSquare = 1.3f
 
 /** The standard rating column beside the two-pane cover (the side minus its gap). */
 private val DualPaneRatingColumn = 56.dp

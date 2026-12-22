@@ -583,7 +583,7 @@ fun focusLyricCutLine(frame: FocusLyricFrame): FloatArray {
 fun focusLyricDimLine(frame: FocusLyricFrame, controlsDim: Float): FloatArray {
     val k = controlsDim.coerceIn(0f, 1f)
     val top = frame.row1 - FocusInkParams.LyricCutGap.toFloat()
-    return floatArrayOf(top, FocusControlsDim * k, FocusInkParams.LyricCutFade.toFloat())
+    return floatArrayOf(top, FocusControlsDim * k, frame.dimFade)
 }
 
 /** The long fade toward the title: this share of the window, within these bounds (dp). */
@@ -743,7 +743,7 @@ const val FocusAboutX = 24f
 const val FocusSpineMinWindow = 600f
 
 /** At least this much (dp) for a leaving line to give way in, where the lyrics start on the cover's foot. */
-private const val FocusLeaveFade = 12f
+internal const val FocusLeaveFade = 12f
 
 private const val TabletLyricStart = 0.53f
 private const val TabletLyricMargin = 24f
@@ -751,6 +751,24 @@ private const val TabletLyricMargin = 24f
 // Measure wrapped lines with the same right margin the renderer reserves.
 internal fun focusWideLyricWidth(width: Float, height: Float, available: Float): Float =
     if (height >= 600f && width > height) minOf(available, width * (1f - TabletLyricStart) - TabletLyricMargin) else available
+
+/** The frame the lines are masked in once they took their [room]: over the cover's foot where it now stands. */
+internal fun FocusLyricFrame.withRoom(room: FocusLineRoom): FocusLyricFrame {
+    if (room == FocusLineRoom.None || !topGone.isFinite()) return this
+    val slack = (winTop - topGone - FocusLeaveFade).coerceAtLeast(0f)
+    return copy(topGone = topGone - room.coverGive, winTop = winTop - room.coverGive - slack * room.drop, dimFade = room.dimFade)
+}
+
+/**
+ * The column's cover set down by [inset], its foot [give] dp higher: it goes back up first, and is smaller
+ * only by what that leaves (from its corner beside the spine, else about its middle).
+ */
+internal fun focusCoverGiving(cover: FloatArray, inset: Float, give: Float): FloatArray {
+    val up = minOf(give, inset)
+    val less = minOf(give - up, cover[3] * 0.5f)
+    val x = if (cover[0] > 0.5f) cover[0] + less / 2f else cover[0]
+    return floatArrayOf(x, cover[1] + inset - up, cover[2] - less, cover[3] - less)
+}
 
 /** The spine runs down the cover's side, clear of the status bar and short of the cover's dissolving foot. */
 private fun spineBeside(x: Float, side: Float): FloatArray? {
