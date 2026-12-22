@@ -190,6 +190,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.gpo.yoin.R
@@ -1754,6 +1755,17 @@ private fun CompactPlayingContent(
             detailProgress,
         )
         val stageOffsetX = (maxWidth - liveStageWidth) / 2
+        // Where the ink lyrics leave the narrow column for the window's width, the title leaves with them:
+        // one left edge in focus, and room for the whole title. The controls stay under the cover.
+        val heroSpread = if (inkSqueezed) {
+            focusHeroSpread(
+                restOffset = (maxWidth - stageWidth) / 2,
+                offset = stageOffsetX,
+                focus = immersiveProgress * (1f - detailProgress),
+            )
+        } else {
+            0.dp
+        }
         // Short-window focus (owner 2026-11-05, prototype v3): the transport
         // folds to one row and keeps the full width with the title; only the
         // lyrics narrow to the centred cover, their dotted lines running on
@@ -2565,6 +2577,7 @@ private fun CompactPlayingContent(
                         alpha = 1f - noteHeroYield.coerceIn(0f, 1f),
                         oneLine = budget.heroOneLine,
                         modifier = Modifier
+                            .spreadSideways(heroSpread)
                             .padding(horizontal = horizontalPadding)
                             .onGloballyPositioned { c ->
                                 val position = c.positionInRoot()
@@ -5741,6 +5754,21 @@ private fun StageHeightSlot(
     ) {
         content()
     }
+}
+
+/**
+ * How far the title reaches past each side of its column, [offset] in from the window's edges: at rest none
+ * ([restOffset] is the column's own margin there), in full [focus] all the way out. The title's edge goes
+ * straight between the two while the column narrows under it.
+ */
+internal fun focusHeroSpread(restOffset: Dp, offset: Dp, focus: Float): Dp =
+    (offset - restOffset * (1f - focus.coerceIn(0f, 1f))).coerceAtLeast(0.dp)
+
+/** Lays the content out [by] wider on each side than its place, which keeps its size. */
+private fun Modifier.spreadSideways(by: Dp): Modifier = layout { measurable, constraints ->
+    val extra = by.roundToPx()
+    val placeable = measurable.measure(constraints.offset(horizontal = extra * 2))
+    layout((placeable.width - extra * 2).coerceAtLeast(0), placeable.height) { placeable.place(-extra, 0) }
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
