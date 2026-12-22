@@ -159,7 +159,11 @@ class FocusInkTransportClearanceTest {
         val col = host.lyricColumn
         val columnWidth = if (twoColumn) focusWideLyricWidth(width.toFloat(), height.toFloat(), col.second) else col.second
         val typeColumn = host.lyricTypeColumn.takeIf { it.isFinite() } ?: columnWidth
-        val size = focusActiveSize(typeColumn, portraitPhone = !twoColumn && width < FocusSpineMinWindow && height > width).toFloat()
+        val size = focusActiveSize(
+            typeColumn,
+            portraitPhone = !twoColumn && width < FocusSpineMinWindow && height > width,
+            twoColumnHeightDp = if (twoColumn) height.toFloat() else Float.NaN,
+        ).toFloat()
         val laid = focusLayoutLines(longLines, columnWidth, size) { it.length * size * 0.5f }
         val metrics = laid.map { it.metric }
         // One left edge: the title starts where the lyrics do (a phone's lyrics stand 6 dp further out).

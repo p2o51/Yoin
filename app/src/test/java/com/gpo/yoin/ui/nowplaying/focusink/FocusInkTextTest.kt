@@ -19,6 +19,45 @@ class FocusInkTextTest {
     }
 
     @Test
+    fun should_followTheHeight_when_theTwoColumnWindowIsShort() {
+        for (column in listOf(320f, 520f)) {
+            assertEquals(17.0, focusActiveSize(column, twoColumnHeightDp = 300f), 0.001)
+            assertEquals(18.0, focusActiveSize(column, twoColumnHeightDp = 360f), 0.001)
+            assertEquals(20.55, focusActiveSize(column, twoColumnHeightDp = 411f), 0.001)
+        }
+        // the rest size stays 7:8 of it
+        assertEquals(15.75, focusActiveSize(320f, twoColumnHeightDp = 360f) * FocusInkParams.FsRest / FocusInkParams.FsActive, 0.001)
+    }
+
+    @Test
+    fun should_reachTheUsualSizeWithoutAJump_when_theWindowGrowsPastShort() {
+        for (column in listOf(320f, 520f)) {
+            val usual = focusActiveSize(column)
+            assertEquals(usual, focusActiveSize(column, twoColumnHeightDp = 479f), 0.1)
+            for (h in listOf(480f, 528f, 701f, 800f)) assertEquals(usual, focusActiveSize(column, twoColumnHeightDp = h), 0.0)
+            var last = focusActiveSize(column, twoColumnHeightDp = 200f)
+            for (h in 201..520) {
+                val size = focusActiveSize(column, twoColumnHeightDp = h.toFloat())
+                assertTrue("$h dp: $last to $size", size - last in 0.0..0.0901)
+                last = size
+            }
+        }
+    }
+
+    @Test
+    fun should_giveTheStackTheSmallerRow_when_theTwoColumnWindowIsShort() {
+        fun row(height: Float, column: Float) = focusStageGeometry(
+            widthDp = 914f, heightDp = height, twoColumn = true, lyricLeftDp = 330f, lyricWidthDp = column,
+            controlsTopDp = 300f, titleTopDp = 280f, lyricsTopDp = 80f, lyricsBottomDp = height - 46f,
+            appCoverRightDp = 0f, appCoverBottomDp = 0f,
+        ).frame.rowDp
+        assertEquals(20.55f * 1.5f, row(411f, 520f), 0.01f)
+        assertEquals(38.4f, row(480f, 520f), 0.01f)
+        assertEquals(38.4f, row(800f, 520f), 0.01f)
+        assertEquals(row(480f, 320f), row(479f, 320f), 0.2f)
+    }
+
+    @Test
     fun should_wrapAtWords_when_theLineHasSpaces() {
         assertEquals(listOf("we let the", "lanterns go"), focusWrap("we let the lanterns go", 110f, mono))
     }

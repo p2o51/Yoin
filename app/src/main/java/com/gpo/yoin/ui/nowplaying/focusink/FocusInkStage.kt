@@ -440,7 +440,8 @@ fun FocusInkStage(
     state.lyricWidthDp = lyricWidthDp
     val portraitPhone = !host.twoColumn && window.height > window.width && screenWidthDp < FocusSpineMinWindow
     val typeColumnDp = host.lyricTypeColumn.takeIf { !host.twoColumn && it.isFinite() } ?: lyricWidthDp
-    val activeSizeDp = (focusActiveSize(typeColumnDp, portraitPhone) * density.fontScale).toFloat()
+    val twoColumnHeightDp = if (host.twoColumn) window.height / density.density else Float.NaN
+    val activeSizeDp = (focusActiveSize(typeColumnDp, portraitPhone, twoColumnHeightDp) * density.fontScale).toFloat()
     val fonts = LocalFontFamilyResolver.current
     val currentFace = remember(fonts) {
         fonts.resolve(GoogleSansFlexRounded, FontWeight.SemiBold).value as? Typeface ?: Typeface.DEFAULT_BOLD

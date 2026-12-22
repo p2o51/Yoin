@@ -121,6 +121,8 @@ data class FocusLyricFrame(
     val wholePhraseEntry: Boolean = false,
     /** The cover's foot (dp) where the lyrics run under it: a leaving line is gone there, whole at [winTop]. NaN = no edge. */
     val topGone: Float = Float.NaN,
+    /** One row of the current line (dp), where a line's own block doesn't say (smaller in a short window). */
+    val rowDp: Float = (FocusInkParams.FsActive * FocusInkParams.LineHeight).toFloat(),
 )
 
 /** The song's clock for the lyrics: which line is current and when every line started. */
@@ -227,7 +229,7 @@ fun FocusSongClock.lineAt(nowSec: Double): Int {
 private class FocusLyricStack(private val n: Int, private val metrics: List<FocusLineMetric>, private val frame: FocusLyricFrame) {
     val sR = (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat()
     val g = FocusInkParams.Gap.toFloat()
-    private val oneRow = (FocusInkParams.FsActive * FocusInkParams.LineHeight).toFloat()
+    private val oneRow = frame.rowDp
     fun hdp(i: Int) = if (i in 0 until n) metrics[i].heightDp else oneRow
     val currentSlot = frame.history + 1 // slot zero is the line dissolving above the window
     val span = currentSlot + 13
@@ -626,7 +628,7 @@ private fun focusColumnEdge(line: FocusLineState, metric: FocusLineMetric, frame
     val foot = line.y + height
     val inside = sstep(0.0, FocusEdgeIn.toDouble(), (frame.winBottom - foot).toDouble())
     val (gone, length) = focusLyricFadeLine(frame)
-    val lastRow = foot - minOf(height, (FocusInkParams.FsActive * FocusInkParams.LineHeight).toFloat() * line.scale) / 2
+    val lastRow = foot - minOf(height, frame.rowDp * line.scale) / 2
     val down = 1 - sstep((gone - length).toDouble(), gone.toDouble(), lastRow.toDouble())
     val top = (frame.winTop - LyricTopFadeGap).coerceAtLeast(0f)
     val up = sstep(top.toDouble(), (top + LyricTopFade).coerceAtMost(frame.winTop).toDouble(), line.y.toDouble())

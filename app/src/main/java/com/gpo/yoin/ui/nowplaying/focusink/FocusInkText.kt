@@ -6,12 +6,32 @@ package com.gpo.yoin.ui.nowplaying.focusink
  * Pure Kotlin, JVM-tested.
  */
 
-/** Portrait phones keep the same 7:8 rest/current ratio (18.2 / 20.8 sp). */
-fun focusActiveSize(columnWidthDp: Float, portraitPhone: Boolean = false): Double = when {
-    portraitPhone -> 20.8
-    columnWidthDp < FocusPhoneColumnDp -> FocusInkParams.FsActive * FocusPhoneTypeScale
-    else -> FocusInkParams.FsActive
+/**
+ * The current line's type size (sp); the rest keep 7:8 of it (a portrait phone: 18.2 / 20.8 sp). Beside a cover
+ * the lyrics have only the window's height: in a short window ([twoColumnHeightDp], NaN = one column) the type
+ * follows it, and comes up to its usual size by [FocusShortWindowDp], so a window dragged across it never jumps.
+ */
+fun focusActiveSize(columnWidthDp: Float, portraitPhone: Boolean = false, twoColumnHeightDp: Float = Float.NaN): Double {
+    val usual = when {
+        portraitPhone -> 20.8
+        columnWidthDp < FocusPhoneColumnDp -> FocusInkParams.FsActive * FocusPhoneTypeScale
+        else -> FocusInkParams.FsActive
+    }
+    if (twoColumnHeightDp.isNaN() || twoColumnHeightDp >= FocusShortWindowDp) return usual
+    val short = maxOf(twoColumnHeightDp * FocusShortTypeShare, FocusShortTypeMin)
+    val up = usual - (FocusShortWindowDp - twoColumnHeightDp) * FocusShortTypeRise
+    return maxOf(short, up).coerceAtMost(usual)
 }
+
+/** Below this height (dp) a two-column window's lyrics are set smaller. */
+const val FocusShortWindowDp = 480f
+
+/** …to this share of the height (sp per dp), and no smaller than [FocusShortTypeMin] sp. */
+private const val FocusShortTypeShare = 0.05
+private const val FocusShortTypeMin = 17.0
+
+/** The last stretch up to the usual size, sp per dp of height (the widest column's 25.6 sp from 440 dp on). */
+private const val FocusShortTypeRise = 0.09
 
 /** Narrower lyric columns than this (dp) are a phone's. */
 const val FocusPhoneColumnDp = 420f

@@ -900,6 +900,7 @@ fun focusStageGeometry(
         val top = (if (lyricsTopDp.isNaN()) 96f else lyricsTopDp + 14f) + 12f * grow
         val spare = (widthDp - lyricLeftDp - lyricWidthDp - TabletLyricMargin).coerceAtLeast(0f)
         val lyricX = lyricLeftDp + minOf(spare, (widthDp * TabletLyricStart - lyricLeftDp).coerceAtLeast(0f)) * grow
+        val type = focusActiveSize(lyricWidthDp, twoColumnHeightDp = heightDp) / focusActiveSize(lyricWidthDp)
         return FocusStageGeometry(
             about = floatArrayOf(FocusAboutX, minOf(compactSide + 18f, heightDp * 0.68f), compactSide - FocusAboutX - 8f),
             coverFull = floatArrayOf(0f, 0f, side, side),
@@ -928,6 +929,7 @@ fun focusStageGeometry(
                 dir = -1f,
                 edgeFade = 1f,
                 history = if (heightDp >= 600f && widthDp > heightDp) 3 else 1,
+                rowDp = (FocusInkParams.FsActive * FocusInkParams.LineHeight * type).toFloat(),
             ),
         )
     }
