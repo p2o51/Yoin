@@ -52,8 +52,12 @@ internal fun rememberFocusLyricsLaid(songId: String?, hasLines: Boolean, loading
 /** How long a fetch may take before Focus lays out the centred composition instead. */
 internal const val FocusLyricsLoadingHoldMs = 1_200L
 
-/** Portrait keeps its single column. Only its print shifts down when there are no timed lines. */
+/** Keep the artwork clear of the status bar while leaving more room for timed lines. */
 internal const val FocusPortraitInsetFraction = 0.08f
+private const val FocusTimedPortraitInsetFraction = 0.05f
+
+internal fun focusPortraitInset(linePresence: Float): Float =
+    androidx.compose.ui.util.lerp(FocusPortraitInsetFraction, FocusTimedPortraitInsetFraction, linePresence)
 
 /** A preview should never wake the transport. After commit it returns with the cover. */
 internal fun focusIdleAmount(idle: Float, pose: Float): Float =

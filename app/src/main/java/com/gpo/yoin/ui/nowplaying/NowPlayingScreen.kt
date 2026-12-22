@@ -1727,7 +1727,7 @@ private fun CompactPlayingContent(
                 focusInkHost.eligible = focusInkEligible
                 focusInkHost.twoColumn = false
                 focusInkHost.fullHeightTarget = false
-                focusInkHost.portraitInsetFraction = if (maxHeight > maxWidth) (1f - linePresence) * FocusPortraitInsetFraction else 0f
+                focusInkHost.portraitInsetFraction = if (maxHeight > maxWidth) focusPortraitInset(linePresence) else 0f
                 focusInkHost.lyricsLaid = lyricsLaid
                 val c = focusInkHost.lyricColumn
                 if (c.first != inkColumnLeft || c.second != inkColumnWidth) {
