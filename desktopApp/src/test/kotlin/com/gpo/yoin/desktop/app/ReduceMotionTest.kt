@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.app
 
 import androidx.compose.animation.core.SpringSpec
+import com.gpo.yoin.desktop.DesktopOs
 import com.gpo.yoin.desktop.ported.theme.MotionProfile
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.theme.ReduceMotion
@@ -8,6 +9,8 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -39,5 +42,13 @@ class ReduceMotionTest {
         }
         assertEquals(1f, YoinMotion.scaleFrom(0.94f), "no growing in")
         assertEquals(0f, YoinMotion.offsetFrom(16f), "no sliding in")
+    }
+
+    @Test
+    fun should_readWindowsAnimationSetting_onlyOnWindows() {
+        val shown = ReduceMotion.windowsAnimations()
+        if (DesktopOs.isWindows) assertNotNull(shown, "user32 answers") else assertNull(shown)
+        ReduceMotion.refresh()
+        if (DesktopOs.isWindows) assertEquals(shown == false, ReduceMotion.enabled, "Animation effects off = reduced")
     }
 }
