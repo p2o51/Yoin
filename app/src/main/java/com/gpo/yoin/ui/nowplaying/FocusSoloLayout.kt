@@ -33,7 +33,7 @@ internal fun focusSoloLayout(
     val inset = if (coverLeft) textRight else textLeft
     val room = width - inset - FocusSoloGap
     val side = minOf(height, room - columnMin).coerceAtLeast(0f)
-    val column = minOf(room - side, FocusSoloColumnMax)
+    val column = (room - side * (1f + FocusSoloDissolve)).coerceIn(columnMin, FocusSoloColumnMax)
     return FocusSoloLayout(
         cover = floatArrayOf(if (coverLeft) 0f else width - side, 0f, side, side),
         columnX = if (coverLeft) width - inset - column else inset,
@@ -41,8 +41,12 @@ internal fun focusSoloLayout(
     )
 }
 
-/** Between the column and the cover's dissolving side (dp), and the widest the column gets. */
+/**
+ * Between the column and the cover's dissolving side (dp); how far that side's ink runs on past it (a share of the
+ * cover: a column with room to spare ends before it); and the widest the column gets.
+ */
 private const val FocusSoloGap = 24f
+private const val FocusSoloDissolve = 0.13f
 private const val FocusSoloColumnMax = 440f
 
 /** The least the column keeps (dp): the keys and the wave with its times beside it. */

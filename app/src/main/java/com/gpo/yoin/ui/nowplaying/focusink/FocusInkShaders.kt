@@ -417,9 +417,9 @@ float inkBed(vec2 P, vec3 c) {
 vec3 sungGround(vec3 c, vec2 P) {
   if (uSungK <= .001) return c;
   vec2 q = max(max(uSung.xy - P, P - uSung.zw), vec2(0.)) / uPx;
-  if (max(q.x, q.y) > 130.) return c;
+  if (max(q.x, q.y) > 220.) return c;
   float n = vn(P / uPx / 95. + vec2(11.)) * .7 + vn(P / uPx / 37. + vec2(4., 9.)) * .3 - .5;
-  float w = uSungK * (1. - smoothstep(6., 72. + 60. * n, length(q * vec2(.62, 1.))));
+  float w = uSungK * (1. - smoothstep(4., 84. + 110. * n, length(q * vec2(.62, 1.))));
   if (w <= 0.) return c;
   c = clamp(c, 0., 1.);
   float lu = groundLum(c);

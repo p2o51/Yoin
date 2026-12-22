@@ -512,7 +512,6 @@ internal fun focusSungBox(lines: List<FocusLineState>, metrics: List<FocusLineMe
     middle /= sum
     var top = middle
     var bottom = middle
-    var width = 0f
     for (l in lines) {
         val m = metric(l) ?: continue
         val share = (there(l) * 2f).coerceAtMost(1f)
@@ -520,11 +519,11 @@ internal fun focusSungBox(lines: List<FocusLineState>, metrics: List<FocusLineMe
         val half = m.heightDp * l.scale / 2f
         top = minOf(top, middle + (l.yCenter - half - middle) * share)
         bottom = maxOf(bottom, middle + (l.yCenter + half - middle) * share)
-        width = maxOf(width, m.widthDp * l.scale * share)
     }
-    // a column's ground runs across the window like the cover's foot it stands on; beside a cover it keeps to its side
+    // a column's ground runs across the window like the cover's foot it stands on; beside a cover it keeps to its
+    // side, and runs on past the window's: an end close to the screen's edge would make a card of it
     val left = if (frame.edgeFade > 0f) frame.lyricX else -1e4f
-    return floatArrayOf(left, top, if (frame.edgeFade > 0f) frame.lyricX + width else 1e4f, bottom, sum.coerceAtMost(1f))
+    return floatArrayOf(left, top, 1e4f, bottom, sum.coerceAtMost(1f))
 }
 
 /** The [paper] at a luminance that carries the current line's type: thinned under dark type, deepened under light. */
