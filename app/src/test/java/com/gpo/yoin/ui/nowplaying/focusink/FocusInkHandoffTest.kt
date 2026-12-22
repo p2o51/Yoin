@@ -130,4 +130,13 @@ class FocusInkHandoffTest {
         assertEquals("Focus stays open", 1f, h.e, 0f)
         assertEquals(96f, h.focusLyricsTop, 0f)
     }
+
+    @Test
+    fun should_wantTheShownCoverAgain_when_skippedAwayAndBack() {
+        fun held(key: String, pending: String?, shown: String?) = focusHeldArt(key, pending, shown) { it }
+        // the next song's cover is wanted and the first one still shows: back on the first song, that one is wanted
+        assertEquals("first", held("first", pending = "next", shown = "first"))
+        assertEquals("next", held("next", pending = "next", shown = "first"))
+        assertEquals(null, held("third", pending = "next", shown = "first"))
+    }
 }

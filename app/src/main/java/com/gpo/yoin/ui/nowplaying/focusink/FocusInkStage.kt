@@ -255,6 +255,14 @@ class FocusInkHost {
     var armed by mutableStateOf(false)
 }
 
+/**
+ * The art of song [key] if the stage has it already, the wanted one ([pending]) or the one still [shown]; null:
+ * load it. Skipped away and back before the covers changed hands, the shown one must be wanted again: left at
+ * that, the song skipped past took the stage and kept it.
+ */
+internal fun <A : Any> focusHeldArt(key: String, pending: A?, shown: A?, keyOf: (A) -> String): A? =
+    listOfNotNull(pending, shown).firstOrNull { keyOf(it) == key }
+
 private class FocusTrackArt(
     val songId: String,
     val key: String,
@@ -397,13 +405,20 @@ fun FocusInkStage(
     // The cover: loaded at screen width, read for its palette and uploaded off the main thread — at rest.
     LaunchedEffect(songId, coverUrl, stillDark) {
         val key = if (stillDark == null) "$songId|$coverUrl" else "$songId:$stillDark|$coverUrl"
-        if (state.pendingArt?.key == key || state.art?.key == key) return@LaunchedEffect
+        val dir = if (skipDirection < 0) -1 else 1
+        val held = focusHeldArt(key, state.pendingArt, state.art) { it.key }
+        if (held != null) {
+            if (held !== state.pendingArt) {
+                state.pendingArt = held
+                state.requestDir = dir
+            }
+            return@LaunchedEffect
+        }
         // YOI-47: the next song of the same album — its cover is the one showing (and no other is on its way):
         // nothing to load, decode or swap; the cover, its edge and the pool stay exactly as they are
         val pendingOther = state.pendingArt?.let { it !== state.art && it.coverKey != coverUrl } == true
         if (stillDark == null && coverUrl != null && state.art?.coverKey == coverUrl && !pendingOther) return@LaunchedEffect
         val widthPx = (screenWidthDp * density.density).roundToInt().coerceIn(256, 1600)
-        val dir = if (skipDirection < 0) -1 else 1
         state.pendingArt = loadTrackArt(context, songId, key, coverUrl, widthPx, stillDark)
         state.requestDir = dir
     }
