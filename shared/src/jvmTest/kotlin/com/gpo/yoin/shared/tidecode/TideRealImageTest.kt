@@ -29,7 +29,7 @@ class TideRealImageTest {
             .filter { row -> only == null || only.any { row.getValue("pipeline").startsWith(it) } }
         val threads = System.getProperty("tidecode.threads")?.toIntOrNull() ?: 4
         val pool = Executors.newFixedThreadPool(threads)
-        // Per-thread trace: which ring pair (by rank) read, and how many candidates reached the RS check.
+        // Per-thread trace: which ring pair or mark (by rank) read, and how many candidates reached the RS check.
         val log = ThreadLocal.withInitial { ArrayList<String>() }
         TideReader.trace = { log.get().add(it) }
         val jobs = rows.map { row ->
@@ -41,7 +41,7 @@ class TideRealImageTest {
                     val t0 = System.nanoTime()
                     val reading = TideCode.decode(gray)
                     val ms = (System.nanoTime() - t0) / 1e6
-                    val rank = lines.lastOrNull { it.startsWith("found pair") }?.substringAfter("rank=")?.substringBefore(' ') ?: ""
+                    val rank = lines.lastOrNull { it.startsWith("found pair") || it.startsWith("found mark") }?.substringAfter("rank=")?.substringBefore(' ') ?: ""
                     val rsTries = lines.count { it.trimStart().startsWith("bits=") }
                     val gaps = lines.filter { it.trimStart().startsWith("gapInk=") }.joinToString(";") { it.substringAfter('=') }
                     listOf(
@@ -54,6 +54,7 @@ class TideRealImageTest {
                         rank,
                         rsTries.toString(),
                         gaps,
+                        reading?.format?.name ?: "",
                     ).joinToString(",")
                 },
             )
@@ -61,7 +62,7 @@ class TideRealImageTest {
         val out = File(root, "out/" + (System.getProperty("tidecode.results")?.takeIf { it.isNotBlank() } ?: "results.csv"))
         val redone = rows.map { it.getValue("path") }.toSet()
         val kept = if (only != null && out.exists()) out.readLines().drop(1).filter { it.substringBefore(',') !in redone } else emptyList()
-        out.writeText("path,read,ms,corrected,erased,foundCorners,pairRank,rsTries,gapInk\n")
+        out.writeText("path,read,ms,corrected,erased,foundCorners,pairRank,rsTries,gapInk,format\n")
         kept.forEach { out.appendText(it + "\n") }
         var done = 0
         for (job in jobs) {

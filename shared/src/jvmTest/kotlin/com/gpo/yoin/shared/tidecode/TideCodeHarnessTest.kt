@@ -213,7 +213,7 @@ class TideCodeHarnessTest {
         var decoyReads = 0
         val decoys = trials * 2
         repeat(decoys) {
-            val real = TideCode.encode(0)
+            val real = TideCode.encode(0, TideFormat.V1)
             val dots = listOf(real.dots.first()) + (0 until TideCode.SLOT_COUNT).filter { rnd.nextBoolean() }
                 .map { TideDot(TideCode.slotX(it), TideCode.slotY(it), TideCode.DOT_DIAMETER) }
             val img = TideLab.card(0, Background.Plain, rnd, layout = real.copy(dots = dots))
@@ -329,10 +329,10 @@ class TideCodeHarnessTest {
         b.color = Color.WHITE
         b.fillRect(0, 0, big.width, big.height)
         val ink = Color(0x2A, 0x1B, 0x4A)
-        TideLab.drawCode(b, TideCode.encode(id), 20.0, 20.0, s, ink)
+        TideLab.drawCode(b, TideCode.encode(id, TideFormat.V1), 20.0, 20.0, s, ink)
         // second copy: slots marked (filled = printed for this ID, open = empty slot), symbol groups numbered
         val y2 = TideCode.HEIGHT * s + 60
-        TideLab.drawCode(b, TideCode.encode(id), 20.0, y2, s, Color(0xC9, 0xC2, 0xD8))
+        TideLab.drawCode(b, TideCode.encode(id, TideFormat.V1), 20.0, y2, s, Color(0xC9, 0xC2, 0xD8))
         b.color = Color(0xD0, 0x30, 0x60)
         b.stroke = BasicStroke(1.2f)
         for (i in 0 until TideCode.SLOT_COUNT) {

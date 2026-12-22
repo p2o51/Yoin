@@ -21,6 +21,7 @@
     <string name="share_image_saved">图片已保存</string>
     <string name="share_image_failed">无法生成图片</string>
     <string name="share_card_brand">Yoin</string>
+    <string name="share_card_brand_from">来自 %1$s</string>
     <string name="share_card_about_eyebrow">关于这张专辑</string>
     <string name="share_card_from_service">来自 %1$s</string>
     <string name="share_card_ai_sign">由 %1$s 整理</string>

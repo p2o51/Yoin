@@ -79,15 +79,15 @@ internal object TideRs {
 
     /**
      * Corrects [word] given [erasures] (positions whose symbols are unreliable), or null when no codeword lies within
-     * the budget 2·errors + erasures ≤ [BUDGET]. Erasures beyond the budget are not used.
+     * the budget 2·errors + erasures ≤ [budget] (at most [BUDGET]). Erasures beyond the budget are not used.
      */
-    fun decode(word: IntArray, erasures: IntArray = IntArray(0)): Decoded? {
-        require(word.size == N)
+    fun decode(word: IntArray, erasures: IntArray = IntArray(0), budget: Int = BUDGET): Decoded? {
+        require(word.size == N && budget in 0..BUDGET)
         val f = erasures.distinct()
-        if (f.size > BUDGET) return null
+        if (f.size > budget) return null
         val s = syndromes(word)
         if (s.all { it == 0 }) return Decoded(word.copyOf(), 0, 0)
-        val maxErrors = (BUDGET - f.size) / 2
+        val maxErrors = (budget - f.size) / 2
         val free = (0 until N).filter { it !in f }
         for (e in 0..maxErrors) {
             val found = forEachSubset(free, e) { errs -> solve(word, s, f + errs, errs.size) }

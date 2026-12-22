@@ -135,7 +135,7 @@ internal fun AlbumReviewShareImage(
     }
 }
 
-/** As [ShareImage]: font scale 1, software covers, the format's size; a Story centres the card on the backdrop. */
+/** As [ShareImage]: font scale 1, software covers, the format's size; a Story puts the card on the backdrop, the brand under it. */
 @Composable
 private fun AlbumShareFrame(
     format: LyricsShareFormat,
@@ -174,21 +174,17 @@ private fun AlbumShareFrame(
                     LyricsShareFormat.Card -> Box(Modifier.fillMaxWidth().background(colors.card).padding(AlbumCardPadding)) {
                         body(colors, false)
                     }
-                    LyricsShareFormat.Story -> Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(colors.backdrop)
-                            .padding(horizontal = StoryHorizontalMargin, vertical = StoryVerticalMargin),
-                        contentAlignment = Alignment.Center,
+                    LyricsShareFormat.Story -> StoryOnBackdrop(
+                        colors.backdrop,
+                        colors.onBackdrop,
+                        YoinShareCards.storyMaxZoom(ShareLayout.AboutReceipt),
                     ) {
-                        ZoomToFit(maxZoom = YoinShareCards.storyMaxZoom(ShareLayout.AboutReceipt)) {
-                            Box(
-                                Modifier
-                                    .clip(YoinContainerShapes.Panel)
-                                    .background(colors.card)
-                                    .padding(AlbumCardPadding),
-                            ) { body(colors, true) }
-                        }
+                        Box(
+                            Modifier
+                                .clip(YoinContainerShapes.Panel)
+                                .background(colors.card)
+                                .padding(AlbumCardPadding),
+                        ) { body(colors, true) }
                     }
                 }
             }
@@ -261,7 +257,7 @@ private fun AlbumAboutBody(share: AlbumAboutShare, colors: ShareCardColors, stor
             )
         }
         Spacer(Modifier.height(24.dp))
-        ShareFoot(colors, sign = { AboutSign(share, colors) })
+        ShareFoot(colors, sign = { AboutSign(share, colors) }, frame = if (story) ShareFrame.StoryCard else ShareFrame.Card)
     }
 }
 
@@ -387,6 +383,7 @@ private fun AlbumReviewBody(share: AlbumReviewShare, colors: ShareCardColors, st
                     )
                 }
             },
+            frame = if (story) ShareFrame.StoryCard else ShareFrame.Card,
         )
     }
 }
