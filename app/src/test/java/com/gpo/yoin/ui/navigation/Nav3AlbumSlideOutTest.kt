@@ -34,7 +34,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * "Slide page transitions" on: an album closed from its scrapbook tab takes its cover with it. The cover waits one
- * page off the left edge there, and used to ride in over the page beneath as the album slid out (2026-12-22).
+ * page off the left edge there, and used to ride in over the page beneath as the album slid out (2026-12-22). So did
+ * the shape behind the cover at phone width, which reaches past the edge on the first tab (2026-12-23).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -47,11 +48,19 @@ class Nav3AlbumSlideOutTest {
 
     @Config(qualifiers = "w800dp-h1280dp-notnight-mdpi")
     @Test
-    fun should_uncoverOnlyThePageBeneath_when_anAlbumClosesFromItsScrapbookTab() {
+    fun should_uncoverOnlyThePageBeneath_when_anAlbumClosesFromItsScrapbookTab() =
+        closeAndWatch(width = 800, heightDp = 1280, scrapbook = true)
+
+    @Config(qualifiers = "w411dp-h914dp-notnight-mdpi")
+    @Test
+    fun should_uncoverOnlyThePageBeneath_when_anAlbumClosesAtPhoneWidth() =
+        closeAndWatch(width = 411, heightDp = 914, scrapbook = false)
+
+    private fun closeAndWatch(width: Int, heightDp: Int, scrapbook: Boolean) {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             YoinTheme {
-                ProvidePreviewWindow(widthDp = Width, heightDp = 1280) {
+                ProvidePreviewWindow(widthDp = width, heightDp = heightDp) {
                     NavDisplay(
                         backStack = stack,
                         onBack = { stack.removeAt(stack.lastIndex) },
@@ -69,29 +78,37 @@ class Nav3AlbumSlideOutTest {
             }
         }
         rule.mainClock.advanceTimeBy(4_000L)
-        rule.onRoot().performTouchInput { swipeLeft() }
-        rule.mainClock.advanceTimeBy(3_000L)
-        val scrolled = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
-            .fetchSemanticsNodes().map { it.config[SemanticsProperties.HorizontalScrollAxisRange].value() }
-        assertTrue("the scrapbook tab is not showing: $scrolled", scrolled.any { it > 0f })
+        if (scrapbook) showScrapbook()
 
         rule.runOnUiThread { stack.removeAt(stack.lastIndex) }
         var slid = 0
         repeat(60) { frame ->
             rule.mainClock.advanceTimeByFrame()
             val image = rule.onRoot().captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
-            var edge = Width
+            var edge = width
+            var furthestIn = 0
             for (y in 4 until image.height step 24) {
-                val row = IntArray(Width) { x -> image.getPixel(x, y) }
-                val page = row.indexOfFirst { !isBeneath(it) }.let { if (it < 0) Width else it }
+                val row = IntArray(width) { x -> image.getPixel(x, y) }
+                val page = row.indexOfFirst { !isBeneath(it) }.let { if (it < 0) width else it }
                 edge = minOf(edge, page)
+                furthestIn = maxOf(furthestIn, page)
                 // Beneath, then the album up to the right edge: nothing of the album left of a strip of beneath.
-                val strays = (page until Width).count { isBeneath(row[it]) }
+                val strays = (page until width).count { isBeneath(row[it]) }
                 assertTrue("frame $frame, y=$y: something at x=$page left of $strays px of the page beneath", strays == 0)
             }
-            if (edge in 1 until Width) slid++
+            // The album's own edge is a straight line: nothing bulges out of it either.
+            assertTrue("frame $frame: the album starts between x=$edge and x=$furthestIn", furthestIn - edge <= 1)
+            if (edge in 1 until width) slid++
         }
         assertTrue("no slide to see: $slid frames", slid >= 8)
+    }
+
+    private fun showScrapbook() {
+        rule.onRoot().performTouchInput { swipeLeft() }
+        rule.mainClock.advanceTimeBy(3_000L)
+        val scrolled = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
+            .fetchSemanticsNodes().map { it.config[SemanticsProperties.HorizontalScrollAxisRange].value() }
+        assertTrue("the scrapbook tab is not showing: $scrolled", scrolled.any { it > 0f })
     }
 
     /** Blue, or blue dimmed towards the black behind it: no theme colour is without red and green. */
@@ -122,6 +139,5 @@ class Nav3AlbumSlideOutTest {
         const val Shell = "shell"
         const val Album = "album"
         const val AlbumName = "Harbor Lights"
-        const val Width = 800
     }
 }
