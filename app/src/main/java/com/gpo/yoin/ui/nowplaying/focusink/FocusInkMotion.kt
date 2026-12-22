@@ -102,6 +102,8 @@ data class FocusLyricFrame(
      * window's top edge fades out (the bottom one is the transport cut).
      */
     val edgeFade: Float = 0f,
+    /** Sung lines kept above the current one before the oldest dissolves. */
+    val history: Int = 1,
     /**
      * How many upcoming lines show (beyond the current one); all that fit by default.
      */
@@ -112,6 +114,8 @@ data class FocusLyricFrame(
      * lines as fit"); the transport's cut still clears the controls while they show.
      */
     val emergeAt: Float = Float.NaN,
+    /** Admit a complete phrase through its own ink animation instead of masking its bottom rows. */
+    val wholePhraseEntry: Boolean = false,
 )
 
 /** The song's clock for the lyrics: which line is current and when every line started. */
@@ -227,38 +231,51 @@ fun focusLineStates(
     val g = FocusInkParams.Gap.toFloat()
     val oneRow = (FocusInkParams.FsActive * FocusInkParams.LineHeight).toFloat()
     fun hdp(i: Int) = if (i in 0 until n) metrics[i].heightDp else oneRow
-    // tops of lines c−2 .. c+12 when line c is current (NaN = not in the window); a few float
+    val currentSlot = frame.history + 1 // slot zero is the line dissolving above the window
+    val stackSpan = currentSlot + 13
+    // Tops through c+12 when line c is current (NaN = not in the window); a few float
     // arrays per frame instead of boxed maps, memoised per c (the entry lookback asks again)
     val memo = HashMap<Int, FloatArray>(8)
     val shifts = HashMap<Int, Float>(8)
     fun stackAt(c: Int): FloatArray = memo.getOrPut(c) {
-        val out = FloatArray(StackSpan) { Float.NaN }
+        val out = FloatArray(stackSpan) { Float.NaN }
         val y0 = frame.winTop
         fun h(i: Int) = hdp(i) * if (i == c) 1f else sR
         var y = y0
-        out[1] = y
-        y += h(c - 1) + g
+        // Let the first lines climb into the extra tablet slots as they are sung.
+        for (slot in 1 until currentSlot) {
+            val previous = c + slot - currentSlot
+            if (previous < 0 && slot < frame.history) continue
+            out[slot] = y
+            y += h(previous) + g
+        }
+        // Long wrapped history may extend into the top fade, never push the current line off screen.
+        val overflow = (y + h(c) + g - frame.winBottom).coerceAtLeast(0f).coerceAtMost(y - y0)
+        if (frame.history > 1 && overflow > 0f) {
+            for (slot in 1 until currentSlot) out[slot] -= overflow
+            y -= overflow
+        }
         var i = c
         while (i <= c + 12 && y < frame.winBottom + 60) {
-            out[i - c + 2] = y
+            out[i - c + currentSlot] = y
             y += h(i) + g
             i++
         }
-        out[0] = y0 - g - h(c - 2)
+        out[0] = y0 - g - h(c - currentSlot)
         // YOI-47 (51): the end of the song as Now Playing's list ends it (lyricsEndClampScrollOffsetPx): once
         // the last line is in the window the lines stop where it ends, and the sung line walks on down
-        val endK = n - 1 - c + 2
-        if (endK in 2 until StackSpan && !out[endK].isNaN() && !out[2].isNaN()) {
+        val endK = n - 1 - c + currentSlot
+        if (endK in currentSlot until stackSpan && !out[endK].isNaN() && !out[currentSlot].isNaN()) {
             // (its last row resting where the column's fade begins: whole, as Now Playing's last line rests above
             // its list's bottom fade)
             // (and where the controls sit over the column, above them: whole whether they show or not)
             val fadeAt = focusLyricCutLine(frame).let { it[0] - it[2] }
             val aboveControls = if (frame.edgeFade > 0f) Float.MAX_VALUE else frame.row1 - (FocusInkParams.LyricCutGap + FocusInkParams.LyricCutFade).toFloat()
             val winEnd = minOf(fadeAt, frame.winBottom - FocusEndTail, aboveControls).coerceAtLeast(frame.winTop + oneRow)
-            var shift = focusEndShift(frame.winTop, winEnd, out[2], out[endK] + h(n - 1))
+            var shift = focusEndShift(frame.winTop, winEnd, out[currentSlot], out[endK] + h(n - 1))
             // and never lower than the song's first line sits at its start (a list can't scroll above its top)
-            val firstK = 0 - c + 2
-            if (firstK in 0 until StackSpan && !out[firstK].isNaN()) {
+            val firstK = currentSlot - c
+            if (firstK in 0 until stackSpan && !out[firstK].isNaN()) {
                 val natural = frame.winTop + oneRow * sR + g
                 shift = minOf(shift, (natural - out[firstK]).coerceAtLeast(0f))
             }
@@ -272,8 +289,8 @@ fun focusLineStates(
         return shifts[c] ?: 0f
     }
     fun FloatArray.at(c: Int, i: Int): Float {
-        val k = i - c + 2
-        return if (k in 0 until StackSpan) this[k] else Float.NaN
+        val k = i - c + currentSlot
+        return if (k in 0 until stackSpan) this[k] else Float.NaN
     }
     val idx = clock.lineAt(nowSec)
     fun since(k: Int): Double = if (k < 0) nowSec + 1e3 else nowSec - clock.startSec(k.coerceAtMost(n - 1))
@@ -295,18 +312,18 @@ fun focusLineStates(
     val xd = FocusInkParams.ExitDur
     val emerge = if (frame.emergeAt.isNaN()) frame.row1 + FocusInkParams.Emerge.toFloat() else frame.emergeAt
     val out = ArrayList<FocusLineState>(16)
-    // the oldest line still soaking: lines leave when the line two after them starts
-    var first = idx - 2
-    while (first - 1 >= 0 && since(first + 1) < xd && idx - first < 12) first--
+    // the oldest line still soaking: the next line pushes it out of the history
+    var first = idx - currentSlot
+    while (first - 1 >= 0 && since(first + currentSlot - 1) < xd && idx - first < 12) first--
     for (i in first..idx + 12) {
         if (i < 0 || i >= n) continue
         val rel = i - idx
         var ya = a.at(ca, i)
         var yb = b.at(idx, i)
-        val tsince = if (rel <= -2) since(i + 2) else 0.0
+        val tsince = if (rel <= -currentSlot) since(i + currentSlot) else 0.0
         // Keep the exit tied to its own start, even after another line becomes current.
-        val exitDuration = if (rel <= -2) min(xd, interval(i + 2) * 1.5) else xd
-        if (rel <= -3) {
+        val exitDuration = if (rel <= -currentSlot) min(xd, interval(i + currentSlot) * 1.5) else xd
+        if (rel < -currentSlot) {
             if (tsince >= exitDuration) continue
             // (above the window's lines as they sit — lower at the song's end, where they have stopped)
             val glide = if (reducedMotion) 1.0 else sstep(0.0, 1.0, into / glideSec)
@@ -327,7 +344,7 @@ fun focusLineStates(
             yb.isNaN() -> ya - 30 * e
             else -> ya + (yb - ya) * e
         }.toFloat()
-        if (rel == -2 && !ya.isNaN() && !yb.isNaN()) {
+        if (rel == -currentSlot && !ya.isNaN() && !yb.isNaN()) {
             val x = if (reducedMotion) 1.0 else min(1.0, into / glideSec)
             y = (ya + (yb - ya) * (1 - (1 - x) * (1 - x))).toFloat()
         }
@@ -335,8 +352,9 @@ fun focusLineStates(
         var opIn = 1.0
         if (rel > frame.ahead) continue
         if (rel >= 1) {
-            val inNow = !yb.isNaN() && yb < emerge
-            val wasIn = !ya.isNaN() && ya < emerge
+            val limit = if (frame.wholePhraseEntry) emerge - hdp(i) * sR else emerge
+            val inNow = yb < limit
+            val wasIn = ya < limit
             if (!inNow) continue
             var age = Double.POSITIVE_INFINITY
             if (!wasIn) {
@@ -345,7 +363,7 @@ fun focusLineStates(
                 for (m in 1..2) {
                     val sb = stackAt(idx - m).at(idx - m, i)
                     val sa = stackAt(idx - m - 1).at(idx - m - 1, i)
-                    if (!sb.isNaN() && sb < emerge && !(!sa.isNaN() && sa < emerge)) {
+                    if (sb < limit && !(sa < limit)) {
                         age = since(idx - m)
                         break
                     }
@@ -356,6 +374,10 @@ fun focusLineStates(
                 enP = (1 - sstep(0.0, 1.0, x)).pow(1.3)
                 opIn = sstep(0.0, 0.25, x)
             }
+            if (frame.wholePhraseEntry) {
+                // While scrolling, keep the entire incoming block together until it clears the title.
+                opIn *= sstep(0.0, FocusTitleRunOn.toDouble(), (frame.winBottom - y - hdp(i) * sR).toDouble())
+            }
         } else if (rel == 0 && frame.ahead == 0 && idx >= 1 && !reducedMotion && into < FocusInkParams.EnDur) {
             // no line waits below: the new current one gathers out of the pool as it becomes current
             // (the prototype's entry, which otherwise runs while a line is still upcoming)
@@ -363,9 +385,9 @@ fun focusLineStates(
             enP = (1 - sstep(0.0, 1.0, x)).pow(1.3)
             opIn = sstep(0.0, 0.25, x)
         }
-        var soak = if (rel <= -2) (if (reducedMotion) 1.0 else min(1.0, tsince / exitDuration)) else 0.0
-        var start = if (rel <= -2) (if (reducedMotion) 1.0 else sstep(0.0, 0.16, tsince)) else 0.0
-        var exitOn = rel <= -2
+        var soak = if (rel <= -currentSlot) (if (reducedMotion) 1.0 else min(1.0, tsince / exitDuration)) else 0.0
+        var start = if (rel <= -currentSlot) (if (reducedMotion) 1.0 else sstep(0.0, 0.16, tsince)) else 0.0
+        var exitOn = rel <= -currentSlot
         var trEn = false
         val stg = ((rel + 1) * 0.09).coerceIn(0.0, 0.45)
         val trM = track.m.toDouble()
@@ -373,7 +395,7 @@ fun focusLineStates(
             soak = max(soak, sstep(stg, stg + 0.55, trM))
             start = max(start, sstep(0.0, 0.12, trM))
             exitOn = true
-        } else if (track.new && rel >= -1) {
+        } else if (track.new && rel >= -frame.history) {
             enP = max(enP, sstep(0.0, 1 - stg, trM).pow(1.2))
             opIn = min(opIn, 1 - sstep(0.3, 1.0, trM))
             trEn = true
@@ -391,14 +413,14 @@ fun focusLineStates(
         val yc = y + hdp(i) * sc.toFloat() / 2
         val pos = (i - (idx - 1 + e)).toFloat()
         val tone = focusTone(abs(pos - 1), cur.toFloat(), frame.edgeFade)
-        val moving = e < 1.0 || (rel == -2 && into < glideSec) || enP > 0 || ya.isNaN() != yb.isNaN()
+        val moving = e < 1.0 || (rel == -currentSlot && into < glideSec) || enP > 0 || ya.isNaN() != yb.isNaN()
         if (y > frame.winBottom + 10) continue
         out += FocusLineState(
             index = i, rel = rel, cur = cur.toFloat(), scale = sc.toFloat(), y = y, yCenter = yc,
             soak = soak.toFloat(), start = start.toFloat(), entry = enP.toFloat(), opacityIn = opIn.toFloat(),
             advX = advX.toFloat(), advY = advY.toFloat(), exitOn = exitOn, trackEntry = trEn, tone = tone, pos = pos,
             moving = moving && !reducedMotion,
-            stirStrength = if (exitOn) sstep(0.5, 1.5, interval(i + 2)).toFloat() else cadence.toFloat(),
+            stirStrength = if (exitOn) sstep(0.5, 1.5, interval(i + currentSlot)).toFloat() else cadence.toFloat(),
             arrival = if (rel == 0 && !reducedMotion) min(1.0, into / min(span, 1.65)).toFloat() else 0f,
         )
     }
@@ -413,9 +435,11 @@ fun focusStirs(
     trackOn: Boolean,
 ): List<FocusStir> {
     val sR = (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat()
-    val arrival = lines.firstOrNull { it.rel == 0 && it.arrival > 0f && it.arrival < 1f }
-    val remaining = (if (trackOn) 2 else 3) - (if (arrival != null) 1 else 0)
-    val leaving = lines.filter { it.rel <= -2 && it.soak < 1f }.takeLast(remaining)
+    val current = lines.firstOrNull { it.rel == 0 }
+    val arrival = current?.takeIf { it.arrival > 0f && it.arrival < 1f }
+    // A wrapped block may reveal several phrases together. Give only the lowest one a swell.
+    val incoming = lines.lastOrNull { it.rel > 0 && it.entry > 0f && !it.trackEntry && it.opacityIn > 0f }
+    val budget = if (trackOn || (current != null && current.stirStrength < .5f)) 2 else 3
     val size = FocusInkParams.StirSize.toFloat()
     val stirs = ArrayList<FocusStir>(3)
     if (arrival != null) {
@@ -423,16 +447,37 @@ fun focusStirs(
         val width = metric.widthDp.coerceAtLeast(64f)
         val phase = arrival.arrival.toDouble()
         val envelope = sstep(0.0, .24, phase) * (1 - sstep(.24, 1.0, phase))
+        // A stable origin per phrase, including when seeking back into the same line.
+        val origin = (arrival.index * 0.618034f + 0.19f) % 1f
+        val drift = (0.5f - origin) * 0.6f * arrival.arrival
+        val lift = sin(arrival.index * 2.17).toFloat()
         stirs += FocusStir(
-            cx = frame.lyricX + width * (.26f + .46f * arrival.arrival),
-            cy = arrival.yCenter,
-            rx = width * .62f + 32f,
-            ry = metric.heightDp * .6f + 58f,
+            cx = frame.lyricX + width * (0.08f + origin * .84f + drift),
+            cy = arrival.yCenter + (lift * 32f - 18f * arrival.arrival) * frame.dir,
+            rx = width * (.55f + .14f * origin) + 32f,
+            ry = metric.heightDp * .6f + 58f + lift * 12f,
             amp = (envelope * (.34 + 1.4 * arrival.stirStrength)).toFloat(),
             soak = arrival.arrival,
             seed = (arrival.index % 97) * 3.7f,
         )
     }
+    if (incoming != null && incoming.stirStrength >= .5f) {
+        val metric = metrics[incoming.index]
+        val progress = 1f - incoming.entry
+        val width = metric.widthDp * incoming.scale
+        val origin = (incoming.index * .381966f + .31f) % 1f
+        val envelope = incoming.opacityIn * 4f * progress * (1f - progress)
+        stirs += FocusStir(
+            cx = frame.lyricX + width * (.15f + .7f * origin) + incoming.advX * .35f,
+            cy = incoming.yCenter + 18f * incoming.entry,
+            rx = width * .42f + 24f,
+            ry = metric.heightDp * incoming.scale * .45f + 32f,
+            amp = .68f * envelope * incoming.stirStrength,
+            soak = progress,
+            seed = (incoming.index % 97) * 3.7f + 1.8f,
+        )
+    }
+    val leaving = lines.filter { it.exitOn && it.soak < 1f }.takeLast(budget - stirs.size)
     for (l in leaving) {
         val m = metrics[l.index]
         val hw = max(60f, m.widthDp * sR / 2)
@@ -605,9 +650,6 @@ fun focusNaturalAngles(fieldTimeSec: Double, spin: Double, dir: Float): FloatArr
 /** Exponential chase toward a target over [tau] seconds (the paper / text colours on a track change). */
 fun chase(dt: Double, tau: Double): Double = 1 - exp(-dt / tau)
 
-/** Slots in one stack: lines c−2 .. c+12. */
-private const val StackSpan = 15
-
 /** Where the song's last line rests above the window's bottom (dp): clear of the long fade's faintest part. */
 const val FocusEndTail = 56f
 
@@ -754,7 +796,7 @@ fun focusEntryLines(lines: List<FocusLineState>, en: FocusEntry, coverNow: Float
     return lines.map { l ->
         when {
             en.reduced -> l.copy(entryOp = en.e)
-            l.exitOn || l.rel <= -2 -> l.copy(entryOp = sstep(0.55, 0.9, en.e.toDouble()).toFloat())
+            l.exitOn -> l.copy(entryOp = sstep(0.55, 0.9, en.e.toDouble()).toFloat())
             else -> {
                 val g = en.lyr(kotlin.math.abs(l.rel))
                 val gather = (1f - g).toDouble().pow(1.2).toFloat()

@@ -6,13 +6,12 @@ package com.gpo.yoin.ui.nowplaying.focusink
  * Pure Kotlin, JVM-tested.
  */
 
-/**
- * The current line's size (dp, before the font scale) for a lyric column [columnWidthDp]: [FocusInkParams.FsActive]
- * on a tablet's column; on a phone's (< 420 dp) × 0.875 (22.4 / 19.6), as iOS has it. YOI-70 (51): at 25.6 the
- * current line often wrapped to two rows on a phone while the next fit on one, and the lyrics jumped between them.
- */
-fun focusActiveSize(columnWidthDp: Float): Double =
-    FocusInkParams.FsActive * if (columnWidthDp < FocusPhoneColumnDp) FocusPhoneTypeScale else 1.0
+/** Portrait phones keep the same 7:8 rest/current ratio (18.2 / 20.8 sp). */
+fun focusActiveSize(columnWidthDp: Float, portraitPhone: Boolean = false): Double = when {
+    portraitPhone -> 20.8
+    columnWidthDp < FocusPhoneColumnDp -> FocusInkParams.FsActive * FocusPhoneTypeScale
+    else -> FocusInkParams.FsActive
+}
 
 /** Narrower lyric columns than this (dp) are a phone's. */
 const val FocusPhoneColumnDp = 420f
@@ -51,6 +50,28 @@ fun focusWrap(text: String, maxWidthDp: Float, measure: FocusTextMeasure): List<
         if (hasSpace && w.isNotBlank() && measure.widthDp(w) > maxWidthDp) codePoints(w).forEach(::push) else push(w)
     }
     rows += cur.trim()
+    // If a short word is stranded, rebalance the final pair without adding another row
+    // or moving a break inside a word that already needed character wrapping.
+    if (rows.size >= 2 && hasSpace && rows.last().none { it.isWhitespace() } && measure.widthDp(rows.last()) < maxWidthDp * .35f) {
+        val previous = rows.lastIndex - 1
+        val pair = rows[previous] + " " + rows.last()
+        if (text.trimEnd().endsWith(pair)) {
+            var best = measure.widthDp(rows[previous])
+            for (i in rows[previous].indices.reversed()) {
+                if (!pair[i].isWhitespace()) continue
+                val right = pair.substring(i + 1).trimStart()
+                val width = measure.widthDp(right)
+                if (width > maxWidthDp) break
+                val left = pair.substring(0, i).trimEnd()
+                val longest = maxOf(measure.widthDp(left), width)
+                if (longest < best) {
+                    rows[previous] = left
+                    rows[previous + 1] = right
+                    best = longest
+                }
+            }
+        }
+    }
     return rows
 }
 

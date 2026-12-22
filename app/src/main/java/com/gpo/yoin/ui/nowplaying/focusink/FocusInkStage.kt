@@ -150,6 +150,7 @@ class FocusInkHost {
     /** Root px, written on layout, read per frame (plain fields: no recomposition per frame). */
     var controlsTop = Float.NaN
     var titleTop = Float.NaN
+    var titleLeft = Float.NaN
     var lyricsTop = Float.NaN
     var lyricsBottom = Float.NaN
     var lyricsLeft = Float.NaN
@@ -180,7 +181,7 @@ class FocusInkHost {
     var spine by mutableStateOf<FloatArray?>(null)
 
     /**
-     * Two columns: the About facts under the cover (stage dp: x, top, width, bottom — clear of the app's
+     * The About facts above the artist (stage dp: x, top, width, bottom — clear of the app's
      * title), or null. They show by [aboutShown].
      */
     var aboutBlock by mutableStateOf<FloatArray?>(null)
@@ -275,6 +276,8 @@ internal class FocusTrackLyrics(
     val key: String,
     val starts: DoubleArray,
     val layouts: List<FocusLineLayout>,
+    val columnWidthDp: Float = Float.NaN,
+    val atlasBuilder: FocusInkAtlasBuilder? = null,
 ) : FocusSongClock {
     override val lineCount: Int get() = starts.size
     override fun startSec(i: Int): Double = starts[i]
@@ -358,11 +361,17 @@ fun FocusInkStage(
     // The original Focus lyric type: the current line in GoogleSansFlexRounded SemiBold, the rest in
     // GoogleSansFlex Normal, resolved the way the app's own list resolves them (CJK falls back to the
     // system CJK font at that weight), at the list's sp sizes (they follow the font scale).
-    val screenWidthDp = LocalWindowInfo.current.containerSize.width / density.density
+    val window = LocalWindowInfo.current.containerSize
+    val screenWidthDp = window.width / density.density
     val column = host.lyricColumn
-    val lyricWidthDp = (if (column.second.isNaN()) screenWidthDp - 48f else column.second).coerceAtLeast(120f)
+    val lyricWidthDp = when {
+        column.second.isNaN() -> screenWidthDp - 48f
+        host.twoColumn -> focusWideLyricWidth(screenWidthDp, window.height / density.density, column.second)
+        else -> column.second
+    }.coerceAtLeast(120f)
     state.lyricWidthDp = lyricWidthDp
-    val activeSizeDp = (focusActiveSize(lyricWidthDp) * density.fontScale).toFloat()
+    val portraitPhone = !host.twoColumn && window.height > window.width && screenWidthDp < FocusSpineMinWindow
+    val activeSizeDp = (focusActiveSize(lyricWidthDp, portraitPhone) * density.fontScale).toFloat()
     val fonts = LocalFontFamilyResolver.current
     val currentFace = remember(fonts) {
         fonts.resolve(GoogleSansFlexRounded, FontWeight.SemiBold).value as? Typeface ?: Typeface.DEFAULT_BOLD
@@ -406,6 +415,8 @@ fun FocusInkStage(
         val laid = withContext(Dispatchers.Default) {
             FocusTrackLyrics(
                 key = songId,
+                columnWidthDp = lyricWidthDp,
+                atlasBuilder = builder,
                 starts = DoubleArray(synced.size) { synced[it].startMs!! / 1000.0 },
                 layouts = focusLayoutLines(synced.map { it.text }, lyricWidthDp, activeSizeDp, builder.measure),
             )
@@ -454,19 +465,22 @@ fun FocusInkStage(
         origin = origin,
         host = host,
         transportTap = latestTap(),
-        rebuildAtlas = { layouts, regular, bold ->
-            val ask = Triple(layouts, regular, bold)
+        rebuildAtlas = { track, regular, bold ->
+            // An equal set of rows can have a different width or type scale after rotation.
+            // Render with the exact metrics that measured this generation.
+            val layouts = track.layouts
+            val ask = Triple(track, regular, bold)
             // one build at a time, and the same window not twice (a column too tall for one texture
             // holds less than it was asked: asking again would only build the same again)
             if (state.atlasJob?.isActive != true && ask != state.lastAtlasAsk) {
                 state.lastAtlasAsk = ask
-                val widthDp = state.lyricWidthDp
+                val widthDp = track.columnWidthDp
                 state.atlasJob = scope.launch {
                     val built = withContext(Dispatchers.Default) {
                         val a0 = System.nanoTime()
                         Trace.beginSection("FocusInk.atlas")
                         try {
-                            runCatching { builder.build(layouts, widthDp, regular, bold).toHardware() }
+                            runCatching { checkNotNull(track.atlasBuilder).build(layouts, widthDp, regular, bold).toHardware() }
                                 .onFailure {
                                     Log.w(TAG, "focus atlas", it)
                                     state.atlasFailed = true
@@ -488,7 +502,7 @@ fun FocusInkStage(
     // One frame loop for as long as the layout can show focus. At rest it prepares the song (cover,
     // pool texture, glyphs) and then sleeps until focus moves or the song changes — so the frame the
     // app's focus starts, the stage is already there (no relaunch, no first-frame gap).
-    LaunchedEffect(gpu) {
+    LaunchedEffect(gpu, density.density) {
         var last = 0L
         // frames spent preparing at rest: a bounded budget, then it sleeps anyway (a texture that never
         // arrives must not keep the frame clock busy); focus or a song change wakes it
@@ -1040,7 +1054,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     var atlasJob: Job? = null
 
     /** The last window asked of the atlas builder: the same ask isn't repeated while one is held back. */
-    var lastAtlasAsk: Triple<List<FocusLineLayout>, IntRange, IntRange>? = null
+    var lastAtlasAsk: Triple<FocusTrackLyrics, IntRange, IntRange>? = null
 
     /** The glyphs could not be drawn (logged): the app's own lyric list shows instead. */
     @Volatile var atlasFailed = false
@@ -1191,7 +1205,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         origin: Offset,
         host: FocusInkHost,
         transportTap: FocusTransportTap?,
-        rebuildAtlas: (List<FocusLineLayout>, IntRange, IntRange) -> Unit,
+        rebuildAtlas: (FocusTrackLyrics, IntRange, IntRange) -> Unit,
     ): Boolean {
         val (widthPx, heightPx) = sizePx
         if (widthPx <= 1 || host.controlsTop.isNaN()) return false
@@ -1288,7 +1302,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
                 val i = pl!!.lineAt(songSec).coerceAtLeast(0)
                 val last = pl.lineCount - 1
                 rebuildAtlas(
-                    pl.layouts,
+                    pl,
                     (i - AtlasBehind - 2).coerceIn(0, last)..(i + AtlasAhead + 4).coerceAtMost(last),
                     (i - 1).coerceIn(0, last)..(i + 2 + AtlasBoldAhead).coerceAtMost(last),
                 )
@@ -1337,7 +1351,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             heightDp = hDp,
             twoColumn = host.twoColumn,
             lyricLeftDp = col.first,
-            lyricWidthDp = lyricWidthDp,
+            lyricWidthDp = lyricsNow?.columnWidthDp?.takeIf { it.isFinite() } ?: lyricWidthDp,
             controlsTopDp = row1Raw,
             titleTopDp = dp(host.titleTop, origin.y),
             lyricsTopDp = if (handoff.focusLyricsTop.isNaN()) appLyricsTop else handoff.focusLyricsTop,
@@ -1351,7 +1365,12 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         )
         val sp = geo.spine
         if (!(sp?.contentEquals(host.spine) ?: (host.spine == null))) host.spine = sp
-        val ab = geo.about?.let { t ->
+        val portraitAbout = if (!host.twoColumn && hDp > wDp && sp == null && host.aboutShown > 0f) {
+            focusPortraitAbout(dp(host.titleLeft, origin.x), dp(host.titleTop, origin.y), wDp)
+        } else {
+            null
+        }
+        val ab = portraitAbout ?: geo.about?.let { t ->
             val titleTop = dp(host.titleTop, origin.y)
             val end = if (titleTop.isNaN()) hDp - 120f else titleTop - 8f
             if (end - t[1] < 24f) null else floatArrayOf(t[0], t[1], t[2], end)
@@ -1549,7 +1568,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
                 val last = lyr.lineCount - 1
                 val askR = (win.first - AtlasBehind).coerceAtLeast(0)..(win.last + AtlasAhead).coerceAtMost(last)
                 val askB = boldWin.first..(boldWin.last + AtlasBoldAhead).coerceAtMost(last)
-                rebuildAtlas(lyr.layouts, askR, askB)
+                rebuildAtlas(lyr, askR, askB)
             }
         }
 
@@ -1583,7 +1602,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val moving = stageMoving || change.on || poolIn < 1f || ix.active || ix.seek != null || ix.reducedFade < 1f ||
             !arriveT.isNaN() || !likeT.isNaN() || swap.leaving || (lyr != null && swap.entering(lyr.key)) ||
             cutK != cutTarget.k || cutF != cutTarget.f ||
-            lines.any { it.entry > 0f || (it.rel == 0 && it.cur < 0.999f) || (it.rel == -2 && it.soak < 0.5f) }
+            lines.any { it.entry > 0f || (it.rel == 0 && it.cur < 0.999f) || (it.exitOn && it.soak < 0.5f) }
         val gap = when {
             uncapped || stageMoving -> 0L
             moving -> 14_500_000L

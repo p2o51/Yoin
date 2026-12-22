@@ -89,6 +89,16 @@ class FocusInkTransitionTest {
     }
 
     @Test
+    fun should_alignPortraitAboutWithTheArtistAfterPlacement() {
+        assertEquals(null, focusPortraitAbout(Float.NaN, 800f, 400f))
+        assertEquals(null, focusPortraitAbout(44f, Float.NaN, 400f))
+        val rect = focusPortraitAbout(44f, 800f, 400f)!!
+        assertEquals(44f, rect[0], 0f)
+        assertEquals(312f, rect[2], 0f)
+        assertEquals(792f, rect[3], 0f)
+    }
+
+    @Test
     fun should_keepThePhoneFullBleed_andTheLyricsRoomOnNearSquareWindows() {
         val phone = focusStageGeometry(412f, 915f, false, 28f, 356f, 694f, 813f, Float.NaN, Float.NaN, 0f, 0f)
         assertTrue(phone.coverFull.contentEquals(floatArrayOf(0f, 0f, 412f, 412f)))
@@ -116,21 +126,35 @@ class FocusInkTransitionTest {
     }
 
     @Test
+    fun should_fitTabletLyricsInsideTheRightMargin() {
+        val width = focusWideLyricWidth(1200f, 800f, 590f)
+        val tablet = focusStageGeometry(1200f, 800f, true, 570f, width, 0f, 0f, 72f, 740f, 500f, 500f)
+        assertEquals(636f, tablet.frame.lyricX, 0.01f)
+        assertEquals(1176f, tablet.frame.lyricX + width, 0.01f)
+        assertEquals(480f, focusWideLyricWidth(862f, 400f, 480f), 0f)
+    }
+
+    @Test
     fun should_putTheCoverTopLeftAndTheLyricsRight_inTwoColumns() {
         val g = focusStageGeometry(1280f, 800f, true, 724f, 480f, Float.NaN, Float.NaN, 150f, 716f, 600f, 600f)
-        // The tablet's print runs down to the metadata and may bleed behind the lyrics.
-        assertTrue(g.coverFull.contentEquals(floatArrayOf(0f, 0f, 688f, 688f)))
+        // Scale from the top left, keeping the current line near 40% of the height.
+        assertTrue(g.coverFull.contentEquals(floatArrayOf(0f, 0f, 608f, 608f)))
         assertEquals(null, g.spine)
         val about = g.about!!
-        assertTrue(about[1] < 688f && about[0] + about[2] <= 600f)
+        assertTrue(about[1] < 608f && about[0] + about[2] <= 600f)
         assertEquals(724f, g.frame.lyricX, 0f)
         assertEquals(-1f, g.layout.dir, 0f)
         assertTrue(g.layout.general)
-        // Only the outer quarter of the cover can overlap the lyric column.
+        // A narrower tablet limits the cover by the original column position.
         val tight = focusStageGeometry(1000f, 800f, true, 520f, 440f, Float.NaN, Float.NaN, 150f, 716f, 700f, 700f)
-        assertEquals(520f * 1.32f, tight.coverFull[2], 0.01f)
-        assertEquals(520f, tight.frame.lyricX, 0f)
+        assertEquals(520f * 1.16f, tight.coverFull[2], 0.01f)
+        assertEquals(530f, tight.frame.lyricX, 0.01f)
+        assertEquals(176f, tight.frame.winTop, 0.01f)
+        assertEquals(716f, tight.frame.winBottom, 0.01f)
+        assertEquals(3, tight.frame.history)
         val phone = focusStageGeometry(862f, 400f, true, 352f, 480f, 0f, 0f, 0f, 0f, 300f, 300f)
         assertEquals(300f, phone.coverFull[2], 0f)
+        assertEquals(352f, phone.frame.lyricX, 0f)
+        assertEquals(14f, phone.frame.winTop, 0f)
     }
 }

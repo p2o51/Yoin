@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.nowplaying
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkStage
+import com.gpo.yoin.ui.nowplaying.focusink.FocusSpineMinWindow
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import androidx.compose.ui.layout.positionInRoot
 import com.gpo.yoin.ui.nowplaying.focusink.focusDismissFade
@@ -1245,6 +1246,11 @@ private fun PlayingContent(
         },
         label = "nowPlayingPosture",
     ) { body ->
+    // During rotation both layouts can be composed at the new size. The departing
+    // portrait layout must not dismiss Focus or overwrite the new column's bounds.
+    if (stageMode == NowPlayingStageMode.Immersive && transition.targetState != EnterExitState.Visible) {
+        return@AnimatedContent
+    }
     // Posture swaps animate with no finger down — vote High for their
     // duration or the fold/unfold spring paces at ARR-Normal (60Hz).
     val posturing = transition.currentState != transition.targetState
@@ -1709,8 +1715,13 @@ private fun CompactPlayingContent(
         // Where the ink lyrics run: the focus column's text column (static per window, so the
         // stage never re-lays its lines mid-transition), lined up with the app's own list.
         // (the lyric layout's, also while the composition shifts: a moving column would re-lay the lines)
-        val inkColumnLeft = ((maxWidth - lyricBudget.focusStageWidth) / 2 + horizontalPadding).value
-        val inkColumnWidth = (lyricBudget.focusStageWidth - horizontalPadding * 2).value
+        val inkPadding = if (maxHeight > maxWidth && maxWidth < FocusSpineMinWindow.dp) {
+            (horizontalPadding - 6.dp).coerceAtLeast(0.dp)
+        } else {
+            horizontalPadding
+        }
+        val inkColumnLeft = ((maxWidth - lyricBudget.focusStageWidth) / 2 + inkPadding).value
+        val inkColumnWidth = (lyricBudget.focusStageWidth - inkPadding * 2).value
         SideEffect {
             if (focusInkHost != null) {
                 focusInkHost.eligible = focusInkEligible
@@ -1762,7 +1773,15 @@ private fun CompactPlayingContent(
         val focusIdleShown =
             (focusIdleAmount(focusIdleProgress, immersiveProgress) * (1f - detailProgress)).coerceIn(0f, 1f)
         // Focus v15: the ink lyrics stay clear of the transport while it shows (Rebecca's review, YOI-31)
-        SideEffect { focusInkHost?.controlsShown = 1f - focusIdleShown }
+        SideEffect {
+            focusInkHost?.controlsShown = 1f - focusIdleShown
+            // Portrait keeps its cover at the top. Only the empty lyric space becomes About.
+            focusInkHost?.aboutShown = if (maxHeight > maxWidth && !hasSyncedLyrics) {
+                focusIdleShown * (1f - linePresence)
+            } else {
+                0f
+            }
+        }
         val focusLyricInset = budget.focusLyricInset * compactFocusProgress
         // Awake, the lyrics fade out just above the transport; at ease it
         // fades and the lyrics run on through its whole slot to the title,
@@ -2542,7 +2561,11 @@ private fun CompactPlayingContent(
                         oneLine = budget.heroOneLine,
                         modifier = Modifier
                             .padding(horizontal = horizontalPadding)
-                            .onGloballyPositioned { c -> focusInkHost?.titleTop = c.positionInRoot().y },
+                            .onGloballyPositioned { c ->
+                                val position = c.positionInRoot()
+                                focusInkHost?.titleTop = position.y
+                                focusInkHost?.titleLeft = position.x
+                            },
                     )
 
                     StageHeightSlot(
@@ -6967,14 +6990,19 @@ private fun FocusInkAbout(host: FocusInkHost, state: NowPlayingUiState.Playing, 
     val rect = host.aboutBlock ?: return
     val up by remember(host) { derivedStateOf { host.poolActive && host.stageProgress > 0.001f } }
     if (!up) return
-    val items = rememberNowPlayingSpineItems(state, aboutUiState)
+    val credits = rememberNowPlayingSpineItems(state, aboutUiState)
+    val portrait = !host.twoColumn
+    val items = remember(credits, portrait) {
+        // The fallback repeats the artist and title already printed just below.
+        if (portrait) credits.filter { it.label.isNotBlank() } else credits.sortedBy { it.label.length + it.value.length }
+    }
     if (items.isEmpty()) return
     val style = MaterialTheme.typography.labelLarge
     val lineDp = with(LocalDensity.current) { style.lineHeight.toDp() } + FocusAboutLineGap
-    val rows = ((rect[3] - rect[1]).dp / (lineDp + FocusWetPadV * 2)).toInt().coerceIn(1, FocusAboutMaxRows)
+    val rows = if (portrait) 1 else ((rect[3] - rect[1]).dp / (lineDp + FocusWetPadV * 2)).toInt().coerceIn(1, FocusAboutMaxRows)
     val pages = (items.size + rows - 1) / rows
-    var page by remember(state.songId) { mutableIntStateOf(0) }
-    LaunchedEffect(state.songId, pages) {
+    var page by remember(state.songId, portrait) { mutableIntStateOf(0) }
+    LaunchedEffect(state.songId, portrait, pages) {
         if (pages < 2) return@LaunchedEffect
         while (true) {
             delay(FocusAboutPageMs)
@@ -6988,7 +7016,7 @@ private fun FocusInkAbout(host: FocusInkHost, state: NowPlayingUiState.Playing, 
     Box(
         modifier = Modifier
             .offset { IntOffset((rect[0].dp - FocusWetPad).roundToPx(), (rect[1].dp - FocusWetPadV).roundToPx()) }
-            .width(rect[2].dp + FocusWetPad * 2)
+            .width(minOf(rect[2].dp, 360.dp) + FocusWetPad * 2)
             .graphicsLayer {
                 val p = ((host.stageProgress - FocusSpineFrom) / (1f - FocusSpineFrom)).coerceIn(0f, 1f)
                 // the centred composition (no lyrics) keeps the cover and the title alone (YOI-47)
@@ -7019,7 +7047,7 @@ private fun FocusInkAbout(host: FocusInkHost, state: NowPlayingUiState.Playing, 
     }
 }
 
-private const val FocusAboutMaxRows = 6
+private const val FocusAboutMaxRows = 2
 private val FocusAboutLineGap = 2.dp
 private const val FocusAboutPageMs = 9_000L
 private const val FocusAboutFadeMs = 900

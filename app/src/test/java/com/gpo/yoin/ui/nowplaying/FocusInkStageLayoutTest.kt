@@ -23,6 +23,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 /**
  * Focus v15 is the focus every layout hands over to (device check 2026-12-05: a near-square 673 × 800
@@ -43,6 +45,7 @@ class FocusInkStageLayoutTest {
         setPlayer(411, 914, NowPlayingPresentation.Phone, enlarged = false)
         rule.runOnIdle { assertEquals(0f, host.portraitInsetFraction, 0f) }
         rule.onNodeWithTag(FocusInkStageTag).assertExists()
+        rule.runOnIdle { assertEquals(0f, host.aboutShown, 0f) }
     }
 
     @Test
@@ -83,6 +86,7 @@ class FocusInkStageLayoutTest {
         rule.runOnIdle {
             assertEquals(1f, host.lyricsLaid, 0f)
             assertEquals(0.08f, host.portraitInsetFraction, 0.001f)
+            assertEquals(1f, host.aboutShown, 0.001f)
         }
     }
 
@@ -94,6 +98,7 @@ class FocusInkStageLayoutTest {
         rule.runOnIdle {
             assertEquals(1f, host.lyricsLaid, 0f)
             assertEquals(0.08f, host.portraitInsetFraction, 0.001f)
+            assertEquals(1f, host.aboutShown, 0.001f)
         }
     }
 
@@ -131,6 +136,9 @@ class FocusInkStageLayoutTest {
             }
         }
         rule.mainClock.advanceTimeBy(3_000L)
+        // The controls use Android uptime for inactivity and Compose time for the spring.
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
+        rule.mainClock.advanceTimeBy(5_000L)
     }
 
     @Composable

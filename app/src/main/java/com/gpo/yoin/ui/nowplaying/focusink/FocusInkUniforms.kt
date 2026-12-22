@@ -560,6 +560,8 @@ fun focusLyricCut(yDp: Float, frame: FocusLyricFrame, controlsShown: Float): Flo
  * stretch — never a hard cut above the controls. (y where they are gone, how much, the fade's length; dp.)
  */
 fun focusLyricCutLine(frame: FocusLyricFrame): FloatArray {
+    // Keep a positive shader span even with zero mask strength (smoothstep requires distinct edges).
+    if (frame.wholePhraseEntry) return floatArrayOf(frame.winBottom, 0f, 1f)
     val end = frame.winBottom - 4f
     val win = frame.winBottom - frame.winTop
     // (a window of two lines — the big square cover's — keeps a short fade at the title: there is no room)
@@ -725,11 +727,24 @@ const val FocusTwoLinesDp = 150f
 /** From the big cover's foot to the window top (dp): the line just sung rests on the dissolve's tail. */
 const val FocusBigCoverLyricGap = 8f
 
+/** Match the single column hero's actual margins, including narrow and inset windows. */
+internal fun focusPortraitAbout(left: Float, top: Float, width: Float): FloatArray? {
+    if (!left.isFinite() || !top.isFinite() || left < 0f || width <= 2f * left || top < 64f) return null
+    return floatArrayOf(left, top - 64f, width - 2f * left, top - 8f)
+}
+
 /** Two columns: About shares the title's left edge. */
 const val FocusAboutX = 24f
 
 /** The narrowest window (dp) whose capped column puts the cover top-left with the spine. */
 const val FocusSpineMinWindow = 600f
+
+private const val TabletLyricStart = 0.53f
+private const val TabletLyricMargin = 24f
+
+// Measure wrapped lines with the same right margin the renderer reserves.
+internal fun focusWideLyricWidth(width: Float, height: Float, available: Float): Float =
+    if (height >= 600f && width > height) minOf(available, width * (1f - TabletLyricStart) - TabletLyricMargin) else available
 
 /** The spine runs down the cover's side, clear of the status bar and short of the cover's dissolving foot. */
 private fun spineBeside(x: Float, side: Float): FloatArray? {
@@ -762,13 +777,16 @@ fun focusStageGeometry(
 ): FocusStageGeometry {
     val scale = (kotlin.math.min(widthDp, heightDp) / 470f).coerceIn(1f, 1.9f)
     if (twoColumn && !lyricLeftDp.isNaN()) {
-        // A wide tablet lets the print dissolve behind the first words. The lyric column
+        // Keep the tablet print anchored at the top left. The regular lyric list
         // stays fixed. Short landscape phones keep their transport-driven artwork size.
         val compactSide = minOf(maxOf(appCoverRightDp, appCoverBottomDp), lyricLeftDp - 24f).coerceAtLeast(120f)
-        val tabletSide = minOf(heightDp * 0.86f, lyricLeftDp * 1.32f)
+        val tabletSide = minOf(heightDp * 0.76f, lyricLeftDp * 1.16f)
         val grow = sstep(480.0, 600.0, heightDp.toDouble()).toFloat()
         val side = compactSide + (tabletSide - compactSide).coerceAtLeast(0f) * grow
         val bottom = if (lyricsBottomDp.isNaN()) heightDp - 40f else lyricsBottomDp
+        val top = (if (lyricsTopDp.isNaN()) 96f else lyricsTopDp + 14f) + 12f * grow
+        val spare = (widthDp - lyricLeftDp - lyricWidthDp - TabletLyricMargin).coerceAtLeast(0f)
+        val lyricX = lyricLeftDp + minOf(spare, (widthDp * TabletLyricStart - lyricLeftDp).coerceAtLeast(0f)) * grow
         return FocusStageGeometry(
             about = floatArrayOf(FocusAboutX, minOf(compactSide + 18f, heightDp * 0.68f), compactSide - FocusAboutX - 8f),
             coverFull = floatArrayOf(0f, 0f, side, side),
@@ -777,8 +795,8 @@ fun focusStageGeometry(
                 far = floatArrayOf(1f, 1f, 0f, 0f),
                 patternScale = scale,
                 general = true,
-                calmX = floatArrayOf(lyricLeftDp - 60f, widthDp),
-                pivotDp = floatArrayOf(lyricLeftDp - 20f, heightDp * 0.54f),
+                calmX = floatArrayOf(lyricX - 60f, widthDp),
+                pivotDp = floatArrayOf(lyricX - 20f, heightDp * 0.54f),
                 dir = -1f,
                 sideFeather = TwoColumnSideFeather,
                 readable = ArtFirstReadable,
@@ -789,13 +807,14 @@ fun focusStageGeometry(
                 flowTear = TwoColumnFlowTear,
             ),
             frame = FocusLyricFrame(
-                winTop = if (lyricsTopDp.isNaN()) 96f else lyricsTopDp + 14f,
+                winTop = top,
                 winBottom = bottom,
                 row1 = bottom - 24f,
-                lyricX = lyricLeftDp,
+                lyricX = lyricX,
                 lyricWidth = lyricWidthDp,
                 dir = -1f,
                 edgeFade = 1f,
+                history = if (heightDp >= 600f && widthDp > heightDp) 3 else 1,
             ),
         )
     }
@@ -865,7 +884,7 @@ fun focusStageGeometry(
             lyricWidth = lyricWidthDp,
             // the big-cover layouts: as many lines as fit between the cover's foot and the title (at least
             // the line just sung and the current one; the transport's cut clears the controls while shown)
-            // YOI-47 (51): every column now runs on down to just above the title, fading out toward it
+            wholePhraseEntry = widthDp < FocusSpineMinWindow && heightDp > widthDp,
             emergeAt = if (withSpine) titleDp - FocusTitleClearance else titleDp - FocusTitleRunOn,
         ),
     )
