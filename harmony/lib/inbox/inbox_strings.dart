@@ -80,8 +80,8 @@ class InboxStrings {
 
   String get kindSong => zh ? '歌曲' : 'Song'; // inbox_kind_song
   String get kindAlbum => zh ? '专辑' : 'Album'; // inbox_kind_album
-  String get kindPlaylist => zh ? '歌单' : 'Playlist'; // inbox_kind_playlist
-  String get kindArtist => zh ? '艺人' : 'Artist'; // inbox_kind_artist
+  String get kindPlaylist => zh ? '播放列表' : 'Playlist'; // inbox_kind_playlist
+  String get kindArtist => zh ? '艺术家' : 'Artist'; // inbox_kind_artist
   String get kindImage => zh ? '图片' : 'Picture'; // inbox_kind_image
 
   // Full, and the capacity page.
@@ -130,7 +130,7 @@ class InboxStrings {
   String get playlistReplace => zh ? '搜索替换' : 'Replace';
   String get playlistRemove => zh ? '删除' : 'Remove';
   String get playlistSearchTitle => zh ? '搜索替换歌曲' : 'Replace song';
-  String get playlistSearchHint => zh ? '搜索歌曲名或艺人' : 'Search songs or artists';
+  String get playlistSearchHint => zh ? '搜索歌曲名或艺术家' : 'Search songs or artists';
   String get playlistSearchEmpty => zh ? '没有找到匹配的歌曲' : 'No matching songs';
   String get playlistPickedTag => zh ? '手动替换' : 'Replaced';
   String get playlistEpisode => zh ? '电台节目' : 'Radio episode'; // inbox_playlist_episode
@@ -141,9 +141,9 @@ class InboxStrings {
   String get textListName => zh ? '歌单名' : 'Playlist name';
   String textListDefaultName(String date) => zh ? '文本歌单（$date）' : 'Pasted list ($date)';
   String textListPicked(int n, int total) => zh ? '已选 $n / $total 首' : '$n of $total songs';
-  String get textListSwapAll => zh ? '全部互换歌名和歌手' : 'Swap all titles and artists';
-  String get textListSwap => zh ? '互换歌名和歌手' : 'Swap title and artist';
-  String get textListNoArtist => zh ? '没写歌手' : 'No artist';
+  String get textListSwapAll => zh ? '全部互换歌名和艺术家' : 'Swap all titles and artists';
+  String get textListSwap => zh ? '互换歌名和艺术家' : 'Swap title and artist';
+  String get textListNoArtist => zh ? '未填写艺术家' : 'No artist';
   String textListSave(int n) => zh ? '存入收件箱（$n 首）' : 'Keep $n ${n == 1 ? 'song' : 'songs'} in Inbox';
 
   /// A list's second line from its first artists: "A、B 等" (inbox_text_list_artists_*).
@@ -179,7 +179,7 @@ class InboxStrings {
   String get originalOpenLink => zh ? '打开原链接' : 'Open original link';
   String get renameTitle => zh ? '改名' : 'Rename';
   String get renameSong => zh ? '歌名' : 'Title';
-  String get renameArtist => zh ? '歌手' : 'Artist';
+  String get renameArtist => zh ? '艺术家' : 'Artist';
   String get renameSave => zh ? '保存' : 'Save';
   String get renameCancel => zh ? '取消' : 'Cancel';
   String get shareExpired => zh ? '分享链接已失效' : 'This share link has expired'; // inbox_share_expired

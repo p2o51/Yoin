@@ -32,12 +32,12 @@ class PortabilityStrings {
       : 'Migrate from another cloud service, or restore without Google services'; // settings_sync_import_summary
   String get transferTitle => _zh ? '转移 Memories' : 'Transfer Memories'; // settings_xfer_title
   String get transferSummary => _zh
-      ? '将笔记、评分与乐评复制到另一个账号，原数据保留'
+      ? '将笔记、评分与评论复制到另一个账号，原数据保留'
       : 'Copy notes, ratings, and reviews to another account without changing the original'; // settings_xfer_summary
 
   // ── Shared ───────────────────────────────────────────────────────────
   String get done => _zh ? '完成' : 'Done'; // settings_sync_done
-  String get busy => _zh ? '正在进行，请稍候' : 'Working on it…'; // settings_sync_busy
+  String get busy => _zh ? '正在处理，请稍候' : 'Working on it…'; // settings_sync_busy
   String get googleDrive => 'Google Drive'; // settings_sync_google_drive
   String get icloud => 'iCloud'; // settings_sync_icloud
   String get spotify => 'Spotify'; // settings_intro_spotify_name
@@ -75,7 +75,7 @@ class PortabilityStrings {
   // Kinds as the person knows them.
   String get kindNotes => _zh ? '笔记' : 'Notes'; // settings_sync_kind_notes
   String get kindRatings => _zh ? '评分' : 'Ratings'; // settings_sync_kind_ratings
-  String get kindReviews => _zh ? '乐评' : 'Reviews'; // settings_sync_kind_reviews
+  String get kindReviews => _zh ? '评论' : 'Reviews'; // settings_sync_kind_reviews
   String get kindTitles => _zh ? 'Memories 标题' : 'Memories titles'; // settings_sync_kind_titles
   String get kindOther => _zh ? '其他数据' : 'Other data'; // settings_sync_kind_other
 
@@ -103,7 +103,7 @@ class PortabilityStrings {
       : 'Merge it back with Import from backup, without duplicates'; // settings_sync_export_lossless_summary
   String get exportOffline => _zh ? '脱机可读' : 'Readable offline'; // settings_sync_export_offline
   String get exportOfflineSummary => _zh
-      ? '每张专辑对应一份 Markdown，含评分、乐评与笔记'
+      ? '每张专辑对应一份 Markdown，含评分、评论与笔记'
       : 'One Markdown file per album, with ratings, reviews, and notes'; // settings_sync_export_offline_summary
   String get exportPrivate => _zh ? '不含隐私凭据' : 'No credentials included'; // settings_sync_export_private
   String get exportPrivateSummary => _zh
@@ -148,7 +148,7 @@ class PortabilityStrings {
   String get importRuleRating => _zh ? '评分取较新值' : 'Latest rating wins'; // settings_sync_import_rule_rating
   String get importRuleRatingSummary =>
       _zh ? '取消评分也会按修改时间覆盖' : 'Clearing a rating counts as a change too'; // settings_sync_import_rule_rating_summary
-  String get importRuleReview => _zh ? '乐评双向保留' : 'Keep both reviews'; // settings_sync_import_rule_review
+  String get importRuleReview => _zh ? '评论双向保留' : 'Keep both reviews'; // settings_sync_import_rule_review
   String get importRuleReviewSummary => _zh
       ? '两边内容不同时合并保留，并标注设备与日期'
       : 'When the two differ, both are kept, marked with device and date'; // settings_sync_import_rule_review_summary
@@ -216,11 +216,11 @@ class PortabilityStrings {
       ? '仅复制新增或此前未匹配的内容。'
       : "Only new items, or ones that weren't matched before, are copied."; // settings_xfer_skip_some
   String get skipAll => _zh ? '没有新增内容需要复制。' : 'Nothing new to copy.'; // settings_xfer_skip_all
-  String get what => _zh ? '将复制的内容' : 'What will be copied'; // settings_xfer_what
+  String get what => _zh ? '待复制的内容' : 'What will be copied'; // settings_xfer_what
   String total(int n) => _zh ? '共 $n 条' : '$n in total'; // settings_xfer_total
   String get rowNotes => _zh ? '笔记' : 'Notes'; // settings_xfer_row_notes
   String get rowSongRatings => _zh ? '单曲评分' : 'Song ratings'; // settings_xfer_row_song_ratings
-  String get rowAlbums => _zh ? '专辑评分与乐评' : 'Album ratings & reviews'; // settings_xfer_row_albums
+  String get rowAlbums => _zh ? '专辑评分与评论' : 'Album ratings & reviews'; // settings_xfer_row_albums
   String get rowCustomTitles => _zh ? '自定义 Memories 标题' : 'Custom Memories titles'; // settings_xfer_row_custom_titles
   String get rowAiTitles => _zh ? 'AI Memories 标题与文案' : 'AI Memories titles and blurbs'; // settings_xfer_row_ai_titles
   String get rowLinks => _zh ? '曲目与专辑归属' : 'Track and album links'; // settings_xfer_row_links
@@ -233,20 +233,20 @@ class PortabilityStrings {
       : '$service track IDs work across accounts, so nothing needs matching.'; // settings_xfer_method_direct_summary
   String get methodPartial => _zh ? '大部分直接复制，其余需匹配' : 'Mostly direct, the rest matched'; // settings_xfer_method_partial
   String get methodPartialSummary => _zh
-      ? '目录曲目直接复制；仅限原资料库的私有曲目将按歌名与艺人重新匹配。'
+      ? '目录曲目直接复制；仅限原资料库的私有曲目将按歌名与艺术家重新匹配。'
       : 'Catalog tracks copy directly; tracks private to the original library are matched again by title and artist.'; // settings_xfer_method_partial_summary
   String get directSongs => _zh ? '首直接复制' : 'direct'; // settings_xfer_direct_songs
   String get matchSongs => _zh ? '首需匹配' : 'to match'; // settings_xfer_match_songs
   String get methodMatch => _zh ? '先匹配曲目' : 'Match tracks first'; // settings_xfer_method_match
   String methodMatchSummary(String name) => _zh
-      ? '优先按 ISRC 匹配，其次按歌名、艺人与时长；待确认项由你核对，未匹配项保留在 $name。'
+      ? '优先按国际曲目编码（ISRC）精确匹配，其次按歌名、艺术家与时长匹配；不确定的曲目会由你确认，未匹配的仍保留在 $name。'
       : 'Matched by ISRC first, then by title, artist, and duration. You check the unsure ones; tracks not found stay in $name.'; // settings_xfer_method_match_summary
   String get duplicates => _zh ? '重复处理' : 'Duplicates'; // settings_xfer_duplicates
   String get dupNotes => _zh ? '笔记双向保留' : 'Keep all notes'; // settings_xfer_dup_notes
   String get dupNotesSummary =>
       _zh ? '同一首歌的笔记按时间合并展示' : 'Notes on the same song are shown together by time'; // settings_xfer_dup_notes_summary
   String get dupRatings => _zh ? '评分取较新值' : 'Latest rating wins'; // settings_xfer_dup_ratings
-  String get dupReviews => _zh ? '乐评合并保留' : 'Keep both reviews'; // settings_xfer_dup_reviews
+  String get dupReviews => _zh ? '评论合并保留' : 'Keep both reviews'; // settings_xfer_dup_reviews
   String dupReviewsSummary(String name) =>
       _zh ? '以「— 来自 $name」分隔' : 'Separated by “— from $name”'; // settings_xfer_dup_reviews_summary
   String copyOnly(String name) =>
@@ -266,7 +266,7 @@ class PortabilityStrings {
   String get stays => _zh ? '保留原账号' : 'Stays in source'; // settings_xfer_stays
   String get chooseMatch => _zh ? '选择匹配项' : 'Choose a match'; // settings_xfer_choose_match
   String albumsNote(int all, int matched, int other, String name) => _zh
-      ? '专辑评分与乐评：共 $all 张，已匹配 $matched 张，其余 $other 张保留在 $name。'
+      ? '专辑评分与评论：共 $all 张，已匹配 $matched 张，其余 $other 张保留在 $name。'
       : 'Album ratings & reviews: $all albums, $matched matched; the other $other stay in $name.'; // settings_xfer_albums_note
   String leftNote(String name) => _zh
       ? '未找到或未勾选的条目将保留在 $name，日后可随时重试。'
@@ -290,7 +290,7 @@ class PortabilityStrings {
       : "Once $target looks right, you can delete $source's copy from the cloud"; // settings_xfer_clean_summary
   String cleanTitle(String name) => _zh ? '清理 $name 的云端数据？' : "Remove $name's cloud data?"; // settings_xfer_clean_title
   String cleanBody(String source, String what, String target) => _zh
-      ? '将从云端删除 $source 的 $what，已复制到 $target 的内容不受影响。'
+      ? '确定要从云端删除 $source 的 $what 吗？已复制到 $target 的内容不受影响。'
       : "This deletes $what of $source from the cloud. What was copied to $target isn't affected."; // settings_xfer_clean_body
   String get cleanLater => _zh ? '稍后再说' : 'Not now'; // settings_xfer_clean_later
   String get cleanNow => _zh ? '立即清理' : 'Remove now'; // settings_xfer_clean_now

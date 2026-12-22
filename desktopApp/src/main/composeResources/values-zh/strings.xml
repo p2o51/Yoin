@@ -50,8 +50,8 @@
     <string name="library_add_failed">无法加入 Apple Music 资料库</string>
     <string name="menu_add_library">添加到 Apple Music 资料库</string>
     <string name="about_server_rating">服务器评分</string>
-    <string name="bar_score">你的评分 %1$s · 长按评分或清除</string>
-    <string name="bar_not_rated">未评分 · 长按评分</string>
+    <string name="bar_score">你的评分 %1$s\n长按评分或清除</string>
+    <string name="bar_not_rated">未评分\n长按评分</string>
     <string name="bar_ring_hint">长按评分圈，再向上拖进评分条</string>
     <string name="bar_panel_open">打开歌词、关于和笔记</string>
     <string name="bar_panel_close">关闭歌词、关于和笔记</string>
@@ -103,7 +103,7 @@
     <string name="menu_view_scrapbook">在剪贴簿中查看</string>
     <string name="menu_write_note">写笔记</string>
     <string name="mouse_double">从这里播放</string>
-    <string name="mouse_hold_heart">爱心：添加到播放列表</string>
+    <string name="mouse_hold_heart">添加到播放列表</string>
     <string name="mouse_rail_double">在左侧资料库里播放</string>
     <string name="mouse_right">歌曲与专辑菜单</string>
     <string name="n_albums">%1$d 张专辑</string>
@@ -222,15 +222,15 @@
     <string name="devices_play_here">在这台 Mac 上播放</string>
     <string name="settings_add_spotify">添加 Spotify</string>
     <string name="spotify_needs">Spotify Premium 与 Spotify 应用</string>
-    <string name="spotify_client_id">Client ID</string>
-    <string name="spotify_client_help">在 developer.spotify.com 创建应用，并原样添加下面这个重定向 URI。登录后浏览器会回到这台电脑上的 Yoin。</string>
+    <string name="spotify_client_id">应用编号（Client ID）</string>
+    <string name="spotify_client_help">在 developer.spotify.com 创建应用，并将下方授权回跳地址（Redirect URI）原样填入。登录完成后，浏览器会自动跳回这台电脑上的 Yoin。</string>
     <string name="spotify_continue">通过 Spotify 继续</string>
     <string name="spotify_waiting">在浏览器里完成登录，再回到这里。</string>
     <string name="spotify_cancel">取消</string>
     <string name="spotify_copy">复制</string>
     <string name="spotify_copied">已复制</string>
     <string name="spotify_sign_in_again">重新登录</string>
-    <string name="spotify_reconnect_body">重新登录以继续使用此账号。</string>
+    <string name="spotify_reconnect_body">重新登录后即可继续使用这个账号。</string>
     <string name="spotify_plan_premium_required">需要 Premium</string>
     <string name="devices_spotify_subtitle">Spotify Connect</string>
     <string name="devices_spotify_empty">未找到 Spotify 设备。</string>
@@ -244,8 +244,8 @@
     <string name="sync_turn_on">通过 Google 开启</string>
     <string name="sync_waiting_browser">请在浏览器里完成 Google 登录，完成后会回到 Yoin。</string>
     <string name="sync_cancel">取消</string>
-    <string name="sync_reset_on_device">已在 %1$s 上关闭云同步并删除 Drive 数据。再次开启将从此设备重新开始。</string>
-    <string name="sync_reset_other_device">已在另一台设备上关闭云同步并删除 Drive 数据。再次开启将从此设备重新开始。</string>
+    <string name="sync_reset_on_device">已在 %1$s 上关闭云同步并清除云端数据。重新开启后，会从当前设备重新开始同步。</string>
+    <string name="sync_reset_other_device">已在另一台设备上关闭云同步并清除云端数据。重新开启后，会从当前设备重新开始同步。</string>
     <string name="sync_reauth_body">已退出 Google 账号</string>
     <string name="sync_reconnect">登录</string>
     <string name="sync_copy_removed_body">Drive 副本已移除</string>
@@ -333,7 +333,7 @@
     <string name="bar_library_add">添加到 Apple Music 资料库</string>
     <string name="bar_library_added">已在 Apple Music 资料库中</string>
     <string name="bar_library_pending">检查是否已加入资料库</string>
-    <string name="mouse_hold_ring">按住评分圈上下拖：评分 · 移回圈上松手：清除</string>
+    <string name="mouse_hold_ring">上下拖动评分，移回松手清除</string>
     <string name="playlist_sheet_title">添加到播放列表</string>
     <string name="playlist_cancel">取消</string>
     <string name="playlist_loading">正在读取播放列表…</string>
@@ -344,7 +344,7 @@
     <string name="playlist_couldnt_add_to">无法添加到 %1$s</string>
     <string name="playlist_couldnt_create">无法创建「%1$s」</string>
     <string name="playlist_created_but_failed">已创建 %1$s，但无法添加曲目</string>
-    <string name="mouse_click">点按歌曲：查看剪贴簿</string>
+    <string name="mouse_click">查看歌曲剪贴簿</string>
     <string name="playlist_find">查找播放列表</string>
     <string name="playlist_found">找到 %1$d 个</string>
     <string name="playlist_new">新建播放列表</string>
@@ -577,7 +577,7 @@
     <string name="playlist_renamed">已重命名</string>
     <string name="playlist_rename_failed">无法重命名播放列表</string>
     <string name="playlist_delete_title">删除播放列表？</string>
-    <string name="playlist_delete_body">「%1$s」将从你的资料库中移除。</string>
+    <string name="playlist_delete_body">确定要从资料库中移除「%1$s」吗？</string>
     <string name="playlist_delete">删除</string>
     <string name="playlist_deleted">已删除播放列表</string>
     <string name="playlist_delete_failed">无法删除播放列表</string>
@@ -662,7 +662,7 @@
     <string name="mem_cd_close_diary">关闭日记，返回卡片</string>
     <string name="mem_card_go_album">前往专辑</string>
     <string name="mem_album_fallback">专辑</string>
-    <string name="mem_card_excerpt_quote">“%1$s”</string>
+    <string name="mem_card_excerpt_quote">「%1$s」</string>
     <string name="mem_review_today">今天</string>
     <string name="mem_cd_write_review">写评论</string>
     <string name="mem_review_placeholder">写下评论</string>

@@ -73,7 +73,7 @@
     <string name="port_xfer_summary_title">确认转移内容</string>
     <string name="port_xfer_skip_title">已跳过 %1$s 条已转移内容</string>
     <string name="port_xfer_skip_all">没有新增内容需要复制。</string>
-    <string name="port_xfer_what">将复制的内容</string>
+    <string name="port_xfer_what">待复制的内容</string>
     <string name="port_xfer_total">共 %1$s 条</string>
     <string name="port_xfer_row_notes">笔记</string>
     <string name="port_xfer_row_song_ratings">单曲评分</string>
@@ -109,7 +109,7 @@
     <string name="port_xfer_remove_card_summary">避免「全部 Memories」与搜索出现重复内容，云端数据仍会保留。</string>
     <string name="port_xfer_clean">清理原账号云端数据</string>
     <string name="port_xfer_clean_title">清理 %1$s 的云端数据？</string>
-    <string name="port_xfer_clean_body">将从云端删除 %1$s 的 %2$s，已复制到 %3$s 的内容不受影响。</string>
+    <string name="port_xfer_clean_body">确定要从云端删除 %1$s 的 %2$s 吗？已复制到 %3$s 的内容不受影响。</string>
     <string name="port_xfer_clean_later">稍后再说</string>
     <string name="port_xfer_clean_now">立即清理</string>
     <string name="port_xfer_cleaned">已从云端删除 %1$s 的数据</string>

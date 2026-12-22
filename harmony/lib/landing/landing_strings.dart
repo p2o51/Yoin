@@ -78,7 +78,7 @@ class LandingStrings {
   String get homeRowsNote => _zh
       ? '之后长按首页，可以改每个分区显示几行。'
       : 'To change how many rows a section shows, long-press Home later.'; // landing_home_rows_note
-  String homeDrag(String section) => _zh ? '调整“$section”的顺序' : 'Reorder $section'; // landing_home_drag
+  String homeDrag(String section) => _zh ? '调整「$section」的顺序' : 'Reorder $section'; // landing_home_drag
 
   // ── Ready ───────────────────────────────────────────────────────────
   String get readyAccounts => _zh ? '账号' : 'Accounts'; // landing_ready_accounts

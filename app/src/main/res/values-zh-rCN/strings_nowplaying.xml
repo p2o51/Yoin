@@ -57,7 +57,7 @@
     <string name="np_about_producer">制作人</string>
     <!-- The one-line ticker of the spine's facts (two-column player, short window): its TalkBack action. -->
     <string name="np_ticker_open_about">打开关于</string>
-    <string name="np_shelf_hint">点击此处以展开关于/笔记</string>
+    <string name="np_shelf_hint">点按这里展开关于或笔记</string>
     <string name="np_spine_quality">音质</string>
     <string name="np_spine_server_rating">服务器评分</string>
     <string name="np_spine_genre">流派</string>
@@ -215,7 +215,7 @@
     <string name="np_msg_couldnt_remove_from">无法从 %1$s 移除</string>
     <string name="np_msg_couldnt_update_playlists">无法更新 %1$s</string>
     <string name="np_msg_list_join">%1$s、%2$s</string>
-    <string name="np_msg_couldnt_create">无法创建“%1$s”</string>
+    <string name="np_msg_couldnt_create">无法创建「%1$s」</string>
     <string name="np_msg_created_but_failed">已创建 %1$s，但无法添加曲目</string>
     <string name="np_msg_translation_qq">有可用的 QQ 音乐翻译</string>
     <string name="np_msg_translation_netease">有可用的网易云翻译</string>

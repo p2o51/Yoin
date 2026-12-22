@@ -50,8 +50,8 @@
     <string name="library_add_failed">Couldn't add to Apple Music library</string>
     <string name="menu_add_library">Add to Apple Music library</string>
     <string name="about_server_rating">Server rating</string>
-    <string name="bar_score">Your score %1$s · long-press to rate or clear</string>
-    <string name="bar_not_rated">Not rated · long-press to rate</string>
+    <string name="bar_score">Your score %1$s\nLong-press to rate or clear</string>
+    <string name="bar_not_rated">Not rated\nLong-press to rate</string>
     <string name="bar_ring_hint">Long-press the ring, then drag up into the bar to rate</string>
     <string name="bar_panel_open">Open lyrics, About and Note</string>
     <string name="bar_panel_close">Close lyrics, About and Note</string>

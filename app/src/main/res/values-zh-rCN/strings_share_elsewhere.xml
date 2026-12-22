@@ -4,7 +4,7 @@
     <string name="share_elsewhere_entry">用其他平台的链接分享</string>
     <string name="share_elsewhere_source_on">当前在 %1$s</string>
     <string name="share_elsewhere_edit_search">修改搜索</string>
-    <string name="share_elsewhere_search_hint">歌名、专辑或歌手</string>
+    <string name="share_elsewhere_search_hint">歌名、专辑或艺术家</string>
     <string name="share_elsewhere_aggregate_title">通用链接</string>
     <string name="share_elsewhere_aggregate_body">每位朋友都用自己的 App 打开</string>
     <string name="share_elsewhere_aggregate_unit">个平台</string>
@@ -18,8 +18,8 @@
     <string name="share_elsewhere_no_results">未找到结果</string>
     <string name="share_elsewhere_nothing_track">未找到匹配曲目</string>
     <string name="share_elsewhere_nothing_album">未找到匹配专辑</string>
-    <string name="share_elsewhere_nothing_artist">未找到匹配艺人</string>
-    <string name="share_elsewhere_share_text">仅分享歌名与歌手</string>
+    <string name="share_elsewhere_nothing_artist">未找到匹配艺术家</string>
+    <string name="share_elsewhere_share_text">仅分享歌名与艺术家</string>
     <string name="share_elsewhere_copy_link">复制链接</string>
     <string name="share_elsewhere_open_web">在浏览器打开</string>
     <string name="share_elsewhere_copied">已复制链接</string>

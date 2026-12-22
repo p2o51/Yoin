@@ -114,7 +114,7 @@ enum HomeBubbleTip {
     albumLinks => zh ? '链接同名专辑' : 'Link duplicate albums', // home_tip_album_links_title
     shareCards => zh ? '把歌词、关于和笔记做成图片' : 'Share as cards',
     longPressNote => zh ? '长按笔记编辑' : 'Edit a song note',
-    albumArtistLink => zh ? '轻点艺人名直达主页' : 'Jump to an artist',
+    albumArtistLink => zh ? '轻点艺术家名直达主页' : 'Jump to an artist',
     albumAbout => zh ? '专辑「关于」' : 'Album About',
     libraryKindFilter => zh ? '按类型筛选专辑' : 'Filter by release type',
     memorySearch => zh ? '搜索笔记与 Memories' : 'Search your Memories',
@@ -189,7 +189,7 @@ enum HomeBubbleTip {
           ? '在正在播放的笔记页长按一条笔记，可直接编辑、对齐当前时间或删除'
           : 'Long-press a note in Now Playing to edit it, align its timestamp, or remove it',
     albumArtistLink =>
-      zh ? '在专辑页封面下方轻点艺人名，可直接进入艺人主页' : 'Tap the artist name on an album page to open their page',
+      zh ? '在专辑页封面下方轻点艺术家名，可直接进入艺术家主页' : 'Tap the artist name on an album page to open their page',
     albumAbout =>
       zh
           ? '在专辑剪贴簿查看制作署名与背景介绍，也可以就这张专辑继续提问'
@@ -199,7 +199,7 @@ enum HomeBubbleTip {
     memorySearch =>
       zh ? '在资料库搜索关键词，可在全部笔记和 Memories 里匹配' : 'Search in Library to find matching song notes and Memories',
     noteMentions =>
-      zh ? '写笔记或乐评时输入 @，提及歌曲、专辑或艺术家' : 'Type @ in a note or review to mention a song, album, or artist',
+      zh ? '写笔记或评论时输入 @，提及歌曲、专辑或艺术家' : 'Type @ in a note or review to mention a song, album, or artist',
     mentionedIn =>
       zh
           ? '在专辑剪贴簿底部「被提及」查看相关笔记，轻点即可跳回原文'
@@ -261,7 +261,7 @@ enum HomeBubbleTip {
     // Carbon 2026-11-17 (Memory titles and Yoin's AI words sync now; .argon/harmony-tips-1117b).
     cloudSync =>
       zh
-          ? '在设置 › 同步与存储 › 云同步中登录 Google，通过你自己的 Google Drive 在 HarmonyOS 与 Android 设备间同步笔记、评分、评论、Memories 标题与 AI 文字、歌词翻译、首页布局与设置；密码、API 密钥与播放记录留在本地'
+          ? '在设置 › 同步与备份 › 云同步中登录 Google，通过你自己的 Google Drive 在 HarmonyOS 与 Android 设备间同步笔记、评分、评论、Memories 标题与 AI 文字、歌词翻译、首页布局与设置；密码、API 密钥与播放记录留在本地'
           : 'Sign in with Google in Settings › Sync and storage › Cloud sync to keep notes, ratings, reviews, Memory '
                 'titles and AI writing, lyric translations, Home layout, and settings in sync across HarmonyOS and '
                 'Android via your Google Drive; passwords, API keys, and listening history stay on each device',
@@ -288,13 +288,13 @@ enum HomeBubbleTip {
     // home_tip_volume_leveling
     volumeLeveling =>
       zh
-          ? '设置 › 点开 Subsonic 账号 › 音量平衡，按曲目或按专辑开启 ReplayGain，让歌曲音量一致'
+          ? '设置 › 点开 Subsonic 账号 › 音量平衡，按曲目或按专辑开启自动音量平衡，让每首歌的响度更一致'
           : 'In Settings › your Subsonic account › Volume leveling, turn on ReplayGain by track or by album to keep '
                 'volume consistent',
     // Carbon 2026-11-16 (HarmonyOS service widgets; Android: home_tip_widgets).
     homeScreenWidgets =>
       zh
-          ? '在桌面长按或上滑 Yoin 图标，选择「服务卡片」，挑选 1×2、2×2 或 2×4 的「播放」或「Memories」卡片添加到桌面'
+          ? '在桌面长按或上滑 Yoin 图标，选择「服务卡片」，挑选 1×2、2×2 或 2×4 的「继续播放」或「Memories」卡片添加到桌面'
           : "Long-press or swipe up on Yoin's icon on the home screen, choose Service widgets, and add the Play or "
                 'Memory widget in 1×2, 2×2, or 2×4',
     // home_tip_library_refresh
@@ -309,7 +309,7 @@ enum HomeBubbleTip {
     // home_tip_ai_services
     aiServices =>
       zh
-          ? '在设置 > 智慧辅助 > 在线 AI 中选择 Gemini、DeepSeek、千问或自定义服务，切换「好」与「最佳」档位，或点「拿一首歌试试」当场测试'
+          ? '在设置 › 智慧辅助 › 在线 AI 中选择 Gemini、DeepSeek、千问或自定义服务，切换「好」与「最佳」档位，或点「拿一首歌试试」当场测试'
           : 'Choose Gemini, DeepSeek, Qwen, or a Custom service in Settings > Smart assist > Online AI, switch between '
                 'Good and Best, or tap Try a song to test it out',
     // home_tip_settings_regrouped
@@ -333,7 +333,7 @@ enum HomeBubbleTip {
     // home_tip_screen_corners
     screenCorners =>
       zh
-          ? '设置 > 外观 > 屏幕圆角，把页面与返回手势的圆角对上手机屏幕'
+          ? '设置 › 外观 › 屏幕圆角，把页面与返回手势的圆角对上手机屏幕'
           : 'Match page and back-gesture corners to your screen in Settings > Appearance > Screen corners',
     // home_tip_memories_all_accounts (All Memories holds every account too since 11-17; the demo shows the switch).
     memoriesAllAccounts =>

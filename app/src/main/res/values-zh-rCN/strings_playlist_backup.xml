@@ -32,7 +32,7 @@
     <plurals name="playlist_backup_restore_not_found">
         <item quantity="other">未找到 %1$d 首</item>
     </plurals>
-    <string name="playlist_backup_restore_failed">未能创建</string>
+    <string name="playlist_backup_restore_failed">无法创建</string>
     <string name="playlist_restore_title">恢复到</string>
     <string name="playlist_restore_no_targets">没有账号</string>
     <string name="playlist_restore_matching">正在 %1$s 上匹配</string>
@@ -46,12 +46,12 @@
     <string name="playlist_restore_change_target">更换账号</string>
     <string name="playlist_restore_writing">正在 %1$s 上创建</string>
     <string name="playlist_restore_done">已在 %1$s 上创建</string>
-    <string name="playlist_restore_not_created">未能在 %1$s 上创建</string>
+    <string name="playlist_restore_not_created">无法在 %1$s 上创建</string>
     <string name="playlist_restore_failed">无法连接 %1$s</string>
     <string name="playlist_restore_done_button">完成</string>
-    <string name="playlist_backup_following">跟随变化中</string>
-    <string name="playlist_backup_source_gone">原歌单已不在</string>
-    <string name="playlist_backup_not_here">在其他设备上跟随</string>
+    <string name="playlist_backup_following">自动同步中</string>
+    <string name="playlist_backup_source_gone">原歌单已删除</string>
+    <string name="playlist_backup_not_here">由其他设备同步</string>
     <string name="playlist_backup_created">歌单创建</string>
     <string name="playlist_backup_since">开始备份</string>
     <string name="playlist_backup_last">最后备份</string>
@@ -64,7 +64,7 @@
     <string name="playlist_restore_all">全部</string>
     <string name="playlist_restore_live_matching">正在 %1$s 匹配</string>
     <string name="playlist_restore_channel">歌单恢复</string>
-    <string name="playlist_restore_cd_check">加入歌单</string>
+    <string name="playlist_restore_cd_check">添加到播放列表</string>
     <string name="playlist_restore_writing_short">正在创建</string>
     <string name="playlist_backup_section_versions">版本</string>
     <string name="playlist_backup_version_current">当前</string>
