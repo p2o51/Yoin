@@ -4922,13 +4922,7 @@ struct PlayModeButton: View {
                     Text("1").font(.gsf(10, .bold)).offset(x: 4, y: 2)
                 }
             }
-            .overlay {
-                Capsule()
-                    .frame(width: 2, height: 30)
-                    .rotationEffect(.degrees(-45))
-                    .scaleEffect(y: off ? 1 : 0.001)
-                    .opacity(off ? 1 : 0)
-            }
+            .repeatOffSlash(off, side: 28)
             .labContrast("transportSecondary")
     }
 }

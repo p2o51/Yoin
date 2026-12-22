@@ -26,6 +26,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
@@ -648,6 +650,30 @@ class DesktopPlayerBarUiTest {
         rule.onNodeWithTag(DesktopBarTags.REPEAT).performClick()
         frames(400)
         assertEquals(PlayMode.RepeatAll, playMode)
+    }
+
+    /** Repeat off draws the phone's line through the loop, in the resting colour, and draws it out again. */
+    @Test
+    fun should_strikeTheRepeatKeyThrough_when_repeatIsOff() {
+        playMode = PlayMode.RepeatAll
+        show(960)
+        assertFalse("repeat all: no line", struck())
+        playMode = PlayMode.RepeatOff
+        frames(600)
+        assertTrue("repeat off: struck through", struck())
+        rule.onNodeWithTag(DesktopBarTags.REPEAT).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Repeat off"))
+        save("bar-v3f-repeat-off-dark-960")
+        playMode = PlayMode.RepeatOne
+        frames(600)
+        assertFalse("repeat one: the line is gone", struck())
+    }
+
+    /** Whether the repeat key has ink 7.5dp down and right of its centre: past the loop, only the line is there. */
+    private fun struck(): Boolean {
+        val px = rule.onNodeWithTag(DesktopBarTags.REPEAT).captureToImage().toPixelMap()
+        val at = (px.width * (0.5f + 7.5f / 32f)).toInt()
+        val behind = px[px.width / 2, 2]
+        return abs(px[at, at].luminance() - behind.luminance()) > 0.1f
     }
 
     // ------------------------------------------------------------------------------------ renders
