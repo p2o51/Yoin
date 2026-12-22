@@ -126,6 +126,20 @@ class DetailPaneState internal constructor() {
         internal set
 
     val isVisible: Boolean get() = openFraction.value > 0.001f
+
+    /** The music configuration (AppContainer.musicConfigurationRevision) the column's root page was opened on. */
+    private var openedOnRevision: Long? = null
+
+    internal fun noteOpened(configurationRevision: Long) {
+        openedOnRevision = configurationRevision
+    }
+
+    /**
+     * Whether the column's pages belong to an earlier configuration than [configurationRevision] (another account,
+     * most often). An album of another account opens the moment the switch to it lands, before the shell hears of
+     * the new revision: that column is already the new account's.
+     */
+    internal fun outlivedBy(configurationRevision: Long): Boolean = openedOnRevision != configurationRevision
 }
 
 @Composable

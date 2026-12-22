@@ -664,16 +664,18 @@ private fun YoinShell(
         if (musicConfigurationRevision == 0L) return@LaunchedEffect
         // A profile switch (Settings is reachable beside an open column):
         // the column's pages hold the old profile's ids, while play / star /
-        // go-to-artist would act on the new source. The column ends.
-        if (paneStack.isNotEmpty()) {
+        // go-to-artist would act on the new source. The column ends, unless it
+        // was opened after the switch (another account's album, from Memories).
+        if (paneStack.isNotEmpty() && paneState.outlivedBy(musicConfigurationRevision)) {
             paneStack.clear()
             paneState.snapClosed()
         }
         // Not Home: it reloads on its own profile|provider scope and takes an
         // edit of the active account's credentials from this revision itself,
         // so a switch (or a delete of the active profile) loads it once, not twice.
+        // Memories takes a switch itself too, and may keep its deck across it.
         libraryViewModel.refresh()
-        memoriesViewModel.refresh()
+        memoriesViewModel.onConfigurationChanged()
     }
 
     LaunchedEffect(playlistMutationRevision) {
@@ -743,6 +745,7 @@ private fun YoinShell(
         // The shell re-tiers in this same frame, beside the new page's first
         // composition — all before the open spring starts (awaitPrewarm).
         paneState.requestColumn()
+        paneState.noteOpened(app.container.musicConfigurationRevision.value)
         if (paneStack.lastOrNull() != route || paneState.closing) {
             paneState.closing = false
             paneStack.clear()

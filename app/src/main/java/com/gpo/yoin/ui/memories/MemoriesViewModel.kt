@@ -81,6 +81,9 @@ class MemoriesViewModel(
     private var refreshJob: Job? = null
     private var seekJob: Job? = null
 
+    /** The account in use as of the last configuration change ([onConfigurationChanged]). */
+    private var configuredProfileId = activeProfileId.value
+
     /** An account switch is being written onto the painted deck ([keepDeckAcrossSwitch]). */
     private var restampingDeck = false
 
@@ -277,6 +280,19 @@ class MemoriesViewModel(
 
     fun refresh() {
         ensureLoaded(force = true)
+    }
+
+    /**
+     * The music configuration changed: the account in use was switched, or its credentials were edited. An edit
+     * reloads the deck. A switch is already handled where [activeProfileId] is collected, and reloading here as
+     * well would throw away the deck that was just kept (YOI-157: the spinner, then another card, under the album
+     * being opened).
+     */
+    fun onConfigurationChanged() {
+        val active = activeProfileId.value
+        val switched = active != configuredProfileId
+        configuredProfileId = active
+        if (!switched) refresh()
     }
 
     /**

@@ -238,6 +238,8 @@ class MemoriesViewModelTest {
         val states = mutableListOf<MemoriesUiState>()
         backgroundScope.launch { viewModel.uiState.collect(states::add) }
         activeProfileId.value = PROFILE_B
+        // the shell hears of the same switch as a new music configuration
+        viewModel.onConfigurationChanged()
         advanceUntilIdle()
 
         // never a spinner, never another deck: the same cards, on the same page
@@ -253,6 +255,24 @@ class MemoriesViewModelTest {
             before.memories.map { if (it.otherProfile == null) PROFILE_A else null },
             after.memories.map { it.otherProfile?.id },
         )
+    }
+
+    @Test
+    fun should_reload_the_deck_when_the_account_in_use_is_edited() = runTest {
+        stubTwoAccounts()
+        val viewModel = buildViewModel(otherProfiles = otherAccounts(PROFILE_A, PROFILE_B))
+        advanceUntilIdle()
+        activeProfileId.value = PROFILE_B
+        viewModel.onConfigurationChanged()
+        advanceUntilIdle()
+
+        val states = mutableListOf<MemoriesUiState>()
+        backgroundScope.launch { viewModel.uiState.collect(states::add) }
+        viewModel.onConfigurationChanged()
+        advanceUntilIdle()
+
+        assertTrue(MemoriesUiState.Loading in states)
+        assertTrue(viewModel.uiState.value is MemoriesUiState.Content)
     }
 
     @Test
