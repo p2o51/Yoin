@@ -101,7 +101,7 @@ class FocusLyricScroll {
             speed = 0f
         } else {
             skip(aim, lo, hi)
-            spring(dt, aim)
+            pull(dt, aim)
         }
         if (!scrubbing && aim == target && abs(at - target) < RestAt && abs(speed) < RestSpeed) {
             on = false
@@ -123,7 +123,7 @@ class FocusLyricScroll {
         if (at < lo - 1e-3f) at = lo
     }
 
-    private fun spring(dt: Double, aim: Float) {
+    private fun pull(dt: Double, aim: Float) {
         var left = dt.toFloat().coerceIn(0f, 0.1f)
         val damp = 2f * Damping * sqrt(Stiffness)
         while (left > 1e-6f) {
