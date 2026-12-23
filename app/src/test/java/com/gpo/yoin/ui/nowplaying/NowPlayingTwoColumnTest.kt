@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
@@ -308,6 +310,22 @@ class NowPlayingTwoColumnTest {
 
     @Config(qualifiers = "w1280dp-h800dp-land")
     @Test
+    fun should_changeTheActionRowOnTheFadeOfItsPage_when_noteFollowsAbout() {
+        var page by androidx.compose.runtime.mutableStateOf(NowPlayingDetailPage.About)
+        setPlayer(1280, 800, NowPlayingPresentation.DualPane, stage = NowPlayingStageMode.Expanded, page = page, pageNow = { page })
+        val left = rule.onNodeWithTag(TwoColumnLeftPageTag).getBoundsInRoot()
+        fun asks() = rule.onAllNodesWithTag(PageAskTag, useUnmergedTree = true).fetchSemanticsNodes().size
+        assertEquals(1, asks())
+        page = NowPlayingDetailPage.Note
+        repeat(4) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals("the Ask bar is still leaving", 1, asks())
+        assertTrue(rule.onNodeWithTag(PageAskTag, useUnmergedTree = true).getBoundsInRoot().bottom <= left.bottom + 0.5.dp)
+        rule.mainClock.advanceTimeBy(1_500)
+        assertEquals(0, asks())
+    }
+
+    @Config(qualifiers = "w1280dp-h800dp-land")
+    @Test
     fun should_openThePhonesAboutPageOnTheLeft_when_tabletLandscape() {
         setPlayer(1280, 800, NowPlayingPresentation.DualPane, stage = NowPlayingStageMode.Expanded, page = NowPlayingDetailPage.About)
         val root = rule.onRoot().getBoundsInRoot()
@@ -585,6 +603,8 @@ class NowPlayingTwoColumnTest {
         settle: Boolean = true,
         about: Boolean = true,
         shelf: NowPlayingShelf? = null,
+        // The page as it changes in place, for its motion.
+        pageNow: () -> NowPlayingDetailPage = { page },
         onDetailPageChange: (NowPlayingDetailPage) -> Unit = {},
         onStageModeChange: (NowPlayingStageMode) -> Unit = {},
     ) {
@@ -621,7 +641,7 @@ class NowPlayingTwoColumnTest {
                             aboutUiState = if (about) AboutUiState.Ready(listOf(about())) else AboutUiState.Idle,
                             askState = ask,
                             stageMode = stage,
-                            detailPage = page,
+                            detailPage = pageNow(),
                             onDetailPageChange = onDetailPageChange,
                             onStageModeChange = onStageModeChange,
                             presentation = presentation,

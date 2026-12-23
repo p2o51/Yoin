@@ -3,12 +3,19 @@ package com.gpo.yoin.ui.nowplaying
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,6 +35,8 @@ class AskGeminiBarMotionTest {
 
     private var state by mutableStateOf<AskBarState>(AskBarState.Idle)
 
+    private var opened = 0
+
     private fun show(first: AskBarState) {
         state = first
         rule.setContent {
@@ -35,9 +44,10 @@ class AskGeminiBarMotionTest {
                 AskGeminiBar(
                     askState = state,
                     onSubmit = { _, _ -> },
-                    onFocus = {},
+                    onFocus = { opened++ },
                     onCollapseRequest = {},
                     onDismissError = {},
+                    attachable = AskAttachment.entries.toSet(),
                 )
             }
         }
@@ -76,5 +86,58 @@ class AskGeminiBarMotionTest {
         state = AskBarState.Focused
         rule.waitForIdle()
         rule.onNodeWithText("Who wrote this?").assertDoesNotExist()
+    }
+
+    @Test
+    fun one_mark_stays_through_open_send_and_answer() {
+        show(AskBarState.Idle)
+        fun tops() = List(40) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.onNodeWithTag(AskMarkTag).getUnclippedBoundsInRoot().top - rule.onRoot().getUnclippedBoundsInRoot().top
+        }
+        val rest = rule.onNodeWithTag(AskMarkTag).getUnclippedBoundsInRoot().top
+        state = AskBarState.Focused
+        val opening = tops()
+        assertEquals("it only goes down: $opening", opening.sorted(), opening)
+        assertTrue("by 2dp: $opening", opening.all { it - rest <= 2.5.dp })
+        state = AskBarState.Loading("Asked")
+        val sending = tops()
+        assertEquals("it only comes up: $sending", sending.sortedDescending(), sending)
+        assertEquals(rest, sending.last())
+        state = AskBarState.Idle
+        assertTrue(tops().all { it == rest })
+    }
+
+    @Test
+    fun a_tap_on_the_mark_opens_the_bar() {
+        show(AskBarState.Idle)
+        val mark = rule.onNodeWithTag(AskMarkTag).getUnclippedBoundsInRoot()
+        rule.onRoot().performTouchInput { click(Offset((mark.left + 10.dp).toPx(), (mark.top + 10.dp).toPx())) }
+        rule.mainClock.advanceTimeBy(500)
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun the_question_gives_way_to_the_label_when_the_answer_lands() {
+        show(AskBarState.Loading("Asked"))
+        state = AskBarState.Idle
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        rule.onNodeWithText("Asked", useUnmergedTree = true).assertExists()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Asked", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun the_menu_does_not_come_back_with_the_card() {
+        show(AskBarState.Focused)
+        rule.onNodeWithTag(AskAttachButtonTag).performClick()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithTag(askAttachOptionTag(AskAttachment.Lyrics)).assertExists()
+        state = AskBarState.Idle
+        rule.mainClock.advanceTimeBy(1_500)
+        state = AskBarState.Focused
+        rule.mainClock.advanceTimeBy(1_500)
+        rule.onNodeWithTag(AskAttachButtonTag).assertExists()
+        rule.onNodeWithTag(askAttachOptionTag(AskAttachment.Lyrics)).assertDoesNotExist()
     }
 }

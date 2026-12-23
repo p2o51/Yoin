@@ -136,6 +136,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -168,6 +169,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
@@ -4635,8 +4637,30 @@ private fun TwoColumnLeftPage(
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
-                key(page) { actions(page) }
+            // The row changes with the page over it, on the same fade.
+            AnimatedContent(
+                targetState = page,
+                transitionSpec = {
+                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                        YoinMotion.fadeOut(role = YoinMotionRole.Standard) using null
+                },
+                label = "twoColumnLeftActions",
+                modifier = Modifier.fillMaxSize(),
+            ) { tab ->
+                val leaving = tab != page
+                val focusManager = LocalFocusManager.current
+                var focused by remember { mutableStateOf(false) }
+                // Only its own focus: the row coming in may have taken the keyboard already.
+                LaunchedEffect(leaving) { if (leaving && focused) focusManager.clearFocus() }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onFocusChanged { focused = it.hasFocus }
+                        .then(if (leaving) Modifier.retreatInput { 1f } else Modifier),
+                    contentAlignment = Alignment.BottomStart,
+                ) {
+                    actions(tab)
+                }
             }
         }
     }
@@ -5455,6 +5479,11 @@ private fun CompactTextTabs(
                 animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
                 label = "tabStretch",
             )
+            val ink by animateFloatAsState(
+                targetValue = if (isSelected) 1f else UnselectedTextTabAlpha,
+                animationSpec = YoinMotion.effectsSpring(),
+                label = "tabInk",
+            )
             Text(
                 text = when (page) {
                     NowPlayingDetailPage.Lyrics -> lyricsLabel
@@ -5470,7 +5499,7 @@ private fun CompactTextTabs(
                 modifier = Modifier
                     .padding(start = if (index == 0) 0.dp else 12.dp)
                     .graphicsLayer {
-                        alpha = if (isSelected) 1f else UnselectedTextTabAlpha
+                        alpha = ink
                         scaleX = stretch
                         transformOrigin = TransformOrigin(0f, 0.5f)
                     }
