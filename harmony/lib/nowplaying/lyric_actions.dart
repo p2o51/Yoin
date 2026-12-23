@@ -105,6 +105,7 @@ class LyricActions extends ChangeNotifier {
       hasSyncedLyrics: sheet.isSynced,
       busy: _busy || (content?.translating ?? false),
       translating: content?.translating ?? false,
+      showTranslation: content?.showTranslation ?? false,
       onTranslate: translate,
       onSearch: (from) => openSearch(content, from),
       onEdit: () => openEditor(sheet),

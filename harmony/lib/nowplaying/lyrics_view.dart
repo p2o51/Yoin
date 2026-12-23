@@ -151,7 +151,29 @@ class LyricsView extends StatelessWidget {
     this.pullDown,
     this.oneLine = false,
     this.followScrub = true,
+    this.onLineMenu,
+    this.onSelectLimit,
+    this.selectCaption = true,
+    this.footFade = 0,
+    this.emptyKeys,
+    this.emptyKeysReserve = 0,
   });
+
+  /// Full list: a right click on line [index] at [position] (global). The desktop shell's line menu.
+  final void Function(int index, Offset position)? onLineMenu;
+
+  /// Full list, select mode: a tap a full pick refused (the desktop's pill counts the lines).
+  final VoidCallback? onSelectLimit;
+
+  /// Full list: select mode's label above the lines. Off where the tools show the count themselves.
+  final bool selectCaption;
+
+  /// Full list: the bottom fade, where keys stand over the list's foot; 0 = as the top one.
+  final double footFade;
+
+  /// Full page without lyrics: keys under the line, and the height they take.
+  final Widget? emptyKeys;
+  final double emptyKeysReserve;
 
   /// The lines follow a finger on the wave bar before it seeks (YOI-70). Off in Focus, which keeps the song's own time.
   final bool followScrub;
@@ -218,12 +240,12 @@ class LyricsView extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: full ? 0 : side),
         child: EmptyDoodleColumn(
           doodle: EmptyDoodle.lyricsMissing,
-          reserve: full ? DoodleTokens.oneLineReserve : DoodleTokens.lyricsReserve,
+          reserve: (full ? DoodleTokens.oneLineReserve : DoodleTokens.lyricsReserve) + emptyKeysReserve,
           widest: full ? DoodleTokens.maxWidth : DoodleTokens.lyricsWidth,
           spacing: full ? DoodleTokens.gap : DoodleTokens.lyricsGap,
           alignment: full ? Alignment.center : AlignmentDirectional.topStart,
           crossAxisAlignment: full ? CrossAxisAlignment.center : CrossAxisAlignment.start,
-          child: ConstrainedBox(
+          child: _withKeys(ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
             child: Align(
               alignment: full ? Alignment.center : AlignmentDirectional.centerStart,
@@ -235,7 +257,7 @@ class LyricsView extends StatelessWidget {
                     .copyWith(color: colors.onSurfaceVariant),
               ),
             ),
-          ),
+          )),
         ),
       ),
       LyricsReady(:final sheet) => _LyricsList(
@@ -257,8 +279,17 @@ class LyricsView extends StatelessWidget {
         pullDown: mode == LyricsListMode.window ? pullDown : null,
         oneLine: mode == LyricsListMode.window && oneLine,
         followScrub: followScrub && mode != LyricsListMode.focus,
+        onLineMenu: onLineMenu,
+        onSelectLimit: onSelectLimit,
+        selectCaption: selectCaption,
+        footFade: footFade,
       ),
     };
+  }
+
+  Widget _withKeys(Widget line) {
+    final keys = emptyKeys;
+    return keys == null ? line : Column(mainAxisSize: MainAxisSize.min, children: [line, keys]);
   }
 }
 
@@ -282,7 +313,17 @@ class _LyricsList extends StatefulWidget {
     this.pullDown,
     this.oneLine = false,
     this.followScrub = true,
+    this.onLineMenu,
+    this.onSelectLimit,
+    this.selectCaption = true,
+    this.footFade = 0,
   });
+
+  /// See [LyricsView].
+  final void Function(int index, Offset position)? onLineMenu;
+  final VoidCallback? onSelectLimit;
+  final bool selectCaption;
+  final double footFade;
 
   final PullDownHandoff? pullDown;
 
@@ -403,6 +444,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
     if (selection == null) return;
     if (nextLyricSelection(selection.selected, index, maxLines: selection.maxLines).hitLimit) {
       YoinHaptics.reject();
+      widget.onSelectLimit?.call();
       setState(() => _setNudge(true));
     } else {
       selection.toggle(index);
@@ -597,7 +639,12 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
 
   void _onAutoFollow() {
     if (_evaluateOutro()) setState(() {});
-    if (widget.autoFollow?.value ?? true) _seat(animate: true);
+    if (widget.autoFollow?.value ?? true) {
+      _seat(animate: true);
+    } else {
+      // Let go: a glide under way would pull the list out from under the reader (a wheel has no drag to stop it).
+      _glide.stop();
+    }
   }
 
   void _onGlide() {
@@ -627,7 +674,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
   double _seatFull(int row, double top) {
     final viewport = _viewport;
     final fade = math.min(LyricsPaneMetrics.fade, viewport * LyricsPaneMetrics.fadeMaxShare);
-    final band = math.max(1.0, viewport - 2 * fade);
+    final band = math.max(1.0, viewport - fade - math.max(fade, widget.footFade));
     final screenH = MediaQuery.sizeOf(context).height;
     var fraction = ((screenH * LyricsPaneMetrics.screenPull - widget.windowTop - fade) / band).clamp(0.2, 0.5);
     fraction = (fraction * 50).round() / 50;
@@ -814,8 +861,10 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
         secondaryLocale: secondaryLocale,
       );
       if (!full) return child;
+      final onMenu = widget.onLineMenu;
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
+        onSecondaryTapUp: onMenu == null ? null : (d) => onMenu(index, d.globalPosition),
         onTap: selecting
             ? () => _tapInSelectMode(index)
             : line.startMs == null
@@ -941,7 +990,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
         MediaQuery.textScalerOf(context).scale(captionStyle.fontSize!) * (captionStyle.height ?? 1.4) +
         2 * LyricsPaneMetrics.captionPadV;
     if (full) {
-      final target = selecting ? captionHeight : 0.0;
+      final target = selecting && widget.selectCaption ? captionHeight : 0.0;
       if (MediaQuery.disableAnimationsOf(context)) {
         _captionBand.snapTo(target);
       } else {
@@ -965,7 +1014,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
         final fadeTop = full
             ? math.min(LyricsPaneMetrics.fade, viewport * LyricsPaneMetrics.fadeMaxShare)
             : (focusMode ? NowPlayingFocusTokens.fadeTop : LyricsPaneMetrics.windowFadeTop);
-        final fadeBottom = full ? fadeTop : NowPlayingTokens.lyricsFadeBottom;
+        final fadeBottom = full ? math.max(fadeTop, widget.footFade) : NowPlayingTokens.lyricsFadeBottom;
         final pullDown = !full && !synced ? widget.pullDown : null;
         Widget list = NotificationListener<ScrollNotification>(
           onNotification: _onScrollNotification,
@@ -1053,7 +1102,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
               top: 0,
               child: IgnorePointer(
                 child: _SelectCaption(
-                  visible: selecting,
+                  visible: selecting && widget.selectCaption,
                   label: lyricsSelectionLabel(selected.length, strings, limitNudge: _limitNudge),
                   nudging: _limitNudge,
                 ),

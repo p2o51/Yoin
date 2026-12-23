@@ -96,6 +96,7 @@ final class LyricToolsActions {
     required this.onSearch,
     required this.onEdit,
     this.translating = false,
+    this.showTranslation = false,
     this.onTranslate = _noop,
     required this.onCopy,
     required this.onShare,
@@ -123,6 +124,9 @@ final class LyricToolsActions {
 
   /// A translation is being looked up: the Translate key stays lit (taps wait).
   final bool translating;
+
+  /// The translation shows under the lines (the desktop's Translate key is selected then).
+  final bool showTranslation;
 
   /// Search, with the key's global rect: the search surface grows out of it.
   final void Function(Rect? from) onSearch;
@@ -183,7 +187,8 @@ class LyricToolsController extends ChangeNotifier {
         value.hasLyrics != _actions.hasLyrics ||
         value.hasSyncedLyrics != _actions.hasSyncedLyrics ||
         value.busy != _actions.busy ||
-        value.translating != _actions.translating;
+        value.translating != _actions.translating ||
+        value.showTranslation != _actions.showTranslation;
     _actions = value;
     if (changed) notifyListeners();
   }

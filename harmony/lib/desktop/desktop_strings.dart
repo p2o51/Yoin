@@ -68,6 +68,11 @@ class DesktopStrings {
   String get kindPlaylist => _zh ? '播放列表' : 'Playlist'; // kind_playlist
   String get kindArtist => _zh ? '艺术家' : 'Artist'; // kind_artist
 
+  // A lyric line's menu (the Mac app's strings, desktopApp composeResources).
+  String get lyricsPlayFromHere => _zh ? '从这句开始播放' : 'Play from here'; // lyrics_play_from_here
+  String get lyricsCopyLine => _zh ? '复制这句' : 'Copy line'; // lyrics_copy_line
+  String get lyricsShareImage => _zh ? '分享为图片…' : 'Share as image…'; // lyrics_share_image
+
   // ── shared strings the shell reuses ─────────────────────────────────
   String get back => _zh ? '返回' : 'Back'; // shortcut_back
   String get home => _zh ? '首页' : 'Home'; // cmp_bar_cd_home
