@@ -232,6 +232,8 @@ struct InboxImage: Codable, Hashable, Sendable {
     /// The songs not torn off.
     var shownSongs: [ImageSong] { songs.filter { !$0.dismissed } }
     var foundSongs: [ImageSong] { shownSongs.filter { $0.state == .found && $0.mediaId != nil } }
+    /// The lines under songs found, faintly underlined on the picture (Android InboxImageUiState.matchedLines).
+    var matchedLines: Set<Int> { Set(foundSongs.flatMap(\.lines)) }
     var reviewSongs: [ImageSong] { shownSongs.filter { $0.state == .review && $0.mediaId != nil } }
 
     /// Where reading it got, as its piece and page say it.

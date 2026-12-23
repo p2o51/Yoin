@@ -146,6 +146,7 @@ final class InboxImagesTests: XCTestCase {
         XCTAssertEqual(found.first { $0.title == "Creep" }?.profileId, "p2")
         // The lines each came from, for the page's underlines.
         XCTAssertEqual(found.first { $0.title == "晴天" }?.lines, [1])
+        XCTAssertEqual(image.matchedLines, [1, 2])
         XCTAssertFalse(image.textSent)
     }
 
@@ -160,6 +161,8 @@ final class InboxImagesTests: XCTestCase {
         XCTAssertEqual(image.reading, .unreached)
         XCTAssertFalse(image.songs.isEmpty)
         XCTAssertTrue(image.songs.allSatisfy { $0.state == .unlooked }, "not looked for is not \"not found\"")
+        XCTAssertFalse(image.songs.flatMap(\.lines).isEmpty)
+        XCTAssertEqual(image.matchedLines, [], "nothing found, nothing underlined")
 
         // The network back: the same names, no model asked again.
         let calls = Calls()

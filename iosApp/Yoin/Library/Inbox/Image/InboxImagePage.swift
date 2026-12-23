@@ -621,7 +621,7 @@ struct InboxImageFixSheet: View {
     }
 }
 
-/// The picture at the page's width, the lines its songs came from faintly underlined and the tapped song's lit for a
+/// The picture at the page's width, the lines of the songs found faintly underlined and the tapped song's lit for a
 /// moment. [maxHeight]: a long screenshot shows its top.
 struct InboxImagePicture: View {
     var image: InboxImage
@@ -632,7 +632,7 @@ struct InboxImagePicture: View {
     @State private var width: CGFloat = 0
 
     var body: some View {
-        let matched = Set(image.shownSongs.filter { $0.state != .notFound }.flatMap(\.lines))
+        let matched = image.matchedLines
         let lit = Set(image.songs.first { $0.key == highlight }?.lines ?? [])
         let full = width * image.aspect
         let shown = maxHeight.map { min(full, $0) } ?? full
