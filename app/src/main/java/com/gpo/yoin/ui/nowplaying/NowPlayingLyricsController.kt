@@ -14,6 +14,7 @@ import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.player.PlaybackState
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.aiProviderNameText
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -24,8 +25,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -164,6 +167,25 @@ internal class NowPlayingLyricsController(
     }
 
     /**
+     * The user reordered the lyrics sources: the playing song's automatic lyrics are looked up again.
+     * What is on screen stays until the answer is in, and for good when there is none.
+     */
+    fun startFollowingSourceOrder() {
+        scope.launch {
+            lyricsLoader.sourceOrderChanges.drop(1).collectLatest {
+                val track = playbackState.value.currentTrack ?: return@collectLatest
+                // Still loading: that lookup starts over by itself. None found: every source was asked.
+                val nothingToRefresh = _lyricsOwnerSongId.value != track.id.toString() ||
+                    _lyricsLoading.value ||
+                    _lyrics.value.isEmpty() ||
+                    currentLyricsUserChosen ||
+                    lyricsLoader.isCurrent(track.id)
+                if (!nothingToRefresh) refreshLyrics(track.toLyricsRequest())
+            }
+        }
+    }
+
+    /**
      * Resets lyrics state immediately on track change (applying lyrics already in memory in place)
      * and suspends to load lyrics when memory has none.
      */
@@ -171,6 +193,8 @@ internal class NowPlayingLyricsController(
         if (songId != null) {
             val changedAt = now()
             val cached = lyricsLoader.peek(songId)
+            // In memory and still what today's source order would find: no lookup at all.
+            val current = cached != null && lyricsLoader.isCurrent(songId)
             _lyrics.value = cached?.lyrics?.toUiLyrics() ?: emptyList()
             _lyricCredits.value = cached?.lyrics?.credits
             _lyricsLoading.value = cached == null
@@ -184,12 +208,14 @@ internal class NowPlayingLyricsController(
             _lyricsSearchState.value = LyricsSearchState()
             currentLyricsUserChosen = cached?.userChosen == true
 
-            if (cached != null) {
+            if (current) {
                 log("lyrics shown track=$songId fromCache=true ms=0")
             } else {
                 val request = track?.takeIf { it.id == songId }?.toLyricsRequest()
                     ?: LyricsRequest(songId, track?.title, track?.artist, track?.durationSec?.times(1_000L), track?.album)
-                loadLyrics(request, changedAt)
+                val older = if (cached == null) lyricsLoader.olderOrderLyrics(songId) else null
+                older?.let(::showLoaded)
+                if (cached != null || older != null) refreshLyrics(request) else loadLyrics(request, changedAt)
             }
         } else {
             _lyrics.value = emptyList()
@@ -483,12 +509,7 @@ internal class NowPlayingLyricsController(
             )
             when (loadedLyrics) {
                 null -> showNoLyrics()
-                else -> applyLyricsResult(
-                    loadedLyrics.lyrics,
-                    loadedLyrics.providerName,
-                    loadedLyrics.providerSongId,
-                    loadedLyrics.userChosen,
-                )
+                else -> showLoaded(loadedLyrics)
             }
         } catch (e: CancellationException) {
             throw e
@@ -496,6 +517,24 @@ internal class NowPlayingLyricsController(
             showNoLyrics()
         }
     }
+
+    /** Looks the shown song up again behind its lyrics, and swaps them only for different ones. */
+    private suspend fun refreshLyrics(request: LyricsRequest) {
+        val found = runSuspendCatching { lyricsLoader.load(request, askAi = true).loaded }.getOrNull() ?: return
+        // The user moved on, picked lyrics, or is working with the ones on screen.
+        if (_lyricsOwnerSongId.value != request.trackId.toString() ||
+            currentLyricsUserChosen ||
+            _lyricsActionInFlight.value != null
+        ) {
+            return
+        }
+        val same = found.providerName == _currentLyricsProviderName.value &&
+            found.lyrics.toUiLyrics() == _lyrics.value.map { it.copy(translation = null) }
+        if (!same) showLoaded(found)
+    }
+
+    private fun showLoaded(loaded: YoinRepository.LoadedLyrics) =
+        applyLyricsResult(loaded.lyrics, loaded.providerName, loaded.providerSongId, loaded.userChosen)
 
     private fun showNoLyrics() {
         _lyrics.value = emptyList()

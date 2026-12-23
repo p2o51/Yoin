@@ -10,7 +10,7 @@ import com.gpo.yoin.data.lyrics.LyricPayload
 import com.gpo.yoin.data.lyrics.LyricsCacheBudget
 import com.gpo.yoin.data.lyrics.LyricsCachePolicy
 import com.gpo.yoin.data.lyrics.LyricsProviderRegistry
-import com.gpo.yoin.data.lyrics.isChineseTargetLanguage
+import com.gpo.yoin.data.lyrics.appearToAlreadyBeTargetLanguage
 import com.gpo.yoin.data.model.LyricLine
 import com.gpo.yoin.data.model.Lyrics
 import com.gpo.yoin.data.model.MediaId
@@ -59,6 +59,9 @@ internal class LyricsRepository(
      * Resolves lyrics in priority order: user-chosen local cache -> Subsonic server lyrics (when
      * Subsonic is active) -> fresh automatic cache -> [LyricsProviderRegistry] lookup (with
      * alternate/native/ISRC and optional [askAi] release-name fallback).
+     *
+     * An automatic row found under an older source order is looked up again, and still served when
+     * that finds nothing (offline). [anyOrder] takes it as it is: background readers don't refetch.
      */
     suspend fun getLoadedLyrics(
         trackId: MediaId,
@@ -67,6 +70,7 @@ internal class LyricsRepository(
         durationMs: Long? = null,
         album: String? = null,
         askAi: Boolean = false,
+        anyOrder: Boolean = false,
     ): YoinRepository.LoadedLyrics? {
         val source = requireSource()
         val now = clock()
@@ -78,13 +82,29 @@ internal class LyricsRepository(
             return cached.toLoadedLyrics()
         }
         if (usesServerLyrics(source, trackId)) return serverLyrics(source, trackId)
-        if (cached != null && LyricsCachePolicy.isUsable(cached, now)) {
-            return cached.toLoadedLyrics()
-        }
+        val usable = cached?.takeIf { LyricsCachePolicy.isUsable(it, now) }
+        if (usable != null && (anyOrder || !usable.isFromOlderOrder(now))) return usable.toLoadedLyrics()
 
         // This load is what fills memory; it replaces nothing anyone holds.
         return matchLyrics(source, trackId, title, artist, durationMs, album, askAi, replaced = false)
+            ?: usable?.toLoadedLyrics()
     }
+
+    /**
+     * The track's cached automatic lyrics when they were found under an older source order: what to
+     * show while [getLoadedLyrics] looks them up again. Null when it won't.
+     */
+    suspend fun lyricsFromOlderOrder(trackId: MediaId): YoinRepository.LoadedLyrics? {
+        if (lyricsProviderRegistry.sourceOrder.value.changedAt == null) return null
+        if (usesServerLyrics(requireSource(), trackId)) return null
+        val now = clock()
+        return lyricsCacheDao.get(trackId.provider, trackId.rawId)
+            ?.takeIf { LyricsCachePolicy.isUsable(it, now) && it.isFromOlderOrder(now) }
+            ?.toLoadedLyrics()
+    }
+
+    private fun LyricsCache.isFromOlderOrder(now: Long): Boolean = !LyricsCachePolicy.isUserChosen(this) &&
+        lyricsProviderRegistry.isFromOlderOrder(lyricsProvider, cachedAt, now)
 
     /**
      * Drops the user's pick for [trackId] and goes back to the lyrics it gets on its own: the
@@ -133,9 +153,17 @@ internal class LyricsRepository(
         val a = artist?.trim().orEmpty()
         if (t.isEmpty() || a.isEmpty()) return null
 
+        // The row is dated from here: a source order changed while this runs makes it an older order's.
+        val startedAt = clock()
         val hit = lyricsProviderRegistry.fetchLyric(t, a, durationMs)
             ?: fetchLyricUnderOtherNames(source, trackId, t, a, durationMs, album, askAi)
             ?: return null
+        if (!replaced) {
+            // Picked by hand while this ran: the pick stands.
+            lyricsCacheDao.get(trackId.provider, trackId.rawId)
+                ?.takeIf(LyricsCachePolicy::isUserChosen)
+                ?.let { return it.toLoadedLyrics() }
+        }
         writeLyricsCache(
             trackId = trackId,
             lyricsProvider = hit.providerName,
@@ -143,6 +171,7 @@ internal class LyricsRepository(
             lrc = hit.lrc,
             userChosen = false,
             replaced = replaced,
+            cachedAt = startedAt,
         )
         return YoinRepository.LoadedLyrics(
             lyrics = LrcParser.parse(hit.lrc),
@@ -329,6 +358,7 @@ internal class LyricsRepository(
         lrc: String,
         userChosen: Boolean,
         replaced: Boolean = true,
+        cachedAt: Long = clock(),
     ) {
         lyricsCacheDao.upsert(
             LyricsCachePolicy.entry(
@@ -337,7 +367,7 @@ internal class LyricsRepository(
                 lyricsProvider = lyricsProvider,
                 lyricsProviderSongId = lyricsProviderSongId,
                 lrc = lrc,
-                cachedAt = clock(),
+                cachedAt = cachedAt,
                 userChosen = userChosen,
             ),
         )
@@ -460,6 +490,7 @@ internal class LyricsRepository(
         val currentProvider = currentLyricsProviderName
             ?.takeIf { lyricsProviderRegistry.servesNativeTranslation(it, targetLanguage) }
             ?: return null
+        val foundUnderThisOrder = foundUnderThisOrder(trackId)
         val current = fetchProviderTranslation(
             providerName = currentProvider,
             providerSongId = currentLyricsProviderSongId,
@@ -479,7 +510,9 @@ internal class LyricsRepository(
             )
         }
 
-        for (candidate in lyricsProviderRegistry.translationSwitchCandidates(currentProvider, targetLanguage)) {
+        val candidates =
+            lyricsProviderRegistry.translationSwitchCandidates(currentProvider, targetLanguage, foundUnderThisOrder)
+        for (candidate in candidates) {
             val offered = fetchProviderTranslation(
                 providerName = candidate,
                 providerSongId = null,
@@ -501,6 +534,16 @@ internal class LyricsRepository(
             )
         }
         return null
+    }
+
+    /**
+     * Whether the sources ahead of the track's lyrics were tried (or passed over by the user) in today's
+     * order. A pick's `cachedAt` moves on reads, so after any change of order a pick can't tell.
+     */
+    private suspend fun foundUnderThisOrder(trackId: MediaId): Boolean {
+        if (lyricsProviderRegistry.sourceOrder.value.changedAt == null) return true
+        val row = lyricsCacheDao.get(trackId.provider, trackId.rawId) ?: return false
+        return !LyricsCachePolicy.isUserChosen(row) && !row.isFromOlderOrder(clock())
     }
 
     private suspend fun fetchProviderTranslation(
@@ -525,6 +568,7 @@ internal class LyricsRepository(
         val lyrics = LrcParser.parse(hit.lrc)
         if (persistLyrics) {
             val existing = lyricsCacheDao.get(trackId.provider, trackId.rawId)
+            val now = clock()
             writeLyricsCache(
                 trackId = trackId,
                 lyricsProvider = hit.providerName,
@@ -533,6 +577,8 @@ internal class LyricsRepository(
                 userChosen = existing != null &&
                     existing.lyricsProvider == hit.providerName &&
                     LyricsCachePolicy.isUserChosen(existing),
+                // Still an older order's lyrics: a translation doesn't stop them being looked up again.
+                cachedAt = existing?.takeIf { it.isFromOlderOrder(now) }?.cachedAt ?: now,
             )
         }
         val providerSourceLines = lyrics.lineTexts().ifEmpty { sourceLinesForFallbackCache }
@@ -655,71 +701,6 @@ private fun Lyrics.lineTexts(): List<String> = when (this) {
         .filter(String::isNotEmpty)
         .toList()
 }
-
-private fun List<String>.appearToAlreadyBeTargetLanguage(targetLanguage: String): Boolean =
-    targetLanguage.isChineseTargetLanguage() && appearsMostlyChinese()
-
-private fun List<String>.appearsMostlyChinese(): Boolean {
-    var han = 0
-    var kana = 0
-    var hangul = 0
-    var latin = 0
-    for (line in this) {
-        for (char in line) {
-            when {
-                char.isHanIdeograph() -> han += 1
-                char.isJapaneseKana() -> kana += 1
-                char.isHangul() -> hangul += 1
-                char.isLatinLetter() -> latin += 1
-            }
-        }
-    }
-    val meaningful = han + kana + hangul + latin
-    if (han < 8 || meaningful < 12) return false
-    if (kana > 0 || hangul > 0) return false
-    val hanRatio = han.toFloat() / meaningful.toFloat()
-    return hanRatio >= 0.72f || (han >= 20 && hanRatio >= 0.60f)
-}
-
-/**
- * Classifies Han ideographs by fixed Unicode code-point ranges rather than `Character.UnicodeBlock`
- * Extension E-H constants (which require API 34/36 and throw `NoSuchFieldError` below those APIs).
- */
-private fun Char.isHanIdeograph(): Boolean = when (code) {
-    in 0x4E00..0x9FFF,
-    in 0x3400..0x4DBF,
-    in 0x20000..0x2A6DF,
-    in 0x2A700..0x2B73F,
-    in 0x2B740..0x2B81F,
-    in 0x2B820..0x2CEAF,
-    in 0x2CEB0..0x2EBEF,
-    in 0x30000..0x3134F,
-    in 0x31350..0x323AF,
-    in 0xF900..0xFAFF,
-    in 0x2F800..0x2FA1F,
-    -> true
-
-    else -> false
-}
-
-private fun Char.isJapaneseKana(): Boolean {
-    val block = Character.UnicodeBlock.of(this)
-    return block == Character.UnicodeBlock.HIRAGANA ||
-        block == Character.UnicodeBlock.KATAKANA ||
-        block == Character.UnicodeBlock.KATAKANA_PHONETIC_EXTENSIONS
-}
-
-private fun Char.isHangul(): Boolean {
-    val block = Character.UnicodeBlock.of(this)
-    return block == Character.UnicodeBlock.HANGUL_SYLLABLES ||
-        block == Character.UnicodeBlock.HANGUL_JAMO ||
-        block == Character.UnicodeBlock.HANGUL_COMPATIBILITY_JAMO ||
-        block == Character.UnicodeBlock.HANGUL_JAMO_EXTENDED_A ||
-        block == Character.UnicodeBlock.HANGUL_JAMO_EXTENDED_B
-}
-
-private fun Char.isLatinLetter(): Boolean =
-    (this in 'A'..'Z') || (this in 'a'..'z')
 
 private fun buildLyricsTranslationSourceHash(
     title: String,
