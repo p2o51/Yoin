@@ -24,6 +24,7 @@ import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/nowplaying/note_logic.dart';
 import 'package:yoin/nowplaying/share_sheet.dart';
 import 'package:yoin/platform/haptics/haptics_host.dart';
+import 'package:yoin/theme/tokens.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../support/nowplaying_fakes.dart';
@@ -619,9 +620,12 @@ void main() {
       final key = tester.getRect(find.byKey(_search));
       final exit = tester.getRect(find.byIcon(YoinSymbols.fullscreenExit));
       final last = tester.getRect(find.byKey(_select));
-      // Before the leave key, clear of the window's buttons (128 at the end, 40 tall) and of the lines.
+      // Before the leave key, in the corner under the window's buttons (128 at the end, 40 tall), clear of the lines.
       expect(last.right, lessThan(exit.left));
-      expect(exit.right, lessThan(1280 - 128));
+      final leave = tester.getRect(find.widgetWithIcon(IconButton, YoinSymbols.fullscreenExit));
+      expect(leave.right, closeTo(1280 - DesktopShellTokens.focusExitEnd, 0.5));
+      expect(leave.top, greaterThanOrEqualTo(40));
+      expect(key.top, greaterThanOrEqualTo(40));
       expect(key.bottom, lessThanOrEqualTo(tester.getTopLeft(find.byType(DesktopFollowingLyrics)).dy));
       expect(alpha(), closeTo(1, 0.01));
       await captureDesktop(tester, app.boundary, 'lyric_tools_focus');

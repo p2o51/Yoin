@@ -565,7 +565,9 @@ class _DesktopFocusState extends ConsumerState<DesktopFocus> with SingleTickerPr
           ),
           PositionedDirectional(
             top: topInset + DesktopShellTokens.focusExitTop,
-            end: captionEndInset + DesktopShellTokens.focusExitEnd,
+            // In the corner. Below the caption strip nothing is beside the row; only without a strip's height to
+            // clear does it keep out of the window buttons' width.
+            end: DesktopShellTokens.focusExitEnd + (topInset > 0 ? 0 : captionEndInset),
             child: staged(
               DesktopFocus.contentAlpha,
               Row(
