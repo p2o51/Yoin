@@ -125,7 +125,7 @@ struct ShareTilesLayout: View {
                     }
                     // What can only come at the end goes last, under everything that was already there.
                     if state.nothingFound { ShareNothingFound(state: state, scheme: scheme, actions: actions) }
-                    if state.phase == .done && state.tiles.contains(where: { $0.result.candidates != nil }) {
+                    if state.phase == .done && state.tiles.contains(where: { state.shown($0.service) != nil }) {
                         Text("shareElsewhere.holdHint", comment: "Android share_elsewhere_hold_hint")
                             .yoinRole(Tokens.type.labelMedium)
                             .foregroundStyle(scheme.onSurfaceVariant.opacity(0.7))
@@ -294,11 +294,11 @@ private struct ServiceTile: View {
     private var face: TileFace {
         // The link it holds stays while its own search looks for others, and when that finds none.
         if let pick = state.picks[slot.service] {
-            return .match(pick, more: max(0, (slot.result.candidates?.count ?? 1) - 1))
+            return .match(pick, more: state.others(slot.service))
         }
         return switch slot.result {
         case .loading: .searching
-        case .found(let candidates): state.shown(slot.service).map { .match($0, more: candidates.count - 1) } ?? .searching
+        case .found: state.shown(slot.service).map { .match($0, more: state.others(slot.service)) } ?? .searching
         case .failed(let reason): .failed(reason)
         case .empty: .notFound
         case .searchOnWeb(let url): .onWeb(url)
