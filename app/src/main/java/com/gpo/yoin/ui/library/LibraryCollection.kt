@@ -292,8 +292,8 @@ internal fun LibraryCollection(
                     val itemModifier = Modifier.animateItem(
                         // A cell coming in (the first page, the next page as the grid scrolls on, a
                         // filter) is simply there: fading in, its cover and colours came up see-through
-                        // (YOI-74). Moving and leaving keep their springs, the leaving one the faster:
-                        // no name is read over the one taking its slot.
+                        // (YOI-74). Moving and leaving keep their springs, the leaving one the faster,
+                        // so its name stands under the new one for a few frames only.
                         fadeInSpec = null,
                         placementSpec = if (reducedMotion) null else placement,
                         fadeOutSpec = effects,
