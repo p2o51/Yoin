@@ -396,8 +396,8 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
       }
       return;
     }
-    // The desktop shell: Focus first, then the panel.
-    if (_desktop?.back() ?? false) return;
+    // The desktop shell: Focus first, then the panel; under a card over the whole window (the account menu).
+    if (!ChromeBackEntry.ownedAbove(ChromeBackPriority.nowPlaying) && (_desktop?.back() ?? false)) return;
     widget.navigator.currentState?.maybePop();
   }
 

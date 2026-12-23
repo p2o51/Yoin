@@ -306,6 +306,8 @@ class NoteMentions extends Notifier<Map<MentionKey, bool>> {
     final owner = (await ref.read(mentionAccountsProvider.future)).owner(elsewhere.owner.profileId);
     if (!context.mounted) return null;
     if (owner == null) return null;
+    // The desktop panel has no Navigator, and closes as the switch stops the music.
+    context = navigatorContextFrom(context) ?? context;
     final container = ProviderScope.containerOf(context, listen: false);
     unawaited(
       requestAccountSwitch(
@@ -361,6 +363,8 @@ class NoteMentions extends Notifier<Map<MentionKey, bool>> {
   Future<void> _openSourceElsewhere(BuildContext context, BacklinkSource source, String profileId) async {
     final owner = (await ref.read(mentionAccountsProvider.future)).owner(profileId);
     if (owner == null || !context.mounted) return;
+    // The desktop panel has no Navigator, and closes as the switch stops the music.
+    context = navigatorContextFrom(context) ?? context;
     final subject = switch (source) {
       BacklinkSongNote(:final trackTitle) => trackTitle,
       BacklinkAlbumNote(:final albumName) => albumName,

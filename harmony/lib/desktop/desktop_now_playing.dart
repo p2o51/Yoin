@@ -36,6 +36,33 @@ import '../ui/component/cover_art.dart';
 import '../ui/component/spring_cross_fade.dart';
 import 'desktop_strings.dart';
 
+/// The panel's notes, the draft and delete-with-undo, held by the shell: closing the panel (the Library asking
+/// for its room, Esc) keeps the words being written.
+class DesktopPanelNotes {
+  DesktopPanelNotes(WidgetRef ref)
+    : notes = NowPlayingNotes(
+        loadStore: () => ref.read(memoryStoreProvider.future),
+        positionMs: () => ref.read(playheadClockProvider).shownPositionMs(),
+        nowMs: () => ref.read(playbackClockProvider).wallMs(),
+        seekTo: (ms) => ref.read(nowPlayingViewModelProvider.notifier).seekTo(ms),
+      );
+
+  final NowPlayingNotes notes;
+  MemoryStore? _store;
+
+  /// The account's store as the panel knows it: another one drops the draft (it is never filed under another
+  /// account), a change made while the panel was closed too.
+  void onStore(AsyncValue<MemoryStore?> next) {
+    final store = next.value;
+    if (!next.hasValue || identical(store, _store)) return;
+    final had = _store != null;
+    _store = store;
+    if (had) notes.accountChanged();
+  }
+
+  void dispose() => notes.dispose();
+}
+
 /// The desktop shell's right panel (owner 2026-12-03; Android DesktopNowPlayingPanel): Now Playing's
 /// three pages and nothing else. The cover, score, heart, transport and the write row are the bar's;
 /// here are Lyrics, About and Note, each the expanded page Now Playing itself shows. The Note page
@@ -47,12 +74,14 @@ class DesktopNowPlayingPanel extends ConsumerStatefulWidget {
     required this.page,
     required this.onPageChange,
     required this.onClose,
+    required this.notes,
     this.writeRequest = 0,
   });
 
   final NowPlayingDetailPage page;
   final ValueChanged<NowPlayingDetailPage> onPageChange;
   final VoidCallback onClose;
+  final DesktopPanelNotes notes;
   final int writeRequest;
 
   @override
@@ -72,15 +101,8 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
     }
   }
 
-  /// The song's notes, the draft and delete-with-undo (one per panel, as one per player).
-  late final NowPlayingNotes _notes = NowPlayingNotes(
-    loadStore: () => ref.read(memoryStoreProvider.future),
-    positionMs: () => ref.read(playheadClockProvider).shownPositionMs(),
-    nowMs: () => ref.read(playbackClockProvider).wallMs(),
-    seekTo: (ms) => ref.read(nowPlayingViewModelProvider.notifier).seekTo(ms),
-  );
+  NowPlayingNotes get _notes => widget.notes.notes;
   MediaIdKey? _scheduled;
-  MemoryStore? _lastStore;
 
   @override
   void initState() {
@@ -90,6 +112,7 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
       initial: NowPlayingNoteTokens.barIdleHeight,
       spring: YoinSprings.defaultSpatial,
     );
+    widget.notes.onStore(ref.read(memoryStoreProvider));
     if (widget.writeRequest > 0) _write();
     WidgetsBinding.instance.addPostFrameCallback((_) => _opened(widget.page));
   }
@@ -125,7 +148,6 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
 
   @override
   void dispose() {
-    _notes.dispose();
     _barHeight.dispose();
     super.dispose();
   }
@@ -134,13 +156,7 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
   Widget build(BuildContext context) {
     final state = ref.watch(nowPlayingViewModelProvider);
     _syncNotes(state);
-    ref.listen(memoryStoreProvider, (_, next) {
-      final store = next.value;
-      if (!next.hasValue || identical(store, _lastStore)) return;
-      final had = _lastStore != null;
-      _lastStore = store;
-      if (had) _notes.accountChanged();
-    });
+    ref.listen(memoryStoreProvider, (_, next) => widget.notes.onStore(next));
     final strings = DesktopStrings.of(context);
     final colors = Theme.of(context).colorScheme;
     final clock = ref.watch(playheadClockProvider);

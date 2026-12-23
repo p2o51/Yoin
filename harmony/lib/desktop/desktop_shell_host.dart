@@ -135,8 +135,12 @@ class DesktopShellControls extends ChangeNotifier {
     libraryOpen = !libraryOpen;
   }
 
-  /// The gutter is being dragged: the panel follows [width] (already the rail or within the open range).
-  void dragLibrary(double width) => _set(() => _libraryDragWidth = width, _libraryDragWidth != width);
+  /// The gutter is being dragged: the panel follows [width] (already the rail or within the open range). Where
+  /// only one side fits, the Now Playing panel gives way as it opens.
+  void dragLibrary(double width) => _set(() {
+    _libraryDragWidth = width;
+    if (width > DesktopShellTokens.railWidth && libraryCrowdedOut()) _panelOpen = false;
+  }, _libraryDragWidth != width);
 
   /// The drag ends: at the rail the panel folds (its open width kept for next time), else that width is kept.
   void endLibraryDrag() {
@@ -149,7 +153,6 @@ class DesktopShellControls extends ChangeNotifier {
     } else {
       _libraryOpen = true;
       _libraryWidth = width;
-      if (libraryCrowdedOut()) panelOpen = false;
     }
     notifyListeners();
     onLibraryChanged?.call(_libraryOpen, _libraryWidth);
@@ -261,9 +264,13 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
   final FocusNode _searchFocus = FocusNode(debugLabel: 'desktop search field');
   DesktopLibrarySearchRoute? _searchRoute;
 
+  /// The panel's notes and the words being written there: kept while the panel is closed.
+  late final DesktopPanelNotes _panelNotes;
+
   @override
   void initState() {
     super.initState();
+    _panelNotes = DesktopPanelNotes(ref);
     // Right clicks open the desktop menu at the pointer (YOI-93): the pointer's secondary presses are watched.
     ContextMenuOrigin.ensureInstalled();
     DesktopSearch.register(_search);
@@ -334,6 +341,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
       _controls.libraryCrowdedOut = DesktopShellControls._never;
     }
     _back.dispose();
+    _panelNotes.dispose();
     super.dispose();
   }
 
@@ -569,6 +577,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
               onPageChange: (page) => _controls.page = page,
               onClose: () => _controls.panelOpen = false,
               writeRequest: _controls.writeRequest,
+              notes: _panelNotes,
             ),
             focus: (context, enter) => DesktopFocus(
               enter: enter,

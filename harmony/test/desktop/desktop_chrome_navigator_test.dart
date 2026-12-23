@@ -1,9 +1,11 @@
 // The desktop title row and Now Playing panel sit beside the app Navigator, not in it: what they open must find it.
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/data/about/song_about_store.dart';
 import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/model/model.dart';
+import 'package:yoin/data/notes/note_backlinks.dart';
 import 'package:yoin/data/profile/profile.dart';
 import 'package:yoin/desktop/desktop_history.dart';
 import 'package:yoin/desktop/desktop_now_playing.dart';
@@ -86,6 +88,63 @@ void main() {
     await desktopFrames(tester, 40);
     expect(tester.takeException(), isNull);
     expect(find.text('Written on a night train'), findsOneWidget);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_askSwitchAndOpen_when_aLinkInThePanelIsAnotherAccounts', (tester) async {
+    final app = await pumpDesktopApp(tester, size: const Size(1440, 900), onSwitchPrepare: () async {});
+    final profiles = app.container.read(profileRepositoryProvider);
+    final first = (await profiles.activeProfile())!.id;
+    await profiles.add(
+      provider: MediaId.providerSubsonic,
+      displayName: 'Second',
+      credentials: const SubsonicCredentials(baseUrl: 'https://two.test', username: 'den', password: 'p'),
+    );
+    final second = (await profiles.activeProfile())!.id;
+    await profiles.setActive(first);
+    app.container
+      ..invalidate(homeAccountsProvider)
+      ..invalidate(mentionAccountsProvider);
+    await desktopFrames(tester, 10);
+    controls(tester).panelOpen = true;
+    await desktopFrames(tester, 40);
+    final link = BacklinkAlbumNote(
+      noteId: 'n',
+      albumId: MediaId.subsonic('al0'),
+      albumName: 'Glass Orchard',
+      albumArtist: 'The Meridians',
+    );
+    fire(
+      app.container
+          .read(noteMentionsProvider.notifier)
+          .openSource(tester.element(find.byType(DesktopNowPlayingPanel)), link, profileId: second),
+    );
+    await desktopFrames(tester, 40);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Switch and open'));
+    await desktopFrames(tester, 10);
+    // The switch stops the music, and the panel goes with it.
+    controls(tester).panelOpen = false;
+    await desktopFrames(tester, 80);
+    expect(tester.takeException(), isNull);
+    expect((await profiles.activeProfile())!.id, second);
+    expect(find.byType(AlbumDesktopPage), findsOneWidget);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_closeTheAccountCardFirst_when_escIsPressedOverTheOpenPanel', (tester) async {
+    final app = await pumpDesktopApp(tester, size: const Size(1440, 900));
+    controls(tester).panelOpen = true;
+    await desktopFrames(tester, 40);
+    await tester.tap(find.byType(HomeAccountButton));
+    await desktopFrames(tester, 40);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await desktopFrames(tester, 40);
+    expect(find.text('Manage accounts'), findsNothing);
+    expect(controls(tester).panelOpen, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await desktopFrames(tester, 40);
+    expect(controls(tester).panelOpen, isFalse);
     await finishDesktopApp(tester, app);
   });
 
