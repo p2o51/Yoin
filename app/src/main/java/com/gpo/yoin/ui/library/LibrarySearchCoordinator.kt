@@ -282,6 +282,7 @@ internal class LibrarySearchCoordinator(
                     searchResults = searchResults.takeIf { query.isNotBlank() },
                     // A new search starts from an empty page, not from the last one's notes.
                     searchMemories = if (query.isBlank()) MemorySearchMatches.Empty else searchMemories,
+                    searchMemoriesQuery = if (query.isBlank()) "" else searchMemoriesQuery,
                     isSearching = query.isNotBlank() && !answered,
                     searchError = null,
                     searchLinkRewrite = null,
@@ -349,6 +350,7 @@ internal class LibrarySearchCoordinator(
                 searchFilter = LibrarySearchFilter.All,
                 searchPaging = emptyMap(),
                 searchMemories = MemorySearchMatches.Empty,
+                searchMemoriesQuery = "",
                 searchFocusRequestId = 0L,
                 searchHideKeyboardRequestId = 0L,
                 searchPinnedBest = null,
@@ -511,6 +513,7 @@ internal class LibrarySearchCoordinator(
                                 isSearching = false,
                                 searchError = null,
                                 searchMemories = MemorySearchMatches.Empty,
+                                searchMemoriesQuery = "",
                                 searchMemoryAttachments = emptyMap(),
                             )
                         }

@@ -51,6 +51,8 @@ internal data class LibrarySearchRows(
     val query: String = "",
     val results: SearchResults? = null,
     val memories: MemorySearchMatches = MemorySearchMatches.Empty,
+    // [query] is the one typed now, so finding nothing is an answer.
+    val answersTyped: Boolean = true,
 )
 
 /**
@@ -67,7 +69,7 @@ internal fun LibraryUiState.Content.searchRows(): LibrarySearchRows {
     return LibrarySearchRows(searchMemoriesQuery, results = null, searchMemories)
 }
 
-/** The Memories chip's rows: from the device, so they change as soon as the typed query's are read. */
+/** The Memories chip's rows: from the device, so they change as soon as the typed query's are read, found or not. */
 internal fun LibraryUiState.Content.searchMemoryRows(): LibrarySearchRows = when {
     searchQuery.isBlank() -> LibrarySearchRows()
     // Typed back to the query the service's rows still answer.
@@ -77,6 +79,7 @@ internal fun LibraryUiState.Content.searchMemoryRows(): LibrarySearchRows = when
         query = searchMemoriesQuery,
         results = searchResults.takeIf { searchResultsQuery == searchMemoriesQuery },
         memories = searchMemories,
+        answersTyped = searchMemoriesQuery == searchQuery,
     )
 }
 

@@ -190,19 +190,40 @@ class LibrarySearchStatesUiTest {
     fun should_sayNothingWasFound_onlyOnceTheServiceAnswered() {
         typeAndPause("zzz")
         assertNotShown(NO_RESULTS)
-        select(LibrarySearchFilter.Memories)
-        assertNotShown(NO_MEMORIES)
 
         answer("zzz").complete(SearchResults())
         settle()
 
-        assertShown(NO_MEMORIES)
-        select(LibrarySearchFilter.All)
         assertShown(NO_RESULTS)
 
         // The next word is another question: the old "nothing" isn't its answer.
         typeAndPause("zz")
         assertNotShown(NO_RESULTS)
+    }
+
+    @Test
+    fun should_sayNoMemoryMatches_onceTheDeviceAnswered_notWaitingForTheService() {
+        select(LibrarySearchFilter.Memories)
+        coordinator.search("zzz")
+        settle()
+        assertNotShown(NO_MEMORIES)
+
+        // Past the typing pause: the device has answered, the service hasn't.
+        settle(PAUSE_MS)
+        assertShown(NO_MEMORIES)
+
+        // Typed on, or cleared and retyped: not the new words' answer until they are read.
+        coordinator.search("zz")
+        settle()
+        assertNotShown(NO_MEMORIES)
+        settle(PAUSE_MS)
+        assertShown(NO_MEMORIES)
+        coordinator.search("")
+        coordinator.search("zz")
+        settle()
+        assertNotShown(NO_MEMORIES)
+        settle(PAUSE_MS)
+        assertShown(NO_MEMORIES)
     }
 
     // ── The service failed ─────────────────────────────────────────────

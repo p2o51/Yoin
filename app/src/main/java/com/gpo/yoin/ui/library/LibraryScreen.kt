@@ -2213,11 +2213,9 @@ internal fun SearchResultsContent(
             )
         }
         when {
-            // "Nothing found" is an answer: not said while one is still awaited.
-            isEmpty && isSearching -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                YoinLoadingIndicator()
-            }
-            // The Memories are on this device: the service's failure takes nothing from them.
+            // The Memories are on this device: "nothing found" waits for the typed words to be read, not for the
+            // service, and the service's failure takes nothing from them.
+            shownFilter == LibrarySearchFilter.Memories && isEmpty && !rows.answersTyped -> Unit
             shownFilter == LibrarySearchFilter.Memories -> Column(modifier = Modifier.fillMaxSize()) {
                 val listState = scrollMemory.listState(rows.query, resultsScope, shownFilter)
                 StayAtTop(listState, page)
@@ -2231,6 +2229,10 @@ internal fun SearchResultsContent(
                     modifier = Modifier.weight(1f),
                     bottomReserve = SearchResultsBottomReserve,
                 )
+            }
+            // "Nothing found" is an answer: not said while one is still awaited.
+            isEmpty && isSearching -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                YoinLoadingIndicator()
             }
             isEmpty && searchError != null -> SearchFailedPage(error = searchError, onRetry = onRetrySearch)
             isEmpty && searchResults == null -> Unit
