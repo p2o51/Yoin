@@ -329,7 +329,7 @@ void main() {
       c.read(librarySearchProvider.notifier).setFilter(LibrarySearchFilter.albums);
       await _settle(tester);
 
-      final grid = find.descendant(of: find.byType(GridView), matching: find.byType(Scrollable));
+      final grid = find.descendant(of: find.bySubtype<GridView>(), matching: find.byType(Scrollable));
       await tester.drag(grid, const Offset(0, -1234));
       await _settle(tester);
       final left = tester.state<ScrollableState>(grid).position.pixels;
@@ -357,7 +357,7 @@ void main() {
       final c = await _openSearch(tester, source);
       c.read(librarySearchProvider.notifier).setFilter(LibrarySearchFilter.albums);
       await _settle(tester);
-      final grid = find.descendant(of: find.byType(GridView), matching: find.byType(Scrollable));
+      final grid = find.descendant(of: find.bySubtype<GridView>(), matching: find.byType(Scrollable));
       await tester.drag(grid, const Offset(0, -1234));
       await _settle(tester);
       final left = tester.state<ScrollableState>(grid).position.pixels;
@@ -408,7 +408,7 @@ void main() {
       final c = await _openSearch(tester, source);
       c.read(librarySearchProvider.notifier).setFilter(LibrarySearchFilter.albums);
       await _settle(tester);
-      final grid = find.descendant(of: find.byType(GridView), matching: find.byType(Scrollable));
+      final grid = find.descendant(of: find.bySubtype<GridView>(), matching: find.byType(Scrollable));
       await tester.drag(grid, const Offset(0, -1234));
       await _settle(tester);
 
