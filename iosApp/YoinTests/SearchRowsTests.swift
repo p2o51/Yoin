@@ -119,4 +119,20 @@ final class SearchRowsTests: XCTestCase {
         XCTAssertFalse(search.failed)
         XCTAssertEqual(search.results.count, 1)
     }
+
+    func test_should_searchAtOnce_when_theSheetFillsItsWordsIn() async {
+        // The sheet opens with no words, then fills in the song's title: that search is the first one.
+        let search = InboxReplaceSearch(pause: .seconds(3)) { _, _ in [Self.track("Song")] }
+        await search.run("", in: "p")
+        let filled = Task { await search.run("song", in: "p") }
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(search.results.count, 1)
+        // Words changed after an answer wait a beat.
+        filled.cancel()
+        let typed = Task { await search.run("song a", in: "p") }
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(search.loading)
+        XCTAssertEqual(search.answered, "song")
+        typed.cancel()
+    }
 }

@@ -422,6 +422,7 @@ struct InboxPlaylistReplaceSheet: View {
     @State private var query = ""
     @State private var search = InboxReplaceSearch()
     @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -483,7 +484,7 @@ struct InboxPlaylistReplaceSheet: View {
                     }
                 }
                 .padding(.top, 8)
-                .animation(Yoin.spatial, value: search.results.map(\.track.id))
+                .animation(reduceMotion ? Yoin.effects : Yoin.spatial, value: search.results.map(\.track.id))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -533,7 +534,8 @@ final class InboxReplaceSearch {
             loading = false
             return
         }
-        let first = turn == 1
+        // Nothing searched and nothing under way: the words the sheet fills in, which don't wait.
+        let first = answered.isEmpty && !loading
         // Searching from the first letter on: a search dropped for the next one never says it is over.
         loading = true
         if !now, !first { try? await Task.sleep(for: pause) }
