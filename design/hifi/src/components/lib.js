@@ -1,5 +1,5 @@
 /* Library (ui/library: LibraryScreen, LibraryFilterRow, LibraryTabChip, LibraryCollection, LibraryFastScroller), as of
-   0.6.5 (52). `ver` (a number, libVer) draws the row as an older build had it.
+   0.6.5 (53). `ver` (a number, libVer) draws the row as an older build had it.
    Header: Compact = no title: 56 search pill (surfaceContainerHighest) + the account avatar (32 in a 48 target; the
    gear only without an account), 16 from the edges with a 16 gap (before 52, M3's AppBarWithSearch: pill 8 from the
    edge, 4 gap). Medium = "Library" headlineLarge · pill · avatar, chips on their own row, 32 from the edge.
@@ -13,7 +13,7 @@
    switch at its end. Every cover stands on its backdrop shape. Grid: 16 padding, 12 / 16 gaps, titleSmall + bodySmall,
    Compact 3 columns, otherwise adaptive ≥ 96. List: 68 rows, 56 covers. */
 const LIB_ALL = ['glassAlbum', 'meridians', 'rain', 'harbor', 'yehang', 'kiri', 'north', 'focus', 'soda', 'linjian', 'velvet', 'blue', 'late', 'ada', 'lowtide', 'paper', 'sora', 'sunday', 'baizhou', 'tidepool', 'postcards', 'smallhours', 'harborMix'].map((k) => CAT[k]);
-const LIB_NOW = 52;
+const LIB_NOW = 53;
 const libVer = (st) => (st.ver === 'now' ? LIB_NOW : +st.ver);
 function libTabs() {
   return [['inbox', loc('Inbox', '收件箱')], ['playlists', loc('Playlists', '播放列表')], ['artists', loc('Artists', '艺术家')], ['albums', loc('Albums', '专辑')], ['songs', loc('Songs', '歌曲')],
@@ -64,13 +64,13 @@ function libSort(open = false, list = false) {
 }
 /** Before 50: the view's sub-views as a second row of chips under the sort row. */
 function libSubRow(view) { return `<div class="lib-sub">${libParts(view, 49).map((p, i) => `<span class="chip ${i ? '' : 'on tonal'}">${p}</span>`).join('')}</div>`; }
-const libSubtitle = (it) => (it.kind === 'artist' ? '' : it.kind === 'playlist' ? 'demo' : it.s);
-function libTile(it) {
+const libSubtitle = (it) => (it.kind === 'artist' ? '' : it.s || (it.kind === 'playlist' ? loc('Playlist', '播放列表') : ''));
+function libTile(it, ver = LIB_NOW) {
   const sub = libSubtitle(it);
-  return `<div class="lt ${it.kind === 'artist' ? 'round' : ''} ${it.cur ? 'cur' : ''}">${backdrop(it, 100)}<span class="lt-t">${it.cur ? eqGlyph() : ''}<span class="ell">${it.t}</span></span>${sub ? `<span class="lt-s ell">${sub}</span>` : ''}</div>`;
+  return `<div class="lt ${it.kind === 'artist' ? 'round' : ''} ${it.cur ? 'cur' : ''}">${backdrop(it, 100, '', ver)}<span class="lt-t">${it.cur ? eqGlyph() : ''}<span class="ell">${it.t}</span></span>${sub ? `<span class="lt-s ell">${sub}</span>` : ''}</div>`;
 }
-function libGrid(items, cols) { return `<div class="lgrid" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${items.map(libTile).join('')}</div>`; }
-function libRow(it) { return `<div class="ls">${backdrop(it, 56)}<span class="col"><span class="ls-t"><span class="ell">${it.t}</span></span>${libSubtitle(it) ? `<span class="ls-m ell">${libSubtitle(it)}</span>` : ''}</span></div>`; }
+function libGrid(items, cols, ver = LIB_NOW) { return `<div class="lgrid" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${items.map((it) => libTile(it, ver)).join('')}</div>`; }
+function libRow(it, ver = LIB_NOW) { return `<div class="ls">${backdrop(it, 56, '', ver)}<span class="col"><span class="ls-t"><span class="ell">${it.t}</span></span>${libSubtitle(it) ? `<span class="ls-m ell">${libSubtitle(it)}</span>` : ''}</span></div>`; }
 /** Songs row: 68 tall, 56 cover, titleSmall, artist + album @ 60 % (12 apart), duration; current = primary + EQ. */
 function libSongRow([t, a, al, k, d], { cur = false, note = false, tri = true } = {}) {
   return `<div class="ls ${cur ? 'cur' : ''}">${backdrop({ k, kind: 'song', playing: cur && tri }, 56)}<span class="col"><span class="ls-t">${cur ? eqGlyph() : ''}<span class="ell">${t}</span>${note ? ic('note', 12, 'ls-n') : ''}</span><span class="ls-m ell">${a}<span>${al}</span></span></span><span class="ls-d num">${d}</span></div>`;

@@ -3,7 +3,30 @@
    the cover's base colour and the cover sits bottom-end at 72 %. The song playing holds the rounded Triangle instead of
    its Circle (item.playing; Library since 0.6.5 (48), Home since 0.6.5 (49)). Filled cards wash 30 % of that base into
    surfaceContainerLow (CARD_WASH_FRACTION). Ink (scores, eyebrows) = accent in dark, base in light. */
-function backdrop(item, px, extra = '') {
+const LETTER_TONES = [
+  ['secondaryContainer', 'onSecondaryContainer', 'secondaryContainer'],
+  ['primaryContainer', 'onPrimaryContainer', 'tertiaryContainer'],
+  ['tertiaryContainer', 'onTertiaryContainer', 'secondaryContainer'],
+  ['secondaryContainer', 'onSecondaryContainer', 'primaryContainer'],
+];
+function monogramOf(name) {
+  const m = String(name || '').match(/[\p{L}\p{N}]/u);
+  return m ? m[0].toUpperCase() : '';
+}
+function letterTone(letter) {
+  return letter ? 1 + (letter.toLowerCase().charCodeAt(0) % 3) : 0;
+}
+function backdrop(item, px, extra = '', ver = 53) {
+  if (item.noCover) {
+    const shape = shapeSvg(item.playing ? 'Triangle' : KIND_SHAPE[item.kind] || 'Bun', 'bd-shape');
+    if (ver >= 53) {
+      const ch = monogramOf(item.t);
+      const [face, ink, bd] = LETTER_TONES[letterTone(ch)];
+      const inner = ch ? `<span class="lc-ch">${ch}</span>` : ic('playlist', 24);
+      return `<span class="bd bd-lc" style="--bd:${px}px;--lc-bd:var(--${bd});--lc-face:var(--${face});--lc-ink:var(--${ink})">${shape}<span class="cv bd-in lc">${inner}</span>${extra}</span>`;
+    }
+    return `<span class="bd bd-lc" style="--bd:${px}px;--lc-bd:var(--surfaceContainerHighest);--lc-face:var(--surfaceContainerHigh);--lc-ink:var(--onSurfaceVariant)">${shape}<span class="cv bd-in lc">${ic('playlist', 24)}</span>${extra}</span>`;
+  }
   const a = artVars(item.k);
   if (item.kind === 'artist') return `<span class="bd bd-artist" style="--bd:${px}px;${a}">${cover(item.k, 'bd-round')}${extra}</span>`;
   return `<span class="bd" style="--bd:${px}px;${a}">${shapeSvg(item.playing ? 'Triangle' : KIND_SHAPE[item.kind] || 'Bun', 'bd-shape')}${cover(item.k, 'bd-in')}${extra}</span>`;
