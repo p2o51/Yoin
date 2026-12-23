@@ -287,8 +287,11 @@ internal fun <K : Any> ReorderColumn(
         val gap = ReorderRowGap.roundToPx()
         var used = 0
         val placeables = measurables.map { segment ->
-            val room = if (constraints.hasBoundedHeight) (constraints.maxHeight - used).coerceAtLeast(0) else Constraints.Infinity
-            segment.measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = room)).also { used += it.height + gap }
+            val left = (constraints.maxHeight - used).coerceAtLeast(0)
+            val room = if (constraints.hasBoundedHeight) left else Constraints.Infinity
+            segment
+                .measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = room))
+                .also { used += it.height + gap }
         }
         val width = constraints.constrainWidth(placeables.maxOfOrNull { it.width } ?: 0)
         layout(width, constraints.constrainHeight((used - gap).coerceAtLeast(0))) {

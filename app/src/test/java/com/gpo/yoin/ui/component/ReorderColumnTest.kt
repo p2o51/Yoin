@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.ui.assertAtRest
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -114,6 +115,7 @@ class ReorderColumnTest {
         assertTrue("but not far: $path", path.max() < released + 16f)
         assertEquals(Slot, path.last(), 0f)
         assertEquals(0f, top("b"), 0f)
+        rule.assertAtRest()
     }
 
     @Test
