@@ -4,14 +4,20 @@
 // Sound starts and stops only along a 10 ms edge, so nothing clicks: a seek (the old place fades out, the new one in,
 // once it has enough prepared) and a feed that runs dry go to silence that way. The start of a song and its end are
 // played as they are; a pause halts the output itself (player.cpp).
+//
+// Sing comes on while the normal player plays: then the output is held (silent) until it can start exactly where that
+// one is, and fades in. Two counts follow: frames handed over (what the system's stamps speak of), and frames of sound
+// made, which run ahead or behind once the line was moved (handover.h).
 #pragma once
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 
 #include "feed.h"
+#include "handover.h"
 #include "live_mix.h"
 
 namespace yoin::sing {
@@ -51,6 +57,25 @@ public:
             std::memory_order_release);
     }
 
+    // Before the first callback: silence, until Join().
+    void Hold() { held_.store(true); }
+    // Not to be joined after all: plays as without Hold().
+    void LetGo() { held_.store(false); }
+    // Held: starts as soon as it can, with the song frame `line` further than the output's own count (frames handed
+    // over), and fades in over `fadeFrames`. May be corrected until then.
+    void Join(int64_t line, int fadeFrames) {
+        joinFade_.store(fadeFrames);
+        line_.store(line);
+    }
+    bool held() const { return held_.load(std::memory_order_acquire); }
+    // Everything heads for `level` (0 or 1) in a straight line over `frames`.
+    void Fade(float level, int frames) {
+        fadeSerial_ = (fadeSerial_ + 1) & 0xFF;
+        fade_.store(static_cast<uint32_t>(frames) << 9 | static_cast<uint32_t>(level > 0.5f) << 8 | fadeSerial_);
+    }
+    // Moves the song `frames` further on (or back), unheard, over some seconds.
+    void Shift(int frames) { shift_.fetch_add(frames); }
+
     // ---- asked by the player's thread ----
 
     // Whether the callback can no longer touch `feed`, which SetFeed replaced when `epoch()` was `since`.
@@ -71,27 +96,43 @@ public:
     bool engaged() const { return engaged_.load(std::memory_order_acquire); }
     // Frames handed over since the start, silence included.
     int64_t written() const { return written_.load(std::memory_order_acquire); }
+    // Frames of sound made: what takenAt() and SongFrameAt() count in.
+    int64_t made() const { return made_.load(std::memory_order_acquire); }
+    // The frame made that was handed over as number `written`.
+    int64_t MadeAt(int64_t written) const {
+        const uint32_t end = pairCount_.load(std::memory_order_acquire);
+        int64_t at = written;
+        for (uint32_t i = end; i > 0 && end - i < kNotes - 8; i--) {
+            const Pair &p = pairs_[(i - 1) % kNotes];
+            const int64_t w = p.written.load(std::memory_order_relaxed);
+            at = p.made.load(std::memory_order_relaxed) + written - w;
+            if (w <= written) break;
+        }
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (pairCount_.load(std::memory_order_relaxed) - end >= 8) return MadeAt(written);
+        return at;
+    }
 
-    // Where in the output the feed in hand took over.
+    // Where in the sound made the feed in hand took over.
     int64_t takenAt() const { return takenAt_.load(std::memory_order_acquire); }
 
-    // The song frame that is `written` frames into the output, -1 before the first feed was taken up.
-    int64_t SongFrameAt(int64_t written) const {
+    // The song frame that is `made` frames into the sound, -1 before the first feed was taken up.
+    int64_t SongFrameAt(int64_t made) const {
         const uint32_t end = noteCount_.load(std::memory_order_acquire);
         int64_t at = -1;
         for (uint32_t i = end; i > 0 && end - i < kNotes - 8; i--) {
             const Note &n = notes_[(i - 1) % kNotes];
-            const int64_t w = n.written.load(std::memory_order_relaxed);
+            const int64_t w = n.made.load(std::memory_order_relaxed);
             const int64_t song = n.song.load(std::memory_order_relaxed);
             at = song;
-            if (w <= written) {
-                if (n.moving.load(std::memory_order_relaxed)) at += written - w;
+            if (w <= made) {
+                if (n.moving.load(std::memory_order_relaxed)) at += made - w;
                 break;
             }
         }
         std::atomic_thread_fence(std::memory_order_acquire);
         // The callback went round while this was read: only the newest note is safe.
-        if (noteCount_.load(std::memory_order_relaxed) - end >= 8) return SongFrameAt(written);
+        if (noteCount_.load(std::memory_order_relaxed) - end >= 8) return SongFrameAt(made);
         return at;
     }
 
@@ -100,8 +141,39 @@ public:
     // Writes `frames` of interleaved stereo.
     void Render(float *out, int frames) {
         epoch_.fetch_add(1);
+        const int64_t base = written_.load(std::memory_order_relaxed);
+        if (const int by = shift_.exchange(0); by != 0) shifter_.Shift(by);
+        WritePair(base, made_.load(std::memory_order_relaxed) - std::llround(shifter_.ahead()));
+        shifter_.Render(out, frames, [this](float *to, int n) { Make(to, n); });
+        Envelope(out, frames);
+        written_.store(base + frames, std::memory_order_release);
+        epoch_.fetch_add(1);
+    }
+
+    static bool Primed(const Feed *feed, int64_t frames) { return feed->done() || feed->Buffered() >= frames; }
+
+private:
+    static constexpr uint32_t kNotes = 64;
+    struct Note {
+        std::atomic<int64_t> made{0};
+        std::atomic<int64_t> song{0};
+        std::atomic<bool> moving{false};
+    };
+    struct Pair {
+        std::atomic<int64_t> written{0};
+        std::atomic<int64_t> made{0};
+    };
+    static constexpr int64_t kNoLine = INT64_MIN;
+
+    // The next frames of sound.
+    void Make(float *out, int frames) {
         Feed *const pending = pending_.load();
         const bool playing = playing_.load();
+        if (held_.load() && !Joined(pending)) {
+            memset(out, 0, sizeof(float) * 2 * static_cast<size_t>(frames));
+            made_.store(made_.load(std::memory_order_relaxed) + frames, std::memory_order_release);
+            return;
+        }
         if (fromSilence_.exchange(false)) edge_ = 0;
         TakeLevel();
         const float target = volumeTarget_.load(std::memory_order_relaxed);
@@ -121,7 +193,7 @@ public:
         bool done = feed != nullptr && feed->done();
         int64_t left = feed != nullptr ? feed->Buffered() - at_ : 0;
         if (starved_ && (done || left >= kRefillFrames)) starved_ = false;
-        const int64_t base = written_.load(std::memory_order_relaxed);
+        const int64_t base = made_.load(std::memory_order_relaxed);
         bool changed = !changing;
         for (int i = 0; i < frames; i++, out += 2) {
             if (volumeLeft_ > 0) volume_ = --volumeLeft_ == 0 ? volumeEnd_ : volume_ + volumeStep_;
@@ -184,21 +256,68 @@ public:
                 at_ = 0;
             }
         }
-        written_.store(base + frames, std::memory_order_release);
+        made_.store(base + frames, std::memory_order_release);
         starving_.store(starved_, std::memory_order_release);
         finished_.store(feed != nullptr && done && left == 0, std::memory_order_release);
-        epoch_.fetch_add(1);
     }
 
-    static bool Primed(const Feed *feed, int64_t frames) { return feed->done() || feed->Buffered() >= frames; }
+    // Held: whether this callback starts to play, with `feed` stood exactly at the line's place. What lies before that
+    // place is let go meanwhile, so the worker goes on past it.
+    bool Joined(Feed *feed) {
+        if (feed != current_.load(std::memory_order_relaxed)) {
+            current_.store(feed);
+            at_ = 0;
+            head_ = feed->start();
+            moving_ = false;
+            noted_ = nullptr;
+        }
+        const int64_t line = line_.load();
+        if (line == kNoLine || feed == nullptr) return false;
+        const bool done = feed->done();
+        const int64_t base = made_.load(std::memory_order_relaxed);
+        const int64_t place = base + line;
+        const Block *b = feed->Front();
+        while (b != nullptr && b->start + b->frames <= place) {
+            head_ = b->start + b->frames;
+            feed->Pop();
+            b = feed->Front();
+        }
+        if (b == nullptr || b->start > place) return false;
+        if (!done && b->start + feed->Buffered() < place + kPrimedFrames) return false;
+        at_ = static_cast<int>(place - b->start);
+        head_ = place;
+        takenAt_.store(base, std::memory_order_release);
+        starved_ = false;
+        finished_.store(false, std::memory_order_relaxed);
+        engaged_.store(false, std::memory_order_relaxed);
+        mix_.SetAvailability((b->marks[at_] & kVocalWant) != 0 ? 1.0f : 0.0f);
+        // The fade is the edge.
+        edge_ = kEdgeFrames;
+        volume_ = volumeEnd_ = volumeTarget_.load(std::memory_order_relaxed);
+        volumeLeft_ = 0;
+        fadeLevel_ = 0;
+        fadeEnd_ = 1;
+        fadeLeft_ = std::max(1, joinFade_.load());
+        held_.store(false, std::memory_order_release);
+        return true;
+    }
 
-private:
-    static constexpr uint32_t kNotes = 64;
-    struct Note {
-        std::atomic<int64_t> written{0};
-        std::atomic<int64_t> song{0};
-        std::atomic<bool> moving{false};
-    };
+    void Envelope(float *out, int frames) {
+        if (const uint32_t fade = fade_.load(); fade != fadeSeen_) {
+            fadeSeen_ = fade;
+            fadeEnd_ = (fade >> 8 & 1) != 0 ? 1.0f : 0.0f;
+            fadeLeft_ = std::max(1, static_cast<int>(fade >> 9));
+        }
+        if (fadeLeft_ == 0 && fadeLevel_ == 1) return;
+        for (int i = 0; i < frames; i++, out += 2) {
+            if (fadeLeft_ > 0) {
+                fadeLevel_ += (fadeEnd_ - fadeLevel_) / static_cast<float>(fadeLeft_);
+                if (--fadeLeft_ == 0) fadeLevel_ = fadeEnd_;
+            }
+            out[0] *= fadeLevel_;
+            out[1] *= fadeLevel_;
+        }
+    }
 
     void TakeLevel() {
         const uint64_t level = level_.load(std::memory_order_acquire);
@@ -220,11 +339,20 @@ private:
         return b != nullptr ? b->start + at_ : head_;
     }
 
-    void WriteNote(int64_t written, int64_t song, bool moving) {
+    void WritePair(int64_t written, int64_t made) {
+        const uint32_t i = pairCount_.load(std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+        Pair &p = pairs_[i % kNotes];
+        p.written.store(written, std::memory_order_relaxed);
+        p.made.store(made, std::memory_order_relaxed);
+        pairCount_.store(i + 1, std::memory_order_release);
+    }
+
+    void WriteNote(int64_t made, int64_t song, bool moving) {
         const uint32_t i = noteCount_.load(std::memory_order_relaxed);
         std::atomic_thread_fence(std::memory_order_release);
         Note &n = notes_[i % kNotes];
-        n.written.store(written, std::memory_order_relaxed);
+        n.made.store(made, std::memory_order_relaxed);
         n.song.store(song, std::memory_order_relaxed);
         n.moving.store(moving, std::memory_order_relaxed);
         noteCount_.store(i + 1, std::memory_order_release);
@@ -238,6 +366,12 @@ private:
     std::atomic<float> volumeTarget_{1.0f};
     std::atomic<uint64_t> level_{0};
     uint32_t levelSerial_ = 0;
+    std::atomic<bool> held_{false};
+    std::atomic<int64_t> line_{kNoLine};
+    std::atomic<int> joinFade_{0};
+    std::atomic<uint32_t> fade_{0};
+    uint32_t fadeSerial_ = 0;
+    std::atomic<int> shift_{0};
 
     // Said.
     std::atomic<uint32_t> epoch_{0};
@@ -247,9 +381,12 @@ private:
     std::atomic<bool> finished_{false};
     std::atomic<bool> engaged_{false};
     std::atomic<int64_t> written_{0};
+    std::atomic<int64_t> made_{0};
     std::atomic<int64_t> takenAt_{0};
     std::atomic<uint32_t> noteCount_{0};
     Note notes_[kNotes];
+    std::atomic<uint32_t> pairCount_{0};
+    Pair pairs_[kNotes];
 
     // The callback's own.
     LiveMixCore mix_;
@@ -264,6 +401,11 @@ private:
     float volumeEnd_ = 1.0f;
     float volumeStep_ = 0;
     int volumeLeft_ = 0;
+    uint32_t fadeSeen_ = 0;
+    float fadeLevel_ = 1.0f;
+    float fadeEnd_ = 1.0f;
+    int fadeLeft_ = 0;
+    Shifter shifter_;
 };
 
 } // namespace yoin::sing

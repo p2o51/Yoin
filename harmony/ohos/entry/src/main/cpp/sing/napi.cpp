@@ -60,11 +60,11 @@ napi_value Field(napi_env env, napi_value object, const char *name) {
     return v;
 }
 
-// Two arguments; what is missing is undefined.
+// Three arguments; what is missing is undefined.
 struct Args {
-    napi_value at[2] = {};
+    napi_value at[3] = {};
     Args(napi_env env, napi_callback_info info) {
-        size_t count = 2;
+        size_t count = 3;
         napi_get_cb_info(env, info, &count, at, nullptr, nullptr);
     }
 };
@@ -149,6 +149,7 @@ napi_value Open(napi_env env, napi_callback_info info) {
     source.cacheDir = StringOf(env, Field(env, args.at[0], "cacheDir"));
     source.startMs = static_cast<int64_t>(NumberOf(env, Field(env, args.at[0], "startMs"), 0));
     source.vocalGain = UnitOf(env, Field(env, args.at[0], "vocalGain"));
+    napi_get_value_bool(env, Field(env, args.at[0], "held"), &source.held);
     const napi_value headers = Field(env, args.at[0], "headers");
     napi_valuetype type = napi_undefined;
     napi_typeof(env, headers, &type);
@@ -233,6 +234,50 @@ napi_value SetVocalGain(napi_env env, napi_callback_info info) {
     return Undefined(env);
 }
 
+napi_value Join(napi_env env, napi_callback_info info) {
+    const Args args(env, info);
+    if (Player *p = PlayerOf(env, args.at[0])) {
+        p->Join(NumberOf(env, args.at[1], NAN), static_cast<int>(NumberOf(env, args.at[2], 0)));
+    }
+    return Undefined(env);
+}
+
+napi_value LetGo(napi_env env, napi_callback_info info) {
+    const Args args(env, info);
+    if (Player *p = PlayerOf(env, args.at[0])) p->LetGo();
+    return Undefined(env);
+}
+
+napi_value Fade(napi_env env, napi_callback_info info) {
+    const Args args(env, info);
+    if (Player *p = PlayerOf(env, args.at[0])) {
+        p->Fade(UnitOf(env, args.at[1]), static_cast<int>(NumberOf(env, args.at[2], 0)));
+    }
+    return Undefined(env);
+}
+
+napi_value Shift(napi_env env, napi_callback_info info) {
+    const Args args(env, info);
+    if (Player *p = PlayerOf(env, args.at[0])) p->Shift(NumberOf(env, args.at[1], 0));
+    return Undefined(env);
+}
+
+napi_value Measure(napi_env env, napi_callback_info info) {
+    const Args args(env, info);
+    bool on = false;
+    napi_get_value_bool(env, args.at[1], &on);
+    if (Player *p = PlayerOf(env, args.at[0])) p->Measure(on);
+    return Undefined(env);
+}
+
+napi_value Line(napi_env env, napi_callback_info info) {
+    const Args args(env, info);
+    Player *const p = PlayerOf(env, args.at[0]);
+    napi_value out = nullptr;
+    napi_create_double(env, p != nullptr ? p->LineMs() : NAN, &out);
+    return out;
+}
+
 napi_value Position(napi_env env, napi_callback_info info) {
     const Args args(env, info);
     Player *const p = PlayerOf(env, args.at[0]);
@@ -278,6 +323,12 @@ napi_value Init(napi_env env, napi_value exports) {
         FN("cutIn", CutIn),
         FN("cutOut", CutOut),
         FN("setVocalGain", SetVocalGain),
+        FN("join", Join),
+        FN("letGo", LetGo),
+        FN("fade", Fade),
+        FN("shift", Shift),
+        FN("measure", Measure),
+        FN("line", Line),
         FN("position", Position),
         FN("duration", Duration),
         FN("close", Close),

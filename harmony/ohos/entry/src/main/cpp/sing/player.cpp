@@ -4,6 +4,7 @@
 #include <qos/qos.h>
 
 #include <algorithm>
+#include <cmath>
 
 #include "log.h"
 #include "net_transport.h"
@@ -24,6 +25,10 @@ constexpr milliseconds kFullPause{100};
 constexpr milliseconds kSeekPatience{400};
 constexpr milliseconds kTimeEvery{100};
 constexpr int kMaxRendererFailures = 3;
+// While the output's line is measured.
+constexpr milliseconds kMeasureTick{4};
+// What the output is ahead of the system's mixer, where the normal player's volume works.
+constexpr int64_t kMixedLaterMs = 80;
 
 int64_t MsOf(int64_t frame) { return frame * 1000 / kRate; }
 int64_t FrameOf(int64_t ms) { return ms * kRate / 1000; }
@@ -40,6 +45,9 @@ Player::Player(PlayerSource source, OnEvent onEvent) : onEvent_(std::move(onEven
     seekMs_ = std::max<int64_t>(0, source_.startMs);
     positionMs_ = seekMs_;
     lastMs_ = seekMs_;
+    lineMs_ = joinLine_ = NAN;
+    held_ = measuring_ = source_.held;
+    if (held_) output_.Hold();
     feed_ = std::make_unique<Feed>(FrameOf(seekMs_), kAheadSeconds);
     requested_ = feed_.get();
     output_.SetFeed(feed_.get());
@@ -81,6 +89,15 @@ void Player::Play() { Post({Command::Kind::kPlay}); }
 void Player::Pause() { Post({Command::Kind::kPause}); }
 void Player::Seek(int64_t ms) { Post({Command::Kind::kSeek, std::max<int64_t>(0, ms)}); }
 
+void Player::Join(double lineMs, int fadeMs) { Post({Command::Kind::kJoin, fadeMs, 0, lineMs}); }
+void Player::Measure(bool on) { Post({Command::Kind::kMeasure, on}); }
+void Player::Shift(double ms) { output_.Shift(static_cast<int>(std::lround(ms * kRate / 1000))); }
+
+double Player::LineMs() {
+    const std::lock_guard<std::mutex> lock(m_);
+    return lineMs_;
+}
+
 int64_t Player::PositionMs() {
     const std::lock_guard<std::mutex> lock(m_);
     if (!positionMoves_) return positionMs_;
@@ -109,7 +126,7 @@ void Player::Control() {
             std::unique_lock<std::mutex> lock(m_);
             const auto woken = [this] { return stop_ || !commands_.empty() || poked_; };
             if (Busy()) {
-                wake_.wait_for(lock, kTick, woken);
+                wake_.wait_for(lock, measuring_ && rendererRuns_ ? kMeasureTick : kTick, woken);
             } else {
                 wake_.wait(lock, woken);
             }
@@ -162,6 +179,15 @@ void Player::Do(const Command &command) {
                     Emit(PlayerEvent::kPaused);
                 }
             }
+            break;
+        case Command::Kind::kJoin:
+            joinLine_ = command.line;
+            joinFadeMs_ = static_cast<int>(command.a);
+            break;
+        case Command::Kind::kMeasure:
+            measuring_ = command.a != 0;
+            meter_.Clear();
+            UpdateLine();
             break;
         case Command::Kind::kDeviceGone:
             Emit(PlayerEvent::kDeviceGone);
@@ -230,6 +256,7 @@ void Player::StartPlaying() {
             return;
         }
         rendererRuns_ = true;
+        meter_.Clear();
     }
     state_ = State::kPlaying;
     finishing_ = false;
@@ -321,13 +348,18 @@ void Player::Tick() {
     }
 
     UpdatePosition();
+    if (measuring_) UpdateLine();
+    if (held_ && !output_.held()) {
+        held_ = false;
+        if (playing) Emit(PlayerEvent::kJoined, kMixedLaterMs);
+    }
     if (playing && output_.finished() && output_.current() == feed_.get()) {
         if (!finishing_) {
             finishing_ = true;
             finishedAt_ = now;
-            finishedFrame_ = output_.written();
+            finishedFrame_ = output_.made();
         }
-        if (HeardFrame() >= finishedFrame_ || now - finishedAt_ > std::chrono::seconds(1)) {
+        if (output_.MadeAt(HeardFrame()) >= finishedFrame_ || now - finishedAt_ > std::chrono::seconds(1)) {
             finishing_ = false;
             wantPlay_ = false;
             UpdatePosition();
@@ -358,7 +390,7 @@ void Player::UpdatePosition() {
     int64_t ms = seekMs_;
     bool moves = false;
     if (output_.current() == feed_.get()) {
-        const int64_t heard = HeardFrame();
+        const int64_t heard = output_.MadeAt(HeardFrame());
         if (heard >= output_.takenAt()) {
             ms = MsOf(std::max(output_.SongFrameAt(heard), feed_->start()));
             moves = state_ == State::kPlaying && !output_.starving() && !finishing_;
@@ -371,6 +403,38 @@ void Player::UpdatePosition() {
     positionMs_ = lastMs_;
     positionMoves_ = moves;
     positionAt_ = Clock::now();
+}
+
+// The normal player counts by the older of the output's two stamps (20 ms or so on from the one the position goes by), so
+// the line does too. Compared with what the system's mixer had taken of either, the two then agree within a millisecond.
+void Player::UpdateLine() {
+    double line = NAN;
+    if (measuring_ && rendererRuns_) {
+        const int64_t asked = MonotonicNs();
+        int64_t frame = 0;
+        int64_t at = 0;
+        if (OH_AudioRenderer_GetTimestamp(renderer_, CLOCK_MONOTONIC, &frame, &at) == AUDIOSTREAM_SUCCESS && frame > 0) {
+            HeardFrame(); // brings the count's zero up to date
+            meter_.Add(clock_.offset() + frame, at, asked);
+        }
+        if (const auto measured = meter_.LineMs(asked); measured.has_value()) {
+            if (output_.held()) {
+                if (!std::isnan(joinLine_)) {
+                    output_.Join(std::llround((joinLine_ - *measured) * kRate / 1000), joinFadeMs_ * (kRate / 1000));
+                }
+            } else if (output_.current() == feed_.get()) {
+                const int64_t written = output_.written();
+                const int64_t heard = std::max<int64_t>(0, std::llround((*measured + asked / 1e6) * kRate / 1000));
+                const int64_t made = output_.MadeAt(std::min(heard, written));
+                if (made >= output_.takenAt() && !output_.starving()) {
+                    line = *measured +
+                        static_cast<double>(output_.SongFrameAt(made) - std::min(heard, written)) * 1000 / kRate;
+                }
+            }
+        }
+    }
+    const std::lock_guard<std::mutex> lock(m_);
+    lineMs_ = seeksAhead_ > 0 ? NAN : line;
 }
 
 void Player::FreeOldFeeds() {

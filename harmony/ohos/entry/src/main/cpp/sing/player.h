@@ -17,6 +17,7 @@
 
 #include "decoder.h"
 #include "http_source.h"
+#include "handover.h"
 #include "heard.h"
 #include "output.h"
 #include "pump.h"
@@ -38,6 +39,7 @@ enum class PlayerEvent : int {
     kDeviceGone = 9, // the output it played on went away (headphones unplugged)
     kVocals = 10,   // a: 1 they can be turned down, 0 not (any more)
     kError = 11,    // a: the code, text: where; nothing follows
+    kJoined = 12,   // held till now, it fades in; a: in how many ms the system mixes the first of it
 };
 
 struct PlayerSource {
@@ -49,6 +51,8 @@ struct PlayerSource {
     std::string cacheDir;
     int64_t startMs = 0;
     float vocalGain = 1;
+    // Played, it stays silent until Join() says where the normal player is.
+    bool held = false;
 };
 
 class Player {
@@ -68,6 +72,20 @@ public:
     void Seek(int64_t ms);
     void SetVolume(float volume) { output_.SetVolume(volume); }
     void SetLevel(float gain, int ms, RampCurve curve, bool cutIn) { output_.SetLevel(gain, ms, curve, cutIn); }
+    // ---- changing over with the normal player ----
+    // `lineMs`: the place in the song (ms) that is heard from there, less the monotonic clock's ms. Starts there once
+    // it can, fading in over `fadeMs`; may be corrected until kJoined.
+    void Join(double lineMs, int fadeMs);
+    // Held no more, without joining: the next Play() or Seek() plays as usual.
+    void LetGo() { output_.LetGo(); }
+    // Heads for silence (0) or full (1) in a straight line.
+    void Fade(float level, int ms) { output_.Fade(level, ms * (kRate / 1000)); }
+    // Moves the song by some ms, unheard, over some seconds.
+    void Shift(double ms);
+    // Keeps LineMs() up to date.
+    void Measure(bool on);
+    // This player's own line, in the terms of Join(); NAN while it isn't known.
+    double LineMs();
     int64_t PositionMs();
     int64_t DurationMs();
 
@@ -75,9 +93,10 @@ private:
     using Clock = std::chrono::steady_clock;
     enum class State { kOpening, kReady, kPlaying, kPaused, kCompleted, kFailed };
     struct Command {
-        enum class Kind { kPlay, kPause, kSeek, kInterrupt, kDeviceGone, kRendererError } kind;
+        enum class Kind { kPlay, kPause, kSeek, kInterrupt, kDeviceGone, kRendererError, kJoin, kMeasure } kind;
         int64_t a = 0;
         int64_t b = 0;
+        double line = 0;
     };
 
     void Post(Command command);
@@ -95,6 +114,7 @@ private:
     void HaltRenderer();
     int64_t HeardFrame();
     void UpdatePosition();
+    void UpdateLine();
     void FreeOldFeeds();
     bool Busy() const;
     void Emit(PlayerEvent event, int64_t a = 0, int64_t b = 0, const std::string &text = "");
@@ -130,6 +150,7 @@ private:
     int seeksAhead_ = 0;
     bool poked_ = false;
     int64_t durationMs_ = 0;
+    double lineMs_;
 
     // The player's thread's own.
     State state_ = State::kOpening;
@@ -139,6 +160,11 @@ private:
     HeardClock clock_;
     int64_t heard_ = 0; // as last known
     int rendererFailures_ = 0;
+    LineMeter meter_;
+    bool measuring_ = false;
+    double joinLine_;
+    int joinFadeMs_ = 0;
+    bool held_ = false;
     std::unique_ptr<Feed> feed_;
     std::vector<std::pair<std::unique_ptr<Feed>, uint32_t>> oldFeeds_;
     bool seeking_ = false;

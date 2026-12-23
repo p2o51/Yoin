@@ -34,10 +34,13 @@ public:
         return heard;
     }
 
+    // Of the stamps' zero in what was written.
+    int64_t offset() const { return offset_; }
+
 private:
     static constexpr int64_t kSlack = kRate / 50;
     static constexpr int64_t kOldestNs = 100000000;
-    int64_t offset_ = 0; // of the stamps' zero in what was written
+    int64_t offset_ = 0;
     int64_t last_ = 0;
     int64_t delay_ = 0;
     bool settled_ = false;

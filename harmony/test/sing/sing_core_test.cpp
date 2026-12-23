@@ -882,6 +882,180 @@ void OutputStartsFromSilence() {
     CHECK(p.Play(960) == 0);
 }
 
+// A song that goes on for ever, filled into `feed` as far as it takes it: a tone, not the same left and right.
+double Tone(double frame) { return 0.5 * std::sin(frame * 2 * M_PI * 997 / kRate); }
+void FillTone(Feed *feed, int64_t *at) {
+    while (Block *b = feed->Writable()) {
+        b->start = *at;
+        b->frames = Block::kFrames;
+        for (int i = 0; i < Block::kFrames; i++) {
+            b->mix[i * 2] = static_cast<float>(Tone(static_cast<double>(*at + i)));
+            b->mix[i * 2 + 1] = -b->mix[i * 2];
+            b->marks[i] = 0;
+        }
+        *at += Block::kFrames;
+        feed->Push();
+    }
+}
+
+void OutputJoinsInStep() {
+    constexpr int64_t kStart = kRate * 40 + 123;
+    Feed feed(kStart, 1);
+    int64_t at = kStart;
+    FillTone(&feed, &at);
+    Player p;
+    p.output.Hold();
+    p.output.SetFeed(&feed);
+    p.output.SetPlaying(true);
+    p.Play(9600);
+    CHECK(p.output.held());
+    for (float v : p.heard) CHECK(v == 0, "held, it is silent");
+    // The other player is far beyond what is prepared: the feed catches up behind the scenes, then it is in step.
+    constexpr int64_t kLine = kStart + kRate * 3 + 200;
+    p.output.Join(kLine + 77, 9600);
+    p.output.Join(kLine, 9600); // corrected
+    int rounds = 0;
+    while (p.output.held()) {
+        p.Play(960);
+        FillTone(&feed, &at);
+        CHECK(++rounds < 50, "never joined");
+    }
+    CHECK(rounds > 3);
+    const int64_t from = p.output.takenAt();
+    CHECK(from == p.output.written() - 960, "%lld", (long long)from);
+    for (int64_t n = 0; n < from; n++) CHECK(p.heard[n] == 0);
+    for (int i = 0; i < 20; i++) {
+        p.Play(960);
+        FillTone(&feed, &at);
+    }
+    for (int64_t n = from; n < static_cast<int64_t>(p.heard.size()); n++) {
+        const double level = std::min(1.0, static_cast<double>(n - from + 1) / 9600);
+        const double want = Tone(static_cast<double>(n + kLine)) * level;
+        CHECK(std::abs(p.heard[n] - want) < (level < 1 ? 1e-4 : 1e-7), "frame %lld", (long long)(n - from));
+    }
+    CHECK(p.output.SongFrameAt(p.output.MadeAt(20000 + from)) == 20000 + from + kLine);
+    CHECK(p.output.starvations() == 0);
+    // Out again, in a straight line, and the song goes on meanwhile.
+    p.output.Fade(0, 4800);
+    CHECK(p.Play(4800) < 0.09f);
+    p.Play(960);
+    CHECK(p.heard.back() == 0);
+    CHECK(p.output.SongFrameAt(p.output.MadeAt(p.output.written())) == p.output.written() + kLine);
+    // A place that isn't reached yet is waited for; let go, it plays from where it stands.
+    const auto later = Flat(kRate, kRate * 2, 0.5f, false);
+    Player q;
+    q.output.Hold();
+    q.output.SetFeed(later.get());
+    q.output.SetPlaying(true);
+    q.output.Join(kRate - 9600, 0);
+    q.Play(4800);
+    CHECK(q.output.held());
+    q.Play(5760);
+    CHECK(!q.output.held() && q.output.takenAt() == 9600);
+    const auto other = Flat(kRate, kRate * 2, 0.5f, false);
+    Player r;
+    r.output.Hold();
+    r.output.SetFeed(other.get());
+    r.output.SetPlaying(true);
+    r.Play(960);
+    r.output.LetGo();
+    r.Play(960);
+    CHECK(r.heard.back() == 0.5f && r.output.SongFrameAt(r.output.made()) == kRate + 960);
+}
+
+void OutputShiftsUnheard() {
+    for (int by : {1, 480, -700, 1337}) {
+        for (int piece : {960, 441}) {
+            Feed feed(kRate, 2);
+            int64_t at = kRate;
+            Player p;
+            p.piece = piece;
+            p.output.SetFeed(&feed);
+            p.output.SetPlaying(true);
+            const auto play = [&](int frames) {
+                for (int n = 0; n < frames; n += piece) {
+                    FillTone(&feed, &at);
+                    p.Play(piece);
+                }
+            };
+            play(9600);
+            p.output.Shift(by - 1);
+            p.output.Shift(1);
+            const int64_t from = p.output.written();
+            float worst = 0;
+            // Asked for in the middle too, as the player does.
+            for (int k = 0; k < 110; k++) {
+                FillTone(&feed, &at);
+                worst = std::max(worst, p.Play(4800 / piece * piece));
+                const int64_t w = p.output.written() - 5 * piece;
+                if (w < from) continue;
+                const int64_t song = p.output.SongFrameAt(p.output.MadeAt(w));
+                const int64_t moved = song - kRate - w;
+                CHECK(by > 0 ? moved >= 0 && moved <= by : moved <= 0 && moved >= by, "%lld", (long long)moved);
+                // What is heard there is that place of the song.
+                CHECK(std::abs(p.heard[w] - Tone(static_cast<double>(song))) < 0.04, "frame %lld", (long long)w);
+            }
+            CHECK(worst < 0.5 * 2 * M_PI * 997 / kRate * 1.01, "no click: %g", worst);
+            const auto end = static_cast<int64_t>(p.heard.size());
+            for (int64_t n = end - 9600; n < end; n++) {
+                CHECK(p.heard[n] == static_cast<float>(Tone(static_cast<double>(kRate + n + by))),
+                    "bit for bit again, %d further: frame %lld", by, (long long)n);
+            }
+            // Never faster than it says, and there in no more time than that takes.
+            if (std::abs(by) == 480) {
+                const int64_t w = from + kRate * 5;
+                CHECK(p.heard[w] == static_cast<float>(Tone(static_cast<double>(kRate + w + by))), "takes too long");
+            }
+        }
+    }
+    // The tone stays a tone: in the middle of a long shift, it is one of a frequency 0.35 % higher and nothing else.
+    Shifter shifter;
+    int64_t n = 0;
+    std::vector<float> out(kRate * 2);
+    const auto tone = [&n](float *to, int frames) {
+        for (int i = 0; i < frames; i++, n++) to[i * 2] = to[i * 2 + 1] = static_cast<float>(Tone(static_cast<double>(n)));
+    };
+    shifter.Render(out.data(), kRate, tone);
+    shifter.Shift(4000);
+    shifter.Render(out.data(), kRate, tone);
+    shifter.Render(out.data(), kRate, tone);
+    double c = 0, s = 0, power = 0;
+    const double w = 2 * M_PI * 997 * (1 + Shifter::kSpeed) / kRate;
+    for (int i = 0; i < kRate; i++) {
+        c += out[i * 2] * std::cos(w * i);
+        s += out[i * 2] * std::sin(w * i);
+        power += static_cast<double>(out[i * 2]) * out[i * 2];
+    }
+    const double pure = 2 * (c * c + s * s) / kRate;
+    CHECK(std::abs(power - pure) / power < 1e-5, "%g of it is something else", (power - pure) / power);
+}
+
+void LineMeterFindsTheLine() {
+    LineMeter meter;
+    int64_t now = 5000000000;
+    CHECK(!meter.LineMs(now).has_value());
+    // Heard 100 ms after it was written; the stamps are renewed every 20 ms and up to 14 ms late.
+    const double line = -4321.25;
+    const auto add = [&](double truth) {
+        const int64_t stamped = now / 20000000 * 20000000;
+        const auto frame = static_cast<int64_t>((static_cast<double>(stamped) / 1e6 + truth) * kRate / 1000);
+        const int64_t late = stamped / 20000000 % 3 * 7000000;
+        meter.Add(frame, std::min(now, stamped + late), now);
+        now += 4000000;
+    };
+    for (int i = 0; i < 20; i++) add(line);
+    CHECK(!meter.LineMs(now).has_value(), "not from so little");
+    for (int i = 0; i < 60; i++) {
+        add(line);
+        if (i > 20) CHECK(std::abs(*meter.LineMs(now) - line) < 0.05, "%g", *meter.LineMs(now));
+    }
+    // The output fell behind (it stopped for a moment): the old line is forgotten soon.
+    for (int i = 0; i < 90; i++) add(line - 38);
+    CHECK(std::abs(*meter.LineMs(now) - line + 38) < 0.05, "%g", *meter.LineMs(now));
+    now += 400000000;
+    CHECK(!meter.LineMs(now).has_value(), "nor one that is old");
+}
+
 void HeardClockCounts() {
     HeardClock clock;
     clock.Restart(0);
@@ -946,8 +1120,13 @@ void ThreadsTogether() {
         output.SetPlaying(k % 3 != 2);
         output.SetLevel(static_cast<float>(k % 5) / 4, 20, RampCurve::kLinear, k % 7 == 0);
         output.SetVolume(static_cast<float>(k % 4) / 3);
+        if (k == 0) output.Hold();
+        output.Join(-kRate, 960);
+        if (k == 3) output.LetGo();
+        if (k > 3) output.Shift(k % 2 == 0 ? 300 : -200);
+        output.Fade(static_cast<float>(k % 2), 480);
         for (int i = 0; i < 400; i++) pump.Run();
-        const int64_t at = output.SongFrameAt(output.written());
+        const int64_t at = output.SongFrameAt(output.MadeAt(output.written()));
         CHECK(at >= -1 && at <= song.length, "%lld", (long long)at);
         for (size_t i = old.size(); i-- > 0;) {
             if (output.Unused(old[i].first.get(), old[i].second)) old.erase(old.begin() + static_cast<long>(i));
@@ -988,6 +1167,9 @@ const std::map<std::string, std::function<void()>> kCases = {
     {"output runs dry and recovers", OutputRunsDryAndRecovers},
     {"output volume", OutputVolume},
     {"output starts from silence", OutputStartsFromSilence},
+    {"output joins in step", OutputJoinsInStep},
+    {"output shifts unheard", OutputShiftsUnheard},
+    {"line meter finds the line", LineMeterFindsTheLine},
     {"heard clock", HeardClockCounts},
     {"threads together", ThreadsTogether},
 };

@@ -12,6 +12,8 @@ export interface NativeSource {
   startMs: number;
   /** The vocals' level at the start, 0 to 1; without it 1, the song itself. */
   vocalGain?: number;
+  /** Played, it stays silent until join() (or letGo()). */
+  held?: boolean;
 }
 
 /** See PlayerEvent in player.h. */
@@ -32,6 +34,21 @@ export const cutIn: (player: NativePlayer, gain: number) => void;
 export const cutOut: (player: NativePlayer) => void;
 /** The slider: `gain` at once, without a click. */
 export const setVocalGain: (player: NativePlayer, gain: number) => void;
+/**
+ * A held player starts exactly where the normal one is and fades in over `fadeMs`. `lineMs`: the place in the song that
+ * is heard (ms) less the time (ms of the monotonic clock). May be corrected until the event that it joined.
+ */
+export const join: (player: NativePlayer, lineMs: number, fadeMs: number) => void;
+/** Held no more, without joining. */
+export const letGo: (player: NativePlayer) => void;
+/** The whole sound heads for `level` (0 or 1) in a straight line. */
+export const fade: (player: NativePlayer, level: number, ms: number) => void;
+/** Moves the song on (or back) by `ms`, unheard, over some seconds. */
+export const shift: (player: NativePlayer, ms: number) => void;
+/** Keeps line() up to date (a held player does so by itself). */
+export const measure: (player: NativePlayer, on: boolean) => void;
+/** This player's own line, as join() takes one; NaN while it isn't known. */
+export const line: (player: NativePlayer) => number;
 export const position: (player: NativePlayer) => number;
 export const duration: (player: NativePlayer) => number;
 /** No event follows. Resolves once everything is freed. */
