@@ -43,7 +43,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * 可能包一层 JSONP）。
  *
  * 自动匹配（[search]）交给 [LyricCandidateMatcher] 校验，宁可 null 让下一个 provider
- * 试，也不拿同名别人的歌；手动搜索（[searchMultiple]）保持平台原序。
+ * 试，也不拿同名别人的歌；手动搜索怎么排见 [LyricsManualSearch]。
  */
 class QQLyricsProvider(
     private val client: OkHttpClient = defaultClient(),
@@ -65,9 +65,7 @@ class QQLyricsProvider(
         withContext(Dispatchers.IO) {
             val songs = findSongs(title, artist, SEARCH_PAGE_SIZE) ?: return@withContext null
             val picked = matcher.pick(
-                candidates = songs.map {
-                    LyricCandidateMatcher.Candidate(it.title, it.artists, it.album, it.durationMs)
-                },
+                candidates = songs.map(QQSong::toCandidate),
                 title = title,
                 artist = artist,
                 durationMs = durationMs,
@@ -79,11 +77,14 @@ class QQLyricsProvider(
         title: String,
         artist: String,
         limit: Int,
-    ): List<SongMatch> = withContext(Dispatchers.IO) {
-        if (limit <= 0) return@withContext emptyList()
-        val songs = findSongs(title, artist, limit) ?: throw IOException(UNAVAILABLE_MESSAGE)
-        songs.take(limit).map { it.toMatch() }
-    }
+    ): List<SongMatch> = searchSongs(title, artist, limit).map(FoundSong::match)
+
+    override suspend fun searchSongs(title: String, artist: String, limit: Int): List<FoundSong> =
+        withContext(Dispatchers.IO) {
+            if (limit <= 0) return@withContext emptyList()
+            val songs = findSongs(title, artist, limit) ?: throw IOException(UNAVAILABLE_MESSAGE)
+            songs.take(limit).map { FoundSong(it.toMatch(), it.toCandidate()) }
+        }
 
     /** 只认正整数 songid；旧缓存里的 songmid（字母数字混排）一律拒绝。 */
     override fun canFetch(songId: String): Boolean =
@@ -423,6 +424,8 @@ class QQLyricsProvider(
         val album: String?,
         val durationMs: Long? = null,
     ) {
+        fun toCandidate() = LyricCandidateMatcher.Candidate(title, artists, album, durationMs)
+
         fun toMatch(): SongMatch = SongMatch(
             songId = id.toString(),
             title = title,

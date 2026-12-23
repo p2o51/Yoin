@@ -92,17 +92,20 @@ internal fun searchMoreFor(
 @Stable
 internal class LibrarySearchScrollMemory {
     private var query: String? = null
+
+    // Memories answer ahead of the service, so their list can be a query ahead of the others.
+    private var memoriesQuery: String? = null
     private val lists = HashMap<Pair<LibrarySearchScope, LibrarySearchFilter>, LazyListState>()
     private val grids = HashMap<Pair<LibrarySearchScope, LibrarySearchFilter>, LazyGridState>()
     private val gridAnchors = HashMap<Pair<LibrarySearchScope, LibrarySearchFilter>, LibraryGridAnchor>()
 
     fun listState(query: String, scope: LibrarySearchScope, filter: LibrarySearchFilter): LazyListState {
-        forgetOtherQueries(query)
+        forgetOtherQueries(query, filter)
         return lists.getOrPut(scope to filter) { LazyListState() }
     }
 
     fun gridState(query: String, scope: LibrarySearchScope, filter: LibrarySearchFilter): LazyGridState {
-        forgetOtherQueries(query)
+        forgetOtherQueries(query, filter)
         return grids.getOrPut(scope to filter) { LazyGridState() }
     }
 
@@ -112,7 +115,7 @@ internal class LibrarySearchScrollMemory {
      * and the surface's content leaves composition in between.
      */
     fun gridAnchor(query: String, scope: LibrarySearchScope, filter: LibrarySearchFilter): LibraryGridAnchor {
-        forgetOtherQueries(query)
+        forgetOtherQueries(query, filter)
         return gridAnchors.getOrPut(scope to filter) { LibraryGridAnchor(0) }
     }
 
@@ -124,15 +127,22 @@ internal class LibrarySearchScrollMemory {
     fun onSearchQuery(query: String) {
         if (query.isNotBlank()) return
         this.query = null
+        memoriesQuery = null
         lists.clear()
         grids.clear()
         gridAnchors.clear()
     }
 
-    private fun forgetOtherQueries(query: String) {
+    private fun forgetOtherQueries(query: String, filter: LibrarySearchFilter) {
+        if (filter == LibrarySearchFilter.Memories) {
+            if (memoriesQuery == query) return
+            memoriesQuery = query
+            lists.keys.removeAll { (_, kept) -> kept == LibrarySearchFilter.Memories }
+            return
+        }
         if (this.query == query) return
         this.query = query
-        lists.clear()
+        lists.keys.removeAll { (_, kept) -> kept != LibrarySearchFilter.Memories }
         grids.clear()
         gridAnchors.clear()
     }

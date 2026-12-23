@@ -672,7 +672,11 @@ class YoinRepository(
         durationMs: Long? = null,
         album: String? = null,
         askAi: Boolean = false,
-    ): LoadedLyrics? = lyricsRepository.getLoadedLyrics(trackId, title, artist, durationMs, album, askAi)
+        anyOrder: Boolean = false,
+    ): LoadedLyrics? = lyricsRepository.getLoadedLyrics(trackId, title, artist, durationMs, album, askAi, anyOrder)
+
+    /** The cached lyrics to show while [getLoadedLyrics] looks them up again under a new source order; else null. */
+    suspend fun lyricsFromOlderOrder(trackId: MediaId): LoadedLyrics? = lyricsRepository.lyricsFromOlderOrder(trackId)
 
     suspend fun searchAndApplyLyrics(
         trackId: MediaId,
@@ -691,8 +695,8 @@ class YoinRepository(
     }
 
     fun lyricsProviderNames(): List<String> = lyricsRepository.lyricsProviderNames()
-    suspend fun searchLyricsProviderSections(query: String): Result<List<LyricsSearchProviderSection>> =
-        lyricsRepository.searchLyricsProviderSections(query)
+    fun searchLyrics(query: String, song: LyricsRequest?): Flow<List<LyricsSearchProviderSection>> =
+        lyricsRepository.searchLyrics(query, song)
 
     suspend fun applyLyricsSearchResult(
         trackId: MediaId,

@@ -5,6 +5,7 @@ import com.gpo.yoin.BuildConfig
 import com.gpo.yoin.data.model.Lyrics
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.repository.YoinRepository.LoadedLyrics
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -43,6 +45,8 @@ data class CachedLyrics(
     val title: String,
     val artist: String,
     val loaded: LoadedLyrics,
+    /** Found under an older source order: still shown, but [LyricsLoadCoordinator.load] looks it up again. */
+    val fromOlderOrder: Boolean = false,
 )
 
 /**
@@ -58,6 +62,8 @@ data class CachedLyrics(
  *   provider chains at once), after a [settleMs] pause so skipping through a queue fetches
  *   nothing. A new queue cancels the lookups it no longer wants. A track that came back empty is
  *   not prefetched again for [MISS_RETRY_MS]; a lookup that throws is retried with backoff.
+ * - **Source order** ([onSourceOrderChanged]): lyrics another order would find elsewhere stay in
+ *   memory to be shown, and are looked up again by the next [load] or [prefetch] of their track.
  *
  * [fetch] is the app's cache-first lookup ([LyricsLookup]). Prefetch never asks AI for release names (that
  * may cost the user money for a song they skip); the song's own load still does when the
@@ -68,6 +74,8 @@ class LyricsLoadCoordinator(
     private val fetch: LyricsLookup,
     /** Memory is per account: two Subsonic servers can share a raw song id. */
     private val profileKey: () -> String? = { null },
+    /** The track's durably cached lyrics if they were found under an older source order (see [olderOrderLyrics]). */
+    private val cachedFromOlderOrder: suspend (MediaId) -> LoadedLyrics? = { null },
     private val now: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = ::debugLog,
     private val settleMs: Long = PREFETCH_SETTLE_MS,
@@ -96,6 +104,12 @@ class LyricsLoadCoordinator(
     private val misses = HashMap<String, Long>()
     private var memoryProfile: String? = null
     private var prefetchJob: Job? = null
+    private var lastPrefetch: Pair<List<LyricsRequest>, MediaId?>? = null
+
+    private val _sourceOrderChanges = MutableStateFlow(0)
+
+    /** Counts the changes of source order [onSourceOrderChanged] has taken in; the playing song reloads on each. */
+    val sourceOrderChanges: StateFlow<Int> = _sourceOrderChanges.asStateFlow()
 
     private val _memory = MutableStateFlow<Map<String, CachedLyrics>>(emptyMap())
 
@@ -115,13 +129,60 @@ class LyricsLoadCoordinator(
         return _memory.value[trackId.toString()]?.loaded
     }
 
+    /** The track's lyrics are in memory and were found under today's source order. */
+    fun isCurrent(trackId: MediaId): Boolean {
+        checkProfile()
+        return currentEntry(trackId) != null
+    }
+
+    private fun currentEntry(trackId: MediaId): CachedLyrics? =
+        _memory.value[trackId.toString()]?.takeUnless(CachedLyrics::fromOlderOrder)
+
+    /** What to show while [load] looks the track up again under a new source order; null when there is nothing. */
+    suspend fun olderOrderLyrics(trackId: MediaId): LoadedLyrics? =
+        peek(trackId) ?: runSuspendCatching { cachedFromOlderOrder(trackId) }.getOrNull()
+
+    /**
+     * The user reordered the lyrics sources. [dependsOnOrder] tells the lyrics in memory that may now
+     * come from another source; nothing is dropped, so what is on screen stays there. Lookups running
+     * under the old order start over, and the upcoming songs are prefetched again.
+     */
+    fun onSourceOrderChanged(dependsOnOrder: (LoadedLyrics) -> Boolean) {
+        val (running, prefetched) = synchronized(lock) {
+            _memory.value = _memory.value.mapValues { (_, entry) ->
+                if (dependsOnOrder(entry.loaded)) entry.copy(fromOlderOrder = true) else entry
+            }
+            flights.values.toList().also { flights.clear() } to lastPrefetch
+        }
+        // Counted before the old lookups stop, so whoever waits on one knows to ask again.
+        _sourceOrderChanges.update { it + 1 }
+        running.forEach { it.deferred.cancel() }
+        prefetched?.let { (requests, current) -> prefetch(requests, current) }
+    }
+
     /**
      * The track's lyrics now: memory, else the lookup already running for it, else a new one.
      * Cancelling the caller drops its interest; the lookup itself stops only when nobody else
-     * (a prefetch, another screen, the playing song) still wants it.
+     * (a prefetch, another screen, the playing song) still wants it. An answer the source order
+     * changed under is looked up again.
      */
     suspend fun load(request: LyricsRequest, askAi: Boolean): Result {
-        peek(request.trackId)?.let { return Result(it, Source.Memory) }
+        while (true) {
+            val order = _sourceOrderChanges.value
+            val result = try {
+                loadOnce(request, askAi)
+            } catch (e: CancellationException) {
+                // The lookup was stopped by a new order, not the caller: ask again.
+                if (!currentCoroutineContext().isActive || order == _sourceOrderChanges.value) throw e
+                continue
+            }
+            if (order == _sourceOrderChanges.value) return result
+        }
+    }
+
+    private suspend fun loadOnce(request: LyricsRequest, askAi: Boolean): Result {
+        checkProfile()
+        currentEntry(request.trackId)?.let { return Result(it.loaded, Source.Memory) }
         val (flight, joined) = synchronized(lock) {
             obtain(request, askAi).also { (flight, _) -> flight.waiters += 1 }
         }
@@ -157,6 +218,7 @@ class LyricsLoadCoordinator(
         val wantedKeys = wanted.mapTo(HashSet()) { it.trackId.toString() }
         val currentKey = current?.toString()
         synchronized(lock) {
+            lastPrefetch = requests to current
             prefetchJob?.cancel()
             prefetchJob = null
             flights.values.toList().forEach { flight ->
@@ -189,7 +251,7 @@ class LyricsLoadCoordinator(
 
     private suspend fun prefetchOne(request: LyricsRequest) {
         val key = request.trackId.toString()
-        if (peek(request.trackId) != null) return
+        if (isCurrent(request.trackId)) return
         val missedAt = synchronized(lock) { misses[key] }
         if (missedAt != null && now() - missedAt < MISS_RETRY_MS) {
             log("lyrics prefetch skip track=$key reason=recent-miss")
@@ -277,6 +339,7 @@ class LyricsLoadCoordinator(
             if (profile == memoryProfile) return
             memoryProfile = profile
             misses.clear()
+            lastPrefetch = null
             _memory.value = emptyMap()
         }
     }
