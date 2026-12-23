@@ -171,6 +171,38 @@ void main() {
     got.single.dispose();
   });
 
+  test('a cover that failed is asked for again; the grey one comes only once the second try failed too', () async {
+    final got = <FocusCoverArt>[];
+    final feed = FocusCoverArtFeed(
+      loader(),
+      onArt: got.add,
+      retries: const [Duration(milliseconds: 30), Duration(milliseconds: 30), Duration(milliseconds: 30)],
+    )..want('broken', width: 600);
+    Future<void> asks(int n) async {
+      while (asked.length < n) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    await asks(1);
+    await Future<void>.delayed(const Duration(milliseconds: 15));
+    expect(got, isEmpty);
+    await asks(3);
+    expect([for (final art in got) art.hasCover], [false]);
+    covers['broken'] = _Cover(0xFFFF0000);
+    while (got.length < 2) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(got.last.hasCover, isTrue);
+    final tries = asked.length;
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(asked.length, tries);
+    feed.dispose();
+    for (final art in got) {
+      art.dispose();
+    }
+  });
+
   test('a disposed feed hands nothing over, not even a cover that was ready', () async {
     final l = loader();
     (await l.load('a', width: 600).art)!.dispose();

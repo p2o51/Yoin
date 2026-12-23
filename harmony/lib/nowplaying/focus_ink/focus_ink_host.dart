@@ -254,6 +254,10 @@ class FocusInkHost {
   /// Where that list stands: the paper comes up under it.
   Rect? listAt;
 
+  /// On the way out the lines settle on the player's own list, which goes on with them. Without one behind Focus they
+  /// fade with the title.
+  bool lyricsReturn = true;
+
   /// The ink line under the mouse.
   int? hoverLine;
 

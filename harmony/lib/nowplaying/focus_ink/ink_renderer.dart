@@ -338,7 +338,10 @@ class FocusInkRenderer extends ChangeNotifier {
       final reach = inkCoverReach(f).intersect(Offset.zero & f.size);
       if (!reach.isEmpty) {
         _bindCover(a, b);
+        final fading = f.coverShown < 1;
+        if (fading) canvas.saveLayer(reach, Paint()..color = Color.fromRGBO(0, 0, 0, f.coverShown.clamp(0.0, 1.0)));
         canvas.drawRect(reach, _coverPass.paint);
+        if (fading) canvas.restore();
       }
     }
     if (_jobs.isNotEmpty) _paintLines(canvas, f, t);

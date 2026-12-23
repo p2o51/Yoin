@@ -405,6 +405,7 @@ class InkFrame {
     this.quality = 1,
     this.lingering,
     this.coverOn = true,
+    this.coverShown = 1,
     this.edge = const InkEdgeShape(),
     this.cut = const InkCoverCut(),
     this.samplingA = const InkCoverSampling(),
@@ -454,6 +455,9 @@ class InkFrame {
 
   /// There is a picture to draw.
   final bool coverOn;
+
+  /// How much of it shows: under 1 only as it moves, when a song without a picture follows it or comes before it.
+  final double coverShown;
   final InkStageLayout layout;
   final InkEdgeShape edge;
   final InkCoverCut cut;

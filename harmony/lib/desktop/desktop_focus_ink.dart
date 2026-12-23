@@ -149,6 +149,7 @@ class _DesktopFocusInkState extends ConsumerState<DesktopFocusInk> with TickerPr
       ..onLine = _onLine
       ..planFor = null
       ..statusBar = false
+      ..lyricsReturn = false
       ..formatShown.value = false;
     _host.stage.addListener(_onStage);
     _host.drive.focus.addListener(_onFocus);
@@ -229,8 +230,8 @@ class _DesktopFocusInkState extends ConsumerState<DesktopFocusInk> with TickerPr
   void _onLine() {
     _signal.lyricLineChanged();
     // (it has moved on from under the mouse)
+    if (_host.hoverLine != null) _point(MouseCursor.defer);
     _host.hoverLine = null;
-    _point(MouseCursor.defer);
   }
 
   // ---- lyrics, and who shows them ----

@@ -284,13 +284,17 @@ final class FocusCoverArtLoad {
 /// [onArt] owns what it gets. Skipping away and back can hand over the cover already on stage once more: compare
 /// [FocusCoverArt.coverKey] and dispose of the spare one.
 final class FocusCoverArtFeed {
-  FocusCoverArtFeed(this._loader, {required this.onArt});
+  FocusCoverArtFeed(this._loader, {required this.onArt, this.retries = _retries});
+
+  /// How long after a cover failed to load it is asked for again, each time.
+  final List<Duration> retries;
 
   final FocusCoverArtLoader _loader;
   final void Function(FocusCoverArt art) onArt;
 
   FocusCoverArtLoad? _load;
   (String?, int)? _wanted;
+  Timer? _again;
 
   /// Asks for [url]'s cover, [width] px wide; nothing happens while that is the one wanted already. Songs of one
   /// album, whose covers share a url, bring no new art. Never calls [onArt] before it returns.
@@ -298,7 +302,14 @@ final class FocusCoverArtFeed {
     final wanted = (url == null ? null : coverCacheKey(url), width);
     if (wanted == _wanted) return;
     _wanted = wanted;
+    _again?.cancel();
     _load?.cancel();
+    _ask(url, width, 0);
+  }
+
+  /// A cover that can't be had is asked for again: the first time quietly, the song before keeps the stage meanwhile;
+  /// after that the plain grey one stands in for it.
+  void _ask(String? url, int width, int tried) {
     final load = _load = _loader.load(url, width: width);
     unawaited(
       load.art.then((art) {
@@ -307,19 +318,35 @@ final class FocusCoverArtFeed {
           return;
         }
         _load = null;
-        if (art != null) onArt(art);
+        final failed = url != null && !(art?.hasCover ?? false);
+        if (failed && tried < retries.length) _again = Timer(retries[tried], () => _ask(url, width, tried + 1));
+        if (art == null) return;
+        if (failed && (tried == 0 && retries.isNotEmpty || tried > 1)) {
+          art.dispose();
+        } else {
+          onArt(art);
+        }
       }),
     );
   }
 
   /// Lets the next [want] ask for the same cover again (it may have failed; Focus is opened anew).
   void forget() {
+    _again?.cancel();
     _load?.cancel();
     _load = null;
     _wanted = null;
   }
 
   void dispose() => forget();
+
+  static const List<Duration> _retries = [
+    Duration(seconds: 1),
+    Duration(seconds: 3),
+    Duration(seconds: 8),
+    Duration(seconds: 20),
+    Duration(seconds: 60),
+  ];
 }
 
 /// [provider]'s first frame, the caller's to dispose of; null when it can't be loaded.

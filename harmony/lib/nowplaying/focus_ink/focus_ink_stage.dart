@@ -810,7 +810,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
         _clock.newSong();
       } else if (_change.on) {
         _change.begin(reducedMotion: false);
-      } else if (newest != null && newest.coverKey == pending.coverKey) {
+      } else if (newest != null && newest.coverKey == pending.coverKey && newest.hasCover == pending.hasCover) {
         _trash.add(_art!.dispose);
         _art = pending;
         _artSong = _pendingSong;
@@ -1228,8 +1228,14 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
       _resized = false;
       if (poolDue) _lastPool = now;
       final (sx, sy) = _poolSeed ??= focusPoolSeed(art.coverKey);
-      final a = _change.on ? (_oldArt ?? art) : art;
-      final b = _change.on ? (_incoming ?? art) : art;
+      var a = _change.on ? (_oldArt ?? art) : art;
+      var b = _change.on ? (_incoming ?? art) : art;
+      // (nothing to dissolve into, or out of, where one of the songs has no picture: the other's fades on its own)
+      var coverShown = 1.0;
+      if (a.hasCover != b.hasCover) {
+        coverShown = a.hasCover ? 1 - sstep(0, 1, _change.m) : sstep(0, 1, _change.m);
+        a.hasCover ? b = a : a = b;
+      }
       final inks = _shown!;
       final ground = _textGround(plan, geo, target.dim, laid, controlsShown, turn, listShown);
       final impulses = InkImpulses(places: Float32List(24), speeds: Float32List(24), carry: Float32List(24));
@@ -1273,6 +1279,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
               ),
         cover: _rect(picture),
         coverOn: a.hasCover,
+        coverShown: coverShown,
         layout: InkStageLayout(
           edges: layout.edges,
           far: layout.far,
@@ -1316,7 +1323,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
           wholePhrases: drawFrame.wholePhraseEntry,
           topGone: drawFrame.topGone.isNaN ? null : drawFrame.topGone,
         ),
-        lyricsAlpha: (en.outward ? handover.lyricsOwned : 1) * (1 - listShown),
+        lyricsAlpha: (!en.outward ? 1 : handover.lyricsOwned * (_host.lyricsReturn ? 1 : sstep(0.5, 1, e))) * (1 - listShown),
         stirs: [
           for (final s in focusEntryStirs(
             lyrics != null && !reduced
@@ -1351,8 +1358,8 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
         inkFrame,
         InkTextures(
           cover: _textures(art),
-          sinking: _change.on && _oldArt != null ? _textures(_oldArt!) : null,
-          rising: _change.on && _incoming != null ? _textures(_incoming!) : null,
+          sinking: _change.on ? _textures(a) : null,
+          rising: _change.on ? _textures(b) : null,
           atlas: atlas,
           oldAtlas: _swap.leaving ? _oldAtlas : null,
         ),
