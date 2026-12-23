@@ -382,7 +382,7 @@ private data class RevealFrame(val chip: IntSize, val rowWidth: Int, val arrivin
  * never pulls the chip back.
  */
 @Composable
-private fun rememberRevealOnArrival(
+internal fun rememberRevealOnArrival(
     arriving: () -> Boolean,
     rowWidth: () -> Int,
     leadingPx: () -> Int = { 0 }
