@@ -380,12 +380,22 @@ final class ScrapbookColors {
 /// swells it a touch and lets it settle, then clears [focus]; a request that
 /// names an About row opens the song's sheet on that row's editor.
 class AlbumScrapbookPage extends ConsumerStatefulWidget {
-  const AlbumScrapbookPage({super.key, required this.album, required this.coverUrl, required this.page, this.focus});
+  const AlbumScrapbookPage({
+    super.key,
+    required this.album,
+    required this.coverUrl,
+    required this.page,
+    this.focus,
+    this.closeKeyAtTop = false,
+  });
 
   final Album album;
   final String? coverUrl;
   final ValueListenable<double> page;
   final ValueNotifier<ScrapbookFocus?>? focus;
+
+  /// The desktop room's close key stands over the paper's top end corner: what is written there starts under it.
+  final bool closeKeyAtTop;
 
   @override
   ConsumerState<AlbumScrapbookPage> createState() => _AlbumScrapbookPageState();
@@ -671,6 +681,10 @@ class _AlbumScrapbookPageState extends ConsumerState<AlbumScrapbookPage> with Ti
                 : ScrapbookLayout.gutter;
             final contentWidth = math.min(constraints.maxWidth - gutter * 2, ScrapbookLayout.maxWidth);
             final lanes = scrapLanes(contentWidth);
+            const closeKey = DesktopShellTokens.scrapbookCloseInset + kMinInteractiveDimension;
+            final underKey = widget.closeKeyAtTop && (constraints.maxWidth - contentWidth) / 2 < closeKey
+                ? closeKey - ScrapbookLayout.topInset - ScrapbookLayout.openingTopGap
+                : 0.0;
             final wide = lanes > 1;
             final motion = _ScrapMotion(reduce ? null : widget.page, constraints.maxWidth);
             return _ScrapScope(
@@ -731,7 +745,7 @@ class _AlbumScrapbookPageState extends ConsumerState<AlbumScrapbookPage> with Ti
                                                         : 1,
                                                     child: child,
                                                   ),
-                                                  child: _piece(piece, wide),
+                                                  child: _piece(piece, wide, underKey),
                                                 ),
                                               ),
                                             ),
@@ -773,12 +787,13 @@ class _AlbumScrapbookPageState extends ConsumerState<AlbumScrapbookPage> with Ti
 
   /// Each piece fades into the seam like text (AlbumScrapbookPage.kt seamFade);
   /// the opening's cover breaks up as a graphic (seamDissolve, in _Opening).
-  Widget _piece(ScrapPiece piece, bool wide) => switch (piece) {
+  Widget _piece(ScrapPiece piece, bool wide, double underKey) => switch (piece) {
     ScrapOpening() => _Opening(
       piece: piece,
       album: widget.album,
       coverUrl: widget.coverUrl,
       wide: wide,
+      besideTop: underKey,
       stickyPile: _StickyPile(stickies: piece.stickies, editing: _stickies, onSave: _saveSticky, onTick: _tickSticky),
     ),
     ScrapTrackCluster() => _scrapFade(_TrackCluster(piece: piece, album: widget.album, wide: wide)),
@@ -894,6 +909,7 @@ class _Opening extends ConsumerWidget {
     required this.album,
     required this.coverUrl,
     required this.wide,
+    required this.besideTop,
     required this.stickyPile,
   });
 
@@ -901,6 +917,9 @@ class _Opening extends ConsumerWidget {
   final Album album;
   final String? coverUrl;
   final bool wide;
+
+  /// Air above what stands beside the cover (the desktop room's close key is over it).
+  final double besideTop;
 
   /// The album's stickies and the dashed one to write the next (album_scrapbook_stickies.dart).
   final Widget stickyPile;
@@ -992,7 +1011,7 @@ class _Opening extends ConsumerWidget {
                       SizedBox(width: besideGap),
                       Expanded(
                         child: Padding(
-                          padding: const EdgeInsets.only(top: 4),
+                          padding: EdgeInsets.only(top: math.max(4, besideTop)),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -1018,7 +1037,7 @@ class _Opening extends ConsumerWidget {
                       SizedBox(width: besideGap),
                       Expanded(
                         child: Padding(
-                          padding: const EdgeInsets.only(top: 4),
+                          padding: EdgeInsets.only(top: math.max(4, besideTop)),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -1041,13 +1060,13 @@ class _Opening extends ConsumerWidget {
                       // Wide: the stickies stay in the review's column, tucked under it and clear of the emblem.
                       SizedBox(width: besideGap),
                       Expanded(
-                        child: Padding(padding: const EdgeInsets.only(top: 8), child: reviewWithStickies()),
+                        child: Padding(padding: EdgeInsets.only(top: math.max(8, besideTop)), child: reviewWithStickies()),
                       ),
                     ] else if (reviewBeside) ...[
                       SizedBox(width: besideGap),
                       Flexible(
                         child: Padding(
-                          padding: const EdgeInsets.only(top: 8),
+                          padding: EdgeInsets.only(top: math.max(8, besideTop)),
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: ScrapbookLayout.reviewMaxWidth),
                             child: reviewPiece(),

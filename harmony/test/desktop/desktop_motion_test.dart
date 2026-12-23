@@ -5,11 +5,15 @@ import 'package:yoin/desktop/desktop_now_playing.dart';
 import 'package:yoin/desktop/desktop_page_actions.dart';
 import 'package:yoin/desktop/desktop_player_bar.dart';
 import 'package:yoin/desktop/desktop_shell_host.dart';
+import 'package:yoin/detail/album_desktop_hero.dart';
 import 'package:yoin/detail/album_desktop_page.dart';
+import 'package:yoin/detail/album_hero_marks.dart';
 import 'package:yoin/detail/detail_routes.dart';
+import 'package:yoin/detail/detail_track_rows.dart';
 import 'package:yoin/home/home_edit.dart';
 import 'package:yoin/home/home_screen.dart';
 import 'package:yoin/library/library_screen.dart';
+import 'package:yoin/memories/memory_rate_sheet.dart';
 import 'package:yoin/shell/shell_state.dart';
 import 'package:yoin/shell/yoin_section.dart';
 import 'package:yoin/ui/component/cover_art.dart';
@@ -90,6 +94,53 @@ void main() {
     }
     await desktopFrames(tester, 30);
     expect(find.byType(DesktopPagePlayActions), findsOneWidget);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_carryTheHeroAndLeaveTheClickedSongInPlace_when_theScrapbookOpensAndCloses', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    fire(DetailRoutes.openAlbum(desktopNavigatorContext(), desktopAlbum().id));
+    await desktopFrames(tester, 40);
+    final hero = find.byType(AlbumDesktopHero);
+    Finder inHero(Type type) => find.descendant(of: hero, matching: find.byType(type));
+    final row = find.byType(AlbumTrackRow).at(2);
+    final pieces = [inHero(CoverArt), inHero(AlbumScoreEmblem), inHero(AlbumLastPlayBlock)];
+    // Where each piece stands from the cover (the page itself scrolls).
+    List<Offset> places() => [for (final p in pieces) tester.getTopLeft(p) - tester.getTopLeft(pieces.first)];
+    final atRest = places();
+    final songAt = tester.getTopLeft(row).dy;
+    final coverAt = tester.getSize(pieces.first).width;
+
+    Future<void> watch() async {
+      var last = places();
+      var side = tester.getSize(pieces.first).width;
+      for (var i = 0; i < 120; i++) {
+        await tester.pump(const Duration(milliseconds: 8));
+        final now = places();
+        for (final (k, at) in now.indexed) {
+          expect((at - last[k]).distance, lessThan(60), reason: 'frame $i, piece $k: ${last[k]} → $at');
+        }
+        final width = tester.getSize(pieces.first).width;
+        expect((width - side).abs(), lessThan(12), reason: 'frame $i: the cover shrinks, it does not switch');
+        expect(tester.getTopLeft(row).dy, moreOrLessEquals(songAt, epsilon: 1), reason: 'frame $i: the song clicked');
+        last = now;
+        side = width;
+      }
+    }
+
+    await tester.tap(row);
+    await tester.pump();
+    await watch();
+    expect(tester.getSize(pieces.first).width, lessThan(coverAt), reason: 'stacked beside the scrapbook');
+    expect(places()[2].dx, moreOrLessEquals(0, epsilon: 1));
+    await tester.tap(find.byKey(const ValueKey('desktop-scrapbook-close')));
+    await tester.pump();
+    await watch();
+    await desktopFrames(tester, 20);
+    for (final (k, at) in places().indexed) {
+      expect((at - atRest[k]).distance, lessThan(1), reason: 'piece $k is back');
+    }
+    expect(tester.takeException(), isNull);
     await finishDesktopApp(tester, app);
   });
 
