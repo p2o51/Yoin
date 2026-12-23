@@ -37,6 +37,7 @@ import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.landing.ErrorLine
 import com.gpo.yoin.ui.landing.ServiceCta
 import com.gpo.yoin.ui.memories.decks.MemoryCardSamples
+import com.gpo.yoin.ui.memories.decks.MemoryDecksHands
 import com.gpo.yoin.ui.memories.decks.MemoryDecksPage
 import com.gpo.yoin.ui.memories.decks.MemoryDecksScreen
 import com.gpo.yoin.ui.memories.ledger.MemoryLedgerState
@@ -227,6 +228,32 @@ class MotionRendersBlend {
         show { MemoryDecksPage(deck, onBack = {}, onOpenCard = {}) }
         rule.onAllNodes(hasContentDescription("12 月", substring = true))[0].performClick()
         Shots("memories-open").untilStill()
+    }
+
+    /** December opened at its last card, pulled up past the arm point and let go moving up. */
+    @Test
+    @Config(qualifiers = "zh-rCN-w400dp-h720dp-notnight-mdpi")
+    fun memoriesFold() {
+        val deck = MemoryCardSamples.deck(null, null)
+        val hands = MemoryDecksHands()
+        show { MemoryDecksPage(deck, onBack = {}, onOpenCard = {}, hands = hands) }
+        hands.tapDeck(0)
+        rule.mainClock.advanceTimeBy(2_000)
+        repeat(4) {
+            hands.startDrag()
+            hands.dragBy(-300f)
+            hands.endDrag(-1_500f)
+            rule.mainClock.advanceTimeBy(1_500)
+        }
+        val shots = Shots("memories-fold")
+        hands.startDrag()
+        repeat(6) {
+            hands.dragBy(-28f)
+            shots.next(frames = 1)
+        }
+        hands.endDrag(-700f)
+        shots.next(count = 20, frames = 1)
+        shots.untilStill()
     }
 
     private fun detailChange(spot: String, from: BlendDetailUiState, to: () -> BlendDetailUiState) {
