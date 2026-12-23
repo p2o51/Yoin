@@ -9,28 +9,31 @@ extension LibraryStore {
         var errorDescription: String? { message }
     }
 
-    /// The saved library: Library's own lists and every liked song (not only the first read's). With lists in
-    /// memory or on disk the search answers from them at once and the reads go on behind it, the search
-    /// running again when they land (audit 11-15 #69: the first library search waited for every page).
-    /// With nothing to search yet, it waits for the reads. Nothing found while a list failed to read throws
-    /// that list's failure.
-    func spotifyLibrarySearch(_ term: String, _ spotify: SpotifySource) async throws -> SpotifySource.SearchResults {
+    /// The saved library: Library's own lists and every liked song (not only the first read's), once they are
+    /// read. Nothing found while a list failed to read throws that list's failure.
+    func spotifyLibrarySearch(_ term: String) async throws -> SpotifySource.SearchResults {
+        await readSpotifyLibraryForSearch()
+        return try spotifyLibraryResults(term)
+    }
+
+    /// With lists in memory or on disk but not all of them read, what they answer now, the reads going on
+    /// behind it and the search running again when they land (audit 11-15 #69: the first library search waited
+    /// for every page). Nil: nothing to answer from yet, or nothing left to read.
+    func spotifyPartialLibrarySearch(_ term: String, _ spotify: SpotifySource,
+                                     request: SearchRequest) async -> SpotifySource.SearchResults? {
         await restoreSpotifyListsFromDisk()
         let hasLocal = !(artists.isEmpty && albums.isEmpty && songs.isEmpty && playlists.isEmpty)
         let readsDone = ["albums", "artists", "playlists", "songs"].allSatisfy { phase($0) == .loaded }
             && spotifySongsNext == nil
-        if hasLocal, !readsDone, let request = searchRequest {
-            let gen = generation
-            Task { [weak self] in
-                guard let self else { return }
-                await self.readSpotifyLibraryForSearch()
-                guard gen == self.generation, self.spotify === spotify else { return }
-                self.refreshLibrarySearch(term, request: request)
-            }
-            return SpotifySource.filterLibrary(term, artists: artists, albums: albums, songs: songs, playlists: playlists)
+        guard hasLocal, !readsDone else { return nil }
+        let gen = generation
+        Task { [weak self] in
+            guard let self else { return }
+            await self.readSpotifyLibraryForSearch()
+            guard gen == self.generation, self.spotify === spotify else { return }
+            self.refreshLibrarySearch(term, request: request)
         }
-        await readSpotifyLibraryForSearch()
-        return try spotifyLibraryResults(term)
+        return SpotifySource.filterLibrary(term, artists: artists, albums: albums, songs: songs, playlists: playlists)
     }
 
     /// Library's lists, then the rest of Liked Songs a read at a time; a failed read (the rate limit) stops.
@@ -57,33 +60,93 @@ extension LibraryStore {
         return r
     }
 
+    /// How many rows of each kind a server is first asked for.
+    static let serverSearchCounts: [SearchKind: Int] = [.artists: 20, .albums: 30, .songs: 40]
+    /// The most rows of one kind a server is asked for.
+    static let serverSearchCeiling = 500
+
+    /// The kinds a server may hold more of: it gave as many as it was [asked] for.
+    static func serverSearchMore(_ got: [SearchKind: Int], asked: [SearchKind: Int]) -> Set<SearchKind> {
+        Set(got.filter { kind, n in n > 0 && n >= (asked[kind] ?? .max) && n < serverSearchCeiling }.keys)
+    }
+
     /// What follows [kind]'s rows in the current search: a page being read, a failed read,
-    /// more where Spotify has it, else nothing. Only the catalog continues; the library is whole.
+    /// more where the service has it, else nothing. Spotify's saved library is whole.
     func searchMore(_ kind: SearchKind) -> SongsMore {
-        guard let hits = search, hits.scope == .catalog, searchRequest?.query == hits.query else { return .none }
+        guard let hits = search, let request = searchRequest, request.query == hits.query, request.scope == hits.scope
+        else { return .none }
         return searchPaging[kind] ?? (hits.more.contains(kind) ? .available : .none)
     }
 
-    /// [kind]'s next ten (Development Mode's page), appended to the rows shown. One read at a
-    /// time; a new search drops it.
+    /// One kind's next rows, whether it goes on after them, and where.
+    private struct SearchPage {
+        var artists: [LibraryItem] = []
+        var albums: [Album] = []
+        var songs: [PlaylistEntry] = []
+        var playlists: [LibraryItem] = []
+        var next: Int?
+    }
+
+    private func searchPage(_ kind: SearchKind, of request: SearchRequest, from offset: Int) async throws -> SearchPage? {
+        if let apple {
+            let r = request.scope == .catalog
+                ? try await apple.search(request.query, kinds: [kind], offset: offset)
+                : try await apple.searchLibrary(request.query, kinds: [kind], offset: offset)
+            return SearchPage(artists: r.artists, albums: r.albums, songs: r.songs, playlists: r.playlists, next: r.next[kind])
+        }
+        if let spotify {
+            // Development Mode's page is ten.
+            let r = try await spotify.search(request.query, kinds: [kind], offset: offset)
+            return SearchPage(artists: r.artists, albums: r.albums, songs: r.songs, playlists: r.playlists,
+                              next: r.more.contains(kind) ? offset + (r.counts[kind] ?? 0) : nil)
+        }
+        if let client {
+            // search3 is asked again for twice the rows: those already shown drop out by id. The kinds not
+            // wanted are asked for one row, since 0 isn't "none" on every server.
+            let mapping = SubsonicMapping(client: client)
+            let asked = min(offset * 2, Self.serverSearchCeiling)
+            func count(_ k: SearchKind) -> Int32 { k == kind ? Int32(asked) : 1 }
+            let r = try await client.search3(query: request.query, artistCount: count(.artists), albumCount: count(.albums),
+                                             songCount: count(.songs))
+            var page = SearchPage()
+            var got = 0
+            switch kind {
+            case .artists: page.artists = r.artists.map(mapping.artistItem); got = r.artists.count
+            case .albums: page.albums = r.albums.map(mapping.album); got = r.albums.count
+            case .songs: page.songs = r.songs.enumerated().map { mapping.entry($1, index: $0) }; got = r.songs.count
+            case .playlists: break
+            }
+            page.next = Self.serverSearchMore([kind: got], asked: [kind: asked]).isEmpty ? nil : asked
+            return page
+        }
+        return nil
+    }
+
+    /// [kind]'s next page, appended to the rows shown. One read at a time; a new search drops it.
     func loadMoreSearch(_ kind: SearchKind) async {
-        guard let spotify, let hits = search, let request = searchRequest, request.scope == .catalog,
-              hits.query == request.query, searchMore(kind) == .available || searchMore(kind) == .failed else { return }
+        guard let hits = search, let request = searchRequest,
+              searchMore(kind) == .available || searchMore(kind) == .failed else { return }
         let gen = generation
         searchPaging[kind] = .loading
         setFailureReport("searchMore:\(kind.rawValue)", error: nil)
-        func current() -> Bool { gen == generation && searchRequest == request && search?.query == request.query }
+        func current() -> Bool {
+            gen == generation && searchRequest == request && search?.query == request.query && search?.scope == request.scope
+        }
         do {
-            let page = try await spotify.search(request.query, kinds: [kind], offset: hits.offsets[kind] ?? 0)
-            guard current(), var shown = search else { return }
+            let page = try await searchPage(kind, of: request, from: hits.offsets[kind] ?? 0)
+            guard current(), let page, var shown = search else { return }
             switch kind {
             case .artists: shown.artists += page.artists.filter { a in !shown.artists.contains { $0.id == a.id } }
             case .albums: shown.albums += page.albums.filter { a in !shown.albums.contains { $0.id == a.id } }
             case .songs: shown.songs += page.songs.filter { s in !shown.songs.contains { $0.track.id == s.track.id } }
             case .playlists: shown.playlists += page.playlists.filter { p in !shown.playlists.contains { $0.id == p.id } }
             }
-            shown.offsets[kind] = (shown.offsets[kind] ?? 0) + (page.counts[kind] ?? 0)
-            if page.more.contains(kind) { shown.more.insert(kind) } else { shown.more.remove(kind) }
+            if let next = page.next {
+                shown.offsets[kind] = next
+                shown.more.insert(kind)
+            } else {
+                shown.more.remove(kind)
+            }
             search = shown
             searchPaging[kind] = nil
             setFailureReport("searchMore:\(kind.rawValue)", error: nil)
