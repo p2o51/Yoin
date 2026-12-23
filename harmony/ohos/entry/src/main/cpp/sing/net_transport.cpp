@@ -113,7 +113,7 @@ struct Callbacks {
     }
     static void OnVoid() {}
     static void OnProgress(uint64_t, uint64_t) {}
-    static void OnCanceled() { SING_LOGW("slot %{public}d cancelled", N); }
+    // Also after a Cancel: that is when its slot is free again.
     static void OnResponse(Http_Response *response, uint32_t error) {
         const int status = response != nullptr ? static_cast<int>(response->responseCode) : 0;
         if (response != nullptr && response->destroyResponse != nullptr) response->destroyResponse(&response);
@@ -129,7 +129,7 @@ template <int... N>
 constexpr std::array<SlotCallbacks, sizeof...(N)> MakeCallbacks(std::integer_sequence<int, N...>) {
     return {{{&Callbacks<N>::OnResponse,
         {&Callbacks<N>::OnData, &Callbacks<N>::OnProgress, &Callbacks<N>::OnProgress, &Callbacks<N>::OnHeaders,
-            &Callbacks<N>::OnVoid, &Callbacks<N>::OnCanceled}}...}};
+            &Callbacks<N>::OnVoid, &Callbacks<N>::OnVoid}}...}};
 }
 constexpr std::array<SlotCallbacks, kSlots> kCallbacks = MakeCallbacks(std::make_integer_sequence<int, kSlots>());
 

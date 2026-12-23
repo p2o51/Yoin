@@ -243,7 +243,7 @@ function openLocal(item: QueueItem): fs.File | null {
     return null;
   }
   try {
-    return fs.openSync(decodeURI(local.substring(FILE_SCHEME.length)), fs.OpenMode.READ_ONLY);
+    return fs.openSync(decodeURIComponent(local.substring(FILE_SCHEME.length)), fs.OpenMode.READ_ONLY);
   } catch (e) {
     return null;
   }

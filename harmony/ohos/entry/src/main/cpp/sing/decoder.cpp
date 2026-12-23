@@ -5,6 +5,7 @@
 #include <multimedia/player_framework/native_avformat.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #include "log.h"
@@ -17,7 +18,9 @@ namespace {
 constexpr int64_t kLeadMs = 200;
 constexpr int32_t kRawPacket = 256 * 1024;
 constexpr int64_t kOutputWaitUs = 5000;
-constexpr int kMaxIdleRounds = 1000; // 5 s without a packet taken or a frame given
+constexpr int kMaxIdleRounds = 1000; // 5 s without a frame given
+// Packets handed over before a frame is waited for.
+constexpr int kPacketsAhead = 3;
 
 struct FormatDeleter {
     void operator()(OH_AVFormat *f) const { OH_AVFormat_Destroy(f); }
@@ -47,14 +50,18 @@ PcmSource::Read Decoder::Fail(const char *what, int error) {
 }
 
 void Decoder::Close() {
-    if (codec_ != nullptr) OH_AudioCodec_Destroy(codec_);
+    CloseCodec();
     if (demuxer_ != nullptr) OH_AVDemuxer_Destroy(demuxer_);
     if (source_ != nullptr) OH_AVSource_Destroy(source_);
     if (packet_ != nullptr) OH_AVBuffer_Destroy(packet_);
-    codec_ = nullptr;
     demuxer_ = nullptr;
     source_ = nullptr;
     packet_ = nullptr;
+}
+
+void Decoder::CloseCodec() {
+    if (codec_ != nullptr) OH_AudioCodec_Destroy(codec_);
+    codec_ = nullptr;
 }
 
 PcmSource::Read Decoder::Open() {
@@ -70,7 +77,7 @@ PcmSource::Read Decoder::Open() {
 
 PcmSource::Read Decoder::OpenTrack() {
     Close();
-    at_ = 0;
+    at_ = kUnplaced;
     latest_ = -1;
     inputEnded_ = false;
     ended_ = false;
@@ -95,24 +102,27 @@ PcmSource::Read Decoder::OpenTrack() {
         if (rate_ <= 0 || channels_ <= 0) return Fail("track format", AV_ERR_UNSUPPORTED_FORMAT);
         const OH_AVErrCode selected = OH_AVDemuxer_SelectTrackByID(demuxer_, track_);
         if (selected != AV_ERR_OK) return Fail("select track", selected);
-        return OpenCodec(track.get()) ? Read::kData : Read::kError;
+        return OpenCodec() ? Read::kData : Read::kError;
     }
     return Fail("no audio track", AV_ERR_UNSUPPORTED_FORMAT);
 }
 
-bool Decoder::OpenCodec(OH_AVFormat *track) {
+bool Decoder::OpenCodec() {
+    CloseCodec();
+    const Format format(OH_AVSource_GetTrackFormat(source_, track_));
+    OH_AVFormat *const track = format.get();
     const char *mime = nullptr;
-    if (!OH_AVFormat_GetStringValue(track, OH_MD_KEY_CODEC_MIME, &mime) || mime == nullptr) {
+    if (track == nullptr || !OH_AVFormat_GetStringValue(track, OH_MD_KEY_CODEC_MIME, &mime) || mime == nullptr) {
         Fail("mime", AV_ERR_UNSUPPORTED_FORMAT);
         return false;
     }
     if (strcmp(mime, OH_AVCODEC_MIMETYPE_AUDIO_RAW) == 0) {
-        const int format = IntOf(track, OH_MD_KEY_AUDIO_SAMPLE_FORMAT, SAMPLE_S16LE);
-        if (format < SAMPLE_U8 || format > SAMPLE_F32LE) {
+        const int samples = IntOf(track, OH_MD_KEY_AUDIO_SAMPLE_FORMAT, SAMPLE_S16LE);
+        if (samples < SAMPLE_U8 || samples > SAMPLE_F32LE) {
             Fail("sample format", AV_ERR_UNSUPPORTED_FORMAT);
             return false;
         }
-        format_ = static_cast<SampleFormat>(format);
+        format_ = static_cast<SampleFormat>(samples);
         packet_ = OH_AVBuffer_Create(kRawPacket);
         return packet_ != nullptr;
     }
@@ -122,6 +132,16 @@ bool Decoder::OpenCodec(OH_AVFormat *track) {
         return false;
     }
     OH_AVFormat_SetIntValue(track, OH_MD_KEY_ENABLE_SYNC_MODE, 1);
+    // More than 16 bits only from the codecs known to give them: others (Opus) take the wish, and still give 16.
+    int samples = SAMPLE_S16LE;
+    for (const char *m : {OH_AVCODEC_MIMETYPE_AUDIO_FLAC, OH_AVCODEC_MIMETYPE_AUDIO_ALAC}) {
+        if (strcmp(mime, m) == 0) samples = SAMPLE_S32LE;
+    }
+    for (const char *m : {OH_AVCODEC_MIMETYPE_AUDIO_MPEG, OH_AVCODEC_MIMETYPE_AUDIO_AAC,
+             OH_AVCODEC_MIMETYPE_AUDIO_VORBIS}) {
+        if (strcmp(mime, m) == 0) samples = SAMPLE_F32LE;
+    }
+    OH_AVFormat_SetIntValue(track, OH_MD_KEY_AUDIO_SAMPLE_FORMAT, samples);
     OH_AVErrCode r = OH_AudioCodec_Configure(codec_, track);
     if (r == AV_ERR_OK) r = OH_AudioCodec_Prepare(codec_);
     if (r == AV_ERR_OK) r = OH_AudioCodec_Start(codec_);
@@ -149,24 +169,18 @@ bool Decoder::SeekTo(int64_t frame) {
     const int64_t ms = frame * 1000 / rate_ - (codec_ != nullptr ? kLeadMs : 0);
     if (ms <= 0) {
         latest_ = -1;
-        if (at_ == 0 && !inputEnded_) return true; // untouched
+        if (at_ == kUnplaced && !inputEnded_) return true; // untouched
     }
     if (OH_AVDemuxer_SeekToTime(demuxer_, std::max<int64_t>(0, ms), SEEK_MODE_PREVIOUS_SYNC) != AV_ERR_OK) {
         // It can't jump (or was broken off): from the start.
         if (Open() != Read::kData) return false;
         return true;
     }
-    if (codec_ != nullptr) {
-        OH_AVErrCode r = OH_AudioCodec_Flush(codec_);
-        if (r == AV_ERR_OK) r = OH_AudioCodec_Start(codec_);
-        if (r != AV_ERR_OK) {
-            Fail("flush", r);
-            return false;
-        }
-    }
+    // A new codec rather than a flushed one: that may still give frames from before (and names them as before).
+    if (codec_ != nullptr && !OpenCodec()) return false;
     inputEnded_ = false;
     ended_ = false;
-    at_ = ms <= 0 ? 0 : -1;
+    at_ = kUnplaced;
     latest_ = frame;
     return true;
 }
@@ -181,8 +195,14 @@ PcmSource::Read Decoder::NextPacket(OH_AVBuffer *into) {
 }
 
 void Decoder::Take(const uint8_t *data, int bytes, int64_t pts, std::vector<float> *out, int64_t *first) {
-    const int frames = bytes / (BytesPerSample(format_) * channels_);
-    if (at_ < 0) at_ = std::max<int64_t>(0, (pts * rate_ + 500000) / 1000000);
+    const int frameBytes = BytesPerSample(format_) * channels_;
+    int frames = bytes / frameBytes;
+    if (at_ == kUnplaced) at_ = llround(static_cast<double>(pts) * rate_ / 1e6);
+    // An encoder's lead-in has times before zero (AAC, Opus).
+    const int early = static_cast<int>(std::clamp<int64_t>(-at_, 0, frames));
+    data += static_cast<size_t>(early) * frameBytes;
+    frames -= early;
+    at_ += early;
     *first = at_;
     if (frames == 0) return;
     const size_t before = out->size();
@@ -228,9 +248,8 @@ PcmSource::Read Decoder::ReadDecoded(std::vector<float> *out, int64_t *first) {
             *first = std::max<int64_t>(0, at_);
             return Read::kEnd;
         }
-        bool fed = false;
         uint32_t index = 0;
-        if (!inputEnded_) {
+        for (int fed = 0; fed < kPacketsAhead && !inputEnded_; fed++) {
             OH_AVErrCode r = OH_AudioCodec_QueryInputBuffer(codec_, &index, 0);
             if (r == AV_ERR_OK) {
                 OH_AVBuffer *into = OH_AudioCodec_GetInputBuffer(codec_, index);
@@ -240,20 +259,19 @@ PcmSource::Read Decoder::ReadDecoded(std::vector<float> *out, int64_t *first) {
                 inputEnded_ = got == Read::kEnd;
                 r = OH_AudioCodec_PushInputBuffer(codec_, index);
                 if (r != AV_ERR_OK) return Fail("decode", r);
-                fed = true;
-            } else if (r != AV_ERR_TRY_AGAIN_LATER) {
+            } else if (r == AV_ERR_TRY_AGAIN_LATER || r == AV_ERR_INVALID_VAL) {
+                // None free (it says either).
+                break;
+            } else {
                 return Fail("input", r);
             }
         }
-        const OH_AVErrCode r = OH_AudioCodec_QueryOutputBuffer(codec_, &index, fed ? 0 : kOutputWaitUs);
+        const OH_AVErrCode r = OH_AudioCodec_QueryOutputBuffer(codec_, &index, kOutputWaitUs);
         if (r == AV_ERR_STREAM_CHANGED) {
             UpdateOutputFormat();
             continue;
         }
-        if (r == AV_ERR_TRY_AGAIN_LATER) {
-            if (fed) idle = 0;
-            continue;
-        }
+        if (r == AV_ERR_TRY_AGAIN_LATER) continue;
         if (r != AV_ERR_OK) return Fail("output", r);
         OH_AVBuffer *from = OH_AudioCodec_GetOutputBuffer(codec_, index);
         if (from == nullptr) return Fail("output buffer", AV_ERR_UNKNOWN);
@@ -261,7 +279,8 @@ PcmSource::Read Decoder::ReadDecoded(std::vector<float> *out, int64_t *first) {
         OH_AVBuffer_GetBufferAttr(from, &attr);
         ended_ = (attr.flags & AVCODEC_BUFFER_FLAGS_EOS) != 0;
         const size_t before = out->size();
-        if (attr.size > 0) Take(OH_AVBuffer_GetAddr(from) + attr.offset, attr.size, attr.pts, out, first);
+        // The last one only says that it is over: what it holds is left from before.
+        if (!ended_ && attr.size > 0) Take(OH_AVBuffer_GetAddr(from) + attr.offset, attr.size, attr.pts, out, first);
         OH_AudioCodec_FreeOutputBuffer(codec_, index);
         if (out->size() > before) return Read::kData;
     }

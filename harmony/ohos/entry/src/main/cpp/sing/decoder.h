@@ -39,7 +39,8 @@ private:
     static int32_t ReadAt(OH_AVBuffer *data, int32_t length, int64_t at, void *user);
 
     Read OpenTrack();
-    bool OpenCodec(OH_AVFormat *track);
+    bool OpenCodec();
+    void CloseCodec();
     void Close();
     // Fetches the next packet; kEnd at the end of the song.
     Read NextPacket(OH_AVBuffer *into);
@@ -61,8 +62,9 @@ private:
     int channels_ = 0;
     SampleFormat format_ = SampleFormat::kS16;
     int64_t durationMs_ = 0;
-    // The song frame after the last one handed out; -1: the next packet's time says.
-    int64_t at_ = -1;
+    // The song frame after the last one decoded; kUnplaced: the next packet's time says.
+    static constexpr int64_t kUnplaced = INT64_MIN;
+    int64_t at_ = kUnplaced;
     // Decoding must start no later than here (a seek may land too late); -1: anywhere.
     int64_t latest_ = -1;
     bool inputEnded_ = false;

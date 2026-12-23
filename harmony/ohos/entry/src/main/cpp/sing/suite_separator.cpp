@@ -4,6 +4,7 @@
 #include <ohaudiosuite/native_audio_suite_engine.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <mutex>
 
@@ -66,6 +67,9 @@ const Suite &TheSuite() {
     return suite;
 }
 
+// The loudest sample the separation gets to see.
+constexpr float kLoudest = 8.0f;
+
 // One engine for the process, while somebody has a pipeline in it.
 std::mutex g_engineMutex;
 OH_AudioSuiteEngine *g_engine = nullptr;
@@ -106,9 +110,14 @@ int32_t SuiteSeparator::Request(OH_AudioNode *, void *user, void *into, int32_t 
     auto *self = static_cast<SuiteSeparator *>(user);
     const int32_t n = std::min(size, self->inputBytes_);
     if (n < size) self->odd_ = true;
+    const int samples = n / static_cast<int32_t>(sizeof(float));
+    // One absurd value and the separation gives nothing but NaN from then on, whatever comes after it.
+    for (int i = 0; i < samples; i++) {
+        const float x = self->input_[i];
+        static_cast<float *>(into)[i] = x >= -kLoudest && x <= kLoudest ? x : 0.0f;
+    }
     if (n > 0) {
-        memcpy(into, self->input_, static_cast<size_t>(n));
-        self->input_ += n / static_cast<int32_t>(sizeof(float));
+        self->input_ += samples;
         self->inputBytes_ -= n;
     }
     *finished = false;
@@ -188,7 +197,9 @@ bool SuiteSeparator::Process(const float *song, float *vocals) {
     bool finished = false;
     const OH_AudioSuite_Result r = TheSuite().Engine_MultiRenderFrame(pipeline_, &data, &got, &finished);
     // One step in, one step out: anything else and the vocals no longer line up with the song.
-    if (r == AUDIOSUITE_SUCCESS && got == kBytes && inputBytes_ == 0 && !odd_ && !finished) return true;
+    bool sound = true;
+    for (int i = 0; i < kStep * 2; i++) sound = sound && std::isfinite(vocals[i]);
+    if (r == AUDIOSUITE_SUCCESS && got == kBytes && inputBytes_ == 0 && !odd_ && !finished && sound) return true;
     SING_LOGW("separation failed: %{public}d, %{public}d of %{public}d bytes, %{public}d left", r, got, kBytes,
         inputBytes_);
     Close();
