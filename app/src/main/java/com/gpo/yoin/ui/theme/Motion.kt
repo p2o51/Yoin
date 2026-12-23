@@ -3,6 +3,7 @@ package com.gpo.yoin.ui.theme
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
@@ -604,6 +605,26 @@ object YoinMotion {
     /** [fillInPlace]'s timing, for what fades beside it (a tile's colour). */
     fun <T> fillInPlaceSpec(reduced: Boolean = false): FiniteAnimationSpec<T> =
         if (reduced) snap() else tween(durationMillis = FILL_IN_PLACE_MS, easing = StandardEasing)
+
+    /**
+     * One state of a sheet or panel giving way to another in the same place (searching, nothing, results), each of
+     * its own height: the leaving one fades out and then the next one in ([outThenIn]: one's words are never read over
+     * the other's), while the height goes from one to the other on one spring, with no bounce. An answer that comes
+     * half-way turns the same spring. [heightAtOnce]: only the fades (motion reduced, or the sheet itself still moving).
+     */
+    fun stateSwap(heightAtOnce: Boolean): ContentTransform {
+        val fades = outThenIn(STATE_SWAP_MS)
+        return ContentTransform(
+            targetContentEnter = fades.targetContentEnter,
+            initialContentExit = fades.initialContentExit,
+            sizeTransform = SizeTransform(clip = true) { _, _ ->
+                if (heightAtOnce) snap() else spatialSpecForScheme(standardMotionScheme, YoinMotionSpeed.Default)
+            },
+        )
+    }
+
+    /** Half out, half in: over before the height is there. */
+    private const val STATE_SWAP_MS = 180
 
     /** ~200–250 ms (owner 2026-12-16); iOS ShareTile.fillDuration and HarmonyOS MotionTokens mirror it. */
     const val FILL_IN_PLACE_MS = 220

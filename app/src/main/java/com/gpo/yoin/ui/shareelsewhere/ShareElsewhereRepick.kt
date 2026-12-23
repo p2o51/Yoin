@@ -1,6 +1,9 @@
 package com.gpo.yoin.ui.shareelsewhere
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
 import androidx.compose.foundation.background
+import androidx.compose.runtime.key
 import com.gpo.yoin.data.shareelsewhere.ShareKind
 import com.gpo.yoin.data.shareelsewhere.ShareSubject
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,8 +55,10 @@ import com.gpo.yoin.data.shareelsewhere.ShareFailure
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.sheetScrollEdge
 import com.gpo.yoin.ui.settings.settingsSegmentShape
+import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.tips.demoTarget
 
 /**
@@ -70,6 +75,7 @@ internal fun RepickContent(
     onRetry: () -> Unit,
     bottomPadding: Dp,
     modifier: Modifier = Modifier,
+    sheetMoving: () -> Boolean = { false },
 ) {
     val slot = state.slots.firstOrNull { it.service == service } ?: return
     val shown = state.shown(service)
@@ -90,69 +96,83 @@ internal fun RepickContent(
         }
         RepickField(query = query, onQueryChange = { query = it }, onSearch = { onSearch(query) }, modifier = Modifier.padding(horizontal = 16.dp))
         val listState = rememberLazyListState()
-        when (val result = slot.result) {
-            ServiceResult.Loading -> Column(
-                Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(SegmentGap),
-            ) {
-                val alpha = skeletonAlpha()
-                repeat(3) { i ->
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(settingsSegmentShape(i, 3))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .padding(12.dp),
+        val reduced = rememberShareReducedMotion()
+        // Another service's results are another sheet's: only this one's own answers move.
+        key(service) {
+            AnimatedContent(
+                targetState = slot.result,
+                transitionSpec = { YoinMotion.stateSwap(heightAtOnce = reduced || sheetMoving()) },
+                // Nothing found and "search on the web" read the same.
+                contentKey = { if (it is ServiceResult.SearchOnWeb) ServiceResult.Empty::class else it::class },
+                label = "shareRepickBody",
+                modifier = Modifier.fillMaxWidth(),
+            ) { result ->
+                val gone = Modifier.leaving(transition.targetState == EnterExitState.PostExit)
+                when (result) {
+                    ServiceResult.Loading -> Column(
+                        gone.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(SegmentGap),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            SkeletonBlock(width = 44.dp, height = 44.dp, alpha = alpha, shape = com.gpo.yoin.ui.theme.YoinArtworkShapes.Thumb)
-                            Spacer(Modifier.width(14.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SkeletonBlock(width = 140.dp, height = 14.dp, alpha = alpha)
-                                SkeletonBlock(width = 96.dp, height = 10.dp, alpha = alpha)
+                        val alpha = skeletonAlpha()
+                        repeat(3) { i ->
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(settingsSegmentShape(i, 3))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .padding(12.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    SkeletonBlock(width = 44.dp, height = 44.dp, alpha = alpha, shape = com.gpo.yoin.ui.theme.YoinArtworkShapes.Thumb)
+                                    Spacer(Modifier.width(14.dp))
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        SkeletonBlock(width = 140.dp, height = 14.dp, alpha = alpha)
+                                        SkeletonBlock(width = 96.dp, height = 10.dp, alpha = alpha)
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            }
-            is ServiceResult.Found -> LazyColumn(
-                state = listState,
-                modifier = Modifier.heightIn(max = 560.dp).sheetScrollEdge(listState),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + bottomPadding),
-                verticalArrangement = Arrangement.spacedBy(SegmentGap),
-            ) {
-                itemsIndexed(result.candidates, key = { _, c -> c.url }) { i, candidate ->
-                    PickRow(
-                        candidate = candidate,
-                        subject = state.subject,
-                        shape = settingsSegmentShape(i, result.candidates.size),
-                        selected = candidate.url == shown?.url,
-                        onClick = { onPick(candidate) },
-                        // The Tips demo's touch finds a result by its place.
-                        modifier = Modifier.demoTarget("repickRow$i"),
+                    is ServiceResult.Found -> LazyColumn(
+                        state = listState,
+                        modifier = gone.heightIn(max = 560.dp).sheetScrollEdge(listState),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + bottomPadding),
+                        verticalArrangement = Arrangement.spacedBy(SegmentGap),
+                    ) {
+                        itemsIndexed(result.candidates, key = { _, c -> c.url }) { i, candidate ->
+                            PickRow(
+                                candidate = candidate,
+                                subject = state.subject,
+                                shape = settingsSegmentShape(i, result.candidates.size),
+                                selected = candidate.url == shown?.url,
+                                onClick = { onPick(candidate) },
+                                // The Tips demo's touch finds a result by its place.
+                                modifier = Modifier.demoTarget("repickRow$i"),
+                            )
+                        }
+                    }
+                    is ServiceResult.Failed -> Row(
+                        gone.padding(start = 24.dp, end = 16.dp, top = 20.dp, bottom = 24.dp + bottomPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (result.reason == ShareFailure.RateLimited) R.string.share_elsewhere_rate_limited else R.string.share_elsewhere_failed,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onRetry, modifier = Modifier.handPointer()) { Text(stringResource(R.string.share_elsewhere_retry)) }
+                    }
+                    else -> Text(
+                        text = stringResource(R.string.share_elsewhere_no_results),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = gone.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp + bottomPadding),
                     )
                 }
             }
-            is ServiceResult.Failed -> Row(
-                Modifier.padding(start = 24.dp, end = 16.dp, top = 20.dp, bottom = 24.dp + bottomPadding),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(
-                        if (result.reason == ShareFailure.RateLimited) R.string.share_elsewhere_rate_limited else R.string.share_elsewhere_failed,
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onRetry, modifier = Modifier.handPointer()) { Text(stringResource(R.string.share_elsewhere_retry)) }
-            }
-            else -> Text(
-                text = stringResource(R.string.share_elsewhere_no_results),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp + bottomPadding),
-            )
         }
         Spacer(Modifier.height(4.dp))
     }

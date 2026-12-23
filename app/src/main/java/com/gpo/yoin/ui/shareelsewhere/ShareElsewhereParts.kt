@@ -1,11 +1,15 @@
 package com.gpo.yoin.ui.shareelsewhere
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -29,7 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,7 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -74,6 +78,7 @@ import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -82,11 +87,7 @@ import com.gpo.yoin.ui.brand.ServiceLogo
 import com.gpo.yoin.ui.brand.serviceLogoInk
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
-import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.withTabularFigures
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /** What the panel's controls do; the Activity wires them to the share sheet, the clipboard and the browser. */
 internal class ShareElsewhereActions(
@@ -335,6 +336,7 @@ internal fun SourceReference(
 ) {
     var editing by remember { mutableStateOf(initiallyEditing) }
     val haptics = rememberYoinHaptics()
+    val focus = LocalFocusManager.current
     val editLabel = stringResource(R.string.share_elsewhere_edit_search)
     Row(
         modifier = modifier
@@ -378,48 +380,69 @@ internal fun SourceReference(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (editing) {
-                QueryField(query = query, onSearch = {
-                    editing = false
-                    onSearch(it)
-                })
-            } else {
-                // The song being shared scrolls rather than ending in "…" (YOI-71).
-                MarqueeText(
-                    text = subject.title,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
+            val reduced = rememberShareReducedMotion()
+            // Its height at once: the cover holds the row up, there is next to nothing to move.
+            AnimatedContent(
+                targetState = editing,
+                transitionSpec = { if (reduced) EnterTransition.None togetherWith ExitTransition.None else YoinMotion.stateSwap(heightAtOnce = true) },
+                contentAlignment = Alignment.TopStart,
+                label = "shareSource",
+                modifier = Modifier.fillMaxWidth(),
+            ) { field ->
+                val gone = Modifier.leaving(transition.targetState == EnterExitState.PostExit)
+                if (field) {
+                    QueryField(query = query, modifier = gone, onSearch = {
+                        // The keyboard goes with the tap, not when the field has faded.
+                        focus.clearFocus()
+                        editing = false
+                        onSearch(it)
+                    })
+                } else {
+                    SourceLines(subject, gone)
+                }
+            }
+        }
+    }
+}
+
+/** What is being shared: its title, and its artist, album and length under it. */
+@Composable
+private fun SourceLines(subject: ShareSubject, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        // The song being shared scrolls rather than ending in "…" (YOI-71).
+        MarqueeText(
+            text = subject.title,
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
+        )
+        val groups = buildList {
+            subject.artist?.takeIf { subject.kind != ShareKind.Artist && it.isNotBlank() }
+                ?.let { add(MetaGroup.Plain(it)) }
+            subject.album?.takeIf(String::isNotBlank)?.let { add(MetaGroup.Plain(it, muted = true)) }
+            subject.year?.let { add(MetaGroup.Plain(it.toString(), muted = true)) }
+            subject.trackCount?.let {
+                add(MetaGroup.Plain(pluralStringResource(R.plurals.share_elsewhere_tracks, it, it), muted = true))
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (groups.isNotEmpty()) {
+                MetaLine(
+                    groups = groups,
+                    overflow = MetaOverflow.Share,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
-                val groups = buildList {
-                    subject.artist?.takeIf { subject.kind != ShareKind.Artist && it.isNotBlank() }
-                        ?.let { add(MetaGroup.Plain(it)) }
-                    subject.album?.takeIf(String::isNotBlank)?.let { add(MetaGroup.Plain(it, muted = true)) }
-                    subject.year?.let { add(MetaGroup.Plain(it.toString(), muted = true)) }
-                    subject.trackCount?.let {
-                        add(MetaGroup.Plain(pluralStringResource(R.plurals.share_elsewhere_tracks, it, it), muted = true))
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (groups.isNotEmpty()) {
-                        MetaLine(
-                            groups = groups,
-                            overflow = MetaOverflow.Share,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                    }
-                    subject.durationSec?.takeIf { subject.kind == ShareKind.Track && it > 0 }?.let {
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = formatDuration(it),
-                            style = MaterialTheme.typography.bodySmall.withTabularFigures()
-                                .copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                }
+            }
+            subject.durationSec?.takeIf { subject.kind == ShareKind.Track && it > 0 }?.let {
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = formatDuration(it),
+                    style = MaterialTheme.typography.bodySmall.withTabularFigures()
+                        .copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -430,7 +453,7 @@ private fun Modifier.combinedClickableCompat(label: String, onClick: () -> Unit)
     combinedClickable(onClickLabel = label, onClick = onClick)
 
 @Composable
-private fun QueryField(query: String, onSearch: (String) -> Unit) {
+private fun QueryField(query: String, modifier: Modifier = Modifier, onSearch: (String) -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue(query, TextRange(0, query.length))) }
     val focus = remember { FocusRequester() }
     val style = MaterialTheme.typography.bodyLarge.copy(
@@ -445,7 +468,7 @@ private fun QueryField(query: String, onSearch: (String) -> Unit) {
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSearch(value.text) }),
-        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        modifier = modifier.fillMaxWidth().focusRequester(focus),
         decorationBox = { field ->
             Box(
                 Modifier
@@ -482,59 +505,29 @@ internal fun rememberShareReducedMotion(): Boolean {
     return profile == MotionProfile.AdaptiveReduced || scale == 0f
 }
 
-/** The skeleton's breathing alpha, shared so every placeholder pulses together. */
+/** The skeleton's breathing alpha, shared so every placeholder pulses together. To be read while drawing only: it never stops. */
 @Composable
-internal fun skeletonAlpha(): Float {
+internal fun skeletonAlpha(): State<Float> {
     val transition = rememberInfiniteTransition(label = "shareSkeleton")
-    val alpha by transition.animateFloat(
+    return transition.animateFloat(
         initialValue = 0.45f,
         targetValue = 0.9f,
+        // motion-allow: a looping alpha runs on a clock, a spring can't loop
         animationSpec = infiniteRepeatable(tween(durationMillis = 900), RepeatMode.Reverse),
         label = "shareSkeletonAlpha",
     )
-    return alpha
 }
 
 @Composable
-internal fun SkeletonBlock(width: Dp?, height: Dp, alpha: Float, modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(6.dp)) {
+internal fun SkeletonBlock(width: Dp?, height: Dp, alpha: State<Float>, modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(6.dp)) {
     Box(
         modifier
             .then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
             .height(height)
-            .graphicsLayer { this.alpha = alpha }
+            .graphicsLayer { this.alpha = alpha.value }
             .clip(shape)
             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
     )
-}
-
-// ── Entry motion ───────────────────────────────────────────────────────────────────────────────────────
-
-/**
- * Rows rise into place one after another as the sheet opens ([order] × [StaggerStepMs]); a row that arrives
- * later (a service answering) rises on its own as it appears. Spatial spring for the travel, effects spring for
- * the fade.
- */
-internal val LocalStaggerEnabled = compositionLocalOf { true }
-
-@Composable
-internal fun Modifier.staggerIn(order: Int): Modifier {
-    if (!LocalStaggerEnabled.current) return this
-    val progress = remember { Animatable(0f) }
-    val fade = remember { Animatable(0f) }
-    val rise = with(LocalDensity.current) { StaggerRise.toPx() }
-    val spatial = YoinMotion.defaultSpatialSpec<Float>(YoinMotionRole.Standard)
-    val effects = YoinMotion.defaultEffectsSpec<Float>()
-    LaunchedEffect(Unit) {
-        delay(order.coerceIn(0, MaxStaggerSteps) * StaggerStepMs)
-        coroutineScope {
-            launch { fade.animateTo(1f, effects) }
-            progress.animateTo(1f, spatial)
-        }
-    }
-    return graphicsLayer {
-        alpha = fade.value
-        translationY = (1f - progress.value) * rise
-    }
 }
 
 /** The section title over a service's results: its badge and name, and the "N more" toggle at the end. */
@@ -563,6 +556,3 @@ internal fun ServiceHeader(
 }
 
 internal val SourceCoverSize = 48.dp
-private val StaggerRise = 18.dp
-internal const val StaggerStepMs = 45L
-private const val MaxStaggerSteps = 8

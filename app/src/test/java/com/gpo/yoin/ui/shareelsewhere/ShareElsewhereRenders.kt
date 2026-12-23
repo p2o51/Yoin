@@ -160,10 +160,8 @@ abstract class ShareElsewhereRenderBase {
         rule.setContent {
             YoinTheme {
                 ProvidePreviewWindow(widthDp = 412, heightDp = heightDp) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalStaggerEnabled provides false) {
-                        SheetFrame(rises = false, fullHeight = true) { bottom ->
-                            ShareElsewhereContent(state, ShareElsewhereActions(), bottomPadding = bottom)
-                        }
+                    SheetFrame(rises = false, fullHeight = true) { bottom ->
+                        ShareElsewhereContent(state, ShareElsewhereActions(), bottomPadding = bottom)
                     }
                 }
             }
@@ -206,10 +204,8 @@ abstract class ShareElsewhereRenderBase {
         rule.setContent {
             YoinTheme {
                 ProvidePreviewWindow(widthDp = 412, heightDp = 1400) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalStaggerEnabled provides false) {
-                        SheetFrame(rises = false, fullHeight = true) { bottom ->
-                            ShareElsewhereContent(state, ShareElsewhereActions(), bottomPadding = bottom)
-                        }
+                    SheetFrame(rises = false, fullHeight = true) { bottom ->
+                        ShareElsewhereContent(state, ShareElsewhereActions(), bottomPadding = bottom)
                     }
                 }
             }
