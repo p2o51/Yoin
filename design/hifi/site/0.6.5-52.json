@@ -1,0 +1,11 @@
+{
+  "about": "Changelog figure for Yoin 0.6.5 (Android 52 · iOS 52) on yoin-site (public/changelog.html, section v0-6-5-52). '-was' = the same screen in 0.6.5 (51), for the figure's Before view.",
+  "out": "../../../../yoin-site/public/media/changelog/0.6.5-52",
+  "defaults": { "frame": "phone", "bezel": "none", "scale": 1.5, "format": "webp", "catalog": "real" },
+  "themes": ["light", "dark"],
+  "langs": ["en", "zh"],
+  "exports": [
+    { "name": "inbox", "page": "library", "state": "view=inbox" },
+    { "name": "inbox-was", "page": "library", "state": "view=inbox&ver=51" }
+  ]
+}
