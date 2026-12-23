@@ -205,7 +205,6 @@ class MemorySearchGoldenTest {
                             "section" to str(s.section.name),
                             "tier" to str(s.tier.name),
                             "strength" to str(s.strength.name),
-                            "folded" to JsonPrimitive(s.folded),
                             "more" to JsonPrimitive(s.more),
                             "tiles" to JsonArray(s.tiles.map(::tileJson)),
                             "rows" to JsonArray(
@@ -380,7 +379,6 @@ class MemorySearchGoldenTest {
         "key" to str(t.key),
         "index" to JsonPrimitive(t.index),
         "wide" to JsonPrimitive(t.wide),
-        "relevant" to JsonPrimitive(t.relevant),
         "tier" to str(t.tier.name),
         "strength" to str(t.strength.name),
         "note" to str(t.note?.entryId),

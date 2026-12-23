@@ -65,7 +65,7 @@ class SearchPageTest {
         columns: Int = 3,
     ) = buildSearchPage(SearchQuery(query), results, memories, attachments, me, columns)
 
-    private fun single(key: String) = SearchTile.ArtistRow(artist(key, key), SearchScore.None, true)
+    private fun single(key: String) = SearchTile.ArtistRow(artist(key, key), SearchScore.None)
 
     private fun wide(key: String) = SearchTile.Note(note(key, key, key))
 
@@ -139,25 +139,17 @@ class SearchPageTest {
     }
 
     @Test
-    fun `rows without the query leave All below the service's first three, and only when its first row has it`() {
+    fun `every row the service returned stays, in its order, whether its names have the query or not`() {
         val rows = listOf(
             track("t1", "雨上がり"), track("t2", "Rain On Me"), track("t3", "Purple Rain"), track("t4", "Set Fire to the Rain"),
             track("t5", "雨とカプチーノ"),
         )
         val songs = page("雨", SearchResults(tracks = rows)).section(SearchSection.Songs)!!
-        assertEquals(1, songs.folded)
-        assertEquals(
-            listOf("t1", "t2", "t3", "t5"),
-            songs.allRows.flatMap { it.tiles }.map { (it as SearchTile.Song).track.id.rawId },
-        )
-        assertEquals(listOf("t1", "t2", "t3", "t5", "t4"), songs.tiles.map { (it as SearchTile.Song).track.id.rawId })
-
-        // The service's own first row lacks the word: it knows something the names don't say, so all of it stays.
-        val trusted = page("雨", SearchResults(tracks = listOf(rows[1], rows[2], rows[3], rows[0], rows[3].copy(id = MediaId("subsonic", "t6")))))
-        assertEquals(0, trusted.section(SearchSection.Songs)!!.folded)
+        val order = listOf("t1", "t2", "t3", "t4", "t5")
+        assertEquals(order, songs.allRows.flatMap { it.tiles }.map { (it as SearchTile.Song).track.id.rawId })
+        assertEquals(order, songs.tiles.map { (it as SearchTile.Song).track.id.rawId })
 
         val romanised = page("hitsujibungaku", SearchResults(artists = listOf(artist("r1", "羊文学"))))
-        assertEquals(0, romanised.section(SearchSection.Artists)!!.folded)
         assertEquals(1, romanised.section(SearchSection.Artists)!!.allRows.single().tiles.size)
     }
 

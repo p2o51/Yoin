@@ -1,8 +1,8 @@
 {
-  "about": "Rows Apple's public iTunes Search API answered these queries with (December 2026; names only, in its order), and what the search's All page makes of them: best match, the first five songs by place, rows hidden. Laid out by :shared's layoutSearchPage (SearchStorefrontTest, which rewrites \"expected\"); HarmonyOS's port is held to the same answers.",
+  "about": "Rows Apple's public iTunes Search API answered these queries with (December 2026; names only, in its order), and what the search's All page makes of them: best match and the order of its sections. Every row is shown, in its order. The last five are fuzzy: a typo, another name, a meaning. Laid out by :shared's layoutSearchPage (SearchStorefrontTest, which rewrites \"expected\"); HarmonyOS's port is held to the same answers.",
   "queries": [
     {"query": "dont stop me now", "store": "US",
-      "expected": {"best":"song: Don't Stop Me Now / Queen","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: Don't Stop Me Now / Queen","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["Don't Stop Me Now","Queen","Jazz (Deluxe Edition)"],
         ["Don't Stop Me Now (...Revisited)","Queen","Bohemian Rhapsody (The Original Soundtrack)"],
@@ -47,7 +47,7 @@
       ]
     },
     {"query": "don’t stop me now", "store": "US",
-      "expected": {"best":"song: Don't Stop Me Now / Queen","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: Don't Stop Me Now / Queen","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["Don't Stop Me Now","Queen","Jazz (Deluxe Edition)"],
         ["Don't Stop Me Now (...Revisited)","Queen","Bohemian Rhapsody (The Original Soundtrack)"],
@@ -92,7 +92,7 @@
       ]
     },
     {"query": "don't start now", "store": "US",
-      "expected": {"best":"song: Don't Start Now / Dua Lipa","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: Don't Start Now / Dua Lipa","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["Don't Start Now","Dua Lipa","Don't Start Now - Single"],
         ["Don't Start Now","Dua Lipa","Future Nostalgia"],
@@ -134,7 +134,7 @@
       ]
     },
     {"query": "告白气球", "store": "TW",
-      "expected": {"best":"song: 告白氣球 / 周杰倫","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: 告白氣球 / 周杰倫","sections":["Songs","Albums"]},
       "songs": [
         ["告白氣球","周杰倫","周杰倫的床邊故事"],
         ["告白氣球 (Live)","周杰倫","周杰倫地表最強世界巡迴演唱會 (Live)"],
@@ -173,7 +173,7 @@
       "artists": []
     },
     {"query": "告白氣球", "store": "TW",
-      "expected": {"best":"song: 告白氣球 / 周杰倫","firstSongs":[0,1,2,3,4],"hiddenSongs":2,"hiddenAlbums":1,"hiddenArtists":0},
+      "expected": {"best":"song: 告白氣球 / 周杰倫","sections":["Songs","Albums"]},
       "songs": [
         ["告白氣球","周杰倫","周杰倫的床邊故事"],
         ["告白氣球 (R&B版)","格雷乐团-Grey","格雷乐团-Grey - EP"],
@@ -212,7 +212,7 @@
       "artists": []
     },
     {"query": "周杰伦", "store": "JP",
-      "expected": {"best":"artist: 周杰倫","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":2},
+      "expected": {"best":"artist: 周杰倫","sections":["Songs","Artists","Albums"]},
       "songs": [
         ["七里香","Jay Chou","七里香"],
         ["晴天","Jay Chou","葉惠美"],
@@ -257,7 +257,7 @@
       ]
     },
     {"query": "周杰伦", "store": "TW",
-      "expected": {"best":"artist: 周杰倫","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":1},
+      "expected": {"best":"artist: 周杰倫","sections":["Artists","Songs","Albums"]},
       "songs": [
         ["擱淺","周杰倫","七里香"],
         ["青花瓷","周杰倫","我很忙"],
@@ -302,7 +302,7 @@
       ]
     },
     {"query": "Taylor Swift", "store": "JP",
-      "expected": {"best":"artist: Taylor Swift","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":2},
+      "expected": {"best":"artist: Taylor Swift","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["Cruel Summer","テイラー・スウィフト","Lover"],
         ["Shake It Off","テイラー・スウィフト","1989 (Deluxe)"],
@@ -346,7 +346,7 @@
       ]
     },
     {"query": "Taylor Swift", "store": "US",
-      "expected": {"best":"artist: Taylor Swift","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"artist: Taylor Swift","sections":["Albums","Artists","Songs"]},
       "songs": [
         ["Patient Zero","Taylor Swift","The Life of a Showgirl: The Encore"],
         ["Blank Space","Taylor Swift","1989"],
@@ -388,7 +388,7 @@
       ]
     },
     {"query": "七里香", "store": "TW",
-      "expected": {"best":"song: 七里香 / 周杰倫","firstSongs":[0,1,2,3,4],"hiddenSongs":1,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: 七里香 / 周杰倫","sections":["Songs","Albums"]},
       "songs": [
         ["七里香","周杰倫","七里香"],
         ["七里香 (Live)","周杰倫","2004 無與倫比演唱會 (Live)"],
@@ -427,7 +427,7 @@
       "artists": []
     },
     {"query": "七里香 周杰倫", "store": "TW",
-      "expected": {"best":"song: 七里香 / 周杰倫","firstSongs":[0,1,2,3,4],"hiddenSongs":13,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: 七里香 / 周杰倫","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["七里香","周杰倫","七里香"],
         ["七里香 (Live)","周杰倫","周杰倫地表最強世界巡迴演唱會 (Live)"],
@@ -465,7 +465,7 @@
       ]
     },
     {"query": "周杰伦七里香", "store": "TW",
-      "expected": {"best":"song: 七里香 / 周杰倫","firstSongs":[0,1,2,3,4],"hiddenSongs":13,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: 七里香 / 周杰倫","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["七里香","周杰倫","七里香"],
         ["七里香 (Live)","周杰倫","周杰倫地表最強世界巡迴演唱會 (Live)"],
@@ -501,7 +501,7 @@
       ]
     },
     {"query": "孤勇者 陈奕迅", "store": "TW",
-      "expected": {"best":"song: 孤勇者 (《英雄聯盟:雙城之戰》動畫劇集中文主題曲) / 陳奕迅","firstSongs":[0,1,2],"hiddenSongs":22,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: 孤勇者 (《英雄聯盟:雙城之戰》動畫劇集中文主題曲) / 陳奕迅","sections":["Songs","Albums"]},
       "songs": [
         ["孤勇者 (《英雄聯盟:雙城之戰》動畫劇集中文主題曲)","陳奕迅","孤勇者 (《英雄聯盟:雙城之戰》動畫劇集中文主題曲) - Single"],
         ["孤勇者 (Live 版 /《英雄聯盟:雙城之戰》動畫劇集中文主題曲)","陳奕迅","孤勇者 (Live 版 /《英雄聯盟:雙城之戰》動畫劇集中文主題曲) - Single"],
@@ -536,7 +536,7 @@
       "artists": []
     },
     {"query": "晴天", "store": "TW",
-      "expected": {"best":"song: 晴天 / 周杰倫","firstSongs":[0,1,2,3,4],"hiddenSongs":1,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: 晴天 / 周杰倫","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["晴天","周杰倫","葉惠美"],
         ["晴天 (女版)","田各田各","晴天 (女版) - Single"],
@@ -581,7 +581,7 @@
       ]
     },
     {"query": "blinding lights weeknd", "store": "US",
-      "expected": {"best":"song: Blinding Lights (Remix) / The Weeknd & ROSALÍA","firstSongs":[0,1,2,6,7],"hiddenSongs":8,"hiddenAlbums":3,"hiddenArtists":0},
+      "expected": {"best":"song: Blinding Lights (Remix) / The Weeknd & ROSALÍA","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["Blinding Lights (Remix)","The Weeknd & ROSALÍA","Blinding Lights (Remix) - Single"],
         ["Blinding Lights","Teddy Swims","Blinding Lights - Single"],
@@ -621,7 +621,7 @@
       ]
     },
     {"query": "someone like you adele", "store": "US",
-      "expected": {"best":"song: Someone Like You / Adele","firstSongs":[0,1,2,6,7],"hiddenSongs":15,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: Someone Like You / Adele","sections":["Songs","Albums"]},
       "songs": [
         ["Someone Like You","Adele","21"],
         ["Someone Like You - Adele Piano Cover","Celeste Keller","Someone Like You - Adele Piano Cover - Single"],
@@ -660,7 +660,7 @@
       "artists": []
     },
     {"query": "アイドル yoasobi", "store": "JP",
-      "expected": {"best":"song: アイドル / YOASOBI","firstSongs":[0,1,2,3,4],"hiddenSongs":19,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: アイドル / YOASOBI","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["アイドル","YOASOBI","アイドル - Single"],
         ["アイドル (YOASOBI 5th ANNIVERSARY DOME LIVE 2024 “超現実”)","YOASOBI","YOASOBI 5th ANNIVERSARY DOME LIVE 2024 “超現実” at TOKYO DOME"],
@@ -705,7 +705,7 @@
       ]
     },
     {"query": "ＹＯＡＳＯＢＩ", "store": "JP",
-      "expected": {"best":"artist: YOASOBI","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":2},
+      "expected": {"best":"artist: YOASOBI","sections":["Artists","Songs","Albums"]},
       "songs": [
         ["咲き誇れ","YOASOBI","咲き誇れ - Single"],
         ["夜に駆ける","YOASOBI","夜に駆ける - Single"],
@@ -750,7 +750,7 @@
       ]
     },
     {"query": "夜に駆ける", "store": "JP",
-      "expected": {"best":"song: 夜に駆ける / YOASOBI","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":2,"hiddenArtists":2},
+      "expected": {"best":"song: 夜に駆ける / YOASOBI","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["夜に駆ける","YOASOBI","夜に駆ける - Single"],
         ["夜に駆ける - From THE FIRST TAKE","YOASOBI","夜に駆ける - From THE FIRST TAKE - Single"],
@@ -795,7 +795,7 @@
       ]
     },
     {"query": "lemon", "store": "JP",
-      "expected": {"best":"song: Lemon / 米津玄師","firstSongs":[0,1,2,3,4],"hiddenSongs":6,"hiddenAlbums":1,"hiddenArtists":2},
+      "expected": {"best":"song: Lemon / 米津玄師","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["Lemon","米津玄師","Lemon - Single"],
         ["lemon","yurisa","2019cover"],
@@ -840,7 +840,7 @@
       ]
     },
     {"query": "beyonce", "store": "US",
-      "expected": {"best":"artist: Beyoncé","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"artist: Beyoncé","sections":["Artists","Songs","Albums"]},
       "songs": [
         ["Dance For You","Beyoncé","4 (Expanded Edition)"],
         ["Best Thing I Never Had","Beyoncé","4 (Expanded Edition)"],
@@ -885,7 +885,7 @@
       ]
     },
     {"query": "bjork", "store": "US",
-      "expected": {"best":"artist: Björk","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"artist: Björk","sections":["Songs","Artists","Albums"]},
       "songs": [
         ["Army of Me","Björk","Post"],
         ["Venus As a Boy","Björk","Debut"],
@@ -930,7 +930,7 @@
       ]
     },
     {"query": "queen", "store": "US",
-      "expected": {"best":"artist: Queen","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":1},
+      "expected": {"best":"artist: Queen","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["Bohemian Rhapsody","Queen","The Platinum Collection"],
         ["Don't Stop Me Now","Queen","The Platinum Collection"],
@@ -975,7 +975,7 @@
       ]
     },
     {"query": "kiss", "store": "US",
-      "expected": {"best":"artist: Kiss","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"artist: Kiss","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["Detroit Rock City","Kiss","20th Century Masters - The Millennium Collection: The Best of Kiss"],
         ["Lick It Up","Kiss","Lick It Up"],
@@ -1020,7 +1020,7 @@
       ]
     },
     {"query": "hello", "store": "US",
-      "expected": {"best":"song: Hello / Adele","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: Hello / Adele","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["Hello","Adele","25"],
         ["Hello (Single Edit)","Martin Solveig & Dragonette","Smash (Deluxe Edition)"],
@@ -1065,7 +1065,7 @@
       ]
     },
     {"query": "stay", "store": "US",
-      "expected": {"best":"song: Stay (feat. Mikky Ekko) / Rihanna","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: Stay (feat. Mikky Ekko) / Rihanna","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["Stay (feat. Mikky Ekko)","Rihanna","Unapologetic (Deluxe Version)"],
         ["Stay","Sugarland","Enjoy the Ride"],
@@ -1110,7 +1110,7 @@
       ]
     },
     {"query": "america", "store": "US",
-      "expected": {"best":"artist: America","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"artist: America","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["A Horse With No Name","America","America"],
         ["Ventura Highway","America","Homecoming"],
@@ -1155,7 +1155,7 @@
       ]
     },
     {"query": "weezer", "store": "US",
-      "expected": {"best":"artist: Weezer","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"artist: Weezer","sections":["Albums","Artists","Songs"]},
       "songs": [
         ["Island In the Sun","Weezer","Weezer (Green Album)"],
         ["Say It Ain't So (2024 Remaster)","Weezer","Weezer (2024 Remaster)"],
@@ -1200,7 +1200,7 @@
       ]
     },
     {"query": "black sabbath", "store": "US",
-      "expected": {"best":"artist: Black Sabbath","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":1},
+      "expected": {"best":"artist: Black Sabbath","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["Iron Man","Black Sabbath","Paranoid"],
         ["War Pigs","Black Sabbath","The Ultimate Collection"],
@@ -1245,7 +1245,7 @@
       ]
     },
     {"query": "moon", "store": "US",
-      "expected": {"best":"song: Moon / Kanye West","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: Moon / Kanye West","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["Moon","Kanye West","Donda"],
         ["Moon (feat. Bon Iver)","Daniel Caesar","Son Of Spergy"],
@@ -1290,7 +1290,7 @@
       ]
     },
     {"query": "abbey road", "store": "US",
-      "expected": {"best":"album: Abbey Road (2019 Mix) / The Beatles","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"album: Abbey Road (2019 Mix) / The Beatles","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["Golden Slumbers","The Beatles","Abbey Road (Remastered)"],
         ["Golden Slumbers (2019 Mix)","The Beatles","Abbey Road (2019 Mix)"],
@@ -1335,7 +1335,7 @@
       ]
     },
     {"query": "thriller", "store": "US",
-      "expected": {"best":"song: Thriller / Michael Jackson","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: Thriller / Michael Jackson","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["Thriller","Michael Jackson","Thriller"],
         ["Thriller","Tori Kelly, Taron Egerton, Scarlett Johansson & Nick Kroll","Thriller - Single"],
@@ -1380,7 +1380,7 @@
       ]
     },
     {"query": "1989 taylor swift", "store": "US",
-      "expected": {"best":"album: 1989 (Taylor's Version) [Deluxe] / Taylor Swift","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"album: 1989 (Taylor's Version) [Deluxe] / Taylor Swift","sections":["Albums","Songs","Artists"]},
       "songs": [
         ["Shake It Off","Taylor Swift","1989"],
         ["Blank Space","Taylor Swift","1989"],
@@ -1425,7 +1425,7 @@
       ]
     },
     {"query": "beatles", "store": "US",
-      "expected": {"best":"artist: The Beatles","firstSongs":[0,1,2,3,4],"hiddenSongs":2,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"artist: The Beatles","sections":["Artists","Albums","Songs"]},
       "songs": [
         ["Hey Jude","The Beatles","The Beatles 1967-1970 (The Blue Album)"],
         ["Here Comes the Sun","The Beatles","Abbey Road (Remastered)"],
@@ -1470,7 +1470,7 @@
       ]
     },
     {"query": "simon and garfunkel", "store": "US",
-      "expected": {"best":"artist: Simon & Garfunkel","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":0,"hiddenArtists":1},
+      "expected": {"best":"artist: Simon & Garfunkel","sections":["Artists","Albums","Songs"]},
       "songs": [
         ["The Sound of Silence","Simon & Garfunkel","Sounds of Silence"],
         ["The Boxer","Simon & Garfunkel","Bridge Over Troubled Water"],
@@ -1514,7 +1514,7 @@
       ]
     },
     {"query": "天気の子", "store": "JP",
-      "expected": {"best":"song: 天気の子 (Tenki no Ko  Grand Escape) [STRlighT 2022 Inst.] / STRlighT","firstSongs":[0,1,2,3,4],"hiddenSongs":0,"hiddenAlbums":1,"hiddenArtists":0},
+      "expected": {"best":"song: 天気の子 (Tenki no Ko  Grand Escape) [STRlighT 2022 Inst.] / STRlighT","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["天気の子 (Tenki no Ko  Grand Escape) [STRlighT 2022 Inst.]","STRlighT","天気の子 (Tenki no Ko  Grand Escape) [STRlighT 2022 Inst.] - Single"],
         ["花火大会 (From \"天気の子\")","Moisés Nieto","天気の子: Piano Solo - Single"],
@@ -1559,7 +1559,7 @@
       ]
     },
     {"query": "后来 刘若英", "store": "TW",
-      "expected": {"best":"song: 後來 (Live) / 劉若英","firstSongs":[0,1,2,3,4],"hiddenSongs":15,"hiddenAlbums":0,"hiddenArtists":0},
+      "expected": {"best":"song: 後來 (Live) / 劉若英","sections":["Songs","Albums","Artists"]},
       "songs": [
         ["後來 (Live)","劉若英","劉若英 Renext 我敢 世界巡迴演唱會 LIVE"],
         ["後來","劉若英","滾石香港黃金十年 - 劉若英精選"],
@@ -1595,6 +1595,224 @@
       ],
       "artists": [
         ["劉若英"]
+      ]
+    },
+    {"query": "tylor swift", "store": "US",
+      "expected": {"best":null,"sections":["Songs","Albums","Artists"]},
+      "songs": [
+        ["Patient Zero","Taylor Swift","The Life of a Showgirl: The Encore"],
+        ["Blank Space","Taylor Swift","1989"],
+        ["Shake It Off","Taylor Swift","1989"],
+        ["You Belong With Me","Taylor Swift","Fearless (Platinum Edition)"],
+        ["Cruel Summer","Taylor Swift","Lover"],
+        ["I Knew It, I Knew You (From \"Toy Story 5\")","Taylor Swift","I Knew It, I Knew You (From \"Toy Story 5\") - Single"],
+        ["Love Story","Taylor Swift","Fearless (Platinum Edition)"],
+        ["Wildest Dreams","Taylor Swift","1989"],
+        ["Our Song","Taylor Swift","Taylor Swift (Bonus Track Version)"],
+        ["Style","Taylor Swift","1989"],
+        ["Bad Blood","Taylor Swift","1989"],
+        ["I Knew You Were Trouble","Taylor Swift","Red"],
+        ["Look What You Made Me Do","Taylor Swift","reputation"],
+        ["You Belong With Me","Taylor Swift","Fearless"],
+        ["22","Taylor Swift","Red"],
+        ["Lover","Taylor Swift","Lover"],
+        ["You Need To Calm Down","Taylor Swift","Lover"],
+        ["We Are Never Ever Getting Back Together","Taylor Swift","Red"],
+        ["...Ready For It?","Taylor Swift","reputation"],
+        ["Enchanted","Taylor Swift","Speak Now"],
+        ["Back to December","Taylor Swift","Speak Now"],
+        ["cardigan","Taylor Swift","folklore"],
+        ["Delicate","Taylor Swift","reputation"]
+      ],
+      "albums": [
+        ["reputation","Taylor Swift"],
+        ["Lover","Taylor Swift"],
+        ["Taylor Swift (Bonus Track Version)","Taylor Swift"],
+        ["1989 (Taylor's Version) [Deluxe]","Taylor Swift"],
+        ["1989","Taylor Swift"],
+        ["Fearless","Taylor Swift"]
+      ],
+      "artists": [
+        ["Taylor Swift"],
+        ["Post Malone"],
+        ["Lil Durk"],
+        ["Billie Eilish"],
+        ["SZA"]
+      ]
+    },
+    {"query": "bohemain rapsody", "store": "US",
+      "expected": {"best":null,"sections":["Songs","Albums","Artists"]},
+      "songs": [
+        ["Bohemian Rhapsody","Queen","A Night At The Opera (Deluxe Edition)"],
+        ["Bohemian Rhapsody","Panic! At the Disco","Suicide Squad: The Album"],
+        ["Bohemian Rhapsody","Queen","The Platinum Collection"],
+        ["Bohemian Rhapsody","Pentatonix","PTX, Vol. IV: Classics - EP"],
+        ["Radio Ga Ga (Live Aid)","Queen","Bohemian Rhapsody (The Original Soundtrack)"],
+        ["Somebody To Love","Queen","Bohemian Rhapsody (The Original Soundtrack)"],
+        ["Bohemian Rhapsody (feat. Jonathan Groff) [Cover of Queen]","Glee Cast","Glee: The Music, Journey To Regionals - EP"],
+        ["Bohemian Rhapsody (Muppets Version)","The Muppets & Queen","Bohemian Rhapsody (Muppets Version) - Single"],
+        ["Bohemian Rhapsody (Live Aid)","Queen","Bohemian Rhapsody (The Original Soundtrack)"],
+        ["Bohemian Rhapsody","Angelina Jordan","Bohemian Rhapsody - Single"],
+        ["Bohemian Rhapsody (Operatic Section / 2011 A Cappella Mix)","Queen","A Night At The Opera (Deluxe Edition)"],
+        ["Bohemian Rhapsody","Queen","A Night At The Opera"],
+        ["Bohemian Rhapsody","Rockabye Baby!","Lullaby Renditions of Queen"],
+        ["Bohemian Rhapsody","Queen","Greatest Hits"],
+        ["Bohemian Rhapsody","Queen","Bohemian Rhapsody (The Original Soundtrack)"],
+        ["We Will Rock You (Movie Mix)","Queen","Bohemian Rhapsody (The Original Soundtrack)"],
+        ["I Want To Break Free","Queen","Bohemian Rhapsody (The Original Soundtrack)"],
+        ["Another One Bites The Dust","Queen","Bohemian Rhapsody (The Original Soundtrack)"],
+        ["We Are The Champions (Live Aid)","Queen","Bohemian Rhapsody (The Original Soundtrack)"],
+        ["Crazy Little Thing Called Love","Queen","Bohemian Rhapsody (The Original Soundtrack)"],
+        ["Bohemian Rhapsody (Live)","P!nk","All I Know So Far: Setlist"],
+        ["Bohemian Rhapsody (Live At Wembley Stadium / July 1986)","Queen","Live at Wembley Stadium"],
+        ["Bohemian Rhapsody (Live)","Panic! At the Disco","All My Friends, We're Glorious: Death of a Bachelor Tour Live"],
+        ["Bohemian Rhapsody (Live at the Sse Arena, Wembley, London, UK, 09.25.2015)","Zac Brown Band","From the Road, Vol. 1: Covers"],
+        ["Bohemian Rhapsody","Panic! At the Disco","Suicide Squad: The Album (Collector's Edition)"]
+      ],
+      "albums": [
+        ["Bohemian Rhapsody (The Original Soundtrack)","Queen"],
+        ["Bohemian Rhapsody (Acoustic) - Single","John Adams"],
+        ["Bohemian Rhapsody (feat. Jonathan Young, Annapantsu & CG5) - Single","Caleb Hyles"],
+        ["Bohemian Rhapsody (Piano Cover) - Single","Rousseau"],
+        ["Bohemian Rhapsody (Piano Arrangement) - Single","Costantino Carrara"],
+        ["Bohemian Rhapsody - Single","Daisy Gray"]
+      ],
+      "artists": [
+        ["Glee Cast"],
+        ["Jonathan Groff"],
+        ["Logic"],
+        ["Adam Lambert"],
+        ["Power Music Workout"]
+      ]
+    },
+    {"query": "jay chou", "store": "TW",
+      "expected": {"best":null,"sections":["Songs","Albums","Artists"]},
+      "songs": [
+        ["擱淺","周杰倫","七里香"],
+        ["晴天","周杰倫","葉惠美"],
+        ["七里香","周杰倫","七里香"],
+        ["告白氣球","周杰倫","周杰倫的床邊故事"],
+        ["青花瓷","周杰倫","我很忙"],
+        ["可愛女人","周杰倫","同名專輯"],
+        ["愛你沒差","周杰倫","十二新作"],
+        ["等你下課 (with 楊瑞代)","周杰倫","等你下課 (with 楊瑞代) - Single"],
+        ["簡單愛","周杰倫","范特西"],
+        ["給我一首歌的時間","周杰倫","魔杰座"],
+        ["聽媽媽的話","周杰倫","依然范特西"],
+        ["不該 (with 張惠妹)","周杰倫","周杰倫的床邊故事"],
+        ["愛在西元前","周杰倫","范特西"],
+        ["說好不哭","周杰倫 & 五月天 阿信","說好不哭 - Single"],
+        ["稻香","周杰倫","魔杰座"],
+        ["聽見下雨的聲音","周杰倫","哎呦, 不錯哦"],
+        ["蒲公英的約定","周杰倫","我很忙"],
+        ["開不了口","周杰倫","范特西"],
+        ["星晴","周杰倫","同名專輯"],
+        ["夜曲","周杰倫","11月的蕭邦"],
+        ["回到過去","周杰倫","八度空間"],
+        ["説了再見","周杰倫","跨時代"],
+        ["一路向北 (Bonus Track)","周杰倫","11月的蕭邦"],
+        ["不愛我就拉倒","周杰倫","不愛我就拉倒 - Single"],
+        ["Mojito","周杰倫","Mojito - Single"]
+      ],
+      "albums": [
+        ["太陽之子","周杰倫"],
+        ["同名專輯","周杰倫"],
+        ["最偉大的作品","周杰倫"],
+        ["我很忙","周杰倫"],
+        ["范特西","周杰倫"],
+        ["八度空間","周杰倫"]
+      ],
+      "artists": [
+        ["周杰倫"],
+        ["林俊傑"],
+        ["Parker McCollum"],
+        ["Skeeter Davis"],
+        ["CIP Music"]
+      ]
+    },
+    {"query": "zhou jielun", "store": "TW",
+      "expected": {"best":null,"sections":["Songs","Albums","Artists"]},
+      "songs": [
+        ["楓","周杰倫","11月的蕭邦"],
+        ["青花瓷","周杰倫","我很忙"],
+        ["七里香","周杰倫","七里香"],
+        ["告白氣球","周杰倫","周杰倫的床邊故事"],
+        ["擱淺","周杰倫","七里香"],
+        ["不該 (with 張惠妹)","周杰倫","周杰倫的床邊故事"],
+        ["晴天","周杰倫","葉惠美"],
+        ["聽見下雨的聲音","周杰倫","哎呦, 不錯哦"],
+        ["稻香","周杰倫","魔杰座"],
+        ["說好不哭","周杰倫 & 五月天 阿信","說好不哭 - Single"],
+        ["等你下課 (with 楊瑞代)","周杰倫","等你下課 (with 楊瑞代) - Single"],
+        ["簡單愛","周杰倫","范特西"],
+        ["給我一首歌的時間","周杰倫","魔杰座"],
+        ["不愛我就拉倒","周杰倫","不愛我就拉倒 - Single"],
+        ["夜曲","周杰倫","11月的蕭邦"],
+        ["珊瑚海 (feat. 梁心頤)","周杰倫","11月的蕭邦"],
+        ["安靜","周杰倫","范特西"],
+        ["可愛女人","周杰倫","同名專輯"],
+        ["髮如雪","周杰倫","11月的蕭邦"],
+        ["一路向北 (Bonus Track)","周杰倫","11月的蕭邦"],
+        ["開不了口","周杰倫","范特西"],
+        ["千里之外 (feat. 費玉清)","周杰倫","依然范特西"],
+        ["說好的幸福呢","周杰倫","魔杰座"],
+        ["愛在西元前","周杰倫","范特西"],
+        ["回到過去","周杰倫","八度空間"]
+      ],
+      "albums": [
+        ["說好不哭 - Single","周杰倫 & 五月天 阿信"],
+        ["七里香","周杰倫"],
+        ["最偉大的作品","周杰倫"],
+        ["范特西","周杰倫"],
+        ["太陽之子","周杰倫"],
+        ["八度空間","周杰倫"]
+      ],
+      "artists": [
+        ["周杰倫"],
+        ["周杰伦"],
+        ["林俊傑"],
+        ["陳奕迅"]
+      ]
+    },
+    {"query": "songs to cry to", "store": "US",
+      "expected": {"best":"artist: Songs to Cry To","sections":["Albums","Artists","Songs"]},
+      "songs": [
+        ["MARIA","Marca MP","ARCHIVOS"],
+        ["Fingers Crossed","Lauren Spencer Smith","Fingers Crossed - Single"],
+        ["Fire Away","Chris Stapleton","Traveller"],
+        ["Bad at Love","Halsey","hopeless fountain kingdom (Deluxe)"],
+        ["Cry","Benson Boone","Fireworks & Rollerblades"],
+        ["Talking to the Moon","Bruno Mars","Doo-Wops & Hooligans"],
+        ["She Got the Best of Me","Luke Combs","This One’s for You Too (Deluxe Edition)"],
+        ["traitor","Olivia Rodrigo","SOUR"],
+        ["What I Want","Morgan Wallen & Tate McRae","I’m The Problem"],
+        ["Young Dumb & Broke","Khalid","American Teen"],
+        ["As It Was","Harry Styles","Harry's House"],
+        ["Self Control","Frank Ocean","Blonde"],
+        ["Landslide (Remastered)","Fleetwood Mac","Fleetwood Mac (Deluxe)"],
+        ["Cry","Godley & Creme","Cry: The Very Best Of"],
+        ["Cry","Cigarettes After Sex","Cry"],
+        ["When We Were Young","Adele","25"],
+        ["Summertime Sadness","Lana Del Rey","Born to Die"],
+        ["Una Vez Más","Herencia De Grandes","Una Vez Mas"],
+        ["Million Reasons","Lady Gaga","Joanne (Deluxe)"],
+        ["What Was I Made For? (From The Motion Picture \"Barbie\")","Billie Eilish","What Was I Made For? (From The Motion Picture \"Barbie\") - Single"],
+        ["Coaster","Khalid","American Teen"],
+        ["I'm a Mess","Bebe Rexha","Expectations"],
+        ["Drops of Jupiter (Tell Me)","Train","Drops of Jupiter"],
+        ["Under the Bridge","Red Hot Chili Peppers","Greatest Hits"],
+        ["Going, Going, Gone","Luke Combs","Growin' Up"]
+      ],
+      "albums": [
+        ["Watermelon P***y Squirt - Single","Songs to Cry To"],
+        ["I Love My Mummy and Daddie - Single","Songs to Cry To"],
+        ["Teardrops Settle Onto My Lap As Your Mascara Dictates the Ways My Heart Swings - Single","Songs to Cry To"],
+        ["songs to cry to","sad dad"],
+        ["Four Songs to Cry To - EP","Noah Floersch"],
+        ["Songs to Cry To","Sinct"]
+      ],
+      "artists": [
+        ["Songs to Cry To"]
       ]
     }
   ]

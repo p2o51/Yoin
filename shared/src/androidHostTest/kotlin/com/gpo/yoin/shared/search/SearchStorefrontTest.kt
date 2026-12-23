@@ -17,10 +17,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * What All shows for real answers: the rows Apple's public iTunes Search API gave for about thirty queries in the US,
+ * What All shows for real answers: the rows Apple's public iTunes Search API gave for about forty queries in the US,
  * TW and JP stores (December 2026, names only, in its order), laid out by [layoutSearchPage]. The names are asserted
- * for the queries people reported; the rest pins every query's best match, first five songs and hidden rows, so a
- * change of rule shows what it moves. HarmonyOS's port reads the same file.
+ * for the queries people reported; the rest pins every query's best match and section order, so a change of rule shows
+ * what it moves. Every row the service gave is there, in its order. HarmonyOS's port reads the same file.
  *
  * File: shared/src/commonTest/resources/golden/search-storefront.json. Rewrite its "expected" after an intentional
  * change: `YOIN_WRITE_SEARCH_GOLDEN=1 ./gradlew :shared:testAndroidHostTest --tests '*SearchStorefrontTest*'`.
@@ -41,17 +41,13 @@ class SearchStorefrontTest {
         fun section(section: SearchSection) = page.sections.singleOrNull { it.section == section }
 
         /** The first five songs All shows, by their place in the service's answer. */
-        val firstSongs: List<Int> get() = section(SearchSection.Songs)?.let { it.tiles.dropLast(it.folded) }.orEmpty().take(5).map { it.index }
-
-        fun hidden(section: SearchSection): Int = section(section)?.folded ?: 0
+        val firstSongs: List<Int>
+            get() = section(SearchSection.Songs)?.allRows.orEmpty().flatMap { it.tiles }.take(5).map { it.index }
 
         fun expected(): JsonObject = JsonObject(
             linkedMapOf(
                 "best" to JsonPrimitive(best),
-                "firstSongs" to JsonArray(firstSongs.map(::JsonPrimitive)),
-                "hiddenSongs" to JsonPrimitive(hidden(SearchSection.Songs)),
-                "hiddenAlbums" to JsonPrimitive(hidden(SearchSection.Albums)),
-                "hiddenArtists" to JsonPrimitive(hidden(SearchSection.Artists)),
+                "sections" to JsonArray(page.sections.map { JsonPrimitive(it.section.name) }),
             ),
         )
     }
@@ -100,14 +96,10 @@ class SearchStorefrontTest {
         assertEquals("song: Don't Stop Me Now / Queen", answer("don’t stop me now", "US").best)
         assertEquals("song: Don't Start Now / Dua Lipa", answer("don't start now", "US").best)
         assertEquals("song: 告白氣球 / 周杰倫", answer("告白气球", "TW").best)
-        listOf("dont stop me now" to "US", "告白气球" to "TW").forEach { (query, store) ->
-            assertEquals(0, answer(query, store).hidden(SearchSection.Songs))
-            assertEquals(listOf(0, 1, 2, 3, 4), answer(query, store).firstSongs)
-        }
     }
 
     @Test
-    fun should_leadWithTheArtist_and_showTheirSongs_when_theNameIsTyped() {
+    fun should_leadWithTheArtist_when_theNameIsTyped() {
         listOf(
             Triple("周杰伦", "JP", "artist: 周杰倫"),
             Triple("周杰伦", "TW", "artist: 周杰倫"),
@@ -123,9 +115,7 @@ class SearchStorefrontTest {
             Triple("weezer", "US", "artist: Weezer"),
             Triple("black sabbath", "US", "artist: Black Sabbath"),
         ).forEach { (query, store, best) ->
-            val answer = answer(query, store)
-            assertEquals(best, answer.best, "$query ($store)")
-            assertEquals(listOf(0, 1, 2, 3, 4), answer.firstSongs, "$query ($store)")
+            assertEquals(best, answer(query, store).best, "$query ($store)")
         }
     }
 
@@ -145,14 +135,44 @@ class SearchStorefrontTest {
     }
 
     @Test
-    fun should_neverHideTheServicesFirstThreeRows() {
+    fun should_keepEveryRowInTheServicesOrder_when_layingOutAnyAnswer() {
         answers.forEach { answer ->
+            val counts = mapOf(
+                SearchSection.Songs to answer.rows.songs.size,
+                SearchSection.Albums to answer.rows.albums.size,
+                SearchSection.Artists to answer.rows.artists.size,
+            ).filterValues { it > 0 }
+            assertEquals(counts, answer.page.sections.associate { it.section to it.tiles.size }.toSortedMap().toMap(), answer.query)
             answer.page.sections.forEach { section ->
-                val shown = section.tiles.dropLast(section.folded).map { it.index }
-                val service = section.tiles.maxOf { it.index } + 1
-                assertEquals((0 until minOf(3, service)).toList(), shown.take(3), "${answer.query} ${section.section}")
+                val at = "${answer.query} ${section.section}"
+                assertEquals(section.tiles.indices.toList(), section.tiles.map { it.index }, at)
+                // All shows the first of them; the rest are counted, and wait under the section's chip.
+                val shown = section.allRows.flatMap { it.tiles }
+                assertEquals(section.tiles.take(shown.size), shown, at)
+                assertEquals(minOf(section.tiles.size, 3 * SEARCH_ALL_MAX_ROWS), shown.size, at)
+                assertEquals(section.tiles.size - shown.size, section.more, at)
             }
         }
+    }
+
+    @Test
+    fun should_showTheServicesAnswer_when_theQueryIsATypoAnotherNameOrAMeaning() {
+        listOf(
+            Triple("tylor swift", "US", "Patient Zero" to "Taylor Swift"),
+            Triple("bohemain rapsody", "US", "Bohemian Rhapsody" to "Queen"),
+            Triple("jay chou", "TW", "擱淺" to "周杰倫"),
+            Triple("zhou jielun", "TW", "楓" to "周杰倫"),
+        ).forEach { (query, store, first) ->
+            val answer = answer(query, store)
+            val typed = SearchQuery(query)
+            assertTrue(answer.rows.songs.none { typed.holds(it.title, it.artist, it.album) }, "$query: no song's names have the words")
+            assertEquals(first, answer.rows.songs.first().let { it.title to it.artist })
+            assertEquals(null, answer.best, query)
+            assertEquals(listOf(SearchSection.Songs, SearchSection.Albums, SearchSection.Artists), answer.page.sections.map { it.section }, query)
+            assertEquals(listOf(0, 1, 2, 3, 4), answer.firstSongs, query)
+        }
+        // A meaning: an artist happens to be called this, the songs are what the service made of it.
+        assertEquals(listOf(0, 1, 2, 3, 4), answer("songs to cry to", "US").firstSongs)
     }
 
     private fun write() {
@@ -187,6 +207,7 @@ class SearchStorefrontTest {
                 JsonObject(
                     linkedMapOf("query" to JsonPrimitive(a.query), "store" to JsonPrimitive(a.store)) + a.expected() +
                         ("total" to JsonPrimitive(a.rows.songs.size)) +
+                        ("scores" to JsonArray(a.page.sections.map { JsonPrimitive("${it.section} ${it.score.tier} ${it.score.strength}") })) +
                         ("songs" to JsonArray(a.firstSongs.map { i -> a.rows.songs[i].let { JsonPrimitive("${it.title} / ${it.artist}") } })),
                 ),
             ).append('\n')

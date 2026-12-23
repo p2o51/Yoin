@@ -133,7 +133,7 @@ void main() {
     }
   });
 
-  // Real storefront answers (search-storefront.json): the same best match, first songs and hidden rows as Kotlin.
+  // Real storefront answers (search-storefront.json): the same best match and sections as Kotlin, every row in the service's order.
   group('storefront', () {
     final file = jsonDecode(File(_storefrontPath).readAsStringSync()) as Map<String, dynamic>;
     for (final v in (file['queries'] as List).cast<Map<String, dynamic>>()) {
@@ -163,8 +163,6 @@ void main() {
           const {},
           null,
         );
-        int hidden(SearchSection s) => page.section(s)?.folded ?? 0;
-        final found = page.section(SearchSection.songs);
         final best = page.best;
         expect({
           'best': switch (best?.kind) {
@@ -173,14 +171,12 @@ void main() {
             SearchTileKind.artist => 'artist: ${artists[best!.index][0]}',
             _ => null,
           },
-          'firstSongs': [
-            for (final t in (found?.tiles ?? const <SearchPageTile>[]).take((songs.length - hidden(SearchSection.songs)).clamp(0, 5)))
-              t.index,
-          ],
-          'hiddenSongs': hidden(SearchSection.songs),
-          'hiddenAlbums': hidden(SearchSection.albums),
-          'hiddenArtists': hidden(SearchSection.artists),
+          'sections': [for (final s in page.sections) _name(s.section)],
         }, v['expected']);
+        for (final s in page.sections) {
+          expect([for (final t in s.tiles) t.index], [for (var i = 0; i < s.tiles.length; i++) i]);
+        }
+        expect(page.sections.fold(0, (sum, s) => sum + s.tiles.length), songs.length + albums.length + artists.length);
       });
     }
   });
@@ -455,7 +451,6 @@ Map<String, Object?> _tile(SearchPageTile t) => {
   'key': t.key,
   'index': t.index,
   'wide': t.wide,
-  'relevant': t.relevant,
   'tier': _name(t.score.tier),
   'strength': _name(t.score.strength),
   'note': t.note?.entryId,
@@ -471,7 +466,6 @@ Map<String, Object?> _page(SearchPageLayout page) => {
         'section': _name(s.section),
         'tier': _name(s.score.tier),
         'strength': _name(s.score.strength),
-        'folded': s.folded,
         'more': s.more,
         'tiles': [for (final t in s.tiles) _tile(t)],
         'rows': [
