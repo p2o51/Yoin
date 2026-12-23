@@ -179,12 +179,9 @@ internal class LibraryMutationCoordinator(
                 .onFailure { error ->
                     if (error is CancellationException) throw error
                     if (!isDataLoadCurrent(generation, profileId)) return@onFailure
+                    // Never the exception's own words: they are the service's or ours for a log.
                     messages.tryEmit(
-                        error.message ?: copyResolver.shown(
-                            R.string.library_playlist_create_failed,
-                            "Couldn't create \"$trimmed\"",
-                            trimmed,
-                        ),
+                        copyResolver.shown(R.string.library_playlist_create_failed, "Couldn't create \"$trimmed\"", trimmed),
                     )
                 }
         }
