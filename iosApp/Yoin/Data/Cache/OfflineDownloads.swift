@@ -637,10 +637,11 @@ extension OfflineDownloads {
     }
 
     #if DEBUG
-    /// `-offlineDemo none|failed|downloaded`: a state for a mock song's Download row (screenshots).
+    /// `-offlineDemo none|waiting|failed|downloaded`: a state for a mock song's Download row (screenshots).
     static var demoStatus: Status? {
         switch UserDefaults.standard.string(forKey: "offlineDemo") {
         case "none": Status.none
+        case "waiting": .downloading(done: 0, total: 1)
         case "failed": .failed
         case "downloaded": .downloaded
         default: nil

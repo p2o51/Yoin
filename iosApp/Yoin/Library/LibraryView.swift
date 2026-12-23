@@ -300,7 +300,7 @@ struct LibraryView: View {
             }
         }
         .sheet(isPresented: $inboxAdding, onDismiss: { inboxWay = nil }) {
-            InboxAddSheet(initialMode: inboxWay.map(InboxAddSheet.mode) ?? (InboxDemo.sheet == "barcode" ? .barcode
+            InboxAddSheet(initialMode: inboxWay.map(InboxAddSheet.mode) ?? (InboxDemo.sheet?.hasPrefix("barcode") == true ? .barcode
                               : InboxDemo.sheet == "identify" ? .identify : .pick),
                           pasteOnOpen: inboxWay == .paste,
                           demoPaste: InboxDemo.paste)

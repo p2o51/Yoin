@@ -456,7 +456,7 @@ struct TrackMenuSheet: View {
         #if DEBUG
         // `-offlineDemo failed`: the Download row on a mock song's sheet, in that state (screenshots).
         if !store.isReal, let demo = OfflineDownloads.demoStatus {
-            queue.append(Row(label: OfflineDownloads.rowLabel(demo), icon: OfflineDownloads.rowIcon(demo)) {})
+            queue.append(Row(label: OfflineDownloads.rowLabel(demo, holdup: .wifi), icon: OfflineDownloads.rowIcon(demo)) {})
         }
         #endif
         // YOI-63 (Android #531): 加入收件箱, wherever the sheet opens; the toast that follows offers Undo.

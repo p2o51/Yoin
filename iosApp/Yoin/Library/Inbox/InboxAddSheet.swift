@@ -357,6 +357,9 @@ struct InboxAddSheet: View {
             if initialMode == .identify { return openIdentify() }
             sheet.mode = initialMode
             if initialMode == .barcode { sheet.barcode = .scanning }
+            #if DEBUG
+            if InboxDemo.sheet == "barcodefailed" { sheet.barcode = .failed("0724385522925") }
+            #endif
             if let demoPaste { sheet.paste(demoPaste.text, fromField: demoPaste.fromField) }
             if pasteOnOpen { pendingPaste = true }
         }
