@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
+import androidx.compose.animation.EnterExitState
 import com.gpo.yoin.ui.component.handPointer
 import android.content.ClipData
 import android.content.ContentValues
@@ -97,6 +98,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -125,6 +127,7 @@ import com.gpo.yoin.shared.share.ShareInkSource
 import com.gpo.yoin.shared.share.ShareZoomSearch
 import com.gpo.yoin.shared.share.YoinShareCards
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.heldWhile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
 import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
@@ -529,21 +532,32 @@ internal fun ShareToneSwatches(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        role.tones().forEach { tone ->
-            LyricsCardToneSwatch(
-                colors = tone.colors(scheme, role),
-                label = when (tone) {
-                    ShareTone.Soft -> softLabel
-                    ShareTone.Deep -> deepLabel
-                    ShareTone.Vivid -> vividLabel
-                    ShareTone.Mist -> mistLabel
-                    ShareTone.Paper -> paperLabel
-                },
-                // Paper is the lowest surface: a ring of its ink keeps it from vanishing into the sheet.
-                ring = tone == ShareTone.Paper,
-                selected = tone == selected,
-                onClick = { onSelect(tone) },
-            )
+        ShareTone.entries.forEach { tone ->
+            // Only some tabs have the last tone: it fades in and out at the row's end.
+            AnimatedVisibility(
+                visible = tone in role.tones(),
+                enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+                exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+                label = "shareTone",
+            ) {
+                val stays = transition.targetState != EnterExitState.PostExit
+                LyricsCardToneSwatch(
+                    colors = heldWhile(live = stays, value = tone.colors(scheme, role)),
+                    label = when (tone) {
+                        ShareTone.Soft -> softLabel
+                        ShareTone.Deep -> deepLabel
+                        ShareTone.Vivid -> vividLabel
+                        ShareTone.Mist -> mistLabel
+                        ShareTone.Paper -> paperLabel
+                    },
+                    // Paper is the lowest surface: a ring of its ink keeps it from vanishing into the sheet.
+                    ring = tone == ShareTone.Paper,
+                    selected = heldWhile(live = stays, value = tone == selected),
+                    onClick = { onSelect(tone) },
+                    modifier = if (stays) Modifier else Modifier.clearAndSetSemantics { },
+                    enabled = stays,
+                )
+            }
         }
     }
 }
@@ -554,7 +568,9 @@ private fun LyricsCardToneSwatch(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     ring: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val corner by animateDpAsState(
         targetValue = if (selected) SwatchSelectedCorner else SwatchSize / 2,
@@ -562,11 +578,12 @@ private fun LyricsCardToneSwatch(
         label = "toneSwatchCorner",
     )
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(SwatchTouchSize)
-            .handPointer()
+            .handPointer(enabled = enabled)
             .selectable(
                 selected = selected,
+                enabled = enabled,
                 interactionSource = null,
                 indication = ripple(bounded = false, radius = SwatchTouchSize / 2),
                 role = Role.RadioButton,
