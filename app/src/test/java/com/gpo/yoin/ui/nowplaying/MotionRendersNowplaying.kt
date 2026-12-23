@@ -39,6 +39,7 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.YoinDevice
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.golden.Goldens
+import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.player.QueueEdit
 import com.gpo.yoin.ui.component.DevicesSheet
 import com.gpo.yoin.ui.component.QueueContent
@@ -47,6 +48,8 @@ import com.gpo.yoin.ui.component.QueueSheet
 import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.StarGlyphIcon
 import com.gpo.yoin.ui.component.rememberTogglePop
+import com.gpo.yoin.ui.common.UiText
+import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import org.junit.Assume.assumeTrue
@@ -280,6 +283,9 @@ class MotionRendersNowplaying {
         state = AskBarState.Focused
         run(1_500)
         film("ask-close") { state = AskBarState.Idle }
+        state = AskBarState.Loading("Who wrote this?")
+        run(1_500)
+        film("ask-failed") { state = AskBarState.Error(UiText.Raw("No answer")) }
     }
 
     @Test
@@ -340,6 +346,73 @@ class MotionRendersNowplaying {
         }
         film("heart-on") { tap() }
         film("heart-off") { tap() }
+    }
+
+    @Test
+    @Config(qualifiers = "en-w400dp-h800dp-notnight-mdpi")
+    fun textTabs() {
+        var page by mutableStateOf(NowPlayingDetailPage.About)
+        show { Player(400, 800, NowPlayingStageMode.Compact, NowPlayingPresentation.Phone) { page } }
+        film("text-tabs", max = 16) { page = NowPlayingDetailPage.Note }
+    }
+
+    @Test
+    @Config(qualifiers = "en-w1280dp-h800dp-land-notnight-mdpi")
+    fun leftPageActions() {
+        var page by mutableStateOf(NowPlayingDetailPage.About)
+        show { Player(1280, 800, NowPlayingStageMode.Expanded, NowPlayingPresentation.DualPane) { page } }
+        film("left-page-actions", max = 20) { page = NowPlayingDetailPage.Note }
+    }
+
+    @Composable
+    private fun Player(
+        width: Int,
+        height: Int,
+        stage: NowPlayingStageMode,
+        presentation: NowPlayingPresentation,
+        page: () -> NowPlayingDetailPage,
+    ) {
+        ProvidePreviewWindow(widthDp = width, heightDp = height) {
+            NowPlayingScreen(
+                uiState = NowPlayingUiState.Playing(
+                    songTitle = "Lantern",
+                    artist = "Ezra Collective",
+                    albumName = "Harbour",
+                    coverArtUrl = null,
+                    isPlaying = false,
+                    durationMs = 240_000L,
+                    songId = "s0",
+                    rating = 8f,
+                    isStarred = true,
+                    lyrics = listOf("Hold on", "Carry me home", "Let them drift").mapIndexed { i, text ->
+                        LyricLine(startMs = i * 18_000L + 30_000L, text = text)
+                    },
+                    showLyricsTranslation = false,
+                    lyricsActionInFlight = null,
+                    lyricsLoading = false,
+                    queue = queue,
+                    currentQueueIndex = 0,
+                    playMode = PlayMode.RepeatAll,
+                    albumId = "a1",
+                    artistId = "ar1",
+                    activityContext = ActivityContext.Album(albumId = "a1", albumName = "Harbour"),
+                ),
+                positionMs = { 47_000L },
+                bufferedMs = { 180_000L },
+                hasAudioSpectrum = false,
+                onTogglePlayPause = {},
+                onSkipNext = {},
+                onSkipPrevious = {},
+                onSeek = {},
+                onRatingChange = {},
+                onToggleFavorite = {},
+                onAddCurrentToPlaylist = {},
+                onSkipToQueueItem = {},
+                stageMode = stage,
+                detailPage = page(),
+                presentation = presentation,
+            )
+        }
     }
 
     private companion object {
