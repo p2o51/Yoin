@@ -152,4 +152,64 @@ void main() {
     expect(find.text('Song 1'), findsOneWidget);
     expect((top(tester, 'Song 1') - one) % SheetTokens.queueRowHeight, closeTo(0, 0.5));
   });
+
+  group('a row held while the queue changes', () {
+    Future<TestGesture> hold(WidgetTester tester, int song) async {
+      final finger = await tester.startGesture(tester.getCenter(handle(song)));
+      for (var i = 0; i < 5; i++) {
+        await finger.moveBy(const Offset(0, 25));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      return finger;
+    }
+
+    Future<void> letGo(WidgetTester tester, TestGesture finger) async {
+      await tester.pump();
+      await finger.moveBy(const Offset(0, 10));
+      await tester.pump(const Duration(milliseconds: 16));
+      await finger.up();
+      await tester.pumpAndSettle();
+    }
+
+    void expectNoGaps(WidgetTester tester, List<int> songs) {
+      final tops = [for (final i in songs) top(tester, 'Song $i')];
+      for (var i = 1; i < tops.length; i++) {
+        expect(tops[i] - tops[i - 1], closeTo(SheetTokens.queueRowHeight, 0.5));
+      }
+    }
+
+    testWidgets('should_moveNoOtherSong_when_theHeldOneIsTakenOut', (tester) async {
+      await pump(tester, _state(n: 6));
+      final finger = await hold(tester, 2);
+      final all = nowPlayingTracks(6);
+      controller.emit(
+        _state().copyWith(queue: [...all.take(2), ...all.skip(3)], entryIds: ['e0', 'e1', 'e3', 'e4', 'e5']),
+      );
+      await letGo(tester, finger);
+      expect(controller.calls.where((c) => c.startsWith('move')), isEmpty);
+      expectNoGaps(tester, [1, 3, 4, 5]);
+    });
+
+    testWidgets('should_moveNoOtherSong_when_thePlayerMovesOn', (tester) async {
+      await pump(tester, _state(n: 7));
+      final finger = await hold(tester, 3);
+      controller.emit(_state(n: 7, index: 1));
+      await letGo(tester, finger);
+      expect(controller.calls.where((c) => c.startsWith('move')), isEmpty);
+      expectNoGaps(tester, [2, 3, 4, 5, 6]);
+    });
+
+    testWidgets('should_closeTheGap_when_theHeldOneStartsPlaying', (tester) async {
+      await pump(tester, _state(n: 6));
+      final finger = await hold(tester, 1);
+      controller.emit(_state(n: 6, index: 1));
+      await letGo(tester, finger);
+      expect(controller.calls.where((c) => c.startsWith('move')), isEmpty);
+      expectNoGaps(tester, [2, 3, 4, 5]);
+      // And a row can be moved again.
+      await tester.timedDrag(handle(2), const Offset(0, 100), const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(controller.calls.where((c) => c.startsWith('move')), hasLength(1));
+    });
+  });
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
@@ -215,10 +216,21 @@ class _QueueSheetState extends ConsumerState<QueueSheet> {
     super.dispose();
   }
 
-  /// The player answered (with the dropped order or anything newer): its list wins.
+  /// The player answered (with the dropped order or anything newer): its list wins. A row held meanwhile is let go
+  /// where it was: the slots it was counted in are no longer there, and a drop would move another song.
   void _reconcile(_ReorderModel model, List<QueueRow> rows) {
     final ids = [for (final r in rows) r.entryId];
-    if (!_sameIds(ids, model.lastIds) && !model.active) model.pendingOrder = null;
+    if (!_sameIds(ids, model.lastIds)) {
+      // The last drop's own answer changes nothing on screen: a row caught again right after it stays held.
+      final shown = model.pendingOrder ?? model.lastIds;
+      if (model.active && !_sameIds(ids, shown)) {
+        // After the frame (the rows can't be told while they build), before any more of the drag.
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          if (mounted && model.active) model.end(landed: false);
+        });
+      }
+      model.pendingOrder = null;
+    }
     model.lastIds = ids;
   }
 

@@ -35,6 +35,12 @@ class _SpringPlacementState extends State<SpringPlacement> {
     for (final row in _rows) {
       row._capture(box);
     }
+    // A row built but out of sight doesn't paint this frame: it must not carry its old place into a later scroll.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      for (final row in _rows) {
+        row._forget();
+      }
+    });
   }
 
   @override
@@ -87,6 +93,10 @@ class _SpringPlacedState extends State<SpringPlaced> with TickerProviderStateMix
   void _capture(RenderBox scope) {
     final box = context.findRenderObject();
     if (box is _RenderPlaced && box.attached && box.hasSize) box.capture(scope);
+  }
+
+  void _forget() {
+    if (context.findRenderObject() case final _RenderPlaced box) box._from = null;
   }
 
   void _seed(Offset gap) {

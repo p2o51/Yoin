@@ -108,4 +108,30 @@ void main() {
     await tester.pumpWidget(_list([ids[4], ...ids.where((id) => id != ids[4])], lazy: true, scroll: scroll));
     expect(top(tester, 'r5'), 150);
   });
+
+  testWidgets('should_beInItsPlace_when_scrolledToAfterAnOrderChangedOutOfItsSight', (tester) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    Widget list(List<int> order) => MaterialApp(
+      home: SpringPlacement(
+        orderKey: order.join(','),
+        child: ListView.builder(
+          controller: scroll,
+          itemCount: order.length,
+          itemBuilder: (_, i) =>
+              SpringPlaced(key: ValueKey(order[i]), child: SizedBox(height: 60, child: Text('row ${order[i]}'))),
+        ),
+      ),
+    );
+    final order = [for (var i = 0; i < 40; i++) i];
+    await tester.pumpWidget(list(order));
+    await tester.pumpWidget(list([1, 0, ...order.skip(2)]));
+    await tester.pumpAndSettle();
+    scroll.jumpTo(200);
+    await tester.pump();
+    await tester.pump();
+    for (var i = 4; i < 13; i++) {
+      expect(tester.getTopLeft(find.text('row $i')).dy, closeTo(i * 60 - 200, 0.5), reason: 'row $i');
+    }
+  });
 }
