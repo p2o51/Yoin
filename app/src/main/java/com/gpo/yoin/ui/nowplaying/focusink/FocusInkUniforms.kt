@@ -374,7 +374,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     comp.f1("uSungK", (sung?.get(4) ?: 0f) * input.lyricsAlpha * input.melt)
     comp.d3("uGround", focusSungGround(shown.water, dark))
     val text = input.textGround
-    if (text == null || dark) {
+    if (text == null) {
         comp.f4("uText", 0f, 0f, 0f, 0f)
         comp.f4("uTextG", 1f, 1f, 1f, 0f)
         comp.f1("uTextK", 0f)
@@ -382,8 +382,8 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         comp.f4("uTextB", 0f, 0f, 0f, 0f)
         comp.f1("uTextBK", 0f)
     } else {
-        val need = focusTextNeed(text.ink)
-        val ground = focusPaperLit(shown.water, need * FocusTextGroundHead)
+        val need = focusTextNeed(text.ink, dark)
+        val ground = focusTextPaper(shown.water, need, dark)
         comp.f4("uText", text.left * dn, text.top * dn, text.right * dn, text.bottom * dn)
         comp.f4("uTextG", ground[0].toFloat(), ground[1].toFloat(), ground[2].toFloat(), focusGroundLum(need).toFloat())
         comp.f1("uTextK", text.shown * input.melt)
@@ -556,8 +556,14 @@ internal fun focusSungBox(lines: List<FocusLineState>, metrics: List<FocusLineMe
     return floatArrayOf(left, top, 1e4f, bottom, sum.coerceAtMost(1f))
 }
 
-/** The luminance a ground needs for dark type of [ink] to read at 4.5:1, with a little to spare for the grain. */
-internal fun focusTextNeed(ink: Rgb): Double = (4.5 * (relativeLuminance(ink) + 0.05) - 0.05) * FocusTextNeedSpare
+/** The luminance a ground needs for type of [ink] (light on a [dark] one) to read at 4.5:1, with a little to spare for the grain. */
+internal fun focusTextNeed(ink: Rgb, dark: Boolean): Double =
+    if (dark) ((relativeLuminance(ink) + 0.05) / 4.5 - 0.05).coerceAtLeast(0.0) / FocusTextNeedSpareDark
+    else (4.5 * (relativeLuminance(ink) + 0.05) - 0.05) * FocusTextNeedSpare
+
+/** The [paper]'s ink that comes up under type whose ground must be at [need]: lit past it, or deepened below it. */
+internal fun focusTextPaper(paper: Rgb, need: Double, dark: Boolean): Rgb =
+    if (dark) focusPaperAt(paper, need * FocusTextGroundDeep, dark = true) else focusPaperLit(paper, need * FocusTextGroundHead)
 
 /** A grey's relative luminance as the shader reckons it (groundLum: gamma 2). */
 internal fun focusGroundLum(luminance: Double): Double {
@@ -567,7 +573,11 @@ internal fun focusGroundLum(luminance: Double): Double {
 }
 
 private const val FocusTextNeedSpare = 1.06
+
+/** (more on a dark ground: there the shader's gamma 2 takes a strong colour for darker than it is) */
+private const val FocusTextNeedSpareDark = 1.16
 private const val FocusTextGroundHead = 1.4
+private const val FocusTextGroundDeep = 0.65
 
 /** The [paper] at a luminance that carries the current line's type: thinned under dark type, deepened under light. */
 internal fun focusSungGround(paper: Rgb, dark: Boolean): Rgb = focusPaperAt(paper, if (dark) 0.095 else 0.33, dark)

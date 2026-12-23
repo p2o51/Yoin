@@ -4,7 +4,8 @@ import kotlin.math.max
 
 /**
  * The type the app sets over the ink (the title, the artist, the About facts; dp), how much of its ground shows, and
- * its faintest [ink]; [aside] is the fact set up the side of a cover (left, top, right, bottom), showing by [asideShown]. The shader's textGround brings the paper's ink up under it where a cover's foot is too dark.
+ * its faintest [ink]; [aside] is the fact set up the side of a cover (left, top, right, bottom), showing by [asideShown]. The shader's textGround brings the paper's ink
+ * up under it where the ground is too dark for dark type, or too bright for light type.
  */
 class FocusTextGround(
     val left: Float,

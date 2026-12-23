@@ -40,8 +40,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -7396,7 +7394,7 @@ private fun FocusInkAbout(host: FocusInkHost, state: NowPlayingUiState.Playing, 
         // (one page after the other, in a crossfade's time: in the same place both at once are a blot, not words)
         AnimatedContent(
             targetState = page.coerceIn(0, pages - 1),
-            transitionSpec = { fadeIn(tween(FocusAboutFadeMs / 2, FocusAboutFadeMs / 2)) togetherWith fadeOut(tween(FocusAboutFadeMs / 2)) using null },
+            transitionSpec = { YoinMotion.outThenIn(FocusAboutFadeMs) },
             contentAlignment = Alignment.BottomStart,
             label = "focusAbout",
         ) { pg ->
