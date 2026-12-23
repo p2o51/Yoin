@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/platform/playback/playback_engine.dart';
 import 'package:yoin/app/providers.dart';
@@ -181,7 +182,8 @@ typedef DesktopApp = ({
   DesktopFakeSource source,
 });
 
-/// Pumps the whole app at [size] with Settings › Appearance › Desktop layout = [mode].
+/// Pumps the whole app at [size] with Settings › Appearance › Desktop layout = [mode]. [lyrics] by raw track id
+/// (default: ten synced lines for the playing song, t4).
 Future<DesktopApp> pumpDesktopApp(
   WidgetTester tester, {
   Size size = const Size(1280, 800),
@@ -194,6 +196,8 @@ Future<DesktopApp> pumpDesktopApp(
   bool playlistWrites = false,
   PlaybackEngine? engine,
   Future<void> Function()? onSwitchPrepare,
+  Map<String, Lyrics?>? lyrics,
+  List<Override> overrides = const [],
 }) async {
   DesktopHistory.instance.reset();
   HomeViewModel.clearProcessCache();
@@ -210,7 +214,7 @@ Future<DesktopApp> pumpDesktopApp(
     recent: [for (var i = 0; i < 10; i++) album_('r$i')],
     starred: Starred(albums: [for (var i = 0; i < 12; i++) album_('n$i', starred: '2026-11-0${1 + i % 9}T00:00:00Z')]),
     albums: {'al0': album},
-    lyrics: {
+    lyrics: lyrics ?? {
       't4': SyncedLyrics([for (var i = 0; i < _lines.length; i++) LyricLine(i * 4000, _lines[i])]),
     },
     playlistWrites: playlistWrites,
@@ -244,6 +248,7 @@ Future<DesktopApp> pumpDesktopApp(
       playbackControllerProvider.overrideWith(() => player),
       coverColorLoaderProvider.overrideWithValue(NowPlayingFakeColorLoader()),
       if (onSwitchPrepare != null) accountSwitchPrepareProvider.overrideWithValue(onSwitchPrepare),
+      ...overrides,
     ],
   );
   await container

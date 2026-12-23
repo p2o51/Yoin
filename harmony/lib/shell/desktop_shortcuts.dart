@@ -30,8 +30,11 @@
 ///
 /// In the desktop shell (docs/design.md「桌面外壳」, Android's desktop chords) Now Playing is the right
 /// panel and Focus is full-window: Ctrl+Shift+P opens / closes the panel, Ctrl+L (and Ctrl+F) toggles
-/// Focus, Ctrl+N writes a note at this second (the panel's Note page), Ctrl+B opens the Library panel or
-/// folds it to its rail (Ctrl+2: the full-screen Library, Ctrl+1: Home), ← / → seek while the panel or Focus is up, and Esc leaves Focus, then closes the panel.
+/// Focus, Ctrl+T shows, looks up or hides the lyrics' translation, Ctrl+C copies the picked lines while lyrics are
+/// being picked, Ctrl+N writes a note at this second (the panel's Note page), Ctrl+B opens the Library panel or
+/// folds it to its rail (Ctrl+2: the full-screen Library, Ctrl+1: Home), ← / → seek while the panel or Focus is up, and Esc
+/// closes the lyrics search, the editor or the share sheet, then leaves select mode, then Focus, then closes the
+/// panel.
 library;
 
 import 'package:flutter/material.dart';
@@ -46,6 +49,7 @@ import '../home/home_edit.dart';
 import '../library/library_search.dart' show librarySearchProvider;
 import '../library/library_search_view.dart' show librarySearchRouteName;
 import '../memories/memories_reveal_scope.dart';
+import '../nowplaying/lyrics_sheets.dart' show LyricsSearchRoute;
 import '../nowplaying/overlay_controller.dart';
 import '../nowplaying/player_snapshot.dart';
 import '../playback/playback_controller.dart';
@@ -120,6 +124,16 @@ class WriteNoteIntent extends Intent {
   const WriteNoteIntent();
 }
 
+/// Ctrl+T: the desktop shell's Translate key.
+class TranslateLyricsIntent extends Intent {
+  const TranslateLyricsIntent();
+}
+
+/// Ctrl+C: copies the lyric lines picked in the desktop shell's select mode.
+class CopyLyricsIntent extends Intent {
+  const CopyLyricsIntent();
+}
+
 /// Ctrl+B: the desktop shell's Library panel, the rail of covers ⇄ the open panel.
 class ToggleRailIntent extends Intent {
   const ToggleRailIntent();
@@ -150,6 +164,8 @@ const Map<ShortcutActivator, Intent> yoinShortcuts = {
   SingleActivator(LogicalKeyboardKey.bracketLeft, control: true, includeRepeats: false): GoBackIntent(),
   SingleActivator(LogicalKeyboardKey.keyN, control: true, includeRepeats: false): WriteNoteIntent(),
   SingleActivator(LogicalKeyboardKey.keyB, control: true, includeRepeats: false): ToggleRailIntent(),
+  SingleActivator(LogicalKeyboardKey.keyT, control: true, includeRepeats: false): TranslateLyricsIntent(),
+  SingleActivator(LogicalKeyboardKey.keyC, control: true, includeRepeats: false): CopyLyricsIntent(),
   SingleActivator(LogicalKeyboardKey.escape, includeRepeats: false): YoinBackIntent(),
   SingleActivator(LogicalKeyboardKey.arrowLeft): SeekByIntent(-DesktopInputTokens.seekStepMs),
   SingleActivator(LogicalKeyboardKey.arrowRight): SeekByIntent(DesktopInputTokens.seekStepMs),
@@ -337,6 +353,7 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
   /// The pages under a full-window player are hidden: leave it (the side panel stays). In the desktop
   /// shell, Focus is the full-window one.
   void _clearNowPlayingForPage() {
+    widget.desktop?.closePlayerSheets();
     widget.desktop?.focusOpen = false;
     if (_np.expanded && !_np.panelOpen) _np.close();
   }
@@ -389,14 +406,17 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
     if (isTypingIntoTextField()) {
       final field = FocusManager.instance.primaryFocus!;
       final route = ModalRoute.of(field.context!);
-      if (route?.settings.name == librarySearchRouteName) {
+      // So does the lyrics search; the lyrics editor keeps what was typed until the next Esc.
+      if (route?.settings.name == librarySearchRouteName || route is LyricsSearchRoute) {
         route!.navigator?.maybePop();
       } else {
         field.unfocus();
       }
       return;
     }
-    // The desktop shell: Focus first, then the panel; under a card over the whole window (the account menu).
+    // What the player opened over the whole window is above everything.
+    if ((_desktop?.playerSheetOpen ?? false) && _desktop!.back()) return;
+    // The desktop shell: select mode and Focus first, then the panel; under a card over the whole window (the account menu).
     if (!ChromeBackEntry.ownedAbove(ChromeBackPriority.nowPlaying) && (_desktop?.back() ?? false)) return;
     widget.navigator.currentState?.maybePop();
   }
@@ -435,6 +455,14 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
       ),
       WriteNoteIntent: _KeyAction<WriteNoteIntent>((_) => _desktop?.writeNote(), when: () => _desktop != null && _hasTrack),
       ToggleRailIntent: _KeyAction<ToggleRailIntent>((_) => _desktop?.toggleLibrary(), when: () => _desktop != null),
+      TranslateLyricsIntent: _KeyAction<TranslateLyricsIntent>(
+        (_) => _desktop?.translateLyrics(),
+        when: () => _desktop?.canTranslateLyrics ?? false,
+      ),
+      CopyLyricsIntent: _KeyAction<CopyLyricsIntent>(
+        (_) => _desktop?.copyLyrics(),
+        when: () => _desktop?.canCopyLyrics ?? false,
+      ),
       OpenSearchIntent: _KeyAction<OpenSearchIntent>((_) => _openSearch()),
       OpenSettingsIntent: _KeyAction<OpenSettingsIntent>((_) => _openSettings()),
       YoinBackIntent: _KeyAction<YoinBackIntent>((_) => _back(), whileTyping: true),

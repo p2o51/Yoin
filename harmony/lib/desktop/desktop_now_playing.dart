@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
@@ -13,6 +14,7 @@ import '../detail/scrapbook_focus.dart';
 import '../nowplaying/about_logic.dart';
 import '../nowplaying/about_view_model.dart';
 import '../nowplaying/about_widgets.dart';
+import '../nowplaying/lyric_tools.dart';
 import '../nowplaying/lyrics_view.dart';
 import '../nowplaying/note_controller.dart';
 import '../nowplaying/note_logic.dart';
@@ -33,7 +35,9 @@ import '../theme/playback_theme.dart';
 import '../theme/tokens.dart';
 import '../ui/component/ai_service_scope.dart';
 import '../ui/component/cover_art.dart';
+import '../ui/component/desktop_context_menu.dart' show ContextMenuOrigin;
 import '../ui/component/spring_cross_fade.dart';
+import 'desktop_lyric_tools.dart';
 import 'desktop_strings.dart';
 
 /// The panel's notes, the draft and delete-with-undo, held by the shell: closing the panel (the Library asking
@@ -75,6 +79,7 @@ class DesktopNowPlayingPanel extends ConsumerStatefulWidget {
     required this.onPageChange,
     required this.onClose,
     required this.notes,
+    required this.lyricTools,
     this.writeRequest = 0,
   });
 
@@ -82,6 +87,7 @@ class DesktopNowPlayingPanel extends ConsumerStatefulWidget {
   final ValueChanged<NowPlayingDetailPage> onPageChange;
   final VoidCallback onClose;
   final DesktopPanelNotes notes;
+  final DesktopLyricSession lyricTools;
   final int writeRequest;
 
   @override
@@ -201,7 +207,21 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
                   : SpringCrossFade(
                       childKey: widget.page,
                       child: switch (widget.page) {
-                      NowPlayingDetailPage.lyrics => DesktopFollowingLyrics(state: content, clock: clock),
+                      NowPlayingDetailPage.lyrics => Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          DesktopFollowingLyrics(
+                            state: content,
+                            clock: clock,
+                            tools: widget.lyricTools,
+                            footFade: DesktopLyricToolsMetrics.listFade,
+                          ),
+                          Align(
+                            alignment: Alignment.bottomCenter,
+                            child: DesktopPanelLyricTools(session: widget.lyricTools),
+                          ),
+                        ],
+                      ),
                       NowPlayingDetailPage.about => _AboutPage(state: content),
                       NowPlayingDetailPage.note => Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -242,9 +262,17 @@ class DesktopFollowingLyrics extends StatefulWidget {
     super.key,
     required this.state,
     required this.clock,
+    required this.tools,
     this.horizontalInset = 0,
     this.followScrub = true,
+    this.footFade = 0,
   });
+
+  /// Select mode, the follow flag and a line's menu.
+  final DesktopLyricSession tools;
+
+  /// [LyricsView.footFade]: the panel's pill stands over the list's foot.
+  final double footFade;
 
   final NowPlayingContent state;
   final PlayheadClock clock;
@@ -258,7 +286,7 @@ class DesktopFollowingLyrics extends StatefulWidget {
 }
 
 class _DesktopFollowingLyricsState extends State<DesktopFollowingLyrics> {
-  final ValueNotifier<bool> _follow = ValueNotifier(true);
+  ValueNotifier<bool> get _follow => widget.tools.follow;
   Timer? _refollow;
   double _top = 0;
 
@@ -266,6 +294,16 @@ class _DesktopFollowingLyricsState extends State<DesktopFollowingLyrics> {
   void initState() {
     super.initState();
     _follow.addListener(_onFollow);
+  }
+
+  /// A wheel or a trackpad over the lines is reading on, as a finger's drag is; not while picking lines.
+  void _onSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || widget.tools.selecting) return;
+    if (_follow.value) {
+      _follow.value = false;
+    } else {
+      _onFollow();
+    }
   }
 
   void _onFollow() {
@@ -279,13 +317,21 @@ class _DesktopFollowingLyricsState extends State<DesktopFollowingLyrics> {
   @override
   void didUpdateWidget(DesktopFollowingLyrics oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.state.songKey != widget.state.songKey) _follow.value = true;
+    if (oldWidget.tools != widget.tools) {
+      oldWidget.tools.follow.removeListener(_onFollow);
+      _follow.addListener(_onFollow);
+    }
+    if (oldWidget.state.songKey != widget.state.songKey) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _follow.value = true;
+      });
+    }
   }
 
   @override
   void dispose() {
     _refollow?.cancel();
-    _follow.dispose();
+    _follow.removeListener(_onFollow);
     super.dispose();
   }
 
@@ -303,7 +349,8 @@ class _DesktopFollowingLyricsState extends State<DesktopFollowingLyrics> {
       if (mounted) _measure();
     });
     final state = widget.state;
-    return Consumer(
+    final tools = widget.tools;
+    final lyrics = Consumer(
       builder: (context, ref, _) => LyricsView(
         mode: LyricsListMode.full,
         showTranslation: state.showTranslation,
@@ -317,7 +364,18 @@ class _DesktopFollowingLyricsState extends State<DesktopFollowingLyrics> {
         windowTop: _top,
         horizontalInset: widget.horizontalInset,
         followScrub: widget.followScrub,
+        onLineMenu: (index, position) =>
+            tools.openLineMenu(context, index, ContextMenuOrigin.take() ?? position),
+        onSelectLimit: tools.onSelectLimit,
+        selectCaption: false,
+        footFade: widget.footFade,
+        emptyKeys: DesktopNoLyricsKeys(session: tools),
+        emptyKeysReserve: DesktopLyricToolsMetrics.emptyKeysReserve,
       ),
+    );
+    return LyricToolsScope(
+      controller: tools.tools,
+      child: Listener(onPointerSignal: _onSignal, child: lyrics),
     );
   }
 }
@@ -395,12 +453,18 @@ class DesktopFocus extends ConsumerStatefulWidget {
   const DesktopFocus({
     super.key,
     required this.onExit,
+    required this.lyricTools,
     this.enter = kAlwaysCompleteAnimation,
+    this.bar = kAlwaysCompleteAnimation,
     this.captionEndInset = 0,
     this.topInset = 0,
   });
 
   final VoidCallback onExit;
+  final DesktopLyricSession lyricTools;
+
+  /// The playback bar's fade: the lyric tools come and go with it.
+  final Animation<double> bar;
 
   /// How far in it is. The room covers the page before the cover and the lyrics show ([roomAlpha], [contentAlpha]), and
   /// they are gone before it lets the page through again: two covers are never on screen at once.
@@ -493,10 +557,17 @@ class _DesktopFocusState extends ConsumerState<DesktopFocus> with SingleTickerPr
             end: captionEndInset + DesktopShellTokens.focusExitEnd,
             child: staged(
               DesktopFocus.contentAlpha,
-              IconButton(
-                tooltip: strings.exitFocus,
-                onPressed: onExit,
-                icon: Icon(YoinSymbols.fullscreenExit, color: colors.onSurface),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (content != null) DesktopFocusLyricTools(session: widget.lyricTools, bar: widget.bar),
+                  const SizedBox(width: DesktopLyricToolsMetrics.focusExitGap),
+                  IconButton(
+                    tooltip: strings.exitFocus,
+                    onPressed: onExit,
+                    icon: Icon(YoinSymbols.fullscreenExit, color: colors.onSurface),
+                  ),
+                ],
               ),
             ),
           ),
@@ -585,6 +656,7 @@ class _DesktopFocusState extends ConsumerState<DesktopFocus> with SingleTickerPr
                   child: DesktopFollowingLyrics(
                     state: content,
                     clock: ref.watch(playheadClockProvider),
+                    tools: widget.lyricTools,
                     followScrub: false,
                   ),
                 ),

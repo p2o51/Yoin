@@ -24,6 +24,7 @@ import '../memories/memories_reveal_scope.dart';
 import '../nowplaying/devices/devices_sheet.dart';
 import '../nowplaying/note_logic.dart';
 import '../nowplaying/now_playing_view_model.dart';
+import '../nowplaying/nowplaying_strings.dart';
 import '../nowplaying/overlay_controller.dart' show NowPlayingHostWindowScope;
 import '../nowplaying/queue_sheet.dart';
 import '../platform/storage/stores.dart';
@@ -44,8 +45,10 @@ import '../ui/navigation/yoin_push_route.dart';
 import 'desktop_history.dart';
 import 'desktop_item_menu.dart';
 import 'desktop_layout.dart';
+import 'desktop_lyric_tools.dart';
 import 'desktop_now_playing.dart';
 import 'desktop_player_bar.dart';
+import 'desktop_player_sheets.dart';
 import 'desktop_rail.dart';
 import 'desktop_search.dart';
 import 'desktop_shell_frame.dart';
@@ -64,9 +67,35 @@ class DesktopShellControls extends ChangeNotifier {
   NowPlayingDetailPage _page = NowPlayingDetailPage.lyrics;
   int _writeRequest = 0;
 
+  /// The lyric tools of the window (the shell sets them while it is up).
+  DesktopLyricSession? lyrics;
+
+  /// Where the lyrics show now; null: nowhere.
+  DesktopLyricSurface? get lyricSurface => _focusOpen
+      ? DesktopLyricSurface.focus
+      : (_panelOpen && _page == NowPlayingDetailPage.lyrics ? DesktopLyricSurface.panel : null);
+
+  /// Ctrl+T: the playing song's lyrics have lines, and nothing the player opened is over them.
+  bool get canTranslateLyrics => (lyrics?.canTranslate ?? false) && !playerSheetOpen;
+  void translateLyrics() => lyrics?.tools.actions.onTranslate();
+
+  /// Ctrl+C: lines are picked.
+  bool get canCopyLyrics => (lyrics?.canCopy ?? false) && !playerSheetOpen;
+  void copyLyrics() => lyrics?.tools.actions.onCopy();
+
+  /// The lyrics search, the editor or the share sheet is up.
+  bool get playerSheetOpen => lyrics?.sheets.isOpen ?? false;
+
+  /// Another page was asked for: what the player opened over the window goes.
+  void closePlayerSheets() => lyrics?.sheets.closeAll();
+
+  /// Lines are being picked in sight: a sheet over the stage is newer than the panel, but Focus covers it.
+  bool get _picking => (lyrics?.selecting ?? false) && (_focusOpen || !_sheetUp);
+
   /// The right panel (Lyrics / About / Note); closed by default.
   bool get panelOpen => _panelOpen;
   set panelOpen(bool value) => _set(() {
+    closePlayerSheets();
     _panelOpen = value;
     // A Note press is answered once: the panel opened again later doesn't take the keyboard.
     if (!value) _writeRequest = 0;
@@ -74,7 +103,10 @@ class DesktopShellControls extends ChangeNotifier {
 
   /// Full-window Focus.
   bool get focusOpen => _focusOpen;
-  set focusOpen(bool value) => _set(() => _focusOpen = value, _focusOpen != value);
+  set focusOpen(bool value) => _set(() {
+    closePlayerSheets();
+    _focusOpen = value;
+  }, _focusOpen != value);
 
   /// The Library panel open (names, chips, its search) rather than the rail of covers (YOI-93). Kept.
   bool get libraryOpen => _libraryOpen;
@@ -182,6 +214,7 @@ class DesktopShellControls extends ChangeNotifier {
 
   /// The bar's Note key (and Ctrl+N): the panel on its Note page, writing at this second.
   void writeNote() {
+    closePlayerSheets();
     _focusOpen = false;
     _page = NowPlayingDetailPage.note;
     _panelOpen = true;
@@ -189,9 +222,15 @@ class DesktopShellControls extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Esc / system back: Focus first, then the panel. True when it took the back. A sheet or dialog over the stage is
-  /// newer than the panel beside it: the back is the sheet's.
+  /// Esc / system back: what the player opened over the window (its top sheet alone), select mode, Focus, then the
+  /// panel. True when it took the back. A sheet or dialog over the stage is newer than the panel beside it: the back
+  /// is the sheet's.
   bool back() {
+    if (lyrics?.sheets.close() ?? false) return true;
+    if (_picking) {
+      lyrics?.tools.selection.exit();
+      return true;
+    }
     if (_focusOpen) {
       focusOpen = false;
       return true;
@@ -203,7 +242,7 @@ class DesktopShellControls extends ChangeNotifier {
     return false;
   }
 
-  bool get ownsBack => _focusOpen || (_panelOpen && !_sheetUp);
+  bool get ownsBack => playerSheetOpen || _focusOpen || (_panelOpen && !_sheetUp);
 
   static bool get _sheetUp => DesktopHistory.instance.sheetOnTop;
 }
@@ -267,10 +306,27 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
   /// The panel's notes and the words being written there: kept while the panel is closed.
   late final DesktopPanelNotes _panelNotes;
 
+  /// The lyric tools the panel and Focus share, and what they open over the window.
+  late final DesktopLyricSession _lyrics;
+  late final ProviderSubscription<NowPlayingUiState> _playing;
+
+  void _syncLyrics() => _lyrics.sync(_playing.read(), _controls.lyricSurface);
+
   @override
   void initState() {
     super.initState();
     _panelNotes = DesktopPanelNotes(ref);
+    _lyrics = DesktopLyricSession(
+      ref: ref,
+      context: () => context,
+      mounted: () => mounted,
+      notes: () => _panelNotes.notes.notes,
+    );
+    _controls.lyrics = _lyrics;
+    _playing = ref.listenManual(nowPlayingViewModelProvider, (_, _) => _syncLyrics());
+    _syncLyrics();
+    _controls.addListener(_syncLyrics);
+    _lyrics.sheets.addListener(_syncBack);
     // Right clicks open the desktop menu at the pointer (YOI-93): the pointer's secondary presses are watched.
     ContextMenuOrigin.ensureInstalled();
     DesktopSearch.register(_search);
@@ -335,12 +391,17 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
     _releaseStrip();
     _controls.removeListener(_syncBack);
     _history.removeListener(_syncBack);
+    _controls.removeListener(_syncLyrics);
+    _lyrics.sheets.removeListener(_syncBack);
+    if (identical(_controls.lyrics, _lyrics)) _controls.lyrics = null;
     if (_controls.libraryFullScreen == _libraryFullScreen) {
       _controls.libraryFullScreen = DesktopShellControls._never;
       _controls.exitLibraryFullScreen = DesktopShellControls._nothing;
       _controls.libraryCrowdedOut = DesktopShellControls._never;
     }
     _back.dispose();
+    _playing.close();
+    _lyrics.dispose();
     _panelNotes.dispose();
     super.dispose();
   }
@@ -351,6 +412,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
   void _select(YoinSection section) => ref.read(shellSectionProvider.notifier).select(section);
 
   void _goHome() {
+    _closeSheet();
     _controls.focusOpen = false;
     _navigator?.popUntil((route) => route.isFirst);
     _select(YoinSection.home);
@@ -484,6 +546,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
   /// Puts the window's own sheet away, with what was opened from it (a song's sheet over the queue); whatever was up
   /// before it stays. True when it was in sight.
   bool _closeSheet() {
+    _controls.closePlayerSheets();
     final route = _sheet?.route;
     _sheet = null;
     final navigator = _navigator;
@@ -515,79 +578,89 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
     final topInset = captionActive ? caption.height : MediaQuery.viewPaddingOf(context).top;
     return DesktopShellScope(
       active: true,
-      child: ListenableBuilder(
-        listenable: Listenable.merge([_controls, _history]),
-        builder: (context, _) {
-          final depth = _history.stageDepth;
-          final fullScreen = section == YoinSection.library && depth == 0;
-          return DesktopShellFrame(
-            panelOpen: _controls.panelOpen && !_controls.focusOpen,
-            focusOpen: _controls.focusOpen,
-            libraryOpen: _controls.libraryOpen,
-            libraryWidth: _controls.libraryWidth,
-            libraryDragWidth: _controls.libraryDragWidth,
-            libraryFullScreen: fullScreen,
-            onLibraryDrag: _controls.dragLibrary,
-            onLibraryDragEnd: _controls.endLibraryDrag,
-            onLibraryToggle: _controls.toggleLibrary,
-            captionHeight: captionActive ? caption.height : 0,
-            captionButtonsCentre: captionActive ? caption.buttonsCentre : null,
-            captionEndInset: captionEnd,
-            titleRow: (context, insets) => ListenableBuilder(
-              listenable: _history,
-              builder: (context, _) => _TitleRow(
-                history: _history,
-                insets: insets,
-                dragArea: captionActive ? WindowCaptionDragArea(host: _caption!.host) : null,
-                onBack: () {
-                  final nav = _navigator;
-                  if (nav != null) unawaited(_history.back(nav));
-                },
-                onForward: () {
-                  final nav = _navigator;
-                  if (nav != null) _history.forward(nav);
-                },
-                onHome: _goHome,
-                onSearch: _search,
-                onShortcuts: _shortcuts,
-                onSettings: _settings,
-                searchField: (width) => DesktopSearchField(
-                  width: width,
-                  focusNode: _searchFocus,
-                  onOpen: _showSearchPage,
-                  onClose: _closeSearch,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ListenableBuilder(
+            listenable: Listenable.merge([_controls, _history]),
+            builder: (context, _) {
+              final depth = _history.stageDepth;
+              final fullScreen = section == YoinSection.library && depth == 0;
+              return DesktopShellFrame(
+                panelOpen: _controls.panelOpen && !_controls.focusOpen,
+                focusOpen: _controls.focusOpen,
+                libraryOpen: _controls.libraryOpen,
+                libraryWidth: _controls.libraryWidth,
+                libraryDragWidth: _controls.libraryDragWidth,
+                libraryFullScreen: fullScreen,
+                onLibraryDrag: _controls.dragLibrary,
+                onLibraryDragEnd: _controls.endLibraryDrag,
+                onLibraryToggle: _controls.toggleLibrary,
+                captionHeight: captionActive ? caption.height : 0,
+                captionButtonsCentre: captionActive ? caption.buttonsCentre : null,
+                captionEndInset: captionEnd,
+                titleRow: (context, insets) => ListenableBuilder(
+                  listenable: _history,
+                  builder: (context, _) => _TitleRow(
+                    history: _history,
+                    insets: insets,
+                    dragArea: captionActive ? WindowCaptionDragArea(host: _caption!.host) : null,
+                    onBack: () {
+                      final nav = _navigator;
+                      if (nav != null) unawaited(_history.back(nav));
+                    },
+                    onForward: () {
+                      final nav = _navigator;
+                      if (nav != null) _history.forward(nav);
+                    },
+                    onHome: _goHome,
+                    onSearch: _search,
+                    onShortcuts: _shortcuts,
+                    onSettings: _settings,
+                    searchField: (width) => DesktopSearchField(
+                      width: width,
+                      focusNode: _searchFocus,
+                      onOpen: _showSearchPage,
+                      onClose: _closeSearch,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            rail: _Rail(openKey: _openKey, onOpen: _openRail, onMenu: _railMenu, onExpand: _controls.toggleLibrary),
-            libraryPanel: _LibraryPanel(
-              openKey: _openKey,
-              onOpen: _openRail,
-              onMenu: _railMenu,
-              onFullScreen: _toggleLibraryFullScreen,
-              onCollapse: _controls.toggleLibrary,
-            ),
-            stage: (context, resting) => _Stage(
-              resting: resting,
-              onExitFullScreen: fullScreen ? _exitLibraryFullScreen : null,
-              child: widget.navigator,
-            ),
-            panel: DesktopNowPlayingPanel(
-              page: _controls.page,
-              onPageChange: (page) => _controls.page = page,
-              onClose: () => _controls.panelOpen = false,
-              writeRequest: _controls.writeRequest,
-              notes: _panelNotes,
-            ),
-            focus: (context, enter) => DesktopFocus(
-              enter: enter,
-              onExit: () => _controls.focusOpen = false,
-              captionEndInset: captionEnd,
-              topInset: topInset,
-            ),
-            bar: _Bar(controls: _controls, onQueue: _queue, onDevices: _devices),
-          );
-        },
+                rail: _Rail(openKey: _openKey, onOpen: _openRail, onMenu: _railMenu, onExpand: _controls.toggleLibrary),
+                libraryPanel: _LibraryPanel(
+                  openKey: _openKey,
+                  onOpen: _openRail,
+                  onMenu: _railMenu,
+                  onFullScreen: _toggleLibraryFullScreen,
+                  onCollapse: _controls.toggleLibrary,
+                ),
+                stage: (context, resting) => _Stage(
+                  resting: resting,
+                  onExitFullScreen: fullScreen ? _exitLibraryFullScreen : null,
+                  child: widget.navigator,
+                ),
+                panel: DesktopNowPlayingPanel(
+                  page: _controls.page,
+                  onPageChange: (page) => _controls.page = page,
+                  onClose: () => _controls.panelOpen = false,
+                  writeRequest: _controls.writeRequest,
+                  notes: _panelNotes,
+                  lyricTools: _lyrics,
+                ),
+                focus: (context, enter, bar) => DesktopFocus(
+                  enter: enter,
+                  bar: bar,
+                  lyricTools: _lyrics,
+                  onExit: () => _controls.focusOpen = false,
+                  captionEndInset: captionEnd,
+                  topInset: topInset,
+                ),
+                bar: _Bar(controls: _controls, onQueue: _queue, onDevices: _devices),
+              );
+            },
+          ),
+          // The lyrics search, the editor and the share sheet: over the rooms, Focus and the bar.
+          DesktopPlayerSheets(controller: _lyrics.sheets, topInset: topInset),
+        ],
       ),
     );
   }
@@ -871,6 +944,7 @@ Future<void> showDesktopShortcuts(BuildContext navigator) {
               Text(HomeBubbleTip.keyboardShortcuts.text(zh: zh), style: theme.textTheme.bodyMedium),
               const SizedBox(height: DesktopShellTokens.shortcutListGap),
               row('Ctrl L', strings.focus),
+              row('Ctrl T', NowPlayingStrings.of(context).cdTranslateLyrics),
               row('Ctrl N', strings.writeNote),
               row('Ctrl B', strings.libraryToggle),
             ],
