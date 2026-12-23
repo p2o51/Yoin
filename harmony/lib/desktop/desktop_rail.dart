@@ -700,13 +700,17 @@ class _RailCoverState extends State<_RailCover> with TickerProviderStateMixin {
                   ),
                   child: Row(
                     children: [
-                      Tooltip(
-                        message: item.title,
-                        preferBelow: false,
-                        child: AnimatedBuilder(
-                          animation: _lift.animation,
-                          builder: (context, child) => Transform.scale(scale: _lift.value, child: child),
-                          child: cover,
+                      // Beside the cover, never over its neighbour; an open rail has the name written already.
+                      TooltipVisibility(
+                        visible: !widget.expanded,
+                        child: Tooltip(
+                          message: item.title,
+                          positionDelegate: _besideCover,
+                          child: AnimatedBuilder(
+                            animation: _lift.animation,
+                            builder: (context, child) => Transform.scale(scale: _lift.value, child: child),
+                            child: cover,
+                          ),
                         ),
                       ),
                       if (widget.expanded) ...[
@@ -751,4 +755,16 @@ class _RailCoverState extends State<_RailCover> with TickerProviderStateMixin {
       ),
     );
   }
+}
+
+/// A cover's name to the right of it, at its middle (to the left where the right has no room).
+Offset _besideCover(TooltipPositionContext context) {
+  const gap = 8.0;
+  final reach = context.targetSize.width / 2 + gap;
+  final right = context.target.dx + reach;
+  final fits = right + context.tooltipSize.width <= context.overlaySize.width;
+  final x = fits ? right : context.target.dx - reach - context.tooltipSize.width;
+  final y = context.target.dy - context.tooltipSize.height / 2;
+  final lowest = context.overlaySize.height - context.tooltipSize.height;
+  return Offset(x < 0 ? 0 : x, y.clamp(0.0, lowest < 0 ? 0.0 : lowest));
 }

@@ -44,6 +44,7 @@ import '../../ui/component/desktop_input.dart';
 import '../../ui/component/spring_cross_fade.dart';
 import '../../ui/component/yoin_dropdown_menu.dart';
 import '../../ui/component/yoin_loading_indicator.dart';
+import '../../ui/navigation/pushed_page_ground.dart';
 import '../../ui/navigation/yoin_push_route.dart';
 import '../../settings/account_identity.dart';
 import '../copy/memory_copy.dart';
@@ -241,7 +242,7 @@ class _MemoryLedgerScreenState extends ConsumerState<MemoryLedgerScreen> with Ti
       });
     }
     return ChromeBarSuppression(
-      child: Scaffold(
+      child: PushedPageGround(color: settingsPageColor(colors), child: Scaffold(
         backgroundColor: settingsPageColor(colors),
         extendBodyBehindAppBar: true,
         appBar: _LedgerBar(
@@ -301,7 +302,7 @@ class _MemoryLedgerScreenState extends ConsumerState<MemoryLedgerScreen> with Ti
                   ),
                 ],
               ),
-      ),
+      ),),
     );
   }
 

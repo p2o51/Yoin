@@ -24,6 +24,7 @@ import '../settings/account_switch.dart';
 import '../shell/bar_suppression.dart';
 import '../ui/component/media_artwork.dart';
 import '../ui/component/spring_cross_fade.dart';
+import '../ui/navigation/pushed_page_ground.dart';
 import '../ui/navigation/yoin_push_route.dart';
 import 'inbox_actions.dart';
 import 'inbox_pane.dart';
@@ -142,7 +143,7 @@ class _InboxPlaylistPageState extends ConsumerState<InboxPlaylistPage> {
     }
     final match = profile == null ? null : repository.playlistMatch(widget.entryId, profile.id);
     return ChromeBarSuppression(
-      child: Scaffold(
+      child: PushedPageGround(color: colors.surface, child: Scaffold(
         appBar: AppBar(title: Text(entry.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
         body: ValueListenableBuilder<InboxPlaylistMatchProgress?>(
           valueListenable: matcher.active,
@@ -261,7 +262,7 @@ class _InboxPlaylistPageState extends ConsumerState<InboxPlaylistPage> {
             ],
           ),
         ),
-      ),
+      ),),
     );
   }
 }

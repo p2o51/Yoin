@@ -46,6 +46,7 @@ import '../../shell/desktop_shortcuts.dart' show openLibrarySearchShortcut;
 import '../../theme/motion.dart';
 import '../../ui/component/media_artwork.dart';
 import '../../ui/component/yoin_loading_indicator.dart';
+import '../../ui/navigation/pushed_page_ground.dart';
 import '../../ui/navigation/yoin_push_route.dart';
 import '../inbox_actions.dart';
 import '../inbox_pane.dart';
@@ -443,7 +444,7 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
     final profiles = ref.watch(inboxProfilesProvider).value ?? (const <Profile>[], null);
     final source = ref.watch(activeSourceProvider).value;
     return ChromeBarSuppression(
-      child: Scaffold(
+      child: PushedPageGround(color: colors.surface, child: Scaffold(
         backgroundColor: colors.surface,
         appBar: AppBar(
           title: Text(image == null ? '' : inboxImageName(s, image), maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -461,7 +462,7 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
                 ),
               )
             : _workbench(context, s, image, profiles, source),
-      ),
+      ),),
     );
   }
 

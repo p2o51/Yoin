@@ -142,6 +142,28 @@ void main() {
     await finishDesktopApp(tester, app);
   });
 
+  testWidgets('should_nameACoverBesideIt_and_onlyInTheRail', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    Finder tips(Finder area) => find.descendant(of: area, matching: find.byType(Tooltip));
+    bool shows(Finder tip) => TooltipVisibility.of(tester.element(tip));
+    final inRail = tips(_rail).evaluate().map((e) => e.widget as Tooltip).where((t) => t.positionDelegate != null);
+    expect(inRail, isNotEmpty);
+    // A cover 44 wide centred at (38, 60): the name starts right of it, level with its middle.
+    const place = TooltipPositionContext(
+      target: Offset(38, 60),
+      targetSize: Size(44, 44),
+      tooltipSize: Size(90, 24),
+      verticalOffset: 24,
+      overlaySize: Size(1280, 800),
+    );
+    expect(inRail.first.positionDelegate!(place), const Offset(68, 48));
+    final cover = find.byWidgetPredicate((w) => w is Tooltip && w.positionDelegate != null);
+    expect(shows(cover.first), isTrue);
+    await _openPanel(tester);
+    expect(shows(cover.first), isFalse, reason: 'the open Library has the name written beside the cover');
+    await finishDesktopApp(tester, app);
+  });
+
   testWidgets('should_glide_when_panelUnfolds', (tester) async {
     final app = await pumpDesktopApp(tester);
     await tester.tap(find.byKey(const ValueKey('desktop-rail-expand')));

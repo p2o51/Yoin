@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/ui/navigation/pushed_page_ground.dart';
 import 'package:yoin/ui/navigation/yoin_push_route.dart';
 
 void main() {
@@ -51,5 +52,16 @@ void main() {
     }
     expect(faded, isTrue);
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('should_coverTheGapBesideIt_when_aPageWithItsOwnGroundSlidesIn', (tester) async {
+    const ground = Color(0xFF123456);
+    await tester.pumpWidget(
+      const Center(child: SizedBox(width: 200, height: 100, child: PushedPageGround(color: ground, child: SizedBox.expand()))),
+    );
+    expect(
+      find.byType(PushedPageGround),
+      paints..rect(rect: const Rect.fromLTRB(-YoinPushRoute.travel, 0, 200 + YoinPushRoute.travel, 100), color: ground),
+    );
   });
 }
