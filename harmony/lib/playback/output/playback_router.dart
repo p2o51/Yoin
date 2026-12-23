@@ -90,7 +90,7 @@ final class OutputTransferException implements Exception {
 /// DlnaMedia3Player turns into ±1.
 const dlnaVolumeKeyStep = 1;
 
-class PlaybackRouter implements QueuePlaybackEngine, SystemLyricsMirror, OutputVolume {
+class PlaybackRouter implements QueuePlaybackEngine, SystemLyricsMirror, OutputVolume, SingPlayback {
   PlaybackRouter(
     this.native, {
     DlnaManager? dlna,
@@ -651,6 +651,26 @@ class PlaybackRouter implements QueuePlaybackEngine, SystemLyricsMirror, OutputV
   @override
   Future<void> setOutputVolume(double volume) => switch (native) {
     final OutputVolume output => output.setOutputVolume(volume),
+    _ => Future.value(),
+  };
+
+  /// Sing is this device's own player's: a renderer plays the file as it is, and it is on again when the queue comes
+  /// back here (SingController says so meanwhile).
+  @override
+  Future<bool> singSupported() => switch (native) {
+    final SingPlayback sing => sing.singSupported(),
+    _ => Future.value(false),
+  };
+
+  @override
+  Future<void> setSing({required bool on, required double gain}) => switch (native) {
+    final SingPlayback sing => sing.setSing(on: on, gain: gain),
+    _ => Future.value(),
+  };
+
+  @override
+  Future<void> setSingGain(double gain) => switch (native) {
+    final SingPlayback sing => sing.setSingGain(gain),
     _ => Future.value(),
   };
 
