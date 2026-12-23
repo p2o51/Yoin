@@ -23,7 +23,9 @@ enum NativeEvent {
   INTERRUPT = 8,
   DEVICE_GONE = 9,
   VOCALS = 10,
-  ERROR = 11
+  ERROR = 11,
+  JOINED = 12,
+  SKEW = 13
 }
 
 /**
@@ -37,8 +39,10 @@ export class NativeSingPlayer implements SingPlayer {
   private item: QueueItem | null = null;
   private current: string = 'idle';
   private startMs: number = 0;
+  private originMs: number = 0;
   private volume: number = 1;
   private vocalGain: number = 1;
+  private held: boolean = false;
 
   constructor(events: SingPlayerEvents, cacheDir: string) {
     this.events = events;
@@ -55,12 +59,16 @@ export class NativeSingPlayer implements SingPlayer {
 
   async setSource(item: QueueItem): Promise<void> {
     this.item = item;
-    this.startMs = 0;
     this.enter('initialized');
   }
 
-  startAt(ms: number): void {
+  startAt(ms: number, originMs: number): void {
     this.startMs = ms;
+    this.originMs = originMs;
+  }
+
+  hold(): void {
+    this.held = true;
   }
 
   /** Opens the source; 'prepared' follows, or an error. The renderer plays as music by itself. */
@@ -70,7 +78,13 @@ export class NativeSingPlayer implements SingPlayer {
       return;
     }
     const file = openLocal(item);
-    const source: NativeSource = { cacheDir: this.cacheDir, startMs: this.startMs, vocalGain: this.vocalGain };
+    const source: NativeSource = {
+      cacheDir: this.cacheDir,
+      startMs: this.startMs,
+      originMs: this.originMs,
+      vocalGain: this.vocalGain,
+      held: this.held
+    };
     if (file !== null) {
       source.fd = file.fd;
     } else if (item.viaCache()) {
@@ -112,6 +126,18 @@ export class NativeSingPlayer implements SingPlayer {
   seek(ms: number): void {
     if (this.player !== null) {
       sing.seek(this.player, ms);
+    }
+  }
+
+  seekFrom(ms: number, originMs: number): void {
+    if (this.player !== null) {
+      sing.seek(this.player, ms, originMs);
+    }
+  }
+
+  askSkew(ms: number): void {
+    if (this.player !== null) {
+      sing.askSkew(this.player, ms);
     }
   }
 
@@ -161,10 +187,48 @@ export class NativeSingPlayer implements SingPlayer {
     }
   }
 
+  join(line: number, fadeMs: number): void {
+    if (this.player !== null) {
+      sing.join(this.player, line, fadeMs);
+    }
+  }
+
+  letGo(): void {
+    this.held = false;
+    if (this.player !== null) {
+      sing.letGo(this.player);
+    }
+  }
+
+  fade(level: number, ms: number): void {
+    if (this.player !== null) {
+      sing.fade(this.player, level, ms);
+    }
+  }
+
+  shift(ms: number): void {
+    if (this.player !== null) {
+      sing.shift(this.player, ms);
+    }
+  }
+
+  measure(on: boolean): void {
+    if (this.player !== null) {
+      sing.measure(this.player, on);
+    }
+  }
+
+  line(): number {
+    return this.player !== null ? sing.line(this.player) : NaN;
+  }
+
   private async close(): Promise<void> {
     const player = this.player;
     this.player = null;
     this.item = null;
+    this.startMs = 0;
+    this.originMs = 0;
+    this.held = false;
     if (player !== null) {
       await sing.close(player);
     }
@@ -222,6 +286,13 @@ export class NativeSingPlayer implements SingPlayer {
         break;
       case NativeEvent.VOCALS:
         this.events.onVocals(a === 1);
+        break;
+      case NativeEvent.JOINED:
+        this.held = false;
+        this.events.onJoined(a);
+        break;
+      case NativeEvent.SKEW:
+        this.events.onSkew(a, text.length > 0 ? NaN : b / 1000);
         break;
       case NativeEvent.ERROR: {
         hilog.warn(DOMAIN, TAG, 'error %{public}d at %{public}s', a, text);

@@ -12,6 +12,10 @@ const FIRST_API = 22;
 export interface SingPlayerEvents extends EnginePlayerEvents {
   /** Whether the song's vocals can be turned down; false when the separation failed (the song itself plays on). */
   onVocals: (available: boolean) => void;
+  /** Held till now, it plays in step with the normal player and fades in; the system mixes the first of it in [ms]. */
+  onJoined: (ms: number) => void;
+  /** The answer to [SingPlayer.askSkew] for [ms]; NaN: it can't be told. */
+  onSkew: (ms: number, skew: number) => void;
 }
 
 /**
@@ -20,8 +24,35 @@ export interface SingPlayerEvents extends EnginePlayerEvents {
  * itself. The level holds across seeks and songs.
  */
 export interface SingPlayer extends EnginePlayer {
-  /** Where the next source starts, so it is prepared there and needs no seek. Before [prepareForMusic]. */
-  startAt(ms: number): void;
+  /**
+   * Where the next source starts, so it is prepared there and needs no seek; [originMs] is where the player whose place
+   * it takes last sought to. Before [prepareForMusic].
+   */
+  startAt(ms: number, originMs: number): void;
+  /** Goes to [ms]; [originMs] as in [startAt]. */
+  seekFrom(ms: number, originMs: number): void;
+  /**
+   * By how much the normal player, sent to [ms], will name its place later than this one (some files' times are a guess
+   * after a seek): onSkew answers.
+   */
+  askSkew(ms: number): void;
+  /** Played, the next source stays silent until [join] or [letGo]. Before [prepareForMusic]. */
+  hold(): void;
+  /**
+   * Held: starts exactly where the normal player is, as soon as it can, and fades in over [fadeMs]. [line] is the place
+   * in the song that is heard (ms) less the time (ms of the monotonic clock); it may be corrected until onJoined.
+   */
+  join(line: number, fadeMs: number): void;
+  /** Held no more, without joining. */
+  letGo(): void;
+  /** Everything heads for silence (0) or full (1) in a straight line. */
+  fade(level: number, ms: number): void;
+  /** Moves the song on (or back) by some ms, unheard, over some seconds. */
+  shift(ms: number): void;
+  /** Keeps [line] up to date; a held player does so by itself. */
+  measure(on: boolean): void;
+  /** Its own line, in the terms of [join]; NaN while it isn't known. */
+  line(): number;
   /** Sing on: the vocals glide from their own level down to [gain] (0–1). */
   cutIn(gain: number): void;
   /** Sing off: they glide back. */

@@ -1,0 +1,470 @@
+// Sing in the real PlaybackEngine, on the players of system.mjs: `node sing_session_test.mjs CASE`, from harmony/.
+import assert from 'node:assert/strict';
+import { app } from './hooks.mjs';
+import * as system from './system.mjs';
+
+const { habits, heard, interrupt, made, pass, until } = system;
+const { PlaybackEngine } = await import(app('playback/PlaybackEngine.ets'));
+const { QueueItem } = await import(app('playback/QueueItem.ets'));
+const { EnginePlayers } = await import(app('playback/EnginePlayer.ets'));
+
+const LEVEL = 0.12;
+
+function song(id, more = {}) {
+  const item = new QueueItem();
+  return Object.assign(item, { id, entryId: id, uri: `http://server/${id}`, durationMs: habits.songMs }, more);
+}
+
+class Rig {
+  states = [];
+  traces = [];
+  constructor() {
+    this.engine = new PlaybackEngine();
+    this.engine.addListener((s) => (this.last = s));
+    this.engine.addTraceListener((line) => this.traces.push(line));
+    this.engine.sing.addListener((s) => this.states.push(s));
+  }
+  get sing() {
+    return this.engine.sing.current();
+  }
+  get player() {
+    return made.sing.at(-1);
+  }
+  async start(items = [song('a'), song('b')], { repeat = 'all', at = 30000, play = true } = {}) {
+    assert.equal(await this.engine.equipSing('/cache'), true);
+    this.engine.setQueue(items, 0, at, play, repeat, false, 1);
+    await pass(1500);
+  }
+  async on() {
+    this.engine.sing.set(true, LEVEL);
+    await until(() => this.sing.state === 'on');
+    await pass(1200);
+  }
+  async off() {
+    const p = this.player;
+    this.engine.sing.set(false, LEVEL);
+    await until(() => p.closed, 40000);
+    await pass(300);
+  }
+}
+
+/** From `from` on, the song is heard all the time, once, and goes on evenly; answers how far apart two ever were. */
+function seamless(from, { level = 1, gap = 0 } = {}) {
+  let apart = 0;
+  let last = null;
+  let silent = 0;
+  for (const { at, parts } of heard) {
+    if (at < from) continue;
+    if (parts.length === 0) {
+      silent++;
+      assert.ok(silent <= gap, `silent at ${at - from} ms`);
+      last = null;
+      continue;
+    }
+    silent = 0;
+    const total = parts.reduce((sum, p) => sum + p.level, 0);
+    assert.ok(Math.abs(total - level) < level * 0.17, `${total} loud at ${at - from} ms`);
+    if (parts.length > 1) apart = Math.max(apart, Math.abs(parts[0].place - parts[1].place));
+    const lead = parts.reduce((a, b) => (b.level > a.level ? b : a));
+    if (last !== null && last.url === lead.url) {
+      assert.ok(Math.abs(lead.place - last.place - 1) < 2.5, `jumped by ${lead.place - last.place - 1} ms`);
+    }
+    last = lead;
+  }
+  assert.ok(apart < 2.5, `${apart} ms apart`);
+  return apart;
+}
+const parts = () => heard.at(-1).parts;
+
+const cases = {
+  async 'nothing happens without it'() {
+    const rig = new Rig();
+    await rig.start();
+    await pass(5000);
+    assert.equal(made.sing.length, 0);
+    assert.equal(rig.states.length, 0);
+    assert.equal(made.av.length, 1);
+  },
+
+  async 'comes on and goes off without a seam'() {
+    for (const [seekError, openMs] of [[45, 600], [-80, 1500], [-8, 300]]) {
+      habits.seekError = seekError;
+      habits.singOpenMs = openMs;
+      const rig = new Rig();
+      await rig.start();
+      const from = system.clock();
+      rig.engine.sing.set(true, LEVEL);
+      assert.equal(rig.sing.state, 'preparing');
+      await pass(200);
+      assert.equal(parts()[0].by, 'normal', 'the normal player goes on meanwhile');
+      await until(() => rig.sing.state === 'on');
+      await pass(3000);
+      assert.deepEqual(parts().map((p) => [p.by, p.vocals]), [['sing', LEVEL]]);
+      assert.equal(made.av.at(-1).state, 'idle');
+      seamless(from);
+      const progress = rig.states.map((s) => s.progress);
+      assert.deepEqual(progress, [...progress].sort((a, b) => a - b), 'progress only grows');
+
+      const back = system.clock();
+      const p = rig.player;
+      rig.engine.sing.set(false, LEVEL);
+      assert.equal(rig.sing.state, 'off', 'off at once');
+      assert.equal(p.gain, 1, 'and the vocals are back');
+      await until(() => p.closed, 40000);
+      await pass(500);
+      assert.deepEqual(parts().map((x) => [x.by, x.level]), [['normal', 1]]);
+      seamless(back);
+      assert.equal(rig.last.isPlaying, true);
+      rig.engine.release();
+      await pass(100);
+    }
+  },
+
+  async 'the normal player is slow, or never starts'() {
+    const rig = new Rig();
+    await rig.start();
+    const from = system.clock();
+    await rig.on();
+    // Slower to seek than it was given time for.
+    habits.seekMs = 1400;
+    await rig.off();
+    assert.equal(parts()[0].by, 'normal');
+    // The first one hangs: another try.
+    habits.seekMs = 50;
+    habits.hanging = 1;
+    await rig.on();
+    await rig.off();
+    assert.equal(parts()[0].by, 'normal');
+    // It always does: the Sing player keeps the song, and hands over to the next as ever.
+    await rig.on();
+    habits.hanging = 99;
+    rig.engine.sing.set(false, LEVEL);
+    await pass(12000);
+    assert.deepEqual(parts().map((x) => [x.by, x.vocals]), [['sing', 1]]);
+    assert.equal(rig.sing.state, 'off');
+    seamless(from);
+    habits.hanging = 0;
+    rig.engine.next();
+    await pass(800);
+    assert.equal(parts()[0].by, 'normal');
+  },
+
+  async 'a file whose times are a guess'() {
+    habits.skew = (origin) => (origin === 0 ? 0 : ((origin * 37) % 500) - 250);
+    const rig = new Rig();
+    await rig.start(undefined, { at: 41000 });
+    assert.equal(habits.skew(41000), -250);
+    const from = system.clock();
+    await rig.on();
+    await rig.off();
+    await rig.on();
+    seamless(from);
+    rig.engine.seekTo(77777);
+    await pass(1000);
+    const back = system.clock();
+    await rig.off();
+    seamless(back);
+    // Nobody can tell: the Sing player keeps the song, its vocals back.
+    await rig.on();
+    const p = rig.player;
+    const ask = system.default.askSkew;
+    system.default.askSkew = (q, ms) => q.emit(system.events.skew, ms, 0, 'unknown');
+    const kept = system.clock();
+    rig.engine.sing.set(false, LEVEL);
+    await pass(8000);
+    system.default.askSkew = ask;
+    assert.equal(p.closed, undefined);
+    assert.deepEqual(parts().map((x) => [x.by, x.vocals, x.level]), [['sing', 1, 1]]);
+    seamless(kept);
+    rig.engine.next();
+    await pass(500);
+    assert.equal(parts()[0].by, 'normal');
+  },
+
+  async 'stays on from song to song'() {
+    habits.songMs = 40000;
+    const rig = new Rig();
+    await rig.start();
+    await rig.on();
+    const first = rig.player;
+    await until(() => rig.last.currentId === 'b' && rig.last.isPlaying, 15000);
+    await pass(100);
+    assert.equal(first.closed, true);
+    assert.equal(parts()[0].by, 'normal', 'the next song starts on the normal player');
+    assert.equal(rig.sing.state, 'preparing');
+    await until(() => rig.sing.state === 'on');
+    assert.notEqual(rig.player, first);
+    assert.equal(rig.player.url, 'http://server/b');
+    // By hand too, forwards and back.
+    rig.engine.next();
+    assert.equal(rig.sing.state, 'preparing');
+    await until(() => rig.sing.state === 'on');
+    assert.equal(rig.last.currentId, 'a');
+    rig.engine.previous();
+    await until(() => rig.last.currentId === 'b' && rig.sing.state === 'on');
+    assert.equal(made.sing.filter((p) => !p.closed).length, 1);
+  },
+
+  async 'repeat one plays the song again'() {
+    habits.songMs = 40000;
+    const rig = new Rig();
+    await rig.start(undefined, { repeat: 'one' });
+    await rig.on();
+    await until(() => rig.last.repeatPlays === 1, 15000);
+    await pass(2000);
+    assert.deepEqual(parts().map((p) => [p.by, p.vocals]), [['sing', LEVEL]]);
+    assert.equal(rig.last.currentId, 'a');
+    assert.ok(rig.last.positionMs < 4000);
+    // Off with little of the song left: it plays out, then the normal player takes over in the next round.
+    rig.engine.seekTo(38000);
+    await pass(300);
+    await rig.off();
+    assert.equal(rig.last.repeatPlays, 2);
+    assert.equal(parts()[0].by, 'normal');
+    seamless(system.clock() - 1000);
+  },
+
+  async 'transport goes to the one that plays'() {
+    const rig = new Rig();
+    await rig.start();
+    await rig.on();
+    rig.engine.pause();
+    await pass(300);
+    assert.equal(rig.last.isPlaying, false);
+    assert.equal(parts().length, 0);
+    const stood = rig.last.positionMs;
+    rig.engine.play();
+    await pass(500);
+    assert.equal(rig.last.isPlaying, true);
+    assert.ok(Math.abs(rig.engine.snapshot().positionMs - stood) < 700);
+    rig.engine.seekTo(90000);
+    await pass(500);
+    assert.ok(parts()[0].place > 90000 && parts()[0].place < 90600);
+    rig.engine.setOutputVolume(0.5);
+    await pass(5);
+    assert.equal(parts()[0].level, 0.5);
+    rig.engine.setGains(new Map([['a', 0.8]]));
+    await pass(5);
+    assert.equal(parts()[0].level, 0.4);
+    rig.engine.sing.setGain(0.6);
+    await pass(5);
+    assert.equal(parts()[0].vocals, 0.6);
+    const back = system.clock();
+    await rig.off();
+    seamless(back, { level: 0.4 });
+    rig.engine.stop();
+    await pass(300);
+    assert.equal(parts().length, 0);
+    assert.equal(rig.last.index, -1);
+  },
+
+  async 'changes over in silence while paused'() {
+    const rig = new Rig();
+    await rig.start(undefined, { play: false });
+    rig.engine.sing.set(true, LEVEL);
+    await until(() => rig.sing.state === 'on');
+    assert.equal(heard.some((h) => h.parts.length > 0), false);
+    assert.equal(rig.last.isPlaying, false);
+    rig.engine.play();
+    await pass(300);
+    assert.deepEqual(parts().map((p) => p.by), ['sing']);
+    assert.ok(Math.abs(parts()[0].place - 30300) < 150, `${parts()[0].place}`);
+    rig.engine.pause();
+    await pass(300);
+    const stood = rig.last.positionMs;
+    await rig.off();
+    assert.equal(parts().length, 0);
+    rig.engine.play();
+    await pass(300);
+    assert.deepEqual(parts().map((p) => [p.by, p.level]), [['normal', 1]]);
+    assert.ok(Math.abs(parts()[0].place - stood) < 400);
+  },
+
+  async 'paused and sought while it prepares'() {
+    habits.singOpenMs = 1000;
+    const rig = new Rig();
+    await rig.start();
+    rig.engine.sing.set(true, LEVEL);
+    await pass(500);
+    rig.engine.pause();
+    await pass(100);
+    rig.engine.play();
+    await pass(600);
+    rig.engine.seekTo(100000);
+    const from = system.clock() + 1000;
+    await until(() => rig.sing.state === 'on');
+    await pass(1000);
+    assert.ok(parts()[0].place > 100000 && parts()[0].place < 106000);
+    assert.equal(parts()[0].by, 'sing');
+    seamless(from);
+  },
+
+  async 'sought and paused on the way off'() {
+    const rig = new Rig();
+    await rig.start();
+    await rig.on();
+    const p = rig.player;
+    rig.engine.sing.set(false, LEVEL);
+    await pass(900);
+    rig.engine.seekTo(120000);
+    await pass(400);
+    const from = system.clock();
+    await until(() => p.closed, 40000);
+    await pass(300);
+    assert.equal(parts()[0].by, 'normal');
+    assert.ok(parts()[0].place > 120000);
+    seamless(from);
+    await rig.on();
+    const q = rig.player;
+    rig.engine.sing.set(false, LEVEL);
+    await pass(800);
+    rig.engine.pause();
+    await until(() => q.closed);
+    assert.equal(parts().length, 0);
+    rig.engine.play();
+    await pass(400);
+    assert.deepEqual(parts().map((x) => [x.by, x.level]), [['normal', 1]]);
+  },
+
+  async 'on again before it was off'() {
+    const rig = new Rig();
+    await rig.start();
+    await rig.on();
+    const p = rig.player;
+    const from = system.clock();
+    rig.engine.sing.set(false, LEVEL);
+    await pass(1500);
+    rig.engine.sing.set(true, 0.3);
+    assert.equal(rig.sing.state, 'on');
+    await pass(3000);
+    assert.deepEqual(parts().map((x) => [x.by, x.vocals]), [['sing', 0.3]]);
+    assert.equal(rig.player, p, 'the same one goes on');
+    assert.equal(made.av.at(-1).state, 'idle');
+    seamless(from);
+    // And off before it was on.
+    await rig.off();
+    rig.engine.sing.set(true, LEVEL);
+    await pass(300);
+    rig.engine.sing.set(false, LEVEL);
+    await pass(3000);
+    assert.equal(rig.sing.state, 'off');
+    assert.equal(rig.player.closed, true);
+    assert.equal(parts()[0].by, 'normal');
+  },
+
+  async 'the next song comes in the middle of it'() {
+    const rig = new Rig();
+    await rig.start([song('a'), song('b'), song('c')]);
+    for (const wait of [100, 700, 1150, 1300]) {
+      rig.engine.sing.set(true, LEVEL);
+      await pass(wait);
+      rig.engine.next();
+      await until(() => rig.sing.state === 'on');
+      await pass(1000);
+      const left = rig.player;
+      rig.engine.sing.set(false, LEVEL);
+      await pass(wait * 3);
+      rig.engine.next();
+      await pass(2500);
+      assert.equal(left.closed, true);
+      assert.deepEqual(parts().map((x) => [x.by, x.level]), [['normal', 1]]);
+      assert.equal(parts()[0].url, `http://server/${rig.last.currentId}`);
+      assert.equal(made.av.filter((p) => p.state === 'playing').length, 1);
+    }
+  },
+
+  async 'a failure leaves the song alone'() {
+    const rig = new Rig();
+    habits.singBroken.add('http://server/a');
+    await rig.start();
+    const from = system.clock();
+    rig.engine.sing.set(true, LEVEL);
+    await pass(2000);
+    assert.deepEqual([rig.sing.state, rig.sing.reason, rig.sing.enabled, rig.sing.failures], ['failed', 'open', false, 1]);
+    seamless(from);
+    // Another try, and then it works.
+    habits.singBroken.clear();
+    await rig.on();
+    // It breaks while it plays: the normal player goes on from there.
+    const at = rig.engine.snapshot().positionMs;
+    rig.player.emit(system.events.error, -7, 0, 'read');
+    await pass(1500);
+    assert.deepEqual([rig.sing.state, rig.sing.reason, rig.sing.failures], ['failed', 'playback', 2]);
+    assert.equal(parts()[0].by, 'normal');
+    assert.ok(Math.abs(parts()[0].place - at - 1500) < 400);
+    assert.notEqual(rig.last.phase, 'error');
+    // The separation gives up: back to the normal player without a seam, and off.
+    await rig.on();
+    const back = system.clock();
+    const p = rig.player;
+    p.emit(system.events.vocals, 0);
+    await until(() => p.closed, 40000);
+    seamless(back);
+    assert.deepEqual([rig.sing.state, rig.sing.reason], ['failed', 'separation']);
+    rig.engine.next();
+    assert.equal(rig.sing.state, 'off', 'the next song has nothing to do with it');
+  },
+
+  async 'the stream cache goes away'() {
+    const cached = song('a', { cacheUri: 'http://127.0.0.1:1/a' });
+    const rig = new Rig();
+    await rig.start([cached, song('b')]);
+    await rig.on();
+    assert.equal(rig.player.url, 'http://127.0.0.1:1/a');
+    rig.player.emit(system.events.error, -7, 0, 'read');
+    await pass(1000);
+    assert.equal(parts()[0].by, 'normal');
+    assert.equal(rig.sing.state, 'preparing', 'Sing stays on');
+    await until(() => rig.sing.state === 'on');
+    assert.equal(rig.player.url, 'http://server/a');
+    assert.equal(rig.sing.failures, 0);
+  },
+
+  async 'another app and headphones'() {
+    const rig = new Rig();
+    await rig.start();
+    await rig.on();
+    interrupt(rig.player, 0, 2);
+    await pass(200);
+    assert.equal(rig.last.isPlaying, false);
+    interrupt(rig.player, 1, 1);
+    await pass(300);
+    assert.equal(rig.last.isPlaying, true);
+    interrupt(rig.player, 1, 4);
+    await pass(50);
+    assert.equal(parts()[0].level, 0.2);
+    interrupt(rig.player, 1, 5);
+    await pass(50);
+    assert.equal(parts()[0].level, 1);
+    rig.player.emit(9);
+    await pass(100);
+    assert.equal(rig.last.isPlaying, false);
+    assert.equal(rig.last.playWhenReady, false);
+    assert.equal(rig.sing.state, 'on');
+  },
+
+  async 'sources that have none'() {
+    EnginePlayers.register('yoin-am', async (events) => {
+      const p = await (await import(app('playback/EnginePlayer.ets'))).AvEnginePlayer.create(events);
+      return p;
+    });
+    const rig = new Rig();
+    await rig.start([song('x', { uri: 'yoin-am:1' }), song('b')]);
+    rig.engine.sing.set(true, LEVEL);
+    await pass(2000);
+    assert.deepEqual([rig.sing.state, rig.sing.reason], ['unavailable', 'provider']);
+    assert.equal(made.sing.length, 0);
+    rig.engine.next();
+    await until(() => rig.sing.state === 'on');
+    rig.engine.stop();
+    await pass(100);
+    assert.deepEqual([rig.sing.enabled, rig.sing.state, rig.sing.reason], [true, 'unavailable', 'noSource']);
+    assert.equal(rig.player.closed, true);
+  },
+};
+
+if (process.argv[2] === '--list') {
+  console.log(Object.keys(cases).join('\n'));
+} else {
+  await cases[process.argv[2]]();
+}
