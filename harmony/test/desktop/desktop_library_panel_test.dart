@@ -238,6 +238,44 @@ void main() {
     await finishDesktopApp(tester, app);
   });
 
+  testWidgets('should_makeRoomForTheLibrary_when_theWindowFitsOnlyOneSide', (tester) async {
+    final app = await pumpDesktopApp(tester, size: const Size(1045, 697));
+    final controls = _controls(tester);
+    controls.openPanel();
+    await desktopFrames(tester, 40);
+    expect(_libraryWidth(tester), DesktopShellTokens.railWidth);
+    // The rail's handle always opens it: the Now Playing panel gives way.
+    await _openPanel(tester);
+    expect(_libraryWidth(tester), greaterThanOrEqualTo(DesktopShellTokens.libraryMinOpen));
+    expect(controls.panelOpen, isFalse);
+    // Opening that one again folds the Library; Ctrl+B brings it back, with one press.
+    controls.openPanel();
+    await desktopFrames(tester, 40);
+    expect(_libraryWidth(tester), DesktopShellTokens.railWidth);
+    controls.toggleLibrary();
+    await desktopFrames(tester, 40);
+    expect(_libraryWidth(tester), greaterThanOrEqualTo(DesktopShellTokens.libraryMinOpen));
+    expect(controls.panelOpen, isFalse);
+    // So does dragging the gutter open.
+    controls.openPanel();
+    await desktopFrames(tester, 40);
+    await _dragGutter(tester, 220);
+    expect(_libraryWidth(tester), greaterThanOrEqualTo(DesktopShellTokens.libraryMinOpen));
+    expect(controls.panelOpen, isFalse);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_keepBothSides_when_theWindowHasRoom', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    final controls = _controls(tester);
+    controls.openPanel();
+    await desktopFrames(tester, 40);
+    await _openPanel(tester);
+    expect(_libraryWidth(tester), greaterThanOrEqualTo(DesktopShellTokens.libraryMinOpen));
+    expect(controls.panelOpen, isTrue);
+    await finishDesktopApp(tester, app);
+  });
+
   testWidgets('should_showAPageBesideThePanel_and_bringFullScreenBackOnBack', (tester) async {
     final app = await pumpDesktopApp(tester);
     await _openPanel(tester);
