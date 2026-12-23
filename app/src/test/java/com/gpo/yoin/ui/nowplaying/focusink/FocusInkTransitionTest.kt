@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying.focusink
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -157,7 +158,13 @@ class FocusInkTransitionTest {
             val g = focusStageGeometry(w, h, true, left, width, Float.NaN, Float.NaN, 40f, h - 90f, 300f, 300f)
             assertTrue("$w x $h: ${g.coverFull[2]} to ${g.frame.lyricX}", g.coverFull[2] <= g.frame.lyricX - FocusCoverLyricGap + 0.01f)
             // (its ink runs on past its edge: that ends before them too)
-            if (w / h <= 1.3f) assertTrue("$w x $h: the ink of ${g.coverFull[2]}", g.coverFull[2] * 1.13f <= g.frame.lyricX - 11.9f)
+            if (w / h <= 1.3f) {
+                assertTrue("$w x $h: the ink of ${g.coverFull[2]}", g.coverFull[2] * 1.13f <= g.frame.lyricX - 11.9f)
+                val reach = focusCoverReach(g.coverFull, g.layout, 0.4f, 1f)
+                assertEquals("$w x $h: whatever the edge does", g.frame.lyricX + 8f, reach[0] + reach[2], 0.01f)
+                // without lyrics there is nothing to end at
+                assertTrue(focusFloatingLayout(g.layout, 1f, floatArrayOf(1f, 0f, 0f, 0f)).inkEnd > 2f * w)
+            }
         }
         // from near-square to a tablet's shape the cover grows without a step
         var wide = focusStageGeometry(1000f, 800f, true, 520f, 440f, Float.NaN, Float.NaN, 40f, 710f, 300f, 300f)
@@ -197,6 +204,8 @@ class FocusInkTransitionTest {
         assertEquals(724f, g.frame.lyricX, 0f)
         assertEquals(-1f, g.layout.dir, 0f)
         assertTrue(g.layout.general)
+        val natural = focusCoverReach(g.coverFull, g.layout.copy(inkEnd = Float.POSITIVE_INFINITY), 0.4f, 1f)
+        assertArrayEquals("a tablet's ink runs as it did", natural, focusCoverReach(g.coverFull, g.layout, 0.4f, 1f), 0.01f)
         // A narrower tablet ends the cover before the lyrics.
         val tight = focusStageGeometry(1000f, 800f, true, 520f, 440f, Float.NaN, Float.NaN, 150f, 716f, 700f, 700f)
         assertEquals((530f - FocusCoverLyricGap / 2f) / 1.13f, tight.coverFull[2], 0.01f)

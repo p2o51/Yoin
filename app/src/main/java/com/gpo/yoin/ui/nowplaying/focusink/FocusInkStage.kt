@@ -166,6 +166,10 @@ class FocusInkHost {
     var aboutInk: FloatArray? = null
     var aboutInkShown = 0f
 
+    /** How long the fact beside a cover ([spine]) is as set (dp, up from the strip's foot), and how much of it shows. */
+    var spineInkLength = 0f
+    var spineInkShown = 0f
+
     /** The size (dp) of the line being sung: the title of a short window keeps under it. */
     var lyricTypeDp by mutableFloatStateOf(Float.NaN)
     var lyricsTop = Float.NaN

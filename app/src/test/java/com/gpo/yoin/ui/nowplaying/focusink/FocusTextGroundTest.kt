@@ -17,7 +17,7 @@ class FocusTextGroundTest {
     /** The shader's textGround at the middle of the type (its reach at 1), on [under]. */
     private fun carried(under: Rgb, paper: Rgb, ink: Rgb): Rgb {
         val need = focusTextNeed(ink)
-        val ground = focusPaperAt(paper, need * 1.4, dark = false)
+        val ground = focusPaperLit(paper, need * 1.4)
         fun lum(c: Rgb) = .2126 * c[0] * c[0] + .7152 * c[1] * c[1] + .0722 * c[2] * c[2]
         val top = focusGroundLum(need) * 1.3
         if (lum(under) >= top) return under
@@ -75,5 +75,35 @@ class FocusTextGroundTest {
         assertTrue(far.right > 1041f)
         assertNull(focusTextGround(Float.NaN, 560f, 617f, 180f, null, 0f, 841f, 1f, black))
         assertNotEquals(at(0f).signature(), at(.5f).signature())
+    }
+
+    @Test
+    fun should_carryTheFactsBesideTheCover_onlyWhileTheyShow() {
+        fun at(shown: Float, aside: FloatArray? = floatArrayOf(533f, 8f, 577f, 512f)) =
+            focusTextGround(24f, 740f, 800f, 300f, null, 0f, 701f, 1f, black, aside, shown)!!
+        assertArrayEquals(floatArrayOf(533f, 8f, 577f, 512f), at(1f).aside, 0f)
+        assertEquals(1f, at(1f).asideShown, 0f)
+        assertEquals(0f, at(1f, aside = null).asideShown, 0f)
+        assertNotEquals(at(0f).signature(), at(1f).signature())
+        assertNotEquals(at(1f).signature(), at(1f, aside = null).signature())
+    }
+
+    @Test
+    fun should_standUnderTheFactsOwnLetters_notTheWholeStrip() {
+        val strip = floatArrayOf(533f, 8f, 44f, 512f)
+        assertArrayEquals(floatArrayOf(546f, 430f, 564f, 500f), focusSpineInk(strip, 70f), 0f)
+        // one that pans is as long as the strip shows of it
+        assertEquals(28f, focusSpineInk(strip, 900f)[1], 0f)
+    }
+
+    @Test
+    fun should_lightAPaperInItsOwnHue() {
+        val ochre = doubleArrayOf(.715, .53, .261)
+        val lit = focusPaperLit(ochre, .38)
+        assertEquals(.38, relativeLuminance(lit), 0.002)
+        assertEquals(ochre[2] / ochre[0], lit[2] / lit[0], 1e-6)
+        // one that is light enough stays; one with a full channel thins
+        assertArrayEquals(doubleArrayOf(.9, .86, .78), focusPaperLit(doubleArrayOf(.9, .86, .78), .4), 1e-9)
+        assertEquals(.6, relativeLuminance(focusPaperLit(doubleArrayOf(1.0, .5, .4), .6)), 0.002)
     }
 }

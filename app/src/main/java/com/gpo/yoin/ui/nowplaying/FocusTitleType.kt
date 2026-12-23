@@ -59,16 +59,17 @@ internal fun Modifier.setAtScale(scale: Float): Modifier = if (scale == 1f) {
     }
 }
 
-/** The wider of the title and the artist, each on one line (px). */
+/** The wider of the title and the artist, each on one line (px); both and the gap where they stand [beside] each other. */
 @Composable
-internal fun rememberFocusTitleInk(title: String, titleStyle: TextStyle, artist: String, artistStyle: TextStyle, titleScale: Float = 1f): Float {
+internal fun rememberFocusTitleInk(title: String, titleStyle: TextStyle, artist: String, artistStyle: TextStyle, titleScale: Float = 1f, beside: Boolean = false): Float {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val widths = remember(title, titleStyle, artist, artistStyle, measurer, density) {
         fun width(text: String, style: TextStyle) = measurer.measure(text, style, softWrap = false, maxLines = 1).size.width.toFloat()
         width(title, titleStyle) to width(artist, artistStyle)
     }
-    return maxOf(widths.first * titleScale, widths.second)
+    val titleWidth = widths.first * titleScale
+    return if (beside) titleWidth + widths.second + with(density) { HeroOneLineGap.toPx() } else maxOf(titleWidth, widths.second)
 }
 
 /** Whether [artist] needs a second line in [width], and fits on two: 1, else 0 (one line, or too long for two). */

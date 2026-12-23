@@ -355,6 +355,8 @@ uniform vec3 uGround;
 uniform vec4 uText;
 uniform float uTextK;
 uniform vec4 uTextG;
+uniform vec4 uTextB;
+uniform float uTextBK;
 uniform vec4 uBed;        // px: the ink's bed under the lyrics (inkBed): starts, whole, how much, its edge's wander
 uniform vec2 uSubj;       // YOI-65: the right edge's place (share of the cover's width), its band's width ×
 uniform vec2 uScr;
@@ -434,13 +436,16 @@ vec3 sungGround(vec3 c, vec2 P) {
 // comes up through it to the luminance the type needs (uTextG.a). What was a little lighter ends a little lighter
 // still, so the ink keeps its shading; a light ground is untouched.
 vec3 textGround(vec3 c, vec2 P) {
-  if (uTextK <= .001) return c;
+  if (uTextK + uTextBK <= .001) return c;
   vec2 q = max(max(uText.xy - P, P - uText.zw), vec2(0.)) / uPx;
   q.x *= .34;
-  if (max(q.x, q.y) > 152.) return c;
+  // (the fact that stands beside a cover: a soft patch about its own letters, no strip down the cover's side)
+  vec2 qb = max(max(uTextB.xy - P, P - uTextB.zw), vec2(0.)) / uPx;
+  if (max(q.x, q.y) > 152. && max(qb.x, qb.y) > 200.) return c;
   float n = vn(P / uPx / 80. + vec2(23., 5.)) * .7 + vn(P / uPx / 31. + vec2(8., 17.)) * .3 - .5;
   float w = 1. - smoothstep(4., 104. + 92. * n, length(q));
-  w *= w * uTextK;
+  float wb = 1. - smoothstep(0., 150. + 100. * n, length(qb));
+  w = max(w * w * uTextK, wb * wb * uTextBK);
   if (w <= 0.) return c;
   c = clamp(c, 0., 1.);
   float lu = groundLum(c);
@@ -1004,6 +1009,8 @@ uniform vec3 uGround;
 uniform vec4 uText;
 uniform float uTextK;
 uniform vec4 uTextG;
+uniform vec4 uTextB;
+uniform float uTextBK;
 uniform float uDark;
 """ + FN_GROUND + FN_ENTRY + FN_DENS + FN_LIKE + """
 half4 main(float2 fc) {
@@ -1068,6 +1075,8 @@ uniform vec3 uGround;
 uniform vec4 uText;
 uniform float uTextK;
 uniform vec4 uTextG;
+uniform vec4 uTextB;
+uniform float uTextBK;
 uniform float uDark;
 uniform vec4 uCovX;
 uniform float uFlowK;

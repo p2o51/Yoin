@@ -73,6 +73,8 @@ data class FocusInkLayout(
     val flowTear: Float = 0f,
     /** The pool's readable zone: 0 by height (the phone), 1 by distance from the cover ([general]); eased between. */
     val layK: Float = if (general) 1f else 0f,
+    /** Where the cover's running ink ends at the right at the latest (dp): a near-square window's, at its lyrics. */
+    val inkEnd: Float = Float.POSITIVE_INFINITY,
 ) {
     companion object {
         /** The phone: cover full-bleed on top, only its bottom dissolves, the pool turns clockwise. */
@@ -361,12 +363,17 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         comp.f4("uText", 0f, 0f, 0f, 0f)
         comp.f4("uTextG", 1f, 1f, 1f, 0f)
         comp.f1("uTextK", 0f)
+        comp.f4("uTextB", 0f, 0f, 0f, 0f)
+        comp.f1("uTextBK", 0f)
     } else {
         val need = focusTextNeed(text.ink)
-        val ground = focusPaperAt(shown.water, need * FocusTextGroundHead, dark = false)
+        val ground = focusPaperLit(shown.water, need * FocusTextGroundHead)
         comp.f4("uText", text.left * dn, text.top * dn, text.right * dn, text.bottom * dn)
         comp.f4("uTextG", ground[0].toFloat(), ground[1].toFloat(), ground[2].toFloat(), focusGroundLum(need).toFloat())
         comp.f1("uTextK", text.shown * input.melt)
+        val aside = text.aside
+        comp.f4("uTextB", (aside?.get(0) ?: 0f) * dn, (aside?.get(1) ?: 0f) * dn, (aside?.get(2) ?: 0f) * dn, (aside?.get(3) ?: 0f) * dn)
+        comp.f1("uTextBK", if (aside == null) 0f else text.asideShown * input.melt)
     }
     focusEntryUniforms(input, comp)
     comp.f2("uCovShape", input.coverCorner, input.melt)
@@ -564,6 +571,21 @@ internal fun focusPaperAt(paper: Rgb, luminance: Double, dark: Boolean): Rgb {
     return at(high)
 }
 
+/** The [paper] lit up in its own hue to [luminance] (thinned on from where a channel is full): never paler ink than its own. */
+internal fun focusPaperLit(paper: Rgb, luminance: Double): Rgb {
+    val most = paper.max()
+    if (relativeLuminance(paper) >= luminance || most <= 0.0) return focusPaperAt(paper, luminance, dark = false)
+    var low = 1.0
+    var high = 1.0 / most
+    fun at(k: Double) = DoubleArray(3) { (paper[it] * k).coerceAtMost(1.0) }
+    if (relativeLuminance(at(high)) < luminance) return focusPaperAt(at(high), luminance, dark = false)
+    repeat(16) {
+        val mid = (low + high) / 2
+        if (relativeLuminance(at(mid)) < luminance) low = mid else high = mid
+    }
+    return at(high)
+}
+
 /** The bed is whole this far (dp) above its first line, and starts this much (dp) higher still. */
 private const val FocusBedMargin = 8f
 private const val FocusBedFeather = 30f
@@ -726,7 +748,9 @@ fun focusCoverReach(cover: FloatArray, layout: FocusInkLayout, fadeDepth: Float,
     val t = side * layout.edges[1]
     val r = side * layout.edges[2]
     val b = bottom * layout.edges[3]
-    return floatArrayOf(cover[0] - l - pad, cover[1] - t - pad, cover[2] + l + r + 2 * pad, cover[3] + t + b + 2 * pad)
+    // (never short of the cover itself)
+    val right = minOf(cover[0] + cover[2] + r + pad, maxOf(layout.inkEnd, cover[0] + cover[2] + pad))
+    return floatArrayOf(cover[0] - l - pad, cover[1] - t - pad, right - (cover[0] - l - pad), cover[3] + t + b + 2 * pad)
 }
 
 /**
@@ -750,6 +774,8 @@ fun focusFloatingLayout(base: FocusInkLayout, k: Float, edges: FloatArray = floa
         bleedReach = l(base.bleedReach, 1f),
         bleedSwirl = l(base.bleedSwirl, 1f),
         flowTear = l(base.flowTear, 0f),
+        // (no lyrics to end at: the ink runs free again well before the cover is on its own side)
+        inkEnd = base.inkEnd + 2000f * t,
     )
 }
 
@@ -849,6 +875,10 @@ const val FocusCoverLyricGap = 24f
 
 /** How far a cover's dissolving edge runs on past its rect in two columns, as a share of its side. */
 private const val FocusCoverInkRun = 0.13f
+
+/** A near-square window's running ink is gone this far (dp) into the lyrics (all but gone at their first letters). */
+private const val FocusCoverInkEnd = 8f
+private const val FocusCoverInkFree = 2000f
 
 /** Match the single column hero's actual margins, including narrow and inset windows. */
 internal fun focusPortraitAbout(left: Float, top: Float, width: Float): FloatArray? {
@@ -958,6 +988,7 @@ fun focusStageGeometry(
                 bleedReach = TwoColumnBleedReach,
                 bleedSwirl = TwoColumnBleedSwirl,
                 flowTear = TwoColumnFlowTear,
+                inkEnd = lyricX + FocusCoverInkEnd + (1f - square) * FocusCoverInkFree,
             ),
             frame = FocusLyricFrame(
                 winTop = top,

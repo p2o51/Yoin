@@ -2682,6 +2682,7 @@ private fun CompactPlayingContent(
                             .padding(horizontal = horizontalPadding)
                             .reportFocusTitle(
                                 focusInkHost, state, MaterialTheme.typography.displaySmall, MaterialTheme.typography.titleMedium,
+                                beside = budget.heroOneLine,
                             ),
                     )
 
@@ -4909,9 +4910,10 @@ private fun Modifier.reportFocusTitle(
     titleStyle: androidx.compose.ui.text.TextStyle,
     artistStyle: androidx.compose.ui.text.TextStyle,
     titleScale: Float = 1f,
+    beside: Boolean = false,
 ): Modifier {
     if (host == null) return this
-    val ink = rememberFocusTitleInk(state.songTitle, titleStyle, state.artist, artistStyle, titleScale)
+    val ink = rememberFocusTitleInk(state.songTitle, titleStyle, state.artist, artistStyle, titleScale, beside)
     return onGloballyPositioned { c ->
         val at = c.positionInRoot()
         host.titleTop = at.y
@@ -6394,7 +6396,7 @@ private fun Modifier.maxWidthFraction(fraction: Float): Modifier = layout { meas
 }
 
 /** The one-row hero: gap after the title; the artist takes at most this share. */
-private val HeroOneLineGap = 12.dp
+internal val HeroOneLineGap = 12.dp
 
 private const val HeroOneLineArtistShare = 0.4f
 
@@ -7281,6 +7283,18 @@ private fun FocusInkSpine(host: FocusInkHost, state: NowPlayingUiState.Playing, 
     val rect = host.spine ?: return
     val items = rememberNowPlayingSpineItems(state, aboutUiState, quality = false)
     if (items.isEmpty()) return
+    DisposableEffect(host) { onDispose { host.spineInkShown = 0f } }
+    var showing by remember(state.songId) { mutableIntStateOf(0) }
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = MaterialTheme.typography.labelLarge
+    val set = remember(items, showing, style, measurer, density) {
+        val item = items[showing.mod(items.size)]
+        val text = if (item.label.isEmpty()) item.value else item.label + "  " + item.value
+        measurer.measure(text, style, softWrap = false, maxLines = 1).size.width / density.density
+    }
+    // (the ground under it follows as the facts turn, over the effects spring)
+    val inkLength = animateFloatAsState(set, YoinMotion.defaultEffectsSpec(), label = "focusSpineInk")
     NowPlayingSpine(
         items = items,
         songKey = state.songId,
@@ -7293,7 +7307,10 @@ private fun FocusInkSpine(host: FocusInkHost, state: NowPlayingUiState.Playing, 
                 val p = ((host.stageProgress - FocusSpineFrom) / (1f - FocusSpineFrom)).coerceIn(0f, 1f)
                 // the centred composition (no lyrics) has no spine beside its cover (YOI-47)
                 alpha = if (host.poolActive) p * p * (3f - 2f * p) * host.lyricsLaid else 0f
+                host.spineInkShown = alpha
+                host.spineInkLength = inkLength.value
             },
+        onCurrent = { it?.let { index -> showing = index } },
     )
 }
 

@@ -4,12 +4,22 @@ import kotlin.math.max
 
 /**
  * The type the app sets over the ink (the title, the artist, the About facts; dp), how much of its ground shows, and
- * its faintest [ink]. The shader's textGround brings the paper's ink up under it where a cover's foot is too dark.
+ * its faintest [ink]; [aside] is the fact set up the side of a cover (left, top, right, bottom), showing by [asideShown]. The shader's textGround brings the paper's ink up under it where a cover's foot is too dark.
  */
-class FocusTextGround(val left: Float, val top: Float, val right: Float, val bottom: Float, val shown: Float, val ink: Rgb)
+class FocusTextGround(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val shown: Float,
+    val ink: Rgb,
+    val aside: FloatArray? = null,
+    val asideShown: Float = 0f,
+)
 
 internal fun FocusTextGround?.signature(): Int =
-    if (this == null) 0 else (((left.toBits() * 31 + top.toBits()) * 31 + right.toBits()) * 31 + bottom.toBits()) * 31 + shown.toBits()
+    if (this == null) 0 else (((left.toBits() * 31 + top.toBits()) * 31 + right.toBits()) * 31 + bottom.toBits()) * 31 +
+        shown.toBits() + (aside.contentHashCode() * 31 + asideShown.toBits()) * 31
 
 /**
  * The ground for a title's block at [left], [top], [bottom] (dp, stage-local) whose type is [width] wide, with the
@@ -26,6 +36,8 @@ internal fun focusTextGround(
     windowWidth: Float,
     shown: Float,
     ink: Rgb,
+    aside: FloatArray? = null,
+    asideShown: Float = 0f,
 ): FocusTextGround? {
     if (!(left + top + bottom + width).isFinite() || width <= 0f) return null
     val k = if (about == null) 0f else aboutShown.coerceIn(0f, 1f)
@@ -40,6 +52,8 @@ internal fun focusTextGround(
         bottom = bottom + FocusTextGroundOff,
         shown = shown,
         ink = ink,
+        aside = aside,
+        asideShown = if (aside == null) 0f else asideShown,
     )
 }
 
@@ -56,7 +70,19 @@ internal fun FocusInkHost.textGround(ink: Rgb, windowWidth: Float, dp: (Float, F
         windowWidth = windowWidth,
         shown = columnShown,
         ink = ink,
+        aside = spine?.let { focusSpineInk(it, spineInkLength) },
+        asideShown = spineInkShown,
     )
 }
+
+/** Where a fact [length] long stands in the strip [spine] (x y w h): up its middle from its foot, inside its end fades. */
+internal fun focusSpineInk(spine: FloatArray, length: Float): FloatArray {
+    val mid = spine[0] + spine[2] / 2f
+    val foot = spine[1] + spine[3] - FocusSpineEnd
+    return floatArrayOf(mid - FocusSpineHalfLine, maxOf(foot - length, spine[1] + FocusSpineEnd), mid + FocusSpineHalfLine, foot)
+}
+
+private const val FocusSpineEnd = 20f
+private const val FocusSpineHalfLine = 9f
 
 private const val FocusTextGroundOff = 1000f
