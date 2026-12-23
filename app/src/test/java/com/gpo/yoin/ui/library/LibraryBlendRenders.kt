@@ -282,7 +282,7 @@ class LibraryBlendRenders {
             coverArtUrlBuilder = null,
             libraryLayout = layout,
             onLibraryLayoutChange = {},
-            inbox = LibraryInboxSlot(chip = LibraryInboxChip(selected = false, onSelectedChange = {})) {},
+            inbox = LibraryInboxSlot(chip = LibraryInboxChip(selected = false, full = false, onSelectedChange = {}, onFullClick = {})) {},
             blend = slot(tab),
         )
     }
