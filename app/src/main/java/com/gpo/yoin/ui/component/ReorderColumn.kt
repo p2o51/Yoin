@@ -74,7 +74,7 @@ private val MaxReleaseSpeed = 1000.dp
 private const val FingerRestedMs = 40L
 
 /** Shifts glide in units of this many px, so the spring's own threshold (.01) ends them under half a pixel. */
-private const val GlideUnitPx = 50f
+private const val ReorderUnitPx = 50f
 
 /**
  * A short list whose rows are dragged into order: the landing's Home step and Settings' lyrics sources. Drag a
@@ -116,9 +116,9 @@ internal fun <K : Any> ReorderColumn(
     fun glide(shift: RowShift) {
         shift.job?.cancel()
         shift.job = scope.launch {
-            animate(shift.px / GlideUnitPx, 0f, shift.speed / GlideUnitPx, glideSpec) { value, speed ->
-                shift.px = value * GlideUnitPx
-                shift.speed = speed * GlideUnitPx
+            animate(shift.px / ReorderUnitPx, 0f, shift.speed / ReorderUnitPx, glideSpec) { value, speed ->
+                shift.px = value * ReorderUnitPx
+                shift.speed = speed * ReorderUnitPx
             }
             shift.speed = 0f
             if (landing === shift) landing = null
