@@ -18,6 +18,7 @@ import 'package:yoin/desktop/desktop_now_playing.dart';
 import 'package:yoin/desktop/desktop_shell_host.dart';
 import 'package:yoin/nowplaying/lyrics_logic.dart';
 import 'package:yoin/nowplaying/lyrics_sheets.dart';
+import 'package:yoin/nowplaying/lyrics_view.dart';
 import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/nowplaying/note_logic.dart';
 import 'package:yoin/nowplaying/share_sheet.dart';
@@ -422,6 +423,20 @@ void main() {
   });
 
   group('The list', () {
+    testWidgets('should_openOnTheTitleCardInThePanel_butNotBesideTheCoverInFocus', (tester) async {
+      final app = await _pump(tester);
+      final list = find.byType(LyricsView);
+      expect(list, findsOneWidget);
+      expect(find.descendant(of: list, matching: find.text('Satellites')), findsOneWidget);
+      expect(find.descendant(of: list, matching: find.text('The Meridians')), findsOneWidget);
+      _controls(tester).focusOpen = true;
+      await desktopFrames(tester, 60);
+      final beside = find.descendant(of: find.byType(DesktopFocus), matching: list);
+      expect(beside, findsOneWidget);
+      expect(find.descendant(of: beside, matching: find.text('Satellites')), findsNothing);
+      await finishDesktopApp(tester, app);
+    });
+
     testWidgets('should_offerRecenter_only_while_wheelScrolledAway', (tester) async {
       final app = await _pump(tester, lyrics: _lines(40));
       expect(find.byKey(_recenter), findsNothing);

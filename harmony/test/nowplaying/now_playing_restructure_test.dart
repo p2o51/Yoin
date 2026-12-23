@@ -295,9 +295,9 @@ void main() {
           tester.getRect(find.byKey(ValueKey('lyrics-tool-$k'))).left,
       ];
       expect(keys, orderedEquals([...keys]..sort()));
-      // No title card over the expanded lyrics: the title is under them already.
+      // The expanded list alone opens on the title card (YOI-48 took back 2026-11-27's "no card").
       final lists = tester.widgetList<LyricsView>(find.byType(LyricsView));
-      expect(lists.every((v) => v.title == null), isTrue);
+      expect(lists.every((v) => (v.title != null) == (v.mode == LyricsListMode.full)), isTrue);
     });
 
     testWidgets('should_hideTheRatingNumberAtRest_when_theBarIsShort', (tester) async {

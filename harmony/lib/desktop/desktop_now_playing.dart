@@ -214,6 +214,7 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
                             state: content,
                             clock: clock,
                             tools: widget.lyricTools,
+                            titleCard: true,
                             footFade: DesktopLyricToolsMetrics.listFade,
                           ),
                           Align(
@@ -266,7 +267,11 @@ class DesktopFollowingLyrics extends StatefulWidget {
     this.horizontalInset = 0,
     this.followScrub = true,
     this.footFade = 0,
+    this.titleCard = false,
   });
+
+  /// The list opens on the song's title card. Not in Focus, whose cover has the names under it.
+  final bool titleCard;
 
   /// Select mode, the follow flag and a line's menu.
   final DesktopLyricSession tools;
@@ -358,6 +363,8 @@ class _DesktopFollowingLyricsState extends State<DesktopFollowingLyrics> {
         songKey: state.songKey,
         clock: widget.clock,
         onSeek: ref.read(nowPlayingViewModelProvider.notifier).seekTo,
+        title: widget.titleCard ? state.track.title : null,
+        artist: widget.titleCard ? state.track.artist : null,
         autoFollow: _follow,
         upNext: state.upNext,
         durationMs: state.durationMs,
