@@ -125,6 +125,78 @@ final class ListMotionTests: XCTestCase {
         XCTAssertGreaterThan(time, Self.cut)
     }
 
+    // MARK: Reduce Motion: Library's order changes
+
+    /// How far the screen strays from its first and last frames laid over each other while [change] plays out:
+    /// little for things that fade where they are, more for anything that travels.
+    private func straying<C: View>(change: () -> Void, @ViewBuilder _ content: () -> C) async throws -> Double {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 800)
+        window.windowLevel = .alert + 1
+        window.rootViewController = UIHostingController(rootView: content())
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .seconds(1.5))
+        // Under the header's glass, whose light goes its own way.
+        func grid() -> [Double] { Array(pixels(shot(window)).dropFirst(390 * 260)).map(Double.init) }
+        let first = grid()
+        change()
+        var frames: [[Double]] = []
+        for _ in 0..<40 {
+            try await Task.sleep(for: .milliseconds(8))
+            frames.append(grid())
+        }
+        try await Task.sleep(for: .seconds(1))
+        let last = grid()
+        // Over the page's own colour, the one most of it is.
+        let page = Dictionary(grouping: last, by: { $0 }).max { $0.value.count < $1.value.count }?.key ?? 255
+        func dot(_ a: [Double], _ b: [Double]) -> Double { zip(a, b).reduce(0) { $0 + $1.0 * $1.1 } }
+        let out = first.map { $0 - page }, into = last.map { $0 - page }
+        let oo = dot(out, out), ii = dot(into, into), oi = dot(out, into)
+        let whole = oo + ii - 2 * oi
+        XCTAssertGreaterThan(whole, 100_000, "nothing changed on screen")
+        return frames.map { frame in
+            let now = frame.map { $0 - page }
+            // The two opacities that explain the frame best; what they leave is something elsewhere.
+            let no = dot(now, out), ni = dot(now, into), det = oo * ii - oi * oi
+            let x = (no * ii - ni * oi) / det, y = (ni * oo - no * oi) / det
+            return zip(now, zip(out, into)).reduce(0) { $0 + pow($1.0 - x * $1.1.0 - y * $1.1.1, 2) } / whole
+        }.max() ?? 0
+    }
+
+    private func reorderedLibrary(reduceMotion: Bool) async throws -> Double {
+        let memory = LibraryMemory.shared, before = memory.sorts
+        defer { memory.sorts = before }
+        memory.sorts[.all] = .recents
+        return try await straying(change: { memory.sorts[.all] = .alphabetical }) {
+            LibraryView().environment(AppModel()).environment(\._accessibilityReduceMotion, reduceMotion)
+        }
+    }
+
+    func test_should_fadeTheGridToItsNewOrder_when_motionIsReduced() async throws {
+        let glide = try await reorderedLibrary(reduceMotion: false)
+        let fade = try await reorderedLibrary(reduceMotion: true)
+        XCTAssertLessThan(fade, glide / 3)
+    }
+
+    func test_should_turnTheGrid_onlyWhenItsCellsChangePlaces() {
+        func laid(_ n: [Int]) -> LibraryCollection.Groups {
+            LibraryCollection.groups(n.map { i in
+                let album = MockLibrary.allAlbums[0]
+                return .song(PlaylistEntry(album: album, track: album.tracks[i]), index: i, favorite: false)
+            })
+        }
+        let turns = LibraryCollection.Turns()
+        XCTAssertEqual(turns.turn(for: laid([0, 1])), 0)
+        XCTAssertEqual(turns.turn(for: laid([0, 1])), 0)
+        XCTAssertEqual(turns.turn(for: laid([0, 1, 2])), 0, "the next page follows on")
+        XCTAssertEqual(turns.turn(for: laid([2, 0, 1])), 1)
+        XCTAssertEqual(turns.turn(for: laid([2, 1])), 2)
+        XCTAssertEqual(turns.turn(for: laid([])), 3)
+        XCTAssertEqual(turns.turn(for: laid([0])), 4, "the first ones come in together")
+    }
+
     // MARK: Rows that keep their identity
 
     func test_should_keepMobileDataItsOwnRow_when_wifiOpens() {
