@@ -58,6 +58,8 @@ final class CoverArtwork: @unchecked Sendable {
         var image: UIImage?
         var cardImage: UIImage?
         var colors: Colors?
+        /// The last try to load it got no image; false again once one lands.
+        var failed = false
         @ObservationIgnored var imageMaxPixel = 0
         @ObservationIgnored var lastUse = Date.distantPast
     }
@@ -164,6 +166,12 @@ final class CoverArtwork: @unchecked Sendable {
     /// The cover's colors once loaded (tracked: readers redraw when they land).
     func colors(_ ref: CoverRef) -> Colors? { slot(ref).colors }
 
+    /// The cover has no image and the last try to load one failed (tracked): a playlist shows its letter cover.
+    func failed(_ ref: CoverRef) -> Bool {
+        let slot = slot(ref)
+        return slot.failed && slot.image == nil
+    }
+
     /// The cover's image once loaded (tracked).
     func image(_ ref: CoverRef) -> UIImage? { slot(ref).image }
 
@@ -205,12 +213,17 @@ final class CoverArtwork: @unchecked Sendable {
         let targetMaxPixel = max(maxPixel, slot.imageMaxPixel)
         let innerTask = Task { @MainActor in
             defer { tasks[ref.key] = nil }
-            guard !Task.isCancelled,
-                  let result = await Self.fetch(ref, maxPixel: targetMaxPixel, needCardImage: needCardImage),
-                  !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return }
+            let fetched = await Self.fetch(ref, maxPixel: targetMaxPixel, needCardImage: needCardImage)
+            guard !Task.isCancelled else { return }
+            guard let result = fetched else {
+                if slot.image == nil, !slot.failed { slot.failed = true }
+                return
+            }
             let hadImage = slot.image != nil
             let hadColors = slot.colors != nil
             let applyImage = {
+                if slot.failed { slot.failed = false }
                 if slot.image == nil || result.maxPixel >= slot.imageMaxPixel {
                     slot.image = result.image
                     slot.imageMaxPixel = result.maxPixel
@@ -475,6 +488,8 @@ struct RemoteCover: View {
     var ref: CoverRef
     var placeholder: Color
     var maxPixel: Int = CoverArtwork.defaultMaxPixel
+    /// A playlist's name: its letter cover stands in when the image fails to load.
+    var letterName: String? = nil
 
     var body: some View {
         let image = CoverArtwork.shared.image(ref)
@@ -486,6 +501,8 @@ struct RemoteCover: View {
                         .resizable()
                         .scaledToFill()
                         .transition(.opacity)
+                } else if let letterName, CoverArtwork.shared.failed(ref) {
+                    LetterCoverFace(name: letterName).transition(.opacity)
                 }
             }
             .clipped()

@@ -435,6 +435,9 @@ class SubsonicClientTest {
         // Legacy server without owner/readonly → editable, ownership unknown.
         assertTrue(byId.getValue("pl4").canWrite)
         assertNull(byId.getValue("pl4").ownedByMe)
+        // No song count: the playlist's id still is its cover. No songs: no cover (the server's is a stock placeholder).
+        assertEquals("pl4", byId.getValue("pl4").coverArtId)
+        assertNull(byId.getValue("pl5").coverArtId)
     }
 
     @Test

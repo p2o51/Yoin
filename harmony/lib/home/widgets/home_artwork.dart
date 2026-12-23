@@ -13,7 +13,9 @@ import '../home_album_memory_mark.dart';
 import '../home_metrics.dart';
 import '../../ui/component/artwork_image.dart';
 import '../../ui/component/artwork_swap.dart';
+import '../../settings/account_identity.dart' show monogramOf;
 import '../../ui/component/cover_band_badges.dart';
+import '../../ui/component/letter_cover.dart';
 import '../home_ui_state.dart';
 import 'backdrop_shapes.dart';
 import 'cover_palette.dart';
@@ -57,9 +59,10 @@ IconData homeFallbackIcon(HomeCardKind kind) => switch (kind) {
 
 /// ExpressiveMediaArtwork: the type icon on surfaceContainerHighest (tonal
 /// elevation 1), the image coming in over it on the effects spring. A failed
-/// cover shows the icon while it retries ([ArtworkContent]). No border.
+/// cover shows the icon while it retries ([ArtworkContent]). A playlist shows its
+/// letter cover ([LetterCover] of [letterName]) in the icon's place. No border.
 class HomeArtwork extends StatelessWidget {
-  const HomeArtwork({super.key, required this.image, required this.kind, required this.size, this.radius = ShapeTokens.thumb, this.circle = false});
+  const HomeArtwork({super.key, required this.image, required this.kind, required this.size, this.radius = ShapeTokens.thumb, this.circle = false, this.letterName});
 
   final HomeCoverImage? image;
   final HomeCardKind kind;
@@ -67,16 +70,22 @@ class HomeArtwork extends StatelessWidget {
   final double radius;
   final bool circle;
 
+  /// The item's name, read for a playlist only (its letter cover).
+  final String? letterName;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final surface = ElevationOverlay.applySurfaceTint(colors.surfaceContainerHighest, colors.surfaceTint, HomeBackdropMetrics.tonalElevation);
+    final name = kind == HomeCardKind.playlist ? letterName : null;
     final content = ColoredBox(
       color: surface,
       child: ArtworkContent(
         url: image?.url,
         decodeWidth: image?.decodeWidth,
-        fallback: ArtworkFallbackIcon(homeFallbackIcon(kind), size: HomeBackdropMetrics.fallbackIcon),
+        fallback: name != null
+            ? LetterCover(name, glyph: homeFallbackIcon(kind))
+            : ArtworkFallbackIcon(homeFallbackIcon(kind), size: HomeBackdropMetrics.fallbackIcon),
       ),
     );
     return SizedBox.square(
@@ -96,7 +105,8 @@ class HomeArtwork extends StatelessWidget {
 /// base (fallback secondaryContainer), the cover at 72 % bottom-end on top.
 /// Pressing (an enclosing [ElasticPress]) morphs the shape toward the rounded
 /// Triangle on the Expressive fast spatial spring and presses the cover 0.97.
-/// Artists draw a bare full-size circle cover.
+/// Artists draw a bare full-size circle cover. A playlist with no artwork wears
+/// its letter cover, the shape behind it in that cover's backdrop colour.
 ///
 /// An album's kind ([kindTag], "EP" / "Single"), its [version] and its Explicit "E" ([explicit]) sit on the
 /// shape's band above the cover, never on the art ([CoverBandBadges], PR #343): the kind and the version as
@@ -116,7 +126,11 @@ class BackdropCover extends ConsumerWidget {
     this.pressMorph = true,
     this.bandOpacity,
     this.songId,
-  });
+    this.letterName,
+  }) : assert(kind != HomeCardKind.playlist || letterName != null, 'a playlist cover needs its name');
+
+  /// The item's name. Required for a playlist, whose letter cover it makes ([LetterCover]); unread otherwise.
+  final String? letterName;
 
   /// The song behind the cover: while it is the current one, the backdrop holds the rounded Triangle a press
   /// morphs to (YOI-72), so the playing cell stands out at a glance. Null: an album, a playlist, or a place
@@ -162,7 +176,11 @@ class BackdropCover extends ConsumerWidget {
     final playing = song != null && ref.watch(trackPlayStateProvider(song).select((s) => s.current));
     final artworkSide = size * HomeBackdropMetrics.artworkFraction;
     final image = resolveHomeCover(ref, context, cover, requestSize: requestSize, side: artworkSide);
-    final fallback = Theme.of(context).colorScheme.secondaryContainer;
+    final scheme = Theme.of(context).colorScheme;
+    // No artwork at all: the shape is the letter cover's own colour, not the palette's fallback.
+    final fallback = kind == HomeCardKind.playlist && image == null
+        ? LetterCoverColors.of(monogramOf(letterName ?? ''), scheme).backdrop
+        : scheme.secondaryContainer;
     // The shape and its cover break up as one print (a card around it takes them into its own).
     return SeamPrint(
       child: SizedBox.square(
@@ -201,7 +219,7 @@ class BackdropCover extends ConsumerWidget {
               alignment: AlignmentDirectional.bottomEnd,
               child: _PressedArtwork(
                 child: markAlbum == null && mark == null
-                    ? HomeArtwork(image: image, kind: kind, size: artworkSide)
+                    ? HomeArtwork(image: image, kind: kind, size: artworkSide, letterName: letterName)
                     : Stack(
                         clipBehavior: Clip.none,
                         children: [

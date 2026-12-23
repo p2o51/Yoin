@@ -248,6 +248,11 @@ enum HomeHistory {
                 album.title = r.title
                 album.artist = subtitle
             }
+            if r.entity == .playlist {
+                // No cover key: it had no artwork (the id it resolved to is not one), so its letter cover.
+                if (r.coverKey ?? "").isEmpty { album.palette.cover = nil }
+                album.palette.letterName = r.title
+            }
             out.append(ActivityPick(album: album, at: r.timestamp, entity: r.entity, entityId: r.entityId))
         }
         return out

@@ -152,7 +152,12 @@ class _InboxPlaylistPageState extends ConsumerState<InboxPlaylistPage> {
                 children: [
                   SizedBox.square(
                     dimension: 72,
-                    child: MediaArtwork(url: entry.artworkUrl, fallbackIcon: YoinSymbols.playlist, radius: 12),
+                    child: MediaArtwork(
+                      url: entry.artworkUrl,
+                      fallbackIcon: YoinSymbols.playlist,
+                      letterName: entry.title,
+                      radius: 12,
+                    ),
                   ),
                   const SizedBox(width: 16),
                   Expanded(

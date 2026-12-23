@@ -550,6 +550,7 @@ struct LibraryCover: View {
     /// cornerRadius + shadowPath instead of rasterizing custom `LibraryCoverShape` paths per cell.
     var settledSide: CGFloat? = nil
     var maxPixel: Int = CoverArtwork.gridMaxPixel
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if entity == .artist {
@@ -585,9 +586,10 @@ struct LibraryCover: View {
                     shape.fill(Yoin.surface).shadow(color: palette.a.opacity(0.22), radius: 8, y: 6)
                 }
         } else {
+            let shadow = LetterCover.shadow(palette, dark: colorScheme == .dark)
             art
                 .background {
-                    shape.fill(Yoin.surface).shadow(color: palette.a.opacity(0.22), radius: 8, y: 6)
+                    shape.fill(Yoin.surface).shadow(color: shadow.opacity(0.22), radius: 8, y: 6)
                 }
         }
     }

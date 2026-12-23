@@ -41,6 +41,7 @@ import androidx.graphics.shapes.RoundedPolygon
 import coil3.compose.AsyncImage
 import com.gpo.yoin.R
 import com.gpo.yoin.data.profile.ProviderKind
+import com.gpo.yoin.shared.library.YoinMonogram
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
@@ -132,24 +133,10 @@ internal fun assignAvatarShapes(profiles: List<Pair<String, Long>>): Map<String,
  * "陈" → "陈"), title-cased one code point to one. A leading service name is
  * skipped ("Spotify · 31x…" → "3"), so unnamed accounts don't all read the
  * service's initial. Empty when there is none (e.g. only emoji) — the avatar
- * then shows the service glyph instead.
+ * then shows the service glyph instead. The rule is :shared's, so iOS and the
+ * desktop read the same letter off a name.
  */
-internal fun monogramOf(title: String, serviceName: String? = null): String {
-    val name = serviceName
-        ?.takeIf { title.startsWith(it, ignoreCase = true) && title.length > it.length }
-        ?.let { title.substring(it.length) }
-        ?.takeIf { rest -> rest.any(Char::isLetterOrDigit) }
-        ?: title
-    var index = 0
-    while (index < name.length) {
-        val codePoint = name.codePointAt(index)
-        if (Character.isLetterOrDigit(codePoint)) {
-            return String(Character.toChars(Character.toTitleCase(codePoint)))
-        }
-        index += Character.charCount(codePoint)
-    }
-    return ""
-}
+internal fun monogramOf(title: String, serviceName: String? = null): String = YoinMonogram.of(title, serviceName)
 
 /**
  * The line under an account's name: service kind, then host. The service

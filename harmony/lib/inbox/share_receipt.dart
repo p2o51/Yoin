@@ -155,7 +155,12 @@ class ShareReceipt extends ConsumerWidget {
               dimension: 56,
               child: MediaArtwork(
                 url: kept.artworkUrl,
-                fallbackIcon: kept.kind == InboxKind.album ? YoinSymbols.album : YoinSymbols.musicNote,
+                fallbackIcon: switch (kept.kind) {
+                  InboxKind.album => YoinSymbols.album,
+                  InboxKind.playlist => YoinSymbols.playlist,
+                  _ => YoinSymbols.musicNote,
+                },
+                letterName: kept.kind == InboxKind.playlist ? kept.title ?? '' : null,
                 circle: kept.kind == InboxKind.song,
                 radius: 12,
               ),
