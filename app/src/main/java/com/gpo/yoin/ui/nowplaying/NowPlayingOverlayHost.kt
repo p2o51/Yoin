@@ -1051,7 +1051,7 @@ fun BoxScope.NowPlayingAccessories(
     }
 
     val keepSheet by viewModel.keepSheet.collectAsState()
-    keepSheet?.let { keep ->
+    SheetPresence(keepSheet) { keep ->
         TemporaryKeepSheet(keep = keep, onKeep = viewModel::keep, onDismiss = viewModel::closeKeep)
     }
 
@@ -1150,7 +1150,17 @@ private fun ShareSheetRequestHost(
     onMessage: (String) -> Unit,
     container: AppContainer,
 ) {
-    val request = host.request ?: return
+    SheetPresence(host.request) { request -> RequestedShareSheet(request, host, sources, onMessage, container) }
+}
+
+@Composable
+private fun RequestedShareSheet(
+    request: ShareRequest,
+    host: ShareSheetHost,
+    sources: ShareSources,
+    onMessage: (String) -> Unit,
+    container: AppContainer,
+) {
     val resources = LocalContext.current.resources
     // Frozen on the host when first read: a rotation redraws the same image, not the playhead's new line.
     val content = remember(request) {

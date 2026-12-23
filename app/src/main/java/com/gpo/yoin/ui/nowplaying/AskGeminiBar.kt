@@ -11,8 +11,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.InteractionSource
@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -67,13 +70,18 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.QuickPrompts
+import com.gpo.yoin.ui.component.heldWhile
 import com.gpo.yoin.ui.component.quickPromptsFor
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import androidx.graphics.shapes.RoundedPolygon
@@ -164,6 +172,15 @@ internal fun AskGeminiBar(
         }
     }
 
+    val quickPrompts = quickPromptsFor(asked)
+    val prompts = remember(nanoFollowUps, quickPrompts, asked) {
+        AboutFollowUpPrompt.mergeWithFallback(
+            suggested = nanoFollowUps,
+            fallback = quickPrompts,
+            asked = asked,
+        )
+    }
+
     val targetHeight = when (askState) {
         // 30% taller than idle still easily covers the hero above, and
         // both values land on a 4dp grid so vertical spacing agrees with
@@ -173,9 +190,14 @@ internal fun AskGeminiBar(
         AskBarState.Focused -> focusedHeight
         else -> AskBarRestHeight
     }
-    val animatedHeight by animateDpAsState(
+    // Read at layout only: the spring moves the bar without composing it again.
+    val barHeight = animateDpAsState(
         targetValue = targetHeight,
-        animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
+        animationSpec = if (LocalMotionProfile.current == MotionProfile.AdaptiveReduced) {
+            snap()
+        } else {
+            YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive)
+        },
         label = "askBarHeight",
     )
 
@@ -198,8 +220,7 @@ internal fun AskGeminiBar(
         modifier = modifier
             .then(attach.part(AskBarTag))
             .fillMaxWidth()
-            .height(animatedHeight)
-            .animateContentSize(),
+            .liveHeight { barHeight.value },
         shape = RoundedCornerShape(AskBarCornerRadius),
         // Tertiary, softened: the AI's own role. onTertiaryContainer gives
         // the "Ask <AI>" label enough contrast without fighting the title.
@@ -209,46 +230,89 @@ internal fun AskGeminiBar(
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
     ) {
-        when (askState) {
-            // One row for idle, asking and a failed ask: the leading circle stays put and turns into the
-            // loading indicator while the AI answers (and back).
-            is AskBarState.Idle,
-            is AskBarState.Loading,
-            is AskBarState.Error -> RestLayout(
-                message = (askState as? AskBarState.Error)?.message?.asString(),
-                loadingTitle = (askState as? AskBarState.Loading)?.title,
-                onTap = when (askState) {
-                    is AskBarState.Error -> onDismissError
-                    // Fire the state transition directly — don't try to
-                    // requestFocus on a FocusRequester that isn't
-                    // attached yet (it's scoped to the Focused layout
-                    // which hasn't composed). Once the state flips,
-                    // FocusedLayout's LaunchedEffect handles focusing.
-                    is AskBarState.Idle -> onFocus
-                    else -> null
-                },
-            )
-            AskBarState.Focused -> FocusedLayout(
-                draft = draft,
-                onDraftChange = { draft = it },
-                prompts = AboutFollowUpPrompt.mergeWithFallback(
-                    suggested = nanoFollowUps,
-                    fallback = quickPromptsFor(asked),
-                    asked = asked,
-                ),
-                focusRequester = focusRequester,
-                autoFocus = demo == null,
-                attachable = attachable,
-                attach = attach,
-                onSubmit = {
-                    val text = draft.text.trim()
-                    if (text.isNotEmpty()) {
-                        focusManager.clearFocus()
-                        onSubmit(text, attach.attached intersect attachable)
+        // The row and the open card trade places while the bar's height moves over them, both laid out at their
+        // own height from its top: nothing slides or squashes, and the words of one are gone before the other's come.
+        AnimatedContent(
+            targetState = askState is AskBarState.Focused,
+            transitionSpec = { YoinMotion.outThenIn(AskWordsMs) },
+            modifier = Modifier.fillMaxSize(),
+            label = "askBarContent",
+        ) { open ->
+            // The one on its way out keeps what it showed and takes no taps.
+            val live = open == (askState is AskBarState.Focused)
+            if (open) {
+                val held = heldWhile(live, focusedHeight)
+                // Tapped open again before it closed: the field is still here and takes the keyboard back.
+                var left by remember { mutableStateOf(false) }
+                var focused by remember { mutableStateOf(false) }
+                LaunchedEffect(live) {
+                    if (!live) {
+                        left = true
+                        attach.menuOpen = false
+                        // Only its own: a note may be being written by now.
+                        if (focused) focusManager.clearFocus()
+                    } else if (left && demo == null) {
+                        focusRequester.requestFocus()
                     }
-                },
-            )
+                }
+                FocusedLayout(
+                    draft = heldWhile(live, draft),
+                    onDraftChange = { if (live) draft = it },
+                    prompts = heldWhile(live, prompts),
+                    focusRequester = focusRequester,
+                    autoFocus = demo == null,
+                    attachable = heldWhile(live, attachable),
+                    attached = heldWhile(live, attach.attached intersect attachable),
+                    attach = attach,
+                    onSubmit = {
+                        val text = draft.text.trim()
+                        if (live && text.isNotEmpty()) {
+                            focusManager.clearFocus()
+                            onSubmit(text, attach.attached intersect attachable)
+                        }
+                    },
+                    modifier = Modifier
+                        .onFocusChanged { focused = it.hasFocus }
+                        .wrapContentHeight(Alignment.Top, unbounded = true)
+                        .liveHeight { maxOf(barHeight.value, held) }
+                        .then(if (live) Modifier else Modifier.retreatInput { 1f }),
+                )
+            } else {
+                // One row for idle, asking and a failed ask: the leading circle stays put and turns into the
+                // loading indicator while the AI answers (and back).
+                val shown = heldWhile(live, askState)
+                RestLayout(
+                    message = (shown as? AskBarState.Error)?.message?.asString(),
+                    loadingTitle = (shown as? AskBarState.Loading)?.title,
+                    onTap = when {
+                        !live -> null
+                        shown is AskBarState.Error -> onDismissError
+                        // Fire the state transition directly — don't try to
+                        // requestFocus on a FocusRequester that isn't
+                        // attached yet (it's scoped to the Focused layout
+                        // which hasn't composed). Once the state flips,
+                        // FocusedLayout's LaunchedEffect handles focusing.
+                        shown is AskBarState.Idle -> onFocus
+                        else -> null
+                    },
+                    modifier = Modifier
+                        .wrapContentHeight(Alignment.Top, unbounded = true)
+                        .height(AskBarRestHeight),
+                )
+            }
         }
+        // One mark for both, so it never fades: it only settles by the 2dp between their two layouts.
+        AskMark(
+            loading = askState is AskBarState.Loading,
+            modifier = Modifier
+                .wrapContentSize(Alignment.TopStart)
+                .offset {
+                    val opened = ((barHeight.value - AskBarRestHeight) / (focusedHeight - AskBarRestHeight).coerceAtLeast(1.dp))
+                        .coerceIn(0f, 1f)
+                    IntOffset(20.dp.roundToPx(), lerp((AskBarRestHeight - AskMarkSize) / 2, AskCardPadding, opened).roundToPx())
+                }
+                .testTag(AskMarkTag),
+        )
     }
 }
 
@@ -275,6 +339,12 @@ private val AskBarCornerRadius = 28.dp
 /** The bar at rest (a pill) and open for typing. */
 internal val AskBarRestHeight = 56.dp
 internal val AskBarFocusedHeight = 252.dp
+
+/** Above and below the open card's content. */
+private val AskCardPadding = 16.dp
+
+/** The bar's words changing for others in the same place: the old ones out, then the new ones in. */
+private const val AskWordsMs = YoinMotion.FILL_IN_PLACE_MS
 
 @Composable
 private fun RestLayout(
@@ -305,21 +375,35 @@ private fun RestLayout(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start,
     ) {
-        AskMark(loading = loadingTitle != null)
+        // The bar draws its mark over this row and the open card.
+        Spacer(modifier = Modifier.size(AskMarkSize))
         Spacer(modifier = Modifier.size(16.dp))
-        Text(
-            text = message ?: loadingTitle?.takeIf { it.isNotBlank() } ?: aiString(R.string.ai_ask_provider),
-            style = MaterialTheme.typography.titleMedium,
-            color = if (message != null) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.onTertiaryContainer
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        AnimatedContent(
+            targetState = RestLabel(
+                text = message ?: loadingTitle?.takeIf { it.isNotBlank() } ?: aiString(R.string.ai_ask_provider),
+                error = message != null,
+            ),
+            transitionSpec = { YoinMotion.outThenIn(AskWordsMs) },
+            contentAlignment = Alignment.CenterStart,
+            label = "askBarLabel",
+        ) { label ->
+            Text(
+                text = label.text,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (label.error) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
+
+/** What the row says; the colour goes with its words. */
+private data class RestLabel(val text: String, val error: Boolean)
 
 @Composable
 private fun FocusedLayout(
@@ -329,6 +413,7 @@ private fun FocusedLayout(
     focusRequester: FocusRequester,
     autoFocus: Boolean,
     attachable: Set<AskAttachment>,
+    attached: Set<AskAttachment>,
     attach: AskAttachState,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
@@ -342,10 +427,11 @@ private fun FocusedLayout(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(vertical = 16.dp),
+            .padding(vertical = AskCardPadding),
     ) {
         AskHeader(
             attachable = attachable,
+            attached = attached,
             attach = attach,
             modifier = Modifier.padding(horizontal = 20.dp),
         )
@@ -406,17 +492,17 @@ private fun FocusedLayout(
 @Composable
 private fun AskHeader(
     attachable: Set<AskAttachment>,
+    attached: Set<AskAttachment>,
     attach: AskAttachState,
     modifier: Modifier = Modifier,
 ) {
-    val attached = attach.attached intersect attachable
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(AskMarkSize),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AskMark(loading = false)
+        Spacer(modifier = Modifier.size(AskMarkSize))
         AskAttachment.entries.filter { it in attached }.forEach { item ->
             Spacer(modifier = Modifier.width(8.dp))
             AttachedChip(item = item, onRemove = { attach.attached = attached - item })
@@ -519,6 +605,7 @@ private val AskAttachment.icon: ImageVector
     }
 
 internal const val AskBarTag = "ask_bar"
+internal const val AskMarkTag = "ask_mark"
 internal const val AskAttachButtonTag = "ask_attach"
 internal fun askAttachOptionTag(item: AskAttachment) = "ask_attach_option_${item.name}"
 internal fun askAttachedChipTag(item: AskAttachment) = "ask_attached_${item.name}"
@@ -534,7 +621,7 @@ internal fun AboutUiState.askedQuestions(): List<String> =
  * AI answers (owner 2026-11-26: the circle back, no wand). The indicator's shape sequence starts on that very
  * circle, drawn at the circle's size, so the first frame of asking IS the resting circle and it morphs on
  * from there (Circle → Soft burst → Cookie → …, the official LoadingIndicator); when the answer lands the
- * indicator fades back into the circle on the effects spring.
+ * indicator fades away around the circle on the effects spring.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -548,8 +635,8 @@ internal fun AskMark(loading: Boolean, modifier: Modifier = Modifier) {
                     // The indicator's first frame is the circle itself: no fade in.
                     EnterTransition.None togetherWith ExitTransition.None
                 } else {
-                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                    // The circle is whole at once; what the indicator has outside it fades.
+                    EnterTransition.None togetherWith YoinMotion.fadeOut(role = YoinMotionRole.Standard)
                 } using null
             },
             contentAlignment = Alignment.Center,

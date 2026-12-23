@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.nowplaying
 
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.SheetPresence
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -154,12 +155,16 @@ private class CoverTapPoint {
 
 /**
  * The cover's song sheet ([TrackMenuSheet]) with a player group under the
- * song's own: Keep screen on. Composed only while [menu] is open.
+ * song's own: Keep screen on. Composed only while [menu] is open, or sliding away.
  */
 @Composable
 internal fun NowPlayingCoverMenu(songId: String, menu: CoverMenuState) {
     val host = menu.host ?: return
-    if (!menu.open) return
+    SheetPresence(menu.open) { CoverMenuSheet(songId, menu, host) }
+}
+
+@Composable
+private fun CoverMenuSheet(songId: String, menu: CoverMenuState, host: TrackMenuHost) {
     val context = LocalContext.current
     val keepScreenOn = rememberNowPlayingKeepScreenOn()
     val glowSignal = LocalNowPlayingTransportSignal.current

@@ -68,6 +68,7 @@ import com.gpo.yoin.ui.component.NoteSortMode
 import com.gpo.yoin.ui.component.NoteSortToggle
 import com.gpo.yoin.ui.component.NoteStampColumnWidth
 import com.gpo.yoin.ui.component.NoteTarget
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.currentAnchoredNoteId
 import com.gpo.yoin.ui.component.formatNoteDate
 import com.gpo.yoin.ui.component.formatNotePosition
@@ -198,10 +199,15 @@ fun NoteFullscreenPane(
             )
         }
     }
-    notes.firstOrNull { it.id == menuNoteId }?.let { note ->
+    val menuNote = notes.firstOrNull { it.id == menuNoteId }
+    // Deleted from its own sheet: forgotten here too, or Undo would bring the sheet back with the note.
+    LaunchedEffect(menuNote == null) { if (menuNote == null) menuNoteId = null }
+    // The song the menu was opened on: the sheet may still save as the next one starts.
+    val menuTarget = remember(menuNoteId) { current }
+    SheetPresence(menuNote?.let { it to menuTarget }) { (note, target) ->
         NoteMenuSheet(
             note = note,
-            target = current,
+            target = target,
             positionMs = positionMs,
             onSave = onSave,
             onDelete = onDelete,

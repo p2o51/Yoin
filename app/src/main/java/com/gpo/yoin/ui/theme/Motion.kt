@@ -577,18 +577,20 @@ object YoinMotion {
     )
 
     // The same clip on the vertical axis: content pinned to [expandFrom] / [shrinkTowards] (the top by
-    // default, so a row opening under a header unfolds downward).
+    // default, so a row opening under a header unfolds downward). [clip] false: only the room opens.
     fun expandVertically(
         role: YoinMotionRole,
         speed: YoinMotionSpeed = YoinMotionSpeed.Default,
         expressiveScheme: MotionScheme = expressiveMotionScheme,
         expandFrom: Alignment.Vertical = Alignment.Top,
+        clip: Boolean = true,
     ): EnterTransition = composeExpandVertically(
         animationSpec = spatialSpecForScheme(
             scheme = resolveScheme(role, expressiveScheme, standardMotionScheme),
             speed = speed,
         ),
         expandFrom = expandFrom,
+        clip = clip,
     )
 
     fun shrinkVertically(

@@ -8,10 +8,8 @@ import android.content.res.Resources
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
@@ -110,6 +108,7 @@ import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.RatingSlider
+import com.gpo.yoin.ui.component.rememberTogglePop
 import com.gpo.yoin.ui.component.ScoreEmblemAwardMode
 import com.gpo.yoin.ui.component.ScoreEmblemSurface
 import com.gpo.yoin.ui.component.TrackLibraryButton
@@ -668,21 +667,11 @@ private fun AlbumCircleToggle(
         label = "trackToggleInk",
     )
     // Same heart pop as Now Playing's FavoriteButton (the two toggle the same
-    // repository favorite): a short over-peak snap, then a spatial-spring
-    // settle. Peak is higher on the fill moment so it reads as a heart pop.
-    // Settle role pinned to Standard like NP's, not the page's Expressive.
-    var tapPulse by remember { mutableIntStateOf(0) }
-    val bounce = remember { Animatable(1f) }
-    val bounceSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
-    LaunchedEffect(tapPulse) {
-        if (tapPulse == 0) return@LaunchedEffect
-        val peak = if (active) 1.25f else 1.15f
-        bounce.animateTo(peak, tween(durationMillis = 90))
-        bounce.animateTo(1f, bounceSpec)
-    }
+    // repository favorite).
+    val pop = rememberTogglePop()
     IconButton(
         onClick = {
-            tapPulse++
+            pop.pop(filling = !active)
             if (active) haptics.performTick() else haptics.performConfirm()
             onToggle()
         },
@@ -695,8 +684,8 @@ private fun AlbumCircleToggle(
             modifier = Modifier
                 .size(28.dp)
                 .graphicsLayer {
-                    scaleX = bounce.value
-                    scaleY = bounce.value
+                    scaleX = pop.scale
+                    scaleY = pop.scale
                 }
                 .clip(CircleShape)
                 .background(container)

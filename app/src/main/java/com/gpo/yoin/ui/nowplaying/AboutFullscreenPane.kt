@@ -86,6 +86,7 @@ import com.gpo.yoin.data.model.LyricCredits
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.AboutHandOff
 import com.gpo.yoin.ui.component.AboutReveal
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.verticalEdgeFadeOnScroll
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -348,13 +349,15 @@ private fun ReadyContent(
     // pairs one song's row with the next song's album.
     val open = menuFor?.takeIf { (row, _) -> entries.any { it.aboutRef() == row.aboutRef() } }
     LaunchedEffect(open == null) { if (open == null) menuFor = null }
-    if (actions != null && open != null) {
-        AboutEntrySheet(
-            entry = open.first,
-            label = open.second,
-            actions = actions,
-            onDismissRequest = { menuFor = null },
-        )
+    if (actions != null) {
+        SheetPresence(open) { (entry, label) ->
+            AboutEntrySheet(
+                entry = entry,
+                label = label,
+                actions = actions,
+                onDismissRequest = { menuFor = null },
+            )
+        }
     }
 }
 

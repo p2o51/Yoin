@@ -4,8 +4,6 @@ import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
@@ -31,15 +29,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -76,7 +71,9 @@ import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
+import com.gpo.yoin.ui.component.StarGlyphIcon
 import com.gpo.yoin.ui.component.expressivePageSeamBackground
+import com.gpo.yoin.ui.component.rememberTogglePop
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
@@ -437,14 +434,9 @@ private fun ArtistFollowStar(
         animationSpec = YoinMotion.effectsSpring(),
         label = "artistFollowTint",
     )
-    var tapPulse by remember { mutableIntStateOf(0) }
-    val bounce = remember { Animatable(1f) }
-    val bounceSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
-    LaunchedEffect(tapPulse) {
-        if (tapPulse == 0) return@LaunchedEffect
-        bounce.animateTo(if (following) 1.25f else 1.15f, tween(durationMillis = 90))
-        bounce.animateTo(1f, bounceSpec)
-    }
+    val pop = rememberTogglePop()
+    // Until a tap, a change is only the page learning whether the artist is followed.
+    var tapped by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (showLabel) {
             AlbumSectionLabel(text = if (following) labels.second else labels.first)
@@ -452,19 +444,21 @@ private fun ArtistFollowStar(
         }
         IconButton(
             onClick = {
-                tapPulse++
+                tapped = true
+                pop.pop(filling = !following)
                 if (following) haptics.performTick() else haptics.performConfirm()
                 onToggle()
             },
             modifier = Modifier.handPointer(),
         ) {
-            Icon(
-                imageVector = if (following) YoinSymbols.StarFilled else YoinSymbols.Star,
+            StarGlyphIcon(
+                filled = following,
+                quiet = !tapped,
                 contentDescription = if (following) labels.second else labels.first,
                 tint = tint,
                 modifier = Modifier.graphicsLayer {
-                    scaleX = bounce.value
-                    scaleY = bounce.value
+                    scaleX = pop.scale
+                    scaleY = pop.scale
                 },
             )
         }

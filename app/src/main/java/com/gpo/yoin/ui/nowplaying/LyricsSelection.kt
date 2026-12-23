@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.shared.share.YoinShareCards
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -496,19 +497,20 @@ internal fun LyricsSelectionHost(
             if (snapshot != null) shareSheet.open(snapshot) else selection.closeShare()
         }
     }
-    val open = shareSheet.snapshot ?: return
-    sheet(
-        open,
-        {
-            shareSheet.close()
-            // The pick of the song it was made on is done; a newer song's is left alone.
-            if (selection.sharing) selection.exit()
-        },
-        {
-            shareSheet.close()
-            selection.closeShare()
-        },
-    )
+    SheetPresence(shareSheet.snapshot) { open ->
+        sheet(
+            open,
+            {
+                shareSheet.close()
+                // The pick of the song it was made on is done; a newer song's is left alone.
+                if (selection.sharing) selection.exit()
+            },
+            {
+                shareSheet.close()
+                selection.closeShare()
+            },
+        )
+    }
 }
 
 @Composable
