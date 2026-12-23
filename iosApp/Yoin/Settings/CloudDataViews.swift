@@ -79,6 +79,7 @@ struct CloudFilesView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var sync = CloudSync.shared
     @State private var devices: [CloudDeviceFilesSummary]?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded: Set<String> = []
     @State private var confirmRemove: CloudDeviceFilesSummary?
 
@@ -100,23 +101,29 @@ struct CloudFilesView: View {
                 ], style: Tokens.type.bodyLarge)
                 .padding(.horizontal, 8)
                 .padding(.bottom, 20)
+                .transition(.opacity)
 
                 if devices.isEmpty {
                     emptyPlaceholder(SyncCopy.s("settings_sync_no_data"))
+                        .transition(.opacity)
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
                         kit.group(String(localized: "Devices"), rows: devices.map { device in
                             AnyView(deviceRow(device))
-                        })
+                        }, ids: devices.map(\.deviceId))
                         kit.note("info", SyncCopy.s("settings_sync_files_footer"))
                     }
+                    .transition(.opacity)
                 }
             } else {
                 SyncProgressHero(app: s)
+                    .transition(.opacity)
             }
         } footer: {
             EmptyView()
         }
+        // A device removed closes up; the list comes in over the progress.
+        .animation(reduceMotion ? Yoin.effects : Yoin.spatial, value: devices?.map(\.deviceId))
         .task { await reload() }
         .alert("Remove \(confirmRemove?.deviceName ?? "") from sync?",
                isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } })) {

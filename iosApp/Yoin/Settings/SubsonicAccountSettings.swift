@@ -20,7 +20,7 @@ struct SubsonicAccountSettings: View {
     @State private var qualityOpen: QualityNetwork?
 
     /// Android Settings › Playback quality: one choice per network.
-    private enum QualityNetwork: Hashable {
+    enum QualityNetwork: Hashable {
         case wifi, mobile
         var title: String {
             switch self {
@@ -46,16 +46,25 @@ struct SubsonicAccountSettings: View {
         .animation(Yoin.effects, value: quality)
     }
 
-    private var qualityGroup: some View {
-        group(String(localized: "Stream quality")) {
-            var rows: [AnyView] = []
-            for network in [QualityNetwork.wifi, .mobile] {
-                rows.append(AnyView(qualityRow(network)))
-                if qualityOpen == network {
-                    rows += StreamQuality.companion.all.map { AnyView(qualityChoice($0, for: network)) }
-                }
+    /// A row of the quality group. Each keeps its own identity, so what is under an opened network slides down.
+    enum QualityRow: Hashable {
+        case network(QualityNetwork)
+        case choice(QualityNetwork, String)
+
+        static func rows(open: QualityNetwork?) -> [QualityRow] {
+            [QualityNetwork.wifi, .mobile].flatMap { network in
+                [.network(network)] + (open == network ? StreamQuality.companion.all.map { .choice(network, $0.key) } : [])
             }
-            return rows
+        }
+    }
+
+    private var qualityGroup: some View {
+        group(String(localized: "Stream quality"), ids: QualityRow.rows(open: qualityOpen)) { id in
+            switch id {
+            case .network(let network): qualityRow(network)
+            case .choice(let network, let key):
+                if let choice = StreamQuality.companion.all.first(where: { $0.key == key }) { qualityChoice(choice, for: network) }
+            }
         }
     }
 
@@ -76,8 +85,8 @@ struct SubsonicAccountSettings: View {
         let status = Self.spatialStatus(settingOn: s.spatializeMultichannel,
                                         outputSpatializes: SpatialAudioMonitor.shared.outputSpatializes)
         return VStack(alignment: .leading, spacing: 8) {
-            group(String(localized: "Spatial audio")) {
-                [AnyView(Toggle(isOn: Binding(get: { s.spatializeMultichannel },
+            group(String(localized: "Spatial audio"), ids: [0]) { _ in
+                Toggle(isOn: Binding(get: { s.spatializeMultichannel },
                                               set: { on in withAnimation(Yoin.effects) { s.spatializeMultichannel = on } })) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Spatialize 5.1 and 7.1 songs").yoinRole(Tokens.type.bodyLarge).foregroundStyle(app.onSurface)
@@ -89,7 +98,7 @@ struct SubsonicAccountSettings: View {
                 }
                 .tint(app.primary)
                 .padding(.horizontal, 16)
-                .padding(.vertical, 14))]
+                .padding(.vertical, 14)
             }
             Text("Only for songs that are 5.1 or 7.1 files, played as the original. Stereo songs aren't changed.")
                 .yoinRole(Tokens.type.bodyMedium).foregroundStyle(app.onSurfaceVariant)
@@ -178,7 +187,6 @@ struct SubsonicAccountSettings: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain).pointerHighlight()
-        .transition(.opacity.combined(with: .move(edge: .top)))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
@@ -190,15 +198,16 @@ struct SubsonicAccountSettings: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func group(_ title: String, rows: () -> [AnyView]) -> some View {
-        let items = rows()
-        return VStack(alignment: .leading, spacing: 8) {
+    private func group<ID: Hashable, Row: View>(_ title: String, ids: [ID],
+                                                @ViewBuilder content: @escaping (ID) -> Row) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             label(title)
             VStack(spacing: 2) {
-                ForEach(items.indices, id: \.self) { i in
-                    items[i]
+                ForEach(Array(ids.enumerated()), id: \.element) { i, id in
+                    content(id)
                         .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-                        .background(row, in: CloudSyncView.segment(i, items.count))
+                        .background(row, in: CloudSyncView.segment(i, ids.count))
+                        .transition(.opacity)
                 }
             }
         }
