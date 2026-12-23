@@ -52,8 +52,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Library's long-press (YOI-63), on a Spotify account: a playlist held raises its sheet (Share, Open in Spotify),
- * a tap beside it closes it; an album held raises its own, with 加入收件箱 first, and a tap on that puts it in the
+ * Library's long-press (YOI-63), on a Spotify account: a playlist held raises its sheet (置顶, Share, Open in Spotify),
+ * a tap beside it closes it; an album held raises its own, with 加入收件箱 too, and a tap on that puts it in the
  * Inbox: the sheet goes and the shell's snackbar says so. The real page, sheet body and snackbar.
  */
 @Composable
@@ -91,7 +91,7 @@ internal fun LibraryLongPressDemo(playing: Boolean) {
         delay(150)
         tap { open = false }
         delay(500)
-        // An album: the same, with the Inbox first.
+        // An album: the same, with the Inbox too.
         val albumCell = "libraryCell-album:${album.id}"
         moveTo(albumCell, fy = 0.35f)
         delay(200)
@@ -184,6 +184,7 @@ private fun BoxScope.DemoEntitySheet(
             is LibraryEntityMenuTarget.AlbumTarget -> target.album.name to target.album.artist
             is LibraryEntityMenuTarget.ArtistTarget -> target.artist.name to stringResource(R.string.library_kind_artist)
             is LibraryEntityMenuTarget.PlaylistTarget -> target.playlist.name to target.playlist.owner
+            is LibraryEntityMenuTarget.BlendTarget -> target.blend.title to null
         }
         Surface(
             shape = BottomSheetDefaults.ExpandedShape,
@@ -197,7 +198,8 @@ private fun BoxScope.DemoEntitySheet(
                     title = title,
                     subtitle = subtitle,
                     rows = listOfNotNull(
-                        EntityRow(inbox, YoinSymbols.WatchLater, onAddToInbox)
+                        EntityRow(stringResource(R.string.library_menu_pin), YoinSymbols.Pin) {},
+                        EntityRow(inbox, YoinSymbols.WatchLater, onClick = onAddToInbox)
                             .takeIf { target !is LibraryEntityMenuTarget.PlaylistTarget },
                         EntityRow(stringResource(R.string.track_menu_share), YoinSymbols.Share) {},
                         EntityRow(stringResource(R.string.detail_menu_open_spotify), YoinSymbols.Launch) {},

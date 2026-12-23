@@ -4,7 +4,7 @@
     <string name="home_tip_search_other_account_title">Search another account</string>
     <string name="home_tip_search_other_account">In Library search, tap your avatar and pick an account. The music keeps playing, and the account switches only when you leave search</string>
     <string name="home_tip_library_long_press_title">Hold an album, artist, or playlist</string>
-    <string name="home_tip_library_long_press">Share it or open it in Spotify or Apple Music. Albums and artists can go to the Inbox too</string>
+    <string name="home_tip_library_long_press">Pin it to the top, share it, or open it in Spotify or Apple Music. Albums and artists can go to the Inbox too</string>
     <string name="home_tip_cancel_seek_title">Cancel a seek</string>
     <string name="home_tip_cancel_seek">Drag the progress bar, slide up to the return mark and let go: the song stays where it was</string>
     <string name="home_tip_focus_gestures_title">Gestures in Focus</string>
