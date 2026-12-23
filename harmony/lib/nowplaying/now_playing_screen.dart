@@ -11,17 +11,14 @@ import 'package:flutter/rendering.dart'
         ContainerRenderObjectMixin,
         OverflowBoxFit,
         RenderBoxContainerDefaultsMixin;
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../app/providers.dart';
-import '../data/ai/ai_settings.dart';
 import '../data/memory/memory_store.dart';
 import '../data/model/model.dart';
 import '../detail/detail_routes.dart';
 import '../detail/scrapbook_focus.dart';
-import '../home/lyric_highlight_view_model.dart' show lyricHighlightKeeperProvider;
 import '../notes/note_mentions.dart' show NoteMentionLeave;
 import '../playback/keep_screen_on.dart';
 import '../playback/playback_context.dart';
@@ -58,14 +55,11 @@ import 'focus_idle.dart';
 import 'gemini_wash.dart';
 import 'haptics.dart';
 import 'lyric_halftone.dart';
+import 'lyric_actions.dart';
 import 'lyric_idle_hint.dart';
 import 'lyric_tools.dart';
 import 'lyrics_logic.dart';
-import 'lyrics_selection.dart';
-import 'lyrics_share.dart';
-import 'share_content.dart';
 import 'share_sheet.dart';
-import 'lyrics_sheets.dart';
 import 'lyrics_view.dart';
 import 'marquee.dart';
 import 'now_playing_explicit_line.dart';
@@ -217,12 +211,25 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
   /// The lyric tools: select mode, the auto-immersive idle count, Recenter's follow flag.
   late final LyricToolsController _tools = LyricToolsController(autoFollow: _autoFollow);
 
-  /// A lyrics action is running (a search result or the editor applying): the keys wait.
-  bool _lyricsBusy = false;
-
-  /// What select mode belongs to: a song change or a lyrics swap leaves it.
-  String? _toolsSong;
-  LyricsState? _toolsLyrics;
+  /// What the tools do (shared with the desktop shell).
+  late final LyricActions _lyricActions = LyricActions(
+    ref: ref,
+    tools: _tools,
+    context: () => context,
+    mounted: () => mounted,
+    notes: () => _notes.notes,
+    onReveal: _revealLyrics,
+    onGlow: _glowLines,
+    // Select mode lives on the expanded page (the two columns are always expanded).
+    onBeforeSelect: () {
+      final c = widget.controller;
+      if (c.stage != NowPlayingStage.expanded &&
+          c.frame.presentation != NowPlayingPresentation.dualPane &&
+          c.frame.presentation != NowPlayingPresentation.landscape) {
+        c.expandStage();
+      }
+    },
+  );
 
   /// The idle tools' slot collapsing (phone Expanded Lyrics page): 0 → 1 on the default spatial spring.
   late final SpringValue _toolsAway = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial);
@@ -303,6 +310,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     _focusIdle.addListener(_onIdle);
     _tools.addListener(_onTools);
     _tools.idle.addListener(_onToolsIdle);
+    _lyricActions.addListener(_onTools);
     _autoFollow.addListener(_onTools);
     _notes
       ..onSaved = _glowSaveNote
@@ -424,231 +432,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
   /// change, a lyrics swap, or the page leaving the screen.
   void _syncSelection(NowPlayingUiState state) {
     final c = widget.controller;
-    final song = state is NowPlayingContent ? state.songKey : null;
-    final lyrics = state is NowPlayingContent ? state.lyrics : null;
     final onScreen =
         _pageTarget == NowPlayingDetailPage.lyrics &&
         switch (c.frame.presentation) {
           NowPlayingPresentation.dualPane || NowPlayingPresentation.landscape => c.stage != NowPlayingStage.immersive,
           _ => c.stage == NowPlayingStage.expanded,
         };
-    final stale = song != _toolsSong || lyrics != _toolsLyrics || !onScreen;
-    _toolsSong = song;
-    _toolsLyrics = lyrics;
-    if (stale && _tools.selection.active) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _tools.selection.exit();
-      });
-    }
-  }
-
-  /// The lyric tools' actions for this song (LyricsTools).
-  LyricToolsActions _toolActions(NowPlayingUiState state) {
-    final content = state is NowPlayingContent ? state : null;
-    final sheet = content?.lyrics is LyricsReady ? (content!.lyrics as LyricsReady).sheet : LyricSheet.empty;
-    return LyricToolsActions(
-      hasLyrics: !sheet.isEmpty,
-      hasSyncedLyrics: sheet.isSynced,
-      busy: _lyricsBusy || (content?.translating ?? false),
-      translating: content?.translating ?? false,
-      onTranslate: _translateLyrics,
-      onSearch: (from) => _openLyricsSearch(content, from),
-      onEdit: () => _openLyricsEditor(sheet),
-      onCopy: () => _copyLyrics(content, sheet),
-      onShare: () => _shareLyrics(content, sheet),
-      // Select mode lives on the expanded page (the two columns are always expanded).
-      onBeforeSelect: () {
-        final c = widget.controller;
-        if (c.stage != NowPlayingStage.expanded &&
-            c.frame.presentation != NowPlayingPresentation.dualPane &&
-            c.frame.presentation != NowPlayingPresentation.landscape) {
-          c.expandStage();
-        }
-      },
-    );
-  }
-
-  /// Translate (Android onTranslateClick): the layer shown / hidden, or a
-  /// translation looked up; the outcome speaks in the snackbar as Android's
-  /// does. A later source's translation is offered with "Switch" (a Long
-  /// snackbar, NowPlayingAccessories' lyricsTranslationSwitchOffers).
-  Future<void> _translateLyrics() async {
-    final strings = NowPlayingStrings.of(context);
-    final vm = ref.read(nowPlayingViewModelProvider.notifier);
-    final playback = ref.read(playbackControllerProvider.notifier);
-    final outcome = await vm.translateLyrics();
-    if (!mounted) return;
-    switch (outcome) {
-      case LyricsTranslateDone():
-        _say(strings.msgLyricsTranslated);
-      case LyricsTranslateOffer(:final providerName):
-        playback.showMessage(
-          strings.msgTranslationAvailable(providerName),
-          actionLabel: strings.msgSwitch,
-          long: true,
-          onAction: () async {
-            final applied = await vm.applyTranslationSwitch();
-            if (applied != null) playback.showMessage(strings.msgLyricsTranslatedFrom(applied));
-          },
-        );
-      case LyricsTranslateAlreadyIn(:final language):
-        _say(strings.msgAlreadyLanguage(language));
-      case LyricsTranslateKeyMissing():
-        _say(strings.aiKeyMissing(AiServiceScope.read(context)));
-      case LyricsTranslateFailed(:final message):
-        _say(message);
-      case LyricsTranslateToggled() || LyricsTranslateIgnored():
-        break;
-    }
-  }
-
-  void _say(String text) => ref.read(playbackControllerProvider.notifier).showMessage(text);
-
-  Future<void> _runLyricsAction(Future<void> Function() action) async {
-    if (_lyricsBusy) return;
-    setState(() => _lyricsBusy = true);
-    try {
-      await action();
-    } finally {
-      if (mounted) setState(() => _lyricsBusy = false);
-    }
-  }
-
-  void _openLyricsSearch(NowPlayingContent? content, Rect? from) {
-    if (content == null) return;
-    final strings = NowPlayingStrings.of(context);
-    final query = lyricsSearchSeed(content.track.title, content.track.artist);
-    if (query.isEmpty) {
-      _say(strings.msgNeedTitleArtist);
-      return;
-    }
-    showLyricsSearch(
-      context,
-      from: from,
-      initialQuery: query,
-      onApply: (hit) async {
-        var applied = false;
-        await _runLyricsAction(() async {
-          applied = await ref
-              .read(nowPlayingViewModelProvider.notifier)
-              .applyLyrics(hit.lrc, provider: hit.providerName, providerSongId: hit.providerSongId);
-        });
-        if (!mounted) return applied;
-        if (applied) _revealLyrics();
-        _say(applied ? lyricsAppliedMessage(strings, hit.providerName) : strings.msgCouldntApply);
-        return applied;
-      },
-    );
-  }
-
-  Future<void> _openLyricsEditor(LyricSheet sheet) async {
-    final strings = NowPlayingStrings.of(context);
-    final text = await showLyricsEditor(context, initialText: editableLyricsText(sheet.rows));
-    if (text == null || !mounted) return;
-    var applied = false;
-    await _runLyricsAction(() async {
-      applied = await ref.read(nowPlayingViewModelProvider.notifier).applyLyrics(text);
-    });
-    if (!mounted) return;
-    if (applied) _revealLyrics();
-    _say(applied ? strings.msgLyricsApplied : strings.msgCouldntApply);
-  }
-
-  /// Copy: the picked lines in song order with the song's credit, then out of
-  /// select mode (LyricsTools onCopyClick). HarmonyOS shows no copy
-  /// confirmation of its own, so "Copied N lines" goes to the snackbar (as
-  /// Android does below 13).
-  Future<void> _copyLyrics(NowPlayingContent? content, LyricSheet sheet) async {
-    final selected = _tools.selection.selected;
-    final lines = selectedLyricLines(sheet.rows, selected);
-    if (content == null || lines.isEmpty) return;
-    final strings = NowPlayingStrings.of(context);
-    YoinHaptics.confirm();
-    _glowLines();
-    await Clipboard.setData(
-      ClipboardData(
-        text: lyricsClipboardText(
-          lines,
-          includeTranslation: content.showTranslation,
-          strings: strings,
-          songTitle: content.track.title,
-          artist: content.track.artist,
-          passageStarts: lyricPassageStarts(sheet.rows, selected),
-        ),
-      ),
-    );
-    if (!mounted) return;
-    _say(strings.lyricsCopied(lines.length));
-    _tools.selection.exit();
-  }
-
-  /// Share: the pick frozen into the share sheet (opened on 歌词); shared → out of select mode.
-  void _shareLyrics(NowPlayingContent? content, LyricSheet sheet) {
-    final selected = _tools.selection.selected;
-    final lines = selectedLyricLines(sheet.rows, selected);
-    if (content == null || lines.isEmpty) return;
-    final selection = _tools.selection;
-    _glowLines();
-    _openShare(
-      ShareRequest(
-        ShareTab.lyrics,
-        lyrics: shareLyricsPick(
-          lines,
-          lyricPassageStarts(sheet.rows, selected),
-          showTranslation: content.showTranslation,
-        ),
-      ),
-      onShared: selection.exit,
-    );
-  }
-
-  /// Share as image (Android ShareSheetRequestHost): the sheet on [request]'s
-  /// tab, with everything the song on show can share frozen now — the sheet
-  /// outlives a song change. Nothing opens when the song has nothing for that
-  /// tab. Saved or shared from 歌词: Home's Lyric Cards keep the lines as the
-  /// user's own pick.
-  void _openShare(ShareRequest request, {VoidCallback? onShared}) {
-    final state = ref.read(nowPlayingViewModelProvider);
-    if (state is! NowPlayingContent) return;
-    final track = state.track;
-    final lyrics = state.lyrics;
-    final about = ref.read(nowPlayingAboutProvider).about;
-    final content = nowPlayingShareContent(
-      track: track,
-      coverUrl: shareCoverUrl(ref.read(activeSourceProvider).value, track.coverArt),
-      durationMs: state.durationMs ?? (track.durationSec ?? 0) * 1000,
-      lyricRows: lyrics is LyricsReady ? lyrics.sheet.rows : const [],
-      showTranslation: state.showTranslation,
-      positionMs: ref.read(playheadClockProvider).positionMs(),
-      aboutEntries: about is AboutReady ? about.entries : const [],
-      credits: state.lyricCredits,
-      notes: _notes.notes,
-      strings: NowPlayingStrings.of(context),
-      aiProvider: ref.read(aiSettingsProvider).value?.provider ?? AiProvider.gemini,
-      lyrics: request.lyrics,
-      aboutFocus: request.aboutFocus,
-      noteId: request.noteId,
-    );
-    if (!content.has(request.tab)) return;
-    final keeper = ref.read(lyricHighlightKeeperProvider);
-    unawaited(
-      showShareSheet(
-        context,
-        content: content,
-        initialTab: request.tab,
-        onMessage: _say,
-        onShared: onShared,
-        onKept: () {
-          final pick = content.lyrics;
-          if (pick == null || pick.lines.isEmpty) return;
-          keeper.keepUserPick(
-            track: track,
-            lines: [for (final l in pick.lines) l.text],
-            startMs: pick.lines.first.startMs,
-          );
-        },
-      ),
-    );
+    _lyricActions.syncSelection(state, onScreen: onScreen);
   }
 
   /// The player's inner back levels the overlay controller asks first: the
@@ -716,6 +506,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     _tools.removeListener(_onTools);
     _tools.idle.removeListener(_onToolsIdle);
     _autoFollow.removeListener(_onTools);
+    _lyricActions.dispose();
     _tools.dispose();
     _toolsAway.dispose();
     _notes.removeListener(_onNotes);
@@ -936,7 +727,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     _trackIdle(state);
     _syncSelection(state);
     _trackToolsIdle(state);
-    _tools.actions = _toolActions(state);
+    _tools.actions = _lyricActions.actionsFor(state);
     ref.listen(memoryStoreProvider, (_, next) {
       final store = next.value;
       if (!next.hasValue || identical(store, _lastStore)) return;
@@ -1164,7 +955,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
       // A note's mention opens its page the way Go to album does: the player closes first.
       leave: (open) => _leaveTo(widget.controller, open),
       child: NowPlayingShareScope(
-        open: _openShare,
+        open: _lyricActions.openShare,
         child: NowPlayingSignalScope(
           signal: _signal,
           child: _PageLeapScope(leap: _leap, child: screen),
