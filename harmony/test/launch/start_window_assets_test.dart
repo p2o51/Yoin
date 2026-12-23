@@ -66,6 +66,29 @@ void main() {
     expect(module, contains(r'"icon": "$media:layered_image"'));
   });
 
+  // The process outlives its window while music plays: the next window has a new engine, and nothing of the last one.
+  test('should_startAfresh_when_reopenedInTheSameProcess', () {
+    final plugin = File('$_main/ets/yoin/window/WindowPlugin.ets').readAsStringSync();
+    final ability = File('$_main/ets/entryability/EntryAbility.ets').readAsStringSync();
+    String body(String source, String signature) {
+      final start = source.indexOf(signature);
+      expect(start, isNonNegative, reason: signature);
+      return source.substring(start, source.indexOf('\n  }\n', start));
+    }
+
+    // Its Dart has drawn nothing yet: the start window stays until this one says so.
+    expect(body(plugin, 'onAttachedToEngine('), contains('YoinStartWindow.expectRelease()'));
+    expect(body(plugin, 'static expectRelease('), contains('released = false'));
+    // Its title bar is still to be hidden.
+    expect(body(ability, 'onWindowStageDestroy('), contains('YoinWindowHost.detach()'));
+    final detach = body(plugin, 'static detach(');
+    expect(detach, contains('win = null'));
+    expect(detach, contains('active = false'));
+    expect(detach, contains("pending = deviceInfo.deviceType === '2in1'"));
+    // And the old engine's caption listener went with it.
+    expect(body(plugin, 'onDetachedFromEngine('), contains('YoinWindowHost.offChange('));
+  });
+
   for (final MapEntry(key: folder, value: dpr) in _densities.entries) {
     testWidgets('should_showTheAppsFlatMark_when_startWindowDraws_$folder', (tester) async {
       await tester.runAsync(() async {

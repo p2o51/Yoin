@@ -42,6 +42,7 @@ abstract final class LaunchSplash {
   static bool _homeReady = false;
   static bool _homeEmpty = false;
   static bool _covered = false;
+  static bool _undecided = false;
   static int _changes = 0;
   static LaunchMarkTarget? Function()? _mark;
 
@@ -54,6 +55,9 @@ abstract final class LaunchSplash {
   /// Something else opened over Home (the landing, Now Playing from a card, a shared link): no reason to hold.
   static bool get covered => _covered;
 
+  /// Whether the first-run landing opens is still being looked up: there is only a bare page below.
+  static bool get undecided => _undecided;
+
   /// Ticks when what is under the splash changes shape: the hold's quiet spell starts over.
   static int get changes => _changes;
 
@@ -61,6 +65,7 @@ abstract final class LaunchSplash {
     _homeReady = false;
     _homeEmpty = false;
     _covered = false;
+    _undecided = false;
     _mark = null;
     phase.value = LaunchPhase.waiting;
   }
@@ -80,6 +85,17 @@ abstract final class LaunchSplash {
     if (covers) _covered = true;
   }
 
+  static void onLandingUndecided() {
+    if (covers) _undecided = true;
+  }
+
+  /// The landing opens (then [onCovered] too) or the shell shows: its quiet spell starts here.
+  static void onLandingDecided() {
+    if (!_undecided) return;
+    _undecided = false;
+    onLayoutChanged();
+  }
+
   static void onLayoutChanged() {
     if (covers) _changes++;
   }
@@ -91,6 +107,18 @@ abstract final class LaunchSplash {
   }
 
   static LaunchMarkTarget? get mark => _mark?.call();
+
+  /// Runs [action] once the splash is on its way out; now, with none up.
+  static void afterHold(VoidCallback action) {
+    if (!covers) return action();
+    void once() {
+      if (covers) return;
+      phase.removeListener(once);
+      action();
+    }
+
+    phase.addListener(once);
+  }
 
   static void land() {
     if (covers) phase.value = LaunchPhase.landed;
@@ -105,6 +133,7 @@ abstract final class LaunchSplash {
     _homeReady = false;
     _homeEmpty = false;
     _covered = false;
+    _undecided = false;
     _mark = null;
     phase.value = LaunchPhase.idle;
   }

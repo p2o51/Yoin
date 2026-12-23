@@ -105,6 +105,7 @@ export default class EntryAbility extends FlutterAbility {
     this.windowContentLoaded = false
     this.shownWindow = null
     YoinStartWindow.unbind()
+    YoinWindowHost.detach()
     super.onWindowStageDestroy()
   }
 

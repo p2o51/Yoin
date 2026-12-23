@@ -50,6 +50,9 @@ export class YoinWindowHost {
 
   /** Called once the main window's content is loaded (EntryAbility). */
   static attach(win: window.Window, tries: number = 0): void {
+    if (tries > 0 && YoinWindowHost.win !== win) {
+      return; // Closed meanwhile.
+    }
     YoinWindowHost.win = win;
     if (deviceInfo.deviceType !== '2in1') {
       return;
@@ -74,6 +77,13 @@ export class YoinWindowHost {
       hilog.warn(DOMAIN, TAG, 'caption setup failed: %{public}s', JSON.stringify(e));
     }
     YoinWindowHost.notify();
+  }
+
+  /** The window went (the process may live on, playing): the next one starts with its title bar on again. */
+  static detach(): void {
+    YoinWindowHost.win = null;
+    YoinWindowHost.active = false;
+    YoinWindowHost.pending = deviceInfo.deviceType === '2in1';
   }
 
   /**
@@ -102,6 +112,10 @@ export class YoinWindowHost {
 
   static onChange(listener: () => void): void {
     YoinWindowHost.listeners.push(listener);
+  }
+
+  static offChange(listener: () => void): void {
+    YoinWindowHost.listeners = YoinWindowHost.listeners.filter((l) => l !== listener);
   }
 
   private static notify(): void {
@@ -223,6 +237,7 @@ export class YoinWindowHost {
  */
 export class YoinStartWindow {
   private static stage: window.WindowStage | null = null;
+  /** The running engine's launch splash has been on screen. */
   private static released = false;
 
   /** A window stage was made: its start window is up. */
@@ -234,7 +249,12 @@ export class YoinStartWindow {
     YoinStartWindow.stage = null;
   }
 
-  /** The window shows. With Dart long running (a second window stage) nobody will ask: give it a frame or two. */
+  /** A new engine: its Dart has drawn nothing yet, whatever an earlier one in this process did. */
+  static expectRelease(): void {
+    YoinStartWindow.released = false;
+  }
+
+  /** The window shows. With the same Dart long running (a second window stage) nobody will ask: give it a frame or two. */
   static onShown(): void {
     if (YoinStartWindow.released) {
       setTimeout(() => YoinStartWindow.remove(), RETRY_MS * 3);
@@ -278,6 +298,9 @@ export class YoinStartWindow {
 
 export default class YoinWindowPlugin implements FlutterPlugin, MethodCallHandler {
   private channel: MethodChannel | null = null;
+  private readonly captionChanged = (): void => {
+    this.channel?.invokeMethod('captionChanged', YoinWindowHost.caption());
+  };
 
   getUniqueClassName(): string {
     return 'YoinWindowPlugin';
@@ -286,10 +309,12 @@ export default class YoinWindowPlugin implements FlutterPlugin, MethodCallHandle
   onAttachedToEngine(binding: FlutterPluginBinding): void {
     this.channel = new MethodChannel(binding.getBinaryMessenger(), CHANNEL);
     this.channel.setMethodCallHandler(this);
-    YoinWindowHost.onChange(() => this.channel?.invokeMethod('captionChanged', YoinWindowHost.caption()));
+    YoinWindowHost.onChange(this.captionChanged);
+    YoinStartWindow.expectRelease();
   }
 
   onDetachedFromEngine(binding: FlutterPluginBinding): void {
+    YoinWindowHost.offChange(this.captionChanged);
     this.channel?.setMethodCallHandler(null);
     this.channel = null;
   }

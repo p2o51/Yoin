@@ -92,13 +92,15 @@ class _LaunchSplashOverlayState extends State<LaunchSplashOverlay> with SingleTi
 
   void _hold(Duration now) {
     final late = now >= LaunchTokens.holdLimit;
-    if (_captionPending && !late) {
+    // In time for the start window to be gone by the limit.
+    final lastCall = now >= LaunchTokens.holdLimit - LaunchTokens.startWindowFade;
+    if (_captionPending && !lastCall) {
       _settledFrames = 0;
       return;
     }
     // The window has its form; two frames on, what it shows now is drawn in it.
     _settledFrames++;
-    if (_releasedAt == null && (_settledFrames > 2 || late)) {
+    if (_releasedAt == null && (_settledFrames > 2 || lastCall)) {
       _releasedAt = now;
       unawaited(widget.startWindow.release());
     }
@@ -113,10 +115,13 @@ class _LaunchSplashOverlayState extends State<LaunchSplashOverlay> with SingleTi
       _quietSince = now;
     }
     final released = _releasedAt;
-    if (released == null) return;
-    final built =
-        ready != null && now - _quietSince >= LaunchTokens.quiet && now - released >= LaunchTokens.startWindowFade;
-    if (!late && !built && !LaunchSplash.covered) return;
+    // While the start window may still be fading over ours, ours stands still: moving, it would show double.
+    if (released == null || now - released < LaunchTokens.startWindowFade) return;
+    if (!late) {
+      if (_captionPending || LaunchSplash.undecided) return;
+      final built = ready != null && now - _quietSince >= LaunchTokens.quiet;
+      if (!built && !LaunchSplash.covered) return;
+    }
     _begin(now);
   }
 

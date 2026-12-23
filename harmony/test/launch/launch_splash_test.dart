@@ -20,6 +20,8 @@ import 'package:yoin/desktop/desktop_shell_host.dart';
 import 'package:yoin/home/home_greeting_intro.dart';
 import 'package:yoin/home/home_screen.dart';
 import 'package:yoin/home/home_view_model.dart';
+import 'package:yoin/landing/landing_mascot.dart';
+import 'package:yoin/landing/landing_screen.dart';
 import 'package:yoin/landing/landing_store.dart';
 import 'package:yoin/launch/launch_splash.dart';
 import 'package:yoin/launch/launch_splash_overlay.dart';
@@ -47,6 +49,17 @@ final class _SlowSource extends HomeFakeSource {
   Future<List<Playlist>> getPlaylists() => open.then((_) => super.getPlaylists());
   @override
   Future<Starred> getStarred() => open.then((_) => super.getStarred());
+}
+
+/// Its answer comes once [read] completes.
+final class _SlowLandingStore implements LandingStore {
+  _SlowLandingStore(this.read);
+  final Future<void> read;
+
+  @override
+  Future<bool> isDone() => read.then((_) => false);
+  @override
+  Future<void> markDone() async {}
 }
 
 final class _Caption implements WindowCaptionHost {
@@ -86,6 +99,7 @@ Future<_App> _launch(
   WindowCaptionHost? caption,
   WindowCaption initial = WindowCaption.none,
   bool landed = true,
+  Future<void>? landingRead,
   bool splash = true,
   bool log = true,
 }) async {
@@ -105,6 +119,7 @@ Future<_App> _launch(
   final h = await homeContainer(
     withAccount: landed,
     store: store,
+    landingStore: landingRead == null ? null : _SlowLandingStore(landingRead),
     source: _SlowSource(
       open: data ?? Future<void>.value(),
       playlists: [for (var i = 0; i < 6; i++) playlist('p$i')],
@@ -320,6 +335,9 @@ void main() {
       final now = picture()!;
       expect(surface - now.surface, lessThan(.2));
       expect(mark - now.mark, lessThan(.25));
+      // The mark goes with the page still over the app: never a ghost on what is under it.
+      expect(now.mark, lessThanOrEqualTo(now.surface + 1e-6));
+      if (now.surface < .5) expect(now.mark, lessThan(.06));
       (surface, mark, turn) = (now.surface, now.mark, turn > now.pose[0].rotationDeg ? turn : now.pose[0].rotationDeg);
       await tester.pump(const Duration(milliseconds: 16));
     }
@@ -352,6 +370,53 @@ void main() {
     await _finish(tester, app);
   });
 
+  testWidgets('should_goStraightToTheLanding_when_theFirstRunCheckIsSlow', (tester) async {
+    // Within the landing host's own patience (1.5 s), and past it.
+    for (final wait in [900, 1800]) {
+      final read = Completer<void>();
+      final app = await _launch(tester, landed: false, landingRead: read.future);
+      await _frames(tester, wait ~/ 16);
+      expect(LaunchSplash.homeReady, isTrue, reason: 'an accountless Home is up below');
+      expect(LaunchSplash.phase.value, LaunchPhase.waiting, reason: '$wait ms: nobody knows yet what opens');
+      read.complete();
+      await _until(tester, () => !LaunchSplash.covers, most: 30);
+      expect(find.byType(LandingScreen), findsOneWidget);
+      expect(tester.widget<LandingScreen>(find.byType(LandingScreen)).fadeIn, isFalse, reason: 'nothing to fade over');
+      await _finish(tester, app);
+    }
+  });
+
+  testWidgets('should_holdStillWhileTheStartWindowFades_when_theExitCannotWaitForHome', (tester) async {
+    const pending = WindowCaption(pending: true);
+    for (final late in [false, true]) {
+      final app = late
+          ? await _launch(tester, size: _desktop, caption: _Caption(pending), initial: pending)
+          : await _launch(tester, landed: false);
+      final released = await _until(tester, () => app.start.releases == 1);
+      final held = await _until(
+        tester,
+        () => debugLaunchPicture(tester.state(find.byType(LaunchSplashOverlay))) != null,
+      );
+      expect(held * 16, greaterThanOrEqualTo(LaunchTokens.startWindowFade.inMilliseconds - 16), reason: 'late: $late');
+      expect((released + held) * 16, lessThanOrEqualTo(LaunchTokens.holdLimit.inMilliseconds + 40));
+      await _finish(tester, app);
+    }
+  });
+
+  testWidgets('should_startTheMascotOnceItCanBeSeen_when_landingOpensUnderTheSplash', (tester) async {
+    final app = await _launch(tester, landed: false);
+    LandingMascotState mascot() => tester.widget<LandingMascot>(find.byType(LandingMascot)).state;
+    bool moving() => mascot().fins.any((f) => f.dx.value != 0 || f.dy.value != 0);
+    await _until(tester, () => !LaunchSplash.covers);
+    expect(moving(), isFalse);
+    expect(mascot().alpha.value, 0, reason: 'at rest it would show under the leaving splash, then vanish');
+    // Its own beat of waiting is counted from here, not from under the splash.
+    await _frames(tester, 12);
+    expect(moving(), isFalse);
+    await _until(tester, moving, most: 10);
+    await _finish(tester, app);
+  });
+
   testWidgets('should_neverStandInTheWay_when_appCarriesOn', (tester) async {
     final app = await _launch(tester, splash: false);
     expect(_splash, findsNothing);
@@ -359,6 +424,16 @@ void main() {
     // Home blooms its own mark, as ever.
     expect(find.byType(YoinMark), findsOneWidget);
     expect(app.start.releases, 0);
+    await _finish(tester, app);
+  });
+
+  testWidgets('renders the landing', skip: _dir.isEmpty, (tester) async {
+    final app = await _launch(tester, landed: false);
+    await _until(tester, () => !LaunchSplash.covers);
+    for (var ms = 0; ms <= 1600; ms += 16) {
+      if (const [0, 80, 160, 240, 320, 400, 560, 1600].contains(ms)) await _save(tester, app, 'landing-${ms}ms');
+      await tester.pump(const Duration(milliseconds: 16));
+    }
     await _finish(tester, app);
   });
 
@@ -379,7 +454,7 @@ void main() {
         await _until(tester, () => picture() != null);
         for (var ms = 0; ms <= 640; ms += 16) {
           if (ms > 0) await tester.pump(const Duration(milliseconds: 16));
-          if (const [80, 160, 240, 320, 480, 640].contains(ms)) await _save(tester, app, '$tag-1-exit-${ms}ms');
+          if (const [48, 80, 112, 160, 208, 240, 320, 480, 640].contains(ms)) await _save(tester, app, '$tag-1-exit-${ms}ms');
         }
         await _frames(tester, 100);
         await _save(tester, app, '$tag-2-end');

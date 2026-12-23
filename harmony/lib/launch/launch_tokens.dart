@@ -58,11 +58,12 @@ abstract final class LaunchTokens {
   static const double openScale = 0.06;
   static const SpringToken open = SpringToken(0.72, 420);
 
-  /// … each a beat after the last, while the surface and, a little later, the mark fade.
+  /// … each a beat after the last. The mark fades as it opens, and the surface only then: the mark is gone before
+  /// what is under it can be read, so it never hangs over it.
   static const Duration openStagger = Duration(milliseconds: 26);
-  static const Duration surfaceDelay = Duration(milliseconds: 90);
+  static const Duration surfaceDelay = Duration(milliseconds: 150);
   static const SpringToken surfaceFade = SpringToken(1, 420);
-  static const Duration markDelay = Duration(milliseconds: 110);
+  static const Duration markDelay = Duration(milliseconds: 40);
   static const SpringToken markFade = SpringToken(1, 700);
 
   /// Reduced motion: a plain fade.
