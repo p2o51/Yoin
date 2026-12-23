@@ -12,7 +12,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -25,6 +27,7 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
+import kotlinx.coroutines.launch
 
 /** What the button shows. Two states with the same sign are one: nothing plays between them. */
 private enum class LibrarySign { Add, Working, Pending, Added }
@@ -42,8 +45,7 @@ fun TrackLibraryButton(
         enabled = !isWorking && membership != LibraryMembership.Added,
         modifier = modifier.handPointer(enabled = !isWorking && membership != LibraryMembership.Added),
     ) {
-        // One sign at a time: the old one fades out, then the next one in. An answer that comes before the ring did
-        // goes straight to its own sign.
+        // One sign at a time: the old one fades out, then the next one in.
         val sign = when {
             isWorking -> LibrarySign.Working
             membership == LibraryMembership.Added -> LibrarySign.Added
@@ -51,14 +53,22 @@ fun TrackLibraryButton(
             else -> LibrarySign.Add
         }
         var shown by remember { mutableStateOf(sign) }
-        val alpha = remember { Animatable(1f) }
+        val wanted by rememberUpdatedState(sign)
+        // Never under Unseen: the way out ends there, and the next sign starts from there, so the spring's long tail
+        // leaves no empty spot between the two.
+        val alpha = remember { Animatable(1f).apply { updateBounds(lowerBound = Unseen) } }
         val fade = YoinMotion.fastEffectsSpec<Float>(role = YoinMotionRole.Standard)
-        LaunchedEffect(sign) {
-            if (shown != sign) {
-                alpha.animateTo(0f, fade)
-                shown = sign
+        LaunchedEffect(alpha) {
+            // One effect for all signs: an answer that comes while the old sign is on its way out doesn't start that
+            // over, it only changes what comes next (so the ring is skipped).
+            snapshotFlow { wanted }.collect {
+                if (shown != wanted) {
+                    alpha.animateTo(0f, fade)
+                    shown = wanted
+                    // On its own, so that the next change can turn it round.
+                    launch { alpha.animateTo(1f, fade) }
+                }
             }
-            alpha.animateTo(1f, fade)
         }
         val addedDescription = stringResource(R.string.cmp_library_cd_added)
         val pendingDescription = stringResource(R.string.cmp_library_cd_pending)
@@ -89,6 +99,9 @@ fun TrackLibraryButton(
         }
     }
 }
+
+/** As faint as a sign gets before the next one takes its place. */
+private const val Unseen = .1f
 
 @Preview
 @Composable
