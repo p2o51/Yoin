@@ -26,10 +26,10 @@ void main() {
   group('DesktopStrings D8 & YOI-141 copy', () {
     test('should_matchZhCopyAndGlossary_withNoMiddleDotsOrLegacyTerms', () {
       const s = DesktopStrings.forLanguage(chinese: true);
-      expect(s.likeHold, '喜欢（长按添加到播放列表）');
-      expect(s.unlikeHold, '取消喜欢（长按添加到播放列表）');
-      expect(s.barScore('8.6'), '你的评分 8.6，长按评分或清除');
-      expect(s.barNotRated, '未评分，长按评分');
+      expect(s.likeHold, '喜欢\n长按添加到播放列表');
+      expect(s.unlikeHold, '取消喜欢\n长按添加到播放列表');
+      expect(s.barScore('8.6'), '你的评分 8.6\n长按评分或清除');
+      expect(s.barNotRated, '未评分\n长按评分');
       expect(s.snackRatedBadge('8.6'), '评分 8.6 / 10');
       expect(s.albumHint, '轻点以查看剪贴簿，双击以播放，右键点按以查看更多');
       expect(s.libraryEmpty, '暂无内容');
@@ -61,10 +61,10 @@ void main() {
 
     test('should_matchEnCopy_withNoMiddleDots', () {
       const s = DesktopStrings.forLanguage(chinese: false);
-      expect(s.likeHold, 'Like (long-press to add to a playlist)');
-      expect(s.unlikeHold, 'Unlike (long-press to add to a playlist)');
-      expect(s.barScore('8.6'), 'Your score 8.6, long-press to rate or clear');
-      expect(s.barNotRated, 'Not rated, long-press to rate');
+      expect(s.likeHold, 'Like\nLong-press to add to a playlist');
+      expect(s.unlikeHold, 'Unlike\nLong-press to add to a playlist');
+      expect(s.barScore('8.6'), 'Your score 8.6\nLong-press to rate or clear');
+      expect(s.barNotRated, 'Not rated\nLong-press to rate');
       expect(s.snackRatedBadge('8.6'), 'Rated 8.6 out of 10');
       expect(s.albumHint, 'Click to open the scrapbook, double-click to play, right-click for more');
       expect(s.libraryEmpty, 'Nothing here yet');

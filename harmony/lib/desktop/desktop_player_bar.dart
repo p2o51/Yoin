@@ -1117,7 +1117,7 @@ class _DesktopRateStackState extends State<DesktopRateStack> with TickerProvider
             child: Semantics(
               button: true,
               label: score == null ? strings.unrated : strings.rated(formatRating(score)),
-              hint: score == null ? strings.barNotRated : strings.barScore(formatRating(score)),
+              hint: (score == null ? strings.barNotRated : strings.barScore(formatRating(score))).replaceAll('\n', ' '),
               onTap: widget.onRingTap,
               // The hold is a drag: screen readers get the clear as an action.
               customSemanticsActions: score != null && widget.canRate
@@ -1723,14 +1723,56 @@ class _HeartState extends State<_Heart> with TickerProviderStateMixin {
     final idleBg = colors.onSurface.withValues(alpha: DesktopShellTokens.heartGroundAlpha);
     final idleFg = colors.onSurfaceVariant;
     final canAdd = widget.onAddToPlaylist != null;
+    final heartTip = switch ((widget.liked, canAdd)) {
+      (true, true) => strings.unlikeHold,
+      (false, true) => strings.likeHold,
+      (true, false) => NowPlayingStrings.of(context).cdRemoveFavorite,
+      (false, false) => NowPlayingStrings.of(context).cdAddFavorite,
+    };
+    final heartFace = SizedBox.square(
+      dimension: DesktopShellTokens.heart,
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_liked.animation, _held.animation]),
+        builder: (context, _) {
+          final l = _liked.value.clamp(0.0, 1.0);
+          final h = _held.value.clamp(0.0, 1.0);
+          final bg = Color.lerp(idleBg, likedBg, l)!;
+          final fg = Color.lerp(idleFg, likedFg, l)!;
+          return Transform.scale(
+            scale: 1 - (1 - DesktopShellTokens.heartHeldScale) * h,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: bg,
+                border: h > 0.01
+                    ? Border.all(
+                        width: DesktopShellTokens.heartHeldRing * h,
+                        color: colors.tertiary.withValues(alpha: DesktopShellTokens.heartHeldRingAlpha),
+                        strokeAlign: BorderSide.strokeAlignOutside,
+                      )
+                    : null,
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: _hovered ? fg.withValues(alpha: DesktopShellTokens.barHoverAlpha) : Colors.transparent,
+                ),
+                child: Center(
+                  child: Icon(
+                    widget.liked ? YoinSymbols.favoriteFilled : YoinSymbols.favorite,
+                    size: DesktopShellTokens.heartIcon,
+                    color: fg,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
     return Semantics(
       button: true,
-      label: switch ((widget.liked, canAdd)) {
-        (true, true) => strings.unlikeHold,
-        (false, true) => strings.likeHold,
-        (true, false) => NowPlayingStrings.of(context).cdRemoveFavorite,
-        (false, false) => NowPlayingStrings.of(context).cdAddFavorite,
-      },
+      label: heartTip.replaceAll('\n', ' '),
       toggled: widget.canLike ? widget.liked : null,
       onTap: widget.canLike ? widget.onToggle : null,
       onLongPress: widget.onAddToPlaylist,
@@ -1746,47 +1788,13 @@ class _HeartState extends State<_Heart> with TickerProviderStateMixin {
           onPointerMove: _onMove,
           onPointerUp: _onUp,
           onPointerCancel: _onCancel,
-          child: SizedBox.square(
-            dimension: DesktopShellTokens.heart,
-            child: AnimatedBuilder(
-              animation: Listenable.merge([_liked.animation, _held.animation]),
-              builder: (context, _) {
-                final l = _liked.value.clamp(0.0, 1.0);
-                final h = _held.value.clamp(0.0, 1.0);
-                final bg = Color.lerp(idleBg, likedBg, l)!;
-                final fg = Color.lerp(idleFg, likedFg, l)!;
-                return Transform.scale(
-                  scale: 1 - (1 - DesktopShellTokens.heartHeldScale) * h,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: bg,
-                      border: h > 0.01
-                          ? Border.all(
-                              width: DesktopShellTokens.heartHeldRing * h,
-                              color: colors.tertiary.withValues(alpha: DesktopShellTokens.heartHeldRingAlpha),
-                              strokeAlign: BorderSide.strokeAlignOutside,
-                            )
-                          : null,
-                    ),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: _hovered ? fg.withValues(alpha: DesktopShellTokens.barHoverAlpha) : Colors.transparent,
-                      ),
-                      child: Center(
-                        child: Icon(
-                          widget.liked ? YoinSymbols.favoriteFilled : YoinSymbols.favorite,
-                          size: DesktopShellTokens.heartIcon,
-                          color: fg,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
+          child: _fired
+              ? heartFace
+              : Tooltip(
+                  message: heartTip,
+                  excludeFromSemantics: true,
+                  child: heartFace,
+                ),
         ),
       ),
     );
