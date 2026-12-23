@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -67,6 +68,7 @@ import com.gpo.yoin.ui.component.heldOnceLeaving
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.NoteMarkupText
+import com.gpo.yoin.ui.component.SavedWords
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.dashedOutline
 import com.gpo.yoin.ui.component.formatNoteDate
@@ -83,6 +85,7 @@ import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import kotlinx.coroutines.delay
 
 /*
  * The scrapbook's album notes and 被提及 (notes revamp phase B, prototype scenarios 4 and 5).
@@ -126,7 +129,49 @@ internal class StickyEditing(val autoFocus: Boolean = true) {
     fun close() {
         open = null
         editor = null
+        saving = null
     }
+
+    /** A new one saved and not in the pile yet: its words, and the stickies there were. */
+    internal class Saving(val words: String, val known: Set<String>)
+
+    internal var saving by mutableStateOf<Saving?>(null)
+        private set
+    private val saved = SavedWords<String>()
+
+    /** The places of the stickies written here, and the pile's last one ([PilePlace.key]). */
+    private val places = HashMap<String, String>()
+    private var made = 0
+
+    /**
+     * [open] was saved with [text], [stickies] being the ones there are. An edited one has its new words at once. A
+     * new one keeps its editor until the sticky is in the pile, and the editor then turns into it, in one place: the
+     * same words are never there twice.
+     */
+    fun saved(open: String, text: String, stickies: List<ScrapSticky>) {
+        val words = text.trim()
+        if (open == NEW && words.isNotEmpty()) {
+            saving = Saving(words, stickies.mapTo(HashSet()) { it.noteId })
+            return
+        }
+        stickies.firstOrNull { it.noteId == open }?.let { if (words.isNotEmpty()) saved.save(open, it.text, words) }
+        close()
+    }
+
+    /** [stickies] as they are to be shown, each with the key of its place. */
+    internal fun land(stickies: List<ScrapSticky>): List<Pair<String, ScrapSticky>> {
+        saving?.let { new ->
+            val sticky = stickies.firstOrNull { it.noteId !in new.known && it.text.trim() == new.words }
+            if (sticky != null) {
+                places[sticky.noteId] = endKey
+                made++
+                close()
+            }
+        }
+        return stickies.map { (places[it.noteId] ?: it.noteId) to it.copy(text = saved.read(it.noteId, it.text)) }
+    }
+
+    internal val endKey: String get() = "\u0000end$made"
 
     companion object {
         const val NEW = "\u0000new"
@@ -154,65 +199,58 @@ internal fun StickyPile(
     onSave: (open: String, text: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Each sticky folds in and out by itself, and a sticky and its editor trade places in one spot; the pile's
-    // height (and the page under it) follows them.
-    val last = when (editing.open) {
-        null -> PileEnd.Dashed
-        StickyEditing.NEW -> PileEnd.New
-        else -> null
+    // Each place folds in and out by itself, and a sticky and its editor trade places in one spot; the pile's height
+    // (and the page under it) follows them.
+    val shown = editing.land(stickies)
+    LaunchedEffect(editing.saving) {
+        if (editing.saving != null) {
+            delay(SavedNoteWaitMs)
+            editing.close()
+        }
     }
-    FoldColumn(
-        items = stickies + listOfNotNull(last?.let { PileEnd.Key }),
-        itemKey = { if (it is ScrapSticky) it.noteId else it },
-        modifier = modifier,
-        gap = 10.dp,
-    ) { item, leaving ->
-        if (item is ScrapSticky) {
-            FoldSwap(target = heldOnceLeaving(leaving, editing.open == item.noteId)) { open ->
-                // Closed (or another opened): the editor on its way out keeps its own words.
-                val editor = if (open) heldOnceLeaving(editing.open != item.noteId, editing.editor) else null
-                if (editor != null) {
-                    StickyEditor(
-                        editor,
-                        item.tilt,
-                        colors,
-                        editing.autoFocus,
-                        onSave = { onSave(item.noteId, it) },
-                        onCancel = editing::close,
-                    )
-                } else {
-                    Sticky(item, colors, onClick = { editing.startEdit(item) })
-                }
-            }
-        } else {
-            FoldSwap(target = heldOnceLeaving(leaving, last ?: PileEnd.Dashed)) { end ->
-                val editor = if (end == PileEnd.New) heldOnceLeaving(editing.open != StickyEditing.NEW, editing.editor) else null
-                if (editor != null) {
-                    StickyEditor(
-                        editor,
-                        0.6f,
-                        colors,
-                        editing.autoFocus,
-                        onSave = { onSave(StickyEditing.NEW, it) },
-                        onCancel = editing::close,
-                    )
-                } else {
-                    DashedSticky(colors, onClick = editing::startNew)
+    val places = buildList {
+        shown.forEach { (key, sticky) ->
+            add(PilePlace(key, sticky, if (editing.open == sticky.noteId) PileFace.Editor else PileFace.Paper))
+        }
+        // The last place: the dashed sticky, or the editor it turns into. Neither while another is being edited.
+        when (editing.open) {
+            null -> add(PilePlace(editing.endKey, null, PileFace.Dashed))
+            StickyEditing.NEW -> add(PilePlace(editing.endKey, null, PileFace.Editor))
+        }
+    }
+    FoldColumn(items = places, itemKey = { it.key }, modifier = modifier, gap = 10.dp) { place, leaving ->
+        FoldSwap(target = heldOnceLeaving(leaving, place.face)) { face ->
+            when (face) {
+                PileFace.Paper -> place.sticky?.let { Sticky(it, colors, onClick = { editing.startEdit(it) }) }
+                PileFace.Dashed -> DashedSticky(colors, onClick = editing::startNew)
+                PileFace.Editor -> {
+                    // Closed (or another opened): the editor on its way out keeps its own words and lean.
+                    val gone = leaving || place.face != PileFace.Editor
+                    val editor = heldOnceLeaving(gone, editing.editor)
+                    val tilt = heldOnceLeaving(gone, place.sticky?.tilt ?: 0.6f)
+                    if (editor != null) {
+                        StickyEditor(
+                            editor,
+                            tilt,
+                            colors,
+                            editing.autoFocus,
+                            onSave = {
+                                if (editing.saving == null) onSave(place.sticky?.noteId ?: StickyEditing.NEW, it)
+                            },
+                            onCancel = editing::close,
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/** The pile's last place: the dashed sticky, or the editor it turns into. Neither while another is being edited. */
-private enum class PileEnd {
-    Dashed,
-    New,
-    ;
+/** One place of the pile, [key] through whatever stands there. [sticky]: null for the last place. */
+@Immutable
+private data class PilePlace(val key: String, val sticky: ScrapSticky?, val face: PileFace)
 
-    /** The place itself, one entry of the pile whichever of the two it holds. */
-    object Key
-}
+private enum class PileFace { Paper, Editor, Dashed }
 
 /** One album note: primaryContainer paper (the listener's words) with a folded corner, its words drawn from the stored Markdown. */
 @Composable

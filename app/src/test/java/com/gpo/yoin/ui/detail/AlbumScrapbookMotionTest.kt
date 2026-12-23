@@ -8,20 +8,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.data.album.AlbumScrapbookAlbumNote
 import com.gpo.yoin.data.album.AlbumScrapbookData
 import com.gpo.yoin.data.album.AlbumScrapbookNote
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -39,7 +45,9 @@ class AlbumScrapbookMotionTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private val content = AlbumDetailUiState.Content(
+    private var firstTitle by mutableStateOf("Song 1")
+    private val edits = mutableListOf<ScrapEdit>()
+    private val content get() = AlbumDetailUiState.Content(
         albumId = "subsonic:al-1",
         albumName = "Album",
         artistName = "Artist",
@@ -49,7 +57,7 @@ class AlbumScrapbookMotionTest {
         year = 2020,
         songCount = 4,
         totalDuration = null,
-        songs = (1..4).map { n -> AlbumSong("subsonic:t$n", "Song $n", "Artist", n, 200, isStarred = false) },
+        songs = (1..4).map { n -> AlbumSong("subsonic:t$n", if (n == 1) firstTitle else "Song $n", "Artist", n, 200, isStarred = false) },
     )
     private var data by mutableStateOf(notes(1, 2, 3))
     private var width by mutableStateOf(400.dp)
@@ -61,7 +69,7 @@ class AlbumScrapbookMotionTest {
         },
     )
 
-    private var card by mutableStateOf<ScrapPiece.AlbumAbout?>(null)
+    private var card by mutableStateOf<ScrapPiece?>(null)
 
     private fun show() = rule.setContent {
         YoinTheme(darkTheme = false) {
@@ -76,14 +84,15 @@ class AlbumScrapbookMotionTest {
                     onSongClick = {},
                     onNoteMomentClick = { _, _ -> },
                     onEditReview = {},
+                    onEdit = { edits += it },
                     backlinks = emptyList(),
                 )
             }
         }
     }
 
-    private fun ticket(n: Int) =
-        rule.onNode(hasContentDescription("Track $n, Song $n", substring = true)).getUnclippedBoundsInRoot()
+    private fun ticket(n: Int, title: String = "Song $n") =
+        rule.onNode(hasContentDescription("Track $n, $title", substring = true)).getUnclippedBoundsInRoot()
 
     private fun <T> frames(count: Int, read: () -> T) = List(count) {
         rule.mainClock.advanceTimeByFrame()
@@ -202,8 +211,67 @@ class AlbumScrapbookMotionTest {
         assertOneMove(follow(3, from = notes(1).copy(ratings = scores(2, 3, 4)), to = notes(1).copy(ratings = scores(3, 4))))
 
     @Test
-    fun a_ticket_goes_from_one_sheet_to_the_next() =
-        assertOneMove(follow(4, from = notes(1).copy(ratings = scores(2, 3, 4)), to = notes(1).copy(ratings = scores(3, 4))))
+    fun a_ticket_that_would_run_through_another_fades_from_one_place_to_the_other() {
+        // 3 goes to the left of its sheet, 4 comes up to its right: across it.
+        val way = follow(4, from = notes(1).copy(ratings = scores(2, 3, 4)), to = notes(1).copy(ratings = scores(3, 4)))
+        val whole = (way.last() - way.first()).getDistance()
+        assertTrue("it moved: $way", whole > 40f)
+        assertTrue("never on the way between: $way", way.none { it.x > way.first().x + 40f && it.x < way.last().x - 40f })
+    }
+
+    @Test
+    fun tickets_whose_ways_cross_do_not_both_travel() {
+        fun at(column: Int, row: Int) = Rect(Offset(column * 190f, row * 84f), Size(176f, 56f))
+        val along = at(1, 0) to at(0, 0)
+        val wraps = at(0, 1) to at(1, 0)
+        val below = at(1, 1) to at(0, 1)
+        assertEquals(listOf(false, false, true), meeting(listOf(along, below, wraps)))
+        // Out of a sheet on to a line of its own: the one that takes its place has it first.
+        assertEquals(listOf(false, false), meeting(listOf(at(0, 0) to at(0, 2), at(1, 0) to at(1, 1))))
+    }
+
+    @Test
+    fun an_answered_link_hint_folds_once_and_then_the_answer_goes() {
+        card = ScrapPiece.LinkHint(AlbumLinkHint("subsonic:al-2", "Album", "Artist", 2021, notes = 3, ratings = 1, plays = 0))
+        show()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        edits.clear()
+        val from = ticket(1).top.value
+        rule.onNodeWithText("Link them").performClick()
+        rule.onNodeWithText("Link them").performClick()
+        val tops = frames(90) { ticket(1).top.value }
+        assertEquals("only up: $tops", tops.sortedDescending(), tops)
+        val steps = (listOf(from) + tops).zipWithNext { a, b -> a - b }
+        // The card and the gap over it are one move: once it slows down it never picks up again.
+        val peak = steps.indexOf(steps.max())
+        assertTrue("one landing: $steps", steps.drop(peak).zipWithNext { a, b -> b - a }.max() < 1.5f)
+        assertEquals(listOf<ScrapEdit>(ScrapEdit.LinkAlbum("subsonic:al-2")), edits)
+    }
+
+    @Test
+    fun a_saved_sticky_takes_its_editors_place() {
+        show()
+        rule.waitForIdle()
+        rule.onNode(hasContentDescription("Write an album note")).performClick()
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).performTextInput("Side B first")
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        val editor = rule.onNode(hasSetTextAction()).getUnclippedBoundsInRoot().top.value
+        rule.onNodeWithText("Save").performClick()
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        rule.onNode(hasSetTextAction()).assertExists("the editor waits for its sticky")
+        assertTrue(edits.contains(ScrapEdit.NewAlbumNote("Side B first")))
+        data = data.copy(albumNotes = listOf(AlbumScrapbookAlbumNote("an-1", "Side B first", 1L)))
+        rule.waitForIdle() // the clock stands still: this only hands the change over
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        val sticky = hasContentDescription("Album note: Side B first")
+        assertEquals("in the editor's place", editor, rule.onNode(sticky).getUnclippedBoundsInRoot().top.value, 16f)
+        val tops = frames(60) { rule.onNode(sticky).getUnclippedBoundsInRoot().top.value }
+        assertEquals("and there it stays: $tops", tops.first(), tops.last(), 1f)
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+    }
 
     @Test
     fun a_first_note_takes_the_ticket_out_of_its_sheet() =
@@ -211,17 +279,28 @@ class AlbumScrapbookMotionTest {
 
     @Test
     fun a_cleared_score_gives_its_room_back_to_the_title() {
-        val note = notes(1)
+        val note = notes(1, 2)
         val scored = note.copy(ratings = mapOf(MediaId(MediaId.PROVIDER_SUBSONIC, "t1") to 8.5f))
-        data = scored
+        // As long as it can be on one line without the score: with it, it needs another.
+        fun rest(title: String, with: AlbumScrapbookData): Float {
+            firstTitle = title
+            data = with
+            rule.waitForIdle()
+            return ticket(2, "Song 2").top.value
+        }
         show()
-        rule.waitForIdle()
-        val rest = ticket(1)
+        val title = (10..60).map { "Song ".repeat(12).take(it).trim() }.firstOrNull { rest(it, scored) > rest(it, note) + 8f }
+        assertNotNull("a title that wraps only with the score", title)
+        val to = rest(title!!, note)
+        val from = rest(title, scored)
         rule.mainClock.autoAdvance = false
         data = note
-        rule.mainClock.advanceTimeByFrame()
-        assertEquals("the ticket stays itself", rest.top, ticket(1).top)
-        frames(60) { }
+        val tops = frames(80) { ticket(2, "Song 2").top.value }
+        assertEquals("only up: $tops", tops.sortedDescending(), tops)
+        val steps = (listOf(from) + tops).zipWithNext { a, b -> a - b }
+        assertTrue("it glides: $steps", steps.max() < (from - to) / 2)
+        assertTrue("under way early: $tops", tops[9] < from - 1f)
+        assertEquals(to, tops.last(), 0.6f)
         rule.onNode(hasContentDescription("rated 8.5", substring = true)).assertDoesNotExist()
     }
 

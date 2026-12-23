@@ -447,7 +447,7 @@ private fun AlbumAskCard(ask: AboutQuestion, colors: ScrapbookColors) {
             style = userTextStyle().copy(fontSize = 13.5.sp),
             color = colors.onAbout.copy(alpha = 0.75f),
         )
-        FoldSwap(target = ask.answer, contentKey = { it != null }) { answer ->
+        FoldSwap(target = ask.answer, contentKey = { it ?: Unit }) { answer ->
             if (answer == null) {
                 ThinkingDots(color = colors.onAbout, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
             } else {

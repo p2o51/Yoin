@@ -25,6 +25,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -210,7 +211,10 @@ internal fun LibraryTabChip(
                         YoinMotion.fadeOut(role = YoinMotionRole.Standard)
                 },
             ) {
-                shownParts?.let { LibraryTabPartsRow(it) }
+                shownParts?.let {
+                    // The check opening in one part and closing in another moves the pill's end: without a bounce.
+                    MaterialTheme(motionScheme = MotionScheme.standard()) { LibraryTabPartsRow(it) }
+                }
             }
         }
     }
@@ -226,14 +230,6 @@ private fun LibraryTabPartsRow(parts: LibraryTabParts) {
     // The tip page's phone (null in the app) picks a part without a click: it comes into view all the same.
     val demo = LocalDemoTargets.current
     val firstShown = remember { parts.selected }
-    val colors = FilterChipDefaults.filterChipColors(
-        containerColor = Color.Transparent,
-        labelColor = scheme.onPrimaryContainer,
-        iconColor = scheme.onPrimaryContainer,
-        selectedContainerColor = scheme.primary,
-        selectedLabelColor = scheme.onPrimary,
-        selectedLeadingIconColor = scheme.onPrimary,
-    )
     Row(
         modifier = Modifier.padding(end = PartsInset),
         verticalAlignment = Alignment.CenterVertically,
@@ -257,6 +253,25 @@ private fun LibraryTabPartsRow(parts: LibraryTabParts) {
                         )
                     }
                 }
+                // The ink goes from one part to the next as the chips' own does; the chip itself would swap it at once.
+                val ink by animateColorAsState(
+                    targetValue = if (on) scheme.primary else scheme.primary.copy(alpha = 0f),
+                    animationSpec = YoinMotion.effectsSpring(),
+                    label = "libraryPartInk",
+                )
+                val onInk by animateColorAsState(
+                    targetValue = if (on) scheme.onPrimary else scheme.onPrimaryContainer,
+                    animationSpec = YoinMotion.effectsSpring(),
+                    label = "libraryPartOnInk",
+                )
+                val colors = FilterChipDefaults.filterChipColors(
+                    containerColor = ink,
+                    labelColor = onInk,
+                    iconColor = onInk,
+                    selectedContainerColor = ink,
+                    selectedLabelColor = onInk,
+                    selectedLeadingIconColor = onInk,
+                )
                 FilterChip(
                     selected = on,
                     onClick = {

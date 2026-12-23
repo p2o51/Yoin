@@ -47,7 +47,7 @@ private class MarkerState(visible: Boolean) {
  * A song row's note marker (12dp [YoinSymbols.Note] in [tint], 6dp after the
  * title). The noted set is read once the rows are up, so a note can land on a
  * row already on screen: the marker then unfolds from the title's end and
- * fades in on the motion springs, and the title's ellipsis eases over rather
+ * fades in on the motion springs, whole (never cut at its side), and the title's ellipsis eases over rather
  * than jumping; a note deleted folds it away the same way. A row that has
  * never had a note composes nothing here, and one that starts with a note
  * simply shows it, as does one that has only just come up: its page is still
@@ -66,12 +66,13 @@ internal fun NoteMarker(visible: Boolean, description: String, tint: () -> Color
         enter = if (reduced) {
             fadeIn
         } else {
-            YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start) + fadeIn
+            YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start, clip = false) + fadeIn
         },
         exit = if (reduced) {
             fadeOut
         } else {
-            YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start) + fadeOut
+            YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start, clip = false) +
+                fadeOut
         },
         label = "noteMarker",
     ) {

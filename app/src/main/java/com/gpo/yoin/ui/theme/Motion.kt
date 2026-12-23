@@ -540,12 +540,14 @@ object YoinMotion {
         speed: YoinMotionSpeed = YoinMotionSpeed.Default,
         expressiveScheme: MotionScheme = expressiveMotionScheme,
         expandFrom: Alignment.Horizontal = Alignment.End,
+        clip: Boolean = true,
     ): EnterTransition = composeExpandHorizontally(
         animationSpec = spatialSpecForScheme(
             scheme = resolveScheme(role, expressiveScheme, standardMotionScheme),
             speed = speed,
         ),
         expandFrom = expandFrom,
+        clip = clip,
     )
 
     fun shrinkHorizontally(
@@ -553,12 +555,14 @@ object YoinMotion {
         speed: YoinMotionSpeed = YoinMotionSpeed.Default,
         expressiveScheme: MotionScheme = expressiveMotionScheme,
         shrinkTowards: Alignment.Horizontal = Alignment.End,
+        clip: Boolean = true,
     ): ExitTransition = composeShrinkHorizontally(
         animationSpec = spatialSpecForScheme(
             scheme = resolveScheme(role, expressiveScheme, standardMotionScheme),
             speed = speed,
         ),
         shrinkTowards = shrinkTowards,
+        clip = clip,
     )
 
     // The same clip on the vertical axis: content pinned to [expandFrom] / [shrinkTowards] (the top by

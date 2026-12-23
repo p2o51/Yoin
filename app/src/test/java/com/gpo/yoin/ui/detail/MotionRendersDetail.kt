@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.album.AlbumScrapbookAboutRef
+import com.gpo.yoin.data.album.AlbumScrapbookAlbumNote
 import com.gpo.yoin.data.album.AlbumScrapbookAsk
 import com.gpo.yoin.data.album.AlbumScrapbookData
 import com.gpo.yoin.data.album.AlbumScrapbookNote
@@ -105,7 +106,9 @@ class MotionRendersDetail {
     // ── the scrapbook ───────────────────────────────────────────────────────────────────────────────────
 
     private var data by mutableStateOf(notes(1, 2, 3))
-    private var card by mutableStateOf<ScrapPiece.AlbumAbout?>(null)
+    private var card by mutableStateOf<ScrapPiece?>(null)
+
+    private var stickies: StickyEditing? = null
 
     private fun track(n: Int) = MediaId(MediaId.PROVIDER_SUBSONIC, "t$n")
 
@@ -141,6 +144,7 @@ class MotionRendersDetail {
             onSongClick = {},
             onNoteMomentClick = { _, _ -> },
             onEditReview = {},
+            stickyEditing = stickies,
             backlinks = emptyList(),
         )
     }
@@ -180,6 +184,23 @@ class MotionRendersDetail {
     fun scrapAboutFails() {
         card = ScrapPiece.AlbumAbout(text = null, pending = true, tilt = 0f)
         page("scrap-about-fails") { card = null }
+    }
+
+    @Test
+    fun scrapLinkHint() {
+        card = ScrapPiece.LinkHint(AlbumLinkHint("subsonic:al-2", "Album", "Artist", 2021, notes = 3, ratings = 1, plays = 0))
+        page("scrap-link-hint") { rule.onNodeWithText("Link them").performClick() }
+    }
+
+    @Test
+    fun scrapStickySaved() {
+        val open = StickyEditing(autoFocus = false).apply { startNew() }
+        open.editor?.fieldState?.edit { append("Side B is for 2 a.m.") }
+        stickies = open
+        page("scrap-sticky-saved") {
+            open.saved(StickyEditing.NEW, "Side B is for 2 a.m.", emptyList())
+            data = data.copy(albumNotes = listOf(AlbumScrapbookAlbumNote("an-1", "Side B is for 2 a.m.", 1L)))
+        }
     }
 
     // ── the sheets ──────────────────────────────────────────────────────────────────────────────────────
@@ -222,6 +243,12 @@ class MotionRendersDetail {
             },
         ) { TrackSheet() }
     }
+
+    @Test
+    fun trackSheetRewritten() = render(
+        "track-sheet-rewritten",
+        change = { asks = asks.map { it.copy(answer = List(8) { "Another sentence about them." }.joinToString(" ")) } },
+    ) { TrackSheet() }
 
     @Test
     fun trackSheetLyrics() = render(

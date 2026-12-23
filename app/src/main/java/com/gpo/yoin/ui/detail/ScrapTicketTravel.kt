@@ -3,23 +3,34 @@
 package com.gpo.yoin.ui.detail
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateTo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.toOffset
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
+import com.gpo.yoin.ui.component.EasedHeight
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.CoroutineScope
@@ -35,113 +46,323 @@ internal fun carriedVelocity(velocity: Offset, from: Offset): Float {
     return if (length < 1f) 0f else (velocity.x * from.x + velocity.y * from.y) / length * WholeWay
 }
 
+/** A ticket that fades from one place to another is gone by [GoneBy] of the way left, and comes from [BackFrom] on. */
+private const val GoneBy = 0.7f
+private const val BackFrom = 0.1f
+
+/** The frames of a move looked at for two tickets meeting. */
+private const val MeetSteps = 16
+
+/** What stands on a ticket, and the point it is held by when a ticket changes its form (shares of its own size). */
+internal enum class TicketPart(val hold: TransformOrigin) {
+    Number(TransformOrigin.Center),
+    Title(TransformOrigin(0f, 0f)),
+    Meta(TransformOrigin(0f, 0f)),
+    Score(TransformOrigin(1f, 0.5f)),
+}
+
+/** A ticket's place on the page: [index] of the [of] on [piece], or at the head of a [cluster]; and how it leans. */
+private data class TicketSlot(val piece: String, val index: Int, val of: Int, val cluster: Boolean, val tilt: Float)
+
 /**
  * A track has one ticket on the paper, on a sheet with others or at the head of its own cluster. When a score or a
- * note gives it another place, that ticket goes there from where it is, on one spring; the paper it left no longer
- * draws it. [on] is false with reduced motion: tickets then only fade.
+ * note gives it another place, that ticket goes there from where it is, on one spring, and takes the form it has there
+ * on the way; the paper it left no longer draws it. One whose way would run through another ticket fades there instead
+ * ([Flight.wraps]): it is gone before the others arrive and back once they have. [on] is false with reduced motion:
+ * tickets then only fade.
  */
 internal class TicketTravels(private val scope: CoroutineScope, private val paper: () -> LayoutCoordinates?) {
     internal inner class Flight {
+        /** The composition that draws it. */
+        internal var holder: Any? = null
         var at: LayoutCoordinates? = null
+
+        /** The ticket's own paper, before it leans. */
+        var body: LayoutCoordinates? = null
         var share by mutableFloatStateOf(0f)
+        var moving by mutableStateOf(false)
+        var wraps by mutableStateOf(false)
         var from = Offset.Zero
         var fromWidth = 0
-        private var start: Offset? = null
+        var rank = 0
+        val height = EasedHeight(scope) { spec.takeIf { on } }
+        private val parts = TicketPart.entries.map(::Part)
+        private var tilt = 0f
+        private var fromTilt = 0f
+        private var fromAlpha = 1f
+        private var start: Rect? = null
+        private var begin = Rect.Zero
+        private var end = Rect.Zero
         private var velocity = 0f
+        private var velocityPx = Offset.Zero
         private var job: Job? = null
 
+        /** How much of the old place and form is left. */
+        val way: Float
+            get() {
+                val left = share / WholeWay
+                return if (!wraps) left else if (left > 0.5f) 1f else 0f
+            }
+
+        val lean: Float get() = (fromTilt - tilt) * way
+
+        val alpha: Float
+            get() {
+                val left = share / WholeWay
+                val out = ((left - GoneBy) / (1f - GoneBy)).coerceIn(0f, 1f)
+                return when {
+                    !wraps -> lerp(1f, fromAlpha, out)
+                    left > GoneBy -> fromAlpha * out
+                    else -> ((BackFrom - left) / BackFrom).coerceIn(0f, 1f)
+                }
+            }
+
+        fun part(part: TicketPart) = parts[part.ordinal]
+
+        /** Holds what is seen of it now: it is about to be given another place. */
         fun leave(): Boolean {
             val here = paper()?.takeIf { it.isAttached } ?: return false
             val ticket = at?.takeIf { it.isAttached } ?: return false
-            velocityPx = from * (velocity / WholeWay)
-            start = here.localPositionOf(ticket, Offset.Zero)
+            job?.cancel()
+            // A move that was only begun is not a move to go on from.
+            velocityPx = if (wraps) Offset.Zero else from * (velocity / WholeWay)
+            start = Rect(here.localPositionOf(ticket, Offset.Zero), ticket.size.toSize())
             fromWidth = ticket.size.width
+            fromAlpha = alpha
+            fromTilt = tilt + lean
+            parts.forEach { it.leave() }
+            wraps = false
+            moving = true
             share = WholeWay
             return true
         }
 
-        private var velocityPx = Offset.Zero
+        /** [leaning] in its place from now on; at once unless it is on the way there. */
+        fun lean(leaning: Float) {
+            tilt = leaning
+            if (!moving) fromTilt = leaning
+        }
 
         /** The first time it is placed in its new spot, [self]: from there it knows how far it has come. */
         fun land(self: LayoutCoordinates?) {
             val was = start ?: return
             val here = paper()?.takeIf { it.isAttached }
             if (self == null || here == null) return
+            val place = here.localPositionOf(self, Offset.Zero)
             start = null
-            from = was - here.localPositionOf(self, Offset.Zero)
+            from = was.topLeft - place
             velocity = carriedVelocity(velocityPx, from)
+            begin = was
+            end = Rect(place, self.size.toSize())
         }
 
-        fun fly(spec: FiniteAnimationSpec<Float>) {
+        /** From where to where it goes, [ahead] being what its place itself still moves. */
+        fun path(ahead: Offset): Pair<Rect, Rect>? {
+            if (moving && start == null) {
+                return begin to Rect(end.topLeft + ahead, Size(end.width, height.natural.toFloat()))
+            }
+            val here = paper()?.takeIf { it.isAttached } ?: return null
+            val ticket = at?.takeIf { it.isAttached } ?: return null
+            val now = Rect(here.localPositionOf(ticket, Offset.Zero), ticket.size.toSize())
+            return now to now.translate(ahead)
+        }
+
+        fun fly(startNanos: Long, spec: FiniteAnimationSpec<Float>) {
             job?.cancel()
             job = scope.launch {
-                animate(share, 0f, velocity, spec) { value, speed ->
-                    share = value
-                    velocity = speed
-                }
+                AnimationState(share, if (wraps) 0f else velocity, lastFrameTimeNanos = startNanos)
+                    .animateTo(0f, spec, sequentialAnimation = true) {
+                        this@Flight.share = value
+                        this@Flight.velocity = velocity
+                    }
+                share = 0f
                 velocity = 0f
                 fromWidth = 0
+                fromTilt = tilt
+                wraps = false
+                moving = false
+            }
+        }
+
+        /** [kind] as it goes from its place and size in the old form to those in the new one. */
+        inner class Part(private val kind: TicketPart) {
+            private var at: LayoutCoordinates? = null
+            private var size = 0f
+            private var centred = false
+            private var start: Offset? = null
+            private var startSize = 0f
+            private var from = Offset.Zero
+            private var fromScale = 1f
+
+            /** Laid out anew on the same ticket (the title took a line or gave one up): how far that moved it. */
+            private var last = Float.NaN
+            private var step = 0f
+
+            /** Where it is held on the paper, a score from the paper's end. */
+            private fun held(part: LayoutCoordinates): Offset? {
+                val body = body?.takeIf { it.isAttached } ?: return null
+                val hold = Offset(part.size.width * kind.hold.pivotFractionX, part.size.height * kind.hold.pivotFractionY)
+                val here = body.localPositionOf(part, hold)
+                return if (kind == TicketPart.Score) here.copy(x = here.x - body.size.width) else here
+            }
+
+            /** What is centred on the ticket is centred on it as tall as it is now. */
+            private val sag: Float get() = if (centred) height.left / 2f else step * height.way
+            val shift: Offset get() = from * way + Offset(0f, sag)
+            val scale: Float get() = lerp(1f, fromScale, way)
+
+            fun leave() {
+                start = at?.takeIf { it.isAttached }?.let(::held)?.plus(shift)
+                startSize = size * scale
+                from = Offset.Zero
+                fromScale = 1f
+            }
+
+            fun place(self: LayoutCoordinates?, size: Float, centred: Boolean) {
+                at = self
+                this.size = size
+                this.centred = centred
+                val now = self?.let(::held)
+                val was = start
+                start = null
+                if (now == null) {
+                    last = Float.NaN
+                    return
+                }
+                if (now.y != last) {
+                    val before = last + step * height.wayBefore
+                    step = if (was != null || last.isNaN()) 0f else before - now.y
+                    last = now.y
+                }
+                // Missing in the old form, or it came later than the ticket: it is simply there.
+                if (was == null || share < WholeWay) return
+                from = was - now - Offset(0f, sag)
+                fromScale = startSize / size
             }
         }
     }
 
     var on = true
-    private var started = false
-    private var slots = emptyMap<String, String>()
-    private var fresh = emptySet<String>()
-    private var leaving = emptyList<Flight>()
-    private val flights = HashMap<String, Flight>()
+    var spec: FiniteAnimationSpec<Float>? = null
 
-    fun flight(track: String) = flights.getOrPut(track) { Flight() }
+    /** How far each piece of the page still goes on its own, by its key (what folds above it takes it along). */
+    val ahead = HashMap<String, () -> Offset>()
+    private var started = false
+    private var slots = emptyMap<String, TicketSlot>()
+    private var fresh = emptySet<String>()
+    private var leaving = emptySet<Flight>()
+    private val flights = HashMap<String, Flight>()
 
     /** On the page now, wherever: a paper on its way out leaves the ticket to the one that has it. */
     fun has(track: String) = on && track in slots
 
     fun isFresh(track: String) = on && track in fresh
 
+    /**
+     * The flight of [track] for the one ticket of it that is drawn; null for any other. [current]: the paper it is
+     * on is neither leaving nor was given other tickets.
+     */
+    @Composable
+    fun flight(track: String, current: Boolean): Flight? {
+        // Off the page it goes on where it was drawn last, while it fades.
+        val mine = remember(track) { arrayOfNulls<Flight>(1) }
+        if (!current) return mine[0]?.takeIf { it.holder === mine && track !in slots }
+        val flight = flights.getOrPut(track) { Flight() }
+        flight.holder = mine
+        mine[0] = flight
+        return flight
+    }
+
     /** The page's new pieces, before they are composed: the old tickets still stand where they were. */
     fun hand(pieces: List<Pair<String, ScrapPiece>>, animate: Boolean) {
-        val next = HashMap<String, String>()
+        val next = LinkedHashMap<String, TicketSlot>()
         pieces.forEach { (key, piece) ->
             when (piece) {
-                is ScrapPiece.ContactSheet ->
-                    piece.tracks.forEachIndexed { i, track -> next[track.key] = "$key#$i/${piece.tracks.size}" }
-                is ScrapPiece.TrackCluster -> next[piece.track.key] = key
+                is ScrapPiece.ContactSheet -> piece.tracks.forEachIndexed { i, track ->
+                    next[track.key] = TicketSlot(key, i, piece.tracks.size, cluster = false, piece.tilts[i])
+                }
+                is ScrapPiece.TrackCluster -> next[piece.track.key] = TicketSlot(key, 0, 1, cluster = true, piece.ticketTilt)
                 else -> Unit
             }
         }
         val move = on && animate && started
         fresh = if (move) next.keys - slots.keys else emptySet()
-        leaving = if (move) {
-            next.keys.filter { slots[it] != null && slots[it] != next[it] }.map(::flight).filter { it.leave() }
-        } else {
-            emptyList()
+        if (move) {
+            next.forEach { (track, slot) ->
+                val was = slots[track] ?: return@forEach
+                val flight = flights[track] ?: return@forEach
+                if (was == slot || !flight.leave()) return@forEach
+                flight.rank = when {
+                    was.cluster != slot.cluster -> 1
+                    was.piece == slot.piece -> 2
+                    else -> 3
+                }
+                leaving += flight
+            }
         }
         flights.keys.retainAll(next.keys)
+        ahead.keys.retainAll(pieces.mapTo(HashSet()) { it.first })
+        fresh.forEach(flights::remove)
+        next.forEach { (track, slot) -> flights[track]?.lean(slot.tilt) }
         slots = next
         started = true
     }
 
-    /** After the new pieces are laid out. */
-    fun fly(spec: FiniteAnimationSpec<Float>) {
-        leaving.forEach { it.fly(spec) }
-        leaving = emptyList()
+    /** Once the new pieces are laid out, off they go. */
+    suspend fun fly() {
+        if (leaving.isEmpty()) return
+        val now = withFrameNanos { it }
+        val spec = spec ?: return
+        choose()
+        val off = leaving
+        leaving = emptySet()
+        off.forEach { it.fly(now, spec) }
+    }
+
+    /**
+     * Who travels and who fades. First come those that only go along with the page, then a ticket to or from its
+     * cluster, then those that stay on their sheet.
+     */
+    private fun choose() {
+        val moves = slots.entries
+            .mapNotNull { (track, slot) ->
+                val flight = flights[track] ?: return@mapNotNull null
+                flight.path(ahead[slot.piece]?.invoke() ?: Offset.Zero)?.let { flight to it }
+            }
+            .sortedBy { (flight, _) -> if (flight in leaving) flight.rank else 0 }
+        val meets = meeting(moves.map { it.second })
+        moves.forEachIndexed { i, (flight, _) -> flight.wraps = meets[i] && flight in leaving }
     }
 }
 
 /**
- * Carries the ticket of [track] over from where it was ([TicketTravels]); one new to the page fades in. Not
- * [current]: the paper it is on is leaving, or was given other tickets. Goes last, right on the ticket.
+ * Which of [paths] (from where to where, most important first) would run into one before it that goes its way. All
+ * run on the same spring, so they can be held against each other step by step.
+ */
+internal fun meeting(paths: List<Pair<Rect, Rect>>): List<Boolean> {
+    val clear = ArrayList<Pair<Rect, Rect>>()
+    return paths.map { path ->
+        val meets = clear.any { other ->
+            (0..MeetSteps).any { step ->
+                val share = step / MeetSteps.toFloat()
+                lerp(path.first, path.second, share).overlaps(lerp(other.first, other.second, share))
+            }
+        }
+        if (!meets) clear += path
+        meets
+    }
+}
+
+/**
+ * Carries the ticket of [track] over from where it was ([TicketTravels]); one new to the page fades in. Without a
+ * [flight] another paper has the ticket, and this one does not draw it. Goes last, right on the ticket.
  */
 @Composable
-internal fun Modifier.ticketTravel(travels: TicketTravels, track: String, current: Boolean): Modifier {
-    if (!current) {
-        return if (travels.has(track)) this.drawWithContent {}.clearAndSetSemantics {} else this
-    }
+internal fun Modifier.ticketTravel(travels: TicketTravels, track: String, flight: TicketTravels.Flight?): Modifier {
+    if (flight == null) return if (travels.on) this.drawWithContent {}.clearAndSetSemantics {} else this
     val fade = remember(track) { Animatable(if (travels.isFresh(track)) 0f else 1f) }
     val effects = YoinMotion.defaultEffectsSpec<Float>(YoinMotionRole.Standard)
     LaunchedEffect(fade) { if (fade.value < 1f) fade.animateTo(1f, effects) }
-    val flight = travels.flight(track)
     return this
         .layout { measurable, constraints ->
             val full = constraints.maxWidth
@@ -149,17 +370,61 @@ internal fun Modifier.ticketTravel(travels: TicketTravels, track: String, curren
             val width = if (flight.fromWidth == 0 || flight.fromWidth == full) {
                 full
             } else {
-                lerp(full, flight.fromWidth, flight.share / WholeWay)
+                lerp(full, flight.fromWidth, flight.way)
             }
             val placeable = measurable.measure(Constraints(minWidth = width, maxWidth = width))
             layout(full, placeable.height) {
                 flight.land(coordinates)
                 placeable.placeWithLayer(0, 0) {
-                    translationX = flight.from.x * flight.share / WholeWay
-                    translationY = flight.from.y * flight.share / WholeWay
-                    alpha = fade.value.coerceIn(0f, 1f)
+                    translationX = flight.from.x * flight.way
+                    translationY = flight.from.y * flight.way
+                    rotationZ = flight.lean
+                    alpha = fade.value.coerceIn(0f, 1f) * flight.alpha
                 }
             }
         }
         .onPlaced { flight.at = it }
+}
+
+/** The ticket's paper: as tall as what is on it, and on the spring there when that changes. */
+internal fun Modifier.ticketBody(flight: TicketTravels.Flight?): Modifier = if (flight == null) {
+    this
+} else {
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        val height = flight.height.follow(placeable.width, placeable.height, underWay = flight.moving)
+        layout(placeable.width, height) {
+            flight.body = coordinates
+            placeable.place(0, 0)
+        }
+    }
+}
+
+/** [part] of the ticket, [size] sp large; [centred]: in the middle of the ticket's height. */
+internal fun Modifier.ticketPart(
+    flight: TicketTravels.Flight?,
+    part: TicketPart,
+    size: Float,
+    centred: Boolean = false,
+): Modifier = if (flight == null) {
+    this
+} else {
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) {
+            val moved = flight.part(part)
+            moved.place(coordinates, size, centred)
+            if (!flight.moving && !flight.height.moving) {
+                placeable.place(0, 0)
+            } else {
+                placeable.placeWithLayer(0, 0) {
+                    transformOrigin = part.hold
+                    scaleX = moved.scale
+                    scaleY = moved.scale
+                    translationX = moved.shift.x
+                    translationY = moved.shift.y
+                }
+            }
+        }
+    }
 }

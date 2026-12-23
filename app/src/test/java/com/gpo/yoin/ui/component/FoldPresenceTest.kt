@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -28,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** Rows folding in and out: what is under them moves frame by frame, once, and ends where it should. */
 @RunWith(RobolectricTestRunner::class)
@@ -149,6 +151,90 @@ class FoldPresenceTest {
         val ends = frames(80)
         assertEquals("no jump on turning round", low, ends.first(), 12f)
         assertEquals(140f, ends.last(), 0.5f)
+    }
+
+    @Test
+    fun turning_round_half_way_keeps_the_speed() {
+        column()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rows = listOf("one", "three")
+        val down = frames(5)
+        rows = listOf("one", "two", "three")
+        val ends = frames(80)
+        assertTrue("it goes on a little before it turns: $down $ends", ends.min() < down.last() - 1f)
+        val steps = (down + ends).zipWithNext { a, b -> b - a }
+        // The new spring stands still on its first frame.
+        assertTrue("no knock: $steps", steps.zipWithNext { a, b -> kotlin.math.abs(b - a) }.max() < 10f)
+        assertEquals(140f, ends.last(), 0.5f)
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h1500dp")
+    fun half_of_a_block_asked_back_goes_on_from_where_it_is() {
+        val many = List(20) { "row $it" }
+        rows = listOf("one") + many + "last"
+        column()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rows = listOf("one", "last")
+        val before = frames(5)
+        rows = listOf("one") + many.drop(10) + "last"
+        val after = frames(90)
+        val whole = before.zipWithNext { a, b -> kotlin.math.abs(b - a) }.max()
+        val steps = (before.takeLast(1) + after).zipWithNext { a, b -> kotlin.math.abs(b - a) }
+        assertTrue("no step where it comes apart: $whole $steps", steps.max() < whole * 1.5f)
+        assertEquals(12 * 50f - 10f, after.last(), 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h1500dp")
+    fun half_of_a_block_sent_back_goes_on_from_where_it_is() {
+        val many = List(20) { "row $it" }
+        rows = listOf("one", "last")
+        column()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rows = listOf("one") + many + "last"
+        val before = frames(5)
+        rows = listOf("one") + many.take(10) + "last"
+        val after = frames(90)
+        val whole = before.zipWithNext { a, b -> kotlin.math.abs(b - a) }.max()
+        val steps = (before.takeLast(1) + after).zipWithNext { a, b -> kotlin.math.abs(b - a) }
+        assertTrue("no step where it comes apart: $whole $steps", steps.max() < whole * 1.5f)
+        assertEquals(12 * 50f - 10f, after.last(), 1f)
+    }
+
+    @Test
+    fun a_swap_can_take_its_width_along() {
+        rule.setContent {
+            YoinTheme {
+                androidx.compose.foundation.layout.Row {
+                    FoldSwap(target = tall, wide = true) { big -> Text("", Modifier.height(40.dp).width(if (big) 200.dp else 50.dp)) }
+                    Text("end")
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        fun left() = rule.onNodeWithText("end").getUnclippedBoundsInRoot().left.value
+        assertEquals(50f, left(), 0.5f)
+        tall = true
+        val lefts = List(80) {
+            rule.mainClock.advanceTimeByFrame()
+            left()
+        }
+        assertTrue("through the widths between: $lefts", lefts.count { it in 60f..190f } > 3)
+        assertEquals(200f, lefts.last(), 0.5f)
+    }
+
+    @Test
+    fun saved_words_show_until_the_page_has_them_and_then_are_forgotten() {
+        val saved = SavedWords<String>()
+        saved.save("a", was = "old", now = "new")
+        assertEquals("new", saved.read("a", "old"))
+        assertEquals("new", saved.read("a", "new"))
+        assertEquals("undone", "old", saved.read("a", "old"))
     }
 
     @Test
