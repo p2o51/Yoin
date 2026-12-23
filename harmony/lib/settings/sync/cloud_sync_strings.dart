@@ -15,7 +15,7 @@ class CloudSyncStrings {
   static CloudSyncStrings of(BuildContext context) =>
       CloudSyncStrings._(Localizations.maybeLocaleOf(context)?.languageCode == 'zh');
 
-  String get sectionSyncStorage => _zh ? '同步与备份' : 'Sync and storage'; // settings_section_sync_storage
+  String get sectionSyncStorage => _zh ? '同步与存储' : 'Sync and storage'; // settings_section_sync_storage
   String get title => _zh ? '云同步' : 'Cloud sync'; // settings_sync_title
   String get lead => _zh ? '同步笔记、评分与翻译' : 'Sync notes, ratings and translations'; // settings_sync_lead
   String resetOnDevice(String device) => _zh

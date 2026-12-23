@@ -17,7 +17,7 @@
     <string name="settings_section_features">功能与外观</string>
     <string name="settings_section_storage">存储</string>
     <string name="settings_section_appearance">外观</string>
-    <string name="settings_section_sync_storage">同步与备份</string>
+    <string name="settings_section_sync_storage">同步与存储</string>
     <string name="settings_section_help_about">帮助与关于</string>
     <string name="settings_sync_backups_title">同步与备份</string>
     <string name="settings_sync_backups_summary_fallback">云同步、NeoDB 与歌单备份</string>
@@ -436,9 +436,9 @@
     <string name="nano_diag_unavailable_help">当前设备暂未检测到可用模型。Gemini Nano 仅支持指定机型（如 Pixel 9 及更新机型、Galaxy S26、Z Fold8 / Flip8 等），且系统引导锁（Bootloader）需保持未解锁状态。若机型符合要求，请前往 Google Play 更新系统 AI 服务（AICore）与隐私计算服务（Private Compute Services），刚初始化或升级系统后稍等片刻再重新检查。</string>
     <string name="labs_lyrics_no_nano">你在歌词页分享或保存的句子，仍会出现在首页。</string>
     <!-- BEGIN cloud sync redo + 转移 Memories (task 40, copy by Rebecca) -->
-    <string name="settings_sync_crumb">设置 › 同步与备份</string>
+    <string name="settings_sync_crumb">设置 › 同步与存储</string>
     <string name="settings_sync_crumb_cloud">云同步 › 云端数据</string>
-    <string name="settings_sync_crumb_location">设置 › 同步与备份 › 云同步</string>
+    <string name="settings_sync_crumb_location">设置 › 同步与存储 › 云同步</string>
     <string name="settings_sync_location_label">同步位置</string>
     <string name="settings_sync_location_change">更改</string>
     <string name="settings_sync_google_drive">Google Drive</string>
@@ -691,7 +691,7 @@
     <string name="settings_xfer_clean">清理原账号云端数据</string>
     <string name="settings_xfer_clean_summary">确认 %1$s 正常后，可从云端删除 %2$s 的副本</string>
     <string name="settings_xfer_clean_title">清理 %1$s 的云端数据？</string>
-    <string name="settings_xfer_clean_body">确定要从云端删除 %1$s 的 %2$s 吗？已复制到 %3$s 的内容不受影响。</string>
+    <string name="settings_xfer_clean_body">将从云端删除 %1$s 的 %2$s，已复制到 %3$s 的内容不受影响。</string>
     <string name="settings_xfer_clean_later">稍后再说</string>
     <string name="settings_xfer_clean_now">立即清理</string>
     <string name="settings_xfer_cleaned">已从云端删除 %1$s 的数据</string>

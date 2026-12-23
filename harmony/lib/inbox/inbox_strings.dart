@@ -144,7 +144,7 @@ class InboxStrings {
   String get textListSwapAll => zh ? '全部互换歌名和艺术家' : 'Swap all titles and artists';
   String get textListSwap => zh ? '互换歌名和艺术家' : 'Swap title and artist';
   String get textListNoArtist => zh ? '未填写艺术家' : 'No artist';
-  String textListSave(int n) => zh ? '存入收件箱（$n 首）' : 'Keep $n ${n == 1 ? 'song' : 'songs'} in Inbox';
+  String textListSave(int n) => zh ? '加入收件箱（$n 首）' : 'Keep $n ${n == 1 ? 'song' : 'songs'} in Inbox';
 
   /// A list's second line from its first artists: "A、B 等" (inbox_text_list_artists_*).
   String artistLine(List<String> artists) {
@@ -171,13 +171,13 @@ class InboxStrings {
   String get openTracks => zh ? '歌曲' : 'Songs';
   String get originalShareFrom => zh ? '来自朋友的 Navidrome' : "From a friend's Navidrome";
   String get originalPlay => zh ? '播原件' : 'Play original';
-  String get originalRename => zh ? '改名' : 'Rename';
+  String get originalRename => zh ? '重命名' : 'Rename';
   String get originalShareOnly => zh ? '仅此分享可播' : 'Plays only from this share';
   String get originalDestinations => zh ? '收到我的资料库' : 'Add to my library';
   String get originalDestinationsSearching => zh ? '正在你的账号里找…' : 'Looking in your accounts…';
   String get originalDestinationsNone => zh ? '你的账号里还没有' : 'Not in your accounts yet';
   String get originalOpenLink => zh ? '打开原链接' : 'Open original link';
-  String get renameTitle => zh ? '改名' : 'Rename';
+  String get renameTitle => zh ? '重命名' : 'Rename';
   String get renameSong => zh ? '歌名' : 'Title';
   String get renameArtist => zh ? '艺术家' : 'Artist';
   String get renameSave => zh ? '保存' : 'Save';
@@ -187,8 +187,8 @@ class InboxStrings {
   String get originalPlayFailed => zh ? '没能播放' : "Couldn't play it";
 
   // Share to Yoin's receipt (strings_share_inbox.xml, share_inbox_*).
-  String get shareSaving => zh ? '正在存入收件箱…' : 'Saving to Inbox…';
-  String get shareSaved => zh ? '已存入收件箱' : 'Saved to Inbox';
+  String get shareSaving => zh ? '正在加入收件箱…' : 'Saving to Inbox…';
+  String get shareSaved => zh ? '已加入收件箱' : 'Saved to Inbox';
   String get shareAlready => zh ? '已在收件箱' : 'Already in your Inbox';
   String get shareWhere => zh ? '可在「资料库 › 收件箱」查看' : 'Find it in Library › Inbox';
   String get shareReading => zh ? '正在读取链接…' : 'Reading the link…';
@@ -196,7 +196,7 @@ class InboxStrings {
   String get shareOpen => zh ? '在 Yoin 中打开' : 'Open in Yoin';
   String get shareDone => zh ? '完成' : 'Done';
   String get shareNoLink => zh ? '未识别到音乐链接' : 'No music link found';
-  String get shareNoLinkBody => zh ? '只有音乐 App 的链接才能存入收件箱。' : 'Only links from music apps can be saved to the Inbox.';
+  String get shareNoLinkBody => zh ? '仅支持将音乐 App 的链接加入收件箱。' : 'Only links from music apps can be saved to the Inbox.';
   String get shareSearch => zh ? '在 Yoin 中搜索' : 'Search in Yoin';
   String get shareOwnServer => zh ? '已在你的资料库里' : 'Already in your library';
   String get shareOwnServerBody => zh ? '这是你自己服务器上的链接。' : 'This link is from your own server.';

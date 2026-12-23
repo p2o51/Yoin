@@ -290,7 +290,7 @@ class PortabilityStrings {
       : "Once $target looks right, you can delete $source's copy from the cloud"; // settings_xfer_clean_summary
   String cleanTitle(String name) => _zh ? '清理 $name 的云端数据？' : "Remove $name's cloud data?"; // settings_xfer_clean_title
   String cleanBody(String source, String what, String target) => _zh
-      ? '确定要从云端删除 $source 的 $what 吗？已复制到 $target 的内容不受影响。'
+      ? '将从云端删除 $source 的 $what，已复制到 $target 的内容不受影响。'
       : "This deletes $what of $source from the cloud. What was copied to $target isn't affected."; // settings_xfer_clean_body
   String get cleanLater => _zh ? '稍后再说' : 'Not now'; // settings_xfer_clean_later
   String get cleanNow => _zh ? '立即清理' : 'Remove now'; // settings_xfer_clean_now

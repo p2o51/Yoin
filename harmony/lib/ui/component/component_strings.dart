@@ -141,7 +141,7 @@ class ComponentStrings {
   String get playlistErrorRename => zh ? '无法重命名播放列表' : "Couldn't rename playlist"; // detail_playlist_error_rename
   String get playlistDeleteTitle => zh ? '删除播放列表？' : 'Delete playlist?'; // detail_playlist_delete_title
   String playlistDeleteBody(String name) =>
-      zh ? '确定要从资料库中移除「$name」吗？' : '"$name" will be removed from your library.'; // detail_playlist_delete_body
+      zh ? '「$name」将从你的资料库中移除。' : '"$name" will be removed from your library.'; // detail_playlist_delete_body
   String get playlistDelete => zh ? '删除' : 'Delete'; // detail_playlist_delete
   String get playlistCancelDelete => zh ? '取消' : 'Cancel'; // detail_playlist_cancel_delete
   String get playlistDeleted => zh ? '已删除播放列表' : 'Playlist deleted'; // detail_playlist_deleted

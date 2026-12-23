@@ -578,7 +578,7 @@
     <string name="playlist_renamed">已重命名</string>
     <string name="playlist_rename_failed">无法重命名播放列表</string>
     <string name="playlist_delete_title">删除播放列表？</string>
-    <string name="playlist_delete_body">确定要从资料库中移除「%1$s」吗？</string>
+    <string name="playlist_delete_body">「%1$s」将从你的资料库中移除。</string>
     <string name="playlist_delete">删除</string>
     <string name="playlist_deleted">已删除播放列表</string>
     <string name="playlist_delete_failed">无法删除播放列表</string>

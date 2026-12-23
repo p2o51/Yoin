@@ -50,7 +50,7 @@
     <string name="playlist_restore_failed">无法连接 %1$s</string>
     <string name="playlist_restore_done_button">完成</string>
     <string name="playlist_backup_following">自动同步中</string>
-    <string name="playlist_backup_source_gone">原歌单已删除</string>
+    <string name="playlist_backup_source_gone">原歌单已不在</string>
     <string name="playlist_backup_not_here">由其他设备同步</string>
     <string name="playlist_backup_created">歌单创建</string>
     <string name="playlist_backup_since">开始备份</string>

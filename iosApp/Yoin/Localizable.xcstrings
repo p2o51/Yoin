@@ -68,7 +68,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "同步与备份"
+            "value": "同步与存储"
           }
         }
       }
@@ -145,7 +145,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "确定要从资料库中移除「%@」吗？"
+            "value": "「%@」将从你的资料库中移除。"
           }
         }
       }
@@ -11395,7 +11395,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "iCloud 云同步 · Apple 设备"
+            "value": "iCloud 云同步（Apple 设备）"
           }
         }
       }
@@ -14579,7 +14579,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "确定要从云端删除 %1$@ 的 %2$@ 吗？已复制到 %3$@ 的内容不受影响。"
+            "value": "将从云端删除 %1$@ 的 %2$@，已复制到 %3$@ 的内容不受影响。"
           }
         }
       }

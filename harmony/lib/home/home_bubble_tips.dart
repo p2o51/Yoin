@@ -261,7 +261,7 @@ enum HomeBubbleTip {
     // Carbon 2026-11-17 (Memory titles and Yoin's AI words sync now; .argon/harmony-tips-1117b).
     cloudSync =>
       zh
-          ? '在设置 › 同步与备份 › 云同步中登录 Google，通过你自己的 Google Drive 在 HarmonyOS 与 Android 设备间同步笔记、评分、评论、Memories 标题与 AI 文字、歌词翻译、首页布局与设置；密码、API 密钥与播放记录留在本地'
+          ? '在设置 › 同步与存储 › 云同步中登录 Google，通过你自己的 Google Drive 在 HarmonyOS 与 Android 设备间同步笔记、评分、评论、Memories 标题与 AI 文字、歌词翻译、首页布局与设置；密码、API 密钥与播放记录留在本地'
           : 'Sign in with Google in Settings › Sync and storage › Cloud sync to keep notes, ratings, reviews, Memory '
                 'titles and AI writing, lyric translations, Home layout, and settings in sync across HarmonyOS and '
                 'Android via your Google Drive; passwords, API keys, and listening history stay on each device',
@@ -288,7 +288,7 @@ enum HomeBubbleTip {
     // home_tip_volume_leveling
     volumeLeveling =>
       zh
-          ? '设置 › 点开 Subsonic 账号 › 音量平衡，按曲目或按专辑开启自动音量平衡，让每首歌的响度更一致'
+          ? '设置 › 点开 Subsonic 账号 › 音量平衡，按曲目或按专辑开启 ReplayGain，让歌曲音量一致'
           : 'In Settings › your Subsonic account › Volume leveling, turn on ReplayGain by track or by album to keep '
                 'volume consistent',
     // Carbon 2026-11-16 (HarmonyOS service widgets; Android: home_tip_widgets).

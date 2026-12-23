@@ -117,7 +117,7 @@
 
     <string name="detail_playlist_share">分享</string>
     <string name="detail_playlist_delete_title">删除播放列表？</string>
-    <string name="detail_playlist_delete_body">确定要从资料库中移除「%1$s」吗？</string>
+    <string name="detail_playlist_delete_body">「%1$s」将从你的资料库中移除。</string>
     <string name="detail_playlist_delete">删除</string>
     <string name="detail_playlist_cancel_delete">取消</string>
     <string name="detail_playlist_kind">播放列表</string>

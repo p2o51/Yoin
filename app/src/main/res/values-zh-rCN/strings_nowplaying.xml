@@ -57,7 +57,7 @@
     <string name="np_about_producer">制作人</string>
     <!-- The one-line ticker of the spine's facts (two-column player, short window): its TalkBack action. -->
     <string name="np_ticker_open_about">打开关于</string>
-    <string name="np_shelf_hint">点按这里展开关于或笔记</string>
+    <string name="np_shelf_hint">轻点这里以展开关于/笔记</string>
     <string name="np_spine_quality">音质</string>
     <string name="np_spine_server_rating">服务器评分</string>
     <string name="np_spine_genre">流派</string>
