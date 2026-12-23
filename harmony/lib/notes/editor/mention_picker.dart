@@ -472,12 +472,7 @@ class _MentionPickerState extends State<MentionPicker> {
         ),
       );
     } else {
-      body = LibrarySearchResults(
-        state: state,
-        taps: _taps,
-        scrollFor: _scrollFor,
-        provider: account?.face.provider ?? '',
-      );
+      body = LibrarySearchResults(state: state, taps: _taps, scrollFor: _scrollFor);
       if (blank && results != null) {
         body = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -533,11 +533,6 @@ internal class LibrarySearchCoordinator(
                             searchError = null,
                             searchPaging = emptyMap(),
                             searchProfileId = searchedProfileId,
-                            searchProviderName = when (account?.providerId ?: repository.currentProviderId()) {
-                                MediaId.PROVIDER_SPOTIFY -> "Spotify"
-                                MediaId.PROVIDER_APPLE_MUSIC -> "Apple Music"
-                                else -> null
-                            },
                         )
                     }
                     if (handleMusicLinkSearch(query, request, generation, profileId)) {

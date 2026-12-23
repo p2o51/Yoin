@@ -45,6 +45,82 @@ class SearchCoreTest {
     }
 
     @Test
+    fun should_equateChineseScriptsAndApostrophes_and_highlightTheOriginal() {
+        assertEquals(MatchStrength.Exact, strength("告白气球", "告白氣球"))
+        assertEquals(MatchStrength.Exact, strength("告白氣球", "告白气球"))
+        listOf("dont stop", "don't stop", "don’t stop").forEach { typed ->
+            listOf("Dont Stop", "Don't Stop", "Don’t Stop").forEach { assertEquals(MatchStrength.Exact, strength(typed, it)) }
+        }
+        val match = SearchQuery("dont stop").match("Please Don’t Stop!")
+        assertEquals(7..16, match.originalRange)
+        assertEquals(1..3, SearchQuery("周杰伦").match("《周杰倫》").originalRange)
+    }
+
+    @Test
+    fun should_meetARowByItsWordsAcrossItsNames_but_aNoteOnlyByTheWholeQuery() {
+        assertTrue(SearchQuery("weeknd blinding").holds("Blinding Lights", "The Weeknd", null))
+        assertFalse(SearchQuery("weeknd blinding").holds("Blinding Lights", "Teddy Swims", null))
+        assertFalse(SearchQuery("in the end").holds("Blinding", "The Bends", "Weekends"))
+        val note = MemoryLedgerEntry(
+            "s1", MemoryLedgerKind.SongNote, 1, me, null, text = "the lights went out, blinding", trackTitle = "x",
+            songId = "tr-1", songProvider = "subsonic",
+        )
+        assertTrue(searchMemoryLedger(listOf(note), SearchQuery("blinding lights"), me).isEmpty)
+    }
+
+    @Test
+    fun should_leadWithTheServicesOriginal_when_aCoverIsSpelledAsTyped() {
+        fun songs(vararg rows: Pair<String, String>) = SearchServiceRows(
+            songs = rows.mapIndexed { i, (title, artist) -> SearchSongRow(MediaRef("spotify", "$i"), title, artist, null) },
+        )
+        val cases = listOf(
+            "dont stop me now" to songs("Don't Stop Me Now (Remastered 2011)" to "Queen", "DONT STOP ME NOW" to "Boys"),
+            "告白气球" to songs("告白氣球" to "周杰倫", "告白气球" to "RosaXing"),
+            "blinding lights weeknd" to songs("Blinding Lights" to "The Weeknd", "Blinding Lights Weeknd" to "Covers"),
+        )
+        cases.forEach { (query, rows) ->
+            val page = layoutSearchPage(SearchQuery(query), rows, MemorySearchMatches.Empty, emptyMap(), me)
+            assertEquals(SearchPageBest(SearchTileKind.Song, 0), page.best, query)
+            assertEquals(rows.songs.indices.toList(), page.sections.single().tiles.map { it.index }, query)
+        }
+    }
+
+    @Test
+    fun should_showEveryRowInTheServicesOrder_when_noNameHoldsTheWords() {
+        fun rows(song: String, artist: String) = SearchServiceRows(
+            songs = List(20) { SearchSongRow(MediaRef("spotify", "s$it"), "$song $it", artist, null) },
+            albums = List(2) { SearchAlbumRow(MediaRef("spotify", "a$it"), "$song $it", artist) },
+            artists = listOf(SearchArtistRow(MediaRef("spotify", "r0"), artist)),
+            playlists = listOf(SearchPlaylistRow(MediaRef("spotify", "p0"), "This Is $artist", "Spotify")),
+        )
+        val cases = listOf(
+            "tylor swift" to rows("Love Story", "Taylor Swift"),
+            "bohemain rapsody" to rows("Bohemian Rhapsody", "Queen"),
+            "jay chou" to rows("七里香", "周杰倫"),
+            "zhou jielun" to rows("晴天", "周杰倫"),
+            "songs for a rainy night" to rows("Clair de Lune", "Debussy"),
+        )
+        cases.forEach { (query, rows) ->
+            val page = layoutSearchPage(SearchQuery(query), rows, MemorySearchMatches.Empty, emptyMap(), me)
+            assertEquals(null, page.best, query)
+            assertEquals(SearchSection.entries.toList(), page.sections.map { it.section }, "$query: the default order")
+            val songs = page.sections.first()
+            assertEquals((0 until 20).toList(), songs.tiles.map { it.index }, query)
+            assertEquals((0 until 12).toList(), songs.allRows.flatMap { it.tiles }.map { it.index }, query)
+            assertEquals(8, songs.more, query)
+            assertEquals(listOf(2, 1, 1), page.sections.drop(1).map { it.tiles.size }, query)
+        }
+    }
+
+    @Test
+    fun should_keepTheRowsWithoutTheWords_when_othersHaveThem() {
+        val titles = listOf("Rain", "Umbrella", "Purple", "Set Fire", "Rain On Me", "Storm")
+        val rows = SearchServiceRows(songs = titles.mapIndexed { i, t -> SearchSongRow(MediaRef("spotify", "$i"), t, "Someone", null) })
+        val page = layoutSearchPage(SearchQuery("rain"), rows, MemorySearchMatches.Empty, emptyMap(), me)
+        assertEquals(titles.indices.toList(), page.sections.single().allRows.flatMap { it.tiles }.map { it.index })
+    }
+
+    @Test
     fun should_mapAHitBackToTheOriginal_throughWidthFolding() {
         val match = SearchQuery("radio").match("Ｍｙ ＲＡＤＩＯ song")
         assertEquals(3..7, match.originalRange)
@@ -137,6 +213,18 @@ class SearchCoreTest {
         assertEquals(listOf(false, true, false), rows.map { it.wideAtEnd })
     }
 
+    /** The rows of [singles] numbered results and one note, read as the page is; the note itself left out. */
+    private fun packedOrder(singles: Int, columns: Int, maxRows: Int): List<Int> =
+        packSearchTiles((1..singles).toList() + 0, columns, maxRows) { it == 0 }.flatMap { it.tiles }.filter { it != 0 }
+
+    @Test
+    fun should_keepTheResultsInOrder_when_aNoteSitsAmongThem() {
+        assertEquals((1..12).toList(), packedOrder(singles = 12, columns = 3, maxRows = 0))
+        // What the page has no room for is the end of the list, not its middle.
+        assertEquals((1..10).toList(), packedOrder(singles = 20, columns = 3, maxRows = 4))
+        assertEquals((1..18).toList(), packedOrder(singles = 30, columns = 5, maxRows = 4))
+    }
+
     @Test
     fun should_offerPlaylistsOnlyWhereTheyCanBeSearched() {
         assertFalse(SearchFilter.Playlists in searchFilters(canSearchPlaylists = false, canReadPlaylists = true, savedLibrary = false))
@@ -190,7 +278,7 @@ class SearchCoreTest {
     }
 
     @Test
-    fun should_keepPinnedBestMatchAsTopResultAndUnfolded_when_queryCombinesTitleAndArtist() {
+    fun should_keepPinnedBestMatchAsTopResult_when_queryCombinesTitleAndArtist() {
         val real = SearchSongRow(MediaRef("applemusic", "am-real"), "Blinding Lights", "The Weeknd", "After Hours")
         val cover = SearchSongRow(MediaRef("applemusic", "am-cover"), "Blinding Lights The Weeknd", "Pancadão GD Som", "Covers")
         val rows = SearchServiceRows(songs = listOf(real, cover))
@@ -205,7 +293,7 @@ class SearchCoreTest {
         )
         assertEquals(SearchPageBest(SearchTileKind.Song, 0), page.best)
         val songsSection = page.sections.single { it.section == SearchSection.Songs }
-        assertEquals(0, songsSection.folded)
+        assertEquals(listOf(0, 1), songsSection.tiles.map { it.index })
         assertEquals("song:applemusic:am-real", songsSection.allRows.first().tiles.first().key)
     }
 }

@@ -84,8 +84,6 @@ sealed interface LibraryUiState {
         val searchMemoryAttachments: Map<MediaId, MemoryAttachment> = emptyMap(),
         /** The account in use when the search ran: whose notes join their songs' tiles. */
         val searchProfileId: String? = null,
-        /** The service searched, by name ("Spotify"): the "less relevant" line's; null hides that line. */
-        val searchProviderName: String? = null,
         /**
          * Another account picked on the search surface's avatar (YOI-146): searched through a borrowed source, the
          * app still on the account in use until search is left ([LibrarySearchAccount]). Null: the account in use.

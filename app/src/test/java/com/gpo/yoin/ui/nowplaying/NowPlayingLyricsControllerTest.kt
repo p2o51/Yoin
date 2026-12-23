@@ -218,7 +218,7 @@ class NowPlayingLyricsControllerTest {
 
     @Test
     fun should_showTheError_when_theSearchFails() = runTest {
-        every { repository.searchLyrics(any(), any()) } returns flow { error("") }
+        every { repository.searchLyrics(any(), any()) } returns flow { error("raw English") }
         val controller = controller()
 
         controller.openLyricsSearch()
@@ -226,6 +226,66 @@ class NowPlayingLyricsControllerTest {
 
         assertFalse(controller.lyricsSearchState.value.loading)
         assertEquals(UiText.Res(R.string.np_msg_couldnt_search), controller.lyricsSearchState.value.errorMessage)
+    }
+
+    @Test
+    fun should_sayTheSearchFailedUnderTheSource_when_itDidNotAnswer() = runTest {
+        every { repository.searchLyrics(any(), any()) } returns flowOf(
+            listOf(
+                YoinRepository.LyricsSearchProviderSection("qq", emptyList(), "QQ Music is unavailable right now"),
+                YoinRepository.LyricsSearchProviderSection("netease", emptyList(), null),
+            ),
+        )
+        val controller = controller()
+
+        controller.openLyricsSearch()
+        runCurrent()
+
+        assertEquals(
+            listOf(UiText.Res(R.string.np_msg_couldnt_search), null),
+            controller.lyricsSearchState.value.providers.map { it.errorMessage },
+        )
+    }
+
+    @Test
+    fun should_sayItInTheAppLanguage_when_aPickHasNoLyrics() = runTest {
+        every { repository.searchLyrics(any(), any()) } returns flowOf(emptyList())
+        val controller = controller()
+        val failures = listOf(
+            NoSuchElementException("No lyrics found") to R.string.np_lyrics_none_found,
+            IOException("raw English") to R.string.np_msg_couldnt_apply,
+        )
+
+        for ((failure, message) in failures) {
+            coEvery { repository.applyLyricsSearchResult(any(), any(), any()) } returns Result.failure(failure)
+            controller.openLyricsSearch()
+            controller.applyLyricsSearchResult(LyricsSearchResultUi("netease", "n1", "Harbour Lights", "Night Band"))
+            runCurrent()
+
+            assertEquals(UiText.Res(message), controller.lyricsSearchState.value.errorMessage)
+            assertEquals(UiText.Res(message), messages.last())
+        }
+    }
+
+    @Test
+    fun should_sayItInTheAppLanguage_when_theTranslationFails() = runTest {
+        coEvery { repository.getLoadedLyrics(songA.id, any(), any(), any(), any(), any()) } returns
+            YoinRepository.LoadedLyrics(synced("hello"), providerName = "lrclib", providerSongId = "1")
+        val controller = controller()
+        controller.onSongChanged(songA.id, songA)
+
+        val failures = listOf(
+            YoinRepository.LyricsTranslationResult.Error("raw English") to R.string.ai_failed,
+            YoinRepository.LyricsTranslationResult.NothingToTranslate to R.string.np_lyrics_none,
+        )
+
+        for ((result, message) in failures) {
+            coEvery { repository.translateLyrics(songA.id, any(), any(), any(), any(), any()) } returns result
+            controller.translateLyrics()
+            runCurrent()
+
+            assertEquals(message, (messages.last() as UiText.Res).id)
+        }
     }
 
     @Test
