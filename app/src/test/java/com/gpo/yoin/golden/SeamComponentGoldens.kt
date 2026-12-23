@@ -261,7 +261,7 @@ private fun Aurora() {
                         pulseTrigger = null,
                         isPlaying = true,
                         pressActive = false,
-                        gatherFocalRoot = null,
+                        gatherFocalRoot = { null },
                         burstFocalRoot = null,
                     ),
             ) {
