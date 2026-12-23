@@ -4,8 +4,12 @@ import android.graphics.Bitmap
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
@@ -45,16 +49,22 @@ class MemoryDeckPredictiveBackTest {
     private val december = hasContentDescription("12 月", substring = true)
     private val second = hasStateDescription("第 2 张，共 5 张")
 
-    private fun openDecember(profile: MotionProfile = MotionProfile.Full, wait: Boolean = true) {
+    private var profile by mutableStateOf(MotionProfile.Full)
+
+    private fun openDecember(wait: Boolean = true) {
+        show()
+        rule.mainClock.autoAdvance = wait
+        rule.onNode(december).performClick()
+        rule.waitForIdle()
+    }
+
+    private fun show() {
         val deck = MemoryCardSamples.deck(null, null)
         rule.setContent {
             CompositionLocalProvider(LocalMotionProfile provides profile) {
                 YoinTheme { MemoryDecksPage(deck, onBack = {}, onOpenCard = {}) }
             }
         }
-        rule.waitForIdle()
-        rule.mainClock.autoAdvance = wait
-        rule.onNode(december).performClick()
         rule.waitForIdle()
     }
 
@@ -145,13 +155,40 @@ class MemoryDeckPredictiveBackTest {
 
     @Test
     fun withReducedMotionTheDeckIsOpenAndFoldedAtOnce() {
-        openDecember(MotionProfile.AdaptiveReduced, wait = false)
+        profile = MotionProfile.AdaptiveReduced
+        openDecember(wait = false)
         repeat(2) { rule.mainClock.advanceTimeByFrame() }
         rule.onNode(first).assertExists()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         repeat(2) { rule.mainClock.advanceTimeByFrame() }
         rule.onNode(first).assertDoesNotExist()
         rule.onNode(december).assertExists()
+    }
+
+    @Test
+    fun aTapGoesByTheMotionProfileOfItsMoment() {
+        profile = MotionProfile.AdaptiveReduced
+        show()
+        rule.mainClock.autoAdvance = false
+        profile = MotionProfile.Full
+        rule.waitForIdle()
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        rule.onNode(december).performClick()
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        rule.onNode(first).assertDoesNotExist()
+        rule.mainClock.advanceTimeBy(1_500)
+        rule.onNode(first).assertExists()
+
+        profile = MotionProfile.AdaptiveReduced
+        rule.waitForIdle()
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        val fold = rule.onNode(first).fetchSemanticsNode().config[SemanticsActions.CustomActions].single()
+        rule.runOnUiThread { fold.action() }
+        rule.waitForIdle()
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        rule.onNode(december).performClick()
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        rule.onNode(first).assertExists()
     }
 
     @Test

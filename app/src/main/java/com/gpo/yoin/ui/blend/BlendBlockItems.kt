@@ -34,6 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
@@ -65,6 +68,8 @@ import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.withTabularFigures
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * Horizontal divider section header for a followed `PLAYLIST` block:
@@ -520,6 +525,16 @@ internal fun BlendStandaloneTrackRow(
     )
 }
 
+/** A finger that has not moved for this long has stopped (Compose's own rule for a fling). */
+private const val FingerStoppedMs = 40L
+
+/** Tells [onLift] the time of every finger going up, before the gesture it ends hears of it. */
+private suspend fun PointerInputScope.eachLift(onLift: (uptimeMillis: Long) -> Unit) = awaitPointerEventScope {
+    while (true) {
+        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { if (it.changedToUp()) onLift(it.uptimeMillis) }
+    }
+}
+
 /**
  * Compact block card used in Reorder mode (`歌单 — 歌曲 — 歌曲 — 歌单`).
  * Supports both vertical drag on the drag handle and one-tap up/down arrow controls,
@@ -579,28 +594,36 @@ internal fun BlendReorderBlockCard(
                         // The handle goes with the finger, so the speed is read off the way made, not off its places.
                         val speed = VelocityTracker()
                         var way = 0f
-                        detectDragGestures(
-                            onDragStart = {
-                                held = true
-                                way = 0f
-                                speed.resetTracking()
-                                reorder.grab(block.id)
-                            },
-                            onDragEnd = {
-                                held = false
-                                reorder.drop(block.id, speed.calculateVelocity().y)
-                            },
-                            onDragCancel = {
-                                held = false
-                                reorder.drop(block.id)
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                way += dragAmount.y
-                                speed.addPosition(change.uptimeMillis, Offset(0f, way))
-                                reorder.drag(block.id, dragAmount.y)
-                            },
-                        )
+                        var movedAt = 0L
+                        var liftedAt = 0L
+                        coroutineScope {
+                            launch { eachLift { liftedAt = it } }
+                            detectDragGestures(
+                                onDragStart = {
+                                    held = true
+                                    way = 0f
+                                    speed.resetTracking()
+                                    reorder.grab(block.id)
+                                },
+                                onDragEnd = {
+                                    held = false
+                                    // Held still before it let go, the finger has no speed left to hand over.
+                                    val stopped = liftedAt - movedAt > FingerStoppedMs
+                                    reorder.drop(block.id, if (stopped) 0f else speed.calculateVelocity().y)
+                                },
+                                onDragCancel = {
+                                    held = false
+                                    reorder.drop(block.id)
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    way += dragAmount.y
+                                    movedAt = change.uptimeMillis
+                                    speed.addPosition(change.uptimeMillis, Offset(0f, way))
+                                    reorder.drag(block.id, dragAmount.y)
+                                },
+                            )
+                        }
                     },
                 contentAlignment = Alignment.Center,
             ) {

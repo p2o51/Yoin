@@ -100,6 +100,40 @@ class BlendDetailMotionTest {
     }
 
     @Test
+    fun a_card_let_go_on_the_move_carries_on_and_one_held_still_first_does_not() {
+        open(blendContent(blendSong("a"), blendSong("b"), blendSong("c"), reordering = true))
+        rule.mainClock.autoAdvance = false
+        val (dropped, moving) = dragAndLetGo(stillMs = 0)
+        assertTrue("it goes on: $dropped $moving", moving.max() > dropped + 1f)
+        val (held, still) = dragAndLetGo(stillMs = 200)
+        (listOf(held) + still).zipWithNext { from, to -> assertTrue("only back: $held $still", to <= from + 0.01f) }
+    }
+
+    /** Where "a" was let go after a quick drag and [stillMs] without a move, and where it is on the frames after. */
+    private fun dragAndLetGo(stillMs: Long): Pair<Float, List<Float>> {
+        val handle = { rule.onAllNodesWithContentDescription("Drag to reorder")[0] }
+        handle().performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 20f))
+        }
+        repeat(3) {
+            rule.mainClock.advanceTimeByFrame()
+            handle().performTouchInput { moveBy(Offset(0f, 10f)) }
+        }
+        rule.mainClock.advanceTimeByFrame()
+        val dropped = top("a")
+        handle().performTouchInput {
+            advanceEventTime(stillMs)
+            up()
+        }
+        val after = List(60) {
+            rule.mainClock.advanceTimeByFrame()
+            top("a")
+        }
+        return dropped to after
+    }
+
+    @Test
     fun a_removed_song_fades_and_the_next_one_glides_up() {
         open(blendContent(blendSong("a"), blendSong("b"), blendSong("c")))
         val b = top("b")

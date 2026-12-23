@@ -1064,8 +1064,7 @@ private fun EndHint(m: Month, l: DeckLayout, tint: CardColors, motion: () -> Mem
         Modifier
             .zIndex(5f)
             .offset(y = y)
-            .width(width)
-            .graphicsLayer { this.alpha = alpha() * at },
+            .width(width),
         contentAlignment = Alignment.TopCenter,
     ) {
         Row(
@@ -1074,6 +1073,8 @@ private fun EndHint(m: Month, l: DeckLayout, tint: CardColors, motion: () -> Mem
                     val s = grown * (1f + pop.value)
                     scaleX = s
                     scaleY = s
+                    // on the pill's own layer: a fading box around it would cut the grown pill at its edges
+                    this.alpha = alpha() * at
                 }
                 .background(lerp(tint.card, tint.ink, armed), CircleShape)
                 .padding(start = 14.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),

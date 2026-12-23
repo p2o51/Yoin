@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -94,7 +95,8 @@ internal fun MemoryDecksPage(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val spatial = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
-    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    // The profile flips at runtime, and the tap handlers below outlive a composition: they read it as it is then.
+    val reduced by rememberUpdatedState(LocalMotionProfile.current == MotionProfile.AdaptiveReduced)
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     BoxWithConstraints(Modifier.fillMaxSize().padding(top = topInset)) {
         val l = remember(maxWidth, maxHeight) { deckLayout(maxWidth, maxHeight) }
