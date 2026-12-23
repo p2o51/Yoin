@@ -639,7 +639,8 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
     return (title: title, byline: byline, meta: meta, playable: playable);
   }
 
-  Widget _cover({required double radius, required int decodeWidth}) => MediaArtwork(
+  /// The entry's cover; a playlist without artwork wears the letter cover of [title], the row's own.
+  Widget _cover(String title, {required double radius, required int decodeWidth}) => MediaArtwork(
     url: _entry.artworkUrl,
     fallbackIcon: switch (_entry.kind) {
       InboxKind.song => YoinSymbols.musicNote,
@@ -648,6 +649,7 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
       InboxKind.artist => YoinSymbols.artist,
       InboxKind.image => YoinSymbols.image,
     },
+    letterName: _entry.kind == InboxKind.playlist ? title : null,
     circle: _entry.kind == InboxKind.song || _entry.kind == InboxKind.artist,
     radius: radius,
     decodeWidth: decodeWidth,
@@ -670,7 +672,7 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
     final text = Theme.of(context).textTheme;
     final (:title, :byline, :meta, :playable) = _facts(strings);
     final lean = ScrapLean.of(_entry.id, first: widget.first);
-    final cover = AspectRatio(aspectRatio: 1, child: _cover(radius: 20, decodeWidth: 256));
+    final cover = AspectRatio(aspectRatio: 1, child: _cover(title, radius: 20, decodeWidth: 256));
     return Transform.translate(
       offset: Offset(0, -lean.tuck),
       child: Padding(
@@ -764,7 +766,7 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
     final text = Theme.of(context).textTheme;
     final entry = _entry;
     final (:title, :byline, :meta, :playable) = _facts(strings);
-    final cover = SizedBox.square(dimension: 56, child: _cover(radius: 12, decodeWidth: 168));
+    final cover = SizedBox.square(dimension: 56, child: _cover(title, radius: 12, decodeWidth: 168));
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
       child: Row(

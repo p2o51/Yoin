@@ -923,6 +923,7 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
     key: ValueKey('playlist:${p.id}'),
     url: libraryCoverUrl(ref, p.coverArt),
     fallbackIcon: YoinSymbols.playlist,
+    letterName: p.name,
     title: p.name,
     onTap: () => widget.taps.onItem(context, LibraryPlaylistItem(p)),
   );

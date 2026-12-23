@@ -8,10 +8,19 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../theme/tokens.dart';
+
 /// One item of the Play card (Android widget/WidgetData.kt PlayItem).
 @immutable
 final class PlayCardItem {
-  const PlayCardItem({required this.entity, required this.id, required this.title, required this.subtitle, this.cover});
+  const PlayCardItem({
+    required this.entity,
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    this.cover,
+    this.letter,
+  });
 
   /// `album` or `playlist` (the card's backdrop shape follows it: Bun / Ghostish).
   final String entity;
@@ -24,12 +33,19 @@ final class PlayCardItem {
   /// Encoded cover image (JPEG/PNG as served), or null when there is none.
   final Uint8List? cover;
 
+  /// A playlist's letter ('' = its name has none): with no [cover] the card draws its letter cover, as the app does
+  /// (ui/component/letter_cover.dart). Null for an album, which shows the plain placeholder.
+  final String? letter;
+
   Map<String, Object?> toMap() => {
         'entity': entity,
         'id': id,
         'title': title,
         'subtitle': subtitle,
         'cover': cover,
+        'letter': letter ?? '',
+        // Which of the theme's containers the letter sits on; -1 = no letter cover.
+        'tone': letter == null ? -1 : LetterCoverTokens.tone(letter!),
       };
 }
 
@@ -246,7 +262,8 @@ abstract interface class CardsHost {
   /// Replaces the Continue playing card's content: the [hero] (null = nothing yet)
   /// and the recent [items]. [glyphs] are Yoin Symbols rendered for each theme
   /// (the card cannot draw the symbol font itself): `playLight`, `playDark`,
-  /// `pauseLight`, `pauseDark`, `nextLight`, `nextDark`.
+  /// `pauseLight`, `pauseDark`, `nextLight`, `nextDark`, and `playlistLight`,
+  /// `playlistDark` for the cover of a playlist whose name has no letter.
   Future<void> publishPlay(List<PlayCardItem> items, {PlayCardHero? hero, required Map<String, Uint8List> glyphs});
 
   /// Replaces the Memory card's content, in the fixed daily order (each card picks its memory of the day).

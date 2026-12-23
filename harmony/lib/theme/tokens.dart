@@ -3186,6 +3186,29 @@ abstract final class ArtworkTokens {
   static const double fallbackIcon = 24;
 }
 
+/// The cover a playlist without artwork wears (YoinTokens.LetterCover; ui/component/letter_cover.dart): its name's
+/// first letter or digit on a face in one of the theme's container colours. Tone 0 is the empty name's face
+/// (secondaryContainer); tones 1–3 are primary / tertiary / secondary container faces, each with its own container
+/// under a playlist's Ghostish backdrop (LetterCoverColors).
+abstract final class LetterCoverTokens {
+  /// The letter's size, a share of the face's side.
+  static const double letterFraction = 0.5;
+
+  /// The kind glyph's size on a face with no letter (an empty name, or one of emoji only).
+  static const double glyphFraction = 0.42;
+
+  /// How many tones a letter picks from (tone 0, no letter, aside).
+  static const int tones = 3;
+
+  /// The tone of a cover whose letter is [letter] (the name's first letter or digit, title case): 0 for none, else
+  /// 1..[tones] by its lowercase first code unit, so every platform picks the same, and neighbouring letters
+  /// (a, b, c) take different tones.
+  static int tone(String letter) {
+    final lower = letter.toLowerCase();
+    return lower.isEmpty ? 0 : 1 + lower.codeUnitAt(0) % tones;
+  }
+}
+
 /// Home edit mode's press, lift and drag (Android ui/home/edit HomeEditTokens.kt
 /// §2.2–2.4, HomeDragEngine.kt: the press charge, the lift, the compact list's
 /// strips and the drop slot), number for number. dp; times ms.
