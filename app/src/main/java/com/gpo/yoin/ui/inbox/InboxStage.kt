@@ -146,12 +146,14 @@ internal class InboxStage(
         node.shape.snapTo(shape)
         node.words.snapTo(0f)
         node.grown.snapTo(1f)
+        node.near = false
         node.flight = flight
         node.away = false
         if (node !in flying) flying += node
         coroutineScope {
             val moves = listOf(flight.dx, flight.dy, flight.zoom, flight.lean).map { launch { it.animateTo(0f, springs.place) } }
             snapshotFlow { flight.left < Near }.first { it }
+            node.near = true
             launch { node.shape.animateTo(1f, springs.quick) }
             launch {
                 delay(WordsAfterMs)
@@ -194,6 +196,7 @@ internal class InboxStage(
     }
 
     private fun land(node: InboxWallNode) {
+        node.away = true
         node.departure = null
         flying.remove(node)
     }

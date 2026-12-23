@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.gpo.yoin.data.inbox.InboxKind
@@ -58,6 +59,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /*
  * What the wall is made of: a cover on the shape of its kind in the cover's own colour, and a picture as a photo
@@ -191,7 +193,10 @@ internal fun InboxCoverArt(
         }
         val color = rememberInboxColor(coverUrl, kind, title)
         val outline = rememberHeldMorphShape(kind.polygon(), held = playing)
-        val found = rememberArrival(!seeking)
+        // The name was read and its cover is on its way: the shape keeps turning until the cover can be shown.
+        val began = remember { seeking }
+        val looking = seeking || began && !rememberCoverRead(coverUrl, requestSizePx)
+        val found = rememberArrival(!looking)
         Box(
             Modifier
                 .matchParentSize()
@@ -205,7 +210,7 @@ internal fun InboxCoverArt(
                 .clip(outline)
                 .background(color),
         )
-        InboxSeekingShape(shown = seeking, modifier = Modifier.fillMaxSize(InboxCoverShare).align(Alignment.Center))
+        InboxSeekingShape(shown = looking, modifier = Modifier.fillMaxSize(InboxCoverShare).align(Alignment.Center))
         Box(
             Modifier
                 .fillMaxSize(InboxCoverShare)
@@ -230,6 +235,23 @@ internal fun InboxCoverArt(
         }
     }
 }
+
+/** Whether [url]'s picture has been read at [px] (or can't be: there is nothing more to wait for). */
+@Composable
+private fun rememberCoverRead(url: String?, px: Int): Boolean {
+    val context = LocalContext.current
+    var read by remember(url) { mutableStateOf(url.isNullOrBlank()) }
+    LaunchedEffect(url) {
+        if (read) return@LaunchedEffect
+        withTimeoutOrNull(CoverWaitMs) {
+            SingletonImageLoader.get(context).execute(ImageRequest.Builder(context).data(url).size(px).build())
+        }
+        read = true
+    }
+    return read
+}
+
+private const val CoverWaitMs = 8_000L
 
 /** 1 while [there], 0 while not; it grows in on the quick spring when that changes, never when it starts out there. */
 @Composable

@@ -3,10 +3,10 @@ package com.gpo.yoin.ui.inbox
 import android.content.Context
 import android.os.Build
 import android.view.accessibility.AccessibilityManager
+import com.gpo.yoin.AppContainer
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.image.ImageSong
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.AppContainer
 
 /** What an opened print does with a song found in it, as the picture's own page does ([entryId], the song's key). */
 internal class InboxFoundSongs(private val container: AppContainer) {

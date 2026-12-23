@@ -3,7 +3,6 @@
      (owner 12-04); the rest by Rebecca (12-04). -->
 <resources>
     <string name="inbox_tab">Inbox</string>
-    <string name="inbox_empty">Any song you want to hear can wait here</string>
     <string name="inbox_cd_close_sheet">Close</string>
     <string name="inbox_add_fab">Add</string>
     <string name="inbox_add_to_library">Add to Library</string>

@@ -162,6 +162,7 @@ private fun InboxInTheAir(node: InboxWallNode, stage: InboxStage) {
         else -> 1f
     }
     val lean = inboxPrintLean(row)
+    val peeks = rememberPeeks(row.image?.stickers?.size ?: 0, ready = flight != null && node.near)
     Box(
         Modifier
             .layout { measurable, _ ->
@@ -196,7 +197,7 @@ private fun InboxInTheAir(node: InboxWallNode, stage: InboxStage) {
                     else -> own
                 }
             },
-            peek = { 0f },
+            peek = if (flight != null) peeks else { _ -> 0f },
             lean = { if (departure != null) lean * (1f - departure.straight.value) else lean },
             modifier = Modifier.fillMaxSize(),
         )

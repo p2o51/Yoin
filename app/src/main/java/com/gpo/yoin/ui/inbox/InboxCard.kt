@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -50,6 +51,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -114,6 +116,9 @@ internal class InboxCard(
 
     /** Turned over to where it is and what else can be done with it. */
     val more = Animatable(0f)
+
+    /** How much shorter (px) the card is turned over: its other side is as tall as what is on it. */
+    val slack = Animatable(0f)
 
     /** Dragged down (px), and held back by a back gesture (0 → 1). */
     val pull = Animatable(0f)
@@ -327,9 +332,13 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
     }
 
     val dropped = { card.pull.value }
-    val groundNow = { lerp(fromGround(), places.ground.translate(0f, dropped()), card.openness) }
+    val slack = { card.slack.value * card.more.value }
+    val groundRest = { places.ground.copy(top = places.ground.top + slack()).translate(0f, dropped()) }
+    val groundNow = { lerp(fromGround(), groundRest(), card.openness) }
+    val smallNow = { places.small.translate(0f, card.slack.value) }
+    val smallWordsNow = { places.smallWords.translate(0f, card.slack.value) }
     val coverNow = {
-        val large = lerp(places.cover, places.small, card.more.value).translate(0f, dropped())
+        val large = lerp(places.cover, smallNow(), card.more.value).translate(0f, dropped())
         lerp(fromCover(), large, card.coverness)
     }
 
@@ -368,11 +377,11 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
                 val at = groundNow()
                 if (at.width < 1f || at.height < 1f) return@drawWithContent
                 val onWall = fromSquare() != null
-                val path = if (onWall) {
+                val path = if (onWall && card.openness * 1.7f < 1f) {
                     ground.path(card.openness * 1.7f, at)
                 } else {
                     val from = if (card.song != null && !card.away) InboxCoverCorner.toPx() else 20.dp.toPx()
-                    val r = mix(from, CardCorner.toPx(), card.openness).coerceIn(0f, at.minDimension / 2)
+                    val r = (if (onWall) CardCorner.toPx() else mix(from, CardCorner.toPx(), card.openness)).coerceIn(0f, at.minDimension / 2)
                     Path().apply { addRoundRect(RoundRect(at, CornerRadius(r, r))) }
                 }
                 val base = if (onWall || card.song != null && !card.away) color else scheme.primaryContainer
@@ -383,7 +392,7 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
         // The card itself takes the touches on it (the wash under it closes), and the drag down.
         Box(
             Modifier
-                .laidAt { places.ground.translate(0f, dropped()) }
+                .laidAt(groundRest)
                 .draggable(
                     state = drag,
                     orientation = Orientation.Vertical,
@@ -402,7 +411,7 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
                 .clearAndSetSemantics { },
         )
         if (hasMore) {
-            InboxCardMore(row, card, host, places, { groundNow().top - places.ground.top }) { account ->
+            InboxCardMore(row, card, host, places, room, springs, { groundNow().top - groundRest().top + dropped() }) { account ->
                 if (account.isActive) host.leave(card, -1, pictureNow()) else host.addToLibrary(row.id, account.profileId)
             }
         }
@@ -458,7 +467,7 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
     val moreWidth = if (hasMore) with(density) { 56.dp.toPx() } else 0f
 
     fun wordsRest(): Rect {
-        val at = lerp(places.words, places.smallWords, card.more.value)
+        val at = lerp(places.words, smallWordsNow(), card.more.value)
         return if (rtl) at.copy(left = at.left + moreWidth) else at.copy(right = at.right - moreWidth)
     }
 
@@ -502,7 +511,7 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
                 val placeable = measurable.measure(Constraints())
                 layout(0, 0) {
                     placeable.placeWithLayer(0, 0) {
-                        val rest = lerp(places.words, places.smallWords, card.more.value)
+                        val rest = lerp(places.words, smallWordsNow(), card.more.value)
                         val t = card.text.value
                         translationX = if (rtl) rest.left - 12.dp.toPx() else rest.right - placeable.width + 12.dp.toPx()
                         translationY = rest.top + dropped() + (rest.height - placeable.height) / 2 + (1f - t) * 16.dp.toPx()
@@ -736,6 +745,8 @@ private fun InboxCardMore(
     card: InboxCard,
     host: InboxHost,
     places: CardPlaces,
+    room: InboxCardRoom,
+    springs: InboxSprings,
     lifted: () -> Float,
     onAdd: (InboxAccountUi) -> Unit,
 ) {
@@ -743,14 +754,24 @@ private fun InboxCardMore(
     if (!there.value) return
     val gap = with(LocalDensity.current) { 8.dp.toPx() }
     val rise = gap * 3
+    // The card is as tall as this side needs, up to what the window has.
+    var tall by remember(card) { mutableIntStateOf(0) }
+    val most = with(LocalDensity.current) { room.top + 16.dp.toPx() } - places.ground.top
+    LaunchedEffect(tall, places, most) {
+        if (tall == 0) return@LaunchedEffect
+        val slack = (places.keysTop - gap - (places.small.bottom + gap) - tall).coerceAtLeast(min(most, 0f))
+        if (card.slack.value == 0f && card.more.value < 0.1f) card.slack.snapTo(slack) else card.slack.to(slack, springs.place)
+    }
     Column(
         Modifier
             .laidAt {
-                Rect(places.ground.left, places.small.bottom + gap, places.ground.right, places.keysTop - gap)
+                val top = min(places.small.bottom + gap + card.slack.value, places.keysTop - gap)
+                Rect(places.ground.left, top, places.ground.right, places.keysTop - gap)
                     .translate(0f, lifted() + (1f - card.more.value) * rise)
             }
             .graphicsLayer { alpha = step(0.25f, 0.9f, card.more.value) }
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            .onSizeChanged { tall = it.height },
     ) {
         val ink = inboxInkOn(rememberInboxColor(row.coverUrl, row.kind, row.title))
         Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { InboxMarkLine(row, host.now, ink) }

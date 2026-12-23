@@ -135,6 +135,9 @@ internal class InboxWallNode(row: InboxRowUi, slot: InboxSlot, arriving: Boolean
     var rtl by mutableStateOf(false)
 
     var flight by mutableStateOf<InboxFlight?>(null)
+
+    /** At its place, or a [flight] about to land there. */
+    var near by mutableStateOf(true)
     var departure by mutableStateOf<InboxDeparture?>(null)
 
     /** The piece as it was pulled when it was let go: its picture leaves from there, its place stays for the pill. */

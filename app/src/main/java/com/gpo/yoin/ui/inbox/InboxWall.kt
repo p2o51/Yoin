@@ -2,7 +2,9 @@
 
 package com.gpo.yoin.ui.inbox
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -80,6 +82,8 @@ import com.gpo.yoin.ui.component.seamRemainingPx
 import com.gpo.yoin.ui.experience.LayoutMode
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.tips.demoTarget
 import kotlin.math.abs
 import kotlin.math.max
@@ -90,6 +94,7 @@ import kotlinx.coroutines.launch
 /** The words under a piece start this far below its square; the pill's own inset past the lane's edge. */
 internal val WordsGap = 12.dp
 private val PillInset = 8.dp
+private val PillWordsOver = 20.dp
 
 /** What a piece of the wall does (its pull, its tap, TalkBack's actions). */
 internal class InboxPieceActions(
@@ -147,7 +152,7 @@ internal fun InboxWallPiece(
     val density = LocalDensity.current
     val pushSpan = with(density) { 90.dp.toPx() }
     val dissolve = rememberRollOff(rollsOff)
-    val peeks = rememberPeeks(row.image?.stickers?.size ?: 0, ready = node.flight == null)
+    val peeks = rememberPeeks(row.image?.stickers?.size ?: 0, ready = node.near)
     val elsewhere = node.away || node.flight != null || node.departure != null || awaited
     Column(
         modifier
@@ -310,23 +315,33 @@ private fun InboxPieceWords(
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleSmall,
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.seamFade(),
-            )
-            Text(
-                byline,
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.seamFade(),
-            )
+        // A link that has been read: its name comes in where the link's was.
+        AnimatedContent(
+            targetState = title to byline,
+            transitionSpec = {
+                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith YoinMotion.fadeOut(role = YoinMotionRole.Standard) using null
+            },
+            label = "inboxPieceWords",
+            modifier = Modifier.weight(1f),
+        ) { (first, second) ->
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    first,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.seamFade(),
+                )
+                Text(
+                    second,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.seamFade(),
+                )
+            }
         }
         val arrival = rememberArrival(progress != null)
         if (progress != null) {
@@ -401,8 +416,8 @@ internal fun InboxPill(node: InboxWallNode, lane: Dp, words: Dp) {
             },
     ) {
         val reach = lane - PillInset
-        SwipePill(node.swipe, toStart, toStart = true, reach = reach, modifier = Modifier.matchParentSize())
-        SwipePill(node.swipe, toEnd, toStart = false, reach = reach, modifier = Modifier.matchParentSize())
+        SwipePill(node.swipe, toStart, toStart = true, reach = reach, wordsOver = PillWordsOver, modifier = Modifier.matchParentSize())
+        SwipePill(node.swipe, toEnd, toStart = false, reach = reach, wordsOver = PillWordsOver, modifier = Modifier.matchParentSize())
     }
 }
 
@@ -595,6 +610,8 @@ internal fun InboxWall(
         val turn = (node.drag / node.k.value.coerceAtLeast(1f)).coerceIn(-1.5f, 1.5f) * 7f
         val pill: suspend () -> Unit = { node.swipe.commit(direction, springs.place, springs.close) {} }
         wall.pulled = node
+        // Let go from a button or by TalkBack: its pill was never laid out, and opens all the same.
+        node.swipe.widthPx = node.k.value.coerceAtLeast(1f)
         if (direction < 0) {
             val departure = InboxDeparture(node.row.kind.shelfName(), from, turn, small = with(density) { 30.dp.toPx() }) { it.shelfOr(node.row.kind.shelfName()) }
             stage.depart(node, departure, { shelve(node, departure, springs, velocity) }, springs.close, pill)
@@ -637,6 +654,10 @@ internal fun InboxWall(
     LaunchedEffect(plan.height, still) {
         if (still || plan.height > long.value) long.snapTo(plan.height) else long.animateTo(plan.height, springs.place)
     }
+    val foot = remember { Animatable(plan.height) }
+    LaunchedEffect(plan.height, still) {
+        if (still || foot.value == 0f) foot.snapTo(plan.height) else foot.to(plan.height, springs.place)
+    }
     val phase = rememberInboxDissolvePhase()
     val inView by remember(plan) {
         derivedStateOf {
@@ -661,7 +682,8 @@ internal fun InboxWall(
                 .fillMaxWidth()
                 .layout { measurable, constraints ->
                     val h = long.value.roundToInt().coerceAtLeast(0)
-                    val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                    // Taller pieces than what is left of the wall lie where they are, they are not centred on it.
+                    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
                     layout(placeable.width, h) { placeable.place(0, 0) }
                 }
                 .onGloballyPositioned { stage.wallAt = it },
@@ -699,7 +721,10 @@ internal fun InboxWall(
                 }
             }
         }
-        extras.foot?.invoke()
+        // The wall takes a longer length at once; what lies under it goes there on the pieces' own spring.
+        Box(Modifier.fillMaxWidth().graphicsLayer { translationY = foot.value - long.value.coerceAtLeast(foot.targetValue) }) {
+            Column { extras.foot?.invoke() }
+        }
         Spacer(Modifier.height(bottom + WallSpare))
     }
 }

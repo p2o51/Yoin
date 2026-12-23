@@ -288,6 +288,8 @@ internal fun InboxPane(
         val width = maxWidth
         val height = maxHeight
         SideEffect { stage.beside = width >= InboxBesideWidth }
+        // Under the wall: the first piece that comes lands on it as it draws back.
+        InboxEmptyArt(shown = empty, stage = stage, springs = springs, modifier = Modifier.fillMaxSize().padding(bottom = bottom / 2))
         if (state.loaded) {
             InboxWall(
                 rows = rows,
@@ -316,19 +318,23 @@ internal fun InboxPane(
                         null
                     } else {
                         {
-                        LibraryHeadTool(
-                            label = stringResource(R.string.inbox_archived),
-                            icon = YoinSymbols.Folder,
-                            onClick = {
-                                haptics.performTick()
-                                goToArchive()
-                            },
-                            endAligned = true,
-                        )
+                            LibraryHeadTool(
+                                label = stringResource(R.string.inbox_archived),
+                                icon = YoinSymbols.Folder,
+                                onClick = {
+                                    haptics.performTick()
+                                    goToArchive()
+                                },
+                                endAligned = true,
+                            )
                         }
                     },
                     foot = {
-                        if ((state.limit != null || debugCapacityLink) && rows.isNotEmpty()) {
+                        AnimatedVisibility(
+                            visible = (state.limit != null || debugCapacityLink) && rows.isNotEmpty(),
+                            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+                            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+                        ) {
                             InboxCapacityFootnote(count = state.load, limit = state.limit, onLearnMore = onCapacityClick)
                         }
                         if (archived.isNotEmpty()) {
@@ -342,7 +348,6 @@ internal fun InboxPane(
                 onLandingShown = onLandingShown,
             )
         }
-        InboxEmptyArt(shown = empty, stage = stage, springs = springs, modifier = Modifier.fillMaxSize().padding(bottom = bottom / 2))
         InboxUndoPill(
             undo = undo,
             stage = stage,

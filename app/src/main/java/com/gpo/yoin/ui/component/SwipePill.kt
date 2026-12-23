@@ -345,6 +345,8 @@ internal fun SwipePill(
     modifier: Modifier = Modifier,
     // Room beyond the row's own edge the pill opens into as well (the Inbox's wall: the lane beside a cover).
     reach: Dp = 0.dp,
+    // Over how much more width its words come in once there is room for them.
+    wordsOver: Dp = 60.dp,
 ) {
     val density = LocalDensity.current
     val armed = if (toStart) swipe.armedStart else swipe.armedEnd
@@ -400,7 +402,7 @@ internal fun SwipePill(
                         },
                     )
                 }
-                val labelAlpha = if (armed) ((widthDp - 150.dp) / 60.dp).coerceIn(0f, 1f) else 0f
+                val labelAlpha = if (armed) ((widthDp - 150.dp) / wordsOver).coerceIn(0f, 1f) else 0f
                 if (labelAlpha > 0f) {
                     Spacer(Modifier.width(8.dp))
                     Text(
