@@ -18,7 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -80,7 +80,7 @@ internal fun LyricsSourceOrderGroup(
                         )
                     }
                     Text(
-                        text = shown[index].toLyricsProviderLabel(LocalContext.current.resources),
+                        text = shown[index].toLyricsProviderLabel(LocalResources.current),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f).seamFade(),
