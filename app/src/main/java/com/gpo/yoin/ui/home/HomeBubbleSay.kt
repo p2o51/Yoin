@@ -51,6 +51,9 @@ internal enum class HomeBubbleTip(
 ) {
     // 2026-12-04: the Inbox, Library's first chip (copy: Rebecca). Android first.
     Inbox(R.string.home_tip_inbox_title, R.string.home_tip_inbox, day(2026, 12, 4), { YoinSymbols.WatchLater }),
+    // 2026-12-23: Library's search and long-press (copy: a draft, waiting for its final wording).
+    SearchOtherAccount(R.string.home_tip_search_other_account_title, R.string.home_tip_search_other_account, day(2026, 12, 23), { YoinSymbols.Search }),
+    LibraryLongPress(R.string.home_tip_library_long_press_title, R.string.home_tip_library_long_press, day(2026, 12, 23), { YoinSymbols.Library }),
     // 2026-12-23: Now Playing's gestures no tip told of; their copy is a draft (strings_tips_draft.xml).
     CancelSeek(R.string.home_tip_cancel_seek_title, R.string.home_tip_cancel_seek, day(2026, 12, 23), { YoinSymbols.Undo }),
     FocusGestures(R.string.home_tip_focus_gestures_title, R.string.home_tip_focus_gestures, day(2026, 12, 23), { YoinSymbols.FavoriteFilled }),
@@ -71,7 +74,6 @@ internal enum class HomeBubbleTip(
     AlbumArtistLink(R.string.home_tip_album_artist_link_title, R.string.home_tip_album_artist_link, day(2026, 11, 29), { YoinSymbols.Artist }),
     SingMode(R.string.home_tip_sing_mode_title, R.string.home_tip_sing_mode, day(2026, 11, 29), { YoinSymbols.Mic }),
     AlbumAbout(R.string.home_tip_album_about_title, R.string.home_tip_album_about, day(2026, 11, 29), { YoinSymbols.Sparkle }),
-    LibraryKindFilter(R.string.home_tip_library_kind_filter_title, R.string.home_tip_library_kind_filter, day(2026, 11, 29), { YoinSymbols.Album }),
     ClearRating(R.string.home_tip_clear_rating_title, R.string.home_tip_clear_rating, day(2026, 11, 29), { YoinSymbols.Delete }),
     AppleMusicSongNames(R.string.home_tip_apple_music_names_title, R.string.home_tip_apple_music_names, day(2026, 11, 23), { YoinSymbols.Translate }),
     NoteMentions(R.string.home_tip_note_mentions_title, R.string.home_tip_note_mentions, day(2026, 11, 23), { YoinSymbols.At }),

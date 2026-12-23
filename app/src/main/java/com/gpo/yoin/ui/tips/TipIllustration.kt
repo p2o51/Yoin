@@ -60,6 +60,8 @@ internal fun TipIllustration(
     ) {
         when (tip) {
             HomeBubbleTip.Inbox -> InboxDemo(playing)
+            HomeBubbleTip.SearchOtherAccount -> SearchOtherAccountDemo(playing)
+            HomeBubbleTip.LibraryLongPress -> LibraryLongPressDemo(playing)
             HomeBubbleTip.CancelSeek -> CancelSeekDemo(playing)
             HomeBubbleTip.FocusGestures -> FocusGesturesDemo(playing)
             HomeBubbleTip.HeartToPlaylist -> HeartToPlaylistDemo(playing)
@@ -75,7 +77,6 @@ internal fun TipIllustration(
             HomeBubbleTip.AlbumArtistLink -> AlbumArtistLinkDemo(playing)
             HomeBubbleTip.SingMode -> SingModeDemo(playing)
             HomeBubbleTip.AlbumAbout -> AlbumAboutDemo(playing)
-            HomeBubbleTip.LibraryKindFilter -> LibraryKindFilterDemo(playing)
             HomeBubbleTip.ClearRating -> RatingClearDemo(playing)
             HomeBubbleTip.AppleMusicSongNames -> AppleMusicSongNamesDemo(playing)
             HomeBubbleTip.NoteMentions -> NoteMentionsDemo(playing)

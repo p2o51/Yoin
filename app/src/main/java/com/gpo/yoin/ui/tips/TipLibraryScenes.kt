@@ -3,12 +3,9 @@ package com.gpo.yoin.ui.tips
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.text.style.TextOverflow
-import com.gpo.yoin.ui.component.ReleaseKindFilter
 import com.gpo.yoin.ui.detail.AlbumDetailScreen
 import com.gpo.yoin.ui.experience.LocalShellChromeInsets
-import com.gpo.yoin.ui.library.LocalLibraryKindFilter
 
 import com.gpo.yoin.ui.experience.topBarsPadding
 import com.gpo.yoin.ui.library.SearchTileActions
@@ -40,7 +37,6 @@ import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
-import com.gpo.yoin.shared.release.ReleaseType
 import com.gpo.yoin.ui.library.SearchLinkRewriteText
 import com.gpo.yoin.ui.openin.OpenInCard
 import androidx.compose.foundation.layout.Spacer
@@ -615,28 +611,11 @@ internal fun BoxScope.DemoLibraryPage(
     underBar: @Composable BoxScope.() -> Unit = {},
     isRefreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
-    initialTab: LibraryTab = LibraryTab.All,
-    withReleaseKinds: Boolean = false,
     // False for a scene that lays out the bar itself.
     withBar: Boolean = true,
 ) {
-    val baseAlbums = demoLibraryAlbums()
-    val albums = remember(baseAlbums, withReleaseKinds) {
-        if (!withReleaseKinds) {
-            baseAlbums
-        } else {
-            val kinds = listOf(
-                ReleaseType.Album,
-                ReleaseType.EP,
-                ReleaseType.Single,
-                ReleaseType.Compilation,
-                ReleaseType.Album,
-                ReleaseType.EP,
-            )
-            baseAlbums.mapIndexed { i, album -> album.copy(releaseType = kinds[i % kinds.size]) }
-        }
-    }
-    var tab by remember(initialTab) { mutableStateOf(initialTab) }
+    val albums = demoLibraryAlbums()
+    var tab by remember { mutableStateOf(LibraryTab.All) }
     val state = remember(albums, tab, isRefreshing) {
         val items = buildList<LibraryItem> {
             albums.forEachIndexed { i, album ->
@@ -1407,41 +1386,3 @@ private const val DemoOpenInLink = "https://open.spotify.com/album/4yP0hdKOZPNsh
 /** Open in Yoin on the card (the split button's wide half), as fractions of the card's box. */
 internal const val OpenButtonFx = 0.63f
 internal const val OpenButtonFy = 0.9f
-
-/**
- * Filter by release type: Library › Albums carries the kinds its albums are (All, Albums, Singles & EPs,
- * Compilations). A tap on Singles & EPs leaves only those in the grid; another on Albums swaps them for the
- * albums; All brings the shelf back.
- */
-@Composable
-internal fun LibraryKindFilterDemo(playing: Boolean) {
-    val gridState = rememberLazyGridState()
-    val filter = remember { mutableStateOf(ReleaseKindFilter.All) }
-    DemoPhone(playing = playing, script = {
-        filter.value = ReleaseKindFilter.All
-        delay(1_000)
-        moveTo("libraryTabPart-Albums-2")
-        delay(250)
-        tap { filter.value = ReleaseKindFilter.SinglesAndEps }
-        delay(1_900)
-        moveTo("libraryTabPart-Albums-1")
-        delay(250)
-        tap { filter.value = ReleaseKindFilter.Albums }
-        delay(1_900)
-        moveTo("libraryTabPart-Albums-0")
-        delay(250)
-        tap { filter.value = ReleaseKindFilter.All }
-        lift()
-        delay(1_200)
-    }) {
-        CompositionLocalProvider(LocalLibraryKindFilter provides filter) {
-            DemoLibraryPage(
-                gridState = gridState,
-                onSearch = {},
-                initialTab = LibraryTab.Albums,
-                withReleaseKinds = true,
-            )
-        }
-    }
-}
-

@@ -277,8 +277,6 @@
     <string name="home_tip_sing_mode">Tap the microphone in lyrics to turn down vocals and sing along</string>
     <string name="home_tip_album_about_title">Album About</string>
     <string name="home_tip_album_about">Read production credits and background notes in the album Scrapbook, or ask follow-up questions</string>
-    <string name="home_tip_library_kind_filter_title">Filter by release type</string>
-    <string name="home_tip_library_kind_filter">Filter your Library by Albums, Singles &amp; EPs, or Compilations</string>
     <string name="home_tip_clear_rating_title">Clear a rating</string>
     <string name="home_tip_clear_rating">Hold the rating bar and drag onto the clear button below to remove it</string>
     <string name="home_tip_apple_music_names_title">Apple Music song names</string>

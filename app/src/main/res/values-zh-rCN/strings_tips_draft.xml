@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- DRAFT copy, 2026-12-23: waiting for Gemini's final wording. -->
+    <string name="home_tip_search_other_account_title">搜索其他账号</string>
+    <string name="home_tip_search_other_account">在资料库的搜索里点头像，选一个账号就能搜索它。音乐照常播放，离开搜索时才切换账号</string>
+    <string name="home_tip_library_long_press_title">长按专辑、艺术家或播放列表</string>
+    <string name="home_tip_library_long_press">可以分享，或在 Spotify、Apple Music 中打开；专辑和艺术家还能加入收件箱</string>
     <string name="home_tip_cancel_seek_title">拖动进度后反悔</string>
     <string name="home_tip_cancel_seek">拖动进度条时上滑到返回标记再松手，歌曲不会跳转</string>
     <string name="home_tip_focus_gestures_title">聚焦里的手势</string>

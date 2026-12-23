@@ -251,6 +251,8 @@ internal fun LibraryEntityMenuBody(
     onRowClick: (EntityRow) -> Unit,
     modifier: Modifier = Modifier,
     lastRows: List<EntityRow> = emptyList(),
+    // The Tips demo's: names a row for its touch.
+    rowModifier: (EntityRow) -> Modifier = { Modifier },
 ) {
     val scroll = rememberScrollState()
     Column(
@@ -307,7 +309,13 @@ internal fun LibraryEntityMenuBody(
             if (group.isEmpty()) continue
             TrackMenuGroup(count = group.size) { index, shape ->
                 val row = group[index]
-                TrackMenuRowItem(label = row.label, icon = row.icon, shape = shape, onClick = { onRowClick(row) })
+                TrackMenuRowItem(
+                    label = row.label,
+                    icon = row.icon,
+                    shape = shape,
+                    onClick = { onRowClick(row) },
+                    modifier = rowModifier(row),
+                )
             }
         }
     }

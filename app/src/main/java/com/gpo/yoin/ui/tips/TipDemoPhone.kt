@@ -76,6 +76,11 @@ internal class DemoTargets {
     var root: LayoutCoordinates? = null
     private val parts = HashMap<String, LayoutCoordinates>()
 
+    private val presses = HashMap<String, MutableInteractionSource>()
+
+    /** Part [key]'s press, for the demo touch to dip it as a finger does ([DemoFinger.pressOn]). */
+    fun pressSource(key: String): MutableInteractionSource = presses.getOrPut(key) { MutableInteractionSource() }
+
     fun report(key: String, coordinates: LayoutCoordinates) {
         parts[key] = coordinates
     }
@@ -170,6 +175,16 @@ internal class DemoFinger(
     /** Where part [key] is (see [DemoTargets.fraction]); the phone's middle until it is laid out. */
     fun at(key: String, fx: Float = 0.5f, fy: Float = 0.5f, dx: Float = 0f, dy: Float = 0f): Offset =
         targets.fraction(key, fx, fy, dx, dy) ?: Offset(0.5f, 0.5f)
+
+    /** Presses and lets go part [key] as told, for [hold]: the part dips where it takes [DemoTargets.pressSource]. */
+    fun pressOn(key: String): (Boolean) -> Unit {
+        val source = targets.pressSource(key)
+        var press: PressInteraction.Press? = null
+        return { down ->
+            press?.let { source.tryEmit(PressInteraction.Release(it)) }
+            press = if (down) PressInteraction.Press(Offset.Zero).also(source::tryEmit) else null
+        }
+    }
 
     suspend fun moveTo(key: String, fx: Float = 0.5f, fy: Float = 0.5f, dx: Float = 0f, dy: Float = 0f) {
         val p = at(key, fx, fy, dx, dy)

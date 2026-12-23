@@ -254,8 +254,6 @@
     <string name="home_tip_sing_mode">在正在播放的歌词栏点麦克风，可调低人声跟着唱</string>
     <string name="home_tip_album_about_title">专辑「关于」</string>
     <string name="home_tip_album_about">在专辑剪贴簿查看制作署名与背景介绍，也可以就这张专辑继续提问</string>
-    <string name="home_tip_library_kind_filter_title">按类型筛选专辑</string>
-    <string name="home_tip_library_kind_filter">在资料库专辑页顶部，可按专辑、单曲与 EP 或合辑筛选</string>
     <string name="home_tip_clear_rating_title">清除评分</string>
     <string name="home_tip_clear_rating">按住评分条，拖到下方清除图标上，松手即可清除评分</string>
     <string name="home_tip_apple_music_names_title">Apple Music 歌曲名</string>
