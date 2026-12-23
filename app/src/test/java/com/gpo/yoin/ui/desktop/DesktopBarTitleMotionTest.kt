@@ -53,10 +53,10 @@ class DesktopBarTitleMotionTest {
         durationMs = 200_000L,
     )
 
-    private fun show() {
+    private fun show(motion: MotionProfile = MotionProfile.Full) {
         rule.mainClock.autoAdvance = false
         rule.setContent {
-            CompositionLocalProvider(LocalMotionProfile provides MotionProfile.Full) {
+            CompositionLocalProvider(LocalMotionProfile provides motion) {
                 YoinTheme {
                     Box(Modifier.fillMaxWidth().height(80.dp)) {
                         DesktopPlayerBar(
@@ -121,6 +121,34 @@ class DesktopBarTitleMotionTest {
         val moving = cuts.filter { it.first > 2f && it.first < full }
         assertTrue("some frames cut the words ($cuts)", moving.size > 4)
         assertTrue("a hard edge through the letters ($cuts)", moving.all { it.second < 0.5f })
+    }
+
+    @Test
+    fun should_keepTheWidthUntilTheOldWordsAreGone_when_motionIsReduced() {
+        playing = song("Bell", "The Meridians Orchestra")
+        show(MotionProfile.AdaptiveReduced)
+        fun line() = rule.onNodeWithTag(DesktopBarTags.TITLE).getUnclippedBoundsInRoot()
+        val edge = line().right.value.toInt()
+        val old = line().run { right - left }.value
+        playing = song("Cove", "Ada")
+        // The line's width, and how far the artist's words stand off the bar where the short name goes.
+        val frames = (0 until 30).map {
+            frame()
+            val bounds = line()
+            val image = rule.onRoot().captureToImage().toPixelMap()
+            val rows = ((bounds.top + bounds.bottom).value / 2 + 2).toInt() until bounds.bottom.value.toInt()
+            val end = edge - 12
+            val bar = image[edge - 4, rows.first].luminance()
+            (bounds.right - bounds.left).value to
+                (end - 20 until end).maxOf { x -> rows.maxOf { abs(image[x, it].luminance() - bar) } }
+        }
+        val new = frames.last().first
+        val step = frames.indexOfFirst { it.first < old - 1f }
+        assertTrue("the shorter artist takes less room ($frames)", new < old - 60f)
+        assertTrue("the old words fade in their own width ($frames)", step > 2)
+        assertTrue("old words cut to the new width ($frames)", frames[step].second < 0.05f)
+        assertTrue("one step ($frames)", frames.drop(step).all { it.first == new })
+        assertTrue("the new words come ($frames)", frames.last().second > 0.2f)
     }
 
     @Test

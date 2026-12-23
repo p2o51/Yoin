@@ -1448,7 +1448,8 @@ private fun BarTitle(playing: DesktopNowPlaying?, maxWidth: Dp, onOpenAlbum: () 
 @Composable
 private fun BarTitleLine(text: String, label: String, content: @Composable (String) -> Unit) {
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
-    val width = if (reduced) snap() else YoinMotion.defaultSpatialSpec<IntSize>(role = YoinMotionRole.Standard)
+    // Reduced motion: the width changes at once, but only when the old words are gone: sooner would cut them.
+    val width = if (reduced) snap(delayMillis = BarTitleSwapMs / 2) else YoinMotion.defaultSpatialSpec<IntSize>(role = YoinMotionRole.Standard)
     val cut = remember { BarTitleCut() }
     AnimatedContent(
         targetState = text,
