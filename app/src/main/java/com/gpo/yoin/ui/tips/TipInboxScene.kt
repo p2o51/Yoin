@@ -159,52 +159,52 @@ internal fun InboxDemo(playing: Boolean) {
             delay(1_000)
         }) {
             AddPanelHost {
-            Box(Modifier.fillMaxSize()) {
-            LibraryContent(
-                uiState = library,
-                onTabSelected = {},
-                onSearchQueryChanged = {},
-                onClearSearch = {},
-                onNavigateToSettings = {},
-                onArtistClick = {},
-                onAlbumClick = {},
-                onPlaylistClick = {},
-                onSongClick = {},
-                onRetry = {},
-                coverArtUrlBuilder = null,
-                modifier = Modifier.fillMaxSize(),
-                inbox = LibraryInboxSlot(
-                    chip = LibraryInboxChip(selected = inboxOn, full = false, onSelectedChange = { inboxOn = it }, onFullClick = {}),
-                ) { modifier ->
-                    InboxPane(
-                        state = InboxUiState(rows = rows, loaded = true),
-                        onAddToLibrary = { _, _ -> },
-                        onResearch = { _, _ -> },
-                        onAddClick = {},
-                        onCapacityClick = {},
-                        modifier = modifier,
-                        now = DemoNow,
-                        swipeStates = swipes,
-                        expandedOverride = { expanded },
-                        addOpen = sheet.open,
-                        addPanel = { panel -> InboxAddPanel(state = panel, sheet = sheet, actions = remember { InboxAddActions() }) },
+                Box(Modifier.fillMaxSize()) {
+                    LibraryContent(
+                        uiState = library,
+                        onTabSelected = {},
+                        onSearchQueryChanged = {},
+                        onClearSearch = {},
+                        onNavigateToSettings = {},
+                        onArtistClick = {},
+                        onAlbumClick = {},
+                        onPlaylistClick = {},
+                        onSongClick = {},
+                        onRetry = {},
+                        coverArtUrlBuilder = null,
+                        modifier = Modifier.fillMaxSize(),
+                        inbox = LibraryInboxSlot(
+                            chip = LibraryInboxChip(selected = inboxOn, full = false, onSelectedChange = { inboxOn = it }, onFullClick = {}),
+                        ) { modifier ->
+                            InboxPane(
+                                state = InboxUiState(rows = rows, loaded = true),
+                                onAddToLibrary = { _, _ -> },
+                                onResearch = { _, _ -> },
+                                onAddClick = {},
+                                onCapacityClick = {},
+                                modifier = modifier,
+                                now = DemoNow,
+                                swipeStates = swipes,
+                                expandedOverride = { expanded },
+                                addOpen = sheet.open,
+                                addPanel = { panel -> InboxAddPanel(state = panel, sheet = sheet, actions = remember { InboxAddActions() }) },
+                            )
+                        },
                     )
-                },
-            )
-                YoinButtonGroup(
-                    selectedSection = YoinSection.LIBRARY,
-                    currentTrackId = null,
-                    currentTrackTitle = null,
-                    currentTrackArtist = null,
-                    currentTrackCoverArtUrl = null,
-                    isPlaybackReady = false,
-                    connectionErrorMessage = null,
-                    onHomeClick = {},
-                    onNowPlayingClick = {},
-                    onLibraryClick = {},
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-            }
+                    YoinButtonGroup(
+                        selectedSection = YoinSection.LIBRARY,
+                        currentTrackId = null,
+                        currentTrackTitle = null,
+                        currentTrackArtist = null,
+                        currentTrackCoverArtUrl = null,
+                        isPlaybackReady = false,
+                        connectionErrorMessage = null,
+                        onHomeClick = {},
+                        onNowPlayingClick = {},
+                        onLibraryClick = {},
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
             }
         }
     }

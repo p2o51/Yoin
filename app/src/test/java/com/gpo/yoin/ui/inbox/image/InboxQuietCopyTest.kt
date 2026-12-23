@@ -1,8 +1,14 @@
 package com.gpo.yoin.ui.inbox.image
 
 import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.image.NamesBy
@@ -57,8 +63,10 @@ class InboxQuietCopyTest {
         rule.setContent {
             YoinTheme {
                 AddPanelHost {
-                    AddPanelButton(open = true, label = "+", onClick = {}) {
-                        InboxAddPanel(state = it, sheet = InboxSheetState(open = true), actions = InboxAddActions())
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+                        AddPanelButton(open = true, label = "+", onClick = {}, modifier = Modifier.padding(16.dp)) {
+                            InboxAddPanel(state = it, sheet = InboxSheetState(open = true), actions = InboxAddActions(pickImages = {}))
+                        }
                     }
                 }
             }

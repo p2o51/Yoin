@@ -224,21 +224,7 @@ internal fun InboxPane(
     val ids = remember(state.rows) { state.rows.mapTo(HashSet()) { it.id } }
     LaunchedEffect(ids) { swipeStates.retain(ids) }
     val haptics = rememberYoinHaptics()
-    // The "+"'s label folds away while the list scrolls down and comes back as it scrolls up (Playlists' New
-    // playlist does the same).
-    var fabExpanded by remember { mutableStateOf(true) }
-    val fabScroll = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                when {
-                    available.y < -1f -> fabExpanded = false
-                    available.y > 1f -> fabExpanded = true
-                }
-                return Offset.Zero
-            }
-        }
-    }
-    Box(modifier.nestedScroll(fabScroll)) {
+    Box(modifier) {
         AnimatedContent(
             targetState = state.loaded && state.isEmpty,
             transitionSpec = {

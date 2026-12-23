@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.tips
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -105,10 +106,10 @@ class TipSteppedScenesTest {
         assertTrue(advanceUntil(1_000) { captionShown(R.string.tip_inbox_step_1) })
         assertTrue("the list", advanceUntil(5_000) { shown(rowTitle) })
 
-        // 2. The sheet: a link pasted, kept (the share sheet's receipt).
+        // 2. The panel: a link pasted, kept (its row, ticked).
         assertTrue(advanceUntil(8_000) { captionShown(R.string.tip_inbox_step_2) })
-        assertTrue("the sheet", advanceUntil(9_000) { shown(context.getString(R.string.inbox_add_text_hint)) })
-        assertTrue("kept", advanceUntil(11_000) { shown(context.getString(R.string.share_inbox_saved)) })
+        assertTrue("the panel", advanceUntil(9_000) { shown(context.getString(R.string.inbox_add_text_hint)) })
+        assertTrue("kept", advanceUntil(11_000) { rule.onAllNodes(hasStateDescription(context.getString(R.string.inbox_sheet_added))).fetchSemanticsNodes().isNotEmpty() })
 
         // 3. A row opened: its accounts.
         assertTrue(advanceUntil(14_000) { captionShown(R.string.tip_inbox_step_3) })

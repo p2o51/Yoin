@@ -73,12 +73,7 @@
     <!-- 草稿，待 Rebecca 审定（YOI-8 第 2 步，2026-12-06）：「+」面板里的听歌识曲。 -->
     <string name="inbox_sheet_identify">听歌识曲</string>
     <string name="inbox_identify_listening">正在听…</string>
-    <string name="inbox_identify_quiet">听不太清，靠近声音来源试试</string>
-    <string name="inbox_identify_listening_hint">将设备靠近音乐</string>
-    <string name="inbox_identify_matching">正在识别…</string>
-    <string name="inbox_identify_found">找到了</string>
     <string name="inbox_identify_no_match">未能识别这首歌</string>
-    <string name="inbox_identify_no_match_hint">靠近音乐一点，再试一次。</string>
     <string name="inbox_identify_retry">重试</string>
     <string name="inbox_identify_failed_network">网络连接失败，请检查网络后再试。</string>
     <string name="inbox_identify_failed_unavailable">听歌识曲暂时不可用。</string>
@@ -86,7 +81,6 @@
     <string name="inbox_identify_mic_title">使用麦克风？</string>
     <string name="inbox_identify_mic_body">听歌识曲时，Yoin 会听最多 %1$d 秒，由 Apple 的 ShazamKit 匹配听到的内容，录音不会被保存。</string>
     <string name="inbox_identify_mic_continue">继续</string>
-    <string name="inbox_identify_mic_not_now">暂不</string>
     <string name="inbox_identify_mic_denied">听歌识曲需要使用麦克风。</string>
     <string name="inbox_identify_mic_allow">允许使用麦克风</string>
     <string name="inbox_identify_mic_settings">打开设置</string>

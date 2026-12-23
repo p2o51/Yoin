@@ -24,6 +24,7 @@ class UiAndCopyGuardrailTest {
     private val allowedArtworkVectorFiles = setOf(
         "app/src/main/java/com/gpo/yoin/ui/settings/ServiceMarks.kt",
         "app/src/main/java/com/gpo/yoin/ui/component/YoinMark.kt",
+        "app/src/main/java/com/gpo/yoin/ui/addpanel/AddPanelSymbols.kt",
         "app/src/main/java/com/gpo/yoin/ui/component/doodle/Doodle.kt",
         "app/src/main/java/com/gpo/yoin/ui/landing/LandingMascot.kt",
         "app/src/main/java/com/gpo/yoin/ui/nowplaying/SingControls.kt",
@@ -32,6 +33,7 @@ class UiAndCopyGuardrailTest {
 
     private val allowedPredictiveBackInfraFiles = setOf(
         "app/src/main/java/com/gpo/yoin/ui/detail/DetailPredictiveBackCollapse.kt",
+        "app/src/main/java/com/gpo/yoin/ui/navigation/back/AddPanelBackHandler.kt",
         "app/src/main/java/com/gpo/yoin/ui/navigation/back/LandingBackHandler.kt",
         "app/src/main/java/com/gpo/yoin/ui/navigation/back/MemoriesBackHandler.kt",
         "app/src/main/java/com/gpo/yoin/ui/navigation/back/MemoryDeckBackHandler.kt",

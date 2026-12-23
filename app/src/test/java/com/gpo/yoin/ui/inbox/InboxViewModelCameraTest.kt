@@ -116,13 +116,9 @@ class InboxViewModelCameraTest {
     }
 
     /** The coordinator writes in the background scope, which [advanceUntilIdle] alone leaves waiting. */
-    private fun TestScope.settle(there: () -> Boolean = { true }) {
-        repeat(300) {
-            runCurrent()
-            advanceUntilIdle()
-            if (there()) return
-            Thread.sleep(10)
-        }
+    private fun TestScope.settle() = repeat(4) {
+        runCurrent()
+        advanceUntilIdle()
     }
 
     private suspend fun listed() = InboxRepository(database).items.first().map { it.entry.title }
@@ -148,7 +144,7 @@ class InboxViewModelCameraTest {
         assertTrue("nothing in before the press", listed().isEmpty())
 
         vm.takeSight()
-        settle { vm.sheet.value.leaving }
+        settle()
         assertEquals(listOf("Blue Rev"), listed())
         assertTrue(vm.sheet.value.leaving)
         assertEquals("Blue Rev", vm.landing.value?.hit?.title)
@@ -265,11 +261,9 @@ class InboxViewModelCameraTest {
         val (one, two) = vm.sheet.value.shot!!.hits
         vm.add(one)
         settle()
-        runCurrent()
-        advanceUntilIdle()
         assertFalse("one still to go", vm.sheet.value.leaving)
         vm.add(two)
-        settle { vm.sheet.value.leaving }
+        settle()
         assertTrue(vm.sheet.value.leaving)
         assertEquals("Victory Dance", vm.landing.value?.hit?.title)
         assertTrue("the photo itself wasn't asked for", keptWith.isEmpty())

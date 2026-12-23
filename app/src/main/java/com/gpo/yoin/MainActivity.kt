@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.gpo.yoin.player.continueon.ContinueOnWindows
+import com.gpo.yoin.ui.addpanel.AddPanelHost
 import com.gpo.yoin.ui.continueon.ContinueOnCard
 import com.gpo.yoin.ui.experience.CoveredWindowAnimationGate
 import com.gpo.yoin.ui.experience.installCoveredWindowAnimationGate
@@ -148,22 +149,22 @@ class MainActivity : ComponentActivity(), ShellShortcutHost {
                     ) {
                         if (!landingGate.holdShell) {
                             // Library's floating buttons open into their panels over the whole shell.
-                            com.gpo.yoin.ui.addpanel.AddPanelHost {
-                            YoinNavHost(
-                                // Wait until the landing no longer covers the focused shell
-                                // before handing its window to a detail.
-                                widgetDetailRequest = pendingWidgetDetail.takeIf {
-                                    !landingGate.showing && shellWindowFocused
-                                },
-                                onWidgetDetailConsumed = { request ->
-                                    if (pendingWidgetDetail == request) {
-                                        pendingWidgetDetail = null
-                                        true
-                                    } else {
-                                        false
-                                    }
-                                },
-                            )
+                            AddPanelHost {
+                                YoinNavHost(
+                                    // Wait until the landing no longer covers the focused shell
+                                    // before handing its window to a detail.
+                                    widgetDetailRequest = pendingWidgetDetail.takeIf {
+                                        !landingGate.showing && shellWindowFocused
+                                    },
+                                    onWidgetDetailConsumed = { request ->
+                                        if (pendingWidgetDetail == request) {
+                                            pendingWidgetDetail = null
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    },
+                                )
                             }
                         }
                     }
