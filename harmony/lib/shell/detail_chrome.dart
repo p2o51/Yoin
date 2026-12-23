@@ -138,13 +138,14 @@ class _DetailChromeRegistrationState extends ConsumerState<DetailChromeRegistrat
 
   @override
   Widget build(BuildContext context) {
-    // The desktop shell has no bar to pose: the page wears its own Play and Shuffle.
-    if (!DesktopShellScope.of(context)) return widget.child;
+    // The desktop shell has no bar to pose: the page wears its own Play and Shuffle. One tree either way, so the page
+    // keeps its state as the window crosses into that shell and back.
+    final desktop = DesktopShellScope.of(context);
     return Stack(
-      fit: StackFit.expand,
+      fit: StackFit.passthrough,
       children: [
         widget.child,
-        if (widget.actions case final actions?)
+        if (widget.actions case final actions? when desktop)
           PositionedDirectional(
             top: DesktopShellTokens.pageActionsTop,
             end: DesktopShellTokens.pageActionsEnd,

@@ -405,16 +405,17 @@ class _DesktopFocusState extends ConsumerState<DesktopFocus> with SingleTickerPr
   /// 0 = the cover alone, 1 = the lyrics beside it.
   late final SpringValue _lyrics = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial);
 
-  /// Whether the last song whose lyrics were read had any (null: none read yet).
+  /// Whether the room is laid out for lyrics (null: not laid out yet).
   bool? _hasLyrics;
 
   void _follow(NowPlayingContent? content) {
     final has = switch (content?.lyrics) {
       null => false,
-      LyricsLoading() => _hasLyrics,
+      // Most songs have them: room is kept while the first ones are read.
+      LyricsLoading() => _hasLyrics ?? true,
       LyricsReady(:final sheet) => !sheet.isEmpty,
     };
-    if (has == null || has == _hasLyrics) return;
+    if (has == _hasLyrics) return;
     final first = _hasLyrics == null;
     _hasLyrics = has;
     first || MediaQuery.disableAnimationsOf(context) ? _lyrics.snapTo(has ? 1 : 0) : _lyrics.animateTo(has ? 1 : 0);

@@ -148,4 +148,20 @@ void main() {
     expect(find.byType(DesktopPlayerBar), findsOneWidget);
     await finishDesktopApp(tester, app);
   });
+
+  testWidgets('should_keepFocussCoverStill_when_theFirstLyricsArrive', (tester) async {
+    DesktopFakeSource.lyricsDelay = const Duration(seconds: 2);
+    addTearDown(() => DesktopFakeSource.lyricsDelay = null);
+    final app = await pumpDesktopApp(tester, playing: false);
+    app.player.emit(playingState(desktopTracks(), index: 4));
+    _controls(tester).focusOpen = true;
+    await desktopFrames(tester, 60);
+    final cover = find.descendant(of: find.byType(DesktopFocus), matching: find.byType(CoverArt)).first;
+    final before = tester.getRect(cover);
+    for (var i = 0; i < 120; i++) {
+      await tester.pump(_frame);
+      expect(tester.getRect(cover), before, reason: 'frame $i');
+    }
+    await finishDesktopApp(tester, app);
+  });
 }

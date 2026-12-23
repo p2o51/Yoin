@@ -63,7 +63,7 @@ class _NowPlayingLayerState extends ConsumerState<NowPlayingLayer> {
   void dispose() {
     if (widget.controller.handleInnerBack == _popSheet) widget.controller.handleInnerBack = null;
     if (widget.controller.innerSheetOpen == _sheetOpen) widget.controller.innerSheetOpen = null;
-    _sheets.open.dispose();
+    _sheets.dispose();
     super.dispose();
   }
 
@@ -269,6 +269,12 @@ class _NowPlayingLayerState extends ConsumerState<NowPlayingLayer> {
 class _SheetWatch extends NavigatorObserver {
   final ValueNotifier<bool> open = ValueNotifier(false);
   int _above = 0;
+  bool _disposed = false;
+
+  void dispose() {
+    _disposed = true;
+    open.dispose();
+  }
 
   void _count(int by) {
     _above += by;
@@ -277,7 +283,14 @@ class _SheetWatch extends NavigatorObserver {
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (previousRoute != null) _count(1);
+    if (previousRoute != null) return _count(1);
+    // A new Navigator's first page: the last one went with whatever was open in it (the queue emptied under its
+    // sheet), and nothing was popped. It comes while the player builds, so what listens hears of it after the frame.
+    _above = 0;
+    if (!open.value) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_disposed) open.value = _above > 0;
+    });
   }
 
   @override

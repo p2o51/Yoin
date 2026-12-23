@@ -103,6 +103,86 @@ void main() {
     expect(painted, paints..drawImageRect());
   });
 
+  group('the same cover at another size', () {
+    Widget at(int size, {bool ticking = true, String id = 'al-1'}) => MaterialApp(
+      home: TickerMode(
+        enabled: ticking,
+        child: Center(
+          child: SizedBox.square(
+            dimension: 96,
+            child: ArtworkContent(
+              url: 'https://m.example/rest/getCoverArt?u=a&t=x&s=y&id=$id&size=$size',
+              decodeWidth: size,
+              fallback: const ArtworkFallbackIcon(YoinSymbols.album),
+            ),
+          ),
+        ),
+      ),
+    );
+    final painted = find.descendant(of: find.byType(ArtworkSwap), matching: find.byType(CustomPaint));
+
+    testWidgets('should_paintTheSharperCopyAtOnce_when_itIsInMemory', (tester) async {
+      png = (await tester.runAsync(_pngBytes))!;
+      await tester.pumpWidget(at(3));
+      await _settle(tester);
+      await tester.pumpWidget(at(1));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await _settle(tester);
+      Rect source() {
+        late Rect src;
+        expect(
+          painted,
+          paints..something((method, arguments) {
+            if (method != #drawImageRect) return false;
+            src = arguments[1] as Rect;
+            return true;
+          }),
+        );
+        return src;
+      }
+
+      expect(source().width, 1);
+      await tester.pumpWidget(at(3));
+      await tester.pumpAndSettle(const Duration(milliseconds: 16));
+      expect(source().width, 3);
+    });
+
+    testWidgets('should_keepTheCoverInHand_when_theSharperCopyFails', (tester) async {
+      png = (await tester.runAsync(_pngBytes))!;
+      responses = [200, 404];
+      await tester.pumpWidget(at(1));
+      await _settle(tester);
+      await tester.pumpWidget(at(3));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await _settle(tester);
+      expect(fetches, 2);
+      expect(painted, paints..drawImageRect());
+      expect(find.byIcon(YoinSymbols.album), findsNothing);
+    });
+
+    testWidgets('should_askForNoFrames_when_itIsHiddenMidReveal', (tester) async {
+      png = (await tester.runAsync(_pngBytes))!;
+      await tester.pumpWidget(at(1));
+      await _settle(tester);
+      await tester.pumpWidget(at(1, ticking: false, id: 'al-2'));
+      await _settle(tester);
+      await tester.pumpWidget(at(3, ticking: false, id: 'al-2'));
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      // Shown again: the reveal goes on, then the sharper copy comes.
+      await tester.pumpWidget(at(3, id: 'al-2'));
+      await tester.pumpAndSettle(const Duration(milliseconds: 16));
+      await _settle(tester);
+      expect(fetches, 3);
+    });
+  });
+
   testWidgets('should_showTypeIcon_when_noUrl', (tester) async {
     await tester.pumpWidget(_host(null));
     expect(find.byIcon(YoinSymbols.album), findsOneWidget);

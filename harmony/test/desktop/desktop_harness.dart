@@ -50,6 +50,9 @@ class DesktopFakeSource extends HomeFakeSource implements MusicMetadata, MusicWr
   });
 
   final Map<String, Lyrics?> lyrics;
+
+  /// How long reading them takes.
+  static Duration? lyricsDelay;
   final bool playlistWrites;
 
   /// Each Add to playlist: the playlist and the songs.
@@ -95,7 +98,10 @@ class DesktopFakeSource extends HomeFakeSource implements MusicMetadata, MusicWr
   String? resolveCoverUrl(CoverRef ref, {int? size}) => DemoArtwork.url(ref.storageKey.hashCode.abs());
 
   @override
-  Future<Lyrics?> getLyrics(Track track) async => lyrics[track.id.rawId];
+  Future<Lyrics?> getLyrics(Track track) async {
+    if (lyricsDelay case final delay?) await Future<void>.delayed(delay);
+    return lyrics[track.id.rawId];
+  }
 
   @override
   Future<TrackNames?> alternateNames(Track track) async => null;

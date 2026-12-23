@@ -243,16 +243,24 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
     _awaitRest();
   }
 
+  /// Resized while the image in hand comes in: [_onRevealed] goes on from there (a covered page's reveal stands
+  /// still, so nothing may wait for it frame by frame).
+  bool _restAfterReveal = false;
+
   void _awaitRest() {
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final top = _model.top;
       final live = top == null ? null : _live[top.id];
-      final revealing = live != null && live.info != null && live.progress.value < _revealedAt;
-      if (!revealing) _rested++;
-      if (_rested >= _restFrames) {
+      if (live != null && live.info != null && live.progress.value < _revealedAt) {
         _resting = false;
-        _push();
+        _restAfterReveal = true;
+        return;
+      }
+      if (++_rested >= _restFrames) {
+        _resting = false;
+        // An image already in memory is there at once: paint it.
+        setState(_push);
         return;
       }
       _awaitRest();
@@ -366,13 +374,31 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
   }
 
   void _onError(int id, Object error) {
-    if (_model.top?.id != id) return;
+    final layers = _model.layers;
+    if (layers.lastOrNull?.id != id) return;
+    // Only the sharper copy failed: the image in hand stays.
+    if (layers.length > 1) {
+      final under = layers[layers.length - 2];
+      if (_live[under.id] case final held? when held.info != null && held.cover == _live[id]?.cover) {
+        _later(() {
+          if (_model.top?.id != id) return;
+          for (final l in _model.push(under.key).dropped) {
+            _live.remove(l.id)?.dispose();
+          }
+        });
+        return;
+      }
+    }
     final onError = widget.onError;
     if (onError != null) _later(() => onError(error));
   }
 
   void _onRevealed(int id) {
     if (_model.top?.id != id) return;
+    if (_restAfterReveal) {
+      _restAfterReveal = false;
+      _restSize();
+    }
     final onRevealed = widget.onRevealed;
     if (onRevealed != null) _later(onRevealed);
     if (_pruneScheduled) return;
