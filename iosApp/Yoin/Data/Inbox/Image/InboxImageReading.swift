@@ -407,13 +407,19 @@ struct InboxImageFinder {
     }
 
     /// The search results for [query] in each account, the one in use first: the 改 picker's and the search field's
-    /// list. An account that can't be reached gives none.
-    func choices(_ query: String, perAccount: Int = 5) async -> [ImageSearchHit] {
+    /// list. An account that can't be reached gives none; nothing found while one couldn't be is that failure, not
+    /// "nothing found".
+    func choices(_ query: String, perAccount: Int = 5) async throws -> [ImageSearchHit] {
         var out: [ImageSearchHit] = []
+        var failure: Error?
         for account in accounts() {
-            let hits = (try? await search(account, query)) ?? []
-            out.append(contentsOf: hits.prefix(perAccount))
+            do {
+                out.append(contentsOf: try await search(account, query).prefix(perAccount))
+            } catch {
+                failure = error
+            }
         }
+        if out.isEmpty, let failure { throw failure }
         return out
     }
 

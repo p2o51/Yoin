@@ -17,6 +17,8 @@ struct ImageSearchUI: Equatable {
     var running = false
     var searched = false
     var noAccount = false
+    /// No account could be asked.
+    var failed = false
     var hits: [ImageHitUI] = []
 }
 
@@ -207,8 +209,10 @@ final class InboxImagePageModel {
         }
         fix?.search.running = true
         fixTask = Task {
-            let result = await run(query)
-            guard !Task.isCancelled, fix?.key == current.key, fix?.search.query == query else { return }
+            var result = await run(query)
+            guard !Task.isCancelled, fix?.key == current.key else { return }
+            // The words may have been edited meanwhile: they stay as typed, with what the search found under them.
+            result.query = fix?.search.query ?? query
             fix?.search = result
         }
     }
@@ -261,7 +265,9 @@ final class InboxImagePageModel {
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return ImageSearchUI(query: query) }
         if coordinator.accounts().isEmpty { return ImageSearchUI(query: query, searched: true, noAccount: true) }
-        let found = await images.choices(words)
+        guard let found = try? await images.choices(words) else {
+            return ImageSearchUI(query: query, searched: true, failed: true)
+        }
         let shown = found.prefix(limit).map { hit in
             ImageHitUI(hit: hit, accountName: accountName(hit.profileId),
                        tags: Self.tagsOf(YoinInboxPictures.shared.versionTags(title: hit.title)))

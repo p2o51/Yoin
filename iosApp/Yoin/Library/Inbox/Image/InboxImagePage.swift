@@ -482,8 +482,10 @@ struct InboxLightField: View {
                     .submitLabel(.search)
                     .focused(focused)
                     .onSubmit(onSubmit)
+                ClearSearchButton(text: $text, color: scheme.onSurfaceVariant)
             }
-            .padding(.horizontal, 16)
+            .padding(.leading, 16)
+            .padding(.trailing, text.isEmpty ? 16 : 8)
             .frame(height: 48)
             .background(focused.wrappedValue ? scheme.surfaceContainerHighest : scheme.surfaceContainerHigh, in: .capsule)
             if send {
@@ -520,6 +522,8 @@ struct InboxImageResults: View {
             } else if search.searched {
                 if search.noAccount {
                     quiet(InboxImageCopy.noAccount)
+                } else if search.failed {
+                    SearchFailureLine(message: InboxRecognizeCopy.failedNetwork, scheme: scheme) { page.runFix() }
                 } else if search.hits.isEmpty {
                     HStack {
                         quiet(InboxImageCopy.fixNone)

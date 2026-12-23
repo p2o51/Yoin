@@ -233,7 +233,7 @@ final class InboxImages {
     }
 
     /// The songs a search for [query] turns up in each account: the 改 picker and the search field.
-    func choices(_ query: String) async -> [ImageSearchHit] { await finder.choices(query) }
+    func choices(_ query: String) async throws -> [ImageSearchHit] { try await finder.choices(query) }
 
     // MARK: Files
 

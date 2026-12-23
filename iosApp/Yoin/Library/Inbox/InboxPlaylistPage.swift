@@ -420,8 +420,7 @@ struct InboxPlaylistReplaceSheet: View {
     var onPick: (CatalogTrack) -> Void
 
     @State private var query = ""
-    @State private var results: [CatalogTrack] = []
-    @State private var loading = false
+    @State private var search = InboxReplaceSearch()
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -440,14 +439,23 @@ struct InboxPlaylistReplaceSheet: View {
                     .focused($focused)
                     .submitLabel(.search)
                     .autocorrectionDisabled()
+                ClearSearchButton(text: $query, color: scheme.onSurfaceVariant)
             }
-            .padding(.horizontal, 16)
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
             .frame(height: 52)
             .background(scheme.surfaceContainerHighest, in: .capsule)
             .padding(.horizontal, 16)
-            if loading && results.isEmpty {
+            if search.failed {
+                SearchFailureLine(message: InboxRecognizeCopy.failedNetwork, scheme: scheme) {
+                    Task { await search.run(query, now: true, in: request.profileId) }
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 16)
+                .transition(.opacity.animation(Yoin.effects))
+            } else if search.loading && search.results.isEmpty {
                 ProgressView().frame(maxWidth: .infinity).padding(.top, 32)
-            } else if results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty {
+            } else if search.foundNothing {
                 Text(InboxPlaylistCopy.searchEmpty)
                     .yoinRole(Tokens.type.bodyLarge)
                     .foregroundStyle(scheme.onSurfaceVariant)
@@ -456,13 +464,13 @@ struct InboxPlaylistReplaceSheet: View {
             }
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(results, id: \.track.id) { hit in
+                    ForEach(search.results, id: \.track.id) { hit in
                         Button { onPick(hit) } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(hit.track.title ?? "").yoinRole(Tokens.type.bodyLarge)
                                     .foregroundStyle(scheme.onSurface).lineLimit(1)
                                 Text([hit.track.artist, hit.track.album].compactMap { $0 }.filter { !$0.isEmpty }
-                                    .joined(separator: " · "))
+                                    .joined(separator: "   "))
                                     .yoinRole(Tokens.type.bodySmall)
                                     .foregroundStyle(scheme.onSurfaceVariant).lineLimit(1)
                             }
@@ -475,6 +483,7 @@ struct InboxPlaylistReplaceSheet: View {
                     }
                 }
                 .padding(.top, 8)
+                .animation(Yoin.spatial, value: search.results.map(\.track.id))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -484,19 +493,68 @@ struct InboxPlaylistReplaceSheet: View {
         .onAppear {
             if query.isEmpty { query = [request.title, request.artist].filter { !$0.isEmpty }.joined(separator: " ") }
         }
-        // Android SEARCH_DEBOUNCE_MS: each change waits a beat; the first search runs at once.
-        .task(id: query) {
-            let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !q.isEmpty else { results = []; return }
-            if !results.isEmpty || loading { try? await Task.sleep(for: .milliseconds(320)) }
-            guard !Task.isCancelled else { return }
-            loading = true
-            defer { loading = false }
-            guard let catalog = MemoryCatalogs.make(target: request.profileId, source: nil) else { results = []; return }
-            let found = await catalog.searchTracks(q)
-            catalog.close()
-            guard !Task.isCancelled else { return }
-            results = found
+        .task(id: query) { await search.run(query, in: request.profileId) }
+    }
+}
+
+/// The replace sheet's search of one account. The rows stay while the words change; "No matching songs" is said
+/// only of the words it has searched, and an account that can't be reached is a failure, not "no songs".
+@MainActor
+@Observable
+final class InboxReplaceSearch {
+    typealias Search = @MainActor (_ profileId: String, _ query: String) async throws -> [CatalogTrack]
+    /// Android SEARCH_DEBOUNCE_MS: each change waits a beat; the first search runs at once.
+    static let pause: Duration = .milliseconds(320)
+
+    private(set) var results: [CatalogTrack] = []
+    private(set) var loading = false
+    private(set) var failed = false
+    /// The words [results] answer (trimmed); empty: none yet.
+    private(set) var answered = ""
+    @ObservationIgnored private let find: Search
+    @ObservationIgnored private let pause: Duration
+    @ObservationIgnored private var asked = 0
+
+    init(pause: Duration = InboxReplaceSearch.pause, find: @escaping Search = InboxReplaceSearch.catalog) {
+        self.pause = pause
+        self.find = find
+    }
+
+    var foundNothing: Bool { !answered.isEmpty && !loading && !failed && results.isEmpty }
+
+    func run(_ query: String, now: Bool = false, in profileId: String) async {
+        asked += 1
+        let turn = asked
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        failed = false
+        guard !q.isEmpty else {
+            results = []
+            answered = ""
+            loading = false
+            return
         }
+        let first = turn == 1
+        // Searching from the first letter on: a search dropped for the next one never says it is over.
+        loading = true
+        if !now, !first { try? await Task.sleep(for: pause) }
+        guard turn == asked, !Task.isCancelled else { return }
+        do {
+            let found = try await find(profileId, q)
+            guard turn == asked, !Task.isCancelled else { return }
+            results = found
+        } catch {
+            guard turn == asked, !Task.isCancelled else { return }
+            results = []
+            failed = true
+        }
+        answered = q
+        loading = false
+    }
+
+    /// The account's own catalogue, without switching the app to it.
+    static func catalog(_ profileId: String, _ query: String) async throws -> [CatalogTrack] {
+        guard let catalog = MemoryCatalogs.make(target: profileId, source: nil) else { throw InboxTextReadError() }
+        defer { catalog.close() }
+        return try await catalog.searchTracksOrThrow(query)
     }
 }

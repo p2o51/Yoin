@@ -673,6 +673,56 @@ final class InboxImagesTests: XCTestCase {
         XCTAssertNil(page.highlight)
     }
 
+    // MARK: 改
+
+    @MainActor private final class Gate { var open = false; var fails = false }
+
+    /// 改 open on the page's one song, its search answering once the gate opens.
+    private func pageFixing(_ gate: Gate) async throws -> InboxImagePageModel {
+        let store = makeStore()
+        let images = makeImages(store, reader: CannedReader(lines: ["晴天 - 周杰伦"]),
+                                catalog: ["p1": [Self.hit("p1", "晴天", "周杰伦")]])
+        guard case .kept(let id, _) = await images.importData(Self.png(), name: nil, origin: .pasted) else {
+            throw InboxTextReadError()
+        }
+        await images.idle()
+        let hit = Self.hit("p1", "晴天", "周杰伦")
+        images.finder = InboxImageFinder(accounts: { Self.accounts }, search: { _, _ in
+            while !gate.open { try await Task.sleep(for: .milliseconds(5)) }
+            if gate.fails { throw InboxTextReadError() }
+            return [hit]
+        })
+        let page = InboxImagePageModel(entryId: id)
+        page.images = images
+        let defaults = UserDefaults(suiteName: "inbox-fix-\(UUID().uuidString)")!
+        page.coordinator = InboxCoordinator(store: InboxStore(fileURL: nil, entitlement: InboxEntitlement(defaults: defaults, mode: .cap10)))
+        page.coordinator.accounts = { Self.accounts }
+        page.openFix(try XCTUnwrap(page.image?.songs.first?.key))
+        return page
+    }
+
+    func test_should_showWhatWasFound_when_theWordsAreEditedMeanwhile() async throws {
+        let gate = Gate()
+        let page = try await pageFixing(gate)
+        XCTAssertEqual(page.fix?.search.running, true)
+        page.fix?.search.query = "晴天 周"
+        gate.open = true
+        for _ in 0..<100 where page.fix?.search.running == true { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(page.fix?.search.running, false, "the wheel stops")
+        XCTAssertEqual(page.fix?.search.query, "晴天 周", "the words typed stay")
+        XCTAssertEqual(page.fix?.search.hits.first?.hit.title, "晴天")
+    }
+
+    func test_should_sayItFailed_when_noAccountCouldBeAsked() async throws {
+        let gate = Gate()
+        gate.fails = true
+        gate.open = true
+        let page = try await pageFixing(gate)
+        for _ in 0..<100 where page.fix?.search.running == true { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(page.fix?.search.failed, true, "not \"Nothing found\"")
+        XCTAssertEqual(page.fix?.search.hits, [])
+    }
+
     // MARK: Searching is Yoin's one Search (51, 2026-12-18)
 
     private func pageOnChat() async throws -> InboxImagePageModel {
