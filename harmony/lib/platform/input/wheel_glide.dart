@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 /// Turns a mouse wheel's notches into a glide. A notch comes as one large step (some 60 dp), which Flutter scrolls
@@ -12,7 +13,12 @@ import 'package:flutter/widgets.dart';
 /// It works on the events, before anything reads them, so every scrollable has it and none knows. A trackpad's two
 /// fingers come as a pan of their own and are not touched. A press, or reduced motion, ends the glide.
 class WheelGlide {
-  WheelGlide({required this.deliver, required this.onFrame, required this.reduceMotion});
+  WheelGlide({
+    required this.deliver,
+    required this.onFrame,
+    required this.reduceMotion,
+    this.turnedSideways = _shiftHeld,
+  });
 
   /// Hands an event on, as it would have been.
   final void Function(PointerEvent event) deliver;
@@ -20,6 +26,10 @@ class WheelGlide {
   /// Asks for the next frame.
   final void Function(FrameCallback callback) onFrame;
   final ValueGetter<bool> reduceMotion;
+
+  /// Shift is down, which turns a wheel sideways.
+  final ValueGetter<bool> turnedSideways;
+  static bool _shiftHeld() => HardwareKeyboard.instance.isShiftPressed;
 
   /// The spring's natural frequency (1/s), critically damped: nine tenths of a notch in about 160 ms.
   static const _omega = 24.0;
@@ -33,6 +43,7 @@ class WheelGlide {
   Offset _left = Offset.zero;
   Offset _speed = Offset.zero;
   Duration? _at;
+  bool _sideways = false;
   bool _scheduled = false;
 
   /// Takes [event] over; false leaves it to go its own way.
@@ -45,6 +56,7 @@ class WheelGlide {
       if (_left == Offset.zero && event.scrollDelta.distance <= _smallStep) return false;
       if (_turns(event.scrollDelta)) stop();
       _last = event;
+      _sideways = turnedSideways();
       _position = event.position;
       _left += event.scrollDelta;
       _schedule();
@@ -76,6 +88,11 @@ class WheelGlide {
     _scheduled = false;
     final event = _last;
     if (event == null || _left == Offset.zero) return;
+    // Shift is read as each step arrives: let go, the rest would scroll the page behind.
+    if (turnedSideways() != _sideways) {
+      stop();
+      return;
+    }
     // The first frame after a rest moves already, as long as a frame lasts.
     final since = _at == null ? const Duration(microseconds: 16667) : now - _at!;
     _at = now;

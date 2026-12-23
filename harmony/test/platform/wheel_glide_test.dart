@@ -6,10 +6,11 @@ import 'package:yoin/platform/input/wheel_glide.dart';
 
 class _Desk {
   _Desk({this.reduced = false}) {
-    glide = WheelGlide(deliver: steps.add, onFrame: (c) => _next = c, reduceMotion: () => reduced);
+    glide = WheelGlide(deliver: steps.add, onFrame: (c) => _next = c, reduceMotion: () => reduced, turnedSideways: () => shift);
   }
 
   final bool reduced;
+  bool shift = false;
   final List<PointerEvent> steps = [];
   late final WheelGlide glide;
   FrameCallback? _next;
@@ -65,6 +66,16 @@ void main() {
     desk.notch(-60);
     desk.frames(1);
     expect(desk.dy.last, lessThan(0));
+  });
+
+  test('should_stop_when_shiftIsLetGo', () {
+    final desk = _Desk()..shift = true;
+    desk.notch(60);
+    desk.frames(3);
+    final sideways = desk.steps.length;
+    desk.shift = false;
+    desk.frames(30);
+    expect(desk.steps.length, sideways, reason: 'the rest would scroll the page behind');
   });
 
   test('should_stop_when_pressed', () {

@@ -209,6 +209,35 @@ void main() {
     await _settle(tester);
   });
 
+  testWidgets('should_askForTheSharperCopyAgain_when_theNetworkComesBack', (tester) async {
+    png = (await tester.runAsync(_pngBytes))!;
+    responses = [200, 404, 200];
+    Widget at(int size, String place) => MaterialApp(
+      home: Center(
+        child: SizedBox.square(
+          key: ValueKey(place),
+          dimension: 96,
+          child: ArtworkContent(url: 'https://m.example/rest/getCoverArt?u=a&t=x&s=y&id=al-1&size=$size', decodeWidth: size),
+        ),
+      ),
+    );
+    final painted = find.descendant(of: find.byType(ArtworkSwap), matching: find.byType(CustomPaint));
+    await tester.pumpWidget(at(1, 'rail'));
+    await _settle(tester);
+    await tester.pumpWidget(at(3, 'page'));
+    await _settle(tester);
+    expect(fetches, 2);
+    expect(painted, paints..drawImageRect());
+    ArtworkRetrySignal.bump();
+    await tester.pump();
+    await _settle(tester);
+    expect(fetches, 3);
+    expect(painted, paints..drawImageRect());
+    ArtworkRetrySignal.bump();
+    await _settle(tester);
+    expect(fetches, 3, reason: 'it came: nothing to ask for');
+  });
+
   testWidgets('should_showTypeIcon_when_noUrl', (tester) async {
     await tester.pumpWidget(_host(null));
     expect(find.byIcon(YoinSymbols.album), findsOneWidget);

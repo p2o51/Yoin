@@ -7,6 +7,9 @@ import 'wheel_glide.dart';
 class YoinBinding extends WidgetsFlutterBinding {
   static YoinBinding? _instance;
 
+  /// The system asks for less motion. flutter_ohos never says so itself: SystemReduceMotionScope does.
+  static bool systemReducesMotion = false;
+
   static WidgetsBinding ensureInitialized() {
     if (_instance == null) YoinBinding();
     return WidgetsBinding.instance;
@@ -16,7 +19,7 @@ class YoinBinding extends WidgetsFlutterBinding {
   late final WheelGlide _wheel = WheelGlide(
     deliver: super.handlePointerEvent,
     onFrame: (callback) => scheduleFrameCallback(callback),
-    reduceMotion: () => platformDispatcher.accessibilityFeatures.disableAnimations,
+    reduceMotion: () => systemReducesMotion || platformDispatcher.accessibilityFeatures.disableAnimations,
   );
 
   @override

@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/desktop/desktop_shell_host.dart';
+import 'package:yoin/detail/album_desktop_page.dart';
+import 'package:yoin/detail/detail_routes.dart';
 import 'package:yoin/nowplaying/queue_sheet.dart';
+import 'package:yoin/ui/component/yoin_dialog.dart';
 
 import 'desktop_harness.dart';
 
@@ -59,6 +62,36 @@ void main() {
     await desktopFrames(tester, 40);
     expect(controls(tester).focusOpen, isFalse);
     expect(find.byType(QueueSheet), findsOneWidget);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_leaveTheDialogUnderneath_when_aKeysSheetIsPutAway', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    fire(showYoinDialog<void>(context: desktopNavigatorContext(), builder: (_) => const Dialog(child: TextField())));
+    await desktopFrames(tester, 40);
+    await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), 'half a line');
+    await tester.tap(find.byTooltip('Queue'));
+    await desktopFrames(tester, 40);
+    await tester.tap(find.byTooltip('Queue'));
+    await desktopFrames(tester, 40);
+    expect(find.byType(QueueSheet), findsNothing);
+    expect(find.text('half a line'), findsOneWidget);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_openAtOnce_when_aPageWasOpenedOverTheSheet', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    await tester.tap(find.byTooltip('Queue'));
+    await desktopFrames(tester, 40);
+    fire(DetailRoutes.openAlbum(desktopNavigatorContext(), desktopAlbum().id));
+    await desktopFrames(tester, 60);
+    await tester.tap(find.byTooltip('Queue'));
+    await desktopFrames(tester, 40);
+    expect(find.byType(QueueSheet), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await desktopFrames(tester, 40);
+    expect(find.byType(QueueSheet), findsNothing);
+    expect(find.byType(AlbumDesktopPage), findsOneWidget);
     await finishDesktopApp(tester, app);
   });
 }
