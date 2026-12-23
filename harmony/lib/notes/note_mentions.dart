@@ -32,6 +32,7 @@ import '../memories/memories_ui_state.dart';
 import '../memories/other_profiles.dart';
 import '../settings/account_identity.dart';
 import '../settings/settings_view_model.dart';
+import '../shell/shell_state.dart' show navigatorContextFrom;
 import '../theme/tokens.dart';
 
 /// A profile's account key as every device knows it (Android
@@ -429,7 +430,11 @@ class NoteMentions extends Notifier<Map<MentionKey, bool>> {
       }
 
       final leave = NoteMentionLeave.maybeOf(context);
-      leave != null ? leave(go) : go(context);
+      if (leave != null) {
+        leave(go);
+      } else if (navigatorContextFrom(context) case final navigator?) {
+        go(navigator);
+      }
     } finally {
       _opening = false;
     }
