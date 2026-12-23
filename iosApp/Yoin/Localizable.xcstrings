@@ -5512,6 +5512,16 @@
         }
       }
     },
+    "Removed from cloud": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已从云端移除"
+          }
+        }
+      }
+    },
     "Remove this account?": {
       "localizations": {
         "zh-Hans": {
@@ -15282,6 +15292,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "完成后移除此设备上的原账号卡片"
+          }
+        }
+      }
+    },
+    "settings_xfer_remove_card_downloads_summary": {
+      "comment": "iOS only: settings_xfer_remove_card_summary for an account with downloaded songs, which go with its card",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avoids duplicates in All Memories and Search; cloud data stays intact. The songs it downloaded will be deleted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "避免「全部 Memories」与搜索出现重复内容，云端数据仍会保留。它下载的歌会被删除。"
           }
         }
       }

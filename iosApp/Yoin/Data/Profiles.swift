@@ -620,11 +620,17 @@ final class ProfileManager {
         return true
     }
 
+    /// Whether removing the account deletes songs it downloaded: it has some, and no other saved account is the
+    /// same server and user.
+    func removalDeletesDownloads(_ id: String) -> Bool {
+        guard let scope = store.profile(id)?.subsonicScope, downloads.holds(scope: scope) else { return false }
+        return !store.profiles.contains { $0.id != id && $0.subsonicScope == scope }
+    }
+
     /// What Settings says before removing [p]: its downloads go too, when it has some.
     func removalMessage(_ p: Profile?) -> String {
         let title = p?.title ?? ""
-        if let p, let scope = p.subsonicScope, downloads.holds(scope: scope),
-           !store.profiles.contains(where: { $0.id != p.id && $0.subsonicScope == scope }) {
+        if let p, removalDeletesDownloads(p.id) {
             return String(localized: "“\(title)” and the songs it downloaded will be removed from Yoin. Your ratings, notes and history stay.")
         }
         return String(localized: "“\(title)” will be removed from Yoin. Your ratings, notes and history stay.")

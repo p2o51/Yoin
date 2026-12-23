@@ -388,6 +388,17 @@ final class ProfilesTests: XCTestCase {
                        loc("“\(m.profile(ProfileStore.legacySubsonicId)!.title)” will be removed from Yoin. Your ratings, notes and history stay."))
         XCTAssertNotEqual(m.removalMessage(second),
                           loc("“\(second.title)” will be removed from Yoin. Your ratings, notes and history stay."))
+        // A transfer's "remove the original card" removes it too, so it says the same.
+        func summary(_ id: String) -> String {
+            let account = TransferAccount(scope: "s", provider: "subsonic", displayName: "A", serverKey: nil, localProfileId: id)
+            let flow = TransferFlowModel()
+            flow.show(step: .done, accounts: [.init(id: "local", source: YoinTransferSource(kind: .localProfile, account: account),
+                                                    account: account, cloudOnly: false)], source: "local", target: nil)
+            return flow.removeCardSummary(profiles: m)
+        }
+        XCTAssertEqual(summary(ProfileStore.legacySubsonicId), SyncCopy.s("settings_xfer_remove_card_summary"))
+        XCTAssertEqual(summary(second.id), SyncCopy.s("settings_xfer_remove_card_downloads_summary"))
+        XCTAssertNotEqual(summary(second.id), "settings_xfer_remove_card_downloads_summary")
         m.remove(ProfileStore.legacySubsonicId)
         XCTAssertTrue(dl.holds(scope: scope), "another account's downloads stay")
         m.remove(second.id)

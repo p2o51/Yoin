@@ -450,6 +450,15 @@ final class TransferFlowModel {
         return SyncCopy.s("settings_xfer_finished", name)
     }
 
+    /// What "remove the original card" says under it: the songs the account downloaded go with its card.
+    func removeCardSummary(profiles: ProfileManager) -> String {
+        var deletes = source?.account.localProfileId.map(profiles.removalDeletesDownloads) ?? false
+        #if DEBUG
+        deletes = deletes || demoDownloads
+        #endif
+        return SyncCopy.s(deletes ? "settings_xfer_remove_card_downloads_summary" : "settings_xfer_remove_card_summary")
+    }
+
     private func say(_ text: String) {
         notice = text
         Task {
@@ -459,6 +468,9 @@ final class TransferFlowModel {
     }
 
     #if DEBUG
+    /// Screenshots: the source has downloaded songs.
+    var demoDownloads = false
+
     /// Screenshots: a flow set by hand.
     func show(step: Step, accounts: [Account], source: String?, target: String?, draft: YoinTransferPlan? = nil,
               tracks: [TransferTrackMatch] = [], albums: [TransferAlbumMatch] = [], result: TransferResult? = nil,
@@ -1124,7 +1136,7 @@ struct TransferFlowView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if local || cleanable {
                         kit.group(nil, rows: (local ? [AnyView(kit.item("person", SyncCopy.s("settings_xfer_remove_card"),
-                                                                        summary: SyncCopy.s("settings_xfer_remove_card_summary")) {
+                                                                        summary: model.removeCardSummary(profiles: AppModel.shared.profiles)) {
                             Toggle("", isOn: Binding(get: { model.removeCard }, set: { model.removeCard = $0 }))
                                 .labelsHidden().tint(s.primary)
                         })] : []) + (cleanable ? [AnyView(Button { confirmClean = true } label: {
