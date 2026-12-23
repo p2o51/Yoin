@@ -408,6 +408,12 @@ object YoinMotion {
 
     fun mascotShakeSpring(): FiniteAnimationSpec<Float> = spring(MascotShakeDamping, MascotShakeStiffness)
 
+    /** Home's cold-start mark: each arm springing open, with a little overshoot. Role-free, like the mascot's. */
+    fun homeIntroBloomSpring(): FiniteAnimationSpec<Float> = spring(HomeIntroBloomDamping, HomeIntroBloomStiffness)
+
+    private const val HomeIntroBloomDamping = 0.55f
+    private const val HomeIntroBloomStiffness = 260f
+
     private val MascotLandDamping = YoinTokens.Motion.mascotLand.damping.toFloat()
     private val MascotLandStiffness = YoinTokens.Motion.mascotLand.stiffness.toFloat()
     private val MascotGestureDamping = YoinTokens.Motion.mascotGesture.damping.toFloat()

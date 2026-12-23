@@ -124,7 +124,7 @@ internal fun DownloadsPageContent(modifier: Modifier = Modifier) {
         }
         SettingsGroup(title = stringResource(R.string.settings_downloads_list)) {
             if (library.entries.isEmpty()) {
-                item {
+                item(key = "empty") {
                     Text(
                         text = stringResource(R.string.settings_downloads_list_empty),
                         style = MaterialTheme.typography.bodyMedium,

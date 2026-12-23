@@ -60,6 +60,7 @@ import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.perf.YoinPerf
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.ExpressivePageBackground
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.detail.awaitNextFrameCommit
 import com.gpo.yoin.ui.experience.ReportMotionPressure
@@ -200,7 +201,7 @@ fun HomeScreen(
             }
         }
     }
-    confirmingItem?.let { item ->
+    SheetPresence(confirmingItem) { item ->
         OtherProfileSwitchSheet(
             item = item,
             onConfirm = {

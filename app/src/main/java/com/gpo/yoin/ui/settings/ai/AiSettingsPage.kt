@@ -302,7 +302,7 @@ private fun ChoiceChip(
     val scheme = MaterialTheme.colorScheme
     val corner by animateDpAsState(
         if (selected) (height / 2).dp else rest.dp,
-        YoinMotion.fastSpatialSpec(role = YoinMotionRole.Expressive),
+        YoinMotion.fastSpatialSpec(role = YoinMotionRole.Standard),
         label = "choiceCorner",
     )
     val container by animateColorAsState(
@@ -352,7 +352,7 @@ private fun TierCard(tier: AiTier, selected: Boolean, onClick: () -> Unit, modif
     val scheme = MaterialTheme.colorScheme
     val corner by animateDpAsState(
         if (selected) 32.dp else 22.dp,
-        YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
+        YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
         label = "tierCorner",
     )
     val container by animateColorAsState(
@@ -476,7 +476,7 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
         )
     }
     val dots = tierDots + searchDots
-    val spring = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
+    val spring = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
     // Fixed order and count: one pair of springs per dot, each on its own set's ranges.
     val positions = dots.map { dot ->
         val x by animateFloatAsState(xAxis.fraction(dot.point, dot.set), spring, label = "dotX")
@@ -510,7 +510,7 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
     val small = typography.labelSmall.copy(fontSize = 10.sp, color = scheme.onSurfaceVariant)
     val axisStyle = typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
     val dotLabel = typography.labelMedium.copy(color = scheme.onSurface)
-    val iconTurn by animateFloatAsState(turns * 180f, YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive), label = "flipTurn")
+    val iconTurn by animateFloatAsState(turns * 180f, YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard), label = "flipTurn")
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // The plot is a graphic (its labels are drawn on the canvas): under the bar it breaks up whole.
@@ -559,7 +559,7 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                 }
                 targets
             }
-            val labelSpring = YoinMotion.defaultSpatialSpec<Offset>(role = YoinMotionRole.Expressive)
+            val labelSpring = YoinMotion.defaultSpatialSpec<Offset>(role = YoinMotionRole.Standard)
             val labelOffsets = dots.indices.map { i ->
                 val at by animateOffsetAsState(labelTargets[i], labelSpring, label = "labelAt")
                 at

@@ -89,6 +89,7 @@ import com.gpo.yoin.data.backup.RestoreTarget
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -154,11 +155,16 @@ internal fun PlaylistBackupRoute(
         modifier = modifier,
         missingText = if (sharedPlaylist) stringResource(R.string.inbox_playlist_unreadable) else null,
     )
-    if (sheetOpen) {
+    // What the sheet is about, whole: a finished restore is put away as the sheet closes, and the sheet
+    // still shows it on its way down.
+    val shown = (uiState as? PlaylistBackupUiState.Content)?.backup
+        ?.takeIf { sheetOpen && restore != RestoreUiState.Idle }
+        ?.let { RestoreSheetSubject(restore, restoreSnapshot(it, restoreVersion), restoreVersion) }
+    SheetPresence(shown) { subject ->
         PlaylistRestoreSheet(
-            state = restore,
-            backup = (uiState as? PlaylistBackupUiState.Content)?.backup?.let { restoreSnapshot(it, restoreVersion) },
-            versionSince = restoreVersion,
+            state = subject.state,
+            backup = subject.backup,
+            versionSince = subject.versionSince,
             targets = targets,
             search = search,
             onChooseTarget = restoreTo,
@@ -174,6 +180,13 @@ internal fun PlaylistBackupRoute(
         )
     }
 }
+
+/** One showing of the restore sheet: how far the restore is, and the songs (of which version) it restores. */
+private data class RestoreSheetSubject(
+    val state: RestoreUiState,
+    val backup: PlaylistBackupRecord,
+    val versionSince: Long?,
+)
 
 /**
  * One backup (docs/playlist-transfer.md §7): where it came from and when,
@@ -401,7 +414,8 @@ private fun LazyListScope.backupBody(
                 SettingsGroup(title = stringResource(R.string.playlist_backup_section_restores)) {
                     // Newest first, like the backups themselves.
                     backup.restores.asReversed().forEachIndexed { index, record ->
-                        item(key = "restore-$index") { RestoreHistoryRow(record, nowMs) }
+                        // Counted from the oldest, so a new restore at the top is the only new row.
+                        item(key = "restore-${backup.restores.size - index}") { RestoreHistoryRow(record, nowMs) }
                     }
                 }
             }

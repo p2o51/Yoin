@@ -97,6 +97,7 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveTextField
 import com.gpo.yoin.ui.component.FloatingActionsBox
 import com.gpo.yoin.ui.component.MorphProgressShape
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.formatTrackDuration
@@ -160,11 +161,12 @@ internal fun PlaylistRestoreSheet(
         )
     }
     val target = (state as? RestoreUiState.Review)?.target
-    if (search != null && target != null) {
+    val searching = if (search != null && target != null) search to target else null
+    SheetPresence(searching) { (shownSearch, shownTarget) ->
         RestoreSearchSheet(
-            search = search,
-            target = target,
-            track = backup.content.tracks.getOrNull(search.position),
+            search = shownSearch,
+            target = shownTarget,
+            track = backup.content.tracks.getOrNull(shownSearch.position),
             onQuery = onSearchQuery,
             onPick = onPick,
             onDismiss = onCloseSearch,
