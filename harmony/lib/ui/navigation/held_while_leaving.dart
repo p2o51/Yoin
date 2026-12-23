@@ -10,6 +10,9 @@ import '../adaptive/yoin_window_info.dart';
 /// area has no rail beside it, every other page has. Without this the page on its way out re-tiered and re-flowed
 /// under the fade (owner 2026-12-23: Home flashed a second layout on the way to the Library).
 ///
+/// Coming back, it is laid out at the width it will rest at while the stage still grows to it: the Library's covers
+/// don't change columns as the rail closes beside them.
+///
 /// Outside the desktop shell it is just its child.
 class HeldWhileLeaving extends StatefulWidget {
   const HeldWhileLeaving({super.key, required this.leaving, required this.child});
@@ -38,34 +41,47 @@ class _HeldWhileLeavingState extends State<HeldWhileLeaving> {
       window: _host!,
       child: YoinWindowScope(
         info: _info!,
-        child: _HeldSize(held: held, child: widget.child),
+        child: _HeldSize(held: held, restingWidth: _info!.width, child: widget.child),
       ),
     );
   }
 }
 
 class _HeldSize extends SingleChildRenderObjectWidget {
-  const _HeldSize({required this.held, super.child});
+  const _HeldSize({required this.held, required this.restingWidth, super.child});
 
   final bool held;
+  final double restingWidth;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderHeldSize(held);
+  RenderObject createRenderObject(BuildContext context) => _RenderHeldSize(held, restingWidth);
 
   @override
-  void updateRenderObject(BuildContext context, _RenderHeldSize renderObject) => renderObject.held = held;
+  void updateRenderObject(BuildContext context, _RenderHeldSize renderObject) => renderObject
+    ..held = held
+    ..restingWidth = restingWidth;
 }
 
-/// Lays its child out at the size it had when [held] began, from the page's top left (the stage clips the rest).
+/// Lays its child out at the size it had when [held] began, then at [restingWidth] until the stage is as wide, from
+/// the page's top left (the stage clips the rest).
 class _RenderHeldSize extends RenderProxyBox {
-  _RenderHeldSize(this._held);
+  _RenderHeldSize(this._held, this._restingWidth);
 
   Size? _last;
+  bool _arriving = false;
+
+  double _restingWidth;
+  set restingWidth(double value) {
+    if (value == _restingWidth) return;
+    _restingWidth = value;
+    if (_arriving) markNeedsLayout();
+  }
 
   bool _held;
   set held(bool value) {
     if (value == _held) return;
     _held = value;
+    _arriving = !value;
     markNeedsLayout();
   }
 
@@ -75,6 +91,13 @@ class _RenderHeldSize extends RenderProxyBox {
     if (_held && last != null && constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
       child?.layout(BoxConstraints.tight(last));
       size = constraints.biggest;
+      return;
+    }
+    _arriving = _arriving && constraints.hasTightWidth && constraints.maxWidth < _restingWidth;
+    if (_arriving) {
+      child?.layout(constraints.copyWith(minWidth: _restingWidth, maxWidth: _restingWidth), parentUsesSize: true);
+      size = constraints.biggest;
+      _last = child?.size ?? size;
       return;
     }
     super.performLayout();

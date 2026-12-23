@@ -97,13 +97,16 @@ void main() {
     final app = await pumpDesktopApp(tester);
     final home = find.byType(HomeScreen, skipOffstage: false);
     final before = tester.getSize(home);
+    final widths = <double>[];
     app.container.read(shellSectionProvider.notifier).select(YoinSection.library);
     for (var i = 0; i < 40; i++) {
       await tester.pump(_frame);
       if (home.evaluate().isNotEmpty) expect(tester.getSize(home), before, reason: 'frame $i');
       final both = [_alpha(tester, home), _alpha(tester, find.byType(LibraryScreen, skipOffstage: false))]..sort();
       expect(both.first, lessThan(0.3), reason: 'frame $i: $both');
+      if (i > 0) widths.add(tester.getSize(find.byType(LibraryScreen)).width);
     }
+    expect(widths.toSet(), hasLength(1), reason: 'the Library keeps its columns while the rail closes');
     // Back: Home takes the room it now has.
     app.container.read(shellSectionProvider.notifier).select(YoinSection.home);
     await desktopFrames(tester, 40);

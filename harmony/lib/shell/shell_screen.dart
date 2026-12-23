@@ -184,6 +184,8 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
   @override
   Widget build(BuildContext context) {
     ref.listen(shellSectionProvider, (_, section) {
+      // A name shown over the page that leaves goes with it (a key switches with the pointer still on it).
+      Tooltip.dismissAllToolTips();
       _homeVisibility.animateTo(section == YoinSection.home ? 1 : 0);
       // Memories counts in the back order only over Home.
       _backOrder.syncShell();
@@ -222,6 +224,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
           animation: _homeVisibility.animation,
           builder: (context, _) {
             final home = _homeVisibility.value.clamp(0.0, 1.0);
+            final switching = _homeVisibility.animation.isAnimating;
             return Stack(
               fit: StackFit.expand,
               children: [
@@ -231,11 +234,13 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
                 // shifted: the capsules hide there.
                 _Page(
                   visibility: _alpha(1 - home, desktop: desktop),
+                  switching: switching,
                   leaving: _covered || section != YoinSection.library,
                   child: ShellChromeBand(background: wash, child: const LibraryScreen()),
                 ),
                 _Page(
                   visibility: _alpha(home, desktop: desktop),
+                  switching: switching,
                   leaving: _covered || section != YoinSection.home,
                   child: Stack(
                     fit: StackFit.expand,
@@ -258,9 +263,12 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
 }
 
 class _Page extends StatelessWidget {
-  const _Page({required this.visibility, required this.leaving, required this.child});
+  const _Page({required this.visibility, required this.switching, required this.leaving, required this.child});
 
   final double visibility;
+
+  /// The two pages are still changing places: what floats over the one that left (a tooltip) finishes going away.
+  final bool switching;
 
   /// Not the page to show now: it keeps the layout it was last shown in ([HeldWhileLeaving]).
   final bool leaving;
@@ -274,7 +282,7 @@ class _Page extends StatelessWidget {
         opacity: visibility,
         // Keep the subtree mounted (state, scroll) but skip painting when hidden.
         child: TickerMode(
-          enabled: visibility > 0,
+          enabled: visibility > 0 || switching,
           child: HeldWhileLeaving(leaving: leaving, child: child),
         ),
       ),

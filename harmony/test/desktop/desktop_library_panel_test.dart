@@ -14,6 +14,7 @@ import 'package:yoin/desktop/desktop_shell_host.dart';
 import 'package:yoin/detail/album_desktop_page.dart';
 import 'package:yoin/detail/detail_routes.dart';
 import 'package:yoin/home/home_edit.dart';
+import 'package:yoin/library/library_screen.dart';
 import 'package:yoin/library/library_search.dart';
 import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/shell/shell_screen.dart';
@@ -161,6 +162,25 @@ void main() {
     expect(shows(cover.first), isTrue);
     await _openPanel(tester);
     expect(shows(cover.first), isFalse, reason: 'the open Library has the name written beside the cover');
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_takeATooltipAlong_when_theSectionSwitchesUnderThePointer', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    app.container.read(shellSectionProvider.notifier).select(YoinSection.library);
+    await desktopFrames(tester, 60);
+    final page = find.byType(LibraryScreen);
+    final tip = find.descendant(of: page, matching: find.byType(Tooltip)).hitTestable().first;
+    final message = tester.widget<Tooltip>(tip).message!;
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: tester.getCenter(tip));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text(message), findsOneWidget);
+    app.container.read(shellSectionProvider.notifier).select(YoinSection.home);
+    await desktopFrames(tester, 60);
+    expect(find.text(message), findsNothing);
     await finishDesktopApp(tester, app);
   });
 
