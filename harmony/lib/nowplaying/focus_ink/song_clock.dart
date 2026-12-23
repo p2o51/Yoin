@@ -12,6 +12,7 @@ class FocusStageClock {
   double _seekTarget = double.nan;
   double _seekHoldUntil = double.negativeInfinity;
   bool _jumped = false;
+  double _fresh = 0;
 
   /// The song's time as last stepped.
   double get songSec => _songSec;
@@ -19,9 +20,14 @@ class FocusStageClock {
   /// The last [step] skipped (a seek from elsewhere): the stack is to be carried there.
   bool get jumped => _jumped;
 
-  /// Another song's lines are up: the next report is taken as it is.
+  /// Another song's lines are up: the next report is taken as it is. (So is one that skips just after: the song may
+  /// be known a frame before its playhead is, and the last song's time is no place to glide from.)
   void newSong() {
     _lastReportedMs = null;
+    _fresh = _freshSec;
+    // (a line tapped in the last song has nothing to wait for any more)
+    _seekTarget = double.nan;
+    _seekHoldUntil = double.negativeInfinity;
   }
 
   /// One frame. [nowSec] is a monotonic clock, for the hold after a tapped line. [scrubbing]: the
@@ -36,6 +42,7 @@ class FocusStageClock {
     bool scrubbing = false,
   }) {
     _jumped = false;
+    _fresh = math.max(_fresh - dt, 0);
     final reported = reportedMs / 1000;
     if (scrubbing) {
       _songSec = reported;
@@ -51,7 +58,7 @@ class FocusStageClock {
         if (playing) _songSec += dt;
         return _songSec;
       }
-      final first = _lastReportedMs == null;
+      final first = _lastReportedMs == null || (_fresh > 0 && (reported - _songSec).abs() > _jumpSec);
       _jumped = !first && (reported - _songSec).abs() > _jumpSec;
       _songSec = first || _jumped || !playing ? reported : _songSec + (reported - _songSec) * 0.25;
       _lastReportedMs = reportedMs;
@@ -89,6 +96,7 @@ class FocusStageClock {
   }
 
   static const double _jumpSec = 0.35;
+  static const double _freshSec = 0.5;
 }
 
 /// How long the player's stale reports are ignored after a tapped line.

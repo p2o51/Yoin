@@ -414,7 +414,8 @@ class FocusInkRenderer extends ChangeNotifier {
   }
 
   /// Out of Focus, or in the background: every texture and shader goes at once. The next [prepare] starts afresh.
-  void suspend() {
+  /// [wipe]: what it last painted goes from the screen too (a picture once recorded stays until it is painted over).
+  void suspend({bool wipe = false}) {
     _dropImages();
     _blank?.dispose();
     _blank = null;
@@ -424,6 +425,7 @@ class FocusInkRenderer extends ChangeNotifier {
     for (final pass in [_poolPass, _basePass, _coverPass, _linePass]) {
       pass.release();
     }
+    if (wipe) notifyListeners();
   }
 
   @override

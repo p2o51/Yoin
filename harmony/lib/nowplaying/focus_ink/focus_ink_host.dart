@@ -259,8 +259,8 @@ class FocusInkHost {
   bool Function(Offset at)? onCover;
   bool Function(Offset at)? onColumn;
 
-  /// Whether a place is the transport's or the title's own.
-  bool Function(Offset at)? keysAt;
+  /// Whether a place is the transport's or the title's own, or ([near]) just beside one.
+  bool Function(Offset at, {bool near})? keysAt;
 
   /// Focus stands open on the ink: taps are the stage's.
   bool get settled => poolActive.value && stage.value >= 0.999;

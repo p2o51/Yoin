@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
     show
@@ -57,7 +58,7 @@ import 'focus_ink/focus_ink_stage.dart';
 import 'focus_ink/focus_ink_taps.dart';
 import 'focus_ink/focus_ink_tint.dart';
 import 'focus_ink/ink_idle.dart';
-import 'focus_ink/ink_shaders.dart' show InkPrograms;
+import 'focus_ink/ink_shaders.dart' show InkPrograms, InkProgramsState;
 import 'focus_ink/interact.dart' show FocusLikeGate;
 import 'focus_ink/solo_layout.dart';
 import 'focus_ink/stage_geometry.dart' show focusSoloAboutHeight;
@@ -338,7 +339,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     widget.controller.addListener(_onStage);
     _focusIdle.shownAlpha = () => focusKeysAlpha(_atEaseShown.value);
     _lyricsLaid.addListener(_onLyricsLaid);
-    InkPrograms.instance.state.addListener(_onTools);
+    InkPrograms.instance.state.addListener(_onInk);
     _onFormat();
     widget.controller.handleComposerBack = _innerBack;
     widget.controller.detail.animation.addListener(_gateFocus);
@@ -423,6 +424,12 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
 
   /// Select mode changed (the pager stops swiping, the tools stay) or the
   /// follow flag did (it gates the auto-hide).
+  /// The ink's shaders are here, or there are none: what Focus offers follows. (That they started loading, said while
+  /// the stage is first built, changes nothing here.)
+  void _onInk() {
+    if (InkPrograms.instance.state.value != InkProgramsState.loading) _onTools();
+  }
+
   void _onTools() {
     if (mounted) setState(() {});
   }
@@ -622,7 +629,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     _focusIdle
       ..removeListener(_onIdle)
       ..dispose();
-    InkPrograms.instance.state.removeListener(_onTools);
+    InkPrograms.instance.state.removeListener(_onInk);
     _formatTimer?.cancel();
     _lyricsLaid.dispose();
     _linePresence.dispose();
@@ -924,7 +931,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
           _focusIdle.onInteraction();
         },
         onPointerMove: (_) => _focusIdle.onInteraction(),
-        onPointerHover: (_) => _focusIdle.onInteraction(),
+        // (a mouse's: the engine makes one up before a finger that lands, and a first tap only wakes)
+        onPointerHover: (e) {
+          if (e.kind != PointerDeviceKind.touch) _focusIdle.onInteraction();
+        },
         child: FocusInkScope(
           host: _ink,
           child: ColoredBox(
@@ -3063,7 +3073,11 @@ class _DualPane extends ConsumerWidget {
                             child: child,
                           );
                           final slot = lerpDouble(budget.slot, budget.focusSlot, f)!;
-                          final cover = lerpDouble(budget.cover, budget.focusCover ?? budget.cover, f)!;
+                          // (the stage draws it in its place without lyrics; the app's, unseen there, gives the facts over
+                          // the title their room)
+                          final cover =
+                              lerpDouble(budget.cover, budget.focusCover ?? budget.cover, f)! -
+                              focusSoloAboutHeight * centred;
                           // (the row's room for it follows, so the keys beyond the stack still take their taps)
                           final room = math.min(
                             math.max(slot, solo.columnWidth),

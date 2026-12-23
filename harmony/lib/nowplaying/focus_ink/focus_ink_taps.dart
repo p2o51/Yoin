@@ -52,6 +52,8 @@ class _FocusInkTapsState extends State<FocusInkTaps> {
 
   void _tap() {
     final line = _host.lineAt?.call(_at);
+    // (a finger that just missed a key does nothing; it is no tap on the pool either)
+    if (line == null && !_wasHidden && (_host.keysAt?.call(_at, near: true) ?? false)) return;
     final action = focusTapAction(
       stageProgress: _host.stage.value,
       poolActive: _host.poolActive.value,

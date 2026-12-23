@@ -46,6 +46,27 @@ FocusKeyInks focusKeyInks(FocusInkPalette palette) {
   );
 }
 
+/// [from] taken [k] of the way to [to], and the whole of it once the rest can't be seen.
+FocusKeyInks focusKeysToward(FocusKeyInks from, FocusKeyInks to, double k) {
+  if (identical(from, to)) return to;
+  var left = 0.0;
+  Rgb mix(Rgb a, Rgb b) {
+    final c = _toward(a, b, k);
+    for (var i = 0; i < 3; i++) {
+      left = math.max(left, (b[i] - c[i]).abs());
+    }
+    return c;
+  }
+
+  FocusKeyInk key(FocusKeyInk a, FocusKeyInk b) => FocusKeyInk(mix(a.fill, b.fill), mix(a.glyph, b.glyph));
+  final next = FocusKeyInks(
+    strong: key(from.strong, to.strong),
+    middle: key(from.middle, to.middle),
+    quiet: key(from.quiet, to.quiet),
+  );
+  return left < 1 / 512 ? to : next;
+}
+
 const Rgb _white = [1.0, 1.0, 1.0];
 const Rgb _black = [0.0, 0.0, 0.0];
 

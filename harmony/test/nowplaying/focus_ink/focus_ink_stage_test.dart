@@ -1,9 +1,12 @@
 // Focus on its ink stage in the player: who paints what, the way in and out, its taps, its songs.
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/nowplaying/focus_ink/focus_ink_host.dart';
+import 'package:yoin/nowplaying/focus_ink/focus_ink_taps.dart';
 import 'package:yoin/nowplaying/focus_ink/focus_ink_tint.dart';
+import 'package:yoin/nowplaying/now_playing_presentation.dart';
 import 'package:yoin/nowplaying/overlay_controller.dart';
 import 'package:yoin/nowplaying/transport.dart';
 
@@ -111,6 +114,16 @@ void main() {
     final calls = b.playback.calls.length;
 
     // on the title's own place: nothing opens
+    final taps = tester.widget<FocusInkTaps>(find.byType(FocusInkTaps));
+    expect(taps.hidden(), isTrue);
+    // (what the engine sends before a finger that lands away from the last one)
+    tester.binding.handlePointerEvent(
+      PointerHoverEvent(kind: PointerDeviceKind.touch, position: b.host.plan!.title.center),
+    );
+    expect(
+      tester.hitTestOnBinding(b.host.plan!.title.center).path.map((e) => e.target),
+      contains(tester.renderObject(find.byKey(const ValueKey('np-ink-taps')))),
+    );
     await tester.tapAt(b.host.plan!.title.center);
     await b.run(500);
     expect(b.playback.calls.length, calls);
@@ -141,6 +154,39 @@ void main() {
     expect(_keysAlpha(tester), 1);
     await b.run(1500);
     expect(_keysAlpha(tester), 0);
+    await b.close();
+  });
+
+  testWidgets('A line just over the keys is still a line', (tester) async {
+    final b = await pumpInkFocus(tester, positionMs: 13000, playing: false);
+    await b.open();
+    await b.run(300);
+    final keys = b.host.plan!.controls;
+    await tester.tapAt(Offset(keys.right - 4, keys.top - 3));
+    await b.run(200);
+    expect(b.controller.stage.name, 'immersive');
+    expect(b.playback.calls.where((c) => c.startsWith('seekTo')), isEmpty);
+    await b.close();
+  });
+
+  testWidgets('Focus to the open lyrics leaves nothing of the ink behind', (tester) async {
+    final b = await pumpInkFocus(tester, playing: false);
+    await b.open();
+    b.controller.expandStage();
+    await b.run(2000);
+    expect(b.stage.running, isFalse);
+    final after = await b.picture();
+    b.controller.stepBackStage();
+    await b.run(1500);
+    b.controller.expandStage();
+    await b.run(2000);
+    final plain = await b.picture();
+    var off = 0;
+    for (var i = 0; i < plain.length; i++) {
+      off += (plain[i] - after[i]).abs();
+    }
+    // (a cover left standing there is far more; the background moves a little)
+    expect(off / plain.length, lessThan(4));
     await b.close();
   });
 
@@ -221,6 +267,24 @@ void main() {
     expect(gap, lessThan(50));
     expect(b.stage.lines, isNotEmpty);
     expect(b.stage.toDiagnosticsNode().toStringDeep(), contains('art: "subsonic:t1"'));
+    await b.close();
+  });
+
+  testWidgets('The next song starts at its first lines, though its playhead comes a moment after it', (tester) async {
+    final b = await pumpInkFocus(tester, positionMs: 41000);
+    await b.open();
+    // (a line tapped just before holds the clock against the old song's late reports, not the new song's)
+    final sung = b.stage.lines.firstWhere((l) => l.rel == 0);
+    await tester.tapAt(Offset(b.stage.lyricFrame!.lyricX + 20, sung.yCenter));
+    await b.run(66);
+    b.playback.emit(b.playback.state.copyWith(index: 1));
+    await b.run(100);
+    await b.playheadAt(0);
+    for (var i = 0; i < 20; i++) {
+      await b.run(33);
+      final live = b.stage.lines.where((l) => l.rel == 0);
+      if (live.isNotEmpty) expect(live.first.index, lessThan(2));
+    }
     await b.close();
   });
 
@@ -341,6 +405,7 @@ void main() {
   ]) {
     testWidgets('$name: Focus opens on the ink and rests again', (tester) async {
       final b = await pumpInkFocus(tester, size: size, dpr: .3);
+      if (name == 'two columns') expect(b.controller.frame.presentation, NowPlayingPresentation.dualPane);
       await b.open();
       expect(b.host.coverOwned.value, 1);
       expect(b.host.lyricsOwned.value, 1);
@@ -355,4 +420,24 @@ void main() {
       await b.close();
     });
   }
+
+  testWidgets('two columns without lyrics: the title and the keys stand together, with room for the facts', (
+    tester,
+  ) async {
+    final b = await pumpInkFocus(
+      tester,
+      size: const Size(1280, 800),
+      padding: const EdgeInsets.only(top: 24),
+      dpr: .3,
+      lyrics: false,
+      lang: 'zh',
+      playing: false,
+    );
+    expect(b.controller.frame.presentation, NowPlayingPresentation.dualPane);
+    await b.open();
+    await b.run(1000);
+    expect(tester.takeException(), isNull);
+    expect(b.stage.lines, isEmpty);
+    await b.close();
+  });
 }

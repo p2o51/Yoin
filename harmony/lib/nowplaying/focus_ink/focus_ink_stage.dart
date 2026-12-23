@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/model/model.dart';
 import '../../app/providers.dart';
+import '../../platform/window/window_caption.dart' show WindowButtons;
 import '../../ui/component/artwork_image.dart' show DemoArtwork;
 import '../lyrics_logic.dart';
 import '../now_playing_view_model.dart';
@@ -164,6 +165,9 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
   String? _pendingSong;
 
   _ShownInks? _shown;
+  FocusInkPalette? _keysOf;
+  FocusKeyInks? _keysTo;
+  FocusKeyInks? _keys;
   FocusPoolInks? _lingering;
   double _paletteSeed = 0;
   double _trackSeed = 0;
@@ -334,6 +338,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
       art?.dispose();
     }
     _emptyTrash();
+    if (_everDrew) WindowButtons.over(dark: null);
     _spine.dispose();
     _aboutAt.dispose();
     super.dispose();
@@ -628,11 +633,12 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
 
   /// Out of Focus: the app's own player stands alone, and nothing of the stage's costs anything.
   void _settleAtRest() {
+    if (_everDrew) WindowButtons.over(dark: null);
     _askSeen = false;
     _wantCover();
     if (!_everDrew) return;
     _everDrew = false;
-    _renderer?.suspend();
+    _renderer?.suspend(wipe: true);
     _background.reset();
     _ix.clear();
     _swap.clear();
@@ -784,7 +790,8 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     if (!_change.lingerOn) _lingering = null;
     if (_change.typeTurn >= 1) _turnsFrom = null;
     final target = art.reading.palette;
-    final turn = _change.typeTurn;
+    WindowButtons.over(dark: e >= 0.5 && _host.dismissed.value < 0.3 ? target.dark : null);
+    final turn = _turnsFrom == null ? 1.0 : _change.typeTurn;
     final title = _turnsFrom == null ? target.title : _mix(_turnsFrom!.$1, target.title, turn);
     final dim = _turnsFrom == null ? target.dim : _mix(_turnsFrom!.$2, target.dim, turn);
     final shown = _shown;
@@ -1104,7 +1111,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
       final a = _change.on ? (_oldArt ?? art) : art;
       final b = _change.on ? (_incoming ?? art) : art;
       final inks = _shown!;
-      final ground = _textGround(plan, geo, dim, laid, controlsShown, turn);
+      final ground = _textGround(plan, geo, target.dim, laid, controlsShown, turn);
       final impulses = InkImpulses(places: Float32List(24), speeds: Float32List(24), carry: Float32List(24));
       if (!reduced) _ix.fill(impulses.places, impulses.speeds, impulses.carry);
       InkCoverSampling sampling(FocusCoverArt of) {
@@ -1255,7 +1262,15 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     host.lyricsOwned.value = handover.lyricsOwned;
     host.linesFailed.value = _glyphsFailed && lyrics != null;
     host.poolActive.value = handover.drawing && renderer.poolReady;
-    final keys = focusKeyInks(target);
+    // (another cover's keys come in over the effects spring's time)
+    if (!identical(_keysOf, target)) {
+      _keysOf = target;
+      _keysTo = focusKeyInks(target);
+    }
+    final before = _keys;
+    final keys = _keys = before == null || reduced || !host.poolActive.value
+        ? _keysTo!
+        : focusKeysToward(before, _keysTo!, chase(dt, _keysGlide));
     final look = host.look.value;
     final textShown = host.poolActive.value ? focusTextShown(e) : 0.0;
     if (look == null ||
@@ -1433,7 +1448,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
       shown: (solo?.shown(absent) ?? 1) * turned,
       ink: ink,
       aside: spine == null ? null : focusSpineInk(spine, _host.spineInk.value),
-      asideShown: spine == null || _host.spineInk.value <= 0 ? 0 : laid,
+      asideShown: spine == null || _host.spineInk.value <= 0 ? 0 : laid * turned,
       times: (top: plan.controls.top, width: plan.title.width),
       timesShown: controlsShown,
       beside: solo == null ? 0 : absent,
@@ -1479,7 +1494,8 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
 
   /// (without lyrics the title and the keys stand together in the one column; where the keys are is where the title
   /// is, less their height)
-  bool _keysAt(Offset at) {
+  bool _keysAt(Offset at, {bool near = false}) {
+    final margin = near ? focusControlsTapMargin : 0.0;
     final plan = _host.plan?.eased(widget.atEase.value.clamp(0.0, 1.0));
     if (plan == null) return false;
     final solo = plan.solo;
@@ -1491,9 +1507,9 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
         top,
         solo.columnX + solo.columnWidth,
         plan.title.bottom,
-      ).inflate(focusControlsTapMargin).contains(at);
+      ).inflate(margin).contains(at);
     }
-    return plan.controls.inflate(focusControlsTapMargin).contains(at) || plan.title.contains(at);
+    return plan.controls.inflate(margin).contains(at) || plan.title.contains(at);
   }
 
   bool _onColumn(Offset at) {
@@ -1548,3 +1564,4 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
 
 /// A track change's colour glide (s).
 const double _paletteGlide = FocusInkParams.trPal;
+const double _keysGlide = 0.05;

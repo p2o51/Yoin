@@ -17,6 +17,7 @@ import 'package:yoin/nowplaying/focus_ink/focus_ink_stage.dart';
 import 'package:yoin/nowplaying/focus_ink/ink_idle.dart';
 import 'package:yoin/nowplaying/focus_ink/ink_shaders.dart';
 import 'package:yoin/nowplaying/focus_ink/ink_tiles.dart';
+import 'package:yoin/nowplaying/now_playing_presentation.dart';
 import 'package:yoin/nowplaying/now_playing_screen.dart';
 import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/nowplaying/overlay_controller.dart';
@@ -138,6 +139,16 @@ class InkFocusBench {
     });
   }
 
+  Future<List<int>> picture() async {
+    final render = boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    return (await tester.runAsync(() async {
+      final image = await render.toImage(pixelRatio: 1);
+      final bytes = await image.toByteData();
+      image.dispose();
+      return bytes!.buffer.asUint8List();
+    }))!;
+  }
+
   Future<void> close() async {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 50));
@@ -237,6 +248,8 @@ Future<InkFocusBench> pumpInkFocus(
   );
   controller.openPlayer();
   final bench = InkFocusBench(tester, controller, playback, boundary);
+  // (a wide window opens the player as its side panel: over the whole of it, it is the two columns)
+  if (controller.frame.presentation == NowPlayingPresentation.panel) controller.toggleFullscreen();
   await bench.run(600);
   await bench.playheadAt(positionMs);
   return bench;
