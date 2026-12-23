@@ -38,7 +38,6 @@ Future<void> showPlaylistRestoreSheet(BuildContext context, {required String bac
   useSafeArea: false,
   isScrollControlled: true,
   showDragHandle: true,
-  backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
   // The window's bar sits above the Navigator: a sheet sends it away.
   builder: (_) => ChromeBarSuppression(child: _RestoreSheetHost(backupId: backupId)),
 );
@@ -1389,7 +1388,6 @@ Future<void> _showSearchSheet(BuildContext context, String backupId) => showModa
   useSafeArea: false,
   isScrollControlled: true,
   showDragHandle: true,
-  backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
   builder: (_) => ChromeBarSuppression(child: _RestoreSearchSheet(backupId: backupId)),
 );
 

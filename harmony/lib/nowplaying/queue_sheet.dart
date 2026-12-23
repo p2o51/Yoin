@@ -14,6 +14,7 @@ import '../ui/component/component_strings.dart';
 import '../ui/component/cover_art.dart';
 import '../ui/component/spring_placement.dart';
 import '../ui/component/swipe_to_remove.dart';
+import '../ui/component/surface_container_sheet.dart';
 import 'haptics.dart';
 import 'nowplaying_strings.dart';
 
@@ -755,14 +756,11 @@ class _QueueRowContent extends StatelessWidget {
 /// surfaceContainer) on [navigatorContext] — Now Playing's own navigator, so
 /// the sheet sits above the player and system back reaches it first.
 Future<void> showQueueSheet(BuildContext navigatorContext, {required ValueChanged<int> onSkip}) =>
-    showModalBottomSheet<void>(
+    showSurfaceContainerSheet<void>(
       context: navigatorContext,
       // Clear of the status bar / the 2in1 window caption (its three buttons),
       // like Android's sheet with its top window insets.
       useSafeArea: true,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: Theme.of(navigatorContext).colorScheme.surfaceContainer,
       builder: (sheetContext) => QueueSheet(
         onSkip: (index) {
           onSkip(index);

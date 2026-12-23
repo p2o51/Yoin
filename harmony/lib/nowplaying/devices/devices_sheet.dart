@@ -17,6 +17,7 @@ import '../../theme/tokens.dart';
 import '../../ui/component/meta_line.dart';
 import '../../ui/component/spring_cross_fade.dart';
 import '../../ui/component/yoin_pull_to_refresh.dart';
+import '../../ui/component/surface_container_sheet.dart';
 import '../haptics.dart';
 import 'devices_strings.dart';
 import 'devices_view_model.dart';
@@ -356,12 +357,9 @@ class DeviceRow extends StatelessWidget {
 }
 
 /// Opens the Devices sheet over Now Playing (Android ModalBottomSheet).
-Future<void> showDevicesSheet(BuildContext navigatorContext) => showModalBottomSheet<void>(
+Future<void> showDevicesSheet(BuildContext navigatorContext) => showSurfaceContainerSheet<void>(
   context: navigatorContext,
   // Clear of the status bar / the 2in1 window caption, like Android's sheet with its top insets.
   useSafeArea: true,
-  isScrollControlled: true,
-  showDragHandle: true,
-  backgroundColor: Theme.of(navigatorContext).colorScheme.surfaceContainer,
   builder: (_) => const DevicesSheet(),
 );

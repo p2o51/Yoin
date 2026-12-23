@@ -63,7 +63,6 @@ Future<void> showAlbumRateSheet(
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
     builder: (_) => ChromeBarSuppression(
       child: AlbumRateSheet(
         albumId: albumId,

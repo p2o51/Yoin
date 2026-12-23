@@ -185,7 +185,6 @@ Future<void> showTrackMenuSheet(
     useSafeArea: false,
     isScrollControlled: true,
     showDragHandle: true,
-    backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
     // The window's bar sits above the Navigator: a sheet sends it away.
     builder: (_) => ChromeBarSuppression(
       child: TrackMenuSheet(

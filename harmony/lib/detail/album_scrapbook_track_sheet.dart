@@ -116,7 +116,6 @@ Future<void> showScrapTrackSheet(
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
     builder: (_) => ChromeBarSuppression(
       child: ScrapTrackSheet(
         album: album,

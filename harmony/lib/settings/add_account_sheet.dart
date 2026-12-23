@@ -24,7 +24,6 @@ Future<AddAccountService?> showAddAccountSheet(BuildContext context) async {
     useSafeArea: false,
     isScrollControlled: true,
     showDragHandle: true,
-    backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
     builder: (context) {
       sheet = ModalRoute.of(context);
       return const ChromeBarSuppression(child: AddAccountSheet());

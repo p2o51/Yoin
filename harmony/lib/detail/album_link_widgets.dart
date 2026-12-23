@@ -21,6 +21,7 @@ import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/cover_art.dart';
 import '../ui/component/yoin_dropdown_menu.dart';
+import '../ui/component/surface_container_sheet.dart';
 import 'album_scrapbook.dart';
 import 'album_scrapbook_page.dart' show ScrapbookColors, ScrapbookLayout;
 import 'detail_cache.dart';
@@ -324,12 +325,9 @@ Future<void> showAlbumLinkPickerSheet(
   BuildContext context, {
   required Album album,
   required ValueChanged<MediaId> onPicked,
-}) => showModalBottomSheet<void>(
+}) => showSurfaceContainerSheet<void>(
   context: context,
-  isScrollControlled: true,
   useSafeArea: true,
-  showDragHandle: true,
-  backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
   builder: (_) => ChromeBarSuppression(
     child: AlbumLinkPickerSheet(album: album, onPicked: onPicked),
   ),

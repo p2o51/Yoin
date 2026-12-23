@@ -1357,7 +1357,6 @@ Future<void> showAboutEntrySheet(
     useSafeArea: false,
     isScrollControlled: true,
     showDragHandle: true,
-    backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
     builder: (sheet) {
       final theme = Theme.of(sheet);
       final colors = theme.colorScheme;
