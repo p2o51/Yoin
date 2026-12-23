@@ -7,10 +7,10 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.net.Uri
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -40,8 +40,6 @@ import com.gpo.yoin.data.openin.OpenInTarget
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
-import com.gpo.yoin.ui.component.SwipePillStates
-import com.gpo.yoin.ui.component.rememberSwipePillStates
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.library.LibraryContent
 import com.gpo.yoin.ui.library.LibraryInboxChip
@@ -52,7 +50,6 @@ import com.gpo.yoin.ui.openin.OpenInCard
 import com.gpo.yoin.ui.openin.OpenInCardInbox
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -173,11 +170,13 @@ class InboxRenders {
                     Screen.ArchiveNote -> InboxUiState(rows(cover).drop(1), loaded = true, archiveNote = true)
                     else -> InboxUiState(rows(cover), loaded = true)
                 }
-                val grid = remember { LazyStaggeredGridState() }
+                val scroll = remember { ScrollState(0) }
+                val stage = rememberInboxStage()
                 if (shown == Screen.Full || shown == Screen.ListEnd || shown == Screen.Archived) {
-                    androidx.compose.runtime.LaunchedEffect(Unit) { grid.scrollToItem(state.rows.size + 4) }
+                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                        androidx.compose.runtime.snapshotFlow { scroll.maxValue }.collect { scroll.scrollTo(it) }
+                    }
                 }
-                val swipes = rememberSwipePillStates()
                 val pull = when (shown) {
                     Screen.SwipeArchivePull -> 0.25f
                     Screen.SwipeArchiveArmed -> 0.6f
@@ -186,16 +185,15 @@ class InboxRenders {
                 }
                 if (pull != null) {
                     androidx.compose.runtime.LaunchedEffect(Unit) {
-                        val swipe = swipes["e3"]
-                        androidx.compose.runtime.snapshotFlow { swipe.widthPx > 1f }.first { it }
-                        swipe.offset.snapTo(swipe.widthPx * pull)
+                        while (stage.wall["e3"] == null) androidx.compose.runtime.withFrameNanos { }
+                        stage.pullOnWall?.invoke("e3", pull)
                     }
                 }
                 Library(
                     state = state,
                     cover = cover,
-                    grid = grid,
-                    swipes = swipes,
+                    scroll = scroll,
+                    stage = stage,
                     expanded = if (shown == Screen.List) "e2" else null,
                     archiveOpen = shown == Screen.Archived,
                 )
@@ -207,8 +205,8 @@ class InboxRenders {
     private fun Library(
         state: InboxUiState,
         cover: (String, Int) -> String,
-        grid: LazyStaggeredGridState = remember { LazyStaggeredGridState() },
-        swipes: SwipePillStates = rememberSwipePillStates(),
+        scroll: ScrollState = remember { ScrollState(0) },
+        stage: InboxStage = rememberInboxStage(),
         expanded: String? = null,
         archiveOpen: Boolean = false,
         overlay: (@Composable () -> Unit)? = null,
@@ -239,6 +237,7 @@ class InboxRenders {
                 coverArtUrlBuilder = null,
                 inbox = LibraryInboxSlot(
                     chip = LibraryInboxChip(selected = true, full = state.full, onSelectedChange = {}, onFullClick = {}),
+                    stage = stage,
                 ) { modifier ->
                     InboxPane(
                         state = state,
@@ -248,8 +247,7 @@ class InboxRenders {
                         onCapacityClick = {},
                         modifier = modifier,
                         now = NOW,
-                        gridState = grid,
-                        swipeStates = swipes,
+                        scrollState = scroll,
                         initiallyExpanded = expanded,
                         initiallyArchiveOpen = archiveOpen,
                     )

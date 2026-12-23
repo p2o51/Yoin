@@ -19,15 +19,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -62,7 +66,7 @@ class InboxCoordinatorTest {
     @After
     fun tearDown() = database.close()
 
-    private fun TestScope.coordinator() = InboxCoordinator(
+    private fun TestScope.coordinator(held: InboxHeldStore = InboxHeldStore.None) = InboxCoordinator(
         scope = backgroundScope,
         repository = repository,
         accounts = object : InboxAccounts {
@@ -77,7 +81,27 @@ class InboxCoordinatorTest {
             writes += Triple(profileId, kind, id)
             writeResult
         },
+        held = held,
+        disk = StandardTestDispatcher(testScheduler),
     )
+
+    private class HeldInMemory(start: Set<String> = emptySet()) : InboxHeldStore {
+        var kept = start
+
+        override fun ids() = kept
+
+        override fun keep(id: String) {
+            kept = kept + id
+        }
+
+        override fun drop(id: String) {
+            kept = kept - id
+        }
+    }
+
+    private suspend fun InboxCoordinator.addFound() = add(
+        ajala.copy(known = InboxKnownMatch("sp", InboxMatch(MediaId.PROVIDER_SPOTIFY, InboxMatch.State.Found("t1", "Ajala", null)))),
+    ).entryId
 
     private val ajala = InboxDraft(InboxKind.Song, "Ajala", "Ezra Collective", album = "Where I'm Meant to Be", origin = InboxOrigin.Searched)
 
@@ -143,6 +167,86 @@ class InboxCoordinatorTest {
         writeGate!!.complete(Unit)
         assertTrue(pending.await().isFailure)
         assertEquals(listOf("Ajala"), repository.items.first().map { it.entry.title })
+    }
+
+    @Test
+    fun should_leaveTheListAtOnce_and_tellTheAccountNothing_when_theAddIsUndone() = runTest(StandardTestDispatcher()) {
+        val held = HeldInMemory()
+        val coordinator = coordinator(held)
+        val id = coordinator.addFound()
+
+        val add = coordinator.addWithUndo(id, undoMs = 5_000)
+        soon { repository.items.first().isEmpty() && held.kept == setOf(id) }
+        assertTrue(writes.isEmpty())
+
+        assertTrue(add.undo())
+        soon { repository.items.first().size == 1 && held.kept.isEmpty() }
+        advanceTimeBy(10_000)
+        advanceUntilIdle()
+        assertTrue(writes.isEmpty())
+        assertTrue(coordinator.adding.value.isEmpty())
+        assertEquals(null, add.result.await())
+    }
+
+    @Test
+    fun should_tellTheAccountAtOnce_when_theUndoIsGivenUp() = runTest(StandardTestDispatcher()) {
+        val held = HeldInMemory()
+        val coordinator = coordinator(held)
+        val id = coordinator.addFound()
+
+        val add = coordinator.addWithUndo(id, undoMs = 5_000_000)
+        add.settle()
+        soon { writes.isNotEmpty() && held.kept.isEmpty() }
+
+        assertEquals(listOf(Triple("sp", InboxKind.Song, MediaId.spotify("t1"))), writes)
+        assertTrue(repository.items.first().isEmpty())
+        // Too late to call back.
+        assertFalse(add.undo())
+    }
+
+    @Test
+    fun should_keepTheEntryOnTheList_when_itIsAddedAgainWhileItsAddIsHeld() = runTest(StandardTestDispatcher()) {
+        val held = HeldInMemory()
+        val coordinator = coordinator(held)
+        val id = coordinator.addFound()
+        val add = coordinator.addWithUndo(id, undoMs = 5_000_000)
+        soon { repository.items.first().isEmpty() }
+
+        assertEquals(id, coordinator.addFound())
+        soon { repository.items.first().size == 1 }
+        add.settle()
+        soon { writes.isNotEmpty() && held.kept.isEmpty() }
+
+        // Its library has it, and the Inbox still does: that is what was asked for last.
+        assertEquals(listOf(id), repository.items.first().map { it.entry.id })
+    }
+
+    @Test
+    fun should_putTheEntryBack_when_theHeldAddFails() = runTest(StandardTestDispatcher()) {
+        val coordinator = coordinator(HeldInMemory())
+        val id = coordinator.addFound()
+        writeResult = Result.failure(IllegalStateException("offline"))
+
+        val add = coordinator.addWithUndo(id, undoMs = 5_000)
+        add.settle()
+        soon { add.result.isCompleted }
+
+        assertTrue(add.result.await()!!.isFailure)
+        assertEquals(1, repository.items.first().size)
+    }
+
+    @Test
+    fun should_putWhatAProcessWasHoldingBack_intoTheListAgain_when_theNextOneStarts() = runTest(StandardTestDispatcher()) {
+        val id = coordinator().addFound()
+        repository.markInLibrary(id)
+        assertTrue(repository.items.first().isEmpty())
+
+        val held = HeldInMemory(setOf(id, "forgotten"))
+        coordinator(held)
+
+        soon { held.kept.isEmpty() }
+        assertEquals(1, repository.items.first().size)
+        assertTrue(writes.isEmpty())
     }
 
     @Test
@@ -275,6 +379,17 @@ class InboxCoordinatorTest {
 
         assertTrue(addEveryTrack(listOf(1, 2)) { Result.success(LibraryMembership.Added) }.isSuccess)
         assertTrue(addEveryTrack(emptyList<Int>()) { Result.success(LibraryMembership.Added) }.isFailure)
+    }
+
+    /** Like [waitFor] without letting the clock run (it blocks, or [runTest] would run ahead): an undo's time doesn't pass. */
+    private fun TestScope.soon(ok: suspend () -> Boolean) = runBlocking {
+        withTimeout(5_000) {
+            while (true) {
+                runCurrent()
+                if (ok()) break
+                delay(20)
+            }
+        }
     }
 
     /** Room answers off the test scheduler: run the scheduler and poll on the clock until [ok]. */

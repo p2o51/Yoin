@@ -303,7 +303,7 @@ internal fun InboxAddPanel(
     if (split != null) lastSplit.value = split
 
     // ── What flies to the wall ──
-    var flight by remember { mutableStateOf<InboxFlight?>(null) }
+    var flight by remember { mutableStateOf<InboxPanelFlight?>(null) }
     var flew by remember { mutableStateOf(false) }
     val leaving = sheet.open && sheet.closing
     val leavingKey = landing?.takeUnless { it.landed }?.hit?.key
@@ -473,8 +473,7 @@ internal fun InboxAddPanel(
             flight?.let { flying ->
                 InboxAddFlight(
                     flight = flying,
-                    target = { landingTarget?.bounds },
-                    lean = { landingTarget?.lean ?: 0f },
+                    target = landingTarget,
                     known = landing != null,
                     gone = !sheet.open && landing == null,
                     onLanded = actions.landed,
@@ -621,14 +620,14 @@ private fun startOf(
     visuals: RecognizeVisuals,
     density: Float,
     rtl: Boolean,
-): InboxFlight? {
+): InboxPanelFlight? {
     (sheet.recognize as? InboxRecognizeState.Adding)?.hit?.let { hit ->
         val art = visuals.artBoundsOnScreen()
         // A song with no cover anywhere has nothing the wall's piece would show.
         if (art == null || hit.coverUrl == null) return null
         val side = art.width * (RecognizeCoverSize / RecognizeArtBox)
         val cover = Rect(Offset(if (rtl) art.left else art.right - side, art.bottom - side), Size(side, side))
-        return InboxFlight(hit.key, hit.kind, hit.coverUrl, cover, shape = 1f)
+        return InboxPanelFlight(hit.key, hit.kind, hit.coverUrl, cover, shape = 1f, title = hit.title)
     }
     val hit = landing?.takeUnless { it.landed }?.hit
     val shot = sheet.shot
@@ -640,13 +639,13 @@ private fun startOf(
             else -> state.stageOnScreen(density)
         } ?: return null
         val corner = if (pasted) 24f else if (shot.page) 6f else 32f
-        return InboxFlight(InboxViewModel.PICTURE_KEY, InboxKind.Image, shot.model, from, corner = corner)
+        return InboxPanelFlight(InboxViewModel.PICTURE_KEY, InboxKind.Image, shot.model, from, corner = corner)
     }
     if (hit == null) return null
     val tile = shot?.takeIf { it.page }?.let { state.startOf(tileKey(hit.key)) }
-    if (tile != null) return InboxFlight(tileKey(hit.key), hit.kind, hit.coverUrl, tile)
+    if (tile != null) return InboxPanelFlight(tileKey(hit.key), hit.kind, hit.coverUrl, tile, title = hit.title)
     val row = state.startOf(hit.key) ?: state.startOf(SeekingStart) ?: return null
-    return InboxFlight(hit.key, hit.kind, hit.coverUrl, row)
+    return InboxPanelFlight(hit.key, hit.kind, hit.coverUrl, row, title = hit.title)
 }
 
 /**

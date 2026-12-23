@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -108,7 +109,7 @@ internal fun placeShotPage(places: AddPlaces, space: AddSpace, count: Int, words
 }
 
 /** The print's border against its side. */
-internal const val PrintEdge = .036f
+internal const val PaperEdge = .036f
 
 /** Where a tile's cover is, for what flies off it. */
 internal fun tileKey(key: String) = "tile:$key"
@@ -166,7 +167,7 @@ internal fun BoxScope.InboxShotPage(
                 }
                 .background(Color.White),
         ) {
-            PrintedPhoto(shot.model, border = { PrintEdge * out().coerceIn(0f, 1f) })
+            PrintedPhoto(shot.model, border = { PaperEdge * out().coerceIn(0f, 1f) })
         }
     }
 
@@ -237,13 +238,14 @@ internal fun BoxScope.InboxShotPage(
     }
 }
 
-/** A photo on its paper: [border] is the paper showing round it, a share of its width. */
+/** A photo on its paper: [border] is the paper showing round it, a share of its width. [top] 0 → 1: its middle, its top. */
 @Composable
-internal fun BoxScope.PrintedPhoto(model: Any?, border: () -> Float) {
+internal fun BoxScope.PrintedPhoto(model: Any?, border: () -> Float, top: () -> Float = { 0f }) {
     AsyncImage(
         model = model,
         contentDescription = stringResource(R.string.inbox_image_photo),
         contentScale = ContentScale.Crop,
+        alignment = remember(top) { Alignment { size, space, direction -> BiasAlignment(0f, -top()).align(size, space, direction) } },
         modifier = Modifier.fillMaxSize().layout { measurable, constraints ->
             val edge = (constraints.maxWidth * border()).roundToInt()
             val placeable = measurable.measure(

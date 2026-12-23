@@ -4,9 +4,10 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.R
@@ -19,7 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The empty Inbox says so whichever way its last entry left, the one-time archive note above it when shown. */
+/** The empty Inbox shows its drawing whichever way its last entry left, the one-time archive note above it when shown. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "en-w412dp-h900dp")
 class InboxPaneEmptyStateTest {
@@ -28,7 +29,6 @@ class InboxPaneEmptyStateTest {
     val rule = createComposeRule()
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val emptyLine get() = context.getString(R.string.inbox_empty)
     private val noteLine get() = context.getString(R.string.inbox_archive_note)
 
     private val row = InboxRowUi(
@@ -60,13 +60,13 @@ class InboxPaneEmptyStateTest {
         rule.waitForIdle()
 
         rule.onNodeWithText(noteLine).assertExists()
-        rule.onNodeWithText(emptyLine).assertExists()
+        rule.onNodeWithTag(InboxEmptyTag).assertExists()
 
         // The note read: the empty state stays.
         state = state.copy(archiveNote = false)
         rule.waitForIdle()
         rule.onNodeWithText(noteLine).assertDoesNotExist()
-        rule.onNodeWithText(emptyLine).assertExists()
+        rule.onNodeWithTag(InboxEmptyTag).assertExists()
     }
 
     @Test
@@ -74,7 +74,7 @@ class InboxPaneEmptyStateTest {
         show()
         state = InboxUiState(rows = emptyList(), loaded = true)
         rule.waitForIdle()
-        rule.onNodeWithText(emptyLine).assertExists()
+        rule.onNodeWithTag(InboxEmptyTag).assertExists()
     }
 
     @Test
@@ -82,16 +82,16 @@ class InboxPaneEmptyStateTest {
         // An archive whose Undo was never tapped changes nothing more: the state is the same empty one.
         state = InboxUiState(rows = emptyList(), loaded = true)
         show()
-        rule.onNodeWithText(emptyLine).assertExists()
+        rule.onNodeWithTag(InboxEmptyTag).assertExists()
         rule.mainClock.advanceTimeBy(10_000)
-        rule.onNodeWithText(emptyLine).assertExists()
+        rule.onNodeWithTag(InboxEmptyTag).assertExists()
     }
 
     @Test
     fun should_listTheArchive_notTheEmptyState_when_onlyArchivedEntriesRemain() {
         state = InboxUiState(rows = emptyList(), loaded = true, limit = null, archived = listOf(row))
         show()
-        rule.onNodeWithText(emptyLine).assertDoesNotExist()
+        rule.onNodeWithTag(InboxEmptyTag).assertDoesNotExist()
         // The archive's folded header at the list's end, and 已归档 on the tools line above (YOI-92).
         rule.onAllNodesWithText(context.getString(R.string.inbox_archived), substring = true).assertCountEquals(2)
     }

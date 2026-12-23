@@ -137,6 +137,10 @@ class InboxViewModel internal constructor(
     private val keepPhoto: (suspend (InboxImages.SharedImage, InboxOrigin, InboxImages.Look?) -> InboxImages.Imported)? = null,
     /** What a music link names, read before it is kept (a QR code in the viewfinder). */
     private val readLink: suspend (String) -> MusicLinkMetadata? = { null },
+    /** How long what left the wall can be called back (longer where the listener asked for more time). */
+    private val undoMs: () -> Long = { UNDO_MS },
+    /** A song found in a picture: played, and put in its account's library (as on the picture's own page). */
+    private val foundSongs: InboxFoundSongs? = null,
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -175,6 +179,8 @@ class InboxViewModel internal constructor(
                 ?.let { container.musicLinkLookup.resolve(it) }
                 ?.let { container.musicLinkLookup.metadata(it) }
         },
+        undoMs = { inboxUndoMillis(container.appContext, UNDO_MS) },
+        foundSongs = InboxFoundSongs(container),
         sweepFiles = { delayMs ->
             container.backgroundScope.launch {
                 delay(delayMs)
@@ -351,8 +357,78 @@ class InboxViewModel internal constructor(
 
     // ── The list ────────────────────────────────────────────────────────────────────────────────────
 
-    /** 加入资料库 in [profileId] (the account in use when null); a failure brings the entry back and says so. */
+    private val _undo = MutableStateFlow<InboxUndoUi?>(null)
+
+    /** The piece that left the wall last, for as long as it can be called back (the pill beside the add button). */
+    val undo: StateFlow<InboxUndoUi?> = _undo.asStateFlow()
+    private var undoing: Undoing? = null
+    private var undoJob: Job? = null
+    private var undoSerial = 0L
+
+    /** How the last leaving is taken back, or let stand. */
+    private class Undoing(val back: suspend () -> Unit, val stand: () -> Unit = {})
+
+    private fun offerUndo(row: InboxRowUi?, added: Boolean, undoing: Undoing) {
+        settleUndo()
+        if (row == null) return undoing.stand()
+        this.undoing = undoing
+        _undo.value = InboxUndoUi(row.id, row, added, ++undoSerial)
+        undoJob = viewModelScope.launch {
+            delay(undoMs())
+            settleUndo()
+        }
+    }
+
+    /** What left last stays gone: its time is up, something else left, or the page went. */
+    fun settleUndo() {
+        undoJob?.cancel()
+        undoing?.stand?.invoke()
+        undoing = null
+        _undo.value = null
+    }
+
+    /** 撤销: the piece the pill shows, back where it was. */
+    fun undoLast() {
+        undoJob?.cancel()
+        val last = undoing ?: return
+        undoing = null
+        _undo.value = null
+        viewModelScope.launch { last.back() }
+    }
+
+    override fun onCleared() = settleUndo()
+
+    /** A song found in picture [id] plays, in the account that found it. */
+    fun playFound(id: String, key: String) {
+        viewModelScope.launch {
+            if (foundSongs?.play(id, key) == false) notices.post(AppNotice(UiText.Res(R.string.inbox_original_play_failed)))
+        }
+    }
+
+    /** A song found in picture [id] into its account's library; the picture stays (it may hold more). */
+    fun saveFound(id: String, key: String) {
+        viewModelScope.launch {
+            if (foundSongs?.save(id, key) == false) notices.post(AppNotice(UiText.Res(R.string.inbox_image_save_failed)))
+        }
+    }
+
+    /**
+     * 加入资料库 in [profileId] (the account in use when null); a failure brings the entry back and says so. In the
+     * account in use the entry leaves the wall, and can be called back for a few seconds ([undo]).
+     */
     fun addToLibrary(id: String, profileId: String? = null) {
+        val row = state.value.rows.firstOrNull { it.id == id }
+        if (row != null && (profileId == null || profileId == activeProfileId.value)) {
+            val held = coordinator.addWithUndo(id, undoMs() + UNDO_SLACK_MS)
+            offerUndo(row, added = true, Undoing(back = { held.undo() }, stand = held::settle))
+            viewModelScope.launch {
+                val failed = held.result.await()?.isFailure == true
+                if (!failed) return@launch
+                if (_undo.value?.id == id) settleUndo()
+                notices.post(AppNotice(UiText.Res(R.string.inbox_add_failed)))
+            }
+            return
+        }
         viewModelScope.launch {
             coordinator.addToLibrary(id, profileId).onFailure {
                 notices.post(AppNotice(UiText.Res(R.string.inbox_add_failed)))
@@ -497,24 +573,18 @@ class InboxViewModel internal constructor(
     }
 
     /**
-     * Archives [id] (a pull to the end, or the opened row's 归档): kept under 已归档 on the unlimited Inbox, gone
-     * on the free one. A snackbar offers Undo either way; the free Inbox's first archive also shows the one-time
-     * note that archived items aren't kept there.
+     * Archives [id] (a pull to the end, or the opened piece's 归档): kept under 已归档 on the unlimited Inbox, gone on
+     * the free one. It can be called back for a few seconds either way ([undo]); the free Inbox's first archive also
+     * shows the one-time note that archived items aren't kept there.
      */
     fun archive(id: String) {
+        val row = state.value.rows.firstOrNull { it.id == id }
         viewModelScope.launch {
             val result = coordinator.archive(id) ?: return@launch
             // A shared file's copy goes once Undo has had its time (owner's decision: archived means gone).
             sweepFiles(InboxAudioFiles.GRACE_MS + SWEEP_AFTER_UNDO_MS)
             if (!result.kept && !archiveNoteSeen()) archiveNote.value = true
-            notices.post(
-                AppNotice(
-                    message = UiText.Res(R.string.inbox_archived),
-                    action = AppNotice.Action(UiText.Res(R.string.inbox_card_undo)) {
-                        viewModelScope.launch { coordinator.undoArchive(result) }
-                    },
-                ),
-            )
+            offerUndo(row, added = false, Undoing(back = { coordinator.undoArchive(result) }))
         }
     }
 
@@ -559,8 +629,14 @@ class InboxViewModel internal constructor(
     /** [entryId] is in, from [hit]'s place in the panel: the panel shrinks back while it flies to its own. */
     private fun leaveWith(entryId: String, hit: InboxHitUi) {
         if (!_sheet.value.open) return
-        _landing.value = InboxLanding(entryId = entryId, hit = hit)
+        land(entryId, hit)
         leaveSheet()
+    }
+
+    private fun land(entryId: String, hit: InboxHitUi) {
+        // It left a moment ago and comes back another way: there is nothing left to call back.
+        if (_undo.value?.id == entryId) settleUndo()
+        _landing.value = InboxLanding(entryId, hit)
     }
 
     /** The sheet's work is done (a picture kept, a file in): it sinks, then [closeSheet] once it has gone. */
@@ -1039,7 +1115,7 @@ class InboxViewModel internal constructor(
             shot.discard()
             val waiting = _sheet.value.leaving && _sheet.value.shot?.image === shot.image
             if (kept is InboxImages.Imported.Kept) {
-                if (waiting) _landing.value = InboxLanding(kept.entryId, pictureHit(kept))
+                if (waiting) land(kept.entryId, pictureHit(kept))
             } else {
                 notices.post(AppNotice(UiText.Res(R.string.inbox_drop_kept_failed)))
                 if (waiting) closeSheet()
@@ -1281,7 +1357,7 @@ class InboxViewModel internal constructor(
         _sheet.update { it.copy(recognize = InboxRecognizeState.Adding(found.hit)) }
         viewModelScope.launch {
             val result = coordinator.add(found.hit.draft)
-            _landing.value = InboxLanding(entryId = result.entryId, hit = found.hit)
+            land(result.entryId, found.hit)
         }
     }
 
@@ -1403,6 +1479,12 @@ class InboxViewModel internal constructor(
 
         /** A beat past the archive's Undo before a file's copy goes. */
         const val SWEEP_AFTER_UNDO_MS = 1_000L
+
+        /** Undo beside the add button (owner: five seconds). */
+        const val UNDO_MS = 5_000L
+
+        /** The held write waits this much longer than the pill shows, so a last-moment tap is still in time. */
+        const val UNDO_SLACK_MS = 1_000L
     }
 }
 

@@ -2,7 +2,6 @@
 <!-- 收件箱，资料库的第一个 chip（docs/design.md › Inbox）。原型定稿文案（owner 12-04），其余由 Rebecca 定稿（12-04）。 -->
 <resources>
     <string name="inbox_tab">收件箱</string>
-    <string name="inbox_empty">遇到想听的歌，都可以先留在这里</string>
     <string name="inbox_cd_close_sheet">关闭</string>
     <string name="inbox_add_fab">添加</string>
     <string name="inbox_add_to_library">加入资料库</string>

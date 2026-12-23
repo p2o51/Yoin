@@ -117,18 +117,19 @@ internal fun InboxOriginalPanel(
     onPlayOn: (profileId: String) -> Unit,
     onAdd: (InboxAccountUi) -> Unit,
     onPlayPlaylist: (profileId: String) -> Unit,
-    onArchive: () -> Unit,
+    onArchive: (() -> Unit)?,
     onOpenLink: (() -> Unit)?,
     onOpenTracks: (() -> Unit)?,
     // 识别 (YOI-146): a file's audio matched to its song; null offers none.
     onRecognize: (() -> Unit)? = null,
     recognition: InboxFileRecognition? = null,
+    endInset: Dp = 16.dp,
 ) {
     var renaming by rememberSaveable(row.id) { mutableStateOf(false) }
     Surface(
         shape = YoinContainerShapes.Card,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(start = startInset, end = 16.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = startInset, end = endInset, bottom = 8.dp),
     ) {
         Column(Modifier.padding(vertical = 6.dp)) {
             OriginalCapsule(
@@ -143,10 +144,12 @@ internal fun InboxOriginalPanel(
             )
             Destinations(row, onPlayOn = onPlayOn, onAdd = onAdd, onPlayPlaylist = onPlayPlaylist)
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onArchive, modifier = Modifier.handPointer()) {
-                    Icon(YoinSymbols.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.inbox_archive))
+                if (onArchive != null) {
+                    TextButton(onClick = onArchive, modifier = Modifier.handPointer()) {
+                        Icon(YoinSymbols.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.inbox_archive))
+                    }
                 }
                 if (onOpenLink != null) {
                     TextButton(onClick = onOpenLink, modifier = Modifier.handPointer()) {

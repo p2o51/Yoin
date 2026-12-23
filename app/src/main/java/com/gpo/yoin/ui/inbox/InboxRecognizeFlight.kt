@@ -1,5 +1,4 @@
 @file:Suppress("ktlint:standard:function-naming") // Composables are PascalCase
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
 
 package com.gpo.yoin.ui.inbox
 
@@ -8,15 +7,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -27,24 +23,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.shared.tokens.YoinTokens
-import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.addpanel.AddSprings
-import com.gpo.yoin.ui.addpanel.mix
-import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
-import com.gpo.yoin.ui.component.rememberExpressiveBackdropColors
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
@@ -55,15 +48,20 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.isActive
 
 /**
- * Where what was just added lands: its new piece's square on the wall, on screen. The piece reports it while
- * [InboxLanding] names it; the panel's flight reads it. One per Inbox (the Library slot keeps it).
+ * Where what was just added lands: its piece's square on the wall, on screen. The wall says it while [InboxLanding]
+ * names the piece; the panel's flight reads it. One per Inbox (the Library slot keeps it).
  */
 @Stable
 internal class InboxLandingTarget {
-    var bounds by mutableStateOf<Rect?>(null)
+    /** The place as it is this frame (the wall may be scrolling, or making room); null while there is none. */
+    var place: () -> Rect? = { null }
+    val bounds: Rect? get() = place()
 
     /** How the piece leans there, degrees (a print does, a cover doesn't). */
-    var lean by mutableStateOf(0f)
+    var lean by mutableFloatStateOf(0f)
+
+    /** The flight reached [place]: the piece is there, whole. Otherwise nothing brings it, and it grows in. */
+    var met by mutableStateOf(false)
 }
 
 /**
@@ -71,20 +69,20 @@ internal class InboxLandingTarget {
  * it) or a picture, which becomes a print on the way. [start]: the cover's or the picture's own rectangle on screen.
  */
 @Immutable
-internal class InboxFlight(
+internal class InboxPanelFlight(
     val key: String,
     val kind: InboxKind,
     val model: Any?,
     val start: Rect,
     val shape: Float = 0f,
     val corner: Float = 8f,
+    val title: String = "",
 ) {
     val print: Boolean get() = kind == InboxKind.Image
-}
 
-/** The cover's share of its square on the wall, at the square's lower end; a print's share of its own, and its inset. */
-private const val CoverShare = .76f
-private const val PaperShare = .94f
+    /** A link whose page hasn't been read: a turning shape, there as here. */
+    val seeking: Boolean get() = !print && model == null && title.isBlank()
+}
 
 /**
  * [flight] drawn over everything, in the window's own coordinates: from its place in the panel to [target], which may
@@ -93,13 +91,14 @@ private const val PaperShare = .94f
  * [gone]: it couldn't be kept.
  */
 @Composable
-internal fun BoxScope.InboxAddFlight(flight: InboxFlight, target: () -> Rect?, lean: () -> Float, known: Boolean, gone: Boolean, onLanded: () -> Unit) {
+internal fun BoxScope.InboxAddFlight(flight: InboxPanelFlight, target: InboxLandingTarget?, known: Boolean, gone: Boolean, onLanded: () -> Unit) {
     val landed by rememberUpdatedState(onLanded)
     val targetNow by rememberUpdatedState(target)
     val knownNow by rememberUpdatedState(known)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     var root by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var rect by remember(flight) { mutableStateOf(flight.start) }
+    var turn by remember(flight) { mutableFloatStateOf(0f) }
     val shape = remember(flight) { Animatable(flight.shape) }
     val whole = remember(flight) { Animatable(1f) }
     LaunchedEffect(flight) { shape.animateTo(1f, AddSprings.move()) }
@@ -112,6 +111,7 @@ internal fun BoxScope.InboxAddFlight(flight: InboxFlight, target: () -> Rect?, l
         val y = SpringFollower(flight.start.center.y, k, zeta)
         val w = SpringFollower(flight.start.width, k, zeta)
         val h = SpringFollower(flight.start.height, k, zeta)
+        val lean = SpringFollower(0f, k, zeta)
         var last = withFrameNanos { it }
         var waited = 0f
         // The piece's place can still change after it first appears: the flight follows it, never jumping, and lands once
@@ -122,12 +122,14 @@ internal fun BoxScope.InboxAddFlight(flight: InboxFlight, target: () -> Rect?, l
             val now = withFrameNanos { it }
             val dt = ((now - last) / 1e9f).coerceIn(0f, .05f)
             last = now
-            val square = targetNow()
+            val square = targetNow?.bounds
             val to = square?.inside(flight, rtl) ?: hover(flight, root) ?: rect
             x.step(to.center.x, dt)
             y.step(to.center.y, dt)
             w.step(to.width, dt)
             h.step(to.height, dt)
+            lean.step(if (square != null) targetNow?.lean ?: 0f else 0f, dt)
+            turn = lean.value
             rect = Rect(
                 Offset(x.value - w.value.coerceAtLeast(1f) / 2, y.value - h.value.coerceAtLeast(1f) / 2),
                 Size(w.value.coerceAtLeast(1f), h.value.coerceAtLeast(1f)),
@@ -138,6 +140,7 @@ internal fun BoxScope.InboxAddFlight(flight: InboxFlight, target: () -> Rect?, l
                 settled = to
                 waited = 0f
                 if (stillFor >= TargetStillSeconds && x.near(to.center.x) && y.near(to.center.y) && w.near(to.width) && h.near(to.height)) {
+                    targetNow?.met = true
                     landed()
                     break
                 }
@@ -152,12 +155,6 @@ internal fun BoxScope.InboxAddFlight(flight: InboxFlight, target: () -> Rect?, l
             }
         }
     }
-    val scheme = MaterialTheme.colorScheme
-    val colors = rememberExpressiveBackdropColors(
-        model = (flight.model as? String).takeUnless { flight.print },
-        fallbackBaseColor = scheme.secondaryContainer,
-        fallbackAccentColor = scheme.tertiaryContainer,
-    )
     Box(Modifier.matchParentSize().clearAndSetSemantics {}.onGloballyPositioned { root = it }, contentAlignment = AbsoluteAlignment.TopLeft) {
         /** Laid over [part] of the window (px on screen). */
         fun Modifier.over(part: () -> Rect): Modifier = layout { measurable, _ ->
@@ -173,68 +170,52 @@ internal fun BoxScope.InboxAddFlight(flight: InboxFlight, target: () -> Rect?, l
                 Modifier
                     .over { rect }
                     .graphicsLayer {
-                        this.shape = RoundedCornerShape(mix(flight.corner, 4f, shape.value.coerceIn(0f, 1f)).dp)
+                        this.shape = RoundedCornerShape(mix(flight.corner.dp, PrintCorner, shape.value.coerceIn(0f, 1f)))
                         clip = true
-                        rotationZ = lean() * shape.value
+                        rotationZ = turn
                         alpha = whole.value.coerceIn(0f, 1f)
                     }
-                    .background(Color.White),
-            ) { PrintedPhoto(flight.model, border = { PrintEdge * shape.value.coerceIn(0f, 1f) }) }
-        } else {
-            val outline = when (flight.kind) {
-                InboxKind.Album -> MaterialShapes.Bun
-                InboxKind.Playlist -> MaterialShapes.Ghostish
-                else -> MaterialShapes.Circle
-            }.toShape()
-            val round = flight.kind == InboxKind.Artist
-            if (!round) {
-                Box(
-                    Modifier
-                        .over { rect.square(rtl) }
-                        .graphicsLayer {
-                            // Out from behind the cover's middle.
-                            val s = shape.value.coerceAtLeast(0f)
-                            scaleX = s
-                            scaleY = s
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
-                                if (rtl) CoverShare / 2 else 1f - CoverShare / 2,
-                                1f - CoverShare / 2,
-                            )
-                            alpha = whole.value.coerceIn(0f, 1f)
-                            this.shape = outline
-                            clip = true
-                        }
-                        .background(colors.baseColor),
-                )
+                    .background(PrintPaper),
+            ) {
+                // The wall shows a long screenshot's top.
+                PrintedPhoto(flight.model, border = { PaperEdge * shape.value.coerceIn(0f, 1f) }, top = { shape.value.coerceIn(0f, 1f) })
             }
-            ExpressiveMediaArtwork(
-                model = flight.model as? String,
-                contentDescription = null,
-                shape = if (round) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(flight.corner.dp),
-                fallbackIcon = YoinSymbols.MusicNote,
-                tonalElevation = 0.dp,
-                requestSizePx = 512,
-                modifier = Modifier.over { rect }.graphicsLayer { alpha = whole.value.coerceIn(0f, 1f) },
+        } else {
+            val density = LocalDensity.current
+            // As the wall draws it, so nothing changes as it takes over.
+            InboxCoverArt(
+                coverUrl = flight.model as? String,
+                kind = flight.kind,
+                title = flight.title,
+                shape = { shape.value.coerceAtLeast(0f) },
+                corner = remember(flight, density) { { with(density) { mix(flight.corner.dp, InboxCoverCorner, shape.value.coerceIn(0f, 1f)).toPx() } } },
+                seeking = flight.seeking,
+                modifier = Modifier.over { rect.square(flight, rtl) }.graphicsLayer { alpha = whole.value.coerceIn(0f, 1f) },
             )
         }
     }
 }
 
+private fun mix(a: Dp, b: Dp, t: Float): Dp = a + (b - a) * t
+
 /** Where the flying piece itself lies in the wall's square. */
-private fun Rect.inside(flight: InboxFlight, rtl: Boolean): Rect = when {
-    flight.print -> (width * PaperShare).let { side -> Rect(Offset(left + (width - side) / 2, top), Size(side, side)) }
+private fun Rect.inside(flight: InboxPanelFlight, rtl: Boolean): Rect = when {
+    flight.print -> (width * PrintShare).let { side -> Rect(Offset(left + width * PrintInset, top), Size(side, side)) }
     flight.kind == InboxKind.Artist -> this
-    else -> (width * CoverShare).let { side -> Rect(Offset(if (rtl) left else right - side, bottom - side), Size(side, side)) }
+    flight.seeking -> inflate(-width * (1f - InboxCoverShare) / 2)
+    else -> (width * InboxCoverShare).let { side -> Rect(Offset(if (rtl) left else right - side, bottom - side), Size(side, side)) }
 }
 
 /** The square a cover at this place belongs in. */
-private fun Rect.square(rtl: Boolean): Rect {
-    val side = width / CoverShare
+private fun Rect.square(flight: InboxPanelFlight, rtl: Boolean): Rect {
+    if (flight.kind == InboxKind.Artist) return this
+    val side = width / InboxCoverShare
+    if (flight.seeking) return inflate((side - width) / 2)
     return Rect(Offset(if (rtl) left else right - side, bottom - side), Size(side, side))
 }
 
 /** A picture waiting for its place: a print in the middle of the window, a little above its half. */
-private fun hover(flight: InboxFlight, root: LayoutCoordinates?): Rect? {
+private fun hover(flight: InboxPanelFlight, root: LayoutCoordinates?): Rect? {
     val at = root?.takeIf { it.isAttached } ?: return null
     if (!flight.print) return flight.start
     val side = min(at.size.width, at.size.height) * .44f
