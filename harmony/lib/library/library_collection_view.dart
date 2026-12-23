@@ -135,7 +135,9 @@ class _LibraryCollectionViewState extends ConsumerState<LibraryCollectionView> w
     final cellsChanged = !_sameKeys(old.model.cells, widget.model.cells);
     if (tabChanged) _keepPlace(old);
     if (!tabChanged && !layoutChanged && !cellsChanged) return;
-    final animate = !layoutChanged || widget.animateLayout;
+    // Behind Home its clocks stand still: a switch begun there would play out when the page is next shown.
+    final hidden = !TickerMode.of(context);
+    final animate = !hidden && (!layoutChanged || widget.animateLayout);
     final reduce = _reduceMotion;
     final target = widget.layout == LibraryLayout.list ? 1.0 : 0.0;
     if (layoutChanged) {

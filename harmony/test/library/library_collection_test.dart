@@ -29,6 +29,7 @@ Future<(ProviderContainer, InMemoryStore)> _pump(
   InMemoryStore? store,
   bool reduceMotion = false,
   Size size = const Size(412, 915),
+  ValueNotifier<bool>? shown,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -53,7 +54,12 @@ Future<(ProviderContainer, InMemoryStore)> _pump(
         home: Builder(
           builder: (context) => MediaQuery(
             data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
-            child: const Scaffold(body: LibraryScreen()),
+            // As the shell keeps the page behind Home: mounted, its clocks standing still.
+            child: ValueListenableBuilder(
+              valueListenable: shown ?? ValueNotifier(true),
+              builder: (context, on, child) => TickerMode(enabled: on, child: child!),
+              child: const Scaffold(body: LibraryScreen()),
+            ),
           ),
         ),
       ),
@@ -125,6 +131,22 @@ void main() {
       expect(travelled, greaterThan(1), reason: 'it has left its old place');
       expect((after.topLeft - mid.topLeft).distance, greaterThan(1), reason: 'and is still on its way');
       expect(travelled, lessThan(total + 40));
+    });
+
+    testWidgets('should_beInPlaceAlready_when_itChangedBehindHome', (tester) async {
+      final shown = ValueNotifier(true);
+      addTearDown(shown.dispose);
+      final (c, _) = await _pump(tester, _source, shown: shown);
+      final albumKey = 'album:${MediaId.subsonic('al5')}';
+      shown.value = false;
+      await tester.pump();
+      await _vm(c).selectTab(LibraryTab.albums);
+      await _frames(tester, 4);
+      shown.value = true;
+      await tester.pump();
+      final first = _drawn(tester, albumKey);
+      await _settle(tester);
+      expect(_drawn(tester, albumKey), first, reason: 'nothing flies in when the page is shown');
     });
 
     testWidgets('should_growFromItsOldSize_when_theNewViewHasLargerCells', (tester) async {

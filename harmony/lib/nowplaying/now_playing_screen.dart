@@ -115,9 +115,19 @@ double _share(double p, NowPlayingDetailPage page) => (1 - (p - page.index).abs(
 /// position [p]: each translated by its distance from [p]; off-screen pages
 /// are offstage and only the nearest page takes input.
 List<Widget> _pagedChildren(double p, double width, List<Widget> children) => [
-  for (final (i, child) in children.indexed)
-    _PagerPage(offset: (i - p) * width, shown: (i - p).abs() < 0.999, active: p.round() == i, child: child),
+  for (final (i, child) in children.indexed) _PagerPage(index: i, position: p, width: width, child: child),
 ];
+
+/// The pager's move straight over the page between: from Lyrics to Notes (Write a note) and back. The two pages pass
+/// as neighbours; About, which nobody asked for, doesn't sweep across the player on the way.
+typedef _PageLeap = ({int from, int to});
+
+class _PageLeapScope extends InheritedNotifier<ValueNotifier<_PageLeap?>> {
+  const _PageLeapScope({required ValueNotifier<_PageLeap?> leap, required super.child}) : super(notifier: leap);
+
+  static _PageLeap? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PageLeapScope>()?.notifier?.value;
+}
 
 /// An [Animation] whose value is [map] of several parents' values (derived
 /// reads for layout / paint; no status of its own).
@@ -236,6 +246,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
   /// Compact window, the Expanded page, the tabs and the accessory row; fed
   /// by the tabs, the horizontal swipe and the Write pill.
   late final OverlaySpring _page = OverlaySpring(vsync: this, initial: 0);
+
+  /// A move over the page between, until the next one.
+  final ValueNotifier<_PageLeap?> _leap = ValueNotifier(null);
   NowPlayingDetailPage _pageTarget = NowPlayingDetailPage.lyrics;
 
   /// Keyboard up over the Expanded Note page: the hero steps aside (0 → 1).
@@ -708,6 +721,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     _notes.removeListener(_onNotes);
     _notes.dispose();
     _page.dispose();
+    _leap.dispose();
     _askSlot.dispose();
     _keyHintTimer?.cancel();
     _heroYield.dispose();
@@ -771,6 +785,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     // Landing on About asks for the song's About once (nothing when it is cached).
     if (page == NowPlayingDetailPage.about) ref.read(nowPlayingAboutProvider.notifier).onAboutOpened();
     final target = page.index.toDouble();
+    final leap = _leap.value;
+    if (leap == null || (page.index != leap.from && page.index != leap.to)) {
+      // Only from a page at rest: from between two, both are on screen and the move carries on from there.
+      final from = _page.value.round();
+      final resting = (_page.value - from).abs() < 0.02;
+      _leap.value = resting && (page.index - from).abs() > 1 ? (from: from, to: page.index) : null;
+    }
     if (_reduced) {
       _page.snapTo(target);
     } else {
@@ -780,6 +801,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
 
   void _onPageDrag(double dx, double width) {
     if (width <= 0) return;
+    _leap.value = null;
     _page.snapTo((_page.value - dx / width).clamp(0.0, _lastPage));
   }
 
@@ -1143,7 +1165,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
       leave: (open) => _leaveTo(widget.controller, open),
       child: NowPlayingShareScope(
         open: _openShare,
-        child: NowPlayingSignalScope(signal: _signal, child: screen),
+        child: NowPlayingSignalScope(
+          signal: _signal,
+          child: _PageLeapScope(leap: _leap, child: screen),
+        ),
       ),
     );
   }
@@ -2558,24 +2583,37 @@ class _AskAccessory extends ConsumerWidget {
 }
 
 class _PagerPage extends StatelessWidget {
-  const _PagerPage({required this.offset, required this.shown, required this.active, required this.child});
+  const _PagerPage({required this.index, required this.position, required this.width, required this.child});
 
-  final double offset;
-  final bool shown;
-  final bool active;
+  final int index;
+  final double position;
+  final double width;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Offstage(
-    offstage: !shown,
-    child: IgnorePointer(
-      ignoring: !active,
-      child: ExcludeSemantics(
-        excluding: !active,
-        child: Transform.translate(offset: Offset(offset, 0), child: child),
+  Widget build(BuildContext context) {
+    final leap = _PageLeapScope.of(context);
+    final double away;
+    if (leap == null) {
+      away = index - position;
+    } else if (index != leap.from && index != leap.to) {
+      away = 1;
+    } else {
+      final span = leap.to - leap.from;
+      final t = ((position - leap.from) / span).clamp(0.0, 1.0);
+      away = (index == leap.from ? -t : 1 - t) * span.sign;
+    }
+    return Offstage(
+      offstage: away.abs() >= 0.999,
+      child: IgnorePointer(
+        ignoring: away.abs() > 0.5,
+        child: ExcludeSemantics(
+          excluding: away.abs() > 0.5,
+          child: Transform.translate(offset: Offset(away * width, 0), child: child),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// The accessory row: Queue and Write at rest; in Expanded the page's tools,

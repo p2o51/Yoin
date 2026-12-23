@@ -88,6 +88,33 @@ void main() {
     store.dispose();
   });
 
+  testWidgets('should_fadeBetweenTheDoodleAndTheDraft_when_thePenIsTakenUpAndPutDown', (tester) async {
+    setUpNotes();
+    await pumpPage(tester);
+    Future<void> midway() async {
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    await tester.tap(find.byType(NoteWriteBar));
+    await midway();
+    expect(find.text('No notes yet'), findsOneWidget, reason: 'the empty page fades out, it is not cut');
+    await tester.pumpAndSettle();
+    expect(find.text('No notes yet'), findsNothing);
+    expect(find.text('Save'), findsOneWidget);
+
+    notes.focus.unfocus();
+    await midway();
+    expect(find.text('Writing…'), findsOneWidget, reason: 'the draft row fades out');
+    expect(find.text('Save'), findsOneWidget, reason: "the card's foot fades out while the bar closes");
+    await tester.pumpAndSettle();
+    expect(find.text('Writing…'), findsNothing);
+    expect(find.text('Save'), findsNothing);
+    expect(find.text('No notes yet'), findsOneWidget);
+  });
+
   testWidgets('should_dropWritingRow_when_savedOrTappedAway', (tester) async {
     setUpNotes();
     await pumpPage(tester);

@@ -51,8 +51,19 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
     initial: widget.notes.open ? _N.barOpenCorner : _N.barIdleCorner,
     spring: YoinSprings.defaultSpatial,
   );
+
+  /// The open card's foot (formatting, Save) in and the capsule's pen out: 0 the capsule, 1 the card.
+  late final SpringValue _foot = SpringValue(
+    vsync: this,
+    initial: widget.notes.open ? 1 : 0,
+    spring: YoinSprings.defaultEffects,
+  );
+
   bool _imeShown = false;
   double _reported = -1;
+
+  /// The card's height when it was last open: its foot fades out where it stood while the slot closes over it.
+  double _openHeight = 0;
 
   NowPlayingNotes get _notes => widget.notes;
 
@@ -98,11 +109,14 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
   void dispose() {
     _notes.removeListener(_onNotes);
     _corner.dispose();
+    _foot.dispose();
     super.dispose();
   }
 
   void _onNotes() {
     if (!mounted) return;
+    final foot = _notes.open ? 1.0 : 0.0;
+    MediaQuery.disableAnimationsOf(context) ? _foot.snapTo(foot) : _foot.animateTo(foot);
     _corner.animateTo(_notes.open ? _N.barOpenCorner : _N.barIdleCorner);
     setState(() {});
   }
@@ -110,6 +124,7 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
   void _report(Size size) {
     if (size.height == _reported) return;
     _reported = size.height;
+    if (_notes.open) _openHeight = size.height;
     widget.onNaturalHeight?.call(size.height);
   }
 
@@ -144,7 +159,25 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
         hintStyle: text.bodyLarge!.copyWith(color: colors.onSurfaceVariant.withValues(alpha: 0.8)),
       ),
     );
-    final content = Padding(
+    final foot = Row(
+      children: [
+        // The formatting row beside Save (Android NoteWriteBar + NoteFormatToolbar).
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: NoteFormatToolbar(controller: _notes.text),
+          ),
+        ),
+        const SizedBox(width: _N.barItemGap),
+        _SavePill(enabled: canSave, label: strings.noteSave, onTap: _notes.save),
+      ],
+    );
+    Widget footFade(Widget child) => AnimatedBuilder(
+      animation: _foot.animation,
+      builder: (context, child) => Opacity(opacity: _foot.value.clamp(0.0, 1.0), child: child),
+      child: child,
+    );
+    final card = Padding(
       padding: EdgeInsetsDirectional.only(
         start: _N.barPadStart,
         end: _N.barPadEnd,
@@ -179,8 +212,8 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
                 ),
               ),
               if (!open) ...[
-                const SizedBox(width: _N.barItemGap),
-                Icon(YoinSymbols.edit, size: _N.barWriteGlyph, color: colors.onSurfaceVariant),
+                // The pen's room; the pen itself fades over the card (below).
+                const SizedBox(width: _N.barItemGap + _N.barWriteGlyph),
               ] else if (inline) ...[
                 const SizedBox(width: _N.barItemGap),
                 _SavePill(enabled: canSave, label: strings.noteSave, onTap: _notes.save),
@@ -204,22 +237,56 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
           if (open && !inline)
             Padding(
               padding: const EdgeInsetsDirectional.only(top: _N.barFooterGap, start: _N.barFooterInset),
-              child: Row(
-                children: [
-                  // The formatting row beside Save (Android NoteWriteBar + NoteFormatToolbar).
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: NoteFormatToolbar(controller: _notes.text),
-                    ),
-                  ),
-                  const SizedBox(width: _N.barItemGap),
-                  _SavePill(enabled: canSave, label: strings.noteSave, onTap: _notes.save),
-                ],
-              ),
+              child: footFade(foot),
             ),
         ],
       ),
+    );
+    // What only one of the two forms has fades while the slot springs between them, where it stood.
+    final content = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        card,
+        if (!open && !inline)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: _openHeight,
+            child: AnimatedBuilder(
+              animation: _foot.animation,
+              builder: (context, child) => _foot.value <= 0.01 || _openHeight <= 0
+                  ? const SizedBox.shrink()
+                  : IgnorePointer(
+                      child: ExcludeSemantics(
+                        child: ExcludeFocus(
+                          child: Opacity(opacity: _foot.value.clamp(0.0, 1.0), child: child),
+                        ),
+                      ),
+                    ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(
+                  start: _N.barPadStart + _N.barFooterInset,
+                  end: _N.barPadEnd,
+                  bottom: _N.barPadV,
+                ),
+                child: Align(alignment: Alignment.bottomCenter, child: foot),
+              ),
+            ),
+          ),
+        PositionedDirectional(
+          top: 0,
+          end: _N.barPadEnd,
+          height: _N.barIdleHeight,
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _foot.animation,
+              builder: (context, child) => Opacity(opacity: 1 - _foot.value.clamp(0.0, 1.0), child: child),
+              child: Icon(YoinSymbols.edit, size: _N.barWriteGlyph, color: colors.onSurfaceVariant),
+            ),
+          ),
+        ),
+      ],
     );
     // The whole bar (stamp, Save) counts as inside the field for onTapOutside.
     return TextFieldTapRegion(

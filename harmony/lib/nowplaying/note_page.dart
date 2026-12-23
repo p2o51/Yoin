@@ -6,6 +6,7 @@ import 'package:flutter/physics.dart';
 
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
+import '../ui/component/spring_cross_fade.dart';
 import '../ui/component/spring_placement.dart';
 import 'haptics.dart';
 import 'note_controller.dart';
@@ -42,7 +43,7 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
   final GlobalKey _content = GlobalKey();
   final Map<Object, GlobalKey> _rowKeys = {};
 
-  /// Rows on screen last build, and undo rows collapsing out after their window closed.
+  /// Rows on screen last build, and undo and "Writing…" rows collapsing out after they closed.
   List<NoteRow> _shown = const [];
   final Map<Object, NoteRow> _leaving = {};
   Set<Object> _known = {};
@@ -155,8 +156,8 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
     return false;
   }
 
-  /// This build's rows, with an undo row whose window just closed kept in
-  /// place while it collapses (the rows below glide up into its room).
+  /// This build's rows, with an undo row whose window just closed (or the
+  /// "Writing…" row of a pen put down) kept in place while it collapses (the rows below glide up into its room).
   List<NoteRow> _rows() {
     final notes = _notes.notes;
     // A drag takes the wheel until the notes or their order change.
@@ -176,9 +177,11 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
     final keys = {for (final r in rows) r.key};
     for (var i = 0; i < _shown.length; i++) {
       final old = _shown[i];
-      if (old is NoteDeletedRow && !keys.contains(old.key)) _leaving[old.key] = old;
+      if (old is! NoteLineRow && !keys.contains(old.key)) _leaving[old.key] = old;
     }
     _leaving.removeWhere((key, _) => keys.contains(key));
+    // The pen put down over no notes: the page goes back to its doodle at once (the two fade over each other).
+    if (rows.isEmpty && _leaving.values.every((r) => r is NoteDraftRow)) _leaving.clear();
     if (_leaving.isEmpty) return rows;
     // Put each collapsing row back where it stood.
     final merged = [...rows];
@@ -191,11 +194,16 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    final rows = _rows();
+    // The doodle and the notes (their count and order above them) fade over each other.
+    return SpringCrossFade(childKey: rows.isEmpty, child: _page(context, rows));
+  }
+
+  Widget _page(BuildContext context, List<NoteRow> rows) {
     final strings = NowPlayingStrings.of(context);
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final notes = _notes.notes;
-    final rows = _rows();
     final appearing = _firstBuild ? <Object>{} : {for (final r in rows) r.key}.difference(_known);
     _shown = [
       for (final r in rows)
