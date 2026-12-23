@@ -298,6 +298,7 @@ class NowPlayingViewModel(
         }
         aboutController.startObservingPage()
         lyricsController.startUpNextPrefetch()
+        lyricsController.startFollowingSourceOrder()
         devicesController.startObservingDlna()
         viewModelScope.launch {
             playbackManager.playbackState

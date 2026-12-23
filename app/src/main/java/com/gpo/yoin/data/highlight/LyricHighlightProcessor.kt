@@ -657,6 +657,7 @@ class LyricHighlightProcessor(
                     title = entry.title,
                     artist = entry.artist,
                     durationMs = entry.durationMs.takeIf { it > 0 },
+                    anyOrder = true,
                 )
             }
         }
