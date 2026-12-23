@@ -279,10 +279,10 @@ internal class NowPlayingLyricsController(
         lyricsSearchJob = scope.launch {
             val song = playbackState.value.currentTrack?.takeIf { it.lyricsQuery() == trimmed }
             repository.searchLyrics(trimmed, song?.toLyricsRequest())
-                .catch { error ->
+                .catch {
                     _lyricsSearchState.value = _lyricsSearchState.value.copy(
                         providers = emptyLyricsSearchProviders(),
-                        errorMessage = userMessage(error.message, R.string.np_msg_couldnt_search),
+                        errorMessage = UiText.Res(R.string.np_msg_couldnt_search),
                     )
                 }
                 .collect { sections ->
@@ -321,11 +321,12 @@ internal class NowPlayingLyricsController(
                     onMessage(lyricsAppliedFrom(result.providerName))
                 }
                 .onFailure { error ->
+                    val message = applyFailed(error)
                     _lyricsSearchState.value = _lyricsSearchState.value.copy(
                         applyingCandidateKey = null,
-                        errorMessage = userMessage(error.message, R.string.np_msg_couldnt_apply),
+                        errorMessage = message,
                     )
-                    onMessage(userMessage(error.message, R.string.np_msg_couldnt_apply))
+                    onMessage(message)
                 }
             _lyricsActionInFlight.value = null
         }
@@ -362,10 +363,7 @@ internal class NowPlayingLyricsController(
                     onMessage(UiText.Res(R.string.np_msg_lyrics_original_restored))
                 }
                 .onFailure { error ->
-                    val message = when (error) {
-                        is NoSuchElementException -> UiText.Res(R.string.np_lyrics_none_found)
-                        else -> UiText.Res(R.string.np_msg_couldnt_apply)
-                    }
+                    val message = applyFailed(error)
                     _lyricsSearchState.value = _lyricsSearchState.value.copy(
                         applyingCandidateKey = null,
                         errorMessage = message,
@@ -398,7 +396,7 @@ internal class NowPlayingLyricsController(
                     onMessage(UiText.Res(R.string.np_msg_lyrics_applied))
                 }
                 .onFailure { error ->
-                    onMessage(userMessage(error.message, R.string.np_msg_couldnt_apply))
+                    onMessage(applyFailed(error))
                 }
             _lyricsActionInFlight.value = null
         }
@@ -441,7 +439,9 @@ internal class NowPlayingLyricsController(
                 YoinRepository.LyricsTranslationResult.ApiKeyMissing ->
                     onMessage(UiText.Res(R.string.ai_key_missing, listOf(aiName())))
                 is YoinRepository.LyricsTranslationResult.Error ->
-                    onMessage(UiText.Raw(result.message))
+                    onMessage(UiText.Res(R.string.ai_failed, listOf(aiName())))
+                YoinRepository.LyricsTranslationResult.NothingToTranslate ->
+                    onMessage(UiText.Res(R.string.np_lyrics_none))
                 is YoinRepository.LyricsTranslationResult.Success -> {
                     val baseLyrics = result.lyrics?.toUiLyrics() ?: currentLyrics
                     result.lyrics?.let { _lyricCredits.value = it.credits }
@@ -558,6 +558,11 @@ internal class NowPlayingLyricsController(
         _currentLyricsProviderSongId.value = providerSongId
         currentLyricsUserChosen = userChosen
         pendingLyricsTranslationSwitchOffer = null
+    }
+
+    private fun applyFailed(error: Throwable): UiText = when (error) {
+        is NoSuchElementException -> UiText.Res(R.string.np_lyrics_none_found)
+        else -> UiText.Res(R.string.np_msg_couldnt_apply)
     }
 
     private fun aiName(): UiText = aiProviderNameText(repository.activeAiProvider())

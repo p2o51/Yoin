@@ -4,10 +4,12 @@ import android.util.Log
 import io.mockk.every
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -152,6 +154,21 @@ class LrclibLyricsProviderTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
 
         assertNull(provider.search("nope", "nobody"))
+    }
+
+    @Test
+    fun should_failInsteadOfFindingNothing_when_aManualSearchGetsNoAnswer() = runTest {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+
+        repeat(2) {
+            val failed = runCatching { provider.searchSongs("nope", "nobody", 3) }
+            assertTrue(failed.exceptionOrNull() is IOException)
+        }
+        assertNull("an automatic search just moves on", provider.search("nope", "nobody"))
+        assertEquals(emptyList<FoundSong>(), provider.searchSongs("nope", "nobody", 3))
     }
 
     @Test
