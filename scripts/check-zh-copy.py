@@ -12,12 +12,13 @@ import argparse
 import json
 import re
 import sys
-import xml.etree.ElementTree as ET
+import xml.parsers.expat as expat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 CJK_RE = re.compile(r"[\u3400-\u9fff]")
+KEEP_COPY_RE = re.compile(r"\bkeep-copy\b")
 
 DART_MEMBER_RE = re.compile(
     r"^\s*(?:static\s+)?(?:const\s+|final\s+)?"
@@ -28,10 +29,6 @@ DART_CONST_ASSIGN_RE = re.compile(
     r"^\s*(?:static\s+)?(?:const|final)\s+([A-Za-z_][A-Za-z0-9_]*)\s*="
 )
 DART_SWITCH_ARM_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_.]*)\s*=>")
-DART_STRING_TOKEN_RE = re.compile(
-    r"""(?P<raw>r?)(?P<quote>'''|\"\"\"|'|\")(?P<body>.*?)(?<!\\)(?P=quote)""",
-    re.DOTALL,
-)
 
 
 @dataclass(frozen=True)
@@ -97,8 +94,11 @@ def resolve_target_files(root: Path, target: dict[str, Any]) -> tuple[list[Path]
     errors: list[str] = []
     matched: dict[Path, None] = {}
     platform = target["platform"]
+    exclude_files = set(target.get("excludeFiles", []))
 
     for rel_str in target.get("files", []):
+        if rel_str in exclude_files:
+            continue
         path = root / rel_str
         if not path.is_file():
             errors.append(
@@ -108,7 +108,11 @@ def resolve_target_files(root: Path, target: dict[str, Any]) -> tuple[list[Path]
             matched[path] = None
 
     for pattern in target.get("globs", []):
-        hits = sorted(p for p in root.glob(pattern) if p.is_file())
+        hits = sorted(
+            p
+            for p in root.glob(pattern)
+            if p.is_file() and p.relative_to(root).as_posix() not in exclude_files
+        )
         min_files = int(target.get("minFiles", 1))
         if len(hits) < min_files:
             errors.append(
@@ -122,24 +126,115 @@ def resolve_target_files(root: Path, target: dict[str, Any]) -> tuple[list[Path]
 
 
 def extract_android_xml(path: Path, rel_path: str, platform: str) -> list[CopyEntry]:
-    tree = ET.parse(path)
+    raw = path.read_text(encoding="utf-8")
+    parser = expat.ParserCreate()
+
+    keep_copy_comment_lines: set[int] = set()
+    element_lines: set[int] = set()
+
+    # Stack of active elements: [tag, attrs, start_line, text_parts]
+    stack: list[dict[str, Any]] = []
+    # Collected raw entries: (key, value, start_line, end_line, parent_start, parent_end)
+    collected: list[tuple[str, str, int, int, int | None, int | None]] = []
+    array_index_stack: list[int] = []
+
+    def on_comment(data: str) -> None:
+        if KEEP_COPY_RE.search(data):
+            keep_copy_comment_lines.add(parser.CurrentLineNumber)
+
+    def on_start(name: str, attrs: dict[str, str]) -> None:
+        line = parser.CurrentLineNumber
+        element_lines.add(line)
+        node: dict[str, Any] = {
+            "tag": name,
+            "attrs": attrs,
+            "start_line": line,
+            "text": [],
+            "items": [],
+        }
+        if name == "string-array":
+            array_index_stack.append(0)
+        stack.append(node)
+
+    def on_char(data: str) -> None:
+        if stack:
+            # Propagate text to innermost string/item element (handles nested xliff/formatting tags).
+            for frame in reversed(stack):
+                if frame["tag"] in ("string", "item"):
+                    frame["text"].append(data)
+                    break
+
+    def on_end(name: str) -> None:
+        end_line = parser.CurrentLineNumber
+        element_lines.add(end_line)
+        node = stack.pop()
+        tag = node["tag"]
+        attrs = node["attrs"]
+        start_line = node["start_line"]
+
+        if tag == "string":
+            if attrs.get("translatable") == "false":
+                return
+            key = attrs.get("name", "").strip()
+            value = "".join(node["text"])
+            collected.append((key, value, start_line, end_line, None, None))
+        elif tag == "item" and stack:
+            parent = stack[-1]
+            if parent["tag"] == "plurals":
+                quantity = attrs.get("quantity", "other")
+                value = "".join(node["text"])
+                parent["items"].append((quantity, value, start_line, end_line))
+            elif parent["tag"] == "string-array":
+                idx = array_index_stack[-1]
+                array_index_stack[-1] = idx + 1
+                value = "".join(node["text"])
+                parent["items"].append((str(idx), value, start_line, end_line))
+        elif tag in ("plurals", "string-array"):
+            if tag == "string-array":
+                array_index_stack.pop()
+            if attrs.get("translatable") == "false":
+                return
+            parent_name = attrs.get("name", "").strip()
+            for suffix, value, item_start, item_end in node["items"]:
+                collected.append(
+                    (
+                        f"{parent_name}[{suffix}]",
+                        value,
+                        item_start,
+                        item_end,
+                        start_line,
+                        end_line,
+                    )
+                )
+
+    parser.CommentHandler = on_comment
+    parser.StartElementHandler = on_start
+    parser.CharacterDataHandler = on_char
+    parser.EndElementHandler = on_end
+    parser.Parse(raw, True)
+
+    standalone_keep_copy_lines = {
+        ln for ln in keep_copy_comment_lines if ln not in element_lines
+    }
+
+    def is_protected(start_line: int, end_line: int) -> bool:
+        if any(ln in keep_copy_comment_lines for ln in range(start_line, end_line + 1)):
+            return True
+        if (start_line - 1) in standalone_keep_copy_lines:
+            return True
+        return False
+
     entries: list[CopyEntry] = []
-    for elem in tree.getroot():
-        if elem.attrib.get("translatable") == "false":
+    for key, value, start_line, end_line, parent_start, parent_end in collected:
+        if is_protected(start_line, end_line):
             continue
-        name = elem.attrib.get("name", "").strip()
-        if elem.tag == "string":
-            value = "".join(elem.itertext())
-            entries.append(CopyEntry(platform, rel_path, name, value))
-        elif elem.tag == "plurals":
-            for item in elem.findall("item"):
-                quantity = item.attrib.get("quantity", "other")
-                value = "".join(item.itertext())
-                entries.append(CopyEntry(platform, rel_path, f"{name}[{quantity}]", value))
-        elif elem.tag == "string-array":
-            for idx, item in enumerate(elem.findall("item")):
-                value = "".join(item.itertext())
-                entries.append(CopyEntry(platform, rel_path, f"{name}[{idx}]", value))
+        if (
+            parent_start is not None
+            and parent_end is not None
+            and is_protected(parent_start, parent_end)
+        ):
+            continue
+        entries.append(CopyEntry(platform, rel_path, key, value))
     return entries
 
 
@@ -147,6 +242,8 @@ def extract_xcstrings(path: Path, rel_path: str, platform: str) -> list[CopyEntr
     data = json.loads(path.read_text(encoding="utf-8"))
     entries: list[CopyEntry] = []
     for key, entry in data.get("strings", {}).items():
+        if isinstance(entry.get("comment"), str) and KEEP_COPY_RE.search(entry["comment"]):
+            continue
         localizations = entry.get("localizations", {})
         zh = localizations.get("zh-Hans")
         if not zh:
@@ -175,176 +272,210 @@ def extract_xcstrings(path: Path, rel_path: str, platform: str) -> list[CopyEntr
     return entries
 
 
-def strip_dart_comments(text: str) -> str:
-    """Strip // and /* */ comments while preserving string literals and newlines."""
-    out: list[str] = []
-    i = 0
-    n = len(text)
-    state = "code"  # code | sq | dq | tsq | tdq | rsq | rdq | rtsq | rtdq
+def _scan_dart(
+    text: str,
+) -> tuple[list[str], dict[int, list[tuple[int, int, str]]], set[int], set[int]]:
+    """Lex a Dart source file while accurately tracking string literals, ${...} interpolations, and comments.
 
+    Returns:
+        code_lines: 0-indexed list of lines with comments and string literal contents stripped
+            (braces inside strings and `${...}` interpolations are NOT present in code_lines).
+        literals_by_start_line: mapping from 1-based start line to list of (start_line, end_line, value).
+        keep_copy_any_lines: 1-based line numbers containing a `keep-copy` comment.
+        keep_copy_standalone_lines: 1-based line numbers whose only non-whitespace content is a `keep-copy` comment.
+    """
+    n = len(text)
+    line_count = text.count("\n") + 1
+    code_chars: list[list[str]] = [[] for _ in range(line_count)]
+    literals_by_line: dict[int, list[tuple[int, int, str]]] = {}
+    keep_copy_any_lines: set[int] = set()
+
+    def scan_string(start_idx: int, start_line: int, is_raw: bool, quote: str) -> tuple[int, int, str]:
+        """Consume a Dart string literal starting immediately after the opening quote(s)."""
+        i = start_idx
+        line = start_line
+        qlen = len(quote)
+        buf: list[str] = []
+
+        while i < n:
+            if text[i : i + qlen] == quote:
+                return i + qlen, line, "".join(buf)
+
+            ch = text[i]
+            if not is_raw and ch == "\\" and i + 1 < n:
+                nxt = text[i + 1]
+                if nxt == "n":
+                    buf.append("\n")
+                elif nxt == "t":
+                    buf.append("\t")
+                elif nxt == "\n":
+                    buf.append("\n")
+                    line += 1
+                else:
+                    buf.append(nxt)
+                i += 2
+                continue
+
+            if not is_raw and ch == "$" and i + 1 < n and text[i + 1] == "{":
+                buf.append("${")
+                i += 2
+                interp_depth = 1
+                while i < n and interp_depth > 0:
+                    c = text[i]
+                    nxt = text[i + 1] if i + 1 < n else ""
+                    if c == "\n":
+                        buf.append("\n")
+                        line += 1
+                        i += 1
+                        continue
+                    # Comments inside interpolation expressions
+                    if c == "/" and nxt == "/":
+                        while i < n and text[i] != "\n":
+                            buf.append(text[i])
+                            i += 1
+                        continue
+                    if c == "/" and nxt == "*":
+                        buf.append("/*")
+                        i += 2
+                        while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                            if text[i] == "\n":
+                                line += 1
+                            buf.append(text[i])
+                            i += 1
+                        if i + 1 < n:
+                            buf.append("*/")
+                            i += 2
+                        continue
+                    # Nested string literals inside ${...}
+                    nested_raw = False
+                    if c == "r" and i + 1 < n and text[i + 1] in ("'", '"'):
+                        nested_raw = True
+                        buf.append("r")
+                        i += 1
+                        c = text[i]
+                    if c in ("'", '"'):
+                        tri = text[i : i + 3]
+                        nested_quote = tri if tri in ("'''", '"""') else c
+                        buf.append(nested_quote)
+                        i, line, inner_val = scan_string(
+                            i + len(nested_quote), line, nested_raw, nested_quote
+                        )
+                        buf.append(inner_val)
+                        buf.append(nested_quote)
+                        continue
+                    if c == "{":
+                        interp_depth += 1
+                    elif c == "}":
+                        interp_depth -= 1
+                    buf.append(c)
+                    i += 1
+                continue
+
+            if ch == "\n":
+                line += 1
+            buf.append(ch)
+            i += 1
+
+        return i, line, "".join(buf)
+
+    i = 0
+    line = 1
     while i < n:
         ch = text[i]
         nxt = text[i + 1] if i + 1 < n else ""
-        tri = text[i : i + 3]
 
-        if state == "code":
-            if ch == "/" and nxt == "/":
-                while i < n and text[i] != "\n":
-                    i += 1
-                continue
-            if ch == "/" and nxt == "*":
-                i += 2
-                while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
-                    if text[i] == "\n":
-                        out.append("\n")
-                    i += 1
-                i += 2
-                continue
-            if ch == "r" and i + 1 < n and text[i + 1] in ("'", '"'):
-                q3 = text[i + 1 : i + 4]
-                if q3 == "'''":
-                    state = "rtsq"
-                    out.append("r'''")
-                    i += 4
-                    continue
-                if q3 == '"""':
-                    state = "rtdq"
-                    out.append('r"""')
-                    i += 4
-                    continue
-                state = "rsq" if text[i + 1] == "'" else "rdq"
-                out.append(text[i : i + 2])
-                i += 2
-                continue
-            if tri == "'''":
-                state = "tsq"
-                out.append(tri)
-                i += 3
-                continue
-            if tri == '"""':
-                state = "tdq"
-                out.append(tri)
-                i += 3
-                continue
-            if ch == "'":
-                state = "sq"
-                out.append(ch)
+        if ch == "\n":
+            line += 1
+            i += 1
+            continue
+
+        # Line comment //
+        if ch == "/" and nxt == "/":
+            c_start = i
+            while i < n and text[i] != "\n":
                 i += 1
-                continue
-            if ch == '"':
-                state = "dq"
-                out.append(ch)
+            if KEEP_COPY_RE.search(text[c_start:i]):
+                keep_copy_any_lines.add(line)
+            continue
+
+        # Block comment /* ... */
+        if ch == "/" and nxt == "*":
+            c_start = i
+            c_start_line = line
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                if text[i] == "\n":
+                    line += 1
                 i += 1
-                continue
-            out.append(ch)
-            i += 1
-            continue
-
-        if state in ("rsq", "rdq"):
-            quote = "'" if state == "rsq" else '"'
-            out.append(ch)
-            if ch == quote:
-                state = "code"
-            i += 1
-            continue
-
-        if state in ("rtsq", "rtdq"):
-            quote3 = "'''" if state == "rtsq" else '"""'
-            if tri == quote3:
-                out.append(tri)
-                i += 3
-                state = "code"
-                continue
-            out.append(ch)
-            i += 1
-            continue
-
-        if state in ("sq", "dq"):
-            quote = "'" if state == "sq" else '"'
-            out.append(ch)
-            if ch == "\\" and i + 1 < n:
-                out.append(text[i + 1])
+            if i + 1 < n:
                 i += 2
-                continue
-            if ch == quote:
-                state = "code"
-            i += 1
+            if KEEP_COPY_RE.search(text[c_start:i]):
+                for ln in range(c_start_line, line + 1):
+                    keep_copy_any_lines.add(ln)
             continue
 
-        if state in ("tsq", "tdq"):
-            quote3 = "'''" if state == "tsq" else '"""'
-            if ch == "\\" and i + 1 < n:
-                out.append(ch)
-                out.append(text[i + 1])
-                i += 2
-                continue
-            if tri == quote3:
-                out.append(tri)
-                i += 3
-                state = "code"
-                continue
-            out.append(ch)
-            i += 1
-            continue
-
-    return "".join(out)
-
-
-def _extract_dart_literals_on_line(line: str) -> list[str]:
-    """Extract string literals on a single comment-stripped Dart line."""
-    literals: list[str] = []
-    i = 0
-    n = len(line)
-    while i < n:
-        ch = line[i]
+        # String literals (raw or regular, single or triple quoted)
         is_raw = False
-        if ch == "r" and i + 1 < n and line[i + 1] in ("'", '"'):
+        str_start_i = i
+        if ch == "r" and i + 1 < n and text[i + 1] in ("'", '"'):
             is_raw = True
             i += 1
-            ch = line[i]
+            ch = text[i]
+
         if ch in ("'", '"'):
-            quote = ch
-            i += 1
-            buf: list[str] = []
-            while i < n:
-                c = line[i]
-                if not is_raw and c == "\\" and i + 1 < n:
-                    nxt = line[i + 1]
-                    if nxt == "n":
-                        buf.append("\n")
-                    elif nxt == "t":
-                        buf.append("\t")
-                    else:
-                        buf.append(nxt)
-                    i += 2
-                    continue
-                if c == quote:
-                    i += 1
-                    break
-                buf.append(c)
-                i += 1
-            literals.append("".join(buf))
+            tri = text[i : i + 3]
+            quote = tri if tri in ("'''", '"""') else ch
+            lit_start_line = line
+            i, lit_end_line, value = scan_string(i + len(quote), line, is_raw, quote)
+            line = lit_end_line
+            literals_by_line.setdefault(lit_start_line, []).append(
+                (lit_start_line, lit_end_line, value)
+            )
+            # Emit a harmless placeholder token on the start line so standalone-comment detection knows code exists.
+            code_chars[lit_start_line - 1].append("''")
+            if lit_end_line != lit_start_line:
+                code_chars[lit_end_line - 1].append("''")
             continue
+
+        # Ordinary code character (if we saw 'r' not followed by quote, str_start_i == i)
+        _ = str_start_i
+        code_chars[line - 1].append(ch)
         i += 1
-    return literals
+
+    code_lines = ["".join(chars) for chars in code_chars]
+    keep_copy_standalone_lines = {
+        ln
+        for ln in keep_copy_any_lines
+        if 1 <= ln <= len(code_lines) and not code_lines[ln - 1].strip()
+    }
+    return code_lines, literals_by_line, keep_copy_any_lines, keep_copy_standalone_lines
 
 
 def extract_dart_strings(path: Path, rel_path: str, platform: str) -> list[CopyEntry]:
-    code = strip_dart_comments(path.read_text(encoding="utf-8"))
-    lines = code.splitlines()
+    raw = path.read_text(encoding="utf-8")
+    code_lines, literals_by_line, keep_copy_any, keep_copy_standalone = _scan_dart(raw)
 
     current_member = ""
+    member_keep_copy = False
+    member_brace_depth = 0
     in_switch = False
     switch_brace_depth = 0
     brace_depth = 0
     current_switch_arm = ""
+    arm_keep_copy = False
 
     raw_items: list[tuple[str, str]] = []
-    for line in lines:
+    for idx, line in enumerate(code_lines):
+        lineno = idx + 1
         member_match = DART_MEMBER_RE.match(line) or DART_CONST_ASSIGN_RE.match(line)
         if member_match:
             current_member = member_match.group(1)
             current_switch_arm = ""
+            arm_keep_copy = False
+            member_brace_depth = brace_depth
+            member_keep_copy = (lineno in keep_copy_any) or (
+                (lineno - 1) in keep_copy_standalone
+            )
             if "switch" in line:
                 in_switch = True
                 switch_brace_depth = brace_depth
@@ -357,8 +488,19 @@ def extract_dart_strings(path: Path, rel_path: str, platform: str) -> list[CopyE
             arm_match = DART_SWITCH_ARM_RE.match(line)
             if arm_match and arm_match.group(1) not in ("return", "const", "final"):
                 current_switch_arm = arm_match.group(1)
+                arm_keep_copy = (lineno in keep_copy_any) or (
+                    (lineno - 1) in keep_copy_standalone
+                )
 
-        for literal in _extract_dart_literals_on_line(line):
+        for lit_start, lit_end, literal in literals_by_line.get(lineno, ()):
+            lit_keep_copy = (
+                member_keep_copy
+                or arm_keep_copy
+                or any(ln in keep_copy_any for ln in range(lit_start, lit_end + 1))
+                or ((lit_start - 1) in keep_copy_standalone)
+            )
+            if lit_keep_copy:
+                continue
             if CJK_RE.search(literal):
                 if current_member and current_switch_arm:
                     base_key = f"{current_member}.{current_switch_arm}"
@@ -372,6 +514,10 @@ def extract_dart_strings(path: Path, rel_path: str, platform: str) -> list[CopyE
         if in_switch and brace_depth <= switch_brace_depth and "}" in line:
             in_switch = False
             current_switch_arm = ""
+            arm_keep_copy = False
+
+        if member_keep_copy and brace_depth <= member_brace_depth and ";" in line:
+            member_keep_copy = False
 
     # Disambiguate repeated keys deterministically without line numbers.
     counts: dict[str, int] = {}

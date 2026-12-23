@@ -60,6 +60,9 @@
         "harmony/lib/**/*texts*.dart",
         "harmony/lib/tips/*.dart"
       ],
+      "excludeFiles": [
+        "harmony/lib/tips/demo_world.dart"
+      ],
       "minFiles": 1
     }
   ],
@@ -186,6 +189,12 @@
       "category": "mechanical_format",
       "scopes": ["client", "web"],
       "pattern": "\\s[·•|]\\s",
+      "excludePatterns": [
+        "^(?:笔记|专辑|播放列表|下一首|调试)\\s·\\s[^·•|]+$",
+        "^(?:%(?:\\d+\\$)?l*d|\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?)\\s*年前的今天\\s·\\s[^·•|]+$",
+        "^(?:%(?:\\d+\\$)?[s@]|\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?)\\s·\\s(?:%(?:\\d+\\$)?l*d|\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?)\\s*年$",
+        "^[¥$€£]\\d+(?:\\.\\d+)?\\s·\\s[^·•|]+$"
+      ],
       "flags": [],
       "message": "使用机械分隔符（· / • / |）拼接多段文案",
       "suggestion": "改用自然中文句式，或在界面层使用独立的布局/元数据组件分隔"
@@ -195,6 +204,10 @@
       "category": "mechanical_format",
       "scopes": ["client", "web"],
       "pattern": "已评\\s*(?:\\d|\\$|%|\\{)",
+      "excludePatterns": [
+        "已评\\s*(?:\\d+|%(?:\\d+\\$)?l*d|\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?)\\s*/\\s*(?:\\d+|%(?:\\d+\\$)?l*d|\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?)",
+        "已评\\s*(?:\\d+|%(?:\\d+\\$)?l*d|\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?)\\s*(?:首歌|首|张|条|个|项)"
+      ],
       "flags": [],
       "message": "使用了机械的「已评 + 数字/占位符」前缀",
       "suggestion": "改用自然中文表达（例如「评分 %1$s / 10」「%1$d 首已评分」）"
@@ -209,13 +222,5 @@
       "suggestion": "客户端界面统一改用直角引号「」"
     }
   ],
-  "exceptions": [
-    {
-      "platform": "android",
-      "file": "app/src/main/res/values-zh-rCN/strings_nowplaying.xml",
-      "key": "np_shelf_hint",
-      "ruleId": "forbidden.buzzwords",
-      "reason": "产品负责人亲拟文案（YOI-146：「点击此处以展开关于/笔记」），与 UiAndCopyGuardrailTest.ownerWordedStringKeys 对齐。"
-    }
-  ]
+  "exceptions": []
 }

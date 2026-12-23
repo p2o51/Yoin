@@ -72,7 +72,11 @@ def create_minimal_repo(tmp: Path) -> None:
             "format": "dart_strings",
             "scope": "client",
             "files": ["harmony/lib/desktop/desktop_strings.dart"],
-            "globs": ["harmony/lib/**/*strings*.dart"],
+            "globs": [
+                "harmony/lib/**/*strings*.dart",
+                "harmony/lib/tips/*.dart",
+            ],
+            "excludeFiles": ["harmony/lib/tips/demo_world.dart"],
             "minFiles": 1,
         },
     ]
@@ -92,7 +96,7 @@ def create_minimal_repo(tmp: Path) -> None:
             '<?xml version="1.0" encoding="utf-8"?>\n'
             "<resources>\n"
             '  <string name="ok_title">正在播放</string>\n'
-            '  <string name="np_shelf_hint">点击此处以展开关于/笔记</string>\n'
+            '  <string name="np_shelf_hint">轻点这里以展开关于/笔记</string>\n'
             "</resources>\n"
         ),
         "desktopApp/src/main/composeResources/values-zh/strings.xml": (
@@ -144,6 +148,11 @@ def create_minimal_repo(tmp: Path) -> None:
             "  String get play => _zh ? '播放' : 'Play';\n"
             "}\n"
         ),
+        "harmony/lib/tips/tip_scene.dart": (
+            "class TipScene {\n"
+            "  String get title => _zh ? '小技巧' : 'Tips';\n"
+            "}\n"
+        ),
     }
 
     for rel, content in files.items():
@@ -153,16 +162,38 @@ def create_minimal_repo(tmp: Path) -> None:
 
 
 class CheckZhCopyTests(unittest.TestCase):
-    def test_real_repository_passes(self) -> None:
+    def test_real_repository_passes_with_zero_baseline(self) -> None:
         code, out, err = run_cli(["--root", str(REPO_ROOT)])
         self.assertEqual(code, 0, msg=f"stdout={out}\nstderr={err}")
         for platform in ("android=", "desktop=", "harmony=", "ios=", "wear="):
             self.assertIn(platform, out)
+        self.assertIn("存量白名单 0 条", out)
 
     def test_clean_fixture_passes_and_respects_legal_exception(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             create_minimal_repo(root)
+            # Configure an explicit exception and add a matching string to verify exceptions still work.
+            rules_path = root / "docs/i18n/zh-copy-rules.json"
+            rules_data = json.loads(rules_path.read_text(encoding="utf-8"))
+            rules_data["exceptions"].append(
+                {
+                    "platform": "android",
+                    "file": "app/src/main/res/values-zh-rCN/strings_nowplaying.xml",
+                    "key": "custom_exc",
+                    "ruleId": "forbidden.buzzwords",
+                    "reason": "fixture test",
+                }
+            )
+            rules_path.write_text(json.dumps(rules_data, ensure_ascii=False), encoding="utf-8")
+            xml_path = root / "app/src/main/res/values-zh-rCN/strings_nowplaying.xml"
+            xml_path.write_text(
+                xml_path.read_text(encoding="utf-8").replace(
+                    "</resources>\n",
+                    '  <string name="custom_exc">点此查看</string>\n</resources>\n',
+                ),
+                encoding="utf-8",
+            )
             code, out, err = run_cli(["--root", str(root)])
             self.assertEqual(code, 0, msg=f"stdout={out}\nstderr={err}")
 
@@ -247,6 +278,143 @@ class CheckZhCopyTests(unittest.TestCase):
             self.assertIn("Identify song", err)
             self.assertIn("term.identify_song", err)
             self.assertIn("punctuation.curly_quotes", err)
+
+    def test_rated_prefix_allows_valid_counts_and_blocks_score_prefix(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            create_minimal_repo(root)
+            xml_path = root / "app/src/main/res/values-zh-rCN/strings_nowplaying.xml"
+            xml_path.write_text(
+                '<?xml version="1.0" encoding="utf-8"?>\n'
+                "<resources>\n"
+                '  <string name="ok_ratio">已评 %1$d/%2$d</string>\n'
+                '  <string name="ok_count">已评 %1$d 首</string>\n'
+                '  <string name="ok_one">已评 1 首</string>\n'
+                '  <string name="ok_comment">已评论</string>\n'
+                '  <string name="ok_eval">已评估</string>\n'
+                "</resources>\n",
+                encoding="utf-8",
+            )
+            code, out, err = run_cli(["--root", str(root)])
+            self.assertEqual(code, 0, msg=f"stdout={out}\nstderr={err}")
+
+            # Score prefix like "已评 8.6" or "已评 %1$s" must still be blocked.
+            xml_path.write_text(
+                xml_path.read_text(encoding="utf-8").replace(
+                    "</resources>\n",
+                    '  <string name="bad_score">已评 8.6</string>\n'
+                    '  <string name="bad_fmt">已评 %1$s</string>\n'
+                    "</resources>\n",
+                ),
+                encoding="utf-8",
+            )
+            code, _out, err = run_cli(["--root", str(root)])
+            self.assertNotEqual(code, 0)
+            self.assertIn("bad_score", err)
+            self.assertIn("bad_fmt", err)
+            self.assertIn("format.rated_prefix", err)
+
+    def test_glyph_separator_allows_ui_metadata_and_blocks_concatenation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            create_minimal_repo(root)
+            xml_path = root / "app/src/main/res/values-zh-rCN/strings_nowplaying.xml"
+            xml_path.write_text(
+                '<?xml version="1.0" encoding="utf-8"?>\n'
+                "<resources>\n"
+                '  <string name="ok_notes">笔记 · %1$d</string>\n'
+                '  <string name="ok_album">专辑 · %@</string>\n'
+                '  <string name="ok_playlist">播放列表 · %lld 首歌</string>\n'
+                '  <string name="ok_upnext">下一首 · %@</string>\n'
+                '  <string name="ok_debug">调试 · 无限收件箱</string>\n'
+                '  <string name="ok_eyebrow">%d 年前的今天 · 你写下</string>\n'
+                '  <string name="ok_footer">%1$s · %2$d 年</string>\n'
+                '  <string name="ok_price">¥12 · 一次购买，一直有效</string>\n'
+                "</resources>\n",
+                encoding="utf-8",
+            )
+            code, out, err = run_cli(["--root", str(root)])
+            self.assertEqual(code, 0, msg=f"stdout={out}\nstderr={err}")
+
+            # Mechanical concatenations and chained dots must still be blocked.
+            xml_path.write_text(
+                xml_path.read_text(encoding="utf-8").replace(
+                    "</resources>\n",
+                    '  <string name="bad_tip">喜欢 · 长按添加到播放列表</string>\n'
+                    '  <string name="bad_icloud">iCloud 云同步 · Apple 设备</string>\n'
+                    '  <string name="bad_chain">笔记 · %1$d · 更多</string>\n'
+                    '  <string name="bad_bullet">专辑 • %@</string>\n'
+                    "</resources>\n",
+                ),
+                encoding="utf-8",
+            )
+            code, _out, err = run_cli(["--root", str(root)])
+            self.assertNotEqual(code, 0)
+            for key in ("bad_tip", "bad_icloud", "bad_chain", "bad_bullet"):
+                self.assertIn(key, err)
+
+    def test_dart_interpolation_braces_and_demo_world_excluded(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            create_minimal_repo(root)
+            # demo_world.dart fixture should be excluded even if it contains legacy words.
+            (root / "harmony/lib/tips/demo_world.dart").write_text(
+                "const demoArtist = '未知艺人';\n",
+                encoding="utf-8",
+            )
+            # Dart switch arm with nested ${...} containing quotes and braces must not corrupt switch brace depth.
+            dart_path = root / "harmony/lib/desktop/desktop_strings.dart"
+            dart_path.write_text(
+                "class DesktopStrings {\n"
+                "  String label(int n, Map<String, String> m) => switch (n) {\n"
+                "    firstArm => _zh ? '加入收件箱（${n == 1 ? '单' : '$n'} 首）' : 'Keep ${n == 1 ? 'song' : 'songs'}',\n"
+                "    secondArm => _zh ? '测试 ${m['k']} 艺人' : 'Artist',\n"
+                "  };\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            code, _out, err = run_cli(["--root", str(root)])
+            self.assertNotEqual(code, 0)
+            self.assertNotIn("demo_world.dart", err)
+            self.assertIn("label.secondArm", err)
+            self.assertIn("term.artist", err)
+
+    def test_keep_copy_markers_in_xml_and_dart(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            create_minimal_repo(root)
+            xml_path = root / "app/src/main/res/values-zh-rCN/strings_nowplaying.xml"
+            xml_path.write_text(
+                '<?xml version="1.0" encoding="utf-8"?>\n'
+                "<resources>\n"
+                "  <!-- keep-copy -->\n"
+                '  <string name="protected_prev">未知艺人</string>\n'
+                '  <string name="protected_same">未知艺人</string> <!-- keep-copy -->\n'
+                '  <string name="unprotected_next">未知艺人</string>\n'
+                "</resources>\n",
+                encoding="utf-8",
+            )
+            dart_path = root / "harmony/lib/desktop/desktop_strings.dart"
+            dart_path.write_text(
+                "class DesktopStrings {\n"
+                "  // keep-copy\n"
+                "  String get protectedMultiline =>\n"
+                "      _zh ? '未知艺人' : 'Unknown';\n"
+                "  String get protectedSameLine => _zh ? '未知艺人' : 'Unknown'; // keep-copy\n"
+                "  String get unprotectedNext => _zh ? '未知艺人' : 'Unknown';\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            code, _out, err = run_cli(["--root", str(root)])
+            self.assertNotEqual(code, 0)
+            # Protected strings must be skipped.
+            self.assertNotIn("protected_prev", err)
+            self.assertNotIn("protected_same", err)
+            self.assertNotIn("protectedMultiline", err)
+            self.assertNotIn("protectedSameLine", err)
+            # Immediately following unmarked strings must still be caught.
+            self.assertIn("unprotected_next", err)
+            self.assertIn("unprotectedNext", err)
 
     def test_baseline_suppression_and_stale_entry_detection(self) -> None:
         with tempfile.TemporaryDirectory() as td:
