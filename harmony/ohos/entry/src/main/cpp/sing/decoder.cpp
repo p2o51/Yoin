@@ -79,6 +79,8 @@ PcmSource::Read Decoder::OpenTrack() {
     Close();
     at_ = kUnplaced;
     latest_ = -1;
+    fromUs_ = INT64_MIN;
+    trail_.Clear();
     inputEnded_ = false;
     ended_ = false;
     callbacks_.size = size_;
@@ -102,9 +104,45 @@ PcmSource::Read Decoder::OpenTrack() {
         if (rate_ <= 0 || channels_ <= 0) return Fail("track format", AV_ERR_UNSUPPORTED_FORMAT);
         const OH_AVErrCode selected = OH_AVDemuxer_SelectTrackByID(demuxer_, track_);
         if (selected != AV_ERR_OK) return Fail("select track", selected);
+        guessed_ = GuessedTimes();
         return OpenCodec() ? Read::kData : Read::kError;
     }
     return Fail("no audio track", AV_ERR_UNSUPPORTED_FORMAT);
+}
+
+bool Decoder::GuessedTimes() {
+    uint8_t head[256];
+    auto *const into = reinterpret_cast<char *>(head);
+    if (bytes_->Read(0, into, 10) < 10) return false;
+    const int got = bytes_->Read(Id3Length(head), into, sizeof head);
+    return got > 0 && TimesAreGuessed(head, static_cast<size_t>(got));
+}
+
+bool Decoder::SkewAt(int64_t ms, int64_t *us) {
+    *us = 0;
+    if (!guessed_) return true;
+    // The same file a second time; what goes wrong here doesn't concern the first.
+    const bool broken = broken_;
+    OH_AVSource *source = OH_AVSource_CreateWithDataSourceExt(&callbacks_, this);
+    OH_AVDemuxer *demuxer = source != nullptr ? OH_AVDemuxer_CreateWithSource(source) : nullptr;
+    OH_AVBuffer *packet = demuxer != nullptr ? OH_AVBuffer_Create(kRawPacket) : nullptr;
+    std::vector<Trail::Packet> packets;
+    if (packet != nullptr && OH_AVDemuxer_SelectTrackByID(demuxer, track_) == AV_ERR_OK &&
+        (ms <= 0 || OH_AVDemuxer_SeekToTime(demuxer, ms, SEEK_MODE_PREVIOUS_SYNC) == AV_ERR_OK)) {
+        while (packets.size() < Trail::kRun) {
+            OH_AVCodecBufferAttr attr{};
+            if (OH_AVDemuxer_ReadSampleBuffer(demuxer, track_, packet) != AV_ERR_OK) break;
+            OH_AVBuffer_GetBufferAttr(packet, &attr);
+            if ((attr.flags & AVCODEC_BUFFER_FLAGS_EOS) != 0) break;
+            packets.push_back(
+                Trail::Of(OH_AVBuffer_GetAddr(packet) + attr.offset, static_cast<size_t>(attr.size), attr.pts));
+        }
+    }
+    if (packet != nullptr) OH_AVBuffer_Destroy(packet);
+    if (demuxer != nullptr) OH_AVDemuxer_Destroy(demuxer);
+    if (source != nullptr) OH_AVSource_Destroy(source);
+    broken_ = broken;
+    return trail_.Skew(packets, us);
 }
 
 bool Decoder::OpenCodec() {
@@ -167,6 +205,20 @@ bool Decoder::SeekTo(int64_t frame) {
         if (opened != Read::kData) return false;
     }
     const int64_t ms = frame * 1000 / rate_ - (codec_ != nullptr ? kLeadMs : 0);
+    if (guessed_) {
+        // From the place the times count from, passing over what isn't wanted; it may begin later than asked for.
+        const bool sought = origin_ > 0 &&
+            OH_AVDemuxer_SeekToTime(demuxer_, origin_, SEEK_MODE_PREVIOUS_SYNC) == AV_ERR_OK;
+        if (!sought && Open() != Read::kData) return false;
+        if (sought && !OpenCodec()) return false;
+        inputEnded_ = false;
+        ended_ = false;
+        at_ = kUnplaced;
+        latest_ = -1;
+        trail_.Clear();
+        fromUs_ = ms * 1000;
+        return true;
+    }
     if (ms <= 0) {
         latest_ = -1;
         if (at_ == kUnplaced && !inputEnded_) return true; // untouched
@@ -186,12 +238,17 @@ bool Decoder::SeekTo(int64_t frame) {
 }
 
 PcmSource::Read Decoder::NextPacket(OH_AVBuffer *into) {
-    const OH_AVErrCode r = OH_AVDemuxer_ReadSampleBuffer(demuxer_, track_, into);
-    if (broken_) return bytes_->error() != 0 ? Fail("read", 0) : Read::kInterrupted;
-    if (r != AV_ERR_OK) return Fail("read", r);
-    OH_AVCodecBufferAttr attr{};
-    OH_AVBuffer_GetBufferAttr(into, &attr);
-    return (attr.flags & AVCODEC_BUFFER_FLAGS_EOS) != 0 ? Read::kEnd : Read::kData;
+    while (true) {
+        const OH_AVErrCode r = OH_AVDemuxer_ReadSampleBuffer(demuxer_, track_, into);
+        if (broken_) return bytes_->error() != 0 ? Fail("read", 0) : Read::kInterrupted;
+        if (r != AV_ERR_OK) return Fail("read", r);
+        OH_AVCodecBufferAttr attr{};
+        OH_AVBuffer_GetBufferAttr(into, &attr);
+        if ((attr.flags & AVCODEC_BUFFER_FLAGS_EOS) != 0) return Read::kEnd;
+        if (!guessed_) return Read::kData;
+        trail_.Add(Trail::Of(OH_AVBuffer_GetAddr(into) + attr.offset, static_cast<size_t>(attr.size), attr.pts));
+        if (attr.pts >= fromUs_) return Read::kData;
+    }
 }
 
 void Decoder::Take(const uint8_t *data, int bytes, int64_t pts, std::vector<float> *out, int64_t *first) {

@@ -12,6 +12,7 @@
 #include "byte_source.h"
 #include "pcm.h"
 #include "pump.h"
+#include "trail.h"
 
 namespace yoin::sing {
 
@@ -32,6 +33,12 @@ public:
     int error() const { return error_; }
     const std::string &what() const { return what_; }
 
+    // Where the player whose place this one takes last sought to: from there this reads on too when the file's times are
+    // a guess (trail.h), so both name every sound the same. The worker's, before a seek.
+    void SetOrigin(int64_t ms) { origin_ = ms; }
+    // By how much a player that seeks to `ms` names what it plays later than this one does; false: it can't be told.
+    bool SkewAt(int64_t ms, int64_t *us);
+
     bool SeekTo(int64_t frame) override;
     Read ReadFrames(std::vector<float> *out, int64_t *first) override;
 
@@ -39,6 +46,7 @@ private:
     static int32_t ReadAt(OH_AVBuffer *data, int32_t length, int64_t at, void *user);
 
     Read OpenTrack();
+    bool GuessedTimes();
     bool OpenCodec();
     void CloseCodec();
     void Close();
@@ -69,6 +77,12 @@ private:
     int64_t latest_ = -1;
     bool inputEnded_ = false;
     bool ended_ = false;
+    // Its times are a guess after a seek; the packets read since the last one.
+    bool guessed_ = false;
+    Trail trail_;
+    int64_t origin_ = 0;
+    // Packets before this time are passed over.
+    int64_t fromUs_ = INT64_MIN;
     // A read was broken off or failed: the demuxer may be left confused, so the next seek opens everything anew.
     bool broken_ = false;
     int error_ = 0;

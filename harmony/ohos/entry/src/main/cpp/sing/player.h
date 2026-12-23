@@ -39,6 +39,7 @@ enum class PlayerEvent : int {
     kDeviceGone = 9, // the output it played on went away (headphones unplugged)
     kVocals = 10,   // a: 1 they can be turned down, 0 not (any more)
     kError = 11,    // a: the code, text: where; nothing follows
+    kSkew = 13,     // the answer to AskSkew(): a: the place asked about, b: in microseconds; text: "unknown" when it is
     kJoined = 12,   // held till now, it fades in; a: in how many ms the system mixes the first of it
 };
 
@@ -50,6 +51,8 @@ struct PlayerSource {
     // Where a stream is kept while it plays.
     std::string cacheDir;
     int64_t startMs = 0;
+    // Where the player whose place it takes last sought to (Decoder::SetOrigin).
+    int64_t originMs = 0;
     float vocalGain = 1;
     // Played, it stays silent until Join() says where the normal player is.
     bool held = false;
@@ -69,7 +72,8 @@ public:
     // One caller's thread for all of these.
     void Play();
     void Pause();
-    void Seek(int64_t ms);
+    // `originMs`: as in PlayerSource; a seek of the listener's is its own.
+    void Seek(int64_t ms, int64_t originMs);
     void SetVolume(float volume) { output_.SetVolume(volume); }
     void SetLevel(float gain, int ms, RampCurve curve, bool cutIn) { output_.SetLevel(gain, ms, curve, cutIn); }
     // ---- changing over with the normal player ----
@@ -82,6 +86,8 @@ public:
     void Fade(float level, int ms) { output_.Fade(level, ms * (kRate / 1000)); }
     // Moves the song by some ms, unheard, over some seconds.
     void Shift(double ms);
+    // By how much the normal player, sent to `ms`, will name its place later than this one: kSkew answers.
+    void AskSkew(int64_t ms);
     // Keeps LineMs() up to date.
     void Measure(bool on);
     // This player's own line, in the terms of Join(); NAN while it isn't known.
@@ -105,7 +111,7 @@ private:
     void Control();
     void Do(const Command &command);
     void Tick();
-    void GoTo(int64_t ms);
+    void GoTo(int64_t ms, int64_t originMs);
     void StartPlaying();
     void StopPlaying();
     bool OpenRenderer();
@@ -182,6 +188,8 @@ private:
     std::mutex workMutex_;
     std::condition_variable work_;
     Feed *requested_ = nullptr;
+    int64_t requestedOrigin_ = 0;
+    int64_t skewAsked_ = -1;
     Feed *filling_ = nullptr;
     bool workStop_ = false;
     bool opened_ = false;

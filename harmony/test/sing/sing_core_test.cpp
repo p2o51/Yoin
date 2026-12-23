@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -20,6 +21,7 @@
 #include "pcm.h"
 #include "pump.h"
 #include "resampler.h"
+#include "trail.h"
 
 using namespace yoin::sing;
 
@@ -1137,6 +1139,52 @@ void ThreadsTogether() {
     callback.join();
 }
 
+// Two readers of one file, the second entering where the times are guessed to be 137 ms later than the first says.
+void TrailTellsPlacesApart() {
+    // 26 ms packets; between 200 and 300 all alike (silence).
+    auto packet = [](int i, int64_t lateUs) {
+        uint8_t data[64] = {};
+        if (i < 200 || i >= 300) std::memcpy(data, &i, sizeof i);
+        return Trail::Of(data, sizeof data, i * 26122LL + lateUs);
+    };
+    auto from = [&](int i, int64_t lateUs, size_t count = Trail::kRun) {
+        std::vector<Trail::Packet> packets;
+        for (size_t k = 0; k < count; k++) packets.push_back(packet(i + static_cast<int>(k), lateUs));
+        return packets;
+    };
+    Trail trail;
+    for (int i = 0; i < 2000; i++) trail.Add(packet(i, 0));
+    int64_t us = 0;
+    CHECK(trail.Skew(from(1500, 137000), &us) && us == 137000, "%lld", (long long)us);
+    CHECK(trail.Skew(from(40, -90000), &us) && us == -90000, "%lld", (long long)us);
+    CHECK(trail.Skew(from(1700, 0), &us) && us == 0, "%lld", (long long)us);
+    // Out of silence into sound: only one place fits. In silence: the nearest.
+    CHECK(trail.Skew(from(295, 137000), &us) && us == 137000, "%lld", (long long)us);
+    CHECK(trail.Skew(from(250, 0), &us) && us == 0, "%lld", (long long)us);
+    // Not read yet, or too few to be sure.
+    CHECK(!trail.Skew(from(1996, 0), &us));
+    CHECK(!trail.Skew(from(2500, 0), &us));
+    CHECK(!trail.Skew(from(1500, 0, Trail::kRun - 1), &us));
+    // It forgets the oldest, never the newest.
+    for (int i = 2000; i < 20000; i++) trail.Add(packet(i, 0));
+    CHECK(trail.Skew(from(19990, 5000), &us) && us == 5000, "%lld", (long long)us);
+    CHECK(!trail.Skew(from(1500, 0), &us));
+    trail.Clear();
+    CHECK(!trail.Skew(from(19990, 0), &us));
+
+    uint8_t mp3[64] = {0xFF, 0xFB, 0x90, 0x64};
+    CHECK(!TimesAreGuessed(mp3, sizeof mp3));
+    std::memcpy(mp3 + 36, "Info", 4);
+    CHECK(!TimesAreGuessed(mp3, sizeof mp3));
+    std::memcpy(mp3 + 36, "Xing", 4);
+    CHECK(TimesAreGuessed(mp3, sizeof mp3));
+    const uint8_t adts[8] = {0xFF, 0xF1, 0x50, 0x80};
+    const uint8_t flac[8] = {'f', 'L', 'a', 'C'};
+    CHECK(TimesAreGuessed(adts, sizeof adts) && !TimesAreGuessed(flac, sizeof flac));
+    const uint8_t tag[10] = {'I', 'D', '3', 4, 0, 0, 0, 0, 0x02, 0x01};
+    CHECK(Id3Length(tag) == 267 && Id3Length(flac) == 0, "%lld", (long long)Id3Length(tag));
+}
+
 const std::map<std::string, std::function<void()>> kCases = {
     {"replay-curves", ReplayCurves},
     {"replay-live", ReplayLive},
@@ -1170,6 +1218,7 @@ const std::map<std::string, std::function<void()>> kCases = {
     {"output joins in step", OutputJoinsInStep},
     {"output shifts unheard", OutputShiftsUnheard},
     {"line meter finds the line", LineMeterFindsTheLine},
+    {"trail tells places apart", TrailTellsPlacesApart},
     {"heard clock", HeardClockCounts},
     {"threads together", ThreadsTogether},
 };

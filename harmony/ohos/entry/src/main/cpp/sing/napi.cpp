@@ -148,6 +148,7 @@ napi_value Open(napi_env env, napi_callback_info info) {
     source.url = StringOf(env, Field(env, args.at[0], "url"));
     source.cacheDir = StringOf(env, Field(env, args.at[0], "cacheDir"));
     source.startMs = static_cast<int64_t>(NumberOf(env, Field(env, args.at[0], "startMs"), 0));
+    source.originMs = static_cast<int64_t>(NumberOf(env, Field(env, args.at[0], "originMs"), 0));
     source.vocalGain = UnitOf(env, Field(env, args.at[0], "vocalGain"));
     napi_get_value_bool(env, Field(env, args.at[0], "held"), &source.held);
     const napi_value headers = Field(env, args.at[0], "headers");
@@ -200,7 +201,10 @@ napi_value Pause(napi_env env, napi_callback_info info) {
 
 napi_value Seek(napi_env env, napi_callback_info info) {
     const Args args(env, info);
-    if (Player *p = PlayerOf(env, args.at[0])) p->Seek(static_cast<int64_t>(NumberOf(env, args.at[1], 0)));
+    if (Player *p = PlayerOf(env, args.at[0])) {
+        const auto ms = static_cast<int64_t>(NumberOf(env, args.at[1], 0));
+        p->Seek(ms, static_cast<int64_t>(NumberOf(env, args.at[2], static_cast<double>(ms))));
+    }
     return Undefined(env);
 }
 
@@ -259,6 +263,12 @@ napi_value Fade(napi_env env, napi_callback_info info) {
 napi_value Shift(napi_env env, napi_callback_info info) {
     const Args args(env, info);
     if (Player *p = PlayerOf(env, args.at[0])) p->Shift(NumberOf(env, args.at[1], 0));
+    return Undefined(env);
+}
+
+napi_value AskSkew(napi_env env, napi_callback_info info) {
+    const Args args(env, info);
+    if (Player *p = PlayerOf(env, args.at[0])) p->AskSkew(static_cast<int64_t>(NumberOf(env, args.at[1], 0)));
     return Undefined(env);
 }
 
@@ -327,6 +337,7 @@ napi_value Init(napi_env env, napi_value exports) {
         FN("letGo", LetGo),
         FN("fade", Fade),
         FN("shift", Shift),
+        FN("askSkew", AskSkew),
         FN("measure", Measure),
         FN("line", Line),
         FN("position", Position),

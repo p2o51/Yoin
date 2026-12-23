@@ -50,6 +50,7 @@ Player::Player(PlayerSource source, OnEvent onEvent) : onEvent_(std::move(onEven
     if (held_) output_.Hold();
     feed_ = std::make_unique<Feed>(FrameOf(seekMs_), kAheadSeconds);
     requested_ = feed_.get();
+    requestedOrigin_ = source_.originMs;
     output_.SetFeed(feed_.get());
     output_.SetLevel(source_.vocalGain, 0, RampCurve::kLinear, false);
     worker_ = std::thread([this] { Work(); });
@@ -87,7 +88,14 @@ void Player::Post(Command command) {
 
 void Player::Play() { Post({Command::Kind::kPlay}); }
 void Player::Pause() { Post({Command::Kind::kPause}); }
-void Player::Seek(int64_t ms) { Post({Command::Kind::kSeek, std::max<int64_t>(0, ms)}); }
+void Player::Seek(int64_t ms, int64_t originMs) {
+    Post({Command::Kind::kSeek, std::max<int64_t>(0, ms), std::max<int64_t>(0, originMs)});
+}
+void Player::AskSkew(int64_t ms) {
+    const std::lock_guard<std::mutex> lock(workMutex_);
+    skewAsked_ = ms;
+    work_.notify_all();
+}
 
 void Player::Join(double lineMs, int fadeMs) { Post({Command::Kind::kJoin, fadeMs, 0, lineMs}); }
 void Player::Measure(bool on) { Post({Command::Kind::kMeasure, on}); }
@@ -165,7 +173,7 @@ void Player::Do(const Command &command) {
             if (state_ == State::kPlaying) StopPlaying();
             break;
         case Command::Kind::kSeek:
-            GoTo(command.a);
+            GoTo(command.a, command.b);
             break;
         case Command::Kind::kInterrupt:
             Emit(PlayerEvent::kInterrupt, command.a, command.b);
@@ -207,7 +215,7 @@ void Player::Do(const Command &command) {
     }
 }
 
-void Player::GoTo(int64_t ms) {
+void Player::GoTo(int64_t ms, int64_t originMs) {
     if (state_ == State::kCompleted) {
         state_ = State::kPaused;
         finishing_ = false;
@@ -230,6 +238,7 @@ void Player::GoTo(int64_t ms) {
     }
     const std::lock_guard<std::mutex> lock(workMutex_);
     requested_ = feed_.get();
+    requestedOrigin_ = originMs;
     failed_ = false;
     // While the song is still being opened, that goes on: the worker takes the new place up right after.
     if (opened_) bytes_->Interrupt();
@@ -238,7 +247,7 @@ void Player::GoTo(int64_t ms) {
 
 void Player::StartPlaying() {
     if (state_ == State::kPlaying) return;
-    if (state_ == State::kCompleted) GoTo(0);
+    if (state_ == State::kCompleted) GoTo(0, 0);
     if (renderer_ == nullptr && !OpenRenderer()) {
         Fail(-1, "output");
         return;
@@ -575,9 +584,12 @@ void Player::Work() {
     bool lost = false;
     while (true) {
         bool begin = false;
+        int64_t skewAt = -1;
         {
             std::unique_lock<std::mutex> lock(workMutex_);
-            const auto asked = [this, ready] { return workStop_ || (ready && requested_ != filling_); };
+            const auto asked = [this, ready] { 
+                return workStop_ || (ready && (requested_ != filling_ || skewAsked_ >= 0));
+            };
             if (!active) {
                 work_.wait(lock, asked);
             } else if (full) {
@@ -589,8 +601,16 @@ void Player::Work() {
                 failed_ = false;
                 begin = true;
                 bytes_->Resume();
+                decoder_->SetOrigin(requestedOrigin_);
             }
+            std::swap(skewAt, skewAsked_);
         }
+        if (skewAt >= 0) {
+            int64_t us = 0;
+            const bool known = decoder_->SkewAt(skewAt, &us);
+            Emit(PlayerEvent::kSkew, skewAt, us, known ? "" : "unknown");
+        }
+        if (!begin && !active) continue;
         full = false;
         if (begin && !pump->Begin(filling_)) {
             active = false;

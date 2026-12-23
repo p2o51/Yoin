@@ -10,6 +10,8 @@ export interface NativeSource {
   cacheDir: string;
   /** Prepared to start here. */
   startMs: number;
+  /** Where the player whose place it takes last sought to: a file's times may be a guess that depends on it. */
+  originMs?: number;
   /** The vocals' level at the start, 0 to 1; without it 1, the song itself. */
   vocalGain?: number;
   /** Played, it stays silent until join() (or letGo()). */
@@ -25,7 +27,8 @@ export interface NativePlayer {}
 export const open: (source: NativeSource, onEvent: OnEvent) => NativePlayer;
 export const play: (player: NativePlayer) => void;
 export const pause: (player: NativePlayer) => void;
-export const seek: (player: NativePlayer, ms: number) => void;
+/** `originMs` as in NativeSource; without it, `ms`. */
+export const seek: (player: NativePlayer, ms: number, originMs?: number) => void;
 /** 0 to 1: the app's volume with the song's gain. */
 export const setVolume: (player: NativePlayer, volume: number) => void;
 /** Sing on: the vocals glide from the song's own level to `gain`. */
@@ -45,6 +48,8 @@ export const letGo: (player: NativePlayer) => void;
 export const fade: (player: NativePlayer, level: number, ms: number) => void;
 /** Moves the song on (or back) by `ms`, unheard, over some seconds. */
 export const shift: (player: NativePlayer, ms: number) => void;
+/** By how much the normal player, sent to `ms`, will name its place later than this one: an event answers. */
+export const askSkew: (player: NativePlayer, ms: number) => void;
 /** Keeps line() up to date (a held player does so by itself). */
 export const measure: (player: NativePlayer, on: boolean) => void;
 /** This player's own line, as join() takes one; NaN while it isn't known. */
