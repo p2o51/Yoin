@@ -58,6 +58,7 @@ class DesktopStrings {
   String get libraryExpand => _zh ? '展开资料库' : 'Expand Library'; // rail_expand
   String get libraryResize => _zh ? '调整资料库宽度' : 'Resize the library'; // library_resize
   String get libraryEmpty => _zh ? '暂无内容' : 'Nothing here yet'; // library_empty
+  String get libraryNoMatch => _zh ? '未找到结果' : 'No results found'; // library_empty_search
   String get libraryToggle => _zh ? '收起 / 展开资料库' : 'Collapse / expand the library'; // sc_rail
   String get filterAll => _zh ? '全部' : 'All'; // filter_all
   String get filterPlaylists => _zh ? '播放列表' : 'Playlists'; // filter_playlists

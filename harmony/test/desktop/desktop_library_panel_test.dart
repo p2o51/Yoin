@@ -272,6 +272,21 @@ void main() {
     await finishDesktopApp(tester, app);
   });
 
+  test('should_matchAsLibrarySearchDoes_when_panelSearched', () {
+    final items = desktopLibraryPanelRest(
+      albums: [
+        Album(id: MediaId.subsonic('1'), name: 'Halo', artist: 'Beyoncé'),
+        Album(id: MediaId.subsonic('2'), name: '葉惠美', artist: '周杰倫'),
+      ],
+    );
+    List<String> found(String q) => [for (final i in desktopPanelItems(items, DesktopPanelFilter.all, q)) i.title];
+    expect(found('beyonce'), ['Halo']);
+    expect(found('halo beyonce'), ['Halo']);
+    expect(found('周杰伦'), ['葉惠美']);
+    expect(found('  '), hasLength(2));
+    expect(found('zzz'), isEmpty);
+  });
+
   testWidgets('should_filterOnlyTheLibrary_when_panelSearched', (tester) async {
     final app = await pumpDesktopApp(tester);
     await _openPanel(tester);
@@ -298,7 +313,8 @@ void main() {
     await tester.enterText(field, 'zzz');
     await desktopFrames(tester, 10);
     expect(_rows(), findsNothing);
-    expect(find.text('Nothing here yet'), findsOneWidget);
+    expect(find.text('No results found'), findsOneWidget);
+    expect(find.text('Nothing here yet'), findsNothing);
     // The key again clears it and puts the field away.
     await tester.tap(find.byKey(const ValueKey('desktop-library-search')));
     await desktopFrames(tester, 10);

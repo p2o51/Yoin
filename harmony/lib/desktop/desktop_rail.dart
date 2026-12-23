@@ -4,6 +4,8 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../data/activity/activity.dart';
 import '../data/model/model.dart';
+import '../data/search/search_match.dart';
+import '../data/search/search_row_match.dart';
 import '../home/home_ui_state.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
@@ -92,7 +94,7 @@ enum DesktopPanelFilter { all, playlists, albums, artists }
 /// [filter] and the panel's own [query] (title or artist; not the global search). Pure.
 List<DesktopRailItem> desktopPanelItems(List<DesktopRailItem> items, DesktopPanelFilter filter, String query) {
   final seen = <MediaId>{};
-  final q = query.trim().toLowerCase();
+  final typed = SearchQuery(query);
   return [
     for (final item in items)
       if (seen.add(item.key) &&
@@ -102,7 +104,7 @@ List<DesktopRailItem> desktopPanelItems(List<DesktopRailItem> items, DesktopPane
             DesktopPanelFilter.albums => item.kind == DesktopRailKind.album,
             DesktopPanelFilter.artists => item.kind == DesktopRailKind.artist,
           } &&
-          (q.isEmpty || item.title.toLowerCase().contains(q) || item.subtitle.toLowerCase().contains(q)))
+          (typed.isBlank || typed.holds([item.title, item.subtitle])))
         item,
   ];
 }
@@ -392,7 +394,7 @@ class _DesktopLibraryPanelState extends State<DesktopLibraryPanel> {
               ? Padding(
                   padding: const EdgeInsets.all(DesktopShellTokens.libraryEmptyPadding),
                   child: Text(
-                    strings.libraryEmpty,
+                    _query.text.trim().isEmpty ? strings.libraryEmpty : strings.libraryNoMatch,
                     style: theme.textTheme.bodyMedium!.copyWith(color: colors.onSurfaceVariant),
                   ),
                 )
