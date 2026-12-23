@@ -128,6 +128,24 @@ class MotionRendersFilmTail {
     fun desktopSameArtist() =
         songChange("desktop-song-same-artist", song("Lantern on the Water", "Ada"), song("Bell", "Ada"))
 
+    @Test
+    @Config(qualifiers = BarWindow)
+    fun desktopLongerArtistReduced() = songChange(
+        "desktop-song-longer-reduced",
+        song("Bell", "Ada"),
+        song("Cove", "The Meridians Orchestra"),
+        MotionProfile.AdaptiveReduced,
+    )
+
+    @Test
+    @Config(qualifiers = BarWindow)
+    fun desktopShorterArtistReduced() = songChange(
+        "desktop-song-shorter-reduced",
+        song("Lantern on the Water", "The Meridians Orchestra"),
+        song("Bell", "Ada"),
+        MotionProfile.AdaptiveReduced,
+    )
+
     private fun song(title: String, artist: String) = DesktopNowPlaying(
         songId = title,
         title = title,
@@ -142,9 +160,14 @@ class MotionRendersFilmTail {
         canOpenAlbum = true,
     )
 
-    private fun songChange(spot: String, before: DesktopNowPlaying, after: DesktopNowPlaying) {
+    private fun songChange(
+        spot: String,
+        before: DesktopNowPlaying,
+        after: DesktopNowPlaying,
+        motion: MotionProfile = MotionProfile.Full,
+    ) {
         var playing by mutableStateOf(before)
-        show {
+        show(motion) {
             Box(Modifier.align(Alignment.Center).fillMaxWidth().height(80.dp)) {
                 DesktopPlayerBar(
                     playing = playing,
@@ -170,9 +193,14 @@ class MotionRendersFilmTail {
     @Config(qualifiers = RowWindow)
     fun chipClearFirst() = chipClear("chip-clear-first", LibraryTab.Playlists, part = 1)
 
+    @Test
+    @Config(qualifiers = RowWindow)
+    fun chipClearReduced() =
+        chipClear("chip-clear-reduced", LibraryTab.Albums, part = 0, motion = MotionProfile.AdaptiveReduced)
+
     /** The ✕ with [tab]'s pill open on [part]. */
-    private fun chipClear(spot: String, tab: LibraryTab, part: Int) {
-        chipRow(tab, part)
+    private fun chipClear(spot: String, tab: LibraryTab, part: Int, motion: MotionProfile = MotionProfile.Full) {
+        chipRow(tab, part, motion)
         film(spot) { rule.onNodeWithContentDescription("Clear", substring = true).performClick() }
     }
 
