@@ -41,12 +41,14 @@ internal fun Modifier.memoriesAuroraBackground(
 /**
  * The same wash with its two colours and its [drift] read in the draw phase: the deck lerps them with the
  * pager's position every frame of a swipe, and only the draw is invalidated (no recomposition per frame).
+ * [strength] (0–1), read there too, thins the wash while its deck slides away or in.
  */
 @Composable
 internal fun Modifier.memoriesAuroraBackground(
     colors: () -> Pair<Color, Color>,
     visible: Boolean,
     drift: () -> Float,
+    strength: () -> Float = { 1f },
 ): Modifier {
     val activeFraction by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
@@ -58,7 +60,7 @@ internal fun Modifier.memoriesAuroraBackground(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     return drawBehind {
-        val frac = activeFraction
+        val frac = activeFraction * strength()
         if (frac < 0.01f) return@drawBehind
         val w = size.width
         val h = size.height

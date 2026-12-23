@@ -71,7 +71,6 @@ import androidx.compose.ui.unit.sp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.MarqueeText
-import com.gpo.yoin.ui.experience.DeckIndicatorTransitionState
 import com.gpo.yoin.ui.memories.MemoryArtistYearLine
 import com.gpo.yoin.ui.memories.MemorySupportParts
 import com.gpo.yoin.ui.theme.GoogleSansFlex
@@ -154,6 +153,10 @@ internal fun slotEndInset(dotCount: Int, insets: MemoriesBarInsets = MemoriesBar
  * narrows the pill 88 → 36 in the layout phase and fades its label: the pill makes room for the bar cover,
  * so it follows the cover (which waits in the bar during a frozen collapse). [position] is the pager's continuous page. [modifier] should place it
  * under the status bar, [MemoriesTopBarTokens.Height] tall.
+ *
+ * A deck turn draws two of these over each other: only one has the pill ([showHome]), and [dotsAlpha] takes
+ * the leaving dots out before the new ones come. [dotsShiftPx] is the edge pull's lean. Both are read in the
+ * dots' layer.
  */
 @Composable
 internal fun MemoriesTopBar(
@@ -164,18 +167,22 @@ internal fun MemoriesTopBar(
     onHome: () -> Unit,
     onDot: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    edgeHint: DeckIndicatorTransitionState? = null,
+    dotsShiftPx: () -> Float = { 0f },
+    dotsAlpha: () -> Float = { 1f },
+    showHome: Boolean = true,
     insets: MemoriesBarInsets = MemoriesBarInsets.Phone,
     currentDot: Int = -1,
 ) {
     Box(modifier = modifier.fillMaxWidth().height(MemoriesTopBarTokens.Height).shareTouchesWithSiblings()) {
-        HomePill(
-            diaryProgress = diaryProgress,
-            onClick = onHome,
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = insets.pillStart - MemoriesTopBarTokens.PillHitMargin),
-        )
+        if (showHome) {
+            HomePill(
+                diaryProgress = diaryProgress,
+                onClick = onHome,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = insets.pillStart - MemoriesTopBarTokens.PillHitMargin),
+            )
+        }
         PageDots(
             colors = dotColors,
             labels = dotLabels,
@@ -186,12 +193,8 @@ internal fun MemoriesTopBar(
                 .align(Alignment.CenterEnd)
                 .padding(end = insets.dotsEnd - MemoriesTopBarTokens.DotOverhang)
                 .graphicsLayer {
-                    if (edgeHint != null) {
-                        translationX = edgeHint.translationXPx
-                        scaleX = edgeHint.scale
-                        scaleY = edgeHint.scale
-                        alpha = edgeHint.alpha
-                    }
+                    translationX = dotsShiftPx()
+                    alpha = dotsAlpha()
                 },
         )
     }
