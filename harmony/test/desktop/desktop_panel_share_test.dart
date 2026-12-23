@@ -87,4 +87,24 @@ void main() {
     expect(tester.takeException(), isNull);
     await finishDesktopApp(tester, app);
   });
+
+  testWidgets('should_deleteTheNoteWithUndo_when_itsMenuAsks', (tester) async {
+    final app = await open(tester, NowPlayingDetailPage.note);
+    final panel = find.byType(DesktopNowPlayingPanel);
+    final line = find.descendant(of: panel, matching: find.text('Clap here'));
+    await _click(tester, line.first, buttons: kSecondaryButton);
+    await captureDesktop(tester, app.boundary, 'note_menu');
+    await _click(tester, find.byKey(const ValueKey('desktop-menu-row-Delete')));
+    expect(line, findsNothing);
+    await _click(tester, find.descendant(of: panel, matching: find.text('Undo')));
+    expect(line, findsOneWidget);
+    await tester.longPress(line);
+    await desktopFrames(tester, 40);
+    await captureDesktop(tester, app.boundary, 'note_edit_card');
+    await _click(tester, find.byKey(const ValueKey('note-delete')));
+    expect(line, findsNothing);
+    expect(find.descendant(of: panel, matching: find.text('Undo')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await finishDesktopApp(tester, app);
+  });
 }

@@ -3,9 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:yoin_symbols/yoin_symbols.dart';
 
+import '../data/memory/memory_store.dart' show SongNote;
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
+import '../ui/component/desktop_context_menu.dart';
 import '../ui/component/spring_cross_fade.dart';
 import '../ui/component/spring_placement.dart';
 import 'haptics.dart';
@@ -15,6 +18,8 @@ import 'note_line.dart';
 import 'note_logic.dart';
 import 'nowplaying_strings.dart';
 import 'playhead_clock.dart';
+import 'share_content.dart';
+import 'share_sheet.dart' show NowPlayingShareScope;
 
 typedef _N = NowPlayingNoteTokens;
 
@@ -23,8 +28,8 @@ typedef _N = NowPlayingNoteTokens;
 /// inside lit, the list gliding to keep it ~22 % down (timeline order) — with
 /// the note count and the Timeline ⇄ Created switch above. No cards, no
 /// per-row buttons: tap an anchored line to play from its moment, long-press
-/// it to rewrite it in the write bar (its line dims meanwhile; emptied and
-/// saved it is deleted, and offers Undo in its place for a few seconds). Writing happens in the write bar docked below (the
+/// it to rewrite or delete it in the write bar (its line dims meanwhile; a deleted
+/// note offers Undo in its place for a few seconds), right-click it for the same in a menu. Writing happens in the write bar docked below (the
 /// accessory slot); while it is open the list holds still and a "Writing…"
 /// row shows where the draft will land. Empty: "No notes yet", nothing else.
 class NotePage extends StatefulWidget {
@@ -199,6 +204,58 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
     return SpringCrossFade(childKey: rows.isEmpty, child: _page(context, rows));
   }
 
+  /// A line's right click (the Mac app's noteMenu): Edit, Align to now, Share as image, and Delete with Undo.
+  void _menu(SongNote note, Offset position) {
+    final strings = NowPlayingStrings.of(context);
+    final share = NowPlayingShareScope.maybeOf(context);
+    // The note as it is when a row is chosen.
+    void act(void Function(SongNote note) action) {
+      if (!mounted) return;
+      final now = _notes.notes.where((n) => n.id == note.id).firstOrNull;
+      if (now != null) action(now);
+    }
+
+    showDesktopContextMenu(
+      context,
+      position: position,
+      builder: (_) => DesktopMenu(
+        semanticLabel: strings.noteActions,
+        groups: [
+          [
+            DesktopMenuAction(
+              label: strings.noteEdit,
+              icon: YoinSymbols.edit,
+              onTap: () => act(_notes.beginEdit),
+            ),
+            DesktopMenuAction(
+              label: strings.noteRealign,
+              icon: YoinSymbols.refresh,
+              onTap: () => act(
+                (n) => n.id == _notes.editingId
+                    ? _notes.realignDraft()
+                    : _notes.realignNote(n, widget.clock.shownPositionMs()),
+              ),
+            ),
+            if (share != null)
+              DesktopMenuAction(
+                label: strings.shareSheetTitle,
+                icon: YoinSymbols.share,
+                onTap: () => act((n) => share(ShareRequest(ShareTab.note, noteId: n.id))),
+              ),
+          ],
+          [
+            DesktopMenuAction(
+              label: strings.noteDelete,
+              icon: YoinSymbols.delete,
+              destructive: true,
+              onTap: () => act(_notes.delete),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _page(BuildContext context, List<NoteRow> rows) {
     final strings = NowPlayingStrings.of(context);
     final colors = Theme.of(context).colorScheme;
@@ -237,7 +294,7 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
             onTap: note.positionMs == null ? null : () => _notes.playFrom(note),
             // A long press opens the note in the write bar (owner 2026-11-24, replacing the menu).
             onLongPress: () => _notes.beginEdit(note),
-            onSecondaryTap: () => _notes.beginEdit(note),
+            onSecondaryTapUp: (d) => _menu(note, d.globalPosition),
             child: NoteLine(
               stamp: note.positionMs == null ? null : formatNotePosition(note.positionMs!),
               text: note.content,
