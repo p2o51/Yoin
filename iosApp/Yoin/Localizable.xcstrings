@@ -38,7 +38,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法打开艺人"
+            "value": "无法打开艺术家"
           }
         }
       }
@@ -99,7 +99,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@”"
+            "value": "「%@」"
           }
         }
       }
@@ -125,7 +125,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@”现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的 Drive 和其他设备仍保留旧数据。"
+            "value": "「%@」现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的 Drive 和其他设备仍保留旧数据。"
           }
         }
       }
@@ -135,7 +135,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@”将从 Yoin 中移除。你的评分、笔记与播放记录会保留。"
+            "value": "会从 Yoin 中移除「%@」，你的评分、笔记与播放记录仍会保留。"
           }
         }
       }
@@ -145,7 +145,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@”将从你的资料库中移除。"
+            "value": "「%@」将从你的资料库中移除。"
           }
         }
       }
@@ -1762,7 +1762,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已在 %@ 上关闭云同步并删除 Drive 数据。再次开启将从此设备重新开始。"
+            "value": "已在 %@ 上关闭云同步并清除云端数据。重新开启后，会从当前设备重新开始同步。"
           }
         }
       }
@@ -1772,7 +1772,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已在另一台设备上关闭云同步并删除 Drive 数据。再次开启将从此设备重新开始。"
+            "value": "已在另一台设备上关闭云同步并清除云端数据。重新开启后，会从当前设备重新开始同步。"
           }
         }
       }
@@ -1942,7 +1942,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法将此歌曲加入资料库。"
+            "value": "无法把这首歌加入资料库。"
           }
         }
       }
@@ -1992,7 +1992,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法创建“%@”"
+            "value": "无法创建「%@」"
           }
         }
       }
@@ -3442,7 +3442,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已点赞的歌曲"
+            "value": "喜欢的歌曲"
           }
         }
       }
@@ -4743,7 +4743,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "粘贴链接、识别歌曲或扫描专辑条码，加入收件箱"
+            "value": "粘贴链接、听歌识曲或扫描专辑条码，加入收件箱"
           }
         }
       }
@@ -4777,7 +4777,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "识别歌曲"
+            "value": "听歌识曲"
           }
         }
       }
@@ -5367,7 +5367,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "重定向 URI"
+            "value": "授权回跳地址（Redirect URI）"
           }
         }
       }
@@ -5377,7 +5377,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "需添加到该应用的重定向 URI"
+            "value": "需填入该应用的授权回跳地址（Redirect URI）"
           }
         }
       }
@@ -5567,7 +5567,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "调整“%@”的顺序"
+            "value": "调整「%@」的顺序"
           }
         }
       }
@@ -6232,7 +6232,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "登录以同步"
+            "value": "登录后即可同步"
           }
         }
       }
@@ -9845,7 +9845,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你保存的专辑、播放列表、已点赞的歌曲，以及 Spotify 目录"
+            "value": "你保存的专辑、播放列表、喜欢的歌曲，以及 Spotify 目录"
           }
         }
       }
@@ -10729,7 +10729,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连接 Spotify 之后，这些笔记和评分会放进你的 Yoin，出现在 Now Playing、专辑剪贴簿、Memories 和回响里。"
+            "value": "连接 Spotify 之后，这些笔记和评分会放进你的 Yoin，出现在正在播放、专辑剪贴簿、Memories 和回响里。"
           }
         }
       }
@@ -10749,7 +10749,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "它们都在你的 Yoin 里：Now Playing 的笔记页、专辑剪贴簿、Memories 和回响。"
+            "value": "它们都在你的 Yoin 里：正在播放的笔记页、专辑剪贴簿、Memories 和回响。"
           }
         }
       }
@@ -10845,7 +10845,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法加载 Spotify 的播放队列"
+            "value": "无法加载 Spotify 的队列"
           }
         }
       }
@@ -10925,7 +10925,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法关注该艺人"
+            "value": "无法关注这位艺术家"
           }
         }
       }
@@ -10935,7 +10935,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法取消关注该艺人"
+            "value": "无法取消关注这位艺术家"
           }
         }
       }
@@ -10955,7 +10955,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法载入全部已点赞的歌曲"
+            "value": "无法载入全部喜欢的歌曲"
           }
         }
       }
@@ -10995,7 +10995,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这个 Spotify 账号不在应用的用户名单里。请在 developer.spotify.com 的 User Management 中添加，然后重新登录。"
+            "value": "这个 Spotify 账号尚未加入允许名单。请前往 developer.spotify.com 的「用户管理（User Management）」添加该账号后重新登录。"
           }
         }
       }
@@ -11215,7 +11215,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "粘贴第二个用于 Spotify App Remote 的重定向 URI，然后点击 Add。"
+            "value": "粘贴第二条用于连接 Spotify 播放控制的回跳地址（App Remote Redirect URI），然后点按「Add」添加。"
           }
         }
       }
@@ -11395,7 +11395,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "CloudKit  Apple 设备"
+            "value": "iCloud 云同步（Apple 设备）"
           }
         }
       }
@@ -11885,7 +11885,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@”现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的云端副本和其他设备仍保留旧数据。"
+            "value": "「%@」现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的云端副本和其他设备仍保留旧数据。"
           }
         }
       }
@@ -11915,7 +11915,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "保存在你自己的 iCloud 私有数据库（CloudKit）中，在你的 Apple 设备间同步。受 Apple 账号保护，并计入你的 iCloud 存储空间。"
+            "value": "保存在你私人的 iCloud 云端空间中，仅在你的 Apple 设备间同步。受 Apple 账号保护，并计入你的 iCloud 存储空间。"
           }
         }
       }
@@ -12125,7 +12125,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "歌曲与艺人名"
+            "value": "歌曲与艺术家名"
           }
         }
       }
@@ -12267,7 +12267,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "乐评"
+            "value": "评论"
           }
         }
       }
@@ -12419,7 +12419,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在进行，请稍候"
+            "value": "正在处理，请稍候"
           }
         }
       }
@@ -12635,7 +12635,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "每张专辑对应一份 Markdown，含评分、乐评与笔记"
+            "value": "每张专辑对应一份 Markdown，含评分、评论与笔记"
           }
         }
       }
@@ -13355,7 +13355,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "乐评双向保留"
+            "value": "评论双向保留"
           }
         }
       }
@@ -13661,7 +13661,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "乐评"
+            "value": "评论"
           }
         }
       }
@@ -13967,7 +13967,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld 条专辑评分与乐评"
+            "value": "%lld 条专辑评分与评论"
           }
         }
       }
@@ -14345,7 +14345,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "专辑评分与乐评：共 %1$lld 张，已匹配 %2$lld 张，其余 %3$lld 张保留在 %4$@。"
+            "value": "专辑评分与评论：共 %1$lld 张，已匹配 %2$lld 张，其余 %3$lld 张保留在 %4$@。"
           }
         }
       }
@@ -14867,7 +14867,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "乐评合并保留"
+            "value": "评论合并保留"
           }
         }
       }
@@ -15119,7 +15119,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "优先按 ISRC 匹配，其次按歌名、艺人与时长；待确认项由你核对，未匹配项保留在 %1$@。"
+            "value": "优先按国际曲目编码（ISRC）精确匹配，其次按歌名、艺术家与时长匹配；不确定的曲目会由你确认，未匹配的仍保留在 %1$@。"
           }
         }
       }
@@ -15155,7 +15155,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "目录曲目直接复制；仅限原资料库的私有曲目将按歌名与艺人重新匹配。"
+            "value": "目录曲目直接复制；仅限原资料库的私有曲目将按歌名与艺术家重新匹配。"
           }
         }
       }
@@ -15371,7 +15371,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "专辑评分与乐评"
+            "value": "专辑评分与评论"
           }
         }
       }
@@ -15731,7 +15731,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将笔记、评分与乐评复制到另一个账号，原数据保留"
+            "value": "将笔记、评分与评论复制到另一个账号，原数据保留"
           }
         }
       }
@@ -15893,7 +15893,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将复制的内容"
+            "value": "待复制的内容"
           }
         }
       }
@@ -17237,7 +17237,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "乐评"
+            "value": "评论"
           }
         }
       }
@@ -17996,7 +17996,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "歌名、专辑或歌手"
+            "value": "歌名、专辑或艺术家"
           }
         }
       }
@@ -18248,7 +18248,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未找到匹配艺人"
+            "value": "未找到匹配艺术家"
           }
         }
       }
@@ -18266,7 +18266,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "仅分享歌名与歌手"
+            "value": "仅分享歌名与艺术家"
           }
         }
       }
@@ -20086,7 +20086,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有叫“%@”的播放列表。"
+            "value": "没有叫「%@」的播放列表。"
           }
         }
       }
@@ -20356,7 +20356,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "识别歌曲"
+            "value": "听歌识曲"
           }
         }
       }
@@ -20590,7 +20590,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "识别歌曲时，Yoin 会听最多 %lld 秒，Apple 的 ShazamKit 只用声音的特征来匹配，录音不会被保存。"
+            "value": "听歌识曲时，Yoin 会听最多 %lld 秒，Apple 的 ShazamKit 只用声音的特征来匹配，录音不会被保存。"
           }
         }
       }
@@ -20644,7 +20644,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "识别歌曲需要使用麦克风。"
+            "value": "听歌识曲需要使用麦克风。"
           }
         }
       }
@@ -20679,7 +20679,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "歌单"
+            "value": "播放列表"
           }
         }
       }
@@ -20696,7 +20696,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "艺人"
+            "value": "艺术家"
           }
         }
       }
@@ -21113,7 +21113,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "搜索歌曲名或艺人"
+            "value": "搜索歌曲名或艺术家"
           }
         }
       }
@@ -21249,7 +21249,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "全部互换歌名和歌手"
+            "value": "全部互换歌名和艺术家"
           }
         }
       }
@@ -21266,7 +21266,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "互换歌名和歌手"
+            "value": "互换歌名和艺术家"
           }
         }
       }
@@ -21283,7 +21283,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没写歌手"
+            "value": "未填写艺术家"
           }
         }
       }
@@ -21720,7 +21720,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "歌手"
+            "value": "艺术家"
           }
         }
       }
@@ -22374,7 +22374,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "乐评"
+            "value": "评论"
           }
         }
       }
@@ -22561,7 +22561,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "搜索笔记、乐评或歌名"
+            "value": "搜索笔记、评论或歌名"
           }
         }
       }
@@ -22629,7 +22629,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "专辑评分与乐评"
+            "value": "专辑评分与评论"
           }
         }
       }
@@ -23085,7 +23085,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld 条专辑评分与乐评"
+            "value": "%lld 条专辑评分与评论"
           }
         }
       }

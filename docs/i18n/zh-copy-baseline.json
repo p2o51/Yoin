@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "rulesVersion": "1.0.0",
+  "description": "Incremental legacy baseline for Simplified Chinese copy guardrail. Entries here represent pre-existing violations locked on main; do NOT add new violations here — remove entries as legacy strings are fixed.",
+  "entries": []
+}
