@@ -40,7 +40,7 @@ class SubsonicMapper(private val urls: SubsonicUrls) {
 
     fun playlist(p: PlaylistSummary) = LibraryItem(
         id = p.id, kind = ItemKind.PLAYLIST, source = DesktopSource.SUBSONIC, title = p.name,
-        subtitle = p.owner, coverUrl = urls.cover(p.coverArtId, COVER_PX), coverRef = p.coverArtId,
+        subtitle = p.owner, coverUrl = p.coverArtId?.let { urls.cover(it, COVER_PX) }, coverRef = p.coverArtId,
         songCount = p.songCount, durationSec = p.durationSec, addedAt = p.created, updatedAt = p.changed,
         editable = p.canWrite,
     )

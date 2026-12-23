@@ -180,16 +180,18 @@ enum WidgetTone {
 /// with the rest of the widget in tinted mode, never drawn over.
 struct WidgetCover: View {
     var file: String?
+    /// A playlist's letter cover, for when it has no [file].
+    var letter: WidgetSnapshot.LetterCover? = nil
     var size: CGFloat
     var radius: CGFloat = 6
     var placeholder: Color = Color(.tertiarySystemFill)
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Group {
             if let colors = WidgetSample.coverColors(file) {
                 LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-            } else if let url = file?.hasPrefix("/") == true ? URL(fileURLWithPath: file!) : WidgetStore.cover(file),
-                      let image = UIImage(contentsOfFile: url.path) {
+            } else if let image = image(file) ?? letter.flatMap({ image(scheme == .dark ? $0.fileDark : $0.file) }) {
                 Image(uiImage: image)
                     .resizable()
                     .widgetAccentedRenderingMode(.accentedDesaturated)
@@ -205,6 +207,11 @@ struct WidgetCover: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
+
+    private func image(_ file: String?) -> UIImage? {
+        guard let url = file?.hasPrefix("/") == true ? URL(fileURLWithPath: file!) : WidgetStore.cover(file) else { return nil }
+        return UIImage(contentsOfFile: url.path)
     }
 }
 

@@ -3,6 +3,7 @@ package com.gpo.yoin.desktop.data
 import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.shared.data.model.AlbumInfo
 import com.gpo.yoin.shared.data.model.MediaRef
+import com.gpo.yoin.shared.data.model.PlaylistSummary
 import com.gpo.yoin.shared.data.model.SongAudio
 import com.gpo.yoin.shared.data.model.SongInfo
 import kotlinx.serialization.json.Json
@@ -111,6 +112,21 @@ class MappingTest {
         assertEquals(ItemKind.PLAYLIST, item("playlists")!!.kind)
         assertEquals(ItemKind.ARTIST, item("artists")!!.kind)
         assertNull(item("stations"))
+    }
+
+    /** An empty playlist has no cover (its getCoverArt is a stock picture): it wears its letter cover instead. */
+    @Test
+    fun subsonicPlaylistWithNoCoverKeepsOnlyItsName() {
+        fun playlist(cover: String?) = map.playlist(
+            PlaylistSummary(
+                ref = MediaRef("subsonic", "pl"), id = "pl", name = "night", owner = "me", isPublic = false, comment = null,
+                coverArtId = cover, songCount = 0, durationSec = 0, created = null, changed = null, canWrite = true, ownedByMe = true,
+            ),
+        )
+        assertNull(playlist(null).coverUrl)
+        assertNull(playlist(null).coverRef)
+        assertEquals("night", playlist(null).letterName)
+        assertEquals("https://h/rest/getCoverArt.view?id=pl&size=600&u=u&t=T&s=S", playlist("pl").coverUrl)
     }
 
     @Test

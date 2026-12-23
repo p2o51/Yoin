@@ -56,7 +56,7 @@ enum AlbumSpectrum {
 
     @MainActor
     static func entry(for album: Album, allowSyncMock: Bool = false) -> Entry {
-        if let cover = album.palette.cover {
+        if let cover = album.palette.cover, !album.palette.showsLetter {
             if let hit = coverCache[cover.key] { return hit }
             let slot = self.slot(for: cover.key)
             if let ready = slot.entry { return ready }
@@ -65,12 +65,12 @@ enum AlbumSpectrum {
             }
             return fallbackEntry
         }
-        if let hit = cache[album.id] { return hit }
-        let key = mockKey(for: album.id)
+        if let hit = cache[cacheId(album)] { return hit }
+        let key = mockKey(for: cacheId(album))
         let slot = self.slot(for: key)
         if let ready = slot.entry { return ready }
         if allowSyncMock, let cg = renderMockCGImage(for: album), let built = extractEntry(from: cg, count: strips) {
-            storeMock(built, for: album.id, key: key)
+            storeMock(built, for: cacheId(album), key: key)
             return built
         }
         scheduleMockExtraction(for: album)
@@ -79,7 +79,7 @@ enum AlbumSpectrum {
 
     @MainActor
     static func prepare(for album: Album) async {
-        if let cover = album.palette.cover {
+        if let cover = album.palette.cover, !album.palette.showsLetter {
             if coverCache[cover.key] != nil { return }
             if CoverArtwork.shared.image(cover) == nil {
                 await CoverArtwork.shared.load(cover)
@@ -90,9 +90,17 @@ enum AlbumSpectrum {
             await inFlight[cover.key]?.value
             return
         }
-        if cache[album.id] != nil { return }
+        if cache[cacheId(album)] != nil { return }
         scheduleMockExtraction(for: album)
-        await inFlight[mockKey(for: album.id)]?.value
+        await inFlight[mockKey(for: cacheId(album))]?.value
+    }
+
+    /// The rendered covers' key: the album's, or for a letter cover what it looks like (its letter, in the app's
+    /// colors), so a rename or a new accent makes it anew.
+    @MainActor
+    private static func cacheId(_ album: Album) -> MediaId {
+        guard album.palette.showsLetter, let name = album.palette.letterName else { return album.id }
+        return MediaId(provider: "letter", rawId: "\(LetterCover.letter(name)):\(album.palette.seedArgb)")
     }
 
     @MainActor
@@ -123,23 +131,26 @@ enum AlbumSpectrum {
 
     @MainActor
     private static func scheduleMockExtraction(for album: Album) {
-        let key = mockKey(for: album.id)
-        guard inFlight[key] == nil, cache[album.id] == nil else { return }
+        let key = mockKey(for: cacheId(album))
+        guard inFlight[key] == nil, cache[cacheId(album)] == nil else { return }
         let count = strips
         let task = Task { @MainActor in
             defer { inFlight.removeValue(forKey: key) }
-            guard cache[album.id] == nil, let cg = renderMockCGImage(for: album) else { return }
+            guard cache[cacheId(album)] == nil, let cg = renderMockCGImage(for: album) else { return }
             let built = await Task.detached(priority: .userInitiated) {
                 extractEntry(from: cg, count: count)
             }.value
             guard let built else { return }
-            storeMock(built, for: album.id, key: key)
+            storeMock(built, for: cacheId(album), key: key)
         }
         inFlight[key] = task
     }
 
     @MainActor
     private static func renderMockCGImage(for album: Album) -> CGImage? {
+        if album.palette.showsLetter, let name = album.palette.letterName {
+            return LetterCover.image(name, dark: false, side: CGFloat(strips))?.cgImage
+        }
         let renderer = ImageRenderer(content: CoverArt(palette: album.palette, cornerRadius: 0, seed: album.seed)
             .frame(width: CGFloat(strips), height: CGFloat(strips)))
         renderer.scale = 1

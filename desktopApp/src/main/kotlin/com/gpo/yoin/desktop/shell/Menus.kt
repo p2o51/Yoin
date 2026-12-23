@@ -250,7 +250,10 @@ fun itemMenu(
     fun playAll(shuffle: Boolean) = scope.launch { app.playItem(item, shuffle) }
     return MenuSpec(
         at,
-        MenuHeader(item.coverUrl, item.title, listOfNotNull(kindLabel, item.subtitle).joinToString(" · "), round = item.kind == ItemKind.ARTIST),
+        MenuHeader(
+            item.coverUrl, item.title, listOfNotNull(kindLabel, item.subtitle).joinToString(" · "), round = item.kind == ItemKind.ARTIST,
+            letterName = item.letterName,
+        ),
         listOfNotNull(
             pageActions.takeIf { it.isNotEmpty() },
             if (withPlay) {
