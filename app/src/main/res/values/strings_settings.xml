@@ -43,8 +43,6 @@
     <string name="settings_account_scope_apple">Song and artist names</string>
     <string name="settings_account_scope_spotify">Connection and devices</string>
     <string name="settings_account_pill_manage">Settings ›</string>
-    <string name="home_tip_settings_regrouped_title">Settings, reorganized</string>
-    <string name="home_tip_settings_regrouped">Scroll edge and corners are in Appearance; NeoDB and backups are in Sync and backups</string>
     <string name="settings_about_name" translatable="false">Yoin</string>
     <string name="settings_about_version">Version %1$s</string>
     <string name="settings_about_website">Website</string>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- DRAFT copy, 2026-12-23: waiting for Gemini's final wording. -->
+    <string name="home_tip_ask_attach_title">Ask about the lyrics or your notes</string>
+    <string name="home_tip_ask_attach">On the About page in Now Playing, open the Ask card and tap @ to attach the lyrics or your notes</string>
+    <string name="home_tip_memory_ledger_title">All Memories</string>
+    <string name="home_tip_memory_ledger">Tap All Memories on Home for a deck of cards per month; tap a deck to open it, swipe up card by card, and pull past the last one to fold it</string>
+    <string name="home_tip_labs_title">Yoin Labs</string>
+    <string name="home_tip_labs">Try Yoin Blend, Lyric Cards and more in Settings › Yoin Labs; the Sing and Gemini Nano models download there too</string>
+    <string name="home_tip_cloud_export_transfer_title">Export and transfer Memories</string>
+    <string name="home_tip_cloud_export_transfer">In Settings › Sync and backups › Cloud sync, download all your data anytime or move your Memories to another account</string>
+</resources>

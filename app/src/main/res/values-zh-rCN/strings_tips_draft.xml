@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- DRAFT copy, 2026-12-23: waiting for Gemini's final wording. -->
+    <string name="home_tip_ask_attach_title">提问时附上歌词或笔记</string>
+    <string name="home_tip_ask_attach">在正在播放的「关于」页点开提问卡片，点 @，就能把歌词或你的笔记附在问题里</string>
+    <string name="home_tip_memory_ledger_title">全部 Memories</string>
+    <string name="home_tip_memory_ledger">点首页的「全部 Memories」，卡片按月叠好；点一叠展开，上滑逐张看，滑过最后一张松手收起</string>
+    <string name="home_tip_labs_title">Yoin Labs</string>
+    <string name="home_tip_labs">在设置 › Yoin Labs 可以试用 Yoin Blend、歌词卡片等实验功能，唱歌和 Gemini Nano 的模型也在这里下载</string>
+    <string name="home_tip_cloud_export_transfer_title">导出与转移 Memories</string>
+    <string name="home_tip_cloud_export_transfer">在设置 › 同步与备份 › 云同步里，可随时下载全部数据，也能把 Memories 转给另一个账号</string>
+</resources>

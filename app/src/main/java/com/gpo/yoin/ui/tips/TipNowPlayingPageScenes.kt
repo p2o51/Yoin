@@ -46,6 +46,8 @@ import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.shared.sing.SingGainCurve
 import com.gpo.yoin.player.sing.SingMode
 import com.gpo.yoin.player.sing.VocalLevel
+import com.gpo.yoin.ui.nowplaying.AboutUiState
+import com.gpo.yoin.ui.nowplaying.AskBarState
 import com.gpo.yoin.ui.nowplaying.LocalNowPlayingSing
 import com.gpo.yoin.ui.nowplaying.NowPlayingDetailPage
 import com.gpo.yoin.ui.nowplaying.NowPlayingScreen
@@ -129,6 +131,10 @@ internal fun DemoNowPlayingScreen(
     detailPage: NowPlayingDetailPage,
     notes: List<SongNote> = emptyList(),
     modifier: Modifier = Modifier,
+    about: AboutUiState = AboutUiState.Idle,
+    ask: AskBarState = AskBarState.Idle,
+    onAskFocus: () -> Unit = {},
+    onAskCollapse: () -> Unit = {},
 ) {
     val album = DemoAlbums[0]
     val cover = demoCoverUrl(album)
@@ -184,6 +190,10 @@ internal fun DemoNowPlayingScreen(
             stageMode = stageMode,
             detailPage = detailPage,
             notesState = notes,
+            aboutUiState = about,
+            askState = ask,
+            onAskBarFocused = onAskFocus,
+            onAskBarCollapseRequested = onAskCollapse,
             // No demo here goes into focus. Prepared at rest, the Focus v15 stage decoded the cover, laid out
             // the lyrics and filled a pool texture on threads of its own, its frame loop running until they
             // were done: the demo's frames after it landed wherever that left them (a different hold ring and
@@ -324,7 +334,7 @@ private fun BoxScope.DemoNoteMenuSheet(
 }
 
 /** The demo song's notes, on its timeline; the second is the one held. */
-private fun demoSongNotes(): List<SongNote> = listOf(
+internal fun demoSongNotes(): List<SongNote> = listOf(
     demoSongNote("tip-n0", "Streetlights in the intro, so quiet", 14_000L), // i18n-allow: demo note words
     demoSongNote(DemoHeldNoteId, "The guitar drops out right before the chorus", 42_000L), // i18n-allow: demo note words
     demoSongNote("tip-n2", "Harbour lights, the whole way home", 96_000L), // i18n-allow: demo note words

@@ -60,6 +60,7 @@ internal fun TipIllustration(
     ) {
         when (tip) {
             HomeBubbleTip.Inbox -> InboxDemo(playing)
+            HomeBubbleTip.AskAttach -> AskAttachDemo(playing)
             HomeBubbleTip.DesktopAlbumClicks -> DesktopAlbumClicksDemo(playing)
             HomeBubbleTip.MagicSharing -> MagicSharingDemo(playing)
             HomeBubbleTip.LibraryCollection -> LibraryCollectionDemo(playing)
@@ -87,7 +88,6 @@ internal fun TipIllustration(
             HomeBubbleTip.ContinueOn -> ContinueOnDemo(playing)
             HomeBubbleTip.SpotifyElsewhere -> SpotifyElsewhereDemo(playing)
             HomeBubbleTip.Labs -> LabsDemo(playing)
-            HomeBubbleTip.SettingsRegrouped -> SettingsGroupsDemo(playing)
             HomeBubbleTip.LyricHighlight -> LyricHighlightDemo(playing)
             HomeBubbleTip.MemoryLedger -> MemoryLedgerDemo(playing)
             HomeBubbleTip.ScreenCorners -> ScreenCornersDemo(playing)

@@ -611,7 +611,7 @@ private val DemoAccountBox = 48.dp
 private val DemoFanItemFy = listOf(1f + 36f / 48f, 1f + 96f / 48f)
 
 @Composable
-private fun BoxScope.DemoHomePage(
+internal fun BoxScope.DemoHomePage(
     editProgress: () -> Float,
     editing: Boolean,
     onEnterEdit: () -> Unit,

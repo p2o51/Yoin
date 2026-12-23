@@ -51,6 +51,8 @@ internal enum class HomeBubbleTip(
 ) {
     // 2026-12-04: the Inbox, Library's first chip (copy: Rebecca). Android first.
     Inbox(R.string.home_tip_inbox_title, R.string.home_tip_inbox, day(2026, 12, 4), { YoinSymbols.WatchLater }),
+    // 2026-12-23: the Ask card's @ (YOI-94).
+    AskAttach(R.string.home_tip_ask_attach_title, R.string.home_tip_ask_attach, day(2026, 12, 23), { YoinSymbols.At }),
     // 2026-12-17 (D8): the desktop layout's album page, the one-time hint's words (owner's copy). After the Inbox:
     // a phone's bubble shouldn't lead with a desktop-only tip.
     DesktopAlbumClicks(R.string.desktop_album_hint_tip_title, R.string.desktop_album_hint, day(2026, 12, 17), { YoinSymbols.Computer }),
@@ -82,11 +84,10 @@ internal enum class HomeBubbleTip(
     VolumeLeveling(R.string.home_tip_volume_leveling_title, R.string.home_tip_volume_leveling, day(2026, 11, 13), { YoinSymbols.VolumeUp }),
     HomeScreenWidgets(R.string.home_tip_widgets_title, R.string.home_tip_widgets, day(2026, 11, 13), { YoinSymbols.Library }),
     LibraryRefresh(R.string.home_tip_library_refresh_title, R.string.home_tip_library_refresh, day(2026, 11, 13), { YoinSymbols.Refresh }),
-    MemoryLedger(R.string.home_tip_memory_ledger_title, R.string.home_tip_memory_ledger, day(2026, 11, 12), { YoinSymbols.Memory }),
+    MemoryLedger(R.string.home_tip_memory_ledger_title, R.string.home_tip_memory_ledger, day(2026, 12, 23), { YoinSymbols.Memory }),
     AiServices(R.string.home_tip_ai_services_title, R.string.home_tip_ai_services, day(2026, 11, 13), { YoinSymbols.Sparkle }),
-    Labs(R.string.home_tip_labs_title, R.string.home_tip_labs, day(2026, 11, 24), { YoinSymbols.Insights }),
+    Labs(R.string.home_tip_labs_title, R.string.home_tip_labs, day(2026, 12, 23), { YoinSymbols.Insights }),
     SpotifyElsewhere(R.string.home_tip_spotify_elsewhere_title, R.string.home_tip_spotify_elsewhere, day(2026, 11, 10), { YoinSymbols.MusicNote }),
-    SettingsRegrouped(R.string.home_tip_settings_regrouped_title, R.string.home_tip_settings_regrouped, day(2026, 11, 24), { YoinSymbols.Settings }),
     ContinueOn(R.string.home_tip_continue_on_title, R.string.home_tip_continue_on, day(2026, 11, 8), { YoinSymbols.Tablet }, minSdk = ContinueOnWindows.API),
     LyricHighlight(R.string.home_tip_lyric_highlight_title, R.string.home_tip_lyric_highlight, day(2026, 11, 24), { YoinSymbols.MusicNote }),
     ScreenCorners(R.string.home_tip_screen_corners_title, R.string.home_tip_screen_corners, day(2026, 11, 8), { YoinSymbols.Smartphone }),
