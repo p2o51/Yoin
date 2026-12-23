@@ -249,6 +249,9 @@ internal fun inboxAge(at: Long, now: Long): String {
     }
 }
 
+/** An Inbox playlist's name as its row shows it, for its letter cover (LetterCover.kt); null for the other kinds. */
+internal fun inboxLetterName(e: InboxEntryRecord): String? = displayTitle(e).takeIf { e.isPlaylist }
+
 internal fun kindOf(e: InboxEntryRecord): ItemKind = when {
     e.isAlbum -> ItemKind.ALBUM
     e.isPlaylist -> ItemKind.PLAYLIST
@@ -520,7 +523,7 @@ private fun inboxMenu(app: YoinApp, e: InboxEntryRecord, onOpen: () -> Unit): (a
     val canAdd = found && app.inboxCanAddToLibrary(e) && match?.inLibrary != true
     return { at ->
         MenuSpec(
-            at, MenuHeader(if (e.image != null) e.image.fileUrl else cover, title, e.artist.takeIf(String::isNotBlank)),
+            at, MenuHeader(if (e.image != null) e.image.fileUrl else cover, title, e.artist.takeIf(String::isNotBlank), letterName = inboxLetterName(e)),
             listOf(
                 listOfNotNull(
                     MenuAction(YoinSymbols.OpenInFull, labels.open, onClick = onOpen).takeIf { e.image != null || e.matchable && app.store.data.value.accounts.size > 1 },
@@ -786,7 +789,7 @@ private fun InboxOpenedRow(app: YoinApp, e: InboxEntryRecord, onFold: () -> Unit
     ) {
         Row(Modifier.fillMaxWidth().desktopClickable(indication = null, onClick = onFold).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(if (goesToPage) Modifier.desktopClickable(indication = null, onClickLabel = title) { app.inboxOpen(e) } else Modifier) {
-                BackdropArtwork(cover, kindOf(e), size = 72.dp)
+                BackdropArtwork(cover, kindOf(e), size = 72.dp, letterName = inboxLetterName(e))
             }
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -874,7 +877,7 @@ private fun ArchivedHeader() {
 private fun ArchivedRow(app: YoinApp, e: InboxEntryRecord, modifier: Modifier) {
     val c = MaterialTheme.colorScheme
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        BackdropArtwork(inboxCover(app, e), kindOf(e), size = 48.dp)
+        BackdropArtwork(inboxCover(app, e), kindOf(e), size = 48.dp, letterName = inboxLetterName(e))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(displayTitle(e), style = MaterialTheme.typography.titleSmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val (first, second) = inboxByline(e)

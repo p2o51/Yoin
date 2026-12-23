@@ -29,6 +29,34 @@ void main() {
     expect(monogramOf('🎵'), '');
   });
 
+  test('should_takeAndroidsLetter_when_monogramOfAnyName', () {
+    // AccountIdentityTest.kt's vectors, plus Java's isLetterOrDigit / toTitleCase edges.
+    const android = {
+      'demo @ demo.navidrome.org': 'D',
+      '  @home': 'H',
+      '陈的 Spotify': '陈',
+      '#7 server': '7',
+      'élodie': 'É',
+      '🎧 Chen': 'C',
+      'ßeta': 'ß',
+      '「夜」行': '夜',
+      'あさ': 'あ',
+      '한강': '한',
+      '𠮷野家': '𠮷',
+      '①②③ mix': 'M', // enclosed numbers are not digits
+      'Ⅷ': '',
+      'ǆungla': 'ǅ',
+      '': '',
+      '  ': '',
+      '🎧🎶': '',
+      ' · ': '',
+    };
+    expect({for (final name in android.keys) name: monogramOf(name)}, android);
+    expect(monogramOf('Spotify · 31xyz', 'Spotify'), '3');
+    expect(monogramOf('Apple Music', 'Apple Music'), 'A');
+    expect(monogramOf('Chen', 'Spotify'), 'C');
+  });
+
   test('should_dropRepeatedParts_when_buildingServiceLine', () {
     expect(serviceLine('Subsonic', 'gpo', 'home.test'), (kind: 'Subsonic', detail: 'home.test'));
     expect(serviceLine('Subsonic', 'home.test', 'home.test'), (kind: 'Subsonic', detail: null));

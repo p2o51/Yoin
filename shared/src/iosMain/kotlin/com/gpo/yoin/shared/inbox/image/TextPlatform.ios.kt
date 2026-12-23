@@ -2,6 +2,7 @@ package com.gpo.yoin.shared.inbox.image
 
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
+import platform.Foundation.NSCharacterSet
 import platform.Foundation.NSMakeRange
 import platform.Foundation.NSString
 import platform.Foundation.NSStringEnumerationByWords
@@ -18,8 +19,13 @@ internal actual fun scriptOf(codePoint: Int): TextScript = when (codePoint) {
     else -> TextScript.Other
 }
 
-internal actual fun isLetterOrDigitCodePoint(codePoint: Int): Boolean =
-    if (codePoint < 0x10000) codePoint.toChar().isLetterOrDigit() else scriptOf(codePoint) == TextScript.Han
+// Past the BMP Kotlin/Native has no categories: Foundation's letters (L* and M*) less the marks, and its decimal digits.
+internal actual fun isLetterOrDigitCodePoint(codePoint: Int): Boolean {
+    if (codePoint < 0x10000) return codePoint.toChar().isLetterOrDigit()
+    val c = codePoint.toUInt()
+    return NSCharacterSet.decimalDigitCharacterSet.longCharacterIsMember(c) ||
+        (NSCharacterSet.letterCharacterSet.longCharacterIsMember(c) && !NSCharacterSet.nonBaseCharacterSet.longCharacterIsMember(c))
+}
 
 internal actual fun isDigitCodePoint(codePoint: Int): Boolean = codePoint < 0x10000 && codePoint.toChar().isDigit()
 

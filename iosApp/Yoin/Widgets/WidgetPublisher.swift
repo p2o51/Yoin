@@ -318,10 +318,32 @@ final class WidgetPublisher {
             used.insert(name)
             return name
         }
+        /// A playlist's letter cover as PNGs, light and dark (the letter's, so playlists share them).
+        func letterCover(_ name: String) async -> WidgetSnapshot.LetterCover? {
+            func png(dark: Bool) async -> String? {
+                let file = Self.letterCoverName(name, dark: dark)
+                if !existingFiles.contains(file) {
+                    guard !Task.isCancelled, let image = Self.letterCoverImage(name, dark: dark) else { return nil }
+                    let url = covers.appendingPathComponent(file)
+                    let wrote = await Task.detached(priority: .utility) { () -> Bool in
+                        guard let data = image.pngData() else { return false }
+                        try? FileManager.default.createDirectory(at: covers, withIntermediateDirectories: true)
+                        return (try? data.write(to: url, options: .atomic)) != nil
+                    }.value
+                    guard wrote else { return nil }
+                    existingFiles.insert(file)
+                }
+                used.insert(file)
+                return file
+            }
+            guard let light = await png(dark: false), let dark = await png(dark: true) else { return nil }
+            return Self.letterCover(name, file: light, fileDark: dark)
+        }
         var play: [WidgetSnapshot.Play] = []
         for s in input.play {
             var item = s.item
             item.cover = await file(s.cover)
+            if item.entity == .playlist, item.cover == nil { item.letterCover = await letterCover(item.title) }
             play.append(item)
         }
         var memories: [WidgetSnapshot.Memory] = []
@@ -340,6 +362,7 @@ final class WidgetPublisher {
             var r = p.resume
             r.cover = await file(p.resumeCover)
             if r.entity == .playlist { r.trackAlbumCover = p.nowCover == p.resumeCover ? r.cover : await file(p.nowCover) }
+            if r.entity == .playlist, r.cover == nil { r.letterCover = await letterCover(r.title) }
             var n = p.now
             n.cover = p.nowCover == p.resumeCover ? r.cover : await file(p.nowCover)
             resume = r
@@ -354,6 +377,9 @@ final class WidgetPublisher {
             }
             resume?.cover = keep(kept.cover)
             resume?.trackAlbumCover = keep(kept.resume.trackAlbumCover)
+            if let letter = kept.resume.letterCover, keep(letter.file) == nil || keep(letter.fileDark) == nil {
+                resume?.letterCover = nil
+            }
         }
         guard !Task.isCancelled else { return }
         let snapshot = WidgetSnapshot(account: input.account, play: play, memories: memories, neutral: Self.neutral(),
@@ -405,6 +431,30 @@ final class WidgetPublisher {
     static func emblemPNG(_ e: Emblem, palette: CoverPalette, dark: Bool) -> Data? {
         guard let cg = emblemCGImage(e, palette: palette, dark: dark) else { return nil }
         return UIImage(cgImage: cg, scale: 3, orientation: .up).pngData()
+    }
+
+    // MARK: Letter covers
+
+    /// The letter cover [name] wears on the widgets, in Yoin's brand scheme as their neutrals are.
+    static func letterCover(_ name: String, file: String, fileDark: String) -> WidgetSnapshot.LetterCover {
+        func backdrop(_ dark: Bool) -> UInt32 {
+            argb(UIColor(LetterCover.colors(LetterCover.letter(name), scheme: .brand(dark: dark)).backdrop))
+        }
+        return .init(file: file, fileDark: fileDark, backdrop: backdrop(false), backdropDark: backdrop(true))
+    }
+
+    /// A letter cover's file: its letter hashed.
+    static func letterCoverName(_ name: String, dark: Bool) -> String {
+        let digest = SHA256.hash(data: Data("\(LetterCover.letter(name))|\(dark ? "d" : "l")".utf8))
+        return "letter-" + digest.prefix(10).map { String(format: "%02x", $0) }.joined() + ".png"
+    }
+
+    static func letterCoverImage(_ name: String, dark: Bool) -> UIImage? {
+        let renderer = ImageRenderer(content: LetterCoverFace(name: name, scheme: .brand(dark: dark))
+            .frame(width: coverPixels, height: coverPixels))
+        renderer.scale = 1
+        renderer.isOpaque = true
+        return renderer.uiImage
     }
 
     nonisolated private static func thumbnail(_ image: UIImage, maxPixels: CGFloat) -> UIImage? {

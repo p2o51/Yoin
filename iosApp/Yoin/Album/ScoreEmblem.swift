@@ -399,7 +399,7 @@ struct ScoreEmblem: View {
 extension CoverSeed {
     /// Seed color for a palette (renders the mock cover through Palette; server covers use `palette.a` directly).
     @MainActor static func seed(for palette: CoverPalette) -> Color {
-        if palette.cover != nil { return palette.a }
+        if palette.cover != nil || palette.letterName != nil { return palette.a }
         let album = MockLibrary.allAlbums.first { $0.palette == palette }
         return album.map { CoverSeed.seed(for: $0) } ?? palette.a
     }

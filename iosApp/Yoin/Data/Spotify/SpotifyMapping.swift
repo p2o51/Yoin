@@ -16,10 +16,10 @@ enum SpotifyMapping {
         return url
     }
 
-    static func palette(_ images: [SpotifyDTO.Image]?, key: String) -> CoverPalette {
+    static func palette(_ images: [SpotifyDTO.Image]?, key: String, letterName: String? = nil) -> CoverPalette {
         let ref = imageURL(images).map(CoverRef.init(url:))
         let (a, b, c) = SubsonicMapping.placeholder(ref?.key ?? key)
-        return CoverPalette(a: a, b: b, c: c, cover: ref)
+        return CoverPalette(a: a, b: b, c: c, cover: ref, letterName: letterName)
     }
 
     /// "2019-05-24" / "2019-05" / "2019" → 2019; 0 when unknown.
@@ -202,7 +202,7 @@ enum SpotifyMapping {
         let count = p.entries?.total
         return LibraryItem(id: MediaId(provider: provider, rawId: p.id), kind: .playlist, title: p.name ?? "",
                            subtitle: playlistSubtitle(count),
-                           palette: palette(p.images, key: p.id), count: count,
+                           palette: palette(p.images, key: p.id, letterName: p.name ?? ""), count: count,
                            owner: owner(p).isEmpty ? nil : owner(p), ownedByMe: SpotifySource.owned(p, by: me))
     }
 
@@ -220,7 +220,7 @@ enum SpotifyMapping {
         // Every occurrence (Codex N12): a playlist may hold a song twice; its rows key by position.
         var info = PlaylistInfo(id: MediaId(provider: provider, rawId: p.id), title: p.name ?? "", owner: owner(p),
                                 isPublic: p.public, description: plainText(p.description),
-                                palette: palette(p.images, key: p.id),
+                                palette: palette(p.images, key: p.id, letterName: p.name ?? ""),
                                 entries: tracks.enumerated().compactMap { i, t in entry(t, index: i, saved: saved) })
         info.songCount = p.entries?.total
         return info

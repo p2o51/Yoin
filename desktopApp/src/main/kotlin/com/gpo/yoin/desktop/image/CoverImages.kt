@@ -27,7 +27,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.ported.component.LetterCoverFace
+import com.gpo.yoin.desktop.ported.component.rememberLetterCoverColors
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
+import com.gpo.yoin.shared.library.YoinMonogram
 import com.gpo.yoin.shared.palette.Palette
 import com.gpo.yoin.symbols.YoinSymbols
 import java.net.URI
@@ -442,7 +445,8 @@ fun rememberCoverSeed(url: String?): Int? {
 /**
  * A cover (or artist photo) clipped to [shape]: paints synchronously on frame 0 from any cached bucket (upgrading
  * quietly when a sharper bucket finishes), or shows a tonal placeholder with [fallbackIcon] and fades in on the
- * effects spring for a cold cover.
+ * effects spring for a cold cover. [letterName], a playlist's name: with no artwork, or when it fails to load, its
+ * letter cover (LetterCover.kt) stands in for the icon, which is then drawn only for a name with no letter.
  */
 @Composable
 fun CoverImage(
@@ -452,6 +456,7 @@ fun CoverImage(
     requestSize: Dp = 300.dp,
     fallbackIcon: ImageVector = YoinSymbols.MusicNote,
     contentDescription: String? = null,
+    letterName: String? = null,
 ) {
     val px = with(LocalDensity.current) { requestSize.roundToPx() }.coerceIn(48, 1200)
     val bucket = CoverImages.bucketPx(px)
@@ -459,10 +464,11 @@ fun CoverImage(
     val initial = remember(url, bucket) { url?.let { CoverImages.cachedOrBest(it, bucket) } }
     var bitmap by remember(url, bucket) { mutableStateOf(initial?.first) }
     val startedWarm = initial != null
+    var failed by remember(url, bucket) { mutableStateOf(false) }
     LaunchedEffect(url, bucket) {
         if (url != null && initial?.second != true) {
             val loaded = CoverImages.load(url, bucket)
-            if (loaded != null) bitmap = loaded
+            if (loaded != null) bitmap = loaded else failed = true
         }
     }
     val shown = if (startedWarm) {
@@ -472,7 +478,14 @@ fun CoverImage(
         animated
     }
     Box(modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-        if (bitmap == null || shown < 1f) {
+        if (letterName != null && bitmap == null && (failed || rawUrl.isNullOrBlank())) {
+            val colors = rememberLetterCoverColors(letterName)
+            LetterCoverFace(
+                letter = remember(letterName) { YoinMonogram.of(letterName) },
+                face = colors.face, ink = colors.ink, glyph = fallbackIcon,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (bitmap == null || shown < 1f) {
             Icon(
                 fallbackIcon,
                 contentDescription = null,

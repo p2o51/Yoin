@@ -14,6 +14,10 @@ export interface PlayCardEntry {
   title: string;
   subtitle: string;
   image: string;
+  /** A playlist's letter cover for when there is no image (Dart monogramOf): its letter ('' = none)… */
+  letter: string;
+  /** …and which container it sits on (LetterCoverTokens.tone); -1 = no letter cover (an album). */
+  tone: number;
 }
 
 /**
@@ -42,6 +46,9 @@ export interface PlayCardGlyphs {
   pauseDark: string;
   nextLight: string;
   nextDark: string;
+  /** The letter cover's symbol when a playlist's name has no letter. */
+  playlistLight: string;
+  playlistDark: string;
 }
 
 /** What Dart published, as kept on disk (cards/play.json). */
@@ -59,6 +66,8 @@ export interface PlayPublishItem {
   title: string;
   subtitle: string;
   cover: Uint8Array | null;
+  letter: string;
+  tone: number;
 }
 
 /** The incoming hero from Dart. */
@@ -278,7 +287,8 @@ export class CardStore {
 
   private static playImages(saved: PlaySaved): string[] {
     const g = saved.glyphs;
-    const names = [g.playLight, g.playDark, g.pauseLight, g.pauseDark, g.nextLight, g.nextDark];
+    const names = [g.playLight, g.playDark, g.pauseLight, g.pauseDark, g.nextLight, g.nextDark,
+      g.playlistLight ?? '', g.playlistDark ?? ''];
     saved.items.forEach((e: PlayCardEntry) => names.push(e.image));
     if (saved.hero !== null) {
       names.push(saved.hero.image, saved.hero.albumImage);
@@ -299,7 +309,7 @@ export class CardStore {
     items.forEach((item: PlayPublishItem, i: number) => {
       entries.push({
         entity: item.entity, id: item.id, title: item.title, subtitle: item.subtitle,
-        image: CardStore.image(dir, `cover_${rev}_${i}`, item.cover)
+        image: CardStore.image(dir, `cover_${rev}_${i}`, item.cover), letter: item.letter, tone: item.tone
       });
     });
     let savedHero: PlayCardHero | null = null;
@@ -318,7 +328,8 @@ export class CardStore {
       hero: savedHero,
       glyphs: {
         playLight: glyph('playLight'), playDark: glyph('playDark'), pauseLight: glyph('pauseLight'),
-        pauseDark: glyph('pauseDark'), nextLight: glyph('nextLight'), nextDark: glyph('nextDark')
+        pauseDark: glyph('pauseDark'), nextLight: glyph('nextLight'), nextDark: glyph('nextDark'),
+        playlistLight: glyph('playlistLight'), playlistDark: glyph('playlistDark')
       }
     };
     CardStore.writeJson(`${dir}/play.json`, saved);
@@ -548,12 +559,17 @@ export class CardStore {
       }
       saved.items.filter((item: PlayCardEntry) => hero === null || item.id !== hero.id).slice(0, recents)
         .forEach((item: PlayCardEntry) => {
-          items.push({ entity: item.entity, id: item.id, title: item.title, subtitle: item.subtitle, image: open(item.image) });
+          // play.json written before letter covers has neither letter nor tone.
+          items.push({
+            entity: item.entity, id: item.id, title: item.title, subtitle: item.subtitle, image: open(item.image),
+            letter: item.letter ?? '', tone: item.tone ?? -1
+          });
         });
       const g = saved.glyphs;
       glyphs = {
         playLight: open(g.playLight), playDark: open(g.playDark), pauseLight: open(g.pauseLight),
-        pauseDark: open(g.pauseDark), nextLight: open(g.nextLight), nextDark: open(g.nextDark)
+        pauseDark: open(g.pauseDark), nextLight: open(g.nextLight), nextDark: open(g.nextDark),
+        playlistLight: open(g.playlistLight), playlistDark: open(g.playlistDark)
       };
     }
     const data: Record<string, Object> = {

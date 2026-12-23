@@ -6,14 +6,14 @@ These are single-file HTML prototypes of the Yoin Android app, one page per file
 
 Each page has a switcher bar with three widths (Phone 412, Tablet 800 = Medium, Landscape 1280 = Expanded), Dark/Light, EN/中文 (the app's own `values-zh-rCN` words where a component wraps them in `loc()`), Demo/Real catalogue, and the page's own states.
 
-**Catalogues.** `catalog=demo` (default) is the demo account: fictional artists, SVG covers, everything inline, so a page stays one file under Notion's 200 KiB. `catalog=real` (`src/base/catalog-real.js`) is the owner's library that yoin-site's figures have always shown, with its real covers: Weyes Blood's *Titanic Rising* (running order and lengths from NetEase / QQ Music / LRCLIB, released April 5, 2019), 伊能静《关不住》, 苏打绿, Tuno桐音, Cocteau Twins, SOPHIE, 何欣穗; each song with its own album, cover and artist. Its content follows the language: English on `lang=en` (A Lot’s Gonna Change playing), Chinese on `lang=zh` (伊能静《分裂》 playing, Chinese notes, stickies and backlinks; the album page stays *Titanic Rising*, the one album whose tracks are on record; the receipt is English in both, as in the app). The cover files are not in this repo: they are yoin-site's `public/img/music/<key>-512.webp`, read from `covers=<url>` (default: the sibling `yoin-site` checkout). Only the screens the site exports use it (Now Playing, Lyrics, Notes, Album, Scrapbook); other pages keep the demo data. The state lives in the URL, for example `dist/now-playing.html?w=landscape&theme=light&view=lyrics&sing=1`. Add `tall=1` to Home to see the whole feed.
+**Catalogues.** `catalog=demo` (default) is the demo account: fictional artists, SVG covers, everything inline, so a page stays one file under Notion's 200 KiB. `catalog=real` (`src/base/catalog-real.js`) is the owner's library that yoin-site's figures have always shown, with its real covers: Weyes Blood's *Titanic Rising* (running order and lengths from NetEase / QQ Music / LRCLIB, released April 5, 2019), 伊能静《关不住》, 苏打绿, Tuno桐音, Cocteau Twins, SOPHIE, 何欣穗; each song with its own album, cover and artist. Its content follows the language: English on `lang=en` (A Lot’s Gonna Change playing), Chinese on `lang=zh` (伊能静《分裂》 playing, Chinese notes, stickies and backlinks; the album page stays *Titanic Rising*, the one album whose tracks are on record; the receipt is English in both, as in the app). The cover files are not in this repo: they are yoin-site's `public/img/music/<key>-512.webp`, read from `covers=<url>` (default: the sibling `yoin-site` checkout). Only the screens the site exports use it (Now Playing, Lyrics, Notes, Album, Scrapbook, Library and its Inbox, Home); other pages keep the demo data. The state lives in the URL, for example `dist/now-playing.html?w=landscape&theme=light&view=lyrics&sing=1`. Add `tall=1` to Home to see the whole feed.
 
 | Page | States (URL keys) |
 | --- | --- |
-| `home.html` | `edit`, `bubble`, `playing`, `tall=1` |
+| `home.html` | `edit`, `bubble`, `playing`, `at` (scrolled to Jump Back In / Echoes), `ver` (`48` = no triangle under the playing track, before 0.6.5 (49); `37` = Rediscover instead of Echoes, before 0.6.4 (38)), `tall=1` |
 | `now-playing.html` | `view` player / lyrics / note, `tab`, `sing`, `cover`, `mentions` (cover pill; `text` = the coloured name before 0.6.3 (32)) |
-| `library.html` | `view` all / playlists / artists / albums / songs / favorites, `sort` menu, `scroller` (fast scroller shown / dragging), `search` ("Harbor", the All results page), `detail` (album open: Expanded = 600 \| 24 \| 656 list-detail) |
-| `album.html` | `album` (Harbor Lights rich, Northern Field Recordings empty, Glass Orchard average), `page` overview / scrapbook, `pull` (Compact pulled-up = spectrum bar + rows; Medium = scrolled), `sticky` (sticky editor), `playing`, `date` (release date at the service's precision: header "21.4.16", the line under the last track, Released / Length on the receipt; `year` = before 0.6.3 (32)), `about` (Album About, credits line & primary listener paper; `was` = before 0.6.3 (34)), `at=receipt` (Scrapbook scrolled to the receipt) |
+| `library.html` | `view` all / inbox / playlists / artists / albums / songs / favorites, `layout` grid / list, `ver` (`51` = the Inbox's drop area, before 0.6.5 (52); `50` = the Inbox as a plain list; `49` = sub-tabs on a second row; `47` = no triangle, long names cut with “…”), `sort` menu, `scroller` (fast scroller shown / dragging), `search` ("Harbor", the All results page), `detail` (album open: Expanded = 600 \| 24 \| 656 list-detail) |
+| `album.html` | `album` (Harbor Lights rich, Northern Field Recordings empty, Glass Orchard average), `page` overview / scrapbook, `pull` (Compact pulled-up = spectrum bar + rows; Medium = scrolled), `sticky` (sticky editor), `playing`, `date` (release date at the service's precision: header "21.4.16", the line under the last track, Released / Length on the receipt; `year` = before 0.6.3 (32)), `about` (Album About, credits line & primary listener paper; `was` = before 0.6.3 (34)), `share` (Share as image on the review and About; `none` = before 0.6.5 (50)), `at=receipt` (Scrapbook scrolled to the receipt) |
 | `lyrics.html` | `translate`, `state` following / scrolled away / select, `sing` (off / on; `none` = the four-key tool row before 0.6.3 (32)), `cover` |
 | `notes-editor.html` | `surface` NP write bar / album sticky, `query` none / `@` / `@Ni` / `@lj` (pinyin initials) — the popup is placed by measuring the drawn page (mentionPopupOffset) |
 | `memories.html` | `view` card / diary / All Memories / Rediscover (Home shelf), `ledger` timeline / cards / list, `card` |
@@ -37,7 +37,7 @@ src/base/              shared by every page (always included, in this order)
   proto.js             Proto.init({ title, controls, scheme(state), render(state, size), after(dev, state) }); loc(en, zh)
 src/components/        one concern per pair of .js + .css
   bar                  floating bottom bar (portrait / centred / Edit Home pose) + dot dissolve
-  home-cards           backdrop shapes, Activities bento, JBI cells, Recently Added, Rediscover, memory mark
+  home-cards           backdrop shapes, Activities bento, JBI cells, Recently Added, Rediscover / Echoes, memory mark
   memory-bubble        the ⌄ Memories entry, memory bubble and tip capsule
   np-stage             NP background, top bar, cover + rating bar / vocal slider, heart / exit, transport, wave, hero, pills
   lyrics               text tabs, tab group, lyric lists, tool row with the Sing key / capsule, About
@@ -49,7 +49,9 @@ src/components/        one concern per pair of .js + .css
                        albumPane(), paneSplit() (Expanded list-detail)
   scrapbook            album page 2: dot paper, review clipping, stickies + dashed sticky + sticky editor, tickets,
                        notes clippings, tags, receipt, Mentioned in
-  lib                  Library header / chips / sort / grid tiles / song rows / fast scroller
+  lib                  Library header / one-row chips with the split pill / sort / grid tiles / song rows / fast scroller
+                       (needs home-cards for the backdrops)
+  inbox                the Inbox scrapbook (pictures with their songs), Add, and its two earlier looks
   memories             deck top bar, card face, diary, spread, All Memories (grid, timeline, cards, list)
   settings             service colours, account avatar / card / row, segmented rows, groups, second-level pages
 src/pages/<page>.json  { "title", "components": [...] }  — what the page pulls in

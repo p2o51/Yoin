@@ -147,9 +147,19 @@ int _javaHash(String s) {
   return h;
 }
 
-final _letterOrDigit = RegExp(r'[\p{L}\p{N}]', unicode: true);
+/// Java's Character.isLetterOrDigit: letters and decimal digits, not "①" or "Ⅷ".
+final _letterOrDigit = RegExp(r'[\p{L}\p{Nd}]', unicode: true);
 
-/// The avatar letter: the first letter or digit of [title], upper-cased. A
+/// The letters whose title case is not their upper case (Unicode's four digraphs): "ǆ" → "ǅ", not "Ǆ".
+const _titleCase = {
+  'Ǆ': 'ǅ', 'ǅ': 'ǅ', 'ǆ': 'ǅ', //
+  'Ǉ': 'ǈ', 'ǈ': 'ǈ', 'ǉ': 'ǈ',
+  'Ǌ': 'ǋ', 'ǋ': 'ǋ', 'ǌ': 'ǋ',
+  'Ǳ': 'ǲ', 'ǲ': 'ǲ', 'ǳ': 'ǲ',
+};
+
+/// The avatar letter, and the letter of a playlist's letter cover (Android
+/// monogramOf): the first letter or digit of [title], title-cased. A
 /// leading service name is skipped, so unnamed accounts don't all read the
 /// service's initial. Empty when there is none (the avatar then shows only
 /// the service mark).
@@ -163,7 +173,7 @@ String monogramOf(String title, [String? serviceName]) {
   }
   for (final rune in name.runes) {
     final char = String.fromCharCode(rune);
-    if (_letterOrDigit.hasMatch(char)) return char.toUpperCase();
+    if (_letterOrDigit.hasMatch(char)) return _titleCase[char] ?? char.toUpperCase();
   }
   return '';
 }

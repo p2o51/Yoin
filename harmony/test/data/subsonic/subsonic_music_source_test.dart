@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/data/profile/profile.dart';
 import 'package:yoin/data/source/music_source.dart';
+import 'package:yoin/data/subsonic/subsonic_mappers.dart';
 import 'package:yoin/data/subsonic/subsonic_music_source.dart';
 
 import 'subsonic_fixtures.dart' as fx;
@@ -289,6 +290,15 @@ void main() {
       expect(artist.coverArt, const CoverSourceRelative('ar-1'));
       expect(artist.albums.map((a) => a.name), ['The Wall', 'Wish You Were Here']);
       expect(artist.albums.first.year, 1979);
+    });
+
+    test('should_dropTheStockArtwork_when_aPlaylistIsEmpty', () {
+      // Navidrome answers an empty playlist's getCoverArt with a placeholder picture (Android toPlaylist).
+      Playlist read(Map<String, Object?> more) => playlistFromJson({'id': 'p1', 'name': 'Road', ...more})!;
+      expect(read({'songCount': 0}).coverArt, isNull);
+      expect(read({'songCount': 2}).coverArt, const CoverSourceRelative('p1'));
+      expect(read({'songCount': 2, 'coverArt': 'pl-p1'}).coverArt, const CoverSourceRelative('pl-p1'));
+      expect(read({}).coverArt, const CoverSourceRelative('p1'), reason: 'no count: not known to be empty');
     });
 
     test('should_decideCanWriteByOwnerAndReadonly_when_getPlaylists', () async {

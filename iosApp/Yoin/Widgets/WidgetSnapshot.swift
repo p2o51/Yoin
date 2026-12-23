@@ -54,6 +54,8 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         /// (owner 11-29); nil = the entity is that album.
         var trackAlbum: String? = nil
         var trackAlbumCover: String? = nil
+        /// A playlist with no cover at all (not even the song's): its letter cover.
+        var letterCover: LetterCover? = nil
     }
 
     /// The song the player holds (Continue playing while something is loaded).
@@ -80,6 +82,17 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         var cover: String?
         /// Spotify artwork: nothing is drawn over it.
         var spotify: Bool
+        /// A playlist with no cover: its letter cover.
+        var letterCover: LetterCover? = nil
+    }
+
+    /// A playlist's letter cover (Android LetterCover; the app's `LetterCover`), drawn by the app, which has its fonts
+    /// and the shared letter rule: PNGs in the covers folder, and what the shape behind it wears, light and dark.
+    struct LetterCover: Codable, Equatable, Sendable {
+        var file: String
+        var fileDark: String
+        var backdrop: UInt32
+        var backdropDark: UInt32
     }
 
     /// One album memory.
@@ -144,7 +157,8 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         if let resume { return resume }
         guard let p = play.first(where: { $0.entity != .artist }) else { return nil }
         return Resume(entity: p.entity, provider: p.provider, id: p.id, title: p.title, subtitle: p.subtitle,
-                      cover: p.cover, spotify: p.spotify, trackId: nil, trackTitle: nil, positionSec: 0)
+                      cover: p.cover, spotify: p.spotify, trackId: nil, trackTitle: nil, positionSec: 0,
+                      letterCover: p.letterCover)
     }
 
     /// The recent items besides the hero (the larger sizes' list).

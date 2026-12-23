@@ -80,8 +80,7 @@ final class PlaylistDetailContent extends PlaylistDetailState {
 
 /// The cover a playlist shows everywhere (Library row and cell, detail hero).
 /// A playlist known to be empty has none: the server's art for it is a blank
-/// (black) square, so it gets the placeholder with the playlist symbol, as
-/// Android's artwork does when there is nothing to show.
+/// (black) square, so it wears its letter cover, as on Android.
 CoverRef? playlistHeroCover(Playlist playlist) {
   if (playlist.songCount == 0 && playlist.tracks.isEmpty) return null;
   if (playlist.coverArt case final cover?) return cover;

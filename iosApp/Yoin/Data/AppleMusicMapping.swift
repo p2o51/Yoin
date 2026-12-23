@@ -238,10 +238,10 @@ enum AppleMusicMapping {
         return p.count > 1 ? String(p.dropFirst()) : nil
     }
 
-    static func palette(_ artwork: URL?, key: String) -> CoverPalette {
+    static func palette(_ artwork: URL?, key: String, letterName: String? = nil) -> CoverPalette {
         let ref = artwork.map(CoverRef.init(url:))
         let (a, b, c) = SubsonicMapping.placeholder(ref?.key ?? key)
-        return CoverPalette(a: a, b: b, c: c, cover: ref)
+        return CoverPalette(a: a, b: b, c: c, cover: ref, letterName: letterName)
     }
 
     // MARK: JSON → plain
@@ -500,14 +500,14 @@ enum AppleMusicMapping {
     static func playlistItem(_ p: AMPlaylist) -> LibraryItem {
         LibraryItem(id: MediaId(provider: provider, rawId: p.rawId), kind: .playlist, title: p.name,
                     subtitle: p.trackCount.map { "Playlist · \($0) songs" } ?? "Playlist",
-                    palette: palette(p.artwork, key: p.rawId), count: p.trackCount, ownedByMe: p.canEdit,
+                    palette: palette(p.artwork, key: p.rawId, letterName: p.name), count: p.trackCount, ownedByMe: p.canEdit,
                     addedAt: p.dateAdded)
     }
 
     static func playlist(_ p: AMPlaylist, songs: [AMSong]) -> PlaylistInfo {
         PlaylistInfo(id: MediaId(provider: provider, rawId: p.rawId), title: p.name,
                      owner: p.curator ?? "", isPublic: nil, description: p.description,
-                     palette: palette(p.artwork, key: p.rawId), entries: entries(songs))
+                     palette: palette(p.artwork, key: p.rawId, letterName: p.name), entries: entries(songs))
     }
 
     /// Releases newest first; Most Played = Apple's top songs (top 5).
@@ -576,7 +576,7 @@ enum AppleMusicMapping {
             ?? String(localized: "Apple Music")
         let art = artworkURL(AppleMusicJSON.string(a["artwork"] as? AppleMusicJSON.Object, "url"))
         return LibraryItem(id: MediaId(provider: provider, rawId: id), kind: .playlist, title: title,
-                           subtitle: subtitle, palette: palette(art, key: id),
+                           subtitle: subtitle, palette: palette(art, key: id, letterName: title),
                            count: AppleMusicJSON.int(a, "trackCount"), ownedByMe: false)
     }
 

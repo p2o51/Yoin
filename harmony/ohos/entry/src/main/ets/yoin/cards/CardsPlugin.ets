@@ -326,6 +326,8 @@ export default class YoinCardsPlugin implements FlutterPlugin, MethodCallHandler
         title: `${m.get('title') ?? ''}`,
         subtitle: `${m.get('subtitle') ?? ''}`,
         cover: YoinCardsPlugin.bytes(m.get('cover')),
+        letter: `${m.get('letter') ?? ''}`,
+        tone: typeof m.get('tone') === 'number' ? m.get('tone') as number : -1,
       });
     });
     let hero: PlayPublishHero | null = null;

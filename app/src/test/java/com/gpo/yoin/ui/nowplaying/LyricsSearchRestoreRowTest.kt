@@ -21,7 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** YOI-159: a song on the user's own lyrics pick has a way back to its original lyrics in the search list. */
+/** YOI-159: a song on the user's own lyrics pick has a way back to its automatic lyrics in the search list. */
 @OptIn(ExperimentalMaterial3Api::class)
 @RunWith(RobolectricTestRunner::class)
 class LyricsSearchRestoreRowTest {
@@ -107,6 +107,6 @@ class LyricsSearchRestoreRowTest {
     }
 
     private companion object {
-        const val ROW = "Restore original lyrics"
+        const val ROW = "Use automatic lyrics"
     }
 }

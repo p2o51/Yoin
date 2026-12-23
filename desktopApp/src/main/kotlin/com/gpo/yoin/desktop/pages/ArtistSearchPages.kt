@@ -276,7 +276,7 @@ fun CoverGrid(
         items.forEach { a ->
             val hover = remember { MutableInteractionSource() }
             Column(Modifier.width((size + 8).dp).itemGestures(app, a, hover)) {
-                CellCover(a) { BackdropArtwork(a.coverUrl, a.kind, size = size.dp) }
+                CellCover(a) { BackdropArtwork(a.coverUrl, a.kind, size = size.dp, letterName = a.letterName) }
                 Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (latestKey != null && a.key == latestKey) {

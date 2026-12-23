@@ -289,7 +289,9 @@ Playlist? playlistFromJson(SubsonicJson j, {String? currentUsername}) {
     id: MediaId.subsonic(rawId),
     name: _str(j['name']) ?? '',
     owner: owner,
-    coverArt: CoverSourceRelative(_text(j['coverArt']) ?? rawId),
+    // None when it has no songs: Navidrome then sends no coverArt and its getCoverArt answers with a stock
+    // placeholder, so an empty playlist wears its letter cover (Android SubsonicMappers.kt toPlaylist).
+    coverArt: _int(j['songCount']) == 0 ? null : CoverSourceRelative(_text(j['coverArt']) ?? rawId),
     songCount: _int(j['songCount']),
     durationSec: _int(j['duration']),
     tracks: [for (final s in _objs(j['entry'])) ?trackFromJson(s)],
