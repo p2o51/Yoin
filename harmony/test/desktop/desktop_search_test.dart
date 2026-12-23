@@ -88,6 +88,20 @@ void main() {
     await finishDesktopApp(tester, app);
   });
 
+  testWidgets('should_leaveAtOnce_when_closedWithReducedMotion', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final app = await pumpDesktopApp(tester);
+    await _ctrlK(tester);
+    expect(_results, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(_results, findsNothing);
+    await finishDesktopApp(tester, app);
+  });
+
   testWidgets('should_focusTheTitleRowField_when_ctrlKPressed', (tester) async {
     final app = await pumpDesktopApp(tester);
     await _ctrlK(tester);

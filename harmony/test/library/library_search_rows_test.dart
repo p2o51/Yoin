@@ -45,7 +45,7 @@ class _Long extends _Service implements MusicSearchPages {
 
   @override
   Future<SearchResults> search(String query, {int trackCount = 20, int albumCount = 20, int artistCount = 20}) async =>
-      _songs([for (var i = 0; i < 20; i++) 'n$i']);
+      SearchResults(tracks: _songs([for (var i = 0; i < 20; i++) 'n$i']).tracks, next: const SearchNext(songs: 20));
 
   @override
   Future<SearchMorePage> searchMore(
@@ -60,6 +60,40 @@ class _Long extends _Service implements MusicSearchPages {
     // One already shown comes again: it is listed once.
     return (results: _songs(['n0', for (var i = offset; i < end; i++) 'n$i']), next: end < total ? end : null);
   }
+}
+
+/// A service whose pages are written out; [membership] of its songs waits on [asked]. A page is asked for by offset.
+class _Paged extends _Service implements MusicSearchPages, MusicLibraryAdds {
+  final pages = <int, SearchMorePage>{};
+  final offsets = <int>[];
+  Completer<void>? pageGate;
+  bool catalog = false;
+  final memberGate = Completer<void>();
+
+  @override
+  Set<Capability> get capabilities =>
+      catalog ? const {Capability.search, Capability.catalogSearch, Capability.libraryAdd} : super.capabilities;
+
+  @override
+  Future<SearchMorePage> searchMore(
+    String query,
+    SearchMoreType type, {
+    required int offset,
+    bool savedLibrary = false,
+  }) async {
+    offsets.add(offset);
+    await pageGate?.future;
+    return pages[offset]!;
+  }
+
+  @override
+  Future<LibraryMembership> libraryMembership(MediaId trackId) async {
+    await memberGate.future;
+    return LibraryMembership.notAdded;
+  }
+
+  @override
+  Future<LibraryMembership> addToLibrary(MediaId trackId) async => LibraryMembership.added;
 }
 
 class _Port implements MemorySearchPort {
@@ -221,6 +255,144 @@ void main() {
       await settle();
       expect(state().error, isNull);
       expect(state().rows.results!.tracks.single.title, 'abba');
+    });
+  });
+
+  group('further pages', () {
+    late _Paged paged;
+    Future<void> settle() async {
+      await Future<void>.delayed(_debounce);
+      await pumpEventQueue();
+    }
+
+    setUp(() async {
+      service = paged = _Paged();
+      c.listen(librarySearchProvider, (_, _) {});
+      await c.read(activeSourceProvider.future);
+    });
+
+    Future<void> searched(String query, SearchResults first, {int? next}) async {
+      paged.answers[query] = SearchResults(tracks: first.tracks, next: SearchNext(songs: next));
+      search().search(query);
+      await Future<void>.delayed(_debounce);
+      await pumpEventQueue();
+      search().setFilter(LibrarySearchFilter.songs);
+    }
+
+    Future<void> more() async {
+      await search().loadMore();
+      await pumpEventQueue();
+    }
+
+    List<String> titles() => [for (final t in state().rows.results!.tracks) t.title!];
+
+    test('should_keepTheRowsOwnMemories_when_readingOnAfterTypingOnAndBack', () async {
+      paged.pages[20] = (results: _songs(['b']), next: null);
+      await searched('rain', _songs(['a']), next: 20);
+      // The next words' notes are read while the service is still asked.
+      paged.gates['rainbow'] = Completer();
+      search().search('rainbow');
+      await settle();
+      search().search('rain');
+      final memories = state().resultsMemories;
+      expect(memories!.isEmpty, isFalse);
+      expect(state().memories.isEmpty, isTrue, reason: "another query's");
+      await more();
+      expect(titles(), ['a', 'b']);
+      expect(state().resultsMemories, same(memories));
+    });
+
+    test('should_goOnFromTheLastPage_when_theWordsAreEditedAndRestored', () async {
+      paged.pages[20] = (results: _songs(['b']), next: 70);
+      paged.pages[70] = (results: _songs(['c']), next: null);
+      await searched('ab', _songs(['a']), next: 20);
+      await more();
+      search().search('abc');
+      search().search('ab');
+      await more();
+      expect(paged.offsets, [20, 70]);
+      expect(titles(), ['a', 'b', 'c']);
+    });
+
+    test('should_takeThePage_when_theWordsAreRestoredWhileItIsRead', () async {
+      paged.pages[20] = (results: _songs(['b']), next: null);
+      paged.pageGate = Completer();
+      await searched('ab', _songs(['a']), next: 20);
+      unawaited(search().loadMore());
+      search().search('abc');
+      search().search('ab');
+      paged.pageGate!.complete();
+      await pumpEventQueue();
+      expect(titles(), ['a', 'b']);
+    });
+
+    test('should_readOn_when_aPageHoldsOnlyRowsAlreadyShown', () async {
+      paged.pages[20] = (results: _songs(['a']), next: 70);
+      paged.pages[70] = (results: _songs(['b']), next: null);
+      await searched('ab', _songs(['a']), next: 20);
+      await more();
+      expect(paged.offsets, [20, 70]);
+      expect(titles(), ['a', 'b']);
+    });
+
+    test('should_stopAsking_when_theServiceIgnoresTheOffset', () async {
+      for (final at in [20, 70, 120, 170]) {
+        paged.pages[at] = (results: _songs(['a', 'b']), next: at + 50);
+      }
+      await searched('ab', _songs(['a']), next: 20);
+      await more();
+      await more();
+      await more();
+      expect(paged.offsets, [20, 70], reason: 'the second page is the first again: it does not page');
+      expect(titles(), ['a', 'b']);
+    });
+
+    test('should_giveUp_when_pageAfterPageBringsNothingNew', () async {
+      for (var i = 0; i < 9; i++) {
+        paged.pages[20 + i * 50] = (results: _songs(i.isEven ? ['a'] : ['b']), next: 70 + i * 50);
+      }
+      await searched('ab', _songs(['a', 'b']), next: 20);
+      await more();
+      await more();
+      expect(paged.offsets, hasLength(4));
+    });
+
+    test('should_goByTheServicesCount_when_fewerRowsAreShown', () async {
+      paged.pages[25] = (results: _songs(['z']), next: null);
+      await searched('ab', _songs([for (var i = 0; i < 19; i++) 'n$i']), next: 25);
+      await more();
+      expect(paged.offsets, [25]);
+      expect(titles(), hasLength(20));
+    });
+
+    test('should_askNothing_when_theFirstAnswerWasAll', () async {
+      await searched('ab', _songs([for (var i = 0; i < 20; i++) 'n$i']));
+      await more();
+      expect(paged.offsets, isEmpty);
+    });
+
+    test('should_sayWhichSongsAreInTheLibrary_when_theWordsAreEditedAndRestored', () async {
+      paged.catalog = true;
+      final account = ProviderContainer(
+        overrides: [
+          activeSourceProvider.overrideWith((ref) async => service),
+          memorySearchPortProvider.overrideWithValue(const _Port()),
+        ],
+      );
+      addTearDown(account.dispose);
+      account.listen(librarySearchProvider, (_, _) {});
+      await account.read(activeSourceProvider.future);
+      await pumpEventQueue();
+      final search = account.read(librarySearchProvider.notifier)..setScope(LibrarySearchScope.catalog);
+      paged.answers['ab'] = _songs(['a', 'b', 'c', 'd', 'e']);
+      search.search('ab');
+      await Future<void>.delayed(_debounce);
+      await pumpEventQueue();
+      search.search('abc');
+      search.search('ab');
+      paged.memberGate.complete();
+      await pumpEventQueue();
+      expect(account.read(librarySearchProvider).membership, hasLength(5));
     });
   });
 
@@ -398,10 +570,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(long.offsets.toSet(), {20});
       final asked = long.offsets.length;
-      expect(asked, lessThan(4), reason: 'a failure waits for the next scroll');
+      expect(asked, 1, reason: 'a failure waits for its Retry');
       expect(state().rows.results!.tracks, hasLength(20));
+      await tester.drag(list, const Offset(0, -900));
+      await tester.pumpAndSettle();
+      expect(long.offsets, hasLength(asked));
+      expect(find.text('Retry'), findsOneWidget);
 
       long.offline = false;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Retry'), findsNothing);
       for (var i = 0; i < 12; i++) {
         await tester.drag(list, const Offset(0, -900));
         await tester.pumpAndSettle();
@@ -411,6 +590,42 @@ void main() {
       expect(find.text('n89'), findsOneWidget);
       await close(tester);
     });
+
+    for (final (filter, more) in [
+      (LibrarySearchFilter.songs, _songs(['far'])),
+      (
+        LibrarySearchFilter.albums,
+        SearchResults(
+          albums: [Album(id: MediaId.subsonic('far'), name: 'far', artist: 'Someone')],
+        ),
+      ),
+    ]) {
+      testWidgets('should_offerRetryAtTheEnd_when_aShortListOf${filter.name}CannotReadOn', (tester) async {
+        final paged = _Paged();
+        service = paged;
+        paged.answers['n'] = SearchResults(
+          tracks: _songs(['near']).tracks,
+          albums: [Album(id: MediaId.subsonic('near'), name: 'near', artist: 'Someone')],
+          next: const SearchNext(songs: 20, albums: 20),
+        );
+        await open(tester);
+        await type(tester, 'n');
+        await tester.pumpAndSettle();
+        // No page 20 yet: reading it fails.
+        search().setFilter(filter);
+        await tester.pumpAndSettle();
+        expect(paged.offsets, [20]);
+        expect(find.text('near'), findsOneWidget);
+        expect(find.text('Retry'), findsOneWidget);
+
+        paged.pages[20] = (results: more, next: null);
+        await tester.tap(find.text('Retry'));
+        await tester.pumpAndSettle();
+        expect(find.text('far'), findsOneWidget);
+        expect(find.text('Retry'), findsNothing);
+        await close(tester);
+      });
+    }
 
     testWidgets('should_replaceRowsAtOnce_when_motionIsReduced', (tester) async {
       tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(

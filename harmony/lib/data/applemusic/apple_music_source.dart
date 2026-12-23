@@ -871,7 +871,20 @@ final class _AppleMusicLibrary
       albums: await _s._regionalAlbums([for (final r in of('albums')) ?albumFrom(r)].take(albumCount).toList()),
       artists: await _s._regionalArtists(of('artists').take(artistCount).toList()),
       playlists: [for (final r in of('playlists')) ?playlistFrom(r)],
+      next: SearchNext(
+        songs: _nextOf(results, 'songs', trackCount),
+        albums: _nextOf(results, 'albums', albumCount),
+        artists: _nextOf(results, 'artists', artistCount),
+        playlists: _nextOf(results, 'playlists', _searchLimit),
+      ),
     );
+  }
+
+  /// Where [type] goes on after a first page of which [kept] were kept: what was left out of it, then Apple's next.
+  static int? _nextOf(AppleMusicJson? results, String type, int kept) {
+    final page = obj(results?[type]);
+    if (resources(page).length > kept) return kept;
+    return page == null || text(page, 'next') == null ? null : _searchLimit;
   }
 
   /// The library alone (Android searchLibrary): `/v1/me/library/search`, at
@@ -911,6 +924,12 @@ final class _AppleMusicLibrary
       albums: await _s._regionalAlbums(albums),
       artists: [for (final r in of('library-artists')) ?artistFrom(r)],
       playlists: [for (final r in of('library-playlists')) ?_s._listedPlaylist(r)],
+      next: SearchNext(
+        songs: _nextOf(results, 'library-songs', _searchLimit),
+        albums: _nextOf(results, 'library-albums', _searchLimit),
+        artists: _nextOf(results, 'library-artists', _searchLimit),
+        playlists: _nextOf(results, 'library-playlists', _searchLimit),
+      ),
     );
   }
 

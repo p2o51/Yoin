@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
@@ -97,14 +95,19 @@ class DesktopLibrarySearchRoute extends PageRoute<void> with DetailPaneYieldingR
   Duration get transitionDuration => const Duration(milliseconds: 180);
 
   /// Comes and goes on the slow effects spring (a whole page): closing is as visible as opening, and one turned around midway keeps its speed.
+  /// Reduced motion: there, or gone, at once.
   @override
-  Simulation? createSimulation({required bool forward}) => SpringSimulation(
-    YoinSprings.of(MotionTokens.expressiveSlowEffects),
-    controller?.value ?? (forward ? 0 : 1),
-    forward ? 1 : 0,
-    controller?.velocity ?? 0,
-    tolerance: const Tolerance(distance: 0.001, velocity: 0.01),
-  );
+  Simulation? createSimulation({required bool forward}) {
+    final context = navigator?.context;
+    if (context != null && MediaQuery.disableAnimationsOf(context)) return _AtOnce(forward ? 1 : 0);
+    return SpringSimulation(
+      YoinSprings.of(MotionTokens.expressiveSlowEffects),
+      controller?.value ?? (forward ? 0 : 1),
+      forward ? 1 : 0,
+      controller?.velocity ?? 0,
+      tolerance: const Tolerance(distance: 0.001, velocity: 0.01),
+    );
+  }
 
   @override
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) {
@@ -138,6 +141,20 @@ class DesktopLibrarySearchRoute extends PageRoute<void> with DetailPaneYieldingR
       },
     );
   }
+}
+
+/// Already at [end].
+class _AtOnce extends Simulation {
+  _AtOnce(this.end);
+
+  final double end;
+
+  @override
+  double x(double time) => end;
+  @override
+  double dx(double time) => 0;
+  @override
+  bool isDone(double time) => true;
 }
 
 /// A search type chip's label.
@@ -429,6 +446,7 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
                     onRetry: _search.retry,
                     onAddToLibrary: _search.addToLibrary,
                     onMore: _search.loadMore,
+                    onMoreRetry: () => _search.loadMore(retry: true),
                   ),
                 ),
               ),
@@ -697,6 +715,7 @@ final class LibrarySearchTaps {
     this.onSongLongPress,
     this.onAddToLibrary,
     this.onMore,
+    this.onMoreRetry,
   });
 
   /// The All and Memories pages' taps, for these results.
@@ -717,8 +736,11 @@ final class LibrarySearchTaps {
   /// A catalogue song row's Add to library; null = no button.
   final ValueChanged<Track>? onAddToLibrary;
 
-  /// A type's list is near its end: read on. False when that failed; null = the first rows are all there is.
-  final Future<bool> Function()? onMore;
+  /// A type's list is near its end: read on; null = the first rows are all there is.
+  final VoidCallback? onMore;
+
+  /// The next page that couldn't be read, once more.
+  final VoidCallback? onMoreRetry;
 }
 
 /// The rows [s]'s chip lists: the Memories' own can be a query ahead of the service's.
@@ -843,10 +865,7 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
             },
             child: NotificationListener<ScrollNotification>(
               onNotification: (n) {
-                if (n.depth != 0) return false;
-                // A page that couldn't be read is asked for again by the next scroll.
-                if (n is ScrollStartNotification) _moreFailed = false;
-                _nearEnd(n.metrics);
+                if (n.depth == 0) _nearEnd(n.metrics);
                 return false;
               },
               child: _list(context, state, r, page, rows.query, controller, columns, bottom),
@@ -857,16 +876,24 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
     );
   }
 
-  bool _moreFailed = false;
-
   void _nearEnd(ScrollMetrics metrics) {
-    final onMore = widget.taps.onMore;
-    if (onMore == null || _moreFailed || !metrics.hasContentDimensions) return;
-    if (metrics.extentAfter > metrics.viewportDimension) return;
-    unawaited(() async {
-      final read = await onMore();
-      if (!read && mounted) _moreFailed = true;
-    }());
+    if (!metrics.hasContentDimensions) return;
+    if (metrics.extentAfter <= metrics.viewportDimension) widget.taps.onMore?.call();
+  }
+
+  /// After a type's last row: why its next page isn't there, and the way to ask again.
+  Widget _end(BuildContext context, LibrarySearchState state) {
+    final error = state.moreErrors[state.filter];
+    final onRetry = widget.taps.onMoreRetry;
+    return SpringReveal(
+      visible: error != null && onRetry != null,
+      child: error == null || onRetry == null
+          ? null
+          : _SearchFailureLine(
+              message: userMessageText(context, error, LibraryStrings.of(context).errorSearch),
+              onRetry: onRetry,
+            ),
+    );
   }
 
   /// The chosen type's list, for the [query] its rows answer.
@@ -884,6 +911,7 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
       case LibrarySearchFilter.artists:
         return _grid(
           context,
+          state,
           [for (final a in r.artists) LibraryArtistItem(a)],
           controller as LibraryGridScrollController,
           bottom,
@@ -891,6 +919,7 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
       case LibrarySearchFilter.albums:
         return _grid(
           context,
+          state,
           [for (final a in r.albums) LibraryAlbumItem(a)],
           controller as LibraryGridScrollController,
           bottom,
@@ -899,19 +928,21 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
         return ListView.builder(
           controller: controller,
           padding: EdgeInsets.only(bottom: bottom),
-          itemCount: r.tracks.length,
-          itemBuilder: (context, i) => _songRow(
-            state,
-            r.tracks[i],
-            key: ValueKey('${r.tracks[i].id}#$i'),
-            onTap: () => widget.taps.onSong(r.tracks, i),
-          ),
+          itemCount: r.tracks.length + 1,
+          itemBuilder: (context, i) => i == r.tracks.length
+              ? _end(context, state)
+              : _songRow(
+                  state,
+                  r.tracks[i],
+                  key: ValueKey('${r.tracks[i].id}#$i'),
+                  onTap: () => widget.taps.onSong(r.tracks, i),
+                ),
         );
       case LibrarySearchFilter.playlists:
         return ListView(
           controller: controller,
           padding: EdgeInsets.only(bottom: bottom),
-          children: [for (final p in r.playlists) _playlistRow(context, p)],
+          children: [for (final p in r.playlists) _playlistRow(context, p), _end(context, state)],
         );
       case LibrarySearchFilter.memories:
         return SearchMemoriesList(
@@ -1022,7 +1053,13 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
   );
 
   /// A result grid: the usual cells, however few the results.
-  Widget _grid(BuildContext context, List<LibraryItem> items, LibraryGridScrollController controller, double bottom) {
+  Widget _grid(
+    BuildContext context,
+    LibrarySearchState state,
+    List<LibraryItem> items,
+    LibraryGridScrollController controller,
+    double bottom,
+  ) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -1040,9 +1077,10 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
         );
         // Covers take their colour only while the grid rests (Android libraryColorGate).
         return LibraryPaletteGate(
-          child: GridView.builder(
+          child: _EndedGrid(
             controller: controller,
-            padding: EdgeInsets.fromLTRB(16, LibraryTokens.gridTopPadding, 16, bottom),
+            padding: const EdgeInsets.fromLTRB(16, LibraryTokens.gridTopPadding, 16, 0),
+            end: Padding(padding: EdgeInsets.only(bottom: bottom), child: _end(context, state)),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: columns,
               crossAxisSpacing: LibraryTokens.gridGutterH,
@@ -1069,6 +1107,26 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
       ),
     };
   }
+}
+
+/// The results' grid with [end] after its last row, across it.
+class _EndedGrid extends GridView {
+  _EndedGrid({
+    required super.controller,
+    required super.padding,
+    required super.gridDelegate,
+    required super.itemBuilder,
+    required super.itemCount,
+    required this.end,
+  }) : super.builder();
+
+  final Widget end;
+
+  @override
+  List<Widget> buildSlivers(BuildContext context) => [
+    ...super.buildSlivers(context),
+    SliverToBoxAdapter(child: end),
+  ];
 }
 
 /// The service's failure over the rows found on this device, with the way to

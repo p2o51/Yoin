@@ -102,6 +102,26 @@ void main() {
       expect(albums.next, isNull);
     });
 
+    test('should_sayWhereATypeGoesOn_when_theFirstPageIsNotAllOfIt', () async {
+      final server = _Server({
+        '/v1/catalog/jp/search': (_) => _json({
+          'results': {
+            'songs': {
+              'next': '/v1/catalog/jp/search?offset=25',
+              'data': [fx.catalogSong('1'), fx.catalogSong('1')],
+            },
+            'albums': {
+              'data': [for (var i = 0; i < 22; i++) {'id': '$i', 'type': 'albums', 'attributes': {'name': 'Album $i'}}],
+            },
+          },
+        }),
+      });
+      final next = (await server.source().library.search('x')).next;
+      expect(next.songs, 25, reason: 'however few rows came of it');
+      expect(next.albums, 20, reason: 'the two left out come next');
+      expect(next.artists, isNull);
+    });
+
     test('should_askCatalogOfLibrarySongs_when_searchLeftItOut', () async {
       final server = _Server({
         '/v1/me/library/search': (_) => _json({

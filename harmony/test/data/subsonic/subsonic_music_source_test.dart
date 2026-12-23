@@ -137,6 +137,15 @@ void main() {
       expect(page.next, isNull, reason: 'a short page is the last');
     });
 
+    test('should_sayWhereATypeGoesOn_when_itsFirstPageIsFull', () async {
+      final server = _Server({'search3': fx.search3});
+      final library = server.source().library;
+      final all = await library.search('rain');
+      expect((all.next.songs, all.next.albums, all.next.artists), (null, null, null), reason: 'short pages');
+      final full = await library.search('rain', trackCount: 1, albumCount: 1, artistCount: 1);
+      expect((full.next.songs, full.next.albums, full.next.playlists), (1, 1, null));
+    });
+
     test('should_signCoverUrlWithSize_when_sourceRelativeRefIsResolved', () {
       final url = Uri.parse(_sourceFor({}).resolveCoverUrl(const CoverSourceRelative('al-1'), size: 600)!);
       expect(url.path, '/rest/getCoverArt.view');

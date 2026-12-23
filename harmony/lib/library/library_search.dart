@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
@@ -86,6 +87,7 @@ final class LibrarySearchState {
     this.results,
     String? resultsQuery,
     this.resultsMemories,
+    this.moreErrors = const {},
     this.isSearching = false,
     this.error,
     this.filter = LibrarySearchFilter.all,
@@ -145,6 +147,9 @@ final class LibrarySearchState {
   /// [resultsQuery]'s notes and memories, once [memories] are the next
   /// query's: they stay beside its rows. Null: [memories] are still those.
   final MemorySearchMatches? resultsMemories;
+
+  /// Why a type's next page couldn't be read: said at the end of its list.
+  final Map<LibrarySearchFilter, Object> moreErrors;
 
   /// The rows of All and the service's types. Those the last query found stay
   /// until the typed one has its answer; with none to keep, the notes and
@@ -207,6 +212,7 @@ final class LibrarySearchState {
     SearchResults? results,
     String? resultsQuery,
     MemorySearchMatches? resultsMemories,
+    Map<LibrarySearchFilter, Object>? moreErrors,
     bool clearResults = false,
     bool? isSearching,
     Object? error,
@@ -234,7 +240,8 @@ final class LibrarySearchState {
     results: clearResults ? null : (results ?? this.results),
     resultsQuery: clearResults ? '' : (resultsQuery ?? this.resultsQuery),
     // New rows come with their own memories: [memories], unless said.
-    resultsMemories: clearResults || results != null ? null : (resultsMemories ?? this.resultsMemories),
+    resultsMemories: clearResults ? null : (resultsMemories ?? (results != null ? null : this.resultsMemories)),
+    moreErrors: clearResults ? const {} : (moreErrors ?? (results != null ? const {} : this.moreErrors)),
     isSearching: isSearching ?? this.isSearching,
     error: clearError ? null : (error ?? this.error),
     filter: filter ?? this.filter,
@@ -248,8 +255,9 @@ final class LibrarySearchState {
     memories: memories ?? this.memories,
     ledger: ledger ?? this.ledger,
     keyboardAway: keyboardAway ?? this.keyboardAway,
-    pinnedBest: clearPins ? null : (pinnedBest ?? this.pinnedBest),
-    pinnedRelevantKeys: clearPins ? const {} : (pinnedRelevantKeys ?? this.pinnedRelevantKeys),
+    // [clearPins] takes the old ones away; new ones may come with it.
+    pinnedBest: pinnedBest ?? (clearPins ? null : this.pinnedBest),
+    pinnedRelevantKeys: pinnedRelevantKeys ?? (clearPins ? const {} : this.pinnedRelevantKeys),
     linkRewrite: linkRewrite ?? this.linkRewrite,
     linkNavigation: linkNavigation ?? this.linkNavigation,
     unresolvedUrl: clearUnresolvedUrl ? null : (unresolvedUrl ?? this.unresolvedUrl),
@@ -471,15 +479,17 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
       final results = ranking.results;
       await ledger;
       if (!ref.mounted || token != _token) return;
+      _newRows(raw.next);
       state = state.copyWith(
         results: results,
         resultsQuery: query,
         isSearching: false,
         pinnedBest: ranking.pinnedBest,
         pinnedRelevantKeys: ranking.relevantKeys,
-        clearPins: ranking.pinnedBest == null && ranking.relevantKeys.isEmpty,
+        // Another link's go, also where this one pins nothing.
+        clearPins: true,
       );
-      if (scope == LibrarySearchScope.catalog) unawaited(_readMembership(source, results.tracks, token));
+      if (scope == LibrarySearchScope.catalog) unawaited(_readMembership(source, results.tracks, _rowsSerial));
     } catch (error) {
       await ledger;
       if (!ref.mounted || token != _token) return;
@@ -606,16 +616,39 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
     );
   }
 
-  /// The least a service's first answer holds of a type when there may be more of it.
-  static const firstPage = 20;
+  /// Which answer the rows on show are: a new one lands as another. Typing on, or back, leaves them as they are,
+  /// and with them where they go on and what is still being read about them.
+  int _rowsSerial = 0;
 
-  /// Where each type goes on, once a page past the first has been read (null: no more); for [_moreToken]'s search.
-  final _moreFrom = <LibrarySearchFilter, int?>{};
-  int _moreToken = -1;
+  /// Where each type of the rows on show goes on (null: no more).
+  Map<LibrarySearchFilter, int?> _moreFrom = const {};
+
+  /// The last page read of each type: a service that answers it again doesn't page.
+  final _lastPages = <LibrarySearchFilter, List<MediaId>>{};
   final _loadingMore = <LibrarySearchFilter>{};
 
-  /// The chosen type's next page, added after the rows on show. False when it couldn't be read; the rows stay.
-  Future<bool> loadMore() async {
+  /// Pages of nothing but rows already shown that are read past, before the list is taken to have ended.
+  static const repeatedPages = 4;
+
+  /// Whether the rows of [serial] are still those on show.
+  bool _onShow(int serial) => ref.mounted && serial == _rowsSerial && state.results != null;
+
+  /// A new answer's rows are on show from here on.
+  void _newRows(SearchNext next) {
+    _rowsSerial++;
+    _moreFrom = {
+      LibrarySearchFilter.songs: next.songs,
+      LibrarySearchFilter.albums: next.albums,
+      LibrarySearchFilter.artists: next.artists,
+      LibrarySearchFilter.playlists: next.playlists,
+    };
+    _lastPages.clear();
+    _loadingMore.clear();
+  }
+
+  /// The chosen type's next page, added after the rows on show. One that can't be read leaves them, and says so
+  /// at their end ([LibrarySearchState.moreErrors]), and is asked for again only by [retry].
+  Future<void> loadMore({bool retry = false}) async {
     final filter = state.filter;
     final type = switch (filter) {
       LibrarySearchFilter.songs => SearchMoreType.songs,
@@ -624,74 +657,83 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
       LibrarySearchFilter.playlists => SearchMoreType.playlists,
       LibrarySearchFilter.all || LibrarySearchFilter.memories => null,
     };
-    final shown = state.results;
-    final token = _token;
-    if (type == null || shown == null || state.isSearching || state.resultsQuery != state.query.trim()) return true;
-    if (_moreToken != token) {
-      _moreToken = token;
-      _moreFrom.clear();
-      _loadingMore.clear();
-    }
-    if (_loadingMore.contains(filter)) return true;
+    if (type == null || state.results == null || state.isSearching || state.resultsQuery != state.query.trim()) return;
+    if (_loadingMore.contains(filter) || _moreFrom[filter] == null) return;
+    if (!retry && state.moreErrors.containsKey(filter)) return;
     final source = _source;
     final pages = switch (source?.library) {
       final MusicSearchPages p => p,
       _ => null,
     };
-    if (source == null || pages == null) return true;
-    final held = switch (type) {
-      SearchMoreType.songs => shown.tracks.length,
-      SearchMoreType.albums => shown.albums.length,
-      SearchMoreType.artists => shown.artists.length,
-      SearchMoreType.playlists => shown.playlists.length,
-    };
-    // The first page's own rows: it may hold a few more, met again in this one and dropped.
-    final offset = _moreFrom.containsKey(filter) ? _moreFrom[filter] : (held < firstPage ? null : firstPage);
-    if (offset == null) return true;
+    if (source == null || pages == null) return;
+    final serial = _rowsSerial;
+    final query = state.resultsQuery;
+    final savedLibrary =
+        state.scope == LibrarySearchScope.library && source.capabilities.contains(Capability.catalogSearch);
     _loadingMore.add(filter);
-    try {
-      final page = await pages.searchMore(
-        state.resultsQuery,
-        type,
-        offset: offset,
-        savedLibrary:
-            state.scope == LibrarySearchScope.library && source.capabilities.contains(Capability.catalogSearch),
-      );
-      if (!ref.mounted || token != _token) return true;
-      _moreFrom[filter] = page.next;
-      final now = state.results;
-      if (now == null) return true;
-      List<T> joined<T>(List<T> rows, List<T> more, MediaId Function(T) idOf) {
-        final seen = {for (final r in rows) idOf(r)};
-        final added = [
-          for (final m in more)
-            if (seen.add(idOf(m))) m,
-        ];
-        return added.isEmpty ? rows : [...rows, ...added];
-      }
-
-      state = state.copyWith(
-        results: SearchResults(
-          tracks: joined(now.tracks, page.results.tracks, (t) => t.id),
-          albums: joined(now.albums, page.results.albums, (a) => a.id),
-          artists: joined(now.artists, page.results.artists, (a) => a.id),
-          playlists: joined(now.playlists, page.results.playlists, (p) => p.id),
-        ),
-      );
-      if (state.scope == LibrarySearchScope.catalog && page.results.tracks.isNotEmpty) {
-        unawaited(_readMembership(source, page.results.tracks, token));
-      }
-      return true;
-    } catch (_) {
-      return false;
-    } finally {
-      if (_moreToken == token) _loadingMore.remove(filter);
+    if (state.moreErrors.containsKey(filter)) {
+      state = state.copyWith(moreErrors: {...state.moreErrors}..remove(filter));
     }
+    try {
+      for (var read = 1; ; read++) {
+        final offset = _moreFrom[filter];
+        if (offset == null) return;
+        final page = await pages.searchMore(query, type, offset: offset, savedLibrary: savedLibrary);
+        if (!_onShow(serial)) return;
+        final ids = switch (type) {
+          SearchMoreType.songs => [for (final t in page.results.tracks) t.id],
+          SearchMoreType.albums => [for (final a in page.results.albums) a.id],
+          SearchMoreType.artists => [for (final a in page.results.artists) a.id],
+          SearchMoreType.playlists => [for (final p in page.results.playlists) p.id],
+        };
+        final repeated = ids.isNotEmpty && listEquals(ids, _lastPages[filter]);
+        _lastPages[filter] = ids;
+        final added = _addPage(page.results);
+        _moreFrom[filter] = repeated || (!added && read >= repeatedPages) ? null : page.next;
+        if (!added) continue;
+        if (state.scope == LibrarySearchScope.catalog && page.results.tracks.isNotEmpty) {
+          unawaited(_readMembership(source, page.results.tracks, serial));
+        }
+        return;
+      }
+    } catch (error) {
+      if (_onShow(serial)) state = state.copyWith(moreErrors: {...state.moreErrors, filter: error});
+    } finally {
+      if (serial == _rowsSerial) _loadingMore.remove(filter);
+    }
+  }
+
+  /// [more]'s rows after those on show, each once; false when all of them already were.
+  bool _addPage(SearchResults more) {
+    final now = state.results!;
+    var any = false;
+    List<T> joined<T>(List<T> rows, List<T> more, MediaId Function(T) idOf) {
+      final seen = {for (final r in rows) idOf(r)};
+      final added = [
+        for (final m in more)
+          if (seen.add(idOf(m))) m,
+      ];
+      if (added.isEmpty) return rows;
+      any = true;
+      return [...rows, ...added];
+    }
+
+    final results = SearchResults(
+      tracks: joined(now.tracks, more.tracks, (t) => t.id),
+      albums: joined(now.albums, more.albums, (a) => a.id),
+      artists: joined(now.artists, more.artists, (a) => a.id),
+      playlists: joined(now.playlists, more.playlists, (p) => p.id),
+    );
+    // The same answer's rows, so the same notes and memories beside them.
+    if (any) {
+      state = state.copyWith(results: results, resultsMemories: state.resultsMemories, moreErrors: state.moreErrors);
+    }
+    return any;
   }
 
   /// Asks the library about the shown catalogue songs, a few at a time
   /// (Android observeSearchLibraryMembership). An answer that fails says nothing.
-  Future<void> _readMembership(MusicSource source, List<Track> tracks, int token) async {
+  Future<void> _readMembership(MusicSource source, List<Track> tracks, int serial) async {
     final adds = source.libraryAdds;
     if (adds == null) return;
     final ids = {
@@ -708,7 +750,8 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
         } catch (_) {
           continue;
         }
-        if (!ref.mounted || token != _token) return;
+        // As long as the songs are on show, whatever is typed meanwhile.
+        if (!_onShow(serial)) return;
         state = state.copyWith(membership: {...state.membership, id: answer});
       }
     }

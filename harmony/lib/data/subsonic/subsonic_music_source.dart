@@ -282,8 +282,28 @@ final class _SubsonicLibrary implements MusicLibrary, MusicTrackLookup, MusicSer
       ('albumCount', '$albumCount'),
       ('songCount', '$trackCount'),
     ]);
-    return _searchResults(body);
+    final found = _searchResults(body);
+    // As many as were asked for: there may be more.
+    int? next(String type, int count) => count > 0 && _answered(body, type) >= count ? count : null;
+    return SearchResults(
+      tracks: found.tracks,
+      albums: found.albums,
+      artists: found.artists,
+      playlists: found.playlists,
+      next: SearchNext(
+        songs: next('song', trackCount),
+        albums: next('album', albumCount),
+        artists: next('artist', artistCount),
+      ),
+    );
   }
+
+  /// How many of [type] the server answered, those that can't be read included.
+  static int _answered(Map<String, Object?> body, String type) => switch ((body['searchResult3'] as Map?)?[type]) {
+    final List<Object?> rows => rows.length,
+    null => 0,
+    _ => 1,
+  };
 
   SearchResults _searchResults(Map<String, Object?> body) {
     final results = searchResultsFromJson((body['searchResult3'] as Map?)?.cast());
@@ -307,29 +327,26 @@ final class _SubsonicLibrary implements MusicLibrary, MusicTrackLookup, MusicSer
   }) async {
     if (type == SearchMoreType.playlists) return (results: const SearchResults(), next: null);
     int count(SearchMoreType t) => t == type ? _morePage : 0;
-    final found = _searchResults(
-      await _api.call('search3', [
-        ('query', query),
-        ('artistCount', '${count(SearchMoreType.artists)}'),
-        ('albumCount', '${count(SearchMoreType.albums)}'),
-        ('songCount', '${count(SearchMoreType.songs)}'),
-        (
-          switch (type) {
-            SearchMoreType.artists => 'artistOffset',
-            SearchMoreType.albums => 'albumOffset',
-            _ => 'songOffset',
-          },
-          '$offset',
-        ),
-      ]),
-    );
+    final name = switch (type) {
+      SearchMoreType.artists => 'artist',
+      SearchMoreType.albums => 'album',
+      _ => 'song',
+    };
+    final body = await _api.call('search3', [
+      ('query', query),
+      ('artistCount', '${count(SearchMoreType.artists)}'),
+      ('albumCount', '${count(SearchMoreType.albums)}'),
+      ('songCount', '${count(SearchMoreType.songs)}'),
+      ('${name}Offset', '$offset'),
+    ]);
+    final found = _searchResults(body);
     // The type asked for alone: a server may answer a count of 0 with its default.
     final results = switch (type) {
       SearchMoreType.artists => SearchResults(artists: found.artists),
       SearchMoreType.albums => SearchResults(albums: found.albums),
       _ => SearchResults(tracks: found.tracks),
     };
-    final got = results.artists.length + results.albums.length + results.tracks.length;
+    final got = _answered(body, name);
     return (results: results, next: got < _morePage ? null : offset + got);
   }
 }
