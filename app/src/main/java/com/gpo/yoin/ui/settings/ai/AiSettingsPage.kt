@@ -49,13 +49,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -102,6 +102,8 @@ import com.gpo.yoin.ui.settings.SettingsSegments
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
+import kotlin.math.abs
+import kotlin.math.ln
 
 /**
  * Settings › Smart assist › Online AI (owner 2026-11-12, prototype v2; under Smart assist since 2026-12-02):
@@ -286,6 +288,15 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** The word's colour on a choice filling or emptying: it turns half-way, never the colour of what is under it. */
+@Composable
+private fun onChoice(container: Color): Color {
+    val scheme = MaterialTheme.colorScheme
+    // How far apart two colours read: their contrast, as a log.
+    fun apart(a: Color, b: Color) = abs(ln((a.luminance() + 0.05f) / (b.luminance() + 0.05f)))
+    return if (apart(container, scheme.primary) < apart(container, scheme.surfaceBright)) scheme.onPrimary else scheme.onSurface
+}
+
 /** A choice that rounds into a pill and fills when picked (the services, formats, thinking, models). */
 @Composable
 private fun ChoiceChip(
@@ -302,7 +313,7 @@ private fun ChoiceChip(
     val scheme = MaterialTheme.colorScheme
     val corner by animateDpAsState(
         if (selected) (height / 2).dp else rest.dp,
-        YoinMotion.fastSpatialSpec(role = YoinMotionRole.Expressive),
+        YoinMotion.fastSpatialSpec(role = YoinMotionRole.Standard),
         label = "choiceCorner",
     )
     val container by animateColorAsState(
@@ -314,7 +325,7 @@ private fun ChoiceChip(
         onClick = onClick,
         shape = RoundedCornerShape(corner),
         color = container,
-        contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
+        contentColor = onChoice(container),
         modifier = modifier
             .height(height.dp)
             .seamDissolve()
@@ -352,7 +363,7 @@ private fun TierCard(tier: AiTier, selected: Boolean, onClick: () -> Unit, modif
     val scheme = MaterialTheme.colorScheme
     val corner by animateDpAsState(
         if (selected) 32.dp else 22.dp,
-        YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
+        YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
         label = "tierCorner",
     )
     val container by animateColorAsState(
@@ -364,7 +375,7 @@ private fun TierCard(tier: AiTier, selected: Boolean, onClick: () -> Unit, modif
         onClick = onClick,
         shape = RoundedCornerShape(corner),
         color = container,
-        contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
+        contentColor = onChoice(container),
         modifier = modifier
             .height(84.dp)
             .seamDissolve()
@@ -406,10 +417,8 @@ private class ChartDot(
     val label: String,
     /** Picked: the tier in use (its service's), or Custom's search service. */
     val chosen: Boolean,
-    /** Drawn at full strength; another service's tiers are faded. */
+    /** Drawn at full strength and named (a search dot only once chosen); another service's tiers are faded. */
     val mine: Boolean,
-    /** Its name shows (alpha aside): the chosen service's tiers, or any search dot (faded in when chosen). */
-    val named: Boolean,
     val bold: Boolean,
 )
 
@@ -438,6 +447,7 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
     var turns by rememberSaveable { mutableIntStateOf(0) }
     val (xAxis, yAxis) = AiChartViews[view % AiChartViews.size]
     val set = AiChartSet.forProvider(provider)
+    // The chart's springs are read as it is drawn: a dot on its way redraws the chart, nothing is measured again.
     val searchShown by animateFloatAsState(
         if (set == AiChartSet.Search) 1f else 0f,
         YoinMotion.defaultEffectsSpec(),
@@ -458,7 +468,6 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
             },
             chosen = point == chosen,
             mine = point.provider == provider,
-            named = point.provider == provider,
             bold = point.tier == tier,
         )
     }
@@ -471,31 +480,32 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
             label = if (point.estimated) stringResource(R.string.ai_tier_estimated, name) else name,
             chosen = point == chosen,
             mine = true,
-            named = true,
             bold = true,
         )
     }
     val dots = tierDots + searchDots
-    val spring = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
+    val spring = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
     // Fixed order and count: one pair of springs per dot, each on its own set's ranges.
     val positions = dots.map { dot ->
-        val x by animateFloatAsState(xAxis.fraction(dot.point, dot.set), spring, label = "dotX")
-        val y by animateFloatAsState(yAxis.fraction(dot.point, dot.set), spring, label = "dotY")
-        Offset(x, y)
+        val x = animateFloatAsState(xAxis.fraction(dot.point, dot.set), spring, label = "dotX")
+        val y = animateFloatAsState(yAxis.fraction(dot.point, dot.set), spring, label = "dotY")
+        x to y
     }
     // 0 → 1 as a dot becomes the chosen one. Its size moves on the spatial spring; its halo
     // and a search dot's name fade on the effects spring.
     val emphasis = dots.map { dot ->
-        val e by animateFloatAsState(if (dot.chosen) 1f else 0f, spring, label = "dotChosen")
-        e
+        animateFloatAsState(if (dot.chosen) 1f else 0f, spring, label = "dotChosen")
     }
     val chosenAlpha = dots.map { dot ->
-        val a by animateFloatAsState(
+        animateFloatAsState(
             if (dot.chosen) 1f else 0f,
             YoinMotion.defaultEffectsSpec(),
             label = "dotChosenAlpha",
         )
-        a
+    }
+    // A dot of the picked service comes forward; its name with it, in the second half, once the last names are gone.
+    val mineShown = dots.map { dot ->
+        animateFloatAsState(if (dot.mine) 1f else 0f, YoinMotion.defaultEffectsSpec(), label = "dotMine")
     }
     val axisLabel = mapOf(
         AiAxis.Speed to stringResource(R.string.ai_axis_speed),
@@ -510,7 +520,7 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
     val small = typography.labelSmall.copy(fontSize = 10.sp, color = scheme.onSurfaceVariant)
     val axisStyle = typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
     val dotLabel = typography.labelMedium.copy(color = scheme.onSurface)
-    val iconTurn by animateFloatAsState(turns * 180f, YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive), label = "flipTurn")
+    val iconTurn by animateFloatAsState(turns * 180f, YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard), label = "flipTurn")
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // The plot is a graphic (its labels are drawn on the canvas): under the bar it breaks up whole.
@@ -559,10 +569,9 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                 }
                 targets
             }
-            val labelSpring = YoinMotion.defaultSpatialSpec<Offset>(role = YoinMotionRole.Expressive)
+            val labelSpring = YoinMotion.defaultSpatialSpec<Offset>(role = YoinMotionRole.Standard)
             val labelOffsets = dots.indices.map { i ->
-                val at by animateOffsetAsState(labelTargets[i], labelSpring, label = "labelAt")
-                at
+                animateOffsetAsState(labelTargets[i], labelSpring, label = "labelAt")
             }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val chart = chartPlot(size)
@@ -620,19 +629,20 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                     val dot = dots[i]
                     val shown = setAlpha(dot.set)
                     if (shown <= 0.001f) return@forEach
-                    val e = emphasis[i]
-                    val glow = chosenAlpha[i].coerceIn(0f, 1f)
-                    val alpha = (if (dot.mine) 1f else 0.3f) * shown
-                    val c = at(positions[i])
+                    val e = emphasis[i].value
+                    val glow = chosenAlpha[i].value.coerceIn(0f, 1f)
+                    val mine = mineShown[i].value.coerceIn(0f, 1f)
+                    val alpha = (0.3f + 0.7f * mine) * shown
+                    val c = at(Offset(positions[i].first.value, positions[i].second.value))
                     if (glow > 0f) drawCircle(dot.color.copy(alpha = 0.18f * glow * shown), radius = 13.dp.toPx(), center = c)
                     drawCircle(scheme.surface.copy(alpha = shown), radius = (7.5f + 2f * e).dp.toPx(), center = c)
                     drawCircle(dot.color.copy(alpha = dot.color.alpha * alpha), radius = (5.5f + 2f * e).dp.toPx(), center = c)
                     val name = labelLayouts[i]
-                    if (dot.named && name != null) {
+                    if (name != null) {
                         // A search dot's name shows only on the chosen one, fading in as it is picked.
-                        val nameAlpha = if (dot.set == AiChartSet.Search) glow else 1f
+                        val nameAlpha = if (dot.set == AiChartSet.Search) glow else (2f * mine - 1f).coerceAtLeast(0f)
                         if (nameAlpha * shown > 0.001f) {
-                            drawText(name, topLeft = c + labelOffsets[i], alpha = nameAlpha * shown)
+                            drawText(name, topLeft = c + labelOffsets[i].value, alpha = nameAlpha * shown)
                         }
                     }
                 }
@@ -672,7 +682,7 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                         Icon(
                             YoinSymbols.Refresh,
                             contentDescription = if (showText) null else stringResource(R.string.ai_flip),
-                            modifier = Modifier.size(18.dp).rotate(iconTurn),
+                            modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = iconTurn },
                         )
                         if (showText) {
                             Spacer(Modifier.width(6.dp))

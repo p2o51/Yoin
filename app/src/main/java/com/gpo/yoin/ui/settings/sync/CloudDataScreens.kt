@@ -540,7 +540,8 @@ private fun ItemList(items: List<@Composable () -> Unit>, emptyText: String) {
         )
         return
     }
-    SettingsSegments {
+    // Typed into the search field and split by tab: another list each time, not rows coming and going.
+    SettingsSegments(rowsMove = false) {
         items.forEach { content -> item { content() } }
     }
 }

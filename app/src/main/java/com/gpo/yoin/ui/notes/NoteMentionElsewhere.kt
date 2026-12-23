@@ -9,6 +9,7 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.notes.BacklinkSource
 import com.gpo.yoin.data.notes.MentionResolution
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.home.AccountSwitchNoticeSheet
 import com.gpo.yoin.ui.home.HomeSwitchOutcome
 import com.gpo.yoin.ui.home.switchFromHome
@@ -37,14 +38,15 @@ internal fun rememberMentionSwitchGate(): MemorySwitchGate = remember { mentionS
 /** The notice for [gate]'s pending switch (a mention or clipping in another account); nothing while none waits. */
 @Composable
 internal fun MentionSwitchNotice(gate: MemorySwitchGate) {
-    val switch = gate.pending ?: return
-    AccountSwitchNoticeSheet(
-        title = stringResource(R.string.home_other_profiles_switch_title, switch.owner.name),
-        body = stringResource(R.string.notes_mention_switch_body, switch.subject, switch.owner.name),
-        confirm = stringResource(R.string.mem_switch_confirm_album),
-        onConfirm = gate::confirm,
-        onDismiss = gate::dismiss,
-    )
+    SheetPresence(gate.pending) { switch ->
+        AccountSwitchNoticeSheet(
+            title = stringResource(R.string.home_other_profiles_switch_title, switch.owner.name),
+            body = stringResource(R.string.notes_mention_switch_body, switch.subject, switch.owner.name),
+            confirm = stringResource(R.string.mem_switch_confirm_album),
+            onConfirm = gate::confirm,
+            onDismiss = gate::dismiss,
+        )
+    }
 }
 
 /** Switches to [elsewhere]'s account (after asking), then opens what it names. */

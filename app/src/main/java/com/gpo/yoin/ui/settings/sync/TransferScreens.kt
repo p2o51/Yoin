@@ -65,6 +65,7 @@ import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.settings.SettingsFold
 import com.gpo.yoin.ui.settings.SettingsGroup
 import com.gpo.yoin.ui.settings.SettingsItem
 import com.gpo.yoin.ui.settings.SettingsRowIcon
@@ -928,37 +929,36 @@ private fun DoneStep(state: TransferUiState, actions: TransferActions, onClean: 
                 }
             },
         )
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column {
             val local = source.account.localProfileId != null
             val cleanable = state.cloudSyncOn && !state.cleaned && !state.cleaning && BackupFormat.isSyncScope(source.account.scope)
-            if (local || cleanable) {
-                SettingsSegments {
-                    if (local) {
-                        item(key = "card") {
-                            SettingsItem(
-                                icon = YoinSymbols.Person,
-                                title = stringResource(R.string.settings_xfer_remove_card),
-                                summary = stringResource(R.string.settings_xfer_remove_card_summary),
-                                onClick = { actions.setRemoveCard(!state.removeCard) },
-                                trailing = {
-                                    Switch(checked = state.removeCard, onCheckedChange = { actions.setRemoveCard(it) }, modifier = Modifier.handPointer())
-                                },
-                            )
-                        }
+            SettingsSegments {
+                if (local) {
+                    item(key = "card") {
+                        SettingsItem(
+                            icon = YoinSymbols.Person,
+                            title = stringResource(R.string.settings_xfer_remove_card),
+                            summary = stringResource(R.string.settings_xfer_remove_card_summary),
+                            onClick = { actions.setRemoveCard(!state.removeCard) },
+                            trailing = {
+                                Switch(checked = state.removeCard, onCheckedChange = { actions.setRemoveCard(it) }, modifier = Modifier.handPointer())
+                            },
+                        )
                     }
-                    if (cleanable) {
-                        item(key = "clean") {
-                            SettingsItem(
-                                icon = YoinSymbols.DeleteSweep,
-                                title = stringResource(R.string.settings_xfer_clean),
-                                summary = stringResource(R.string.settings_xfer_clean_summary, target.account.displayName, source.account.displayName),
-                                onClick = onClean,
-                                trailing = { Chevron() },
-                            )
-                        }
+                }
+                if (cleanable) {
+                    item(key = "clean") {
+                        SettingsItem(
+                            icon = YoinSymbols.DeleteSweep,
+                            title = stringResource(R.string.settings_xfer_clean),
+                            summary = stringResource(R.string.settings_xfer_clean_summary, target.account.displayName, source.account.displayName),
+                            onClick = onClean,
+                            trailing = { Chevron() },
+                        )
                     }
                 }
             }
+            SettingsFold(visible = local || cleanable) { Spacer(Modifier.height(8.dp)) }
             SyncNote(YoinSymbols.Info, stringResource(R.string.settings_xfer_neodb_note))
         }
     }
