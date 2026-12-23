@@ -798,8 +798,11 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     // ---- where things are ----
     final w = _size.width;
     final h = _size.height;
-    final laid = widget.linePresence.value.clamp(0.0, 1.0);
-    final inset = !plan.twoColumn && h > w ? focusPortraitInset(laid) * h : 0.0;
+    // (upright, the column keeps its shape without lyrics: only the cover sinks)
+    final upright = !plan.twoColumn && h > w;
+    final presence = widget.linePresence.value.clamp(0.0, 1.0);
+    final laid = upright ? 1.0 : presence;
+    final inset = upright ? focusPortraitInset(presence) * h : 0.0;
     final insetFraction = inset / h;
     final lyrics = _lyrics;
     final geo = focusStageGeometry(
@@ -872,13 +875,12 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     final rest = _list(inApp ? plan.focusCover : plan.restCover);
     final solo = plan.solo;
     final floatAt = absent <= 0.001 ? null : (solo?.cover ?? _list(plan.focusCover));
-    final portrait = !plan.twoColumn && h > w;
-    final full = floatAt != null && !portrait
+    final full = floatAt != null
         ? lerpRect(geo.coverFull, floatAt, absent)
         : inset > 0 || room.coverGive > 0
         ? focusCoverGiving(geo.coverFull, inset, room.coverGive)
         : geo.coverFull;
-    final plain = floatAt != null && !portrait
+    final plain = floatAt != null
         ? focusFloatingLayout(
             geo.layout,
             absent,
@@ -1533,6 +1535,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
                   about: _aboutAt,
                   atEase: widget.atEase,
                   linePresence: widget.linePresence,
+                  upright: !(_host.plan?.twoColumn ?? false) && _size.height > _size.width,
                 ),
               ],
             ),

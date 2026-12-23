@@ -29,6 +29,7 @@ class FocusInkOverlay extends ConsumerWidget {
     required this.about,
     required this.atEase,
     required this.linePresence,
+    required this.upright,
   });
 
   final FocusInkHost host;
@@ -39,6 +40,9 @@ class FocusInkOverlay extends ConsumerWidget {
   final ValueListenable<List<double>?> about;
   final Animation<double> atEase;
   final Animation<double> linePresence;
+
+  /// The single column in a window taller than it is wide: it keeps its shape without lyrics.
+  final bool upright;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -82,7 +86,7 @@ class FocusInkOverlay extends ConsumerWidget {
                 height: strip[3],
                 child: _Shown(
                   of: [host.stage, linePresence],
-                  alpha: () => _last(host) * linePresence.value.clamp(0.0, 1.0),
+                  alpha: () => _last(host) * (upright ? 1 : linePresence.value.clamp(0.0, 1.0)),
                   child: FocusInkTint(
                     host: host,
                     child: _Spine(host: host, items: items, songKey: playing.songKey, length: strip[3]),
