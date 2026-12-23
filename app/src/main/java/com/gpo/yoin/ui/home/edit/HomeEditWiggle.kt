@@ -218,6 +218,8 @@ private class HomeEditCardNode(private var index: Int, private var menu: HomeCar
 
     override fun onAttach() {
         observeLongClick()
+        // A card's inside attaches before the card: its face spoke without the scope.
+        face?.invalidateSemantics()
     }
 
     override fun onDetach() {
