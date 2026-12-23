@@ -82,6 +82,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.toPath
@@ -132,12 +133,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /*
- * 听歌识曲 in the "+" sheet (docs/design.md › Inbox; prototype v3, owner-approved 2026-12-07).
+ * 听歌识曲's field and its found cover (docs/design.md › Inbox; prototype v3, owner-approved 2026-12-07), in the "+"
+ * panel's listening stage (InboxListenStage.kt, which draws the mark and the words).
  *
- * Listening is Pixel Now Playing's structure made Yoin's: the sheet takes a faint primary tint, a dark Cookie9 sits in
- * the middle with a tiny abstract mark (a dot and two bars, the bars on the microphone's level), a lighter Cookie9 halo
- * breathes behind it and follows the level a little, and the whole sheet (handle and navigation bar included) is the
- * bottom field's halftone (SeamHalftone / SeamDissolveTokens: 6dp staggered lattice, opening up toward the foot, 16–32%
+ * The whole stage is the bottom field's halftone (SeamHalftone / SeamDissolveTokens: 6dp staggered lattice, opening up toward the foot, 16–32%
  * eased to the page), printed sparse and loose in slow drifts rather than as an even screen (YOI-65), with a faint ring
  * crossing it once a breath.
  *
@@ -147,11 +146,9 @@ import kotlinx.coroutines.withContext
  * tints to the cover's colour. Nothing is added until 加入收件箱.
  */
 
-/** The cover's side in the sheet and its box (the Circle), as WidgetBackdropArtwork's 72%. */
-internal val RecognizeCoverSize = 150.dp
+/** The cover's side in the sheet and its box (the Circle), the share it has on the wall. */
+internal val RecognizeCoverSize = 158.dp
 internal val RecognizeArtBox = 208.dp
-private val MarkRadius = 52.dp
-private val StageHeight = 268.dp
 private const val BreathSeconds = 2.8f
 
 /** One cell of the found cover, on the bottom field's lattice: where it sits in the cover (0..1), its colour. */
@@ -859,126 +856,26 @@ private fun coverRectInField(visuals: RecognizeVisuals): Rect? {
 }
 
 /**
- * The recognition's content in the sheet: the stage (the mark, or the found song forming), the words, the actions.
- * No 取消: back, or a tap above the sheet, closes it and stops listening.
- */
-@Composable
-internal fun InboxRecognizeContent(
-    state: InboxRecognizeState,
-    visuals: RecognizeVisuals,
-    colors: () -> RecognizeColors,
-    quietHint: Boolean,
-    onIdentify: () -> Unit,
-    onAllowMic: () -> Unit,
-    onOpenAppSettings: () -> Unit,
-    onCancel: () -> Unit,
-    onAddToInbox: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = rememberYoinHaptics()
-    val permission = state is InboxRecognizeState.Rationale || state is InboxRecognizeState.Denied
-    Column(modifier.fillMaxWidth()) {
-        Spacer(Modifier.height(if (permission) 20.dp else 8.dp))
-        if (!permission) {
-            RecognizeStage(state, visuals, colors)
-            // The song's words and buttons wait for its cover to be mostly there.
-            val coverReady by remember(visuals) { derivedStateOf { visuals.gather.value >= WordsAfterGather } }
-            RecognizeWords(state, quietHint, coverReady, onIdentify, onAddToInbox = {
-                haptics.performClick()
-                onAddToInbox()
-            })
-        } else {
-            PermissionContent(state, onAllowMic, onOpenAppSettings, onCancel)
-        }
-    }
-}
-
-/** The stage: the listening mark, and the found song forming over it; the field around it is the sheet's. */
-@Composable
-private fun RecognizeStage(state: InboxRecognizeState, visuals: RecognizeVisuals, colors: () -> RecognizeColors) {
-    val cookie = remember { MaterialShapes.Cookie9Sided.toPath().asComposePath() }
-    val listening = stringResource(R.string.inbox_identify_listening)
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(StageHeight)
-            .onGloballyPositioned { visuals.stageCoords = it }
-            .semantics { if (state == InboxRecognizeState.Listening) contentDescription = listening },
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.fillMaxSize()) { drawMark(visuals, colors(), cookie) }
-        val hit = (state as? InboxRecognizeState.Found)?.hit ?: (state as? InboxRecognizeState.Adding)?.hit
-        if (hit != null) {
-            RecognizedArtwork(
-                coverUrl = hit.coverUrl,
-                title = hit.title,
-                visuals = visuals,
-                colors = colors,
-                cookie = cookie,
-                // Adding: the flight (above the sheet) carries it from here.
-                hidden = state is InboxRecognizeState.Adding,
-            )
-        }
-    }
-}
-
-/** Pixel Now Playing's mark, in Yoin's Cookie9: the dark cookie, the lighter halo breathing behind it, the glyph. */
-private fun DrawScope.drawMark(visuals: RecognizeVisuals, colors: RecognizeColors, cookie: Path) {
-    val mark = visuals.mark.value
-    if (mark <= .01f) return
-    val breath = visuals.breath.value
-    val time = visuals.time
-    val b = (1f - cos((time / BreathSeconds % 1f) * 2f * PI.toFloat())) / 2f
-    val grow = .6f + .4f * smooth(mark)
-    val r = MarkRadius.toPx()
-    val quiet = visuals.quiet.value
-    // The halo: the slow breath, plus the level (smoothed), a little.
-    val halo = 1f + breath * (.1f + .16f * b) + .14f * visuals.haloLevel.value
-    drawCookie(cookie, r * halo * grow, time * .014f * breath, colors.halo, mark * (1f - .6f * quiet))
-    drawCookie(cookie, r * grow, -time * .0056f * breath, lerp(colors.mark, colors.halo, .55f * quiet), mark)
-    // The glyph: a dot and two bars, the bars on the level (or a slow idle sway when the level isn't known).
-    val level = if (visuals.levelKnown) visuals.barLevel.value else .25f + .2f * sin(time * 2.1f)
-    val dp = density
-    val barW = 5f * dp
-    fun bar(x: Float, h: Float) {
-        drawRoundRect(
-            color = colors.glyph,
-            topLeft = Offset(center.x + x * dp - barW / 2f, center.y - h * dp / 2f),
-            size = Size(barW, h * dp),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW / 2f),
-            alpha = mark,
-        )
-    }
-    drawCircle(colors.glyph, radius = 4.2f * dp * grow, center = Offset(center.x - 9f * dp, center.y + 5f * dp), alpha = mark)
-    bar(1.5f, (16f + 7f * level * breath) * grow)
-    bar(10f, (9f + 6f * level * breath * (1f - b * .4f)) * grow)
-}
-
-private fun DrawScope.drawCookie(cookie: Path, radius: Float, turns: Float, color: Color, alpha: Float) {
-    translate(center.x - radius, center.y - radius) {
-        rotate(turns * 360f, pivot = Offset(radius, radius)) {
-            scale(radius * 2f, pivot = Offset.Zero) { drawPath(cookie, color, alpha = alpha.coerceIn(0f, 1f)) }
-        }
-    }
-}
-
-/**
  * The found song: the Circle (WidgetBackdropArtwork's) growing from behind, and the cover, whose cells arrive and
  * grow to whole print inside its own square — masked by them until every one is whole.
  */
 @Composable
-private fun RecognizedArtwork(
+internal fun RecognizedArtwork(
     coverUrl: String?,
     title: String,
     visuals: RecognizeVisuals,
     colors: () -> RecognizeColors,
-    cookie: Path,
     hidden: Boolean,
+    modifier: Modifier = Modifier,
+    // What stands in for a song with no cover anywhere, on the circle.
+    fallback: @Composable () -> Unit = {},
+    box: Dp = RecognizeArtBox,
 ) {
     val circleColor = { colors().cover }
+    val side = box * (RecognizeCoverSize / RecognizeArtBox)
     Box(
-        Modifier
-            .size(RecognizeArtBox)
+        modifier
+            .size(box)
             .onGloballyPositioned { visuals.artCoords = it }
             .graphicsLayer { alpha = if (hidden) 0f else 1f }
             .drawBehind {
@@ -989,34 +886,27 @@ private fun RecognizedArtwork(
             },
     ) {
         if (coverUrl == null) {
-            // No cover anywhere (the account's track has none, nor has ShazamKit): the designed fallback, the
-            // listening mark at rest on the cover-tint circle, rather than an empty square.
-            Canvas(Modifier.fillMaxSize().semantics { contentDescription = title }) {
-                val c = colors()
-                val e = smooth(visuals.emerge.value)
-                if (e <= .002f) return@Canvas
-                val r = MarkRadius.toPx() * (.7f + .3f * e)
-                drawCookie(cookie, r, 0f, c.mark, e)
-                val dp = density
-                val barW = 5f * dp
-                drawCircle(c.glyph, radius = 4.2f * dp, center = Offset(center.x - 9f * dp, center.y + 5f * dp), alpha = e)
-                for ((x, h) in listOf(1.5f to 16f, 10f to 9f)) {
-                    drawRoundRect(
-                        color = c.glyph,
-                        topLeft = Offset(center.x + x * dp - barW / 2f, center.y - h * dp / 2f),
-                        size = Size(barW, h * dp),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW / 2f),
-                        alpha = e,
-                    )
-                }
-            }
+            // No cover anywhere (the account's track has none, nor has ShazamKit): the listening mark at rest on the
+            // cover-tint circle, rather than an empty square.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val e = smooth(visuals.emerge.value)
+                        alpha = e
+                        scaleX = .7f + .3f * e
+                        scaleY = scaleX
+                    }
+                    .semantics { contentDescription = title },
+                contentAlignment = Alignment.Center,
+            ) { fallback() }
             return@Box
         }
         Box(
             Modifier
-                .size(RecognizeCoverSize)
+                .size(side)
                 .offset {
-                    val o = ((RecognizeArtBox - RecognizeCoverSize) / 2f * (1f + visuals.emerge.value)).roundToPx()
+                    val o = ((box - side) / 2f * (1f + visuals.emerge.value)).roundToPx()
                     IntOffset(o, o)
                 }
                 .coverCellMask(visuals),
@@ -1066,263 +956,6 @@ private fun Modifier.coverCellMask(visuals: RecognizeVisuals): Modifier = this
 
 private val MaskPaint = Paint().apply { blendMode = BlendMode.DstIn }
 
-/** The words under the stage, and the actions: none while listening (back or a tap above closes). */
-@Composable
-private fun RecognizeWords(
-    state: InboxRecognizeState,
-    quietHint: Boolean,
-    coverReady: Boolean,
-    onIdentify: () -> Unit,
-    onAddToInbox: () -> Unit,
-) {
-    val words = wordsOf(state, quietHint)
-    AnimatedContent(
-        targetState = if (words.kind == WordsKind.Found && !coverReady) Words(WordsKind.Gone) else words,
-        transitionSpec = {
-            YoinMotion.fadeIn(role = YoinMotionRole.Standard)
-                .togetherWith(YoinMotion.fadeOut(role = YoinMotionRole.Standard))
-                .using(
-                    SizeTransform(clip = false) { _, _ ->
-                        YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard, expressiveScheme = MotionScheme.standard())
-                    },
-                )
-        },
-        contentKey = { it.kind },
-        label = "inboxRecognizeWords",
-    ) { words ->
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // Read out as one line when it changes: 正在听… / 找到了 + the song / 未能识别这首歌.
-            Column(
-                Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (words.eyebrow != null) {
-                    Text(stringResource(words.eyebrow), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                }
-                Text(
-                    words.headline ?: "",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (words.body != null) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        words.body,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.widthIn(max = 360.dp),
-                    )
-                }
-            }
-            if (words.kind == WordsKind.Found || words.kind == WordsKind.Retry) {
-                Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                    YoinFilledTonalButton(
-                        onClick = onIdentify,
-                        contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
-                        modifier = Modifier.handPointer(),
-                    ) {
-                        Text(stringResource(R.string.inbox_identify_retry))
-                    }
-                    if (words.kind == WordsKind.Found) {
-                        YoinButton(
-                            onClick = onAddToInbox,
-                            contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
-                            modifier = Modifier.handPointer(),
-                        ) {
-                            Text(stringResource(R.string.inbox_sheet_add))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private enum class WordsKind { Listening, Quiet, Matching, Found, Retry, Gone }
-
-private data class Words(val kind: WordsKind, val eyebrow: Int? = null, val headline: String? = null, val body: String? = null)
-
-@Composable
-private fun wordsOf(state: InboxRecognizeState, quietHint: Boolean): Words = when (state) {
-    InboxRecognizeState.Listening -> if (quietHint) {
-        Words(WordsKind.Quiet, headline = stringResource(R.string.inbox_identify_listening), body = stringResource(R.string.inbox_identify_quiet))
-    } else {
-        Words(WordsKind.Listening, headline = stringResource(R.string.inbox_identify_listening), body = stringResource(R.string.inbox_identify_listening_hint))
-    }
-    InboxRecognizeState.Matching -> Words(WordsKind.Matching, headline = stringResource(R.string.inbox_identify_matching))
-    is InboxRecognizeState.Found -> Words(WordsKind.Found, R.string.inbox_identify_found, state.hit.title, state.hit.line)
-    is InboxRecognizeState.Adding -> Words(WordsKind.Gone, R.string.inbox_identify_found, state.hit.title, state.hit.line)
-    InboxRecognizeState.NoMatch -> Words(
-        WordsKind.Retry,
-        headline = stringResource(R.string.inbox_identify_no_match),
-        body = stringResource(R.string.inbox_identify_no_match_hint),
-    )
-    is InboxRecognizeState.Failed -> Words(
-        WordsKind.Retry,
-        headline = stringResource(
-            when (state.reason) {
-                RecognitionError.Network -> R.string.inbox_identify_failed_network
-                RecognitionError.Microphone -> R.string.inbox_identify_failed_microphone
-                RecognitionError.PermissionMissing -> R.string.inbox_identify_mic_denied
-                RecognitionError.Unauthorized, RecognitionError.Unavailable -> R.string.inbox_identify_failed_unavailable
-            },
-        ),
-    )
-    else -> Words(WordsKind.Gone)
-}
-
-/** Before Android asks, and after it said no. */
-@Composable
-private fun PermissionContent(state: InboxRecognizeState, onAllowMic: () -> Unit, onOpenAppSettings: () -> Unit, onCancel: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().heightIn(min = 280.dp).padding(horizontal = 24.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Box(
-            Modifier.size(72.dp).background(MaterialTheme.colorScheme.secondaryContainer, MaterialShapes.Cookie9Sided.toShape()),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(YoinSymbols.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(32.dp))
-        }
-        Spacer(Modifier.height(16.dp))
-        val denied = state as? InboxRecognizeState.Denied
-        Text(
-            stringResource(if (denied != null) R.string.inbox_identify_mic_denied else R.string.inbox_identify_mic_title),
-            style = MaterialTheme.typography.titleLarge,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
-        if (denied == null) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                stringResource(R.string.inbox_identify_mic_body, (SongRecognizer.MAX_LISTEN_MS / 1000).toInt()),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(max = 360.dp),
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes(), modifier = Modifier.handPointer()) {
-                Text(stringResource(R.string.inbox_identify_mic_not_now))
-            }
-            YoinButton(
-                onClick = if (denied?.permanent == true) onOpenAppSettings else onAllowMic,
-                contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
-                modifier = Modifier.handPointer(),
-            ) {
-                Text(
-                    stringResource(
-                        when {
-                            denied == null -> R.string.inbox_identify_mic_continue
-                            denied.permanent -> R.string.inbox_identify_mic_settings
-                            else -> R.string.inbox_identify_mic_allow
-                        },
-                    ),
-                )
-            }
-        }
-    }
-}
-
-/** The colours of the sheet while recognizing, from the theme and the found cover's backdrop colour. */
-@Composable
-internal fun recognizeColors(page: Color, cover: Color, coverMix: Float): RecognizeColors {
-    val scheme = MaterialTheme.colorScheme
-    val dark = scheme.surface.luminance() < .4f
-    val baseInk = if (dark) scheme.primaryContainer else scheme.onPrimaryContainer
-    return RecognizeColors(
-        page = page,
-        ink = lerp(baseInk, cover, (if (dark) .6f else .7f) * coverMix),
-        cover = cover,
-        mark = if (dark) scheme.primaryContainer else scheme.onPrimaryContainer,
-        halo = if (dark) scheme.primary.copy(alpha = .28f) else scheme.primaryContainer.copy(alpha = .75f),
-        glyph = if (dark) scheme.onPrimaryContainer else scheme.primaryContainer,
-    )
-}
-
-/** The sheet's colour: a faint primary tint while recognizing, the cover's colour once found (Pixel's tinted screen). */
-@Composable
-internal fun recognizeSheetColor(base: Color, listenTint: Float, cover: Color, coverTint: Float): Color {
-    val scheme = MaterialTheme.colorScheme
-    val dark = scheme.surface.luminance() < .4f
-    val listen = lerp(base, scheme.primaryContainer, (if (dark) .14f else .42f) * listenTint)
-    return lerp(listen, cover, (if (dark) .2f else .12f) * coverTint)
-}
-
-
-@Preview(showBackground = true)
-@Composable
-private fun InboxRecognizeListeningPreview() {
-    YoinTheme {
-        val visuals = rememberRecognizeVisuals()
-        LaunchedEffect(Unit) {
-            visuals.field.snapTo(1f)
-            visuals.mark.snapTo(1f)
-            visuals.breath.snapTo(1f)
-        }
-        val colors = recognizeColors(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.colorScheme.tertiary, 0f)
-        InboxRecognizeContent(
-            state = InboxRecognizeState.Listening,
-            visuals = visuals,
-            colors = { colors },
-            quietHint = false,
-            onIdentify = {},
-            onAllowMic = {},
-            onOpenAppSettings = {},
-            onCancel = {},
-            onAddToInbox = {},
-            modifier = Modifier.recognizeField(visuals) { colors },
-        )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun InboxRecognizeFoundPreview() {
-    YoinTheme {
-        val visuals = rememberRecognizeVisuals()
-        LaunchedEffect(Unit) {
-            visuals.field.snapTo(1f)
-            visuals.gather.snapTo(1f)
-            visuals.emerge.snapTo(1f)
-        }
-        val colors = recognizeColors(MaterialTheme.colorScheme.surfaceContainerLow, Color(0xFF7F3934), 1f)
-        InboxRecognizeContent(
-            state = InboxRecognizeState.Found(
-                InboxHitUi(
-                    key = "preview",
-                    kind = InboxKind.Song,
-                    title = "Heaven or Las Vegas",
-                    line = "Cocteau Twins · Heaven or Las Vegas",
-                    coverUrl = null,
-                    inInbox = false,
-                    draft = InboxDraft(InboxKind.Song, "Heaven or Las Vegas", "Cocteau Twins", origin = InboxOrigin.Recognized),
-                ),
-            ),
-            visuals = visuals,
-            colors = { colors },
-            quietHint = false,
-            onIdentify = {},
-            onAllowMic = {},
-            onOpenAppSettings = {},
-            onCancel = {},
-            onAddToInbox = {},
-            modifier = Modifier.recognizeField(visuals) { colors },
-        )
-    }
-}
-
 /** The found cover completes: the confirm haptic, timed to it (at once under reduced motion). */
 @Composable
 internal fun FoundHaptic(found: Boolean, visuals: RecognizeVisuals) {
@@ -1335,5 +968,5 @@ internal fun FoundHaptic(found: Boolean, visuals: RecognizeVisuals) {
 }
 
 private const val FoundHapticAt = .97f
-private const val WordsAfterGather = .85f
+internal const val WordsAfterGather = .85f
 

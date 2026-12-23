@@ -101,8 +101,6 @@ class InboxViewModel internal constructor(
     private val matcher: InboxMatcher = InboxMatcher(),
     /** Share to Yoin's pipeline ([com.gpo.yoin.data.inbox.ShareToInbox.share]): a pasted link goes in as a shared one. */
     private val shareLink: (String) -> StateFlow<ShareToInboxState> = { MutableStateFlow(ShareToInboxState.NoLink(it)) },
-    /** The kept link's 在 Yoin 中打开 (Open in Yoin's routing for kept links, as the share sheet's). */
-    private val openSharedLink: suspend (YoinMusicLink, MusicLinkMetadata?) -> OpenInWay? = { _, _ -> null },
     /** Live progress of any shared Inbox playlist currently auto-matching. */
     activePlaylistMatch: StateFlow<InboxPlaylistMatchProgress?> = MutableStateFlow(null),
     /** Shared Inbox playlist entry ids currently queued or running in the auto-matcher. */
@@ -156,7 +154,6 @@ class InboxViewModel internal constructor(
         readPendingLinks = { container.shareToInbox.enrichPending() },
         recognition = container.songRecognition,
         shareLink = container.shareToInbox::share,
-        openSharedLink = container.openInCoordinator::openKept,
         activePlaylistMatch = container.inboxPlaylistMatcher.active,
         pendingPlaylistIds = container.inboxPlaylistMatcher.pendingEntryIds,
         enqueuePlaylistMatch = container.inboxPlaylistMatcher::enqueue,
@@ -571,8 +568,6 @@ class InboxViewModel internal constructor(
     /** The sheet's work is done (a picture kept, a file in): it sinks, then [closeSheet] once it has gone. */
     private fun leaveSheet() = _sheet.update { if (it.open) it.copy(leaving = true) else it }
 
-    fun showMode(mode: InboxSheetMode) = _sheet.update { it.copy(mode = mode) }
-
     /**
      * Pictures from the drop area (YOI-97): 选图片's picks ([InboxOrigin.Picked]) or a picture on the clipboard
      * ([InboxOrigin.Pasted]). Each lands on the wall at once; its words are read and its songs looked for after.
@@ -663,7 +658,6 @@ class InboxViewModel internal constructor(
         if (tracks.isEmpty()) return
         viewModelScope.launch {
             coordinator.repository.keepTextPlaylist(name = name, artistLine = artistLine, tracks = tracks)
-            _sheet.update { it.copy(textList = null, mode = InboxSheetMode.Pick) }
             closeSheet()
         }
     }
@@ -671,15 +665,6 @@ class InboxViewModel internal constructor(
     /** Typing in the paste field: what it said about the last paste goes. */
     fun clearPasteProblem() {
         if (_sheet.value.pasteProblem != null) _sheet.update { it.copy(pasteProblem = null) }
-    }
-
-    /** The kept link's 在 Yoin 中打开: opened as its row's would be ([open]), the sheet gone. */
-    fun openShared() {
-        val kept = _sheet.value.shared as? ShareToInboxState.Kept ?: return
-        closeSheet()
-        // A share with audio of its own (Inbox phase 2) has no link Yoin opens: its row is right there.
-        val link = kept.link ?: return
-        viewModelScope.launch { openSharedLink(link, kept.metadata)?.let { leftOver(kept.entryId, it) } }
     }
 
     // ── Words typed or pasted (YOI-146) ─────────────────────────────────────────────────────────────
@@ -831,8 +816,13 @@ class InboxViewModel internal constructor(
                     if (_sheet.value.open) leaveWith(kept.entryId, kept.asHit()) else closeSheet()
                 }
                 else -> {
-                    _sheet.update { if (it.mode == InboxSheetMode.File) it.copy(mode = InboxSheetMode.Pick) else it }
-                    notices.post(AppNotice(UiText.Res(R.string.inbox_add_file_failed)))
+                    // Said in the panel while it is there (it covers the page's notices).
+                    val here = _sheet.value.open && _sheet.value.mode == InboxSheetMode.File
+                    if (here) {
+                        _sheet.update { it.copy(mode = InboxSheetMode.Pick, pasteProblem = InboxPasteProblem.File) }
+                    } else {
+                        notices.post(AppNotice(UiText.Res(R.string.inbox_add_file_failed)))
+                    }
                 }
             }
         }
@@ -900,6 +890,13 @@ class InboxViewModel internal constructor(
         }
     }
 
+    /** A picture on the clipboard (粘贴): it goes in as one, and flies from the panel to its place. */
+    fun pastePicture(image: InboxImages.SharedImage) {
+        pictureJob?.cancel()
+        _sheet.update { it.copy(mode = InboxSheetMode.Picture, shot = InboxShot(image, image.uri, InboxOrigin.Pasted)) }
+        saveShot()
+    }
+
     /** What the panel put in since it opened ([listedKeys] follows a moment later). */
     private val added = HashSet<String>()
 
@@ -918,7 +915,7 @@ class InboxViewModel internal constructor(
     /** [code] is what the viewfinder rests on now (null: nothing): what it names is looked up, and the shutter follows. */
     fun onSight(code: InboxPictureCode?) {
         val sheet = _sheet.value
-        if (sheet.mode != InboxSheetMode.Camera || sheet.leaving) return
+        if (!sheet.open || sheet.mode != InboxSheetMode.Camera || sheet.leaving) return
         sightJob?.cancel()
         if (code == null) {
             _sheet.update { it.copy(sight = InboxSight.None) }
@@ -981,6 +978,8 @@ class InboxViewModel internal constructor(
     /** A photo taken in the viewfinder: it stays on the panel, the songs and albums on it looked for meanwhile. */
     fun onPhoto(photo: InboxImages.SharedImage, model: Any?, discard: () -> Unit = {}) {
         sightJob?.cancel()
+        // Closed while the photo was being written.
+        if (!_sheet.value.open || _sheet.value.mode != InboxSheetMode.Camera) return discard()
         _sheet.update {
             it.copy(mode = InboxSheetMode.Shot, sight = InboxSight.None, shot = InboxShot(photo, model, InboxOrigin.Camera, looking = true, discard = discard))
         }
@@ -1020,6 +1019,9 @@ class InboxViewModel internal constructor(
 
     /** → beside 保存: the photo as a print with what was found under it. It is not kept by this. */
     fun openShotPage() = _sheet.update { it.copy(shot = it.shot?.copy(page = true)) }
+
+    /** Back from the print to the photo. */
+    fun closeShotPage() = _sheet.update { it.copy(shot = it.shot?.copy(page = false)) }
 
     /** 保存 (or a picked picture with no code): the picture goes in, with the songs found so far, and flies to its place. */
     fun saveShot() {
@@ -1179,12 +1181,6 @@ class InboxViewModel internal constructor(
         } else {
             _sheet.update { it.copy(recognize = InboxRecognizeState.Denied(permanent = !canAskAgain)) }
         }
-    }
-
-    /** 暂不 on the rationale (or a dismissal while it shows): the sheet goes back to its ways in. */
-    fun cancelRecognition() {
-        stopListening()
-        _sheet.update { it.copy(mode = InboxSheetMode.Pick, recognize = InboxRecognizeState.Idle) }
     }
 
     /** The microphone's level while listening (null: the recognizer can't tell; the mark breathes on its own). */

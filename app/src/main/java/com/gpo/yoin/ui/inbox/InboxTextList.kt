@@ -67,7 +67,12 @@ internal fun InboxTextListContent(
     var name by rememberSaveable(draft.name) { mutableStateOf(draft.name.orEmpty()) }
     val artistLine = textListArtistLine(draft.songs.filter { it.picked }.mapNotNull { it.artist })
     Column(modifier.fillMaxWidth()) {
-        SheetTitle(stringResource(R.string.inbox_text_list_title))
+        Text(
+            text = stringResource(R.string.inbox_text_list_title),
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
+        )
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
@@ -93,7 +98,7 @@ internal fun InboxTextListContent(
                 }
             }
         }
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
             itemsIndexed(draft.songs) { index, song ->
                 TextSongRow(song, onToggle = { actions.toggle(index) }, onSwap = { actions.swap(index) })
             }

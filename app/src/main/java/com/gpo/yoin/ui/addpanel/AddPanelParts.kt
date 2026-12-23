@@ -17,9 +17,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -55,16 +55,20 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.symbols.YoinSymbols
@@ -73,6 +77,8 @@ import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.inbox.isSubmitKey
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -115,6 +121,9 @@ internal sealed interface AddRow {
     /** What went wrong, or another way on: words, with [action] at their end. */
     data class Words(val text: String, val icon: ImageVector? = null, val action: ImageVector? = null, val actionLabel: String? = null, val onClick: (() -> Unit)? = null) : AddRow
 }
+
+/** [AddPanelState.startOf]'s name for the row still looking. */
+internal const val SeekingStart = "seeking"
 
 /** A row's height, dp: the prototype's 64, more once its two lines need it. */
 @Composable
@@ -194,10 +203,11 @@ private fun Slot(state: AddPanelState, slot: RowSlot, index: Int, height: Float,
         },
     ) {
         Box(
-            Modifier.width(64.dp).fillMaxSize().graphicsLayer {
+            with(state) { Modifier.flightStart(SeekingStart) }.width(64.dp).fillMaxSize().padding(8.dp).graphicsLayer {
                 scaleX = loader.value.coerceAtLeast(0f)
                 scaleY = scaleX
-                alpha = if (loader.value < .01f) 0f else 1f
+                // What was looked for is on its way out of the panel already.
+                alpha = if (loader.value < .01f || state.taken != null) 0f else 1f
             },
             contentAlignment = Alignment.Center,
         ) {
@@ -219,6 +229,7 @@ private fun Slot(state: AddPanelState, slot: RowSlot, index: Int, height: Float,
                         .padding(start = 8.dp)
                         .size(48.dp)
                         .graphicsLayer {
+                            alpha = if (state.taken == row.key) 0f else 1f
                             scaleX = cover.value.coerceAtLeast(0f)
                             scaleY = scaleX
                         },
@@ -369,8 +380,9 @@ internal fun AddField(
     val lines = if (multiline && LocalDensity.current.fontScale < 1.3f) 2 else 1
     Box(
         modifier.fillMaxSize().graphicsLayer {
-            alpha = ramp(.4f, .9f, state.open.value) * (1f - ramp(0f, .3f, state.shutter.value)) * (1f - ramp(0f, .3f, state.hush.value))
-        },
+            alpha = ramp(.4f, .9f, state.open.value) * (1f - ramp(0f, .3f, state.shutter.value)) *
+                (1f - ramp(0f, .3f, state.hush.value)) * (1f - ramp(0f, .3f, state.split.value))
+        }.then(if (enabled) Modifier else Modifier.clearAndSetSemantics {}),
     ) {
         if (leading != null) {
             Icon(
@@ -460,5 +472,122 @@ internal fun RoundKey(
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = label, tint = if (filled) scheme.onPrimary else scheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+    }
+}
+
+/** One of the bar's two halves: a capsule with an icon and a word, or a round key with an icon. */
+@Immutable
+internal class AddAction(val icon: ImageVector, val label: String, val onClick: () -> Unit)
+
+/**
+ * The bar in two: [first] a capsule with its word on the primary colour, [second] a round key beside it, both drawn out of
+ * the bar as it parts ([AddPanelState.split]).
+ */
+@Composable
+internal fun SplitBar(state: AddPanelState, first: AddAction, second: AddAction?, enabled: Boolean) {
+    val colors = addPanelColors()
+    val density = LocalDensity.current
+    Layout(
+        modifier = Modifier.fillMaxSize(),
+        content = {
+            Half(state, first, enabled, wide = true, colors)
+            if (second != null) Half(state, second, enabled, wide = false, colors)
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val part = state.split.value
+        if (part < .01f || width == 0) return@Layout layout(width, height) {}
+        val round = 64.dp.roundToPx()
+        val gap = 8.dp.roundToPx()
+        val full = state.places?.bar?.let { (it.w * density.density).roundToInt() } ?: width
+        val word = measurables[0].maxIntrinsicWidth(height).coerceIn(128.dp.roundToPx(), max(full - if (second != null) round + gap else 0, 128.dp.roundToPx()))
+        val half = if (second == null) width else width / 2
+        val one = mix(half.toFloat(), word.toFloat(), part).roundToInt().coerceAtLeast(0)
+        val left = measurables[0].measure(Constraints.fixed(one, height))
+        val right = measurables.getOrNull(1)?.measure(Constraints.fixed(mix(half.toFloat(), round.toFloat(), part).roundToInt().coerceAtLeast(0), height))
+        layout(width, height) {
+            left.placeRelative(0, 0)
+            right?.placeRelative(mix(half.toFloat(), (word + gap).toFloat(), part).roundToInt(), 0)
+        }
+    }
+}
+
+@Composable
+private fun Half(state: AddPanelState, action: AddAction, enabled: Boolean, wide: Boolean, colors: AddPanelColors) {
+    val haptics = rememberYoinHaptics()
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val press by animateFloatAsState(if (pressed) 1f else 0f, AddSprings.fast(), label = "addHalfPress")
+    Box(
+        Modifier
+            .graphicsLayer {
+                shape = CornersShape(mix(32f, 20f, press.coerceIn(0f, 1f)))
+                clip = true
+            }
+            .drawBehind { drawRect(if (wide) lerp(colors.button, colors.primary, state.split.value.coerceIn(0f, 1f)) else colors.button) }
+            .handPointer(enabled = enabled)
+            .clickable(source, null, enabled = enabled, role = Role.Button) {
+                haptics.performClick()
+                action.onClick()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        val tint = if (wide) colors.onPrimary else colors.onButton
+        Row(
+            Modifier.graphicsLayer { alpha = ramp(.45f, .95f, state.split.value) }.padding(horizontal = if (wide) 24.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(action.icon, contentDescription = action.label.takeUnless { wide }, tint = tint, modifier = Modifier.size(24.dp))
+            if (wide) {
+                Text(
+                    action.label,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+/** What went wrong, or what has to be decided, in the stage: words and what to do about them, nothing else. */
+@Composable
+internal fun StageWords(text: String, modifier: Modifier = Modifier, body: String? = null, icon: ImageVector? = null, actions: @Composable () -> Unit = {}) {
+    val here = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { here.animateTo(1f, AddSprings.move()) }
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier
+            .graphicsLayer {
+                alpha = ramp(.05f, .7f, here.value)
+                translationY = (1f - here.value) * 24.dp.toPx()
+            }
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = scheme.onPrimaryContainer, modifier = Modifier.padding(bottom = 12.dp).size(32.dp))
+        }
+        Text(
+            text,
+            style = MaterialTheme.typography.titleMedium,
+            color = scheme.onPrimaryContainer,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 320.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        if (body != null) {
+            Text(
+                body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onPrimaryContainer.copy(alpha = .8f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 320.dp).padding(top = 8.dp),
+            )
+        }
+        actions()
     }
 }

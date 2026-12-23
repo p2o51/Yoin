@@ -88,11 +88,12 @@ import com.gpo.yoin.data.inbox.InboxOriginal
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.addpanel.AddPanelButton
+import com.gpo.yoin.ui.addpanel.AddPanelState
 import com.gpo.yoin.ui.component.SwipePillAction
 import com.gpo.yoin.ui.component.SwipePillFrame
 import com.gpo.yoin.ui.component.SwipePillState
 import com.gpo.yoin.ui.component.SwipePillStates
-import com.gpo.yoin.ui.component.YoinExtendedFloatingActionButton
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.doodle.doodleSize
@@ -194,8 +195,9 @@ internal fun InboxPane(
     onLandingShown: () -> Unit = {},
     // The kind the Inbox chip's split pill picked (YOI-92); null = every kind.
     kindFilter: InboxKind? = null,
-    // The "+" shows (not while its sheet is up, which it opens).
-    addVisible: Boolean = true,
+    // The "+" is its whole panel: [addPanel] grows out of the button while [addOpen], and shrinks back into it.
+    addOpen: Boolean = false,
+    addPanel: @Composable (AddPanelState) -> Unit = {},
     // A picture opened: its own page (its songs, 选词搜索, Google Lens).
     onOpenImage: (rowId: String) -> Unit = {},
     // An entry Library search found (YOI-97: the Inbox is searched there, with everything else), opened here: a listed
@@ -294,41 +296,24 @@ internal fun InboxPane(
                 )
             }
         }
-        val addFocus = rememberFocusOnReturn(addVisible)
-        AnimatedVisibility(
-            visible = addVisible,
-            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
-                YoinMotion.scaleIn(role = YoinMotionRole.Standard, initialScale = 0.8f),
-            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard) +
-                YoinMotion.scaleOut(role = YoinMotionRole.Standard, targetScale = 0.8f),
+        AddPanelButton(
+            open = addOpen,
+            label = stringResource(R.string.inbox_add_fab),
+            onClick = {
+                haptics.performTick()
+                onAddClick()
+            },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = bottom),
-        ) {
-            YoinExtendedFloatingActionButton(
-                onClick = {
-                    haptics.performTick()
-                    onAddClick()
-                },
-                // An empty Inbox has nothing to scroll: the label stays.
-                expanded = fabExpanded || (state.loaded && state.isEmpty),
-                // The label row is hidden from accessibility (M3 keeps the name steady whether it is expanded or
-                // not): the icon names the button, in both states.
-                icon = { Icon(YoinSymbols.Add, contentDescription = stringResource(R.string.inbox_add_fab)) },
-                text = { Text(stringResource(R.string.inbox_add_fab)) },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier
-                    .focusRequester(addFocus)
-                    .handPointer()
-                    .demoTarget("inboxAdd"),
-            )
-        }
+                .padding(end = 16.dp, bottom = bottom)
+                .demoTarget("inboxAdd"),
+            panel = addPanel,
+        )
     }
 }
 
-/** Under the last piece: the "+" (56dp) and the air above and below it. */
-private val AddFabClearance = 88.dp
+/** Under the last piece: the "+" (64dp) and the air above and below it. */
+private val AddFabClearance = 96.dp
 
 /** The empty doodle over one line, the state pages' voice (bodyLarge, onSurfaceVariant, centred). */
 @Composable

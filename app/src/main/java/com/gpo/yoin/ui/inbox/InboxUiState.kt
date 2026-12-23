@@ -366,6 +366,9 @@ enum class InboxPasteProblem {
 
     /** A Navidrome share that is gone. */
     ShareExpired,
+
+    /** The audio file picked couldn't be read, or isn't one Yoin plays. */
+    File,
 }
 
 /** 听歌识曲 in the "+" sheet: asking for the microphone, listening, and what it found. */

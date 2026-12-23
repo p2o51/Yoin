@@ -127,6 +127,8 @@ internal class AddPlaces(
     val stage: AddRect,
     val rows: AddRect,
     val note: AddRect,
+    /** The viewfinder's height; a photo keeps it as rows come under it, cut above and below. */
+    val tall: Float,
     /** How far the button moves up with the panel, over the keyboard. */
     val lift: Float,
 )
@@ -200,17 +202,18 @@ internal fun placeAddPanel(button: AddRect, space: AddSpace, layout: AddLayout):
     val tall = min(inner * 1.2f, room)
     val rowsWanted = if (layout.rows > 0f) layout.rows + PanelPad else 0f
     val rows = when (layout.stage) {
-        AddStage.Shot -> min(rowsWanted, max(0f, tall - ShotLeast))
+        AddStage.Shot, AddStage.Print -> min(rowsWanted, max(0f, tall - ShotLeast))
         AddStage.Rows -> min(rowsWanted, room)
         else -> 0f
     }
     val stageH = when (layout.stage) {
         AddStage.Camera -> tall
-        AddStage.Shot -> tall - rows
+        // The results page: the photo it came from is still there, under the panel as it closes on its ✕.
+        AddStage.Shot, AddStage.Print -> tall - rows
         AddStage.Listen -> min(max(ListenStage, layout.words), room)
         AddStage.Page -> min(PageStage, room)
         AddStage.New -> min(NewStage + layout.choice, room)
-        AddStage.Menu, AddStage.Rows, AddStage.Print -> 0f
+        AddStage.Menu, AddStage.Rows -> 0f
     }
     val stage = AddRect(leftX, barY - PanelPad - rows - stageH, inner, stageH, KeyCorner)
     val y = when (layout.stage) {
@@ -228,8 +231,14 @@ internal fun placeAddPanel(button: AddRect, space: AddSpace, layout: AddLayout):
         bar = AddRect(leftX, barY, inner - ButtonSize - PanelPad, ButtonSize, ButtonSize / 2),
         shutter = AddRect(x + w / 2 - ButtonSize / 2, barY, ButtonSize, ButtonSize, ButtonSize / 2),
         stage = stage,
-        rows = AddRect(leftX, barY - PanelPad - (if (layout.stage == AddStage.Rows) note else 0f) - max(0f, rows - PanelPad), inner, max(0f, rows - PanelPad), 0f),
+        rows = if (layout.stage == AddStage.New) {
+            // The choice between a playlist and a Blend, over the cover.
+            AddRect(leftX, stage.y, inner, layout.choice, 0f)
+        } else {
+            AddRect(leftX, barY - PanelPad - (if (layout.stage == AddStage.Rows) note else 0f) - max(0f, rows - PanelPad), inner, max(0f, rows - PanelPad), 0f)
+        },
         note = AddRect(leftX, barY - PanelPad - note, inner, note, 0f),
+        tall = tall,
         lift = lift,
     )
 }
@@ -288,7 +297,7 @@ internal class AddMoment(
 )
 
 /** The prototype's drawPanel: every piece has its own part of the button from the beginning, so none ever lies on another. */
-internal fun AddPlaces.frame(resting: AddRect, m: AddMoment): AddFrame {
+internal fun AddPlaces.frame(resting: AddRect, m: AddMoment, keys: List<AddRect?> = this.keys): AddFrame {
     // Over the keyboard, the button goes up with the panel it becomes.
     val fab = resting.moved(lift * m.open.coerceIn(0f, 1f))
     val pad = PanelPad * m.open

@@ -147,6 +147,8 @@ class MainActivity : ComponentActivity(), ShellShortcutHost {
                             .then(if (landingGate.showing) Modifier.clearAndSetSemantics {} else Modifier),
                     ) {
                         if (!landingGate.holdShell) {
+                            // Library's floating buttons open into their panels over the whole shell.
+                            com.gpo.yoin.ui.addpanel.AddPanelHost {
                             YoinNavHost(
                                 // Wait until the landing no longer covers the focused shell
                                 // before handing its window to a detail.
@@ -162,6 +164,7 @@ class MainActivity : ComponentActivity(), ShellShortcutHost {
                                     }
                                 },
                             )
+                            }
                         }
                     }
                     LandingHost(gate = landingGate)

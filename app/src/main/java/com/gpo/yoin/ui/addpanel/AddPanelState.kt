@@ -93,6 +93,10 @@ internal class AddPanelState(private val scope: CoroutineScope) {
     private var stageHeightOff by mutableStateOf(Animatable(0f))
     private var noteOff by mutableStateOf(Animatable(0f))
 
+    /** Where the keys were before one more came (听歌识曲, once it can be offered), and how far they are from there. */
+    private var keysWere by mutableStateOf<List<AddRect?>>(emptyList())
+    private var keysCome by mutableStateOf(Animatable(1f))
+
     /** Everything at rest at this stage. */
     val places: AddPlaces? by derivedStateOf {
         val button = button ?: return@derivedStateOf null
@@ -102,6 +106,7 @@ internal class AddPanelState(private val scope: CoroutineScope) {
     /** The sizes their contents are laid out at; they hold still while the keyboard moves the panel. */
     val stageSize: Size? by derivedStateOf { places?.stage?.let { Size(it.w, it.h) } }
     val keySizes: List<Size> by derivedStateOf { places?.keys.orEmpty().map { key -> key?.let { Size(it.w, it.h) } ?: Size.Zero } }
+    val tall: Float by derivedStateOf { places?.tall ?: 0f }
     val keysFit: Boolean by derivedStateOf { places?.keysFit != false }
 
     val frame: AddFrame? by derivedStateOf {
@@ -131,7 +136,17 @@ internal class AddPanelState(private val scope: CoroutineScope) {
                 shrunk = shrunk.value,
                 drag = drag.value,
             ),
+            keysNow(now.keys),
         )
+    }
+
+    private fun keysNow(rest: List<AddRect?>): List<AddRect?> {
+        val come = keysCome.value
+        if (come == 1f || keysWere.size != rest.size) return rest
+        return rest.mapIndexed { i, to ->
+            // A new one grows from its own middle.
+            to?.let { mix(keysWere[i] ?: AddRect(it.midX, it.midY, 0f, 0f, 0f), it, come) }
+        }
     }
 
     /** As drawn: the other way round in a right-to-left layout. */
@@ -151,6 +166,10 @@ internal class AddPanelState(private val scope: CoroutineScope) {
         stageUpOff = carry(stageUpOff, if (fresh) 0f else now.stage.y - was.stage.y)
         stageHeightOff = carry(stageHeightOff, if (fresh || now.stage.h <= 0f) 0f else was.stage.h - now.stage.h)
         noteOff = carry(noteOff, wasNote - next.note)
+        if (was.keys.indices.any { (was.keys[it] == null) != (now.keys[it] == null) }) {
+            keysWere = was.keys
+            keysCome = Animatable(0f).also { scope.launch { it.animateTo(1f, AddSprings.move()) } }
+        }
     }
 
     private val carried = HashMap<Animatable<Float, AnimationVector1D>, Job>()
@@ -194,6 +213,19 @@ internal class AddPanelState(private val scope: CoroutineScope) {
     // ── where things that fly off start ─────────────────────────────────────────────────────────────
 
     private val anchors = HashMap<String, LayoutCoordinates>()
+
+    /** What has left its place in the panel and is flying: it isn't drawn there any more. */
+    var taken by mutableStateOf<String?>(null)
+
+    /** Where the panel is drawn. */
+    internal var ground: LayoutCoordinates? = null
+
+    /** The stage on screen this frame, as much of it as shows. */
+    fun stageOnScreen(density: Float): Rect? {
+        val at = frame?.let { f -> f.keys.getOrNull(f.up) }?.let(::facing) ?: return null
+        val root = ground?.takeIf { it.isAttached }?.positionOnScreen() ?: return null
+        return Rect(root.x + at.x * density, root.y + at.y * density, root.x + at.right * density, root.y + at.bottom * density)
+    }
 
     /** Remembers where [key] is, for what flies off from it. */
     fun Modifier.flightStart(key: String): Modifier = onGloballyPositioned { anchors[key] = it }

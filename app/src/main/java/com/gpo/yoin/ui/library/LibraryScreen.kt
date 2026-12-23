@@ -114,12 +114,11 @@ import com.gpo.yoin.ui.home.HomeAccountHold
 import com.gpo.yoin.ui.home.HomeAccountSwitcherHost
 import com.gpo.yoin.R
 import com.gpo.yoin.ui.blend.BlendListViewModel
-import com.gpo.yoin.ui.inbox.InboxAddSheet
+import com.gpo.yoin.ui.inbox.InboxAddPanel
 import com.gpo.yoin.ui.inbox.InboxCapacityActivity
 import com.gpo.yoin.ui.inbox.InboxFoundUi
 import com.gpo.yoin.ui.inbox.InboxPane
 import com.gpo.yoin.ui.inbox.InboxRowUi
-import com.gpo.yoin.ui.inbox.InboxTextListActions
 import com.gpo.yoin.ui.inbox.InboxViewModel
 import com.gpo.yoin.ui.inbox.TakeInboxLaunch
 import com.gpo.yoin.ui.inbox.openKeptElsewhere
@@ -320,8 +319,9 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
         }
     }
     val openCapacity = remember(context) { { context.startActivity(InboxCapacityActivity.intent(context)) } }
-    // The sheet's sources (YOI-146): the camera app, the photo picker and the file picker, no permission asked.
+    // The panel's sources: the viewfinder in it, the photo picker and the file picker.
     val sources = com.gpo.yoin.ui.inbox.rememberInboxAddSources(viewModel)
+    val addActions = com.gpo.yoin.ui.inbox.rememberInboxAddActions(viewModel, sources)
     TakeInboxLaunch(viewModel, onShowInbox = { selected = true }, onTakePhoto = { sources.takePhoto?.invoke() })
     val chip = LibraryInboxChip(
         selected = selected,
@@ -363,51 +363,21 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             landingTarget = landingTarget,
             onLandingShown = viewModel::onLandingShown,
             kindFilter = shownKind,
-            addVisible = !sheet.open,
+            addOpen = sheet.open,
+            addPanel = { panel ->
+                InboxAddPanel(
+                    state = panel,
+                    sheet = sheet,
+                    actions = addActions,
+                    level = viewModel.recognizeLevel,
+                    landing = landing,
+                    landingTarget = landingTarget,
+                )
+            },
             onOpenImage = { id -> context.startActivity(com.gpo.yoin.ui.inbox.image.InboxImageActivity.intent(context, id)) },
             reveal = reveal,
             onRevealed = viewModel::onRevealed,
         )
-        if (sheet.open) {
-            InboxAddSheet(
-                state = sheet,
-                onDismiss = viewModel::closeSheet,
-                onPickImages = sources.pickImages,
-                onTakePhoto = sources.takePhoto,
-                onPickAudio = sources.pickAudio,
-                onSearchTyped = viewModel::searchTyped,
-                onBackToPick = viewModel::backToPick,
-                onRetryTyped = viewModel::retryTyped,
-                onRetryBarcode = viewModel::retryBarcode,
-                // A copied picture goes in as one; text (a link, a song list) through the sheet's paste.
-                onPastePicture = { picture ->
-                    viewModel.keepPictures(
-                        listOf(com.gpo.yoin.data.inbox.image.sharedImageOf(context.contentResolver, picture)),
-                        com.gpo.yoin.data.inbox.InboxOrigin.Pasted,
-                    )
-                },
-                onPasteText = viewModel::pasteLink,
-                onAdd = viewModel::add,
-                onModeChange = viewModel::showMode,
-                onIdentify = viewModel::identify,
-                onMicPermission = viewModel::onMicPermission,
-                onCancelRecognition = viewModel::cancelRecognition,
-                recognizeLevel = viewModel.recognizeLevel,
-                onAddRecognized = viewModel::addRecognized,
-                landingTarget = landingTarget,
-                onLandingFlown = viewModel::onLandingFlown,
-                onPasteTyping = viewModel::clearPasteProblem,
-                onOpenShared = viewModel::openShared,
-                textListActions = remember(viewModel) {
-                    InboxTextListActions(
-                        toggle = viewModel::toggleTextSong,
-                        swap = viewModel::swapTextSong,
-                        swapAll = viewModel::swapAllTextSongs,
-                        save = viewModel::saveTextList,
-                    )
-                },
-            )
-        }
     }
 }
 
@@ -1211,11 +1181,12 @@ private fun LibraryContentBody(
         }
         // Expanded, the account avatar sits in the surface's top-right corner, as in Library's header (YOI-146): the
         // row spans the surface and the field gives way to it. Only modifiers change, so the field keeps its focus.
+        val panels = com.gpo.yoin.ui.addpanel.LocalAddPanelHost.current
         val avatarInCorner = expanded && searchHeaderAction != null
         Box(
             modifier = Modifier
                 .then(if (avatarInCorner) Modifier.fillMaxWidth() else Modifier)
-                .unfocusableWhile(inbox?.sheetOpen == true)
+                .unfocusableWhile(inbox?.sheetOpen == true || panels?.panel != null)
                 .onFocusChanged { focusState ->
                     if (focusState.hasFocus && pendingHideKeyboard) {
                         inputFocusTick += 1

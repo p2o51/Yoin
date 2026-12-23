@@ -58,6 +58,9 @@ internal object AddPanelSymbols {
     /** On to the photo's results. */
     val Next: ImageVector by lazy { line("Next", "M4.5 12 L19.25 12", "M13.4 6.15 L19.25 12 L13.4 17.85", mirrored = true) }
 
+    /** Hands the field's words on. */
+    val Up: ImageVector by lazy { line("Up", "M12 19.5 L12 4.75", "M6.15 10.6 L12 4.75 L17.85 10.6") }
+
     private fun line(name: String, vararg paths: String, mirrored: Boolean = false): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f, autoMirror = mirrored).apply {
             for (path in paths) {

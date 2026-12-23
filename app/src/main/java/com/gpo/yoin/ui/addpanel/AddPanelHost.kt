@@ -32,6 +32,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -92,6 +93,7 @@ import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.inbox.rememberFocusOnReturn
 import com.gpo.yoin.ui.navigation.back.AddPanelPredictiveBack
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
@@ -143,6 +145,8 @@ internal fun AddPanelButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // Something else stands in its place for now (an opened piece's own close key).
+    hidden: () -> Boolean = { false },
     panel: @Composable (AddPanelState) -> Unit,
 ) {
     val host = LocalAddPanelHost.current
@@ -156,6 +160,7 @@ internal fun AddPanelButton(
     val content by rememberUpdatedState(panel)
     SideEffect {
         state.reduced = reduced
+        state.ground = host?.coords
         state.content = { content(it) }
         if (open && !state.shown && host != null) {
             if (wasOpen) state.restore()
@@ -168,8 +173,11 @@ internal fun AddPanelButton(
     val pressed by source.collectIsPressedAsState()
     LaunchedEffect(pressed) { state.to(state.buttonPressed, if (pressed) 1f else 0f, AddSprings.fast()) }
     val colors = addPanelColors()
+    val away by remember { derivedStateOf { state.shown || hidden() } }
     Box(
         modifier
+            // The panel gone, a keyboard's focus is back on what opened it.
+            .focusRequester(rememberFocusOnReturn(!state.shown))
             .size(ButtonSize.dp)
             .onGloballyPositioned { coords ->
                 val root = host?.coords?.takeIf { it.isAttached } ?: return@onGloballyPositioned
@@ -179,7 +187,7 @@ internal fun AddPanelButton(
                 state.button = AddRect(at.x, at.y, ButtonSize, ButtonSize, ButtonCorner).let { if (rtl) it.mirrored(width) else it }
             }
             .graphicsLayer {
-                alpha = if (state.shown) 0f else 1f
+                alpha = if (away) 0f else 1f
                 val scale = 1f - .07f * state.buttonPressed.value
                 scaleX = scale
                 scaleY = scale
@@ -187,9 +195,9 @@ internal fun AddPanelButton(
                 clip = true
             }
             .background(colors.button)
-            .then(if (state.shown) Modifier.clearAndSetSemantics {} else Modifier)
+            .then(if (away) Modifier.clearAndSetSemantics {} else Modifier)
             .handPointer()
-            .clickable(source, indication = null, enabled = !state.shown, role = Role.Button, onClick = onClick),
+            .clickable(source, indication = null, enabled = !away, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(YoinSymbols.Add, contentDescription = label, tint = colors.onButton, modifier = Modifier.size(28.dp))
@@ -257,6 +265,10 @@ internal fun AddPanelFrame(
     split: Boolean = false,
     // The bar is drawn together into the ✕: a stage with nothing to press.
     hushed: Boolean = layout.stage == AddStage.Listen || layout.stage == AddStage.Page || layout.stage == AddStage.Print,
+    // The bar is the camera's shutter (and what it widens into).
+    shutter: Boolean = layout.stage == AddStage.Camera || layout.stage == AddStage.Shot,
+    // Something is still flying from the panel: it stays drawn until that has landed.
+    busy: Boolean = false,
     // The panel's own colour once it isn't the theme's (a found song's).
     ground: Color? = null,
     onBack: (() -> Unit)? = null,
@@ -307,7 +319,7 @@ internal fun AddPanelFrame(
     )
 
     SideEffect { state.lay(layout) }
-    LaunchedEffect(open, layout.stage, grown, act, split, hushed, state.keysFit) {
+    LaunchedEffect(open, layout.stage, grown, act, split, hushed, shutter, state.keysFit) {
         val at = layout.stage
         val keys = open && (state.keysFit || grown != null) &&
             (at == AddStage.Menu || at == AddStage.Camera || at == AddStage.Shot || at == AddStage.Listen || at == AddStage.Print)
@@ -318,12 +330,13 @@ internal fun AddPanelFrame(
         }
         AddKey.entries.forEach { state.to(state.grow[it.ordinal], if (open && it == grown && at != AddStage.Menu) 1f else 0f) }
         state.to(state.hush, if (!open) state.hush.targetValue else if (hushed) 1f else 0f)
-        state.to(state.shutter, if (open && (at == AddStage.Camera || at == AddStage.Shot)) 1f else 0f)
-        state.to(state.act, if (open && (at == AddStage.Shot || (at == AddStage.Camera && act))) 1f else 0f)
+        state.to(state.shutter, if (open && shutter) 1f else 0f)
+        state.to(state.act, if (open && shutter && (at == AddStage.Shot || act)) 1f else 0f)
         state.to(state.split, if (open && split) 1f else 0f)
         state.to(state.naming, if (open && at == AddStage.New) 1f else 0f)
         state.to(state.page, if (open && at == AddStage.Page) 1f else 0f)
-        state.to(state.shrunk, if (open && at == AddStage.Print) 1f else 0f)
+        // Closing from the results page, the panel is its ✕ already.
+        if (open) state.to(state.shrunk, if (at == AddStage.Print) 1f else 0f)
         state.to(state.peek, 0f)
         state.to(state.drag, 0f)
         state.to(state.open, if (open) 1f else 0f)
@@ -332,10 +345,13 @@ internal fun AddPanelFrame(
         state.fade(state.veil, if (open) 1f else 0f, AddSprings.fade())
     }
     val closed by rememberUpdatedState(onClosed)
+    val flying by rememberUpdatedState(busy)
     LaunchedEffect(open) {
         if (open) return@LaunchedEffect
-        snapshotFlow { state.atRest && state.open.value < .01f }.first { it }
+        snapshotFlow { !flying && state.atRest && state.open.value < .01f }.first { it }
         state.hush.snapTo(0f)
+        state.shrunk.snapTo(0f)
+        state.taken = null
         closed()
         host?.hide(state)
     }
@@ -449,7 +465,9 @@ internal fun AddPanelFrame(
                     }
                 }
                 if (rows != null) {
-                    Box(Modifier.placed(state) { f -> f.rows }.graphicsLayer { alpha = ramp(.35f, .85f, state.open.value) }) { inside { rows() } }
+                    Box(Modifier.placed(state) { f -> f.rows }.graphicsLayer {
+                            alpha = ramp(.35f, .85f, state.open.value) * (1f - ramp(0f, .35f, state.shrunk.value))
+                        }) { inside { rows() } }
                 }
                 if (note != null) {
                     Box(Modifier.placed(state) { f -> f.note }.graphicsLayer { alpha = ramp(.35f, .85f, state.open.value) }) { inside { note() } }

@@ -32,7 +32,9 @@ import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.ui.component.YoinButtonGroup
 import com.gpo.yoin.ui.inbox.InboxAccountState
 import com.gpo.yoin.ui.inbox.InboxAccountUi
-import com.gpo.yoin.ui.inbox.InboxAddSheetContent
+import com.gpo.yoin.ui.addpanel.AddPanelHost
+import com.gpo.yoin.ui.inbox.InboxAddActions
+import com.gpo.yoin.ui.inbox.InboxAddPanel
 import com.gpo.yoin.ui.inbox.InboxPane
 import com.gpo.yoin.ui.inbox.InboxRowUi
 import com.gpo.yoin.ui.inbox.InboxSheetMode
@@ -58,7 +60,7 @@ import kotlinx.coroutines.launch
  * so it isn't shown. Five steps:
  *
  * 1. Library at rest, then a tap on 收件箱: the list.
- * 2. 添加 → the sheet; 粘贴链接: the copied link kept (its receipt), the album on top of the list.
+ * 2. 添加 → its panel; 粘贴: the copied link kept (its receipt), the album on top of the list.
  * 3. A row opened: where it is in each account.
  * 4. A row pulled to the start: 加入资料库, the row folds away.
  * 5. A row pulled to the end: 归档, the row folds away.
@@ -71,7 +73,7 @@ internal fun InboxDemo(playing: Boolean) {
     var step by remember { mutableIntStateOf(0) }
     var inboxOn by remember { mutableStateOf(false) }
     var rows by remember { mutableStateOf(start) }
-    var sheet by remember { mutableStateOf<InboxSheetState?>(null) }
+    var sheet by remember { mutableStateOf(InboxSheetState()) }
     var expanded by remember { mutableStateOf<String?>(null) }
     val swipes = rememberSwipePillStates()
     val scope = rememberCoroutineScope()
@@ -114,7 +116,7 @@ internal fun InboxDemo(playing: Boolean) {
             step = 0
             inboxOn = false
             rows = start
-            sheet = null
+            sheet = sheet.copy(open = false)
             expanded = null
             delay(1_400)
             // 1. The chip.
@@ -135,7 +137,7 @@ internal fun InboxDemo(playing: Boolean) {
                 rows = listOf(added) + rows
             }
             delay(1_800)
-            sheet = null
+            sheet = sheet.copy(open = false)
             delay(1_200)
             // 3. Open a row: its accounts.
             step = 2
@@ -156,6 +158,8 @@ internal fun InboxDemo(playing: Boolean) {
             lift()
             delay(1_000)
         }) {
+            AddPanelHost {
+            Box(Modifier.fillMaxSize()) {
             LibraryContent(
                 uiState = library,
                 onTabSelected = {},
@@ -182,24 +186,11 @@ internal fun InboxDemo(playing: Boolean) {
                         now = DemoNow,
                         swipeStates = swipes,
                         expandedOverride = { expanded },
-                        addVisible = sheet == null,
+                        addOpen = sheet.open,
+                        addPanel = { panel -> InboxAddPanel(state = panel, sheet = sheet, actions = remember { InboxAddActions() }) },
                     )
                 },
             )
-            sheet?.let { shown ->
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))) {
-                    Surface(
-                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                    ) {
-                        Box(Modifier.padding(top = 28.dp, bottom = 24.dp)) {
-                            InboxAddSheetContent(shown, onPaste = {}, onPasteText = {}, onAdd = {}, onModeChange = {}, autoFocus = false, onPickImages = {}, onTakePhoto = {}, onPickAudio = {})
-                        }
-                    }
-                }
-            }
-            if (sheet == null) {
                 YoinButtonGroup(
                     selectedSection = YoinSection.LIBRARY,
                     currentTrackId = null,
@@ -213,6 +204,7 @@ internal fun InboxDemo(playing: Boolean) {
                     onLibraryClick = {},
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
+            }
             }
         }
     }
