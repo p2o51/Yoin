@@ -23,6 +23,7 @@ final class WindowCaption {
     this.buttonsWidth = 0,
     this.buttonsTop = 0,
     this.buttonsHeight = 0,
+    this.pending = false,
   });
 
   static const none = WindowCaption();
@@ -41,6 +42,9 @@ final class WindowCaption {
   final double buttonsTop;
   final double buttonsHeight;
 
+  /// The title bar is still to be hidden (a PC window only just shown): the window has not its form yet.
+  final bool pending;
+
   /// The buttons' centre line from the window's top (vp): the line the desktop shell's title row
   /// centres on. The strip's middle when the host doesn't report the buttons.
   double get buttonsCentre => buttonsHeight > 0 ? buttonsTop + buttonsHeight / 2 : height / 2;
@@ -55,6 +59,7 @@ final class WindowCaption {
       buttonsWidth: d(raw['buttonsWidth']),
       buttonsTop: d(raw['buttonsTop']),
       buttonsHeight: d(raw['buttonsHeight']),
+      pending: raw['pending'] == true,
     );
   }
 
@@ -66,10 +71,11 @@ final class WindowCaption {
       other.buttonsRight == buttonsRight &&
       other.buttonsWidth == buttonsWidth &&
       other.buttonsTop == buttonsTop &&
-      other.buttonsHeight == buttonsHeight;
+      other.buttonsHeight == buttonsHeight &&
+      other.pending == pending;
 
   @override
-  int get hashCode => Object.hash(active, height, buttonsRight, buttonsWidth, buttonsTop, buttonsHeight);
+  int get hashCode => Object.hash(active, height, buttonsRight, buttonsWidth, buttonsTop, buttonsHeight, pending);
 }
 
 /// The window host behind the caption: reads it, hears it change, and moves /
@@ -157,10 +163,18 @@ final class SystemTitleBarHost implements WindowCaptionHost {
 /// Wraps the app: pads the top by the caption and lays the drag handle over it.
 /// On phones (no caption) it adds neither.
 class YoinWindowCaption extends StatefulWidget {
-  const YoinWindowCaption({super.key, this.host = const ChannelWindowCaptionHost(), required this.child});
+  const YoinWindowCaption({
+    super.key,
+    this.host = const ChannelWindowCaptionHost(),
+    this.initial = WindowCaption.none,
+    required this.child,
+  });
 
   /// The platform's window host (main.dart picks it with the platform bundle).
   final WindowCaptionHost host;
+
+  /// The caption as main.dart read it before the first frame, so that frame is laid out for the right window.
+  final WindowCaption initial;
 
   final Widget child;
 
@@ -169,7 +183,7 @@ class YoinWindowCaption extends StatefulWidget {
 }
 
 class _YoinWindowCaptionState extends State<YoinWindowCaption> {
-  WindowCaption _caption = WindowCaption.none;
+  late WindowCaption _caption = widget.initial;
 
   /// The app draws its own title row into the caption (the desktop shell): no drag strip over it.
   final ValueNotifier<bool> _appOwnsStrip = ValueNotifier(false);

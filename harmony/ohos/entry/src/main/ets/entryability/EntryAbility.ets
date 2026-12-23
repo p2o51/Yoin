@@ -1,4 +1,4 @@
-import { AbilityConstant, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, Want } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { FlutterAbility, FlutterEngine } from '@ohos/flutter_ohos';
@@ -12,7 +12,7 @@ import YoinStoragePlugin from '../yoin/storage/StoragePlugin';
 import YoinI18nPlugin from '../yoin/i18n/I18nPlugin';
 import YoinAppleMusicAuthPlugin from '../yoin/applemusic/AppleMusicAuthPlugin';
 import YoinCardsPlugin, { CARD_PLAY_METHOD, CardsHost } from '../yoin/cards/CardsPlugin';
-import YoinWindowPlugin, { YoinWindowHost } from '../yoin/window/WindowPlugin';
+import YoinWindowPlugin, { YoinStartWindow, YoinWindowHost } from '../yoin/window/WindowPlugin';
 import YoinNetworkPlugin from '../yoin/network/NetworkPlugin';
 import YoinSharePlugin from '../yoin/share/SharePlugin';
 import YoinCloudSyncPlugin from '../yoin/sync/CloudSyncPlugin';
@@ -64,6 +64,9 @@ export default class EntryAbility extends FlutterAbility {
   /** Whether this ability's window already has Flutter's page (a hot continuation must not load it twice). */
   private windowContentLoaded = false
 
+  /** The main window, once it has shown. */
+  private shownWindow: window.Window | null = null
+
   /**
    * 2in1 / free windows: once the content is up, the system title bar gives way to the app's own ground (only the
    * three buttons stay); Dart keeps clear of them and drags the window from that strip (yoin/window).
@@ -71,13 +74,17 @@ export default class EntryAbility extends FlutterAbility {
   onWindowStageCreate(windowStage: window.WindowStage) {
     super.onWindowStageCreate(windowStage)
     this.windowContentLoaded = true
+    YoinStartWindow.bind(windowStage)
     let attached = false
     windowStage.on('windowStageEvent', (event: window.WindowStageEventType) => {
       if (attached || event !== window.WindowStageEventType.SHOWN) {
         return
       }
       attached = true
-      YoinWindowHost.attach(windowStage.getMainWindowSync())
+      this.shownWindow = windowStage.getMainWindowSync()
+      YoinStartWindow.paintGround(this.shownWindow, this.context)
+      YoinStartWindow.onShown()
+      YoinWindowHost.attach(this.shownWindow)
       YoinPostureHost.attach(windowStage.getMainWindowSync())
     })
   }
@@ -96,7 +103,17 @@ export default class EntryAbility extends FlutterAbility {
   /** The window went: a later restore (continuation) has to load Flutter's page again. */
   onWindowStageDestroy(): void {
     this.windowContentLoaded = false
+    this.shownWindow = null
+    YoinStartWindow.unbind()
     super.onWindowStageDestroy()
+  }
+
+  /** Light and dark: the window's own ground follows, as the start window's does. */
+  onConfigurationUpdate(config: Configuration): void {
+    super.onConfigurationUpdate(config)
+    if (this.shownWindow !== null) {
+      YoinStartWindow.paintGround(this.shownWindow, this.context)
+    }
   }
 
   /** Continue On, the device handing off: the song's cursor into the wantParam (ContinueOnPlugin.ets). */

@@ -5,6 +5,7 @@ import '../desktop/desktop_history.dart';
 import '../desktop/desktop_layout.dart';
 import '../home/home_edit.dart';
 import '../home/home_screen.dart';
+import '../launch/launch_splash.dart';
 import '../library/library_screen.dart';
 import '../memories/memories_motion.dart';
 import '../memories/memories_reveal_scope.dart';
@@ -153,6 +154,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
   }
 
   void _onCoverStatus(AnimationStatus _) {
+    if (_pageOverShell) LaunchSplash.onCovered();
     _syncBarScrollHide();
     if (mounted && _covered != _pageOverShell) setState(() => _covered = _pageOverShell);
   }

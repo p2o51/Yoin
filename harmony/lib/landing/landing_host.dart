@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
+import '../launch/launch_splash.dart';
 import '../shareelsewhere/friends_apps.dart';
 import 'landing_models.dart';
 import 'landing_screen.dart';
@@ -122,6 +123,7 @@ class _LandingHostState extends ConsumerState<LandingHost> {
     _timeout?.cancel();
     setState(() {
       if (show) {
+        LaunchSplash.onCovered();
         _phase = _Phase.showing;
         _fadeIn = _timedOut;
         _session = LandingSession(LandingMode.firstRun, ++_serial);

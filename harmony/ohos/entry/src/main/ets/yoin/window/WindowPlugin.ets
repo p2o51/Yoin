@@ -7,6 +7,7 @@ import {
   MethodChannel,
   MethodResult
 } from '@ohos/flutter_ohos';
+import { common } from '@kit.AbilityKit';
 import { display, promptAction, window } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -26,16 +27,25 @@ const TOAST_MS = 2000;
 const DECOR_HEIGHT = 52;
 
 /**
+ * A window that has just shown takes no caption or colour until its content is up (1300002): asked again this often,
+ * this many times. Short, because the app holds its launch mark until the window has its final form.
+ */
+const RETRY_MS = 40;
+const RETRIES = 60;
+
+/**
  * The window's caption on 2in1 / free windows: the system title bar is hidden so the app's own ground runs to the
  * window's top edge, and only the system's three buttons stay, floating at the top right, centred in a
  * [DECOR_HEIGHT] strip. Dart gets the caption (`caption` → {active, height, buttonsRight, buttonsWidth, buttonsTop,
  * buttonsHeight} in vp) to keep its content clear of the buttons, to centre its title row on theirs, and to
  * turn that strip into the window's drag handle (`startMoving`, and `toggleMaximize` on a double tap). A change of
- * the button area is pushed as `captionChanged`.
+ * the button area is pushed as `captionChanged`. Until the title bar is hidden the caption says `pending`.
  */
 export class YoinWindowHost {
   private static win: window.Window | null = null;
   private static active = false;
+  /** On a 2in1 the title bar is still to be hidden; elsewhere there is none to hide. */
+  private static pending = deviceInfo.deviceType === '2in1';
   private static listeners: Array<() => void> = [];
 
   /** Called once the main window's content is loaded (EntryAbility). */
@@ -47,6 +57,7 @@ export class YoinWindowHost {
     try {
       win.setWindowDecorVisible(false);
       YoinWindowHost.active = true;
+      YoinWindowHost.pending = false;
       YoinWindowHost.keepButtons(win);
       YoinWindowHost.setDecorHeight(win);
       win.on('windowTitleButtonRectChange', () => YoinWindowHost.notify());
@@ -55,10 +66,11 @@ export class YoinWindowHost {
     } catch (e) {
       YoinWindowHost.active = false;
       // The content may not be up yet when the window first shows (1300002): try again shortly.
-      if (tries < 8) {
-        setTimeout(() => YoinWindowHost.attach(win, tries + 1), 250);
+      if (tries < RETRIES) {
+        setTimeout(() => YoinWindowHost.attach(win, tries + 1), RETRY_MS);
         return;
       }
+      YoinWindowHost.pending = false;
       hilog.warn(DOMAIN, TAG, 'caption setup failed: %{public}s', JSON.stringify(e));
     }
     YoinWindowHost.notify();
@@ -99,7 +111,7 @@ export class YoinWindowHost {
   static caption(): Record<string, Any> {
     const win = YoinWindowHost.win;
     if (!YoinWindowHost.active || win === null) {
-      return { 'active': false };
+      return { 'active': false, 'pending': YoinWindowHost.pending };
     }
     try {
       const rect = win.getTitleButtonRect();
@@ -203,6 +215,67 @@ export class YoinWindowHost {
   }
 }
 
+/**
+ * The system's start window (module.json5 `startWindowIcon` on `startWindowBackground`) and what stands behind the
+ * app's own first frames. With `enable.remove.starting.window` the system keeps its start window until
+ * `removeStartingWindow`, so it goes only once Dart has drawn the same picture and the window has its final form
+ * (`releaseStartWindow`); should Dart never say so, the system takes it away by itself (5 s after the first frame).
+ */
+export class YoinStartWindow {
+  private static stage: window.WindowStage | null = null;
+  private static released = false;
+
+  /** A window stage was made: its start window is up. */
+  static bind(stage: window.WindowStage): void {
+    YoinStartWindow.stage = stage;
+  }
+
+  static unbind(): void {
+    YoinStartWindow.stage = null;
+  }
+
+  /** The window shows. With Dart long running (a second window stage) nobody will ask: give it a frame or two. */
+  static onShown(): void {
+    if (YoinStartWindow.released) {
+      setTimeout(() => YoinStartWindow.remove(), RETRY_MS * 3);
+    }
+  }
+
+  /** Dart's launch splash is on screen in its place. */
+  static release(): void {
+    YoinStartWindow.released = true;
+    YoinStartWindow.remove();
+  }
+
+  private static remove(): void {
+    const stage = YoinStartWindow.stage;
+    if (stage === null) {
+      return;
+    }
+    try {
+      stage.removeStartingWindow().catch((e: BusinessError) => {
+        hilog.warn(DOMAIN, TAG, 'removeStartingWindow failed: %{public}d', e.code);
+      });
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'removeStartingWindow failed: %{public}s', JSON.stringify(e));
+    }
+  }
+
+  /** The window's own ground in the start window's colour: it shows before Flutter's first frame and in a resize. */
+  static paintGround(win: window.Window, context: common.UIAbilityContext, tries: number = 0): void {
+    try {
+      const color = context.resourceManager.getColorSync($r('app.color.start_window_background').id);
+      win.setWindowBackgroundColor(`#${(color >>> 0).toString(16).padStart(8, '0')}`);
+    } catch (e) {
+      if (tries < RETRIES) {
+        setTimeout(() => YoinStartWindow.paintGround(win, context, tries + 1), RETRY_MS);
+        return;
+      }
+      hilog.warn(DOMAIN, TAG, 'window ground failed: %{public}s', JSON.stringify(e));
+    }
+  }
+}
+
 export default class YoinWindowPlugin implements FlutterPlugin, MethodCallHandler {
   private channel: MethodChannel | null = null;
 
@@ -225,6 +298,10 @@ export default class YoinWindowPlugin implements FlutterPlugin, MethodCallHandle
     switch (call.method) {
       case 'caption':
         result.success(YoinWindowHost.caption());
+        return;
+      case 'releaseStartWindow':
+        YoinStartWindow.release();
+        result.success(null);
         return;
       case 'screenCornerRadius':
         result.success(YoinWindowHost.screenCornerRadius());
