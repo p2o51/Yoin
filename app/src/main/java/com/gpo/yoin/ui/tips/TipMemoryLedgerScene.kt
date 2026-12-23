@@ -12,14 +12,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.memory.buildMemoryGrid
 import com.gpo.yoin.data.memory.memoryLedgerStats
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.shared.memory.MemoryLedgerEntry
 import com.gpo.yoin.shared.memory.MemoryLedgerKind
+import com.gpo.yoin.ui.home.HomeAccountButton
 import com.gpo.yoin.ui.home.HomeSection
 import com.gpo.yoin.ui.home.HomeWidgetGridSection
 import com.gpo.yoin.ui.home.MemoryLedgerSection
@@ -47,6 +51,7 @@ internal fun MemoryLedgerDemo(playing: Boolean) {
     var open by remember { mutableStateOf(false) }
     val hands = remember { MemoryDecksHands() }
     var screenHeight by remember { mutableIntStateOf(1) }
+    val deckFromBack = with(LocalDensity.current) { Offset(DeckFromBackX.toPx(), DeckFromBackY.toPx()) }
 
     /** Down, up the screen by [travel] of it over [ms] and off at speed; the page gets every px of it. */
     suspend fun DemoFinger.swipeUp(travel: Float, ms: Int) {
@@ -62,14 +67,15 @@ internal fun MemoryLedgerDemo(playing: Boolean) {
         press.animateTo(0f, tween(160))
     }
 
-    DemoPhone(playing = playing, script = {
+    // A 20:9 screen: the next card shows under the one in focus, and the hint under the last.
+    DemoPhone(playing = playing, tall = true, script = {
         open = false
         delay(400)
         moveTo("ledgerHome", 0.5f, 0.6f)
         delay(200)
         tap { open = true }
         delay(900)
-        moveTo(DeckFx, DeckFy)
+        moveTo("ledgerBack", dx = deckFromBack.x, dy = deckFromBack.y)
         delay(200)
         hands.press(0)
         delay(90)
@@ -97,7 +103,7 @@ internal fun MemoryLedgerDemo(playing: Boolean) {
         hands.endDrag(0f)
         press.animateTo(0f, tween(160))
         delay(1_300)
-        moveTo(BackFx, BackFy)
+        moveTo("ledgerBack")
         delay(200)
         tap { open = false }
         lift()
@@ -123,6 +129,7 @@ internal fun MemoryLedgerDemo(playing: Boolean) {
                             onEnterEdit = {},
                             onDone = {},
                             cardScope = null,
+                            headerAction = { HomeAccountButton(card = DemoLibraryAccount, onClick = {}) },
                             body = {
                                 // Sections can be put in any order in Home's edit mode; this one is first here, so it is in view.
                                 MemoryLedgerSection(
@@ -150,13 +157,13 @@ internal fun MemoryLedgerDemo(playing: Boolean) {
 /** Cards in the newest deck, the one the demo opens. */
 internal const val DemoDeckCards = 3
 
-/** The newest deck, the page's back button, and where a swipe up starts (fractions of the screen). */
-private const val DeckFx = 0.29f
-private const val DeckFy = 0.36f
-private const val BackFx = 0.09f
-private const val BackFy = 0.06f
+/** From the middle of the page's back button to the middle of the newest deck, under it. */
+private val DeckFromBackX = 72.dp
+private val DeckFromBackY = 200.dp
+
+/** Where a swipe up starts, on the card (fractions of the screen). */
 private const val SwipeFx = 0.62f
-private const val SwipeFromFy = 0.78f
+private const val SwipeFromFy = 0.7f
 
 private const val FlickTravel = 0.34f
 private const val FlickMs = 260

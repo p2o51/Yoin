@@ -110,7 +110,7 @@ internal fun OpenInYoinDemo(playing: Boolean) {
         delay(300)
         tap { openInYoin() }
         lift()
-        delay(1_600)
+        delay(800)
     }) {
         DemoOtherApp(onShare = { systemSheet = true })
         DemoSheet(open = systemSheet, onDismiss = { systemSheet = false }) {
@@ -153,37 +153,47 @@ private fun DemoOtherApp(onShare: () -> Unit) {
     }
 }
 
-/** The system's share sheet down to what matters: Yoin under its label there, other targets as blank circles. */
+/**
+ * The system's share sheet down to what matters: Yoin under its label there ([onYoin]; null leaves it out), other
+ * targets as blank circles, a tap on one calling [onOther] where there is one.
+ */
 @Composable
-private fun DemoSystemShareRow(onYoin: () -> Unit) {
+internal fun DemoSystemShareRow(onYoin: (() -> Unit)?, onOther: (() -> Unit)? = null) {
     val blank = MaterialTheme.colorScheme.surfaceContainerHighest
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 32.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(
-            modifier = Modifier
-                .width(ShareTargetWidth)
-                .clip(RoundedCornerShape(16.dp))
-                .handPointer()
-                .clickable(onClick = onYoin)
-                .demoTarget("shareToYoin")
-                .padding(vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            DemoAppIcon(size = ShareTargetIcon)
-            Text(
-                text = stringResource(R.string.share_inbox_label),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-            )
-        }
-        repeat(3) {
+        if (onYoin != null) {
             Column(
-                modifier = Modifier.width(ShareTargetWidth).padding(vertical = 8.dp),
+                modifier = Modifier
+                    .width(ShareTargetWidth)
+                    .clip(RoundedCornerShape(16.dp))
+                    .handPointer()
+                    .clickable(onClick = onYoin)
+                    .demoTarget("shareToYoin")
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DemoAppIcon(size = ShareTargetIcon)
+                Text(
+                    text = stringResource(R.string.share_inbox_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                )
+            }
+        }
+        repeat(if (onYoin != null) 3 else 4) { i ->
+            Column(
+                modifier = Modifier
+                    .width(ShareTargetWidth)
+                    .clip(RoundedCornerShape(16.dp))
+                    .then(if (onOther != null) Modifier.handPointer().clickable(onClick = onOther) else Modifier)
+                    .demoTarget("shareToOther$i")
+                    .padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -197,7 +207,7 @@ private fun DemoSystemShareRow(onYoin: () -> Unit) {
 /** A modal sheet on the phone, as M3 draws it: the scrim, the rise, the handle. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BoxScope.DemoSheet(open: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun BoxScope.DemoSheet(open: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     AnimatedVisibility(
         visible = open,
         enter = YoinMotion.fadeIn(YoinMotionRole.Standard),

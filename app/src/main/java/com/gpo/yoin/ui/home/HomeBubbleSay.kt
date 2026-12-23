@@ -54,7 +54,7 @@ internal enum class HomeBubbleTip(
     // 2026-12-23: Library's search and long-press (copy: a draft, waiting for its final wording).
     SearchOtherAccount(R.string.home_tip_search_other_account_title, R.string.home_tip_search_other_account, day(2026, 12, 23), { YoinSymbols.Search }),
     LibraryLongPress(R.string.home_tip_library_long_press_title, R.string.home_tip_library_long_press, day(2026, 12, 23), { YoinSymbols.Library }),
-    // 2026-12-23: Now Playing's gestures no tip told of; their copy is a draft (strings_tips_draft.xml).
+    // 2026-12-23: Now Playing's gestures no tip told of.
     CancelSeek(R.string.home_tip_cancel_seek_title, R.string.home_tip_cancel_seek, day(2026, 12, 23), { YoinSymbols.Undo }),
     FocusGestures(R.string.home_tip_focus_gestures_title, R.string.home_tip_focus_gestures, day(2026, 12, 23), { YoinSymbols.FavoriteFilled }),
     HeartToPlaylist(R.string.home_tip_heart_to_playlist_title, R.string.home_tip_heart_to_playlist, day(2026, 12, 23), { YoinSymbols.Playlist }),

@@ -31,6 +31,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +62,7 @@ import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.matchedAmongCjk
+import com.gpo.yoin.ui.tips.LocalDemoTargets
 import com.gpo.yoin.ui.tips.demoTarget
 import kotlinx.coroutines.launch
 
@@ -221,6 +223,9 @@ private fun LibraryTabPartsRow(parts: LibraryTabParts) {
     val scope = rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
     val revealMarginPx = with(LocalDensity.current) { PartRevealMargin.toPx() }
+    // The tip page's phone (null in the app) picks a part without a click: it comes into view all the same.
+    val demo = LocalDemoTargets.current
+    val firstShown = remember { parts.selected }
     val colors = FilterChipDefaults.filterChipColors(
         containerColor = Color.Transparent,
         labelColor = scheme.onPrimaryContainer,
@@ -245,6 +250,13 @@ private fun LibraryTabPartsRow(parts: LibraryTabParts) {
                 // wider than the row).
                 val requester = remember { BringIntoViewRequester() }
                 var size by remember { mutableStateOf(IntSize.Zero) }
+                if (demo != null && on && index != firstShown) {
+                    LaunchedEffect(size) {
+                        requester.bringIntoView(
+                            Rect(-revealMarginPx, 0f, size.width + revealMarginPx, size.height.toFloat()),
+                        )
+                    }
+                }
                 FilterChip(
                     selected = on,
                     onClick = {

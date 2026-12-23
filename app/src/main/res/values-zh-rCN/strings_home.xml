@@ -224,7 +224,7 @@
     <!-- 定稿文案（Rebecca，2026-12-03）。 -->
     <string name="home_tip_library_collection_title">资料库合为一处</string>
     <string name="home_tip_library_collection">播放列表、艺术家和专辑排在同一个网格里，点标签筛选，在排序栏右侧随时切回列表</string>
-    <string name="tip_library_collection_step_1">播放列表、艺术家和专辑，都排在同一个网格里</string>
+    <string name="tip_library_collection_step_1">播放列表、艺术家和专辑排在同一网格里</string>
     <string name="tip_library_collection_step_2">轻点顶部标签，只看这一类</string>
     <string name="tip_library_collection_step_3">选「专辑」后，还能按发行类型再筛</string>
     <string name="tip_library_collection_step_4">点排序栏右侧图标，切换成列表</string>
@@ -234,7 +234,7 @@
     <string name="tip_magic_sharing_step_2">上方是通用链接，下方按各平台分开展示</string>
     <string name="tip_magic_sharing_step_3">点卡片上的分享，直接发这个平台的链接</string>
     <string name="tip_magic_sharing_step_4">没配准时点搜索，手动换一个版本</string>
-    <string name="tip_magic_sharing_step_5">在智慧辅助 › 魔法链接与魔法分享置顶朋友常用应用</string>
+    <string name="tip_magic_sharing_step_5">在设置里给「朋友常用的音乐 App」排序</string>
     <string name="tip_magic_sharing_step_6">复制朋友发来的链接，回 Yoin 直接打开</string>
     <!-- 定稿文案（Rebecca，2026-11-29）。 -->
     <string name="home_tip_search_by_link_title">粘贴链接直接搜</string>

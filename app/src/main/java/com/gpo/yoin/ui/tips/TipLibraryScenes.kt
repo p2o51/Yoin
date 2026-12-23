@@ -108,13 +108,12 @@ import com.gpo.yoin.ui.detail.AlbumBarTitleLift
 import com.gpo.yoin.ui.detail.AlbumTrackCountLabel
 import com.gpo.yoin.ui.detail.AlbumTrackRow
 import com.gpo.yoin.ui.detail.TrackMenuRow
+import com.gpo.yoin.ui.home.HomeAccountButton
 import com.gpo.yoin.ui.library.LibraryContent
-import com.gpo.yoin.ui.library.LibraryItem
 import com.gpo.yoin.ui.library.LibrarySearchFilter
 import com.gpo.yoin.ui.library.LibrarySearchChipRow
 import com.gpo.yoin.ui.library.LibrarySearchScope
 import com.gpo.yoin.ui.library.LibraryTab
-import com.gpo.yoin.ui.library.LibraryUiState
 import com.gpo.yoin.ui.navigation.YoinSection
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -146,7 +145,8 @@ internal fun SongMenuDemo(playing: Boolean) {
         }
         lift()
         delay(1_800)
-        moveTo("row0", fx = 0.5f)
+        // On the scrim above the sheet.
+        moveTo(0.5f, 0.12f)
         tap { open = false }
         delay(500)
     }) {
@@ -552,6 +552,7 @@ internal fun ScrollEdgeDemo(playing: Boolean) {
     }
 }
 
+/** Library as an account has it (the demo collection, [DemoLibraryAccount]'s avatar, the Inbox's chip), under the bar. */
 @Composable
 internal fun BoxScope.DemoLibraryPage(
     gridState: LazyGridState,
@@ -565,29 +566,9 @@ internal fun BoxScope.DemoLibraryPage(
     // False for a scene that lays out the bar itself.
     withBar: Boolean = true,
 ) {
-    val albums = demoLibraryAlbums()
+    val library = rememberDemoCollection()
     var tab by remember { mutableStateOf(LibraryTab.All) }
-    val state = remember(albums, tab, isRefreshing) {
-        val items = buildList<LibraryItem> {
-            albums.forEachIndexed { i, album ->
-                add(LibraryItem.AlbumItem(album))
-                if (i % 3 == 1) DemoLibraryArtists.getOrNull(i / 3)?.let { add(LibraryItem.ArtistItem(it)) }
-            }
-        }
-        LibraryUiState.Content(
-            selectedTab = tab,
-            artists = DemoLibraryArtists,
-            albums = albums,
-            songs = emptyList(),
-            playlists = emptyList(),
-            favorites = null,
-            searchQuery = "",
-            searchResults = null,
-            isSearching = false,
-            allItems = items,
-            isRefreshing = isRefreshing,
-        )
-    }
+    val state = remember(library, tab, isRefreshing) { library.copy(selectedTab = tab, isRefreshing = isRefreshing) }
     LibraryContent(
         uiState = state,
         onTabSelected = { tab = if (tab == it) LibraryTab.All else it },
@@ -601,6 +582,8 @@ internal fun BoxScope.DemoLibraryPage(
         onRetry = {},
         onRefresh = onRefresh,
         coverArtUrlBuilder = null,
+        headerAction = { HomeAccountButton(card = DemoLibraryAccount, onClick = {}, modifier = it) },
+        inbox = DemoInboxSlot,
         allGridState = gridState,
         modifier = Modifier.matchParentSize().demoTarget("libraryBody"),
     )
@@ -610,6 +593,7 @@ internal fun BoxScope.DemoLibraryPage(
         modifier = Modifier
             .fillMaxWidth()
             .topBarsPadding()
+            .padding(end = PillEndReserve)
             .height(SearchPillBand)
             .pointerInput(onSearch) {
                 awaitEachGesture {
@@ -718,7 +702,7 @@ internal fun BoxScope.DemoAlbumPage(
     }
     ExpressivePageBackground(modifier = Modifier.matchParentSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.fillMaxWidth().background(accent)) {
+            Box(modifier = Modifier.fillMaxWidth().background(accent).padding(top = DemoStatusStrip)) {
                 AlbumBarHeaderTwin(
                     albumName = album.name,
                     artistName = album.artist,
@@ -1282,7 +1266,7 @@ internal fun BoxScope.DemoOpenedAlbum(opened: Boolean, onBack: () -> Unit) {
         modifier = Modifier.matchParentSize(),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            DemoDetailHost {
+            DemoDetailHost(statusStrip = DemoStatusStrip) {
                 AlbumDetailScreen(
                     uiState = page,
                     onBackClick = onBack,

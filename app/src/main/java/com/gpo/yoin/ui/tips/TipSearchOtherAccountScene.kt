@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.tips
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -11,10 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -27,6 +28,7 @@ import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -58,7 +60,6 @@ import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinButtonGroup
-import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.topBarsPadding
 import com.gpo.yoin.ui.home.HomeAccountButton
@@ -68,10 +69,13 @@ import com.gpo.yoin.ui.library.LibraryContent
 import com.gpo.yoin.ui.library.LibrarySearchChipRow
 import com.gpo.yoin.ui.library.LibrarySearchFilter
 import com.gpo.yoin.ui.library.LibrarySearchScope
+import com.gpo.yoin.ui.library.LibraryUiState
+import com.gpo.yoin.ui.library.SearchFieldEnd
 import com.gpo.yoin.ui.library.SearchResultsContent
 import com.gpo.yoin.ui.navigation.YoinSection
 import com.gpo.yoin.ui.settings.ProfileCard
 import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -79,27 +83,29 @@ import kotlinx.coroutines.launch
 /**
  * Library's search in another account (YOI-146), a song playing: the search opens out of its pill, a word typed
  * finds this account's results; the avatar in its corner opens the account card, another account picked there is
- * searched for the same word. The first account picked again and the search left, Library is as it was, the song
- * played on: nothing was switched. (Left with the other one picked, the app switches to it then.)
+ * searched for the same word, the song still playing. Left with the other one picked, the app switches to it: its
+ * Library, its avatar, nothing playing. The loop's start brings the first account back.
  */
 @Composable
 internal fun SearchOtherAccountDemo(playing: Boolean) {
     val covers = demoCoverUrls()
     val active = DemoAccounts[0]
     val other = remember { DemoAccounts.first { it.provider == ProviderKind.SPOTIFY } }
-    val library = rememberDemoCollection()
-    val gridState = rememberLazyGridState()
+    val here = rememberDemoCollection(active)
+    // In an order of its own, so the switch shows on the shelf.
+    val there = rememberDemoCollection(other).let { remember(it) { it.copy(allItems = it.allItems?.reversed()) } }
     val found = remember(covers) { mapOf(active.id to demoFoundHere(covers), other.id to demoFoundThere(covers)) }
     val query = rememberTextFieldState()
     val scope = rememberCoroutineScope()
     var searchOpen by remember { mutableStateOf(false) }
     var keyboard by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
-    // The account searched, and the one whose results are listed (null: none yet).
+    // The account in use; the one searched, and the one whose results are listed (null: none yet).
+    var inUse by remember { mutableStateOf(active.id) }
     var picked by remember { mutableStateOf(active.id) }
     var listed by remember { mutableStateOf<String?>(null) }
     var cardOpen by remember { mutableStateOf(false) }
-    // The song goes on through all of it, and over the loop's end.
+    // The song goes on until the account is switched, and is there again as the loop starts.
     var progress by remember { mutableFloatStateOf(0.32f) }
     LaunchedEffect(playing) {
         while (playing) {
@@ -111,9 +117,18 @@ internal fun SearchOtherAccountDemo(playing: Boolean) {
         searchOpen = true
         keyboard = true
     }
+    // The app switches once search is gone: to the account searched, playback stopped, the field emptied.
     val leave: () -> Unit = {
         searchOpen = false
         keyboard = false
+        if (picked != inUse) {
+            scope.launch {
+                delay(SwitchMs)
+                inUse = picked
+                query.clearText()
+                listed = null
+            }
+        }
     }
     val pick: (String) -> Unit = { id ->
         picked = id
@@ -129,20 +144,23 @@ internal fun SearchOtherAccountDemo(playing: Boolean) {
     }
     DemoPhone(playing = playing, script = {
         cardOpen = false
-        leave()
         picked = active.id
-        delay(500)
+        inUse = active.id
+        leave()
+        query.clearText()
+        listed = null
+        searching = false
+        delay(600)
         moveTo("librarySearchPill", fx = 0.4f)
         delay(200)
         tap(openSearch)
-        query.setTextAndPlaceCursorAtEnd("")
-        listed = null
         delay(500)
         for (i in 1..DemoQuery.length) {
             query.setTextAndPlaceCursorAtEnd(DemoQuery.take(i))
+            // The app searches as the word is typed.
+            searching = true
             delay(110)
         }
-        searching = true
         moveTo("searchKey")
         delay(100)
         tap {
@@ -163,45 +181,33 @@ internal fun SearchOtherAccountDemo(playing: Boolean) {
             cardOpen = false
         }
         delay(1_800)
-        // And back: the account in use was never left.
-        moveTo("searchAvatar")
-        delay(150)
-        tap { cardOpen = true }
-        delay(700)
-        moveTo(homeAccountRowTag(active.id), fx = 0.4f)
-        delay(200)
-        tap {
-            pick(active.id)
-            cardOpen = false
-        }
-        delay(1_500)
+        // Search left: the app goes over to the account searched.
         moveTo("searchBack")
         delay(150)
         tap(leave)
         lift()
-        delay(1_000)
+        delay(1_600)
     }) {
         val targets = LocalDemoTargets.current
+        // The song playing, in the account it plays in; none once the app is in the other one.
         val nowPlaying = remember(covers) { demoTrack(1, DemoAlbums[1], covers[1]) }
-        LibraryContent(
-            uiState = library,
-            activeSongId = nowPlaying.id.toString(),
-            isPlaying = playing,
-            onTabSelected = {},
-            onSearchQueryChanged = {},
-            onClearSearch = {},
-            onNavigateToSettings = {},
-            onArtistClick = {},
-            onAlbumClick = {},
-            onPlaylistClick = {},
-            onSongClick = {},
-            onRetry = {},
-            coverArtUrlBuilder = null,
-            headerAction = { HomeAccountButton(card = active, onClick = {}, modifier = it) },
-            inbox = DemoInboxSlot,
-            allGridState = gridState,
-            modifier = Modifier.fillMaxSize(),
-        )
+        val song = nowPlaying.takeIf { inUse == active.id }
+        // The first account's Library lies over the other one's: it fades off it on the switch, and back over it.
+        DemoAccountLibrary(library = there, account = other, inUse = inUse == other.id, songId = null, playing = false)
+        AnimatedVisibility(
+            visible = inUse == active.id,
+            enter = YoinMotion.fadeIn(YoinMotionRole.Standard),
+            exit = YoinMotion.fadeOut(YoinMotionRole.Standard),
+            modifier = Modifier.matchParentSize(),
+        ) {
+            DemoAccountLibrary(
+                library = here,
+                account = active,
+                inUse = inUse == active.id,
+                songId = nowPlaying.id.toString(),
+                playing = playing,
+            )
+        }
         // The pill opens M3's full-screen search, a window of its own: the phone's opens in its place.
         Box(
             modifier = Modifier
@@ -219,14 +225,14 @@ internal fun SearchOtherAccountDemo(playing: Boolean) {
         )
         YoinButtonGroup(
             selectedSection = YoinSection.LIBRARY,
-            currentTrackId = nowPlaying.id.toString(),
-            currentTrackTitle = nowPlaying.title,
-            currentTrackArtist = nowPlaying.artist,
-            currentTrackCoverArtUrl = covers[1],
-            isPlaybackReady = true,
+            currentTrackId = song?.id?.toString(),
+            currentTrackTitle = song?.title,
+            currentTrackArtist = song?.artist,
+            currentTrackCoverArtUrl = covers[1].takeIf { song != null },
+            isPlaybackReady = song != null,
             connectionErrorMessage = null,
-            playbackProgress = progress,
-            isPlaying = playing,
+            playbackProgress = if (song != null) progress else 0f,
+            isPlaying = playing && song != null,
             onHomeClick = {},
             onNowPlayingClick = {},
             onLibraryClick = {},
@@ -269,6 +275,32 @@ internal fun SearchOtherAccountDemo(playing: Boolean) {
                 profileId = picked,
             )
         }
+    }
+}
+
+/** [account]'s Library. The one not in use keeps its parts' names to itself: the touch goes to the other. */
+@Composable
+private fun DemoAccountLibrary(library: LibraryUiState.Content, account: ProfileCard, inUse: Boolean, songId: String?, playing: Boolean) {
+    CompositionLocalProvider(LocalDemoTargets provides LocalDemoTargets.current.takeIf { inUse }) {
+        LibraryContent(
+            uiState = library,
+            activeSongId = songId,
+            isPlaying = playing,
+            onTabSelected = {},
+            onSearchQueryChanged = {},
+            onClearSearch = {},
+            onNavigateToSettings = {},
+            onArtistClick = {},
+            onAlbumClick = {},
+            onPlaylistClick = {},
+            onSongClick = {},
+            onRetry = {},
+            coverArtUrlBuilder = null,
+            headerAction = { HomeAccountButton(card = account, onClick = {}, modifier = it) },
+            inbox = DemoInboxSlot,
+            allGridState = rememberLazyGridState(),
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 
@@ -439,13 +471,7 @@ private fun DemoSearchField(query: TextFieldState, open: Boolean, searching: Boo
             }
         },
         trailingIcon = {
-            if (searching) {
-                YoinLoadingIndicator(modifier = Modifier.size(18.dp), size = 18.dp)
-            } else if (query.text.isNotEmpty()) {
-                IconButton(onClick = {}, modifier = Modifier.handPointer()) {
-                    Icon(imageVector = YoinSymbols.Close, contentDescription = null)
-                }
-            }
+            if (query.text.isNotEmpty()) SearchFieldEnd(searching = searching, onClear = {})
         },
         modifier = Modifier
             .focusProperties { canFocus = false }
@@ -487,8 +513,11 @@ private fun demoFoundThere(covers: List<String>): SearchResults {
 
 private const val DemoQuery = "light"
 
-/** How long an account takes to answer, and the song playing meanwhile. */
+/** How long an account takes to answer. */
 private const val SearchMs = 550L
+
+/** Search closing back into its pill, before the app goes over to the account it was left in. */
+private const val SwitchMs = 500L
 private const val DemoSongSeconds = 203
 private const val PlaybackTickMs = 250L
 
@@ -497,5 +526,5 @@ private val PillCorner = 28.dp
 
 /** Library's header band and the corner the avatar keeps in it; the same corner in the search surface. */
 private val PillBand = 64.dp
-private val PillEndReserve = 72.dp
+internal val PillEndReserve = 72.dp
 private val SearchAvatarReserve = 56.dp

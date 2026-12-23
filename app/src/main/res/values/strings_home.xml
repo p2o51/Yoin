@@ -257,7 +257,7 @@
     <string name="tip_magic_sharing_step_2">One universal link on top, one tile per app below</string>
     <string name="tip_magic_sharing_step_3">Tap Share on a tile to send that app\'s link</string>
     <string name="tip_magic_sharing_step_4">Tap Search to pick another match on that app</string>
-    <string name="tip_magic_sharing_step_5">Pin friends\' apps in Smart assist › Magic links &amp; sharing</string>
+    <string name="tip_magic_sharing_step_5">Your friends\' music apps, ordered in Settings</string>
     <string name="tip_magic_sharing_step_6">Copy a friend\'s link to open it right in Yoin</string>
     <!-- Copy: Rebecca, 2026-11-29. -->
     <string name="home_tip_search_by_link_title">Search by link</string>

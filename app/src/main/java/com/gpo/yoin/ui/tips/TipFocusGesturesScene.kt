@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.IntOffset
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.ui.component.YoinButtonGroup
@@ -48,6 +50,7 @@ import com.gpo.yoin.ui.theme.ScreenCorners
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -83,6 +86,8 @@ internal fun FocusGesturesDemo(playing: Boolean) {
     var open by remember { mutableStateOf(true) }
     var stage by remember { mutableStateOf(restMode) }
     var player by remember { mutableStateOf(DemoPlayerVisit(restMode)) }
+    // The player's own slide up from the bar, as laid out.
+    var slidePx by remember { mutableFloatStateOf(0f) }
     val departSpec = YoinMotion.slowSpatialSpec<Float>(YoinMotionRole.Standard)
     val resetSpec = YoinMotion.defaultSpatialSpec<Float>(YoinMotionRole.Standard)
     val stageSpec = YoinMotion.stageSettleSpring<Float>()
@@ -90,7 +95,6 @@ internal fun FocusGesturesDemo(playing: Boolean) {
     val enter: () -> Unit = {
         if (!open) {
             stage = NowPlayingStageMode.Compact
-            starred.value = false
             player = DemoPlayerVisit(NowPlayingStageMode.Compact)
             open = true
         }
@@ -112,12 +116,13 @@ internal fun FocusGesturesDemo(playing: Boolean) {
         if (!open) enter()
         if (stage != NowPlayingStageMode.Compact) stage = NowPlayingStageMode.Compact
         player.pullPx = 0f
-        starred.value = false
         delay(300)
         moveTo("cover", fy = 0.45f)
         tap { stage = NowPlayingStageMode.Immersive }
         lift()
         delay(1_500)
+        // Focus covers the heart: the last loop's like goes out of sight, and this one's stays to the end.
+        starred.value = false
         moveTo("cover", fy = LikeFy)
         delay(200)
         press.animateTo(1f, tween(60))
@@ -229,6 +234,7 @@ internal fun FocusGesturesDemo(playing: Boolean) {
                             sharedTransitionScope = shared.takeIf { !inFocus },
                             animatedVisibilityScope = this,
                             modifier = Modifier
+                                .onGloballyPositioned { slidePx = abs(it.positionInRoot().y) }
                                 .draggable(
                                     state = rememberDraggableState { player.pullPx = (player.pullPx + it).coerceAtLeast(0f) },
                                     orientation = Orientation.Vertical,
@@ -240,7 +246,7 @@ internal fun FocusGesturesDemo(playing: Boolean) {
                                     val leaving = player.departure.value
                                     translationY = leaving * (size.height - focusPullTravel(player.pullPx, size.height))
                                     val radius = playerCornerRadiusPx(
-                                        travelPx = player.pullPx + translationY,
+                                        travelPx = slidePx + player.pullPx + translationY,
                                         rampPx = PlayerCornerRamp.toPx(),
                                         fullRadiusPx = ScreenCorners.radius.toPx(),
                                     )

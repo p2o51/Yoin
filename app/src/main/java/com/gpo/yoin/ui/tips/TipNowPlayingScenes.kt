@@ -28,7 +28,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -88,10 +87,12 @@ import com.gpo.yoin.ui.detail.TrackMenuRow
 import com.gpo.yoin.ui.detail.TrackMenuSheetBody
 import com.gpo.yoin.ui.detail.TrackMenuToggleRow
 import com.gpo.yoin.ui.nowplaying.AboutSharePick
+import com.gpo.yoin.ui.nowplaying.ActionGlowKind
 import com.gpo.yoin.ui.nowplaying.AlbumCover
 import com.gpo.yoin.ui.nowplaying.BottomPills
 import com.gpo.yoin.ui.nowplaying.CompactBottomHero
 import com.gpo.yoin.ui.nowplaying.FavoriteButton
+import com.gpo.yoin.ui.nowplaying.LocalNowPlayingTransportSignal
 import com.gpo.yoin.ui.nowplaying.LocalShareLayoutStore
 import com.gpo.yoin.ui.nowplaying.LyricLine
 import com.gpo.yoin.ui.nowplaying.LyricsShareFormat
@@ -128,11 +129,11 @@ import com.gpo.yoin.ui.nowplaying.resolveStageColumnBudget
 import com.gpo.yoin.ui.nowplaying.stageColumnBottomInset
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ColorScheme
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -145,7 +146,6 @@ import com.gpo.yoin.ui.nowplaying.lightRoomOf
 import com.gpo.yoin.ui.nowplaying.nowPlayingAuroraBackground
 import com.gpo.yoin.ui.theme.CoverSeedExtractor
 import com.gpo.yoin.ui.theme.ExpressiveColorSchemeFactory
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -159,24 +159,36 @@ import kotlinx.coroutines.launch
  * is the real song sheet's body in a sheet of the phone's own.
  */
 
-/** Long-press the cover → the song sheet, and Keep screen on switched in it. */
+/**
+ * Long-press the cover → the song sheet, and Keep screen on switched in it. The page is the real Now Playing
+ * ([DemoNowPlayingScreen]): the cover dips, and its ring of colour goes out as the hold lands.
+ */
 @Composable
 internal fun CoverMenuDemo(playing: Boolean) {
     var open by remember { mutableStateOf(false) }
     var awake by remember { mutableStateOf(false) }
-    val coverSource = remember { MutableInteractionSource() }
+    val signal = remember { NowPlayingTransportSignal() }
     val position by rememberDemoPlayhead(playing)
     val sheetScroll = rememberScrollState()
-    DemoPhone(playing = playing, script = {
+    // CoverMenuState.show and the row's own switch (NowPlayingCoverMenu), lights and all.
+    val raise: () -> Unit = {
+        signal.glow(ActionGlowKind.CoverHold, signal.focusCoverRoot)
+        open = true
+    }
+    val keepAwake: (Boolean) -> Unit = { on ->
+        if (on) signal.glow(ActionGlowKind.RoomLift, null)
+        awake = on
+    }
+    DemoPhone(playing = playing, tall = true, ownRoot = true, script = {
         open = false
         awake = false
         sheetScroll.scrollTo(0)
         delay(300)
         moveTo("cover", fy = 0.45f)
-        hold(pressed = coverSource.pressedAt()) { open = true }
+        hold(pressed = pressOn("cover"), action = raise)
         // The menu's own top first: the song and the quick actions.
         delay(1_100)
-        // Where the sheet is taller than the phone: up to its last group first.
+        // Where the sheet is taller than the phone (large text): up to its last group first.
         if (sheetScroll.maxValue > 0) {
             moveTo(0.5f, 0.8f)
             coroutineScope {
@@ -185,46 +197,61 @@ internal fun CoverMenuDemo(playing: Boolean) {
             }
             delay(300)
         }
-        moveTo("keep", fx = 0.86f)
-        tap { awake = !awake }
+        moveTo("keep", fx = KeepSwitchFx)
+        tap { keepAwake(!awake) }
         lift()
         delay(1_000)
+        // Out by the page above the sheet.
         moveTo("cover", fy = 0.3f)
         tap { open = false }
         delay(500)
     }) {
-        DemoNowPlaying(
-            playing = playing,
-            positionMs = { position },
-            coverSource = coverSource,
-            onCoverLongPress = { open = true },
-        )
-        DemoSongSheet(
-            open = open,
-            onDismiss = { open = false },
-            track = DemoNowPlayingTrack(),
-            coverUrl = demoCoverUrl(DemoAlbums[0]),
-            groups = demoSongSheetRows(withGoToAlbum = true, nowPlaying = true),
-            // The song of the page behind it: liked, 8.2.
-            quickActions = demoSongSheetQuickActions(nowPlaying = true, favorited = true),
-            record = remember { demoSongSheetRecord(rating = 8.2f) },
-            scrollState = sheetScroll,
-            playerSection = {
-                TrackMenuGroup(count = 1) { _, shape ->
-                    Box(modifier = Modifier.demoTarget("keep")) {
-                        TrackMenuToggleRow(
-                            label = stringResource(R.string.np_keep_screen_on),
-                            icon = YoinSymbols.LightMode,
-                            checked = awake,
-                            onCheckedChange = { awake = it },
-                            shape = shape,
-                        )
+        CompositionLocalProvider(LocalNowPlayingTransportSignal provides signal) {
+            DemoNowPlayingScreen(
+                playing = playing,
+                positionMs = { position },
+                stageMode = NowPlayingStageMode.Compact,
+                detailPage = NowPlayingDetailPage.Lyrics,
+                modifier = Modifier.demoLongPress(
+                    within = { signal.focusCoverRoot?.contains(it) == true },
+                    onLongPress = raise,
+                ),
+            )
+        }
+        // Raised in Now Playing, so in the cover's colours as the page is.
+        val base = MaterialTheme.colorScheme
+        val room = rememberDemoCoverRoom(DemoAlbums[0].cover)
+        MaterialTheme(colorScheme = room?.let { if (base.surface.luminance() < 0.5f) it.dark else it.light } ?: base) {
+            DemoSongSheet(
+                open = open,
+                onDismiss = { open = false },
+                track = DemoNowPlayingTrack(),
+                coverUrl = demoCoverUrl(DemoAlbums[0]),
+                groups = demoSongSheetRows(withGoToAlbum = true, nowPlaying = true),
+                // The song of the page behind it: liked, 8.2.
+                quickActions = demoSongSheetQuickActions(nowPlaying = true, favorited = true),
+                record = remember { demoSongSheetRecord(rating = 8.2f) },
+                scrollState = sheetScroll,
+                playerSection = {
+                    TrackMenuGroup(count = 1) { _, shape ->
+                        Box(modifier = Modifier.demoTarget("keep")) {
+                            TrackMenuToggleRow(
+                                label = stringResource(R.string.np_keep_screen_on),
+                                icon = YoinSymbols.LightMode,
+                                checked = awake,
+                                onCheckedChange = keepAwake,
+                                shape = shape,
+                            )
+                        }
                     }
-                }
-            },
-        )
+                },
+            )
+        }
     }
 }
+
+/** The switch's centre across its row: 20dp in from the end of a tall phone's row (380dp). */
+private const val KeepSwitchFx = 0.88f
 
 /**
  * Tap the cover → Focus, laid out by the real height budget's focus pose: the
@@ -434,19 +461,6 @@ internal fun rememberDemoPlayhead(playing: Boolean): State<Long> {
     return position
 }
 
-/** Press / release on [this] as the demo touch goes down and up (the cover's press dip). */
-private fun MutableInteractionSource.pressedAt(): (Boolean) -> Unit {
-    var press: PressInteraction.Press? = null
-    return { down ->
-        if (down) {
-            press = PressInteraction.Press(Offset.Zero).also { tryEmit(it) }
-        } else {
-            press?.let { tryEmit(PressInteraction.Release(it)) }
-            press = null
-        }
-    }
-}
-
 /**
  * CompactPlayingContent at rest, for a phone of the demo screen's size:
  * the same pieces in the same slots, with the heights the real budget gives.
@@ -460,7 +474,6 @@ private fun DemoNowPlaying(
     playModeSplit: MutableState<Boolean>? = null,
     noteAnchorsMs: List<Long> = emptyList(),
     coverSource: MutableInteractionSource = remember { MutableInteractionSource() },
-    onCoverLongPress: (() -> Unit)? = null,
     onWrite: () -> Unit = {},
     actedScrub: (() -> Float?)? = null,
     focused: Boolean = false,
@@ -483,7 +496,6 @@ private fun DemoNowPlaying(
             playModeSplit = playModeSplit,
             noteAnchorsMs = noteAnchorsMs,
             coverSource = coverSource,
-            onCoverLongPress = onCoverLongPress,
             onWrite = onWrite,
             actedScrub = actedScrub,
             focused = focused,
@@ -498,37 +510,44 @@ private fun DemoNowPlaying(
 /** The demo cover as the playback theme reads it: its two schemes and its focus field. */
 internal class DemoCoverRoom(val light: ColorScheme, val dark: ColorScheme, val field: CoverField)
 
-/** [cover] read the way PlaybackThemeState reads a playing cover (one Palette pass, seed + swatches + field). */
+/** The rooms read so far (on the main thread only): each cover is read once in the process. */
+private val demoCoverRooms = HashMap<Int, DemoCoverRoom>()
+
+/**
+ * [cover]'s room, there from the first frame: read later, the whole screen turned from the page's accent to the
+ * cover's as it opened. The demo covers are a few flat shapes, so the read is short enough to do here.
+ */
 @Composable
 internal fun rememberDemoCoverRoom(@DrawableRes cover: Int): DemoCoverRoom? {
     val context = LocalContext.current
-    val work = LocalDemoWorkContext.current
-    return produceState<DemoCoverRoom?>(null, cover, work) {
-        value = withContext(work) {
-            val size = CoverSeedExtractor.BitmapSizePx
-            val bitmap = ContextCompat.getDrawable(context, cover)
-                ?.toBitmap(size, size, Bitmap.Config.ARGB_8888) ?: return@withContext null
-            val palette = CoverSeedExtractor.palette(bitmap)
-            val seed = CoverSeedExtractor.seedSwatch(palette)?.rgb ?: return@withContext null
-            val swatches = listOfNotNull(
-                palette.vibrantSwatch,
-                palette.mutedSwatch,
-                palette.darkVibrantSwatch,
-                palette.lightVibrantSwatch,
-                palette.darkMutedSwatch,
-                palette.lightMutedSwatch,
-                palette.dominantSwatch,
-            ).map { it.rgb }.distinct().toIntArray()
-            val pixels = IntArray(size * size)
-            bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
-            val field = buildCoverField(pixels, size, size, swatches) ?: return@withContext null
-            DemoCoverRoom(
-                light = ExpressiveColorSchemeFactory.fromSeed(seed, isDark = false),
-                dark = ExpressiveColorSchemeFactory.fromSeed(seed, isDark = true),
-                field = field,
-            )
-        }
-    }.value
+    return remember(cover) {
+        demoCoverRooms[cover] ?: readDemoCoverRoom(context, cover)?.also { demoCoverRooms[cover] = it }
+    }
+}
+
+/** [cover] read the way PlaybackThemeState reads a playing cover (one Palette pass, seed + swatches + field). */
+private fun readDemoCoverRoom(context: Context, @DrawableRes cover: Int): DemoCoverRoom? {
+    val size = CoverSeedExtractor.BitmapSizePx
+    val bitmap = ContextCompat.getDrawable(context, cover)?.toBitmap(size, size, Bitmap.Config.ARGB_8888) ?: return null
+    val palette = CoverSeedExtractor.palette(bitmap)
+    val seed = CoverSeedExtractor.seedSwatch(palette)?.rgb ?: return null
+    val swatches = listOfNotNull(
+        palette.vibrantSwatch,
+        palette.mutedSwatch,
+        palette.darkVibrantSwatch,
+        palette.lightVibrantSwatch,
+        palette.darkMutedSwatch,
+        palette.lightMutedSwatch,
+        palette.dominantSwatch,
+    ).map { it.rgb }.distinct().toIntArray()
+    val pixels = IntArray(size * size)
+    bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
+    val field = buildCoverField(pixels, size, size, swatches) ?: return null
+    return DemoCoverRoom(
+        light = ExpressiveColorSchemeFactory.fromSeed(seed, isDark = false),
+        dark = ExpressiveColorSchemeFactory.fromSeed(seed, isDark = true),
+        field = field,
+    )
 }
 
 @Composable
@@ -540,7 +559,6 @@ private fun DemoNowPlayingStage(
     playModeSplit: MutableState<Boolean>? = null,
     noteAnchorsMs: List<Long> = emptyList(),
     coverSource: MutableInteractionSource = remember { MutableInteractionSource() },
-    onCoverLongPress: (() -> Unit)? = null,
     onWrite: () -> Unit = {},
     actedScrub: (() -> Float?)? = null,
     focused: Boolean = false,
@@ -758,13 +776,6 @@ private fun DemoNowPlayingStage(
                         modifier = Modifier
                             .fillMaxHeight()
                             .demoTarget("cover")
-                            .then(
-                                if (onCoverLongPress != null) {
-                                    Modifier.demoLongPress(coverSource, onCoverLongPress)
-                                } else {
-                                    Modifier
-                                },
-                            )
                             .then(
                                 if (onCoverClick != null) {
                                     Modifier.handPointer().clickable(

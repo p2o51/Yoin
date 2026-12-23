@@ -107,10 +107,10 @@ internal class DemoTargets {
 internal val LocalDemoTargets = staticCompositionLocalOf<DemoTargets?> { null }
 
 /**
- * Where a demo's one-off work beside its frames runs (reading a cover's colours): a background thread in the app.
+ * Where a demo's one-off work beside its frames runs (composing the widgets): a background thread in the app.
  * The demo renders and goldens provide [kotlin.coroutines.EmptyCoroutineContext], so it runs on the composition's
  * own dispatcher, on the test clock. On a thread it lands on whatever frame the thread happens to finish by, and
- * the screen it changes (the cover's colours, Now Playing's colour wash) shifted the frames after it.
+ * the screen it changes shifted the frames after it.
  */
 internal val LocalDemoWorkContext = staticCompositionLocalOf<CoroutineContext> { Dispatchers.Default }
 
@@ -123,16 +123,18 @@ internal fun Modifier.demoTarget(key: String): Modifier = composed {
 /**
  * A long-press that watches without taking the press: [onLongPress] fires
  * at the system long-press timeout, and [interactionSource] (when given)
- * gets the press so the element dips as it does in the app.
+ * gets the press so the element dips as it does in the app. [within]: where on this element a press counts.
  */
 internal fun Modifier.demoLongPress(
     interactionSource: MutableInteractionSource? = null,
+    within: (Offset) -> Boolean = { true },
     onLongPress: () -> Unit,
 ): Modifier = composed {
     val timeout = LocalViewConfiguration.current.longPressTimeoutMillis
     pointerInput(interactionSource, timeout) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (!within(down.position)) return@awaitEachGesture
             val press = PressInteraction.Press(down.position)
             interactionSource?.tryEmit(press)
             val lifted = withTimeoutOrNull(timeout) {

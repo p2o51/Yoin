@@ -2,26 +2,33 @@ package com.gpo.yoin.ui.tips
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.View
 import android.view.WindowInsets as PlatformWindowInsets
 import android.widget.FrameLayout
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.WindowInfo
@@ -33,6 +40,7 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.gpo.yoin.ui.component.seamBoundary
+import com.gpo.yoin.ui.experience.topBars
 import kotlin.math.roundToInt
 
 /**
@@ -45,6 +53,10 @@ import kotlin.math.roundToInt
 internal fun DemoOwnRootScreen(targets: DemoTargets, screenWidth: Dp, content: @Composable BoxScope.() -> Unit) {
     val shown by rememberUpdatedState(content)
     val parent = rememberCompositionContext()
+    // Compose hands a new view the window's bars only after its first layout. The screen waits for them (a frame or
+    // two): laid out without them, the whole player stood a status bar too high and then jumped down.
+    val window = LocalView.current
+    var barsIn by remember(window) { mutableStateOf(!window.hasBars()) }
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -73,16 +85,29 @@ internal fun DemoOwnRootScreen(targets: DemoTargets, screenWidth: Dp, content: @
                     targets = targets,
                     widthDp = screenWidth.value.roundToInt(),
                     heightDp = (size.height / density.density).roundToInt(),
-                    content = { shown() },
+                    // The spacer asks for the bars, so they are sent.
+                    content = { if (barsIn) shown() else Spacer(Modifier.windowInsetsTopHeight(WindowInsets.topBars)) },
                 )
             }
         })
         AndroidView(
-            factory = { context -> DemoScreenView(context, parent) { screen() } },
+            factory = { context -> DemoScreenView(context, parent, scale, onBars = { barsIn = true }) { screen() } },
             update = { it.insetScale = scale },
             modifier = Modifier.fillMaxSize(),
         )
     }
+}
+
+private val BarTypes = listOf(
+    WindowInsetsCompat.Type.statusBars(),
+    WindowInsetsCompat.Type.navigationBars(),
+    WindowInsetsCompat.Type.captionBar(),
+)
+
+/** Whether this view's window has any bar to keep clear of. */
+private fun View.hasBars(): Boolean {
+    val insets = ViewCompat.getRootWindowInsets(this) ?: return false
+    return BarTypes.any { insets.getInsets(it) != Insets.NONE }
 }
 
 /** Holds the phone's screen and hands it the window's insets at the phone's scale (they are the page's, in full px). */
@@ -90,9 +115,12 @@ internal fun DemoOwnRootScreen(targets: DemoTargets, screenWidth: Dp, content: @
 private class DemoScreenView(
     context: Context,
     parent: CompositionContext,
+    scale: Float,
+    /** The bars have been handed to the screen. */
+    private val onBars: () -> Unit,
     content: @Composable () -> Unit,
 ) : FrameLayout(context) {
-    var insetScale = 1f
+    var insetScale = scale
         set(value) {
             if (field == value) return
             field = value
@@ -114,16 +142,13 @@ private class DemoScreenView(
         // The window's own, not what is left of them where the phone sits on the page.
         val window = ViewCompat.getRootWindowInsets(this) ?: WindowInsetsCompat.toWindowInsetsCompat(insets, this)
         val bars = WindowInsetsCompat.Builder()
-        listOf(
-            WindowInsetsCompat.Type.statusBars(),
-            WindowInsetsCompat.Type.navigationBars(),
-            WindowInsetsCompat.Type.captionBar(),
-        ).forEach { type ->
+        BarTypes.forEach { type ->
             bars.setInsets(type, window.getInsets(type).scaled())
             bars.setInsetsIgnoringVisibility(type, window.getInsetsIgnoringVisibility(type).scaled())
             bars.setVisible(type, window.isVisible(type))
         }
         bars.build().toWindowInsets()?.let { super.dispatchApplyWindowInsets(it) }
+        onBars()
         return insets
     }
 

@@ -31,9 +31,11 @@ class TipWidgetsSceneTest {
         rule.waitForIdle()
     }
 
-    /** Holds the home screen, on its one icon's label: the long-press is the screen's, wherever it lands. */
-    private fun holdHomeScreen() {
+    /** Holds the home screen, on its one icon's label (the long-press is the screen's, wherever it lands), then Widgets. */
+    private fun holdHomeScreen(widgets: String = "Widgets") {
         rule.onNodeWithText("Yoin").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithText(widgets).performClick()
         rule.waitForIdle()
     }
 
@@ -77,7 +79,7 @@ class TipWidgetsSceneTest {
     fun should_nameTheWidgetsAsTheChineseListDoes_when_theAppUsesSimplifiedChinese() {
         show()
 
-        holdHomeScreen()
+        holdHomeScreen(widgets = "微件")
 
         rule.onNodeWithText("继续播放").assertExists()
         rule.onNodeWithText("Memories").assertExists()

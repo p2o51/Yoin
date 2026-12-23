@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.tips
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +14,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -34,25 +36,31 @@ import com.gpo.yoin.ui.nowplaying.askAttachOptionTag
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /**
  * Ask with the lyrics or your notes (YOI-94): on Now Playing's About page a tap opens the Ask card over the
- * keyboard; @ opens its menu, and a tap on the lyrics, then on the notes, puts each on the question as a chip. The
- * real screen, card and menu; nothing is ever asked.
+ * keyboard; @ opens its menu, and a tap on the lyrics, then on the notes, puts each on the question as a chip. A swipe
+ * back puts the keyboard away and the card closes. The real screen, card and menu; nothing is ever asked.
  */
 @Composable
 internal fun AskAttachDemo(playing: Boolean) {
     var ask by remember { mutableStateOf<AskBarState>(AskBarState.Idle) }
     val position by rememberDemoPlayhead(playing)
+    var typing by remember { mutableStateOf(false) }
     val keyboardHeight = remember { mutableIntStateOf(0) }
     val keyboardUp = animateFloatAsState(
-        targetValue = if (ask == AskBarState.Focused) 1f else 0f,
+        targetValue = if (typing) 1f else 0f,
         animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
         label = "demoKeyboard",
     )
     val attach = remember { AskAttachState(DemoKeyboardInsets(keyboardHeight, keyboardUp)) { Modifier.demoTarget(it) } }
     val about = remember { AboutUiState.Ready(demoSongAbout()) }
     val notes = remember { demoSongNotes() }
+    val openAsk: () -> Unit = {
+        ask = AskBarState.Focused
+        typing = true
+    }
 
     suspend fun DemoFinger.attachFromMenu(item: AskAttachment) {
         moveTo(AskAttachButtonTag)
@@ -70,20 +78,28 @@ internal fun AskAttachDemo(playing: Boolean) {
 
     DemoPhone(playing = playing, script = {
         ask = AskBarState.Idle
+        typing = false
         attach.menuOpen = false
         attach.attached = emptySet()
         delay(400)
         moveTo(AskBarTag, fx = 0.35f)
         delay(250)
-        tap { ask = AskBarState.Focused }
+        tap(openAsk)
         delay(500)
         attachFromMenu(AskAttachment.Lyrics)
         attachFromMenu(AskAttachment.Notes)
         lift()
         delay(1_300)
-        // The keyboard goes down and the card with it, as it does in the app.
+        // Back, from the edge: the keyboard goes down, and only then the card closes, as in the app.
+        moveTo(BackFromX, BackY)
+        press.animateTo(1f, tween(80))
+        x.animateTo(BackToX, tween(240))
+        typing = false
+        press.animateTo(0f, tween(140))
+        lift()
+        snapshotFlow { keyboardUp.value }.first { it < 0.01f }
         ask = AskBarState.Idle
-        delay(500)
+        delay(700)
     }) {
         DemoMenuHost {
             CompositionLocalProvider(LocalAskAttachDemo provides attach) {
@@ -95,8 +111,11 @@ internal fun AskAttachDemo(playing: Boolean) {
                     notes = notes,
                     about = about,
                     ask = ask,
-                    onAskFocus = { ask = AskBarState.Focused },
-                    onAskCollapse = { ask = AskBarState.Idle },
+                    onAskFocus = openAsk,
+                    onAskCollapse = {
+                        ask = AskBarState.Idle
+                        typing = false
+                    },
                 )
             }
             Box(modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.BottomCenter)) {
@@ -114,6 +133,11 @@ internal fun AskAttachDemo(playing: Boolean) {
         }
     }
 }
+
+/** The back swipe, from the screen's end edge in (fractions of it), over the card's empty middle. */
+private const val BackFromX = 0.98f
+private const val BackToX = 0.74f
+private const val BackY = 0.42f
 
 /** The drawn keyboard as the window's keyboard inset: [height] px of it, [up] of the way in. */
 private class DemoKeyboardInsets(private val height: State<Int>, private val up: State<Float>) : WindowInsets {

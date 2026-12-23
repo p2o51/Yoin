@@ -57,7 +57,7 @@ import org.robolectric.annotation.GraphicsMode
  * picks a few; every tip in [Moments] otherwise.
  *
  * Nothing runs off the test clock, so every run takes the same frames: the covers load (Coil, no memory cache)
- * and the demos read their colours ([LocalDemoWorkContext]) on the composition's own dispatcher, and the demos'
+ * and the demos' work beside their frames ([LocalDemoWorkContext]) runs on the composition's own dispatcher, and the demos'
  * Now Playing leaves Focus v15's stage out ([DemoNowPlayingScreen]). On background threads that work landed
  * whenever the thread finished, and the frames after it moved with it (the note's hold ring and its sheet came
  * out a few frames apart from run to run).

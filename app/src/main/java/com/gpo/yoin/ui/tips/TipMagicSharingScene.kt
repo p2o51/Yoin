@@ -64,10 +64,10 @@ import kotlinx.coroutines.delay
  *
  * 1. Hold a song → its sheet; hold Share → the panel rises.
  * 2. The panel: song.link's one link on top, the apps' tiles below.
- * 3. A tile's Share (that app's link to the share sheet).
+ * 3. A tile's Share: that app's link on the system's share sheet ([DemoSheet], [DemoSystemShareRow]).
  * 4. A tile's Search → its re-pick; another result goes on the tile.
- * 5. Settings: QQ Music and NetEase picked as the friends' apps; the panel again, those two first.
- * 6. A friend's link copied: the clipboard card over Library, Open in Yoin, the album's page.
+ * 5. The panel put away; Settings: QQ Music and NetEase picked as the friends' apps, 1 and 2, then its back arrow.
+ * 6. A friend's link copied: the clipboard card over Library (what Settings went back to), Open in Yoin, the album's page.
  */
 @Composable
 internal fun MagicSharingDemo(playing: Boolean) {
@@ -83,6 +83,7 @@ internal fun MagicSharingDemo(playing: Boolean) {
     var step by remember { mutableIntStateOf(0) }
     val sheet = remember { mutableStateOf(false) }
     val panel = remember { mutableStateOf(false) }
+    var systemSheet by remember { mutableStateOf(false) }
     var repick by remember { mutableStateOf<YoinMusicLinkService?>(null) }
     var picks by remember { mutableStateOf(emptyMap<YoinMusicLinkService, ShareCandidate>()) }
     var friends by remember { mutableStateOf(emptyList<YoinMusicLinkService>()) }
@@ -97,6 +98,7 @@ internal fun MagicSharingDemo(playing: Boolean) {
     val state = remember(search, picks, friends) { search.state(friends).copy(picks = picks) }
     val actions = remember {
         ShareElsewhereActions(
+            onShare = { systemSheet = true },
             onRepick = { repick = it },
             onPick = { service, candidate -> picks = picks + (service to candidate) },
         )
@@ -131,15 +133,18 @@ internal fun MagicSharingDemo(playing: Boolean) {
             step = 0
             sheet.value = false
             panel.value = false
+            systemSheet = false
             repick = null
             picks = emptyMap()
             friends = emptyList()
             settings = false
             incoming = false
+            settingsScroll.scrollTo(0)
+            // The last loop's album fades out as it is; only then is its scene put back.
+            delay(400)
             card = false
             opened = false
-            settingsScroll.scrollTo(0)
-            delay(700)
+            delay(300)
             // 1. Hold a song, then hold Share in its sheet.
             moveTo("row$SharedRow", fx = 0.45f)
             hold { sheet.value = true }
@@ -152,13 +157,17 @@ internal fun MagicSharingDemo(playing: Boolean) {
             lift()
             // 2. The panel: song.link on top, a tile per app.
             step = 1
-            delay(2_200)
+            delay(1_400)
             // 3. A tile's Share sends that app's own link.
             step = 2
             moveTo("shareTile-AppleMusic", fx = 1f, fy = 0f, dx = -centrePx, dy = centrePx)
             delay(250)
-            tap {}
-            delay(1_300)
+            tap { systemSheet = true }
+            delay(500)
+            moveTo("shareToOther1", fy = 0.35f)
+            delay(150)
+            tap { systemSheet = false }
+            delay(300)
             // 4. A tile's Search: its results, another one picked.
             step = 3
             moveTo("shareTile-Spotify", fx = 1f, fy = 0f, dx = -searchPx, dy = centrePx)
@@ -174,32 +183,36 @@ internal fun MagicSharingDemo(playing: Boolean) {
                 repick = null
             }
             lift()
-            delay(1_700)
-            // 5. Friends' apps in Settings, then the panel with them first.
+            delay(1_200)
+            // 5. The panel away by a tap above it; then the friends' apps in Settings, one page over the other.
+            moveTo(fx = 0.5f, fy = at("sharePanel", fy = 0f).y / 2f)
+            delay(150)
+            tap { panel.value = false }
+            lift()
             step = 4
-            panel.value = false
             settings = true
             delay(900)
+            // Under the page now: Library, for it to go back to.
+            incoming = true
             val group = at("friendApp-AppleMusic", fy = 0f).y * settingsHeightPx
             settingsScroll.animateScrollBy(group - friendsTopPx, tween(900))
             delay(300)
-            moveTo("friendApp-QQMusic", fx = 0.85f)
+            moveTo("friendApp-QQMusic", fx = FriendCircleX)
             delay(200)
             tap { friends = friends + YoinMusicLinkService.QQMusic }
             delay(450)
-            moveTo("friendApp-NetEaseMusic", fx = 0.85f)
+            moveTo("friendApp-NetEaseMusic", fx = FriendCircleX)
             delay(200)
             tap { friends = friends + YoinMusicLinkService.NetEaseMusic }
             lift()
             delay(1_000)
-            settings = false
-            panel.value = true
-            delay(2_200)
+            moveTo("magicSettingsBack")
+            delay(150)
+            tap { settings = false }
+            lift()
             // 6. A friend's link, copied: the card, then the album in Yoin.
             step = 5
-            panel.value = false
-            incoming = true
-            delay(700)
+            delay(500)
             card = true
             delay(1_300)
             moveTo("openInOpen")
@@ -209,7 +222,7 @@ internal fun MagicSharingDemo(playing: Boolean) {
                 opened = true
             }
             lift()
-            delay(1_500)
+            delay(700)
         }) {
             DemoAlbumPage(album = album, cover = cover, onLongPressRow = { sheet.value = true })
             DemoSongSheet(
@@ -240,18 +253,8 @@ internal fun MagicSharingDemo(playing: Boolean) {
                     bottomPadding = 12.dp,
                 )
             }
-            AnimatedVisibility(
-                visible = settings,
-                enter = YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { it / 3 } + YoinMotion.fadeIn(YoinMotionRole.Standard),
-                exit = YoinMotion.slideOutHorizontally(YoinMotionRole.Standard) { it / 3 } + YoinMotion.fadeOut(YoinMotionRole.Standard),
-                modifier = Modifier.matchParentSize(),
-            ) {
-                DemoMagicLinksSettings(
-                    friends = friends,
-                    onToggle = { service -> friends = if (service in friends) friends - service else friends + service },
-                    scroll = settingsScroll,
-                    modifier = Modifier.onSizeChanged { settingsHeightPx = it.height.coerceAtLeast(1) },
-                )
+            DemoSheet(open = systemSheet, onDismiss = { systemSheet = false }) {
+                DemoSystemShareRow(onYoin = null, onOther = { systemSheet = false })
             }
             AnimatedVisibility(
                 visible = incoming,
@@ -271,6 +274,21 @@ internal fun MagicSharingDemo(playing: Boolean) {
                         onBack = { opened = false },
                     )
                 }
+            }
+            // A page of its own, never see-through: it covers what is under it, and uncovers it going back.
+            AnimatedVisibility(
+                visible = settings,
+                enter = YoinMotion.slideInHorizontally(YoinMotionRole.Standard) { it },
+                exit = YoinMotion.slideOutHorizontally(YoinMotionRole.Standard) { it },
+                modifier = Modifier.matchParentSize(),
+            ) {
+                DemoMagicLinksSettings(
+                    friends = friends,
+                    onToggle = { service -> friends = if (service in friends) friends - service else friends + service },
+                    onBack = { settings = false },
+                    scroll = settingsScroll,
+                    modifier = Modifier.onSizeChanged { settingsHeightPx = it.height.coerceAtLeast(1) },
+                )
             }
         }
     }
@@ -325,6 +343,7 @@ private fun BoxScope.DemoShareSheet(
                 .then(if (fullHeight) Modifier.fillMaxSize() else Modifier)
                 .topBarsPadding()
                 .padding(top = SheetTop)
+                .then(if (fullHeight) Modifier.demoTarget("sharePanel") else Modifier)
                 .demoSheetFoot(MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
             ShareSheetTop(clearancePx = { 0f }) { content() }
@@ -337,13 +356,14 @@ private fun BoxScope.DemoShareSheet(
 private fun DemoMagicLinksSettings(
     friends: List<YoinMusicLinkService>,
     onToggle: (YoinMusicLinkService) -> Unit,
+    onBack: () -> Unit,
     scroll: androidx.compose.foundation.ScrollState,
     modifier: Modifier = Modifier,
 ) {
     SettingsPageBackground(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize().topBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().topBarsPadding().padding(top = DemoStatusStrip)) {
             Row(modifier = Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                SettingsBackButton(onClick = {})
+                SettingsBackButton(onClick = onBack, modifier = Modifier.demoTarget("magicSettingsBack"))
             }
             Column(
                 modifier = Modifier
@@ -451,4 +471,7 @@ private val TileButtonCentre = 38.dp
 private val TileButtonPitch = 50.dp
 
 /** Where the friends' apps group comes to rest on the settings page, from its top (its label in view). */
-private val FriendsGroupTop = 150.dp
+private val FriendsGroupTop = 174.dp
+
+/** Across a friends' app row: the circle its number comes in. */
+private const val FriendCircleX = 0.92f

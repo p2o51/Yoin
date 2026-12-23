@@ -18,13 +18,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -60,6 +64,7 @@ import androidx.glance.appwidget.compose
 import androidx.glance.appwidget.provideContent
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ScoreEmblemKind
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.theme.YoinContainerShapes
@@ -85,9 +90,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * The home-screen widgets: a home screen in the little phone, Yoin's icon on it. The dot holds an empty spot, the
- * system's widget list comes up with Yoin's three under the labels and descriptions that list shows, and the dot
- * holds each one and carries it onto the screen (a tap on one places it too).
+ * The home-screen widgets: a home screen in the little phone, Yoin's icon on it. The dot holds an empty spot, taps
+ * Widgets in the launcher's menu, and the system's widget list comes up on Yoin's three under the labels, sizes and
+ * descriptions that list shows. The dot holds each one and carries it onto the screen (a tap on one places it too).
  *
  * The widgets are the real ones: their Glance content over the made-up albums, composed to RemoteViews at the
  * size they have here and applied as a launcher applies them ([DemoWidgetView]). They take no touches, so nothing
@@ -95,6 +100,7 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 internal fun HomeScreenWidgetsDemo(playing: Boolean) {
+    var menuOpen by remember { mutableStateOf(false) }
     var listOpen by remember { mutableStateOf(false) }
     var placed by remember { mutableStateOf(emptySet<DemoWidget>()) }
     // The widget under the dot, and where the dot is (fractions of the phone).
@@ -103,16 +109,27 @@ internal fun HomeScreenWidgetsDemo(playing: Boolean) {
     var slotCentre by remember { mutableStateOf(Offset.Zero) }
     var screen by remember { mutableStateOf(IntSize.Zero) }
     val views = rememberDemoWidgetViews()
+    fun openList() {
+        menuOpen = false
+        listOpen = true
+    }
     DemoPhone(playing = playing, script = {
+        menuOpen = false
         listOpen = false
         carried = null
         placed = emptySet()
         delay(200)
         DemoWidget.entries.forEach { widget ->
+            // The way there is the same each time: slower once, then quick.
+            val first = widget.ordinal == 0
             moveTo(EmptySpotFx, EmptySpotFy)
-            hold { listOpen = true }
+            hold { menuOpen = true }
+            delay(if (first) 200L else 60L)
+            moveTo("launcherWidgets")
+            if (first) delay(150)
+            tap { openList() }
             // The list is up before the dot goes to it.
-            delay(ListRiseMs)
+            delay(if (first) 300L else 100L)
             moveTo(widget.listKey)
             // As a launcher does: held, the widget comes off the list, the list steps aside, and it lands where
             // the dot lets go.
@@ -122,18 +139,18 @@ internal fun HomeScreenWidgetsDemo(playing: Boolean) {
                 carried = widget
                 placed = placed + widget
             }
-            drag(slotCentre.x, slotCentre.y, DragMs) { progress ->
+            drag(slotCentre.x, slotCentre.y, if (first) DragMs else QuickDragMs) { progress ->
                 carriedAt = Offset(x.value, y.value)
                 if (progress > 0.1f) listOpen = false
             }
             carried = null
-            delay(500)
+            delay(if (first) 500L else 250L)
         }
         lift()
         delay(400)
     }) {
         DemoHomeScreen(
-            onLongPress = { listOpen = true },
+            onLongPress = { menuOpen = true },
             modifier = Modifier.onSizeChanged { screen = it },
         )
         DemoWidget.entries.forEach { widget ->
@@ -158,6 +175,7 @@ internal fun HomeScreenWidgetsDemo(playing: Boolean) {
             }
         }
         Box(modifier = Modifier.matchParentSize().zIndex(1f)) {
+            DemoLauncherMenu(open = menuOpen, onDismiss = { menuOpen = false }, onWidgets = ::openList)
             DemoWidgetList(
                 open = listOpen,
                 views = views,
@@ -179,20 +197,22 @@ private enum class DemoWidget(
     @StringRes val label: Int,
     @StringRes val description: Int,
     val size: DpSize,
+    /** Its cells, as the list writes them. */
+    val cells: String,
     val top: Dp,
     /** How much smaller the list previews it. */
     val previewScale: Float,
 ) {
-    ContinuePlaying(R.string.widget_play_label, R.string.widget_play_description, DpSize(328.dp, 92.dp), 56.dp, 0.86f),
-    Inbox(R.string.widget_inbox_label, R.string.widget_inbox_description, DpSize(328.dp, 92.dp), 160.dp, 0.86f),
-    Memories(R.string.widget_memory_label, R.string.widget_memory_description, DpSize(158.dp, 192.dp), 264.dp, 0.68f),
+    ContinuePlaying(R.string.widget_play_label, R.string.widget_play_description, DpSize(328.dp, 92.dp), "4 × 1", 56.dp, 0.76f),
+    Inbox(R.string.widget_inbox_label, R.string.widget_inbox_description, DpSize(328.dp, 92.dp), "4 × 1", 160.dp, 0.76f),
+    Memories(R.string.widget_memory_label, R.string.widget_memory_description, DpSize(158.dp, 192.dp), "2 × 2", 264.dp, 0.58f),
     ;
 
     val listKey get() = "widget-$name"
     val slotKey get() = "slot-$name"
 }
 
-/** A home screen: the wallpaper and Yoin's icon. A long-press anywhere asks for the list. */
+/** A home screen: the wallpaper and Yoin's icon. A long-press anywhere asks for the launcher's menu. */
 @Composable
 private fun DemoHomeScreen(onLongPress: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
@@ -215,6 +235,66 @@ private fun DemoHomeScreen(onLongPress: () -> Unit, modifier: Modifier = Modifie
                 color = scheme.onSurface,
             )
         }
+    }
+}
+
+/** The launcher's menu for an empty spot, under where the dot holds it: Widgets, its other rows as blank shapes. */
+@Composable
+private fun BoxScope.DemoLauncherMenu(open: Boolean, onDismiss: () -> Unit, onWidgets: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    if (open) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+        )
+    }
+    AnimatedVisibility(
+        visible = open,
+        enter = YoinMotion.fadeIn(YoinMotionRole.Standard) +
+            YoinMotion.scaleIn(YoinMotionRole.Expressive, initialScale = 0.8f, transformOrigin = MenuOrigin),
+        exit = YoinMotion.fadeOut(YoinMotionRole.Standard),
+        modifier = Modifier.align(Alignment.TopEnd).offset(x = -HomeSidePadding, y = MenuTop),
+    ) {
+        Surface(shape = YoinContainerShapes.Panel, color = scheme.surfaceContainer, modifier = Modifier.width(MenuWidth)) {
+            Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                DemoBlankMenuRow(96.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .handPointer()
+                        .clickable(onClick = onWidgets)
+                        .demoTarget("launcherWidgets")
+                        .height(MenuRowHeight)
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(imageVector = YoinSymbols.ViewCards, contentDescription = null, tint = scheme.onSurfaceVariant)
+                    Text(
+                        text = stringResource(R.string.tip_widgets_menu_row),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+                DemoBlankMenuRow(72.dp)
+            }
+        }
+    }
+}
+
+/** A row of the launcher's menu that is not the tip's: a blank icon and a line [width] long. */
+@Composable
+private fun DemoBlankMenuRow(width: Dp) {
+    val blank = MaterialTheme.colorScheme.surfaceContainerHighest
+    Row(
+        modifier = Modifier.fillMaxWidth().height(MenuRowHeight).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.size(24.dp).background(blank, CircleShape))
+        Box(modifier = Modifier.size(width = width, height = 12.dp).background(blank, CircleShape))
     }
 }
 
@@ -251,8 +331,9 @@ private fun DemoWidgetSlot(
 }
 
 /**
- * The system's widget list for Yoin, as a sheet over the home screen: the app, then its three widgets, each under
- * the label and description the list reads from the app. A tap on one puts it on the home screen.
+ * The system's widget list, as a sheet over the home screen: its handle and search field, then Yoin's row, open on
+ * its three widgets, each with the label and description the list reads from the app and its size between them.
+ * A tap on one puts it on the home screen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -287,17 +368,25 @@ private fun BoxScope.DemoWidgetList(
             modifier = Modifier.fillMaxWidth().demoSheetFoot(MaterialTheme.colorScheme.surfaceContainer),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 10.dp)
+                        .size(width = 32.dp, height = 4.dp)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 24.dp, top = 20.dp, end = 24.dp, bottom = 12.dp),
+                    modifier = Modifier
+                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .background(MaterialTheme.colorScheme.surface, CircleShape)
+                        .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DemoAppIcon(size = 32.dp)
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    Icon(imageVector = YoinSymbols.Search, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                    Text(text = stringResource(R.string.open_in_search), style = MaterialTheme.typography.bodyLarge, color = tint)
                 }
                 // One card for the app's widgets, as the system's list has it.
                 Surface(
@@ -305,7 +394,31 @@ private fun BoxScope.DemoWidgetList(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
                 ) {
-                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    Column(modifier = Modifier.padding(bottom = 4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DemoAppIcon(size = 40.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.app_name),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.tip_widgets_count),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Icon(
+                                imageVector = YoinSymbols.ChevronUp,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         DemoWidget.entries.forEach { widget -> DemoWidgetListItem(widget, views?.get(widget)) { onPick(widget) } }
                     }
                 }
@@ -314,7 +427,7 @@ private fun BoxScope.DemoWidgetList(
     }
 }
 
-/** One widget of the list: its preview, its label and its description. */
+/** One widget of the list: its preview, its label, its size in cells and its description. */
 @Composable
 private fun DemoWidgetListItem(widget: DemoWidget, view: RemoteViews?, onPick: () -> Unit) {
     Column(
@@ -322,7 +435,7 @@ private fun DemoWidgetListItem(widget: DemoWidget, view: RemoteViews?, onPick: (
             .fillMaxWidth()
             .handPointer()
             .clickable(onClick = onPick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(modifier = Modifier.demoTarget(widget.listKey)) {
@@ -333,7 +446,12 @@ private fun DemoWidgetListItem(widget: DemoWidget, view: RemoteViews?, onPick: (
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
-            modifier = Modifier.padding(top = 6.dp),
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        Text(
+            text = widget.cells,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
             text = stringResource(widget.description),
@@ -481,8 +599,12 @@ private val HomeIconTop = 488.dp
 private const val EmptySpotFx = 0.74f
 private const val EmptySpotFy = 0.55f
 
-/** How long the list takes to come up and settle before the dot goes to it. */
-private const val ListRiseMs = 350L
+/** The launcher's menu, just under that spot. */
+private val MenuTop = 378.dp
+private val MenuWidth = 248.dp
+private val MenuRowHeight = 48.dp
+private val MenuOrigin = TransformOrigin(0.7f, 0f)
 
-/** How long the dot takes to carry a widget from the list to its place. */
+/** How long the dot takes to carry the first widget from the list to its place, and the ones after it. */
 private const val DragMs = 700
+private const val QuickDragMs = 500

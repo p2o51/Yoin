@@ -597,7 +597,8 @@ private fun AlbumDetailContent(
     var headerHeight by remember { mutableIntStateOf(0) }
     var titleRowTop by remember { mutableIntStateOf(0) }
     var titleRowHeight by remember { mutableIntStateOf(0) }
-    val statusBarTopPx = WindowInsets.topBars.getTop(density)
+    val statusStrip = LocalDetailStatusStrip.current
+    val statusBarTopPx = statusStrip?.let { with(density) { it.roundToPx() } } ?: WindowInsets.topBars.getTop(density)
     val headerTopPaddingPx = with(density) { AlbumHeaderTopPadding.roundToPx() }
 
     var pageFlight by remember { mutableStateOf<AlbumPageFlight?>(null) }
@@ -1116,10 +1117,11 @@ private fun AlbumTopHeader(
         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val statusStrip = LocalDetailStatusStrip.current
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .topBarsPadding()
+            .then(statusStrip?.let { Modifier.padding(top = it) } ?: Modifier.topBarsPadding())
             .padding(start = 8.dp, end = 16.dp, top = AlbumHeaderTopPadding, bottom = 6.dp)
             // Inside the caller's bar clip and the row's placement: the stamp is
             // measured off the resting row and lifted by the same amount.

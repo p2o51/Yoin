@@ -41,7 +41,7 @@ import kotlinx.coroutines.delay
  * library (playlists, artists as round photos, albums of every release kind, songs), acted out in five steps:
  *
  * 1. All at rest: every kind in one grid of shaped covers.
- * 2. Artists, then Albums: a chip is a filter, the ✕ unfolds in front of the row, the cells glide.
+ * 2. Albums: a chip is a filter, the ✕ unfolds in front of the row, the cells glide.
  * 3. Albums' release kinds, inside its chip: Singles & EPs.
  * 4. The grid / list switch at the end of the sort row: each cover morphs into its row.
  * 5. ✕ back to All, still a list (one layout for the whole Library); the switch brings the grid back.
@@ -65,14 +65,10 @@ internal fun LibraryCollectionDemo(playing: Boolean) {
             delay(1_800)
             // 2. A chip is a filter over the one collection.
             step = 1
-            moveTo("libraryChip-Artists")
-            delay(250)
-            tap { tab = LibraryTab.Artists }
-            delay(1_500)
-            moveTo("libraryChip-Albums")
+            moveTo("libraryChip-Albums", fx = 0.4f)
             delay(250)
             tap { tab = LibraryTab.Albums }
-            delay(1_300)
+            delay(1_500)
             // 3. Albums' release kinds.
             step = 2
             moveTo("libraryTabPart-Albums-2", fx = 0.35f)
@@ -89,10 +85,7 @@ internal fun LibraryCollectionDemo(playing: Boolean) {
             step = 4
             moveTo("libraryClearChip")
             delay(250)
-            tap {
-                tab = LibraryTab.All
-                kindFilter.value = ReleaseKindFilter.All
-            }
+            tap { tab = LibraryTab.All }
             delay(1_600)
             moveTo("libraryLayoutToggle")
             delay(250)
@@ -159,15 +152,20 @@ internal val LibraryCollectionSteps = listOf(
 /**
  * The demo library as Library's collection lists it: three playlists, the artists (their first album's cover
  * standing in for a portrait), the albums with their release kinds, a page of songs, and All mixing the first
- * three in Recents order. Chips as a service whose favourites are its library gives them (no Favorites):
- * [DemoLibraryAccount]'s.
+ * three in Recents order. [account]'s: its own playlists, and its service's chips (no Favorites on Spotify, whose
+ * favourites are its library).
  */
 @Composable
-internal fun rememberDemoCollection(): LibraryUiState.Content {
+internal fun rememberDemoCollection(account: ProfileCard = DemoLibraryAccount): LibraryUiState.Content {
     val covers = demoCoverUrls()
     val baseAlbums = demoLibraryAlbums()
-    return remember(covers, baseAlbums) {
-        val albums = baseAlbums.mapIndexed { i, album -> album.copy(releaseType = DemoReleaseKinds[i % DemoReleaseKinds.size]) }
+    return remember(covers, baseAlbums, account) {
+        val albums = baseAlbums.mapIndexed { i, album ->
+            album.copy(
+                name = DemoOtherAlbumNames.getOrNull(i - DemoAlbums.size) ?: album.name,
+                releaseType = DemoReleaseKinds[i % DemoReleaseKinds.size],
+            )
+        }
         val artists = DemoLibraryArtists.map { artist ->
             val first = DemoAlbums.indexOfFirst { it.artist == artist.name }
             artist.copy(coverArt = CoverRef.Url(covers[first]))
@@ -176,7 +174,7 @@ internal fun rememberDemoCollection(): LibraryUiState.Content {
             Playlist(
                 id = MediaId.subsonic("tip-playlist-$i"),
                 name = name,
-                owner = DemoLibraryAccount.displayName,
+                owner = account.displayName,
                 coverArt = CoverRef.Url(covers[cover]),
                 songCount = 18 + i * 7,
                 durationSec = 3_600 + i * 900,
@@ -194,7 +192,7 @@ internal fun rememberDemoCollection(): LibraryUiState.Content {
             searchQuery = "",
             searchResults = null,
             isSearching = false,
-            availableTabs = listOf(LibraryTab.Playlists, LibraryTab.Artists, LibraryTab.Albums, LibraryTab.Songs),
+            availableTabs = LibraryTab.Chips.filter { it != LibraryTab.Favorites || account.provider == ProviderKind.SUBSONIC },
             allItems = demoAllItems(playlists, artists, albums),
             sorts = DemoSortedViews.associateWith { LibrarySort.Recents },
             sortOptions = DemoSortedViews.associateWith { listOf(LibrarySort.Recents, LibrarySort.Alphabetical) },
@@ -222,6 +220,16 @@ private val DemoReleaseKinds = listOf(
     ReleaseType.Compilation,
     ReleaseType.Album,
     ReleaseType.EP,
+)
+
+/** The names of the albums past [DemoAlbums] (demoLibraryAlbums lists those again, last first), so none is there twice. */
+private val DemoOtherAlbumNames = listOf(
+    "Open Windows", // i18n-allow: demo album name
+    "Late Sun", // i18n-allow: demo album name
+    "Moth Season", // i18n-allow: demo album name
+    "Shorelines", // i18n-allow: demo album name
+    "Small Fires", // i18n-allow: demo album name
+    "Last Boat Home", // i18n-allow: demo album name
 )
 
 /** The demo's playlists: a name and the [DemoAlbums] cover it shows. */

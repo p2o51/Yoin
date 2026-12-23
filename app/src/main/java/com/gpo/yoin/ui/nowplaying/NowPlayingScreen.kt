@@ -2165,7 +2165,9 @@ private fun CompactPlayingContent(
                                 .padding(horizontal = horizontalPadding),
                             verticalAlignment = Alignment.Top,
                         ) {
-                            val coverClickSource = remember { MutableInteractionSource() }
+                            // On the tip page's phone the cover dips under the demo touch.
+                            val demo = LocalDemoTargets.current
+                            val coverClickSource = remember(demo) { demo?.pressSource("cover") ?: MutableInteractionSource() }
                             val coverMenu = rememberCoverMenuState()
                             // YOI-47: in Focus a double tap on the cover likes the song (a single tap exits)
                             val focusLike = rememberFocusLike(state, onToggleFavorite, focusInkHost)

@@ -34,7 +34,7 @@ internal fun CancelSeekDemo(playing: Boolean) {
             delay(400)
             val bar = frame.rectOf(this, "wave")
             val from = position.toFloat() / DemoDurationMs
-            moveTo("wave", fx = from)
+            moveTo("wave", fx = from, fy = 0.95f)
             delay(250)
             press.animateTo(1f, tween(80))
             // The finger, as the bar reads it: along it, and up off it.
@@ -48,7 +48,11 @@ internal fun CancelSeekDemo(playing: Boolean) {
             }
             follow()
             val toX = at("wave", fx = ScrubTo).x
-            x.animateTo(toX, tween(2_000)) { follow() }
+            val underBar = (bar.top + with(frame.density) { FingerUnderBar.toPx() }) / frame.size.height
+            coroutineScope {
+                launch { y.animateTo(underBar, tween(300)) }
+                x.animateTo(toX, tween(2_000)) { follow() }
+            }
             delay(500)
             // Onto its lower half: its arrow stays in sight above the finger.
             val markY = (bar.top - with(frame.density) { (CancelMarkLift - FingerUnderMark).toPx() }) / frame.size.height
@@ -80,6 +84,9 @@ internal fun CancelSeekDemo(playing: Boolean) {
 
 /** How far along the bar the finger drags the song before it changes its mind. */
 private const val ScrubTo = 0.44f
+
+/** How far under the bar's top the finger eases as it drags: the time bubble over the wave stays in sight. */
+private val FingerUnderBar = 48.dp
 
 /** How far under the mark's centre the finger rests on it. */
 private val FingerUnderMark = 18.dp

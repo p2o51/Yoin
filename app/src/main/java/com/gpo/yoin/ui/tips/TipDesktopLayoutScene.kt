@@ -73,6 +73,8 @@ import com.gpo.yoin.ui.settings.SettingsUiState
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.rememberCoverColorScheme
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -80,7 +82,7 @@ import kotlinx.coroutines.launch
 /**
  * The desktop layout: Settings › Appearance on a tablet, the dot turns it on and goes back, and the shell under
  * Settings is the desktop one, on an album. There a tap on a song opens its scrapbook beside the list, a double tap
- * plays it, and a right click (a hold, on a touch screen) opens its menu.
+ * plays it, and a right click (a hold, on a touch screen) opens its menu, which a tap beside it closes.
  *
  * Both screens are the app's: the Settings list and its Appearance page side by side as the window splits them, and
  * the desktop shell's own parts put together as DesktopShellHost does. The choice stays in the demo.
@@ -90,6 +92,7 @@ internal fun DesktopLayoutDemo(playing: Boolean) {
     val covers = demoCoverUrls()
     val content = remember(covers) {
         demoAlbumPageContent(DesktopAlbum, covers[DesktopAlbum], tracks = DesktopTracks, review = DesktopReview)
+            .copy(lastPlayedAt = desktopLastPlayed())
     }
     val records = remember(content) { desktopScrapbookData(content) }
     var step by remember { mutableIntStateOf(0) }
@@ -142,7 +145,10 @@ internal fun DesktopLayoutDemo(playing: Boolean) {
             step = 2
             moveTo("albumRow-3", fx = 0.3f)
             delay(300)
-            tap {}
+            // As quick as a double tap is: the first press takes no ripple to wait for.
+            press.animateTo(1f, tween(60))
+            press.animateTo(0f, tween(60))
+            delay(40)
             tap { playingSong = content.songs[3].id }
             delay(1_200)
             // 4. A right click, a hold on a touch screen: its menu.
@@ -151,7 +157,13 @@ internal fun DesktopLayoutDemo(playing: Boolean) {
             delay(200)
             hold { menuSong = 0 }
             lift()
-            delay(1_400)
+            delay(900)
+            // Beside the menu, on the scrim: it goes down over the shell before the film starts again.
+            moveTo(ScrimFx, ScrimFy)
+            delay(150)
+            tap { menuSong = null }
+            lift()
+            delay(200)
         }) {
             DemoDesktopShell(
                 content = content,
@@ -411,6 +423,10 @@ private fun desktopScrapbookData(content: AlbumDetailUiState.Content): AlbumScra
     )
 }
 
+/** Last night, so the header has a time for the plays the scrapbook counts. */
+private fun desktopLastPlayed(): Long =
+    LocalDate.now().minusDays(1).atTime(21, 40).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
 private const val DesktopAlbum = 1
 private const val DesktopTracks = 8
 private const val DesktopReview = "Paper lanterns in every chorus." // i18n-allow: demo note words
@@ -425,3 +441,7 @@ private val SettingsPageWidth = 576.dp
 /** The pull that brings the songs up: how long, and how far the dot goes (fraction of the screen's height). */
 private const val ScrollMs = 600
 private const val HeroShare = 0.36f
+
+/** Beside the song's menu, which is 640dp wide in the middle of 960. */
+private const val ScrimFx = 0.92f
+private const val ScrimFy = 0.5f

@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -57,7 +58,9 @@ import com.gpo.yoin.ui.nowplaying.SaveHandle
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Hold the heart in Now Playing: the Add to playlist sheet comes up. Tick two playlists, swipe the sheet down,
@@ -75,6 +78,8 @@ internal fun HeartToPlaylistDemo(playing: Boolean) {
     var open by remember { mutableStateOf(false) }
     var picks by remember { mutableStateOf(DemoPicksAtRest) }
     var pullPx by remember { mutableFloatStateOf(0f) }
+    // On screen still, its way out included.
+    var sheetUp by remember { mutableStateOf(false) }
     // Leaving the sheet writes what was ticked and says so, as the picker's own summary does.
     val leave: () -> Unit = {
         if (open) {
@@ -87,6 +92,8 @@ internal fun HeartToPlaylistDemo(playing: Boolean) {
                     resources.getQuantityString(R.plurals.np_msg_added_to_more, added.size - 1, added[0], added.size - 1)
                 }
                 scope.launch {
+                    // Once the sheet has gone, as in the app.
+                    snapshotFlow { sheetUp }.first { !it }
                     snackbar.currentSnackbarData?.dismiss()
                     snackbar.showYoinSnackbar(
                         message = message,
@@ -125,7 +132,9 @@ internal fun HeartToPlaylistDemo(playing: Boolean) {
         leave()
         press.animateTo(0f, tween(140))
         lift()
-        delay(2_400)
+        // The message comes once the sheet has gone; none comes when the ticks were put back.
+        withTimeoutOrNull(1_500) { snapshotFlow { snackbar.currentSnackbarData }.first { it != null } }
+        delay(1_700)
         snackbar.currentSnackbarData?.dismiss()
         delay(300)
     }) {
@@ -148,6 +157,7 @@ internal fun HeartToPlaylistDemo(playing: Boolean) {
             picks = picks,
             pullPx = { pullPx },
             onPull = { pullPx = it },
+            onShown = { sheetUp = it },
             onToggle = { picks = picks.toggle(it) },
             onToggleLiked = { picks = picks.toggleLiked() },
             onDismiss = leave,
@@ -171,6 +181,7 @@ private fun BoxScope.DemoPlaylistSheet(
     picks: PlaylistPicks,
     pullPx: () -> Float,
     onPull: (Float) -> Unit,
+    onShown: (Boolean) -> Unit,
     onToggle: (String) -> Unit,
     onToggleLiked: () -> Unit,
     onDismiss: () -> Unit,
@@ -194,8 +205,14 @@ private fun BoxScope.DemoPlaylistSheet(
         exit = YoinMotion.slideOutVertically(YoinMotionRole.Standard) { it },
         modifier = Modifier.align(Alignment.BottomCenter),
     ) {
-        // Gone: the next one comes up from rest.
-        DisposableEffect(Unit) { onDispose { onPull(0f) } }
+        DisposableEffect(Unit) {
+            onShown(true)
+            // Gone: the next one comes up from rest.
+            onDispose {
+                onPull(0f)
+                onShown(false)
+            }
+        }
         Surface(
             shape = BottomSheetDefaults.ExpandedShape,
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -247,6 +264,7 @@ private fun BoxScope.DemoPlaylistSheet(
 private fun demoPlaylistRows(): Map<String, PlaylistPickerRow> {
     val covers = demoCoverUrls()
     return remember(covers) {
+        val now = System.currentTimeMillis()
         DemoPlaylistNames.mapIndexed { i, name ->
             PlaylistPickerRow(
                 key = "p$i",
@@ -254,7 +272,7 @@ private fun demoPlaylistRows(): Map<String, PlaylistPickerRow> {
                 name = name,
                 songCount = 12 + i * 9,
                 coverUrl = covers[(i + 1) % covers.size],
-                updatedAtMs = null,
+                updatedAtMs = now - DemoUpdatedDaysAgo[i] * 86_400_000L,
                 libraryIndex = i,
                 collaborative = false,
             )
@@ -271,6 +289,9 @@ private val DemoPlaylistNames = listOf(
     "Kitchen", // i18n-allow: demo playlist name
     "Late train", // i18n-allow: demo playlist name
 )
+
+/** When each was last updated, newest first; under two weeks, so the row's words don't turn with the month. */
+private val DemoUpdatedDaysAgo = listOf(0, 1, 2, 3, 5, 8, 11)
 
 /** The song is in the first playlist and in Favorites (its heart is on). */
 private val DemoPicksAtRest = PlaylistPicks(holding = mapOf("p0" to true), likedInitial = true)
