@@ -189,7 +189,7 @@ void main() {
     ('dualPane', Size(1280, 800), false),
     ('landscape', Size(851, 393), false),
   ]) {
-    testWidgets('should_openOnTheCard_in_$name', (tester) async {
+    testWidgets('should_openOnTheCardAndStageTheNextSong_in_$name', (tester) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -234,6 +234,8 @@ void main() {
       final view = tester.widget<LyricsView>(list);
       expect((view.title, view.artist), ('Song 0', 'Artist 0'));
       expect(find.descendant(of: list, matching: find.text('Song 0')), findsOneWidget);
+      expect(view.upNext?.title, 'Song 1');
+      expect(view.durationMs, isNotNull);
     });
   }
 }

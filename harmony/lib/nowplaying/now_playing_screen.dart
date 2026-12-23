@@ -3017,6 +3017,8 @@ class _DualPane extends ConsumerWidget {
                                             title: state.track.title,
                                             artist: state.track.artist,
                                             autoFollow: autoFollow,
+                                            upNext: state.upNext,
+                                            durationMs: state.durationMs,
                                             windowTop:
                                                 insets.top +
                                                 budget.frameTop +
