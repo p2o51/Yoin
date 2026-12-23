@@ -80,15 +80,12 @@ internal fun LibraryCollectionHead(
             onReshuffle != null -> LibraryHeadLabel.RandomMix
             else -> LibraryHeadLabel.None
         }
-        // One spot for the order's name and "Random mix": they cross-fade over each other, where two side by
-        // side pushed the one coming in right and dropped it back once the other was gone.
+        // One spot for the order's name and "Random mix", one after the other, where two side by side pushed the
+        // one coming in right and dropped it back once the other was gone. Nothing on the row sits against the
+        // label's end, so its width needs no animation.
         AnimatedContent(
             targetState = shown,
-            transitionSpec = {
-                // No size animation: nothing on the row sits against the label's end.
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard) using null
-            },
+            transitionSpec = { YoinMotion.outThenIn(LabelSwapMs) },
             contentAlignment = Alignment.CenterStart,
             contentKey = { if (it is LibraryHeadLabel.Order) it.sort else it },
             label = "librarySort"
@@ -119,6 +116,8 @@ internal fun LibraryCollectionHead(
         LibraryLayoutToggle(layout = layout, onLayoutChange = onLayoutChange)
     }
 }
+
+private const val LabelSwapMs = 160
 
 /** What the head line shows at its start: the view's order, Songs' "Random mix", or nothing. */
 private sealed interface LibraryHeadLabel {

@@ -63,7 +63,7 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.FoldColumn
 import com.gpo.yoin.ui.component.FoldSwap
-import com.gpo.yoin.ui.component.heldWhile
+import com.gpo.yoin.ui.component.heldOnceLeaving
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.NoteMarkupText
@@ -168,9 +168,9 @@ internal fun StickyPile(
         gap = 10.dp,
     ) { item, leaving ->
         if (item is ScrapSticky) {
-            FoldSwap(target = heldWhile(leaving, editing.open == item.noteId)) { open ->
+            FoldSwap(target = heldOnceLeaving(leaving, editing.open == item.noteId)) { open ->
                 // Closed (or another opened): the editor on its way out keeps its own words.
-                val editor = if (open) heldWhile(editing.open != item.noteId, editing.editor) else null
+                val editor = if (open) heldOnceLeaving(editing.open != item.noteId, editing.editor) else null
                 if (editor != null) {
                     StickyEditor(
                         editor,
@@ -185,8 +185,8 @@ internal fun StickyPile(
                 }
             }
         } else {
-            FoldSwap(target = heldWhile(leaving, last ?: PileEnd.Dashed)) { end ->
-                val editor = if (end == PileEnd.New) heldWhile(editing.open != StickyEditing.NEW, editing.editor) else null
+            FoldSwap(target = heldOnceLeaving(leaving, last ?: PileEnd.Dashed)) { end ->
+                val editor = if (end == PileEnd.New) heldOnceLeaving(editing.open != StickyEditing.NEW, editing.editor) else null
                 if (editor != null) {
                     StickyEditor(
                         editor,
@@ -324,7 +324,11 @@ internal fun BacklinksSection(
         modifier = modifier,
         enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
             YoinMotion.expandVertically(YoinMotionRole.Standard),
+        exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard) +
+            YoinMotion.shrinkVertically(YoinMotionRole.Standard),
     ) {
+        // The last mention gone: the block leaves with what it showed.
+        val shown = heldOnceLeaving(leaving = backlinks.isEmpty(), backlinks)
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
@@ -339,12 +343,14 @@ internal fun BacklinksSection(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = pluralStringResource(R.plurals.notes_backlinks_count, backlinks.size, backlinks.size),
+                    text = pluralStringResource(R.plurals.notes_backlinks_count, shown.size, shown.size),
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.muted,
                 )
             }
-            backlinks.forEach { link -> BacklinkClipping(link, albumSeed, colors) }
+            FoldColumn(items = shown, itemKey = { it.source }, gap = 14.dp) { link, _ ->
+                BacklinkClipping(link, albumSeed, colors)
+            }
         }
     }
 }

@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.component
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,22 @@ import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 
+/** The rows come up first, the noted set right after them. */
+private const val MarkerLoadMs = 500L
+
+private class MarkerState(visible: Boolean) {
+    private val since = SystemClock.uptimeMillis()
+    private var shown = MutableTransitionState(visible)
+
+    fun goTo(visible: Boolean): MutableTransitionState<Boolean> {
+        if (shown.targetState != visible && SystemClock.uptimeMillis() - since < MarkerLoadMs) {
+            shown = MutableTransitionState(visible)
+        }
+        shown.targetState = visible
+        return shown
+    }
+}
+
 /**
  * A song row's note marker (12dp [YoinSymbols.Note] in [tint], 6dp after the
  * title). The noted set is read once the rows are up, so a note can land on a
@@ -33,12 +50,13 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
  * fades in on the motion springs, and the title's ellipsis eases over rather
  * than jumping; a note deleted folds it away the same way. A row that has
  * never had a note composes nothing here, and one that starts with a note
- * simply shows it. Reduced motion: it only fades.
+ * simply shows it, as does one that has only just come up: its page is still
+ * loading, and every noted row unfolding then would be a show. Reduced motion: it only fades.
  */
 @Composable
 internal fun NoteMarker(visible: Boolean, description: String, tint: () -> Color) {
-    val shown = remember { MutableTransitionState(visible) }
-    shown.targetState = visible
+    val marker = remember { MarkerState(visible) }
+    val shown = marker.goTo(visible)
     if (!shown.currentState && !shown.targetState) return
     val fadeIn = YoinMotion.fadeIn(role = YoinMotionRole.Standard)
     val fadeOut = YoinMotion.fadeOut(role = YoinMotionRole.Standard)

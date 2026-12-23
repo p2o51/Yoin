@@ -481,6 +481,26 @@ internal fun buildAlbumTrackTitles(
     }
 }
 
+private const val TrackMarkSwapMs = 160
+
+/** The row's title, in the accent while [lit]. On its own, so the frames of the change recompose nothing else. */
+@Composable
+private fun TrackRowTitle(title: String, lit: Boolean, accent: Color, modifier: Modifier = Modifier) {
+    val color by animateColorAsState(
+        targetValue = if (lit) accent else MaterialTheme.colorScheme.onSurface,
+        animationSpec = YoinMotion.effectsSpring(),
+        label = "trackRowTitle",
+    )
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
 /** Track row: number, title (+ note marker), artist, duration, and favorite toggle. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -508,22 +528,17 @@ internal fun AlbumTrackRow(
 ) {
     val haptics = rememberYoinHaptics()
     var showUnavailableReason by remember { mutableStateOf(false) }
-    val rowBackground by animateColorAsState(
+    val rowBackground = animateColorAsState(
         targetValue = if (isHighlighted) accent.copy(alpha = 0.14f) else Color.Transparent,
         animationSpec = YoinMotion.effectsSpring(),
         label = "trackRowHighlight",
-    )
-    val titleColor by animateColorAsState(
-        targetValue = if (isNowPlaying || isHighlighted) accent else MaterialTheme.colorScheme.onSurface,
-        animationSpec = YoinMotion.effectsSpring(),
-        label = "trackRowTitle",
     )
     Column(modifier = modifier.fillMaxWidth()) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(rowBackground, YoinContainerShapes.ListRow)
             .clip(YoinContainerShapes.ListRow)
+            .drawBehind { drawRect(rowBackground.value) }
             .handPointer()
             // A right click opens the song's menu, as a long press does.
             .onSecondaryClick(onLongClick)
@@ -548,14 +563,12 @@ internal fun AlbumTrackRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // The number and the equalizer trade places in one slot (the number's width, so the row's columns
-        // stay put): a plain cross-fade, as neither goes anywhere.
+        // stay put): one after the other, as neither goes anywhere.
         val slotSize = YoinMotion.defaultSpatialSpec<IntSize>(role = YoinMotionRole.Standard)
         AnimatedContent(
             targetState = isNowPlaying,
             transitionSpec = {
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard) using
-                    SizeTransform(clip = false) { _, _ -> slotSize }
+                YoinMotion.outThenIn(TrackMarkSwapMs) using SizeTransform(clip = false) { _, _ -> slotSize }
             },
             contentAlignment = Alignment.CenterEnd,
             label = "trackRowMark",
@@ -588,14 +601,7 @@ internal fun AlbumTrackRow(
         ) {
             // The badge and the marker carry their own 6dp, so the marker's gap folds away with it.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = song.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
+                TrackRowTitle(song.title, lit = isNowPlaying || isHighlighted, accent, Modifier.weight(1f, fill = false))
                 if (song.isExplicit) {
                     ExplicitBadge(
                         textStyle = MaterialTheme.typography.titleMedium,

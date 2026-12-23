@@ -2,7 +2,7 @@ package com.gpo.yoin.ui.detail
 
 import com.gpo.yoin.ui.component.FoldColumn
 import com.gpo.yoin.ui.component.FoldSwap
-import com.gpo.yoin.ui.component.heldWhile
+import com.gpo.yoin.ui.component.heldOnceLeaving
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
@@ -60,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.border
 import com.gpo.yoin.ui.component.NoteMarkupText
 import com.gpo.yoin.ui.experience.LocalMotionProfile
@@ -107,6 +108,7 @@ import com.gpo.yoin.data.album.AlbumScrapbookAboutRef
 import com.gpo.yoin.data.album.AlbumScrapbookAsk
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.symbols.rememberExpandSymbolPainter
 import com.gpo.yoin.ui.component.QuickPrompts
 import com.gpo.yoin.ui.component.RatingSlider
 import com.gpo.yoin.ui.component.ThinkingDots
@@ -489,8 +491,9 @@ private fun AboutTab(
             shortFacts.forEachIndexed { i, fact -> add(AboutRow.Fact(fact, paragraph = false, above = shortFacts.getOrNull(i - 1))) }
             paragraphs.forEach { fact -> add(AboutRow.Fact(fact, paragraph = true)) }
             asks.forEach { ask -> add(AboutRow.Ask(ask)) }
-            pending.filter { SongAboutEntry.normalize(it.question) !in shownKeys }
-                .forEach { asking -> add(AboutRow.Asking(asking.question)) }
+            pending.filter { SongAboutEntry.normalize(it.question) !in shownKeys }.forEach { asking ->
+                add(AboutRow.Ask(AlbumScrapbookAsk(question = asking.question, title = null, answer = ""), waiting = true))
+            }
         }
         FoldColumn(items = rows, itemKey = { it.key }, modifier = Modifier.fillMaxWidth()) { row, leaving ->
             when (row) {
@@ -502,10 +505,13 @@ private fun AboutTab(
                 )
                 is AboutRow.Fact -> {
                     val fact = row.fact
-                    val open = heldWhile(leaving, fact.ref != null && fact.ref == editing)
+                    val open = heldOnceLeaving(leaving, fact.ref != null && fact.ref == editing)
                     val label = scrapFactLabel(fact.label)
                     Column {
-                        if (row.above != null && !open && row.above.ref != editing) {
+                        FoldColumn(
+                            items = listOfNotNull(Unit.takeIf { row.above != null && !open && row.above.ref != editing }),
+                            itemKey = { it },
+                        ) { _, _ ->
                             HorizontalDivider(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                                 modifier = Modifier.padding(horizontal = InnerGutter),
@@ -535,7 +541,8 @@ private fun AboutTab(
                     AskEntry(
                         ask = ask,
                         colors = colors,
-                        editing = heldWhile(leaving, ask.ref != null && ask.ref == editing),
+                        editing = heldOnceLeaving(leaving, ask.ref != null && ask.ref == editing),
+                        waiting = row.waiting,
                         focusEditor = focusEditor,
                         thinking = asking || ask.ref in gemini.regenerating,
                         onStartEdit = { startEdit(ask.ref) },
@@ -544,7 +551,6 @@ private fun AboutTab(
                         onDone = { title, answer -> ask.ref?.let { done(it, wasTitle, ask.answer, title, answer, null) } },
                     )
                 }
-                is AboutRow.Asking -> PendingAsk(question = row.question, colors = colors)
             }
         }
         // A heading the listener wrote counts as asked too: the same chip would only repeat it.
@@ -572,12 +578,10 @@ private sealed interface AboutRow {
         override val key: Any get() = fact.ref ?: "fact:${fact.label}"
     }
 
-    data class Ask(val ask: AlbumScrapbookAsk) : AboutRow {
-        override val key: Any get() = ask.ref ?: "ask:${ask.question}"
-    }
-
-    data class Asking(val question: String) : AboutRow {
-        override val key: Any get() = "asking:$question"
+    /** [waiting]: asked just now and not answered yet. The same row once the answer is in. */
+    data class Ask(val ask: AlbumScrapbookAsk, val waiting: Boolean = false) : AboutRow {
+        override val key: Any
+            get() = ask.ref.takeIf { ask.own } ?: "ask:${SongAboutEntry.normalize(ask.question)}"
     }
 }
 
@@ -725,6 +729,8 @@ private fun AskEntry(
     ask: AlbumScrapbookAsk,
     colors: ScrapbookColors,
     editing: Boolean,
+    // A new question with no answer yet: what was asked and the dots.
+    waiting: Boolean,
     focusEditor: Boolean,
     thinking: Boolean,
     onStartEdit: () -> Unit,
@@ -737,6 +743,16 @@ private fun AskEntry(
     // The pen and the byline in the card's own ink: the page's tertiary mark is too faint on its mint.
     val mark = content
     val editLabel = stringResource(R.string.detail_scrap_cd_edit)
+    // The first answer is in a moment before its question stops waiting: no second set of dots between the two.
+    val first = remember { booleanArrayOf(false) }
+    first[0] = waiting || (first[0] && thinking)
+    val rethinking = thinking && !first[0]
+    // A waiting card has 2dp more air above and below than an answered one: it goes with the answer coming in.
+    val air = animateDpAsState(
+        targetValue = if (waiting) 2.dp else 0.dp,
+        animationSpec = YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard),
+        label = "askCardAir",
+    )
     Column(
         modifier = Modifier
             .padding(top = 14.dp)
@@ -744,7 +760,7 @@ private fun AskEntry(
             .clip(RoundedCornerShape(20.dp))
             .background(container),
     ) {
-        FoldSwap(target = editing) { open ->
+        FoldSwap(target = editing && !waiting) { open ->
             if (open) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     if (!ask.own) {
@@ -771,13 +787,13 @@ private fun AskEntry(
                     modifier = Modifier
                         .fillMaxWidth()
                         .combinedClickable(
-                            enabled = ask.ref != null && !thinking,
+                            enabled = ask.ref != null && !rethinking && !waiting,
                             onClick = {},
                             onLongClickLabel = editLabel,
                             onLongClick = onStartEdit,
                         ),
                 ) {
-                    Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp)) {
+                    Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp).inset { air.value }) {
                         if (!ask.own) {
                             Text(
                                 text = ask.question,
@@ -786,34 +802,43 @@ private fun AskEntry(
                                 modifier = Modifier.padding(end = 32.dp),
                             )
                         }
-                        val heading = if (ask.own) ask.question else ask.title
-                        heading?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = content,
-                                modifier = Modifier.padding(
-                                    top = if (ask.own) 0.dp else 6.dp,
-                                    end = if (ask.own) 32.dp else 0.dp,
-                                ),
-                            )
-                        }
-                        FoldSwap(target = thinking) { busy ->
-                            if (busy) {
-                                ThinkingDots(color = mark, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
-                            } else {
-                                Text(
-                                    text = markdownBoldAnnotatedString(ask.answer),
-                                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em),
-                                    color = content,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
+                        // The question and the byline stay where they are; the dots give way to the title and answer.
+                        FoldSwap(target = waiting) { asked ->
+                            if (asked) {
+                                ThinkingDots(color = mark, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                                return@FoldSwap
+                            }
+                            Column {
+                                val heading = if (ask.own) ask.question else ask.title
+                                heading?.let {
+                                    Text(
+                                        text = it,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = content,
+                                        modifier = Modifier.padding(
+                                            top = if (ask.own) 0.dp else 6.dp,
+                                            end = if (ask.own) 32.dp else 0.dp,
+                                        ),
+                                    )
+                                }
+                                FoldSwap(target = rethinking) { busy ->
+                                    if (busy) {
+                                        ThinkingDots(color = mark, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                                    } else {
+                                        Text(
+                                            text = markdownBoldAnnotatedString(ask.answer),
+                                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em),
+                                            color = content,
+                                            modifier = Modifier.padding(top = 4.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                         Byline(own = ask.own, color = mark, modifier = Modifier.padding(top = 8.dp))
                     }
                     Box(modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)) {
-                        EditButton(visible = ask.ref != null && !thinking, onClick = onStartEdit, tint = mark)
+                        EditButton(visible = ask.ref != null && !rethinking && !waiting, onClick = onStartEdit, tint = mark)
                     }
                 }
             }
@@ -821,25 +846,11 @@ private fun AskEntry(
     }
 }
 
-/** A question asked from the sheet that Gemini has not answered yet. */
-@Composable
-private fun PendingAsk(question: String, colors: ScrapbookColors) {
-    Column(
-        modifier = Modifier
-            .padding(top = 14.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(colors.ask)
-            .padding(16.dp),
-    ) {
-        Text(
-            text = question,
-            style = userTextStyle().copy(fontSize = 13.5.sp),
-            color = colors.onAsk.copy(alpha = 0.75f),
-        )
-        ThinkingDots(color = colors.onAsk, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-        Byline(own = false, color = colors.onAsk, modifier = Modifier.padding(top = 8.dp))
-    }
+/** [air] above and below, read while laying out. */
+private fun Modifier.inset(air: () -> Dp): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val top = air().roundToPx()
+    layout(placeable.width, placeable.height + top * 2) { placeable.place(0, top) }
 }
 
 @Composable
@@ -1167,7 +1178,7 @@ private fun NotesTab(
                         )
                         Spacer(Modifier.width(6.dp))
                         Icon(
-                            imageVector = if (expanded) YoinSymbols.ChevronUp else YoinSymbols.ChevronDown,
+                            painter = rememberExpandSymbolPainter(expanded),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
@@ -1212,7 +1223,7 @@ private fun NotesTab(
                     )
                     is ScrapNoteRow.Note -> {
                         val note = row.note
-                        FoldSwap(target = heldWhile(leaving, editingNote == note.noteId)) { editing ->
+                        FoldSwap(target = heldOnceLeaving(leaving, editingNote == note.noteId)) { editing ->
                             if (editing) {
                                 NoteEditor(
                                     positionMs = note.positionMs,

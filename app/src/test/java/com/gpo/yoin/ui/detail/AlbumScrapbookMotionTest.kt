@@ -7,12 +7,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -61,11 +61,12 @@ class AlbumScrapbookMotionTest {
         },
     )
 
-    private fun show(about: String? = null) = rule.setContent {
+    private var card by mutableStateOf<ScrapPiece.AlbumAbout?>(null)
+
+    private fun show() = rule.setContent {
         YoinTheme(darkTheme = false) {
             Box(Modifier.requiredWidth(width)) {
                 val book = buildAlbumScrapbook(content, data, nowMillis = 0L)
-                val card = about?.let { ScrapPiece.AlbumAbout(text = it, pending = false, tilt = 0f) }
                 AlbumScrapbookPage(
                     state = AlbumScrapbookUiState.Ready(AlbumScrapbook(book.pieces.take(1) + listOfNotNull(card) + book.pieces.drop(1))),
                     content = content,
@@ -123,6 +124,7 @@ class AlbumScrapbookMotionTest {
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
         width = 900.dp
+        rule.waitForIdle() // the clock stands still: this only hands the change over
         rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeByFrame()
         val there = ticket(3)
@@ -142,9 +144,11 @@ class AlbumScrapbookMotionTest {
                 ),
         )
         rule.mainClock.advanceTimeByFrame()
-        assertTrue("more lines on a paper already there are simply longer", ticket(3).top.value > from)
+        val more = frames(90) { ticket(3).top.value }
+        assertEquals("more lines open one by one: $more", more.sorted(), more)
+        assertTrue("and not in the first frames: $more", more[2] < from + (more.last() - from) / 2)
         data = notes(1, 3)
-        frames(90) { }
+        frames(90) { ticket(3) }
         data = notes(1, 2, 3)
         val tops = frames(90) { ticket(3).top.value }
         assertEquals("only down: $tops", tops.sorted(), tops)
@@ -152,15 +156,86 @@ class AlbumScrapbookMotionTest {
     }
 
     @Test
+    fun an_about_card_that_came_to_nothing_folds_where_it_was() {
+        card = ScrapPiece.AlbumAbout(text = null, pending = true, tilt = 0f)
+        show()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        val from = ticket(1).top.value
+        card = null
+        val tops = frames(4) { ticket(1).top.value }
+        rule.onNodeWithTag(AlbumAboutCardTag).assertExists("still there while it folds")
+        assertTrue("what is below follows: $from $tops", tops.last() < from)
+        // Asked for again half-way, it opens from where it is, on the same card.
+        card = ScrapPiece.AlbumAbout(text = null, pending = true, tilt = 0f)
+        assertEquals("back where it was", from, frames(90) { ticket(1).top.value }.last(), 1f)
+        card = null
+        val gone = frames(90) { ticket(1).top.value }
+        assertEquals("only up: $gone", gone.sortedDescending(), gone)
+        rule.onNodeWithTag(AlbumAboutCardTag).assertDoesNotExist()
+    }
+
+    private fun scores(vararg tracks: Int) = tracks.associate { MediaId(MediaId.PROVIDER_SUBSONIC, "t$it") to 7f }
+
+    /** Where track [n]'s ticket is, on every frame of a change: it is one ticket all the way, and none are skipped. */
+    private fun follow(n: Int, from: AlbumScrapbookData, to: AlbumScrapbookData): List<Offset> {
+        data = from
+        show()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        fun at() = ticket(n).let { Offset(it.left.value, it.top.value) }
+        val start = at()
+        data = to
+        return listOf(start) + frames(70) { at() }
+    }
+
+    private fun assertOneMove(way: List<Offset>) {
+        val whole = (way.last() - way.first()).getDistance()
+        val steps = way.zipWithNext { a, b -> (b - a).getDistance() }
+        assertTrue("it moved: $way", whole > 40f)
+        assertTrue("no frame takes the most of it: $steps", steps.max() < whole / 2)
+        assertEquals("at rest at the end: $steps", 0f, steps.takeLast(20).max(), 0.1f)
+    }
+
+    @Test
+    fun a_cleared_score_sends_the_tickets_after_it_on_to_their_new_places() =
+        assertOneMove(follow(3, from = notes(1).copy(ratings = scores(2, 3, 4)), to = notes(1).copy(ratings = scores(3, 4))))
+
+    @Test
+    fun a_ticket_goes_from_one_sheet_to_the_next() =
+        assertOneMove(follow(4, from = notes(1).copy(ratings = scores(2, 3, 4)), to = notes(1).copy(ratings = scores(3, 4))))
+
+    @Test
+    fun a_first_note_takes_the_ticket_out_of_its_sheet() =
+        assertOneMove(follow(2, from = notes(1).copy(ratings = scores(2, 3)), to = notes(1, 2).copy(ratings = scores(2, 3))))
+
+    @Test
+    fun a_cleared_score_gives_its_room_back_to_the_title() {
+        val note = notes(1)
+        val scored = note.copy(ratings = mapOf(MediaId(MediaId.PROVIDER_SUBSONIC, "t1") to 8.5f))
+        data = scored
+        show()
+        rule.waitForIdle()
+        val rest = ticket(1)
+        rule.mainClock.autoAdvance = false
+        data = note
+        rule.mainClock.advanceTimeByFrame()
+        assertEquals("the ticket stays itself", rest.top, ticket(1).top)
+        frames(60) { }
+        rule.onNode(hasContentDescription("rated 8.5", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
     fun sharing_from_the_about_sheet_lets_it_slide_down_first() {
-        show(about = "Written about the album.")
+        card = ScrapPiece.AlbumAbout(text = "Written about the album.", pending = false, tilt = 0f)
+        show()
         rule.waitForIdle()
         rule.onNodeWithTag(AlbumAboutCardTag).performClick()
         rule.waitForIdle()
         rule.onAllNodesWithText("Regenerate").assertCountEquals(1)
         val rest = rule.onNodeWithText("Regenerate").getUnclippedBoundsInRoot().top.value
         rule.mainClock.autoAdvance = false
-        rule.onNodeWithContentDescription("Share About as image").performClick()
+        rule.onNodeWithTag(AlbumAboutSheetShareTag).performClick()
         val tops = frames(6) { rule.onNodeWithText("Regenerate").getUnclippedBoundsInRoot().top.value }
         assertTrue("on its way down: $rest $tops", tops.last() > rest)
     }

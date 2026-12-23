@@ -17,9 +17,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 /** An album row's marks: the number and the equalizer fade over each other, the note marker unfolds. */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE) // real text widths: the title has to run into the marker
 class AlbumTrackRowMotionTest {
 
     @get:Rule
@@ -68,6 +72,7 @@ class AlbumTrackRowMotionTest {
     fun a_note_landing_eases_the_title_over() {
         show()
         rule.waitForIdle()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1)) // the page has long loaded
         val from = title().right.value
         rule.mainClock.autoAdvance = false
         noted = true
@@ -77,5 +82,17 @@ class AlbumTrackRowMotionTest {
         }
         assertEquals("18dp for the marker and its gap", from - 18f, rights.last(), 1f)
         assertTrue("through the widths between: $rights", rights.any { it < from - 2f && it > from - 16f })
+    }
+
+    @Test
+    fun a_note_read_as_the_page_loads_is_simply_there() {
+        show()
+        rule.waitForIdle()
+        val from = title().right.value
+        rule.mainClock.autoAdvance = false
+        noted = true
+        rule.waitForIdle() // the clock stands still: this only hands the change over
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals(from - 18f, title().right.value, 1f)
     }
 }

@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.ui.component.FoldColumn
 import com.gpo.yoin.ui.component.FoldSwap
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
@@ -190,12 +191,12 @@ internal fun AlbumAboutSheetBody(
             if (serviceText) AboutNotice(notice.takeUnless { gemini.albumAbout })
             // Asked before and the AI knew nothing: no empty card, just the way to ask it again.
             val offer = about.text == null && !gemini.albumAbout && !about.pending
-            FoldSwap(target = offer) { offered ->
-                if (offered) {
+            FoldSwap(target = about.takeUnless { offer }, contentKey = { it != null }) { written ->
+                if (written == null) {
                     GenerateAbout(colors = colors, onGenerate = { onEdit(ScrapEdit.RegenerateAlbumAbout) })
                 } else {
                     AboutParagraph(
-                        text = about.text,
+                        text = written.text,
                         regenerating = gemini.albumAbout && !serviceText,
                         colors = colors,
                         byService = serviceText,
@@ -204,17 +205,11 @@ internal fun AlbumAboutSheetBody(
                 }
             }
             if (!serviceText || offer) AboutNotice(notice.takeUnless { gemini.albumAbout })
-            // A question waiting folds away as its answer's card opens.
             FoldColumn(
-                items = gemini.albumAsking.map(AboutQuestion::Waiting) + about.asks.map(AboutQuestion::Answered),
-                itemKey = { it },
+                items = rememberAboutQuestions(waiting = gemini.albumAsking, answered = about.asks),
+                itemKey = { it.key },
                 modifier = Modifier.fillMaxWidth(),
-            ) { question, _ ->
-                when (question) {
-                    is AboutQuestion.Waiting -> PendingAlbumAsk(question.question, colors)
-                    is AboutQuestion.Answered -> AlbumAskCard(question.ask, colors)
-                }
-            }
+            ) { question, _ -> AlbumAskCard(question, colors) }
             AskAlbum(colors = colors, onAsk = { question -> onEdit(ScrapEdit.AskAlbum(question)) })
             Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
@@ -229,11 +224,29 @@ internal fun AlbumAboutSheetBody(
     }
 }
 
-/** A question under the paragraph: still with the AI, or answered. */
-private sealed interface AboutQuestion {
-    data class Waiting(val question: String) : AboutQuestion
+/** A question under the paragraph; [answer] is null while the AI is at it. [key] is the same before and after. */
+private data class AboutQuestion(val key: String, val question: String, val answer: AlbumAboutAsk?)
 
-    data class Answered(val ask: AlbumAboutAsk) : AboutQuestion
+/**
+ * The waiting questions, then the answered ones. A new question is one card from asked to answered, so its answer
+ * opens in it; one asked again waits on a card of its own, above the answer it already has.
+ */
+@Composable
+private fun rememberAboutQuestions(waiting: List<String>, answered: List<AlbumAboutAsk>): List<AboutQuestion> {
+    // Whether a waiting question had an answer when it was asked: the new answer can land before it stops waiting.
+    val askedAgain = remember { mutableMapOf<String, Boolean>() }
+    return remember(waiting, answered) {
+        val answers = answered.mapTo(HashSet()) { SongAboutEntry.normalize(it.question) }
+        val asked = waiting.map { it to SongAboutEntry.normalize(it) }
+        askedAgain.keys.retainAll(asked.mapTo(HashSet()) { it.second })
+        asked.mapNotNull { (question, key) ->
+            when {
+                askedAgain.getOrPut(key) { key in answers } -> AboutQuestion("again:$key", question, answer = null)
+                key in answers -> null
+                else -> AboutQuestion(key, question, answer = null)
+            }
+        } + answered.map { AboutQuestion(SongAboutEntry.normalize(it.question), it.question, it) }
+    }
 }
 
 /** The credits one per line, label left and value right, a dashed rule between (Now Playing's receipt). */
@@ -251,8 +264,12 @@ private fun CreditsReceipt(
     if (rows.isEmpty() && onRegenerate == null) return
     val rule = colors.aboutMark.copy(alpha = 0.45f)
     Column(modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)) {
-        rows.forEachIndexed { index, (label, value) ->
-            if (index > 0) {
+        // Writing them again can add a line or drop one.
+        FoldColumn(
+            items = rows.mapIndexed { index, (label, value) -> ReceiptRow(label, value, ruled = index > 0) },
+            itemKey = { it.label },
+        ) { (label, value, ruled), _ -> Column {
+            if (ruled) {
                 Canvas(modifier = Modifier.fillMaxWidth().height(1.dp)) {
                     drawLine(
                         color = rule,
@@ -281,7 +298,7 @@ private fun CreditsReceipt(
                     modifier = Modifier.weight(1f),
                 )
             }
-        }
+        } }
         if (onRegenerate != null) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -298,6 +315,9 @@ private fun CreditsReceipt(
         }
     }
 }
+
+/** One credit; [ruled]: a rule above it, as on every line but the first. */
+private data class ReceiptRow(val label: String, val value: String, val ruled: Boolean)
 
 @Composable
 private fun AboutParagraph(
@@ -411,8 +431,9 @@ private fun RegenerateButton(colors: ScrapbookColors, enabled: Boolean, onClick:
     }
 }
 
+/** A question with its answer, or the AI's dots until it has one: one card, whose middle changes. */
 @Composable
-private fun AlbumAskCard(ask: AlbumAboutAsk, colors: ScrapbookColors) {
+private fun AlbumAskCard(ask: AboutQuestion, colors: ScrapbookColors) {
     Column(
         modifier = Modifier
             .padding(top = 14.dp)
@@ -426,40 +447,28 @@ private fun AlbumAskCard(ask: AlbumAboutAsk, colors: ScrapbookColors) {
             style = userTextStyle().copy(fontSize = 13.5.sp),
             color = colors.onAbout.copy(alpha = 0.75f),
         )
-        ask.title?.let { title ->
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.onAbout,
-                modifier = Modifier.padding(top = 6.dp),
-            )
+        FoldSwap(target = ask.answer, contentKey = { it != null }) { answer ->
+            if (answer == null) {
+                ThinkingDots(color = colors.onAbout, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+            } else {
+                Column {
+                    answer.title?.let { title ->
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.onAbout,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                    Text(
+                        text = markdownBoldAnnotatedString(answer.answer),
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em),
+                        color = colors.onAbout,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
         }
-        Text(
-            text = markdownBoldAnnotatedString(ask.answer),
-            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em),
-            color = colors.onAbout,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        Byline(own = false, color = colors.onAbout, modifier = Modifier.padding(top = 8.dp))
-    }
-}
-
-@Composable
-private fun PendingAlbumAsk(question: String, colors: ScrapbookColors) {
-    Column(
-        modifier = Modifier
-            .padding(top = 14.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(colors.about)
-            .padding(16.dp),
-    ) {
-        Text(
-            text = question,
-            style = userTextStyle().copy(fontSize = 13.5.sp),
-            color = colors.onAbout.copy(alpha = 0.75f),
-        )
-        ThinkingDots(color = colors.onAbout, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
         Byline(own = false, color = colors.onAbout, modifier = Modifier.padding(top = 8.dp))
     }
 }

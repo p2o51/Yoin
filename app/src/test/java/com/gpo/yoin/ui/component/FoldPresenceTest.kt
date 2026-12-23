@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -37,6 +39,8 @@ class FoldPresenceTest {
     private var rows by mutableStateOf(listOf("one", "two", "three"))
     private var tall by mutableStateOf(false)
     private var taps = 0
+    private var composed = 0
+    private var measured = 0
 
     private fun column(reduced: Boolean = false) = rule.setContent {
         YoinTheme {
@@ -44,7 +48,12 @@ class FoldPresenceTest {
             CompositionLocalProvider(LocalMotionProfile provides profile) {
                 Column {
                     FoldColumn(items = rows, itemKey = { it }, gap = 10.dp) { row, _ ->
-                        Text(row, Modifier.fillMaxWidth().height(40.dp).clickable { taps++ })
+                        SideEffect { composed++ }
+                        val counted = Modifier.layout { measurable, constraints ->
+                            measured++
+                            measurable.measure(constraints).let { layout(it.width, it.height) { it.place(0, 0) } }
+                        }
+                        Text(row, counted.fillMaxWidth().height(40.dp).clickable { taps++ })
                     }
                     Text("end")
                 }
@@ -82,11 +91,46 @@ class FoldPresenceTest {
     }
 
     @Test
+    fun the_frames_of_a_fold_recompose_nothing_and_come_to_an_end() {
+        column()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rows = listOf("two", "three")
+        frames(3)
+        val before = composed to measured
+        val ends = frames(12)
+        assertTrue("it is moving: $ends", ends.first() > ends.last() + 5f)
+        assertEquals("nothing composed or measured again", before, composed to measured)
+        frames(33)
+        rule.onAllNodesWithText("one").assertCountEquals(0)
+    }
+
+    @Test
+    fun many_rows_that_join_open_as_one_block() {
+        rows = listOf("one", "last")
+        column()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rows = listOf("one") + List(60) { "row $it" } + "last"
+        fun last() = rule.onNodeWithText("last").getUnclippedBoundsInRoot().top.value
+        val tops = List(80) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.onAllNodesWithText("row 0").fetchSemanticsNodes().firstOrNull { it.layoutInfo.isPlaced }?.let {
+                assertEquals("there from the start: only its gap opens", 45f, it.boundsInRoot.top / rule.density.density, 5.5f)
+            }
+            last()
+        }
+        assertEquals("it only opens: $tops", tops.sorted(), tops)
+        assertEquals(50f + 60 * 50f, tops.last(), 0.5f)
+    }
+
+    @Test
     fun a_row_on_its_way_out_takes_no_taps() {
         column()
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
         rows = listOf("two", "three")
+        rule.waitForIdle() // the clock stands still: this only hands the change over
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
         rule.onNodeWithText("one").performClick()
         repeat(3) { rule.mainClock.advanceTimeByFrame() }

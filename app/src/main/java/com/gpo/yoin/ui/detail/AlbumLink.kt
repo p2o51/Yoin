@@ -1,9 +1,8 @@
 package com.gpo.yoin.ui.detail
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -137,7 +136,7 @@ internal fun albumLinkRecords(notes: Int, ratings: Int, plays: Int, list: Boolea
 /**
  * The hint: a dashed outline in the shape of the "write a note" sticky (the page's placeholder language), the
  * link glyph, "You have 3 notes and a rating on another version", the other copy's name, and 不是同一张 / 链接起来.
- * It grows in when it first appears and folds away once answered, before the answer is sent.
+ * It folds away once answered, before the answer is sent.
  */
 @Composable
 internal fun ScrapLinkHint(
@@ -149,7 +148,8 @@ internal fun ScrapLinkHint(
 ) {
     val hint = piece.hint
     val haptics = rememberYoinHaptics()
-    val shown = remember(hint.albumId) { MutableTransitionState(false).apply { targetState = true } }
+    // How it comes onto the page is the paper's, as for every piece; only its going is its own.
+    val shown = remember(hint.albumId) { MutableTransitionState(true) }
     var answer by remember(hint.albumId) { mutableStateOf<Boolean?>(null) }
     val latestLink by rememberUpdatedState(onLink)
     val latestDismiss by rememberUpdatedState(onDismiss)
@@ -162,9 +162,8 @@ internal fun ScrapLinkHint(
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         AnimatedVisibility(
             visibleState = shown,
-            enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard),
-            exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
+            enter = EnterTransition.None,
+            exit = YoinMotion.shrinkVertically(role = YoinMotionRole.Standard) +
                 YoinMotion.fadeOut(role = YoinMotionRole.Standard),
         ) {
             Column(

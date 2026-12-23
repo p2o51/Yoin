@@ -599,12 +599,12 @@ private fun ArtistBody(
                         visible = mostPlayedVisible,
                         enter = YoinMotion.fadeIn(role = YoinMotionRole.Expressive) +
                             YoinMotion.expandHorizontally(
-                                role = YoinMotionRole.Expressive,
+                                role = YoinMotionRole.Standard,
                                 expandFrom = Alignment.Start,
                             ),
                         exit = YoinMotion.fadeOut(role = YoinMotionRole.Expressive) +
                             YoinMotion.shrinkHorizontally(
-                                role = YoinMotionRole.Expressive,
+                                role = YoinMotionRole.Standard,
                                 shrinkTowards = Alignment.Start,
                             ),
                     ) {
@@ -633,9 +633,9 @@ private fun ArtistBody(
                     AnimatedVisibility(
                         visible = mostPlayedVisible,
                         enter = YoinMotion.fadeIn(role = YoinMotionRole.Expressive) +
-                            YoinMotion.expandVertically(role = YoinMotionRole.Expressive, expandFrom = Alignment.Bottom),
+                            YoinMotion.expandVertically(role = YoinMotionRole.Standard, expandFrom = Alignment.Bottom),
                         exit = YoinMotion.fadeOut(role = YoinMotionRole.Expressive) +
-                            YoinMotion.shrinkVertically(role = YoinMotionRole.Expressive, shrinkTowards = Alignment.Bottom),
+                            YoinMotion.shrinkVertically(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Bottom),
                     ) {
                         ArtistMostPlayed(
                             listening = content.listening,
@@ -697,9 +697,9 @@ private fun ArtistLandscapeHero(
             AnimatedVisibility(
                 visible = content.listening?.mostPlayed?.isNotEmpty() == true,
                 enter = YoinMotion.fadeIn(role = YoinMotionRole.Expressive) +
-                    YoinMotion.expandVertically(role = YoinMotionRole.Expressive, expandFrom = Alignment.Bottom),
+                    YoinMotion.expandVertically(role = YoinMotionRole.Standard, expandFrom = Alignment.Bottom),
                 exit = YoinMotion.fadeOut(role = YoinMotionRole.Expressive) +
-                    YoinMotion.shrinkVertically(role = YoinMotionRole.Expressive, shrinkTowards = Alignment.Bottom),
+                    YoinMotion.shrinkVertically(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Bottom),
             ) {
                 ArtistMostPlayed(
                     listening = content.listening,
