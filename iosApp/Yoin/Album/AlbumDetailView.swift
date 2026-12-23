@@ -251,8 +251,9 @@ struct AlbumDetailView: View {
         let prepKey: String = {
             guard deferredReady else { return "pending" }
             if let cover = currentAlbum.palette.cover {
-                return "\(cover.key)|\(CoverArtwork.shared.image(cover) != nil)"
+                return "\(cover.key)|\(CoverArtwork.shared.image(cover) != nil)|\(currentAlbum.palette.showsLetter)"
             }
+            if let name = currentAlbum.palette.letterName { return "letter:\(name)|\(currentAlbum.palette.seedArgb)" }
             return "mock:\(currentAlbum.id.rawId)"
         }()
         return GeometryReader { geo in
@@ -2105,6 +2106,7 @@ private struct AlbumSpectrumCanvas: View {
     var allowSyncMock: Bool
     /// A playlist's cover keeps the band's half above it (AlbumDetailView.coverTopGap).
     var isPlaylist = false
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let entry = AlbumSpectrum.entry(for: album, allowSyncMock: allowSyncMock)
@@ -2114,7 +2116,9 @@ private struct AlbumSpectrumCanvas: View {
         let heroY = headerContent + AlbumDetailView.coverTopGap(isPlaylist: isPlaylist)
         let barH = stripBar ? top + stripExtend + stripFeather : top + headerContent + bandFade
         let blurR = stripBar ? stripBlur * AlbumDetailView.smooth(p, 0.3, 0.85) : 0
-        let coverImage = album.palette.cover.flatMap { CoverArtwork.shared.image($0) }
+        let coverImage = album.palette.showsLetter
+            ? album.palette.letterName.flatMap { LetterCover.image($0, dark: colorScheme == .dark) }
+            : album.palette.cover.flatMap { CoverArtwork.shared.image($0) }
         let canvasH = top + heroY + max(side, barH + 24) + 8
         let maskNeeded = stripBar || bandFade > 0
 

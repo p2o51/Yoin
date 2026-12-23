@@ -64,6 +64,8 @@ struct PlayHero {
     /// The same line for the albums-only Lock Screen strip: a playlist's song names its own album.
     var albumSubtitle: String
     var cover: String?
+    /// The playlist's letter cover, when there is no [cover] (resuming; a loaded song shows its own cover).
+    var letterCover: WidgetSnapshot.LetterCover?
     /// The song's album cover (the albums-only sizes).
     var albumCover: String?
     var isPlaylist: Bool
@@ -96,6 +98,7 @@ struct PlayHero {
                 albumSubtitle = r.subtitle
             }
             cover = r.cover
+            letterCover = r.cover == nil ? r.letterCover : nil
             albumCover = r.entity == .playlist ? r.trackAlbumCover : r.cover
             isPlaylist = r.entity == .playlist
             spotify = r.spotify
@@ -201,6 +204,12 @@ private struct PlaySmall: View {
     var look: WidgetLook
     @Environment(\.colorScheme) private var scheme
 
+    /// The shape behind the cover: the accent, or a letter cover's own backdrop.
+    private var backing: Color {
+        if let l = hero.letterCover { return Color(argb: scheme == .dark ? l.backdropDark : l.backdrop) }
+        return WidgetTone.accent(scheme).opacity(scheme == .dark ? 0.42 : 0.24)
+    }
+
     var body: some View {
         GeometryReader { geo in
             let s = min(geo.size.width, geo.size.height)
@@ -208,11 +217,11 @@ private struct PlaySmall: View {
             let back = s * 0.7
             ZStack(alignment: .topLeading) {
                 WidgetBackdrop(kind: hero.isPlaylist ? .ghostish : .bun)
-                    .fill(WidgetTone.accent(scheme).opacity(scheme == .dark ? 0.42 : 0.24))
+                    .fill(backing)
                     .widgetAccentable()
                     .frame(width: back, height: back)
                     .offset(x: 0, y: s - back)
-                WidgetCover(file: hero.cover, size: cover, radius: 8)
+                WidgetCover(file: hero.cover, letter: hero.letterCover, size: cover, radius: 8)
                     .offset(x: s * 0.13, y: s * 0.13)
                 PlayPill(hero: hero, height: s * 0.24)
                     .offset(x: s - s * 0.24 * 1.7, y: s * 0.04)
@@ -240,7 +249,7 @@ private struct PlayMedium: View {
             HStack(alignment: .center, spacing: 12) {
                 Link(destination: hero.link) {
                     HStack(spacing: 12) {
-                        WidgetCover(file: hero.cover, size: 64)
+                        WidgetCover(file: hero.cover, letter: hero.letterCover, size: 64)
                         PlayWords(hero: hero, titleSize: 16)
                     }
                 }
@@ -253,7 +262,7 @@ private struct PlayMedium: View {
                     ForEach(Array(recents.prefix(5).enumerated()), id: \.element.key) { i, r in
                         if i > 0 { Spacer(minLength: 8) }
                         Link(destination: WidgetLink.open(entity: r.entity, provider: r.provider, id: r.id).url) {
-                            WidgetCover(file: r.cover, size: 46, radius: 5).accessibilityLabel(r.title)
+                            WidgetCover(file: r.cover, letter: r.letterCover, size: 46, radius: 5).accessibilityLabel(r.title)
                         }
                     }
                     if recents.count < 5 { Spacer(minLength: 0) }
@@ -271,7 +280,7 @@ private struct PlayLarge: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 14) {
-                Link(destination: hero.link) { WidgetCover(file: hero.cover, size: 108) }
+                Link(destination: hero.link) { WidgetCover(file: hero.cover, letter: hero.letterCover, size: 108) }
                 VStack(alignment: .leading, spacing: 0) {
                     Link(destination: hero.link) { PlayWords(hero: hero, titleSize: 17, titleLines: 2) }
                     Spacer(minLength: 6)
@@ -291,7 +300,7 @@ private struct PlayLarge: View {
                 ForEach(recents.prefix(4), id: \.key) { r in
                     Link(destination: WidgetLink.open(entity: r.entity, provider: r.provider, id: r.id).url) {
                         HStack(spacing: 12) {
-                            WidgetCover(file: r.cover, size: 40, radius: 5)
+                            WidgetCover(file: r.cover, letter: r.letterCover, size: 40, radius: 5)
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(r.title).font(.subheadline.weight(.medium)).lineLimit(1)
                                 Text(r.subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(1)

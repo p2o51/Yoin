@@ -25,7 +25,8 @@ struct CookieShape: Shape {
 }
 
 /// Cover art. Mock covers: a three-color mesh with a soft Yoin arm shape;
-/// server covers (`palette.cover`): the real image.
+/// server covers (`palette.cover`): the real image. A playlist's (`palette.letterName`) with
+/// none, or whose image fails to load: its letter cover.
 struct CoverArt: View {
     var palette: CoverPalette
     var cornerRadius: CGFloat = 6
@@ -36,12 +37,15 @@ struct CoverArt: View {
         if let cover = palette.cover {
             // A server cover: the real image (placeholder color until it loads).
             let remote = RemoteCover(ref: cover, placeholder: palette.b.mix(with: palette.a, by: 0.25, in: .perceptual),
-                                     maxPixel: maxPixel)
+                                     maxPixel: maxPixel, letterName: palette.letterName)
             if cornerRadius > 0 {
                 remote.clipShape(.rect(cornerRadius: cornerRadius))
             } else {
                 remote
             }
+        } else if let name = palette.letterName {
+            LetterCoverFace(name: name)
+                .clipShape(.rect(cornerRadius: cornerRadius))
         } else {
             mesh
         }
@@ -151,11 +155,13 @@ struct EntityBackdrop: View {
     var seed: Int
     var size: CGFloat
     var stroke: Color = .black
+    @Environment(\.colorScheme) private var colorScheme
 
     nonisolated static func corner(_ size: CGFloat) -> CGFloat { 3 + size * 0.045 }
 
     var body: some View {
         let r = entity == .artist ? size / 2 : Self.corner(size)
+        let shadow = LetterCover.shadow(palette, dark: colorScheme == .dark)
         CoverArt(palette: palette, cornerRadius: 0, seed: seed)
             .frame(width: size, height: size)
             .clipShape(.rect(cornerRadius: r, style: .continuous))
@@ -170,11 +176,11 @@ struct EntityBackdrop: View {
                 if entity == .artist {
                     Circle()
                         .fill(Yoin.surface)
-                        .shadow(color: palette.a.opacity(0.22), radius: 8, y: 6)
+                        .shadow(color: shadow.opacity(0.22), radius: 8, y: 6)
                 } else {
                     RoundedRectangle(cornerRadius: r, style: .continuous)
                         .fill(Yoin.surface)
-                        .shadow(color: palette.a.opacity(0.22), radius: 8, y: 6)
+                        .shadow(color: shadow.opacity(0.22), radius: 8, y: 6)
                 }
             }
     }

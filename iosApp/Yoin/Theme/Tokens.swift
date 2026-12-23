@@ -12,6 +12,7 @@ enum Tokens {
     static var home: YoinTokens.Home { .shared }
     static var library: YoinTokens.Library { .shared }
     static var search: YoinTokens.Search { .shared }
+    static var letterCover: YoinTokens.LetterCover { .shared }
     static var metaLine: YoinTokens.MetaLine { .shared }
     static var type: YoinTokens.Typography { .shared }
     static var glass: YoinTokens.Glass { .shared }
