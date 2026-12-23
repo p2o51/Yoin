@@ -174,7 +174,7 @@ struct QueueSheet: View {
                 EmptyView()
             case .loaded(let entries) where !entries.isEmpty:
                 sectionLabel(String(localized: "Next in Spotify"))
-                ForEach(Array(zip(SpotifyQueueRead.rowKeys(entries), entries)), id: \.0) { _, e in
+                ForEach(entries) { e in
                     spotifyRow(title: e.title, artist: e.artist, cover: e.coverURL, current: false)
                         .onSecondaryClick { openMenu(for: e) }
                 }
@@ -208,7 +208,7 @@ struct QueueSheet: View {
         do {
             let entries = try await source.playerQueue()
             guard !Task.isCancelled else { return }
-            spotifyQueue = .loaded(entries)
+            spotifyQueue = spotifyQueue.read(entries)
         } catch {
             PlayTrace.log("SP queue read failed \(SpotifySource.message(for: error))")
             guard !Task.isCancelled else { return }
@@ -469,14 +469,39 @@ enum SpotifyQueueRead: Equatable {
         return .loaded(Array(entries[(at + 1)...]))
     }
 
-    /// Each row's name: its song, and which of its copies counted from the end (a song can be queued twice), so
-    /// the rows left keep theirs when the first ones play.
-    static func rowKeys(_ entries: [SpotifySource.QueueEntry]) -> [String] {
-        var seen: [String: Int] = [:]
-        return entries.reversed().map { e in
-            seen[e.uri, default: 0] += 1
-            return "\(e.uri)|\(seen[e.uri] ?? 0)"
-        }.reversed()
+    /// A fresh read over the list shown: a row still there keeps its id (a song can be queued twice), whatever the
+    /// read adds before or after it, so the list moves instead of starting over; a new row gets an id of its own.
+    func read(_ fresh: [SpotifySource.QueueEntry]) -> SpotifyQueueRead {
+        guard case .loaded(let shown) = self else { return .loaded(fresh) }
+        // What follows on from the top first: a short playlist on repeat lists the same songs again below.
+        let kept = zip(shown, fresh).prefix { $0.uri == $1.uri }.count
+        var ids: [Int?] = shown.prefix(kept).map(\.id)
+        var rest: [Int?] = shown.dropFirst(kept).map(\.id)
+        var gone: [String: [Int]] = [:]
+        for change in fresh.dropFirst(kept).map(\.uri).difference(from: shown.dropFirst(kept).map(\.uri)) {
+            switch change {
+            case .remove(let at, let uri, _):
+                if let id = rest.remove(at: at) { gone[uri, default: []].insert(id, at: 0) }
+            case .insert(let at, _, _):
+                rest.insert(nil, at: at)
+            }
+        }
+        ids += rest
+        var next = (shown.map(\.id).max() ?? -1) + 1
+        return .loaded(zip(fresh, ids).map { entry, id in
+            var entry = entry
+            if let id {
+                entry.id = id
+            } else if let moved = gone[entry.uri]?.first {
+                // Elsewhere in the list now: the same row.
+                gone[entry.uri]?.removeFirst()
+                entry.id = moved
+            } else {
+                entry.id = next
+                next += 1
+            }
+            return entry
+        })
     }
 }
 
