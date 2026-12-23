@@ -12,6 +12,7 @@ import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.RatingSlider
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
+import com.gpo.yoin.ui.nowplaying.PlayingFormat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -199,6 +200,8 @@ internal fun TrackMenuSheet(
     onDismissRequest: () -> Unit,
     host: TrackMenuHost,
     nowPlaying: Boolean = false,
+    // The Now Playing cover's: the format as it plays, in place of the file's own.
+    playing: PlayingFormat? = null,
     // The playlist page's own: takes this row's entry out of its playlist. Null leaves the row out.
     onRemoveFromPlaylist: (() -> Unit)? = null,
     playerSection: (@Composable () -> Unit)? = null,
@@ -446,6 +449,7 @@ internal fun TrackMenuSheet(
         TrackMenuSheetBody(
             track = track,
             coverUrl = coverUrl,
+            playing = playing,
             record = recordRow,
             quickActions = quickActions,
             onQuickActionClick = { action ->
@@ -490,6 +494,7 @@ internal fun TrackMenuSheetBody(
     // Tips' demo phone names a row for its touch dot; the app passes none.
     rowModifier: (TrackMenuRow) -> Modifier = { Modifier },
     record: TrackMenuRecord? = null,
+    playing: PlayingFormat? = null,
 ) {
     Column(
         modifier = modifier
@@ -500,7 +505,7 @@ internal fun TrackMenuSheetBody(
             .padding(start = 16.dp, end = 16.dp, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(TrackMenuGroupGap),
     ) {
-        TrackMenuHeader(track = track, coverUrl = coverUrl)
+        TrackMenuHeader(track = track, coverUrl = coverUrl, playing = playing)
         record?.let { TrackMenuRecordRow(it) }
         if (quickActions.isNotEmpty()) {
             TrackMenuQuickRow(actions = quickActions, onClick = onQuickActionClick)
@@ -524,7 +529,7 @@ internal fun TrackMenuSheetBody(
 
 /** The song the sheet is about: its cover, its title and artist. */
 @Composable
-private fun TrackMenuHeader(track: Track?, coverUrl: String?) {
+private fun TrackMenuHeader(track: Track?, coverUrl: String?, playing: PlayingFormat? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -557,9 +562,12 @@ private fun TrackMenuHeader(track: Track?, coverUrl: String?) {
                     running = running,
                 )
             }
-            // The file's own format (Subsonic); what is playing shows on Now Playing.
+            // The file's own format (Subsonic). From the Now Playing cover, the format as it plays instead (a
+            // transcode, Spatial): its tags beside the artist only stand for a moment after the player opens.
             AudioFormatTagRow(
-                tags = audioFormatTags(track?.audioFormat),
+                tags = playing?.tags ?: audioFormatTags(track?.audioFormat),
+                transcodedFrom = playing?.transcodedFrom,
+                accentTag = if (playing?.spatialized == true) stringResource(R.string.np_format_spatial) else null,
                 modifier = Modifier.padding(top = 4.dp),
             )
         }

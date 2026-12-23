@@ -155,7 +155,8 @@ class NowPlayingTwoColumnTest {
     @Config(qualifiers = "w1280dp-h800dp-land")
     @Test
     fun should_turnTheSpinesFactsOverTheControlsOnOneLine_when_tabletLandscape() {
-        setPlayer(1280, 800, NowPlayingPresentation.DualPane)
+        // (no bar outside the window: the columns keep a tablet bar's air themselves)
+        setPlayer(1280, 800, NowPlayingPresentation.DualPane, bottom = 0.dp)
         val cover = rule.onNodeWithTag(TwoColumnCoverTag).getBoundsInRoot()
         val shelf = rule.onNodeWithTag(TwoColumnShelfTag).getBoundsInRoot()
         val transport = assertTransportOnScreen()
@@ -179,6 +180,28 @@ class NowPlayingTwoColumnTest {
                 it.config.getOrNull(SemanticsActions.OnClick)?.label == res.getString(R.string.np_ticker_open_about)
             },
         )
+    }
+
+    /** A desktop window and the upper half of a split have no navigation bar: the title used to sit on their edge. */
+    @Config(qualifiers = "w921dp-h528dp-land")
+    @Test
+    fun should_keepTheTitleOffTheEdge_when_theWindowHasNoNavigationBar() {
+        for (stage in listOf(NowPlayingStageMode.Compact, NowPlayingStageMode.Immersive)) {
+            setPlayer(921, 528, NowPlayingPresentation.DualPane, stage = stage, top = 0.dp, bottom = 0.dp)
+            val title = rule.onAllNodesWithText(playing().songTitle, useUnmergedTree = true).fetchSemanticsNodes()
+                .maxOf { it.boundsInRoot.bottom / it.layoutInfo.density.density }
+            assertTrue("$stage: the title ends ${528 - title} dp over the window's edge", 528 - title >= 32f - 0.5f)
+        }
+    }
+
+    /** The air under the title is never bought by moving the title up into the bar. */
+    @Config(qualifiers = "w1200dp-h452dp-land")
+    @Test
+    fun should_keepTheTitleInItsStack_when_aShortWindowHasNoNavigationBar() {
+        setPlayer(1200, 452, NowPlayingPresentation.DualPane, stage = NowPlayingStageMode.Immersive, top = 0.dp, bottom = 0.dp)
+        val title = rule.onAllNodesWithText(playing().songTitle, useUnmergedTree = true).fetchSemanticsNodes()
+            .maxOf { it.boundsInRoot.bottom / it.layoutInfo.density.density }
+        assertTrue("the title ends at $title of 452 dp", title in 400f..452f - 15.5f)
     }
 
     @Config(qualifiers = "w1280dp-h800dp-land")

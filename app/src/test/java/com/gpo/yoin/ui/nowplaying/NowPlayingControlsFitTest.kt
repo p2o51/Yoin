@@ -165,6 +165,13 @@ class NowPlayingControlsFitTest {
         assertEquals(playModeMinWidth(48.dp), starved.playModeWidth)
     }
 
+    @Test
+    fun should_setTheWordSmaller_onlyWhereTheKeyIsTooNarrowForIt() {
+        assertEquals(1f, wordFitScale(word = 100, room = 100), 0f)
+        assertEquals(1f, wordFitScale(word = 100, room = 160), 0f)
+        assertEquals(0.75f, wordFitScale(word = 100, room = 75), 0f)
+    }
+
     private companion object {
         val NarrowColumn = 240.dp
     }

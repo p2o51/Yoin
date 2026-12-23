@@ -70,8 +70,14 @@ class LyricsExpandFrameWorkTest {
     fun stopTracing() = Composer.setTracer(null)
 
     @Test
-    fun midReshape_recomposesNoneOfThePlayer() {
-        RuntimeEnvironment.setQualifiers("w412dp-h915dp-mdpi")
+    fun midReshape_recomposesNoneOfThePlayer() = checkMidReshape(412, 915)
+
+    /** An unfolded phone: Focus's title leaves the column for the window's width there. */
+    @Test
+    fun midReshape_recomposesNoneOfThePlayer_inANearSquareWindow() = checkMidReshape(701, 841)
+
+    private fun checkMidReshape(width: Int, height: Int) {
+        RuntimeEnvironment.setQualifiers("w${width}dp-h${height}dp-mdpi")
         Composer.setTracer(
             object : CompositionTracer {
                 override fun isTraceInProgress() = tracing
@@ -89,7 +95,7 @@ class LyricsExpandFrameWorkTest {
         rule.setContent {
             val stage = rememberNowPlayingStageProgress(NowPlayingStageMode.Compact)
             LaunchedEffect(stage) { snapshotFlow { detail }.collect(stage::snapDetail) }
-            Player(mode, stage)
+            Player(mode, stage, width, height)
         }
         rule.mainClock.advanceTimeBy(3_008L)
 
@@ -227,9 +233,9 @@ class LyricsExpandFrameWorkTest {
     }
 
     @Composable
-    private fun Player(mode: NowPlayingStageMode, stage: NowPlayingStageProgress) {
+    private fun Player(mode: NowPlayingStageMode, stage: NowPlayingStageProgress, width: Int, height: Int) {
         YoinTheme {
-            ProvidePreviewWindow(widthDp = 412, heightDp = 915) {
+            ProvidePreviewWindow(widthDp = width, heightDp = height) {
                 NowPlayingScreen(
                     uiState = remember { playing() },
                     positionMs = { 125_000L },
@@ -245,6 +251,8 @@ class LyricsExpandFrameWorkTest {
                     onSkipToQueueItem = {},
                     stageMode = mode,
                     stageProgress = stage,
+                    presentation = if (width >= 600) NowPlayingPresentation.Enlarged else NowPlayingPresentation.Phone,
+                    enlarged = if (width >= 600) nowPlayingEnlargedSpec(width.dp) else null,
                 )
             }
         }

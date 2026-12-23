@@ -81,9 +81,9 @@ class FocusInkHandoffTest {
         val lastDrawn = back.last { it.ho.drawing }
         for (i in 0 until 4) assertEquals(restCover[i], lastDrawn.cover[i], 2f)
         assertTrue(back.all { !it.ho.drawing || it.ho.coverOwned == 1f })
-        // lighter: back to dry air in about 0.44 s, the cover moving from the first frame
+        // back to dry air on the stage's own settle spring, the cover moving from the first frame
         val gone = back.first { it.e <= 0f }.t
-        assertTrue("left in $gone s", gone in 0.40..0.48)
+        assertTrue("left in $gone s", gone in 0.15..0.30)
         assertTrue("moving on frame 3", back[2].cover[2] < full[2] - 0.5f)
         // it is not a cut: the stage still draws after the app's spring has gone home
         val appHome = back.indexOfFirst { it.app < 0.01f }
@@ -98,9 +98,9 @@ class FocusInkHandoffTest {
         val enter = run(h, 0f, 1f, 0.27)
         val turned = run(h, enter.last().app, 0f, 1.5)
         val all = enter + turned
-        // one reversible progress: no frame moves it further than the faster (exit) rate allows
+        // one reversible progress: no frame moves it further than the exit's spring at its fastest (about 13 / s)
         for (i in 1 until all.size) {
-            assertTrue(kotlin.math.abs(all[i].e - all[i - 1].e) <= (dt / FocusExitSec).toFloat() * 1.05f + 1e-5f)
+            assertTrue(kotlin.math.abs(all[i].e - all[i - 1].e) <= dt.toFloat() * 14f)
         }
         assertFalse(turned.last().ho.drawing)
     }
@@ -115,5 +115,28 @@ class FocusInkHandoffTest {
             e = h.step(1f, dt, reduced = true, appCover = restCover, appLyricsTop = 0f)
         }
         assertTrue("a plain .35 s fade, took $t s", t in 0.33..0.5)
+    }
+
+    @Test
+    fun should_keepItsProgress_andLatchTheNewWindow_when_theWindowTurns() {
+        val h = FocusInkHandoff()
+        h.step(0f, dt, reduced = false, appCover = restCover, appLyricsTop = 500f)
+        repeat(120) { h.step(1f, dt, reduced = false, appCover = focusCover, appLyricsTop = 500f) }
+        assertEquals(1f, h.e, 0f)
+        assertEquals(500f, h.focusLyricsTop, 0f)
+        h.relayout()
+        assertEquals("the old window's card is no place to fly back to", null, h.restCover)
+        h.step(1f, dt, reduced = false, appCover = focusCover, appLyricsTop = 96f)
+        assertEquals("Focus stays open", 1f, h.e, 0f)
+        assertEquals(96f, h.focusLyricsTop, 0f)
+    }
+
+    @Test
+    fun should_wantTheShownCoverAgain_when_skippedAwayAndBack() {
+        fun held(key: String, pending: String?, shown: String?) = focusHeldArt(key, pending, shown) { it }
+        // the next song's cover is wanted and the first one still shows: back on the first song, that one is wanted
+        assertEquals("first", held("first", pending = "next", shown = "first"))
+        assertEquals("next", held("next", pending = "next", shown = "first"))
+        assertEquals(null, held("third", pending = "next", shown = "first"))
     }
 }

@@ -98,6 +98,44 @@ class FocusImpulse(
     var t = 0.0
 }
 
+/** A tap on lyric line [line] at ([xDp], [yDp]) in the stage: the song goes to [startMs]. */
+class FocusLyricTap(val line: Int, val startMs: Long, val xDp: Float, val yDp: Float, val onText: Boolean)
+
+/** Below this a line is as good as gone, and a tap there isn't meant for it. */
+private const val FocusTapSeen = 0.35f
+
+/** A tap this far (dp) above the first line in sight or under the last one still means that line. */
+private const val FocusTapReach = 24f
+
+/** The lyric column's own margin (dp) on both sides. */
+internal const val FocusLyricMargin = 12f
+
+/**
+ * The lyric line a tap at ([x], [y]) (stage dp) means, from the lines as they are drawn this frame: the whole
+ * width of the column, every row, and the gaps between lines (each half belongs to the line beside it), so the
+ * column has no dead spots. Null where no line shows: outside the column, or on a line that has faded
+ * ([FocusTapSeen]) into the ink, the edge or the controls. [startMs] gives a line's start.
+ */
+fun focusLyricTap(
+    lines: List<FocusLineState>,
+    metrics: List<FocusLineMetric>,
+    frame: FocusLyricFrame,
+    x: Float,
+    y: Float,
+    startMs: (Int) -> Long,
+): FocusLyricTap? {
+    if (x < frame.lyricX - FocusLyricMargin || x > frame.lyricX + frame.lyricWidth + FocusLyricMargin) return null
+    fun bottom(l: FocusLineState) = l.y + metrics[l.index].heightDp * l.scale
+    fun gap(l: FocusLineState) = max(max(l.y - y, y - bottom(l)), 0f)
+    fun shown(l: FocusLineState) =
+        l.shown * (1f - l.soak) * focusLyricCut(y.coerceIn(l.y, bottom(l)), frame)
+    val (seen, gone) = lines.filter { it.set == 0 && it.index in metrics.indices }.partition { shown(it) >= FocusTapSeen }
+    val nearest = seen.minByOrNull { gap(it) } ?: return null
+    if (gap(nearest) > (if (gone.any { gap(it) == 0f }) 0f else FocusTapReach)) return null
+    val onText = gap(nearest) == 0f && x >= frame.lyricX && x <= frame.lyricX + metrics[nearest.index].widthDp * nearest.scale
+    return FocusLyricTap(nearest.index, startMs(nearest.index), x, y, onText)
+}
+
 /** What a seek did to the lyric lines: where they were, how far they go, and its own clock. */
 class FocusSeekGlide(
     val from: Map<Int, Float>,
@@ -143,6 +181,12 @@ class FocusInkInteractions {
     fun clear() {
         impulses.clear()
         seek = null
+    }
+
+    /** The song goes elsewhere (a drag on the progress bar): the tapped line's glide gives way to it. */
+    fun dropSeek() {
+        seek = null
+        reducedFade = 1f
     }
 
     /**
@@ -334,7 +378,11 @@ fun focusSeekLines(lines: List<FocusLineState>, glide: FocusSeekGlide?, enDur: D
     for (g in glide.ghosts) {
         if (g.index in present) continue
         val y = g.y + glide.dist * eS
-        out += g.copy(y = y, yCenter = y + (g.yCenter - g.y), entryOp = g.entryOp * fade, moving = true)
+        // (no longer the line being sung: it has no room of its own, and no ground)
+        out += g.copy(
+            rel = if (g.rel == 0) -1 else g.rel, cur = g.cur * fade,
+            y = y, yCenter = y + (g.yCenter - g.y), entryOp = g.entryOp * fade, moving = true,
+        )
     }
     return out
 }

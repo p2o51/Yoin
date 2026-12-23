@@ -607,6 +607,9 @@ class NowPlayingViewModel(
         return true
     }
 
+    /** This open's format tags beside the artist (NowPlayingOverlayHost runs them). */
+    val openingTags = OpeningFormatTags()
+
     /** A fresh open: the About hint may show again. */
     fun resetShelfHintForOpen() {
         shelfHintClaimed = false
