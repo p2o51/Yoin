@@ -6,8 +6,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -41,6 +44,8 @@ internal fun SelectionFillIcon(
     val outlinePainter = rememberVectorPainter(outline)
     val filledPainter = rememberVectorPainter(filled)
     val ink = remember(tint) { ColorFilter.tint(tint) }
+    val plain = remember { Paint() }
+    val adding = remember { Paint().apply { blendMode = BlendMode.Plus } }
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     val described = if (contentDescription == null) {
         Modifier
@@ -58,8 +63,15 @@ internal fun SelectionFillIcon(
                 // As Icon works its size out, float for float: at rest the pixels are the same ones.
                 val area = outlinePainter.intrinsicSize.let { it * ContentScale.Fit.computeScaleFactor(it, size) }
                 if (reduced && p > 0f && p < 1f) {
+                    // Added up in a layer of their own: a line both have keeps its full colour all the way.
+                    val canvas = drawContext.canvas
+                    canvas.saveLayer(size.toRect(), plain)
                     with(outlinePainter) { draw(area, alpha = 1f - p, colorFilter = ink) }
-                    with(filledPainter) { draw(area, alpha = p, colorFilter = ink) }
+                    adding.alpha = p
+                    canvas.saveLayer(size.toRect(), adding)
+                    with(filledPainter) { draw(area, colorFilter = ink) }
+                    canvas.restore()
+                    canvas.restore()
                     return@drawBehind
                 }
                 // A whole pixel, so the two meet without a gap and without a line drawn twice.
