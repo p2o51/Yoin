@@ -24,6 +24,7 @@ import '../nowplaying/now_playing_background.dart';
 import '../nowplaying/now_playing_view_model.dart';
 import '../nowplaying/nowplaying_strings.dart';
 import '../nowplaying/playhead_clock.dart';
+import '../nowplaying/share_sheet.dart';
 import '../nowplaying/stage_tabs.dart';
 import '../platform/browser/url_opener.dart';
 import '../playback/playback_controller.dart';
@@ -127,7 +128,8 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
   void didUpdateWidget(DesktopNowPlayingPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.writeRequest != widget.writeRequest && widget.writeRequest > 0) _write();
-    if (oldWidget.page != widget.page) _opened(widget.page);
+    // After the build: the first look asks for the song's info, and that publishes at once.
+    if (oldWidget.page != widget.page) WidgetsBinding.instance.addPostFrameCallback((_) => _opened(widget.page));
   }
 
   void _opened(NowPlayingDetailPage page) {
@@ -167,7 +169,7 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
     final colors = Theme.of(context).colorScheme;
     final clock = ref.watch(playheadClockProvider);
     final content = state is NowPlayingContent ? state : null;
-    return Padding(
+    final panel = Padding(
       padding: const EdgeInsetsDirectional.only(
         start: DesktopShellTokens.panelStartPadding,
         end: DesktopShellTokens.gap,
@@ -250,6 +252,8 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
         ],
       ),
     );
+    // Share on an About paragraph and on a note, over the whole window as the lyric tools' own.
+    return NowPlayingShareScope(open: widget.lyricTools.actions.openShare, child: panel);
   }
 }
 
