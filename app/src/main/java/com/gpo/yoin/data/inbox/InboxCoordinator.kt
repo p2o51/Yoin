@@ -2,7 +2,10 @@ package com.gpo.yoin.data.inbox
 
 import com.gpo.yoin.data.model.MediaId
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -13,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** One account's search for one entry, while it runs. */
 data class InboxSearchKey(val entryId: String, val profileId: String)
@@ -30,6 +34,9 @@ class InboxCoordinator(
     private val accounts: InboxAccounts,
     private val matcher: InboxMatcher,
     private val writer: InboxLibraryWriter,
+    private val held: InboxHeldStore = InboxHeldStore.None,
+    /** Where [held] is read and written. */
+    private val disk: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val _searching = MutableStateFlow<Set<InboxSearchKey>>(emptySet())
 
@@ -42,6 +49,18 @@ class InboxCoordinator(
     val adding: StateFlow<Set<String>> = _adding.asStateFlow()
 
     val items: Flow<List<InboxItem>> get() = repository.items
+
+    /** Entries a process that ended was still holding back ([addWithUndo]): never written, so back in the list. */
+    private val leftovers: Job? = if (held === InboxHeldStore.None) {
+        null
+    } else {
+        scope.launch {
+            withContext(disk) { held.ids() }.forEach { id ->
+                if (repository.entry(id) != null) repository.restore(id)
+                withContext(disk) { held.drop(id) }
+            }
+        }
+    }
 
     /**
      * Runs a write on the coordinator's own scope and waits for it: a page left (its scope cancelled) mid-write
@@ -130,14 +149,44 @@ class InboxCoordinator(
         writeToLibrary(entryId, profileId)
     }
 
-    private suspend fun writeToLibrary(entryId: String, profileId: String?): Result<Unit> {
+    /**
+     * 加入资料库 in the account in use, with [undoMs] to think again: the entry leaves the list at once, the account is
+     * told when the time is up (or [InboxHeldAdd.settle]), and an undo before that puts the entry back where it was.
+     */
+    fun addWithUndo(entryId: String, undoMs: Long): InboxHeldAdd {
+        val decision = CompletableDeferred<Boolean>()
+        val result = scope.async {
+            leftovers?.join()
+            val target = accounts.activeProfileId()
+                ?: return@async Result.failure(IllegalStateException("No music account selected"))
+            if (repository.matches(entryId)[target]?.state !is InboxMatch.State.Found) {
+                return@async Result.failure(IllegalStateException("Not found in this account"))
+            }
+            withContext(disk) { held.keep(entryId) }
+            repository.markInLibrary(entryId)
+            _adding.update { it + entryId }
+            // The time is up, unless an undo was quicker.
+            withTimeoutOrNull(undoMs) { decision.await() } ?: decision.complete(true)
+            if (decision.await()) {
+                writeToLibrary(entryId, target, held = true)
+            } else {
+                repository.restore(entryId)
+                _adding.update { it - entryId }
+                null
+            }.also { withContext(disk) { held.drop(entryId) } }
+        }
+        return InboxHeldAdd(entryId, decision, result)
+    }
+
+    private suspend fun writeToLibrary(entryId: String, profileId: String?, held: Boolean = false): Result<Unit> {
         val target = profileId ?: accounts.activeProfileId()
             ?: return Result.failure(IllegalStateException("No music account selected"))
         val entry = repository.entry(entryId) ?: return Result.failure(IllegalStateException("Not in the Inbox"))
         val match = repository.matches(entryId)[target]
         val found = match?.state as? InboxMatch.State.Found
             ?: return Result.failure(IllegalStateException("Not found in this account"))
-        val leaves = target == accounts.activeProfileId()
+        // One held back left the list in the account in use then, whichever is by now.
+        val leaves = held || target == accounts.activeProfileId()
         if (leaves) {
             repository.markInLibrary(entryId)
             _adding.update { it + entryId }

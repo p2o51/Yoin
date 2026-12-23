@@ -118,6 +118,7 @@ import com.gpo.yoin.ui.inbox.InboxAddSheet
 import com.gpo.yoin.ui.inbox.InboxCapacityActivity
 import com.gpo.yoin.ui.inbox.InboxFoundUi
 import com.gpo.yoin.ui.inbox.InboxPane
+import com.gpo.yoin.ui.inbox.InboxStageLayer
 import com.gpo.yoin.ui.inbox.InboxRowUi
 import com.gpo.yoin.ui.inbox.InboxTextListActions
 import com.gpo.yoin.ui.inbox.InboxViewModel
@@ -290,6 +291,10 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
     val landing by viewModel.landing.collectAsState()
     val found by viewModel.found.collectAsState()
     val reveal by viewModel.reveal.collectAsState()
+    val undo by viewModel.undo.collectAsState()
+    val stage = com.gpo.yoin.ui.inbox.rememberInboxStage()
+    // Leaving Yoin ends the seconds to think again: what was added is written now.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { viewModel.settleUndo() }
     val landingTarget = remember { com.gpo.yoin.ui.inbox.InboxLandingTarget() }
     var selected by rememberSaveable { mutableStateOf(false) }
     // The kind picked in the chip's split pill (YOI-92), kept for the session; one no longer held reads as All.
@@ -341,7 +346,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             viewModel.reveal(row.id)
         }
     }
-    return LibraryInboxSlot(chip, found = found, onOpenFound = openFound, sheetOpen = sheet.open) { modifier ->
+    return LibraryInboxSlot(chip, found = found, onOpenFound = openFound, sheetOpen = sheet.open, stage = stage) { modifier ->
         InboxPane(
             state = state,
             onAddToLibrary = viewModel::addToLibrary,
@@ -365,8 +370,12 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             kindFilter = shownKind,
             addVisible = !sheet.open,
             onOpenImage = { id -> context.startActivity(com.gpo.yoin.ui.inbox.image.InboxImageActivity.intent(context, id)) },
+            onPlayFound = viewModel::playFound,
+            onSaveFound = viewModel::saveFound,
             reveal = reveal,
             onRevealed = viewModel::onRevealed,
+            undo = undo,
+            onUndo = { viewModel.undoLast() },
         )
         if (sheet.open) {
             InboxAddSheet(
@@ -416,13 +425,16 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
  * in it ([found], YOI-97: the Inbox has no search of its own), [onOpenFound] opening one (row, whether archived).
  */
 @androidx.compose.runtime.Immutable
-class LibraryInboxSlot(
+class LibraryInboxSlot internal constructor(
     val chip: LibraryInboxChip,
     val found: com.gpo.yoin.ui.inbox.InboxFoundUi? = null,
     val onOpenFound: (com.gpo.yoin.ui.inbox.InboxRowUi, Boolean) -> Unit = { _, _ -> },
     // The "+" sheet is up: Library's search field takes no focus meanwhile (a hardware key in the sheet's field would
     // otherwise land focus there, and open search under the sheet).
     val sheetOpen: Boolean = false,
+    // What the Inbox draws over the whole page (its flights, an opened piece); the chips are its shelves. Null: it
+    // draws within its own view.
+    internal val stage: com.gpo.yoin.ui.inbox.InboxStage? = null,
     val content: @Composable (Modifier) -> Unit,
 )
 
@@ -682,6 +694,7 @@ fun LibraryScreen(
                 found = slot.found,
                 onOpenFound = { row, archived -> leaveSearchAccount { slot.onOpenFound(row, archived) } },
                 sheetOpen = slot.sheetOpen,
+                stage = slot.stage,
                 content = slot.content,
             )
         }
@@ -837,6 +850,8 @@ fun LibraryContent(
     }
     ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
         val haptics = rememberYoinHaptics()
+        val stage = inbox?.stage
+        CompositionLocalProvider(com.gpo.yoin.ui.inbox.LocalInboxStage provides stage) {
         ExpressivePageBackground(modifier = modifier) {
             // contentKey = state class: only Loading/Error/Content changes
             // cross-fade — Content-to-Content data updates recompose in place.
@@ -956,6 +971,9 @@ fun LibraryContent(
                     }
                 }
             }
+            // Over everything: covers fly from the Inbox's wall into the chips above it.
+            if (stage != null) InboxStageLayer(stage)
+        }
         }
     }
 }

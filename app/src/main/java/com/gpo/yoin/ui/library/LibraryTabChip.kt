@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -115,6 +116,8 @@ internal fun LibraryTabChip(
     trailing: (@Composable RowScope.() -> Unit)? = null,
     trailingShown: Boolean = false,
     restContainer: Color = Color.Unspecified,
+    // How much of the accent's container it takes for a moment (a cover from the Inbox landing in it), 0 to 1.
+    glow: () -> Float = { 0f },
 ) {
     val split = selected && parts != null
     partsVisibility.targetState = split
@@ -161,8 +164,8 @@ internal fun LibraryTabChip(
     val shape = RoundedCornerShape(corner)
     Surface(
         shape = shape,
-        color = container,
-        contentColor = content,
+        color = lerp(container, scheme.primaryContainer, glow().coerceIn(0f, 1f)),
+        contentColor = lerp(content, scheme.onPrimaryContainer, glow().coerceIn(0f, 1f)),
         // A 48dp touch target around the 44dp chip, as the buttons the chips were before.
         modifier = modifier.minimumInteractiveComponentSize().heightIn(min = LibraryTabChipHeight),
     ) {

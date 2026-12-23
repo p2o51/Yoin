@@ -38,7 +38,7 @@ import com.gpo.yoin.ui.inbox.InboxRowUi
 import com.gpo.yoin.ui.inbox.InboxSheetMode
 import com.gpo.yoin.ui.inbox.InboxSheetState
 import com.gpo.yoin.ui.inbox.InboxUiState
-import com.gpo.yoin.ui.component.rememberSwipePillStates
+import com.gpo.yoin.ui.inbox.rememberInboxStage
 import com.gpo.yoin.ui.library.LibraryContent
 import com.gpo.yoin.ui.library.LibraryInboxChip
 import com.gpo.yoin.ui.library.LibraryInboxSlot
@@ -47,21 +47,19 @@ import com.gpo.yoin.ui.library.LibrarySort
 import com.gpo.yoin.ui.library.LibraryTab
 import com.gpo.yoin.ui.library.LibraryUiState
 import com.gpo.yoin.ui.navigation.YoinSection
-import com.gpo.yoin.ui.theme.YoinMotion
-import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * The Inbox (2026-12-04) on its real parts: Library's chip row with the Inbox chip first, the Inbox's list, its
- * "+" sheet's content and a row's per-account panel, over the demo albums. Song recognition isn't offered yet,
+ * "+" sheet's content and an opened piece, over the demo albums. Song recognition isn't offered yet,
  * so it isn't shown. Five steps:
  *
  * 1. Library at rest, then a tap on 收件箱: the list.
  * 2. 添加 → the sheet; 粘贴链接: the copied link kept (its receipt), the album on top of the list.
- * 3. A row opened: where it is in each account.
- * 4. A row pulled to the start: 加入资料库, the row folds away.
- * 5. A row pulled to the end: 归档, the row folds away.
+ * 3. A piece opened.
+ * 4. A piece pulled to the start: 加入资料库, its cover flies into its category.
+ * 5. A piece pulled to the end: 归档.
  */
 @Composable
 internal fun InboxDemo(playing: Boolean) {
@@ -73,10 +71,8 @@ internal fun InboxDemo(playing: Boolean) {
     var rows by remember { mutableStateOf(start) }
     var sheet by remember { mutableStateOf<InboxSheetState?>(null) }
     var expanded by remember { mutableStateOf<String?>(null) }
-    val swipes = rememberSwipePillStates()
+    val stage = rememberInboxStage()
     val scope = rememberCoroutineScope()
-    val slide = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
-    val fold = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
     val added = remember(covers) { demoInboxAdded(covers) }
     val kept = remember(covers, added) { demoInboxKept(covers, added) }
     val library = remember(albums) {
@@ -97,16 +93,13 @@ internal fun InboxDemo(playing: Boolean) {
         )
     }
 
-    /** Pulls [id]'s row a fraction of its width toward [direction] (-1 start, +1 end) and lets it go past the line. */
-    suspend fun DemoFinger.pull(id: String, direction: Int, onDone: () -> Unit) {
-        val swipe = swipes[id]
+    /** Pulls [id]'s piece past the line toward [direction] (-1 start, +1 end) and lets it go. */
+    suspend fun DemoFinger.pull(id: String, direction: Int) {
         moveTo("inboxRow-$id", fx = if (direction < 0) 0.8f else 0.2f)
         delay(250)
         val from = at("inboxRow-$id", fx = if (direction < 0) 0.8f else 0.2f)
-        drag(from.x + direction * PullShare, from.y, PullMs) { p ->
-            scope.launch { swipe.offset.snapTo(direction * p * PullShare * 1.6f * swipe.widthPx) }
-        }
-        scope.launch { swipe.commit(direction, slide, fold, onDone) }
+        drag(from.x + direction * PullShare, from.y, PullMs) { p -> scope.launch { stage.pullOnWall?.invoke(id, direction * p * 0.6f) } }
+        stage.leaveFromWall?.invoke(id, direction)
     }
 
     DemoSteps(step = step, lines = InboxSteps) {
@@ -137,7 +130,7 @@ internal fun InboxDemo(playing: Boolean) {
             delay(1_800)
             sheet = null
             delay(1_200)
-            // 3. Open a row: its accounts.
+            // 3. Open a piece.
             step = 2
             moveTo("inboxRow-${start[0].id}", fx = 0.4f)
             delay(250)
@@ -147,11 +140,11 @@ internal fun InboxDemo(playing: Boolean) {
             delay(700)
             // 4. Pull to the start: 加入资料库.
             step = 3
-            pull(start[1].id, -1) { rows = rows.filterNot { it.id == start[1].id } }
+            pull(start[1].id, -1)
             delay(2_000)
             // 5. Pull to the end: 归档.
             step = 4
-            pull(start[2].id, 1) { rows = rows.filterNot { it.id == start[2].id } }
+            pull(start[2].id, 1)
             delay(1_600)
             lift()
             delay(1_000)
@@ -171,16 +164,17 @@ internal fun InboxDemo(playing: Boolean) {
                 modifier = Modifier.fillMaxSize(),
                 inbox = LibraryInboxSlot(
                     chip = LibraryInboxChip(selected = inboxOn, full = false, onSelectedChange = { inboxOn = it }, onFullClick = {}),
+                    stage = stage,
                 ) { modifier ->
                     InboxPane(
                         state = InboxUiState(rows = rows, loaded = true),
-                        onAddToLibrary = { _, _ -> },
+                        onAddToLibrary = { id, _ -> rows = rows.filterNot { it.id == id } },
+                        onArchive = { id -> rows = rows.filterNot { it.id == id } },
                         onResearch = { _, _ -> },
                         onAddClick = {},
                         onCapacityClick = {},
                         modifier = modifier,
                         now = DemoNow,
-                        swipeStates = swipes,
                         expandedOverride = { expanded },
                         addVisible = sheet == null,
                     )

@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -337,11 +338,13 @@ internal fun SwipePillFrame(
  * otherwise the pull toward the end, the pill at the start.
  */
 @Composable
-private fun SwipePill(
+internal fun SwipePill(
     swipe: SwipePillState,
     action: SwipePillAction,
     toStart: Boolean,
     modifier: Modifier = Modifier,
+    // Room beyond the row's own edge the pill opens into as well (the Inbox's wall: the lane beside a cover).
+    reach: Dp = 0.dp,
 ) {
     val density = LocalDensity.current
     val armed = if (toStart) swipe.armedStart else swipe.armedEnd
@@ -359,7 +362,8 @@ private fun SwipePill(
         val pulled = if (toStart) -swipe.offset.value else swipe.offset.value
         if (pulled <= 0.5f) return@Box
         val gap = with(density) { 8.dp.toPx() }
-        val widthDp = with(density) { (pulled - gap).coerceAtLeast(0f).toDp() }
+        val beyond = with(density) { minOf(reach.toPx(), pulled) }
+        val widthDp = with(density) { (pulled + beyond - gap).coerceAtLeast(0f).toDp() }
         Box(
             modifier = Modifier
                 .padding(vertical = 6.dp)

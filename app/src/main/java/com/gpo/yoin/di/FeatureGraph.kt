@@ -426,6 +426,7 @@ internal class FeatureGraph(
                     profiles.withSourceFor(profileId, block)
             },
             matcher = InboxMatcher(),
+            held = com.gpo.yoin.data.inbox.InboxHeldPrefs(context),
             writer = InboxLibraryWriter { profileId, kind, id ->
                 val active = profiles.activeSource.value
                 if (profileId != profiles.activeProfileId.value || active == null) {
