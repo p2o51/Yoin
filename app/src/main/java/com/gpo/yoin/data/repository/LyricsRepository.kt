@@ -77,20 +77,58 @@ internal class LyricsRepository(
             }
             return cached.toLoadedLyrics()
         }
-        // A temporary track (an Inbox entry's own audio) isn't the server's: its lyrics are looked up publicly.
-        if (source.id == MediaId.PROVIDER_SUBSONIC && trackId.provider != MediaId.PROVIDER_INBOX) {
-            return source.metadata().getLyrics(trackId)?.let { lyrics ->
-                YoinRepository.LoadedLyrics(
-                    lyrics = lyrics,
-                    providerName = MediaId.PROVIDER_SUBSONIC,
-                    providerSongId = trackId.rawId,
-                )
-            }
-        }
+        if (usesServerLyrics(source, trackId)) return serverLyrics(source, trackId)
         if (cached != null && LyricsCachePolicy.isUsable(cached, now)) {
             return cached.toLoadedLyrics()
         }
 
+        // This load is what fills memory; it replaces nothing anyone holds.
+        return matchLyrics(source, trackId, title, artist, durationMs, album, askAi, replaced = false)
+    }
+
+    /**
+     * Drops the user's pick for [trackId] and goes back to the lyrics it gets on its own: the
+     * server's for Subsonic, a fresh automatic match elsewhere. The original is looked up first,
+     * so the pick stays when there is none to go back to or the lookup fails.
+     */
+    suspend fun restoreOriginalLyrics(
+        trackId: MediaId,
+        title: String?,
+        artist: String?,
+        durationMs: Long? = null,
+        album: String? = null,
+    ): Result<YoinRepository.LoadedLyrics> = runSuspendCatching {
+        val source = requireSource()
+        if (usesServerLyrics(source, trackId)) {
+            val original = serverLyrics(source, trackId) ?: throw NoSuchElementException("No lyrics found")
+            lyricsCacheDao.get(trackId.provider, trackId.rawId)
+                ?.let { lyricsCacheDao.deleteIfUnchanged(it.trackProvider, it.trackRawId, it.cachedAt) }
+            onLyricsReplaced(trackId)
+            original
+        } else {
+            matchLyrics(source, trackId, title, artist, durationMs, album, askAi = true, replaced = true)
+                ?: throw NoSuchElementException("No lyrics found")
+        }
+    }
+
+    /** A temporary track (an Inbox entry's own audio) isn't the server's: its lyrics are looked up publicly. */
+    private fun usesServerLyrics(source: MusicSource, trackId: MediaId): Boolean =
+        source.id == MediaId.PROVIDER_SUBSONIC && trackId.provider != MediaId.PROVIDER_INBOX
+
+    private suspend fun serverLyrics(source: MusicSource, trackId: MediaId): YoinRepository.LoadedLyrics? =
+        source.metadata().getLyrics(trackId)?.let { YoinRepository.LoadedLyrics(it, source.id, trackId.rawId) }
+
+    /** The automatic match, stored as the track's automatic row. */
+    private suspend fun matchLyrics(
+        source: MusicSource,
+        trackId: MediaId,
+        title: String?,
+        artist: String?,
+        durationMs: Long?,
+        album: String?,
+        askAi: Boolean,
+        replaced: Boolean,
+    ): YoinRepository.LoadedLyrics? {
         val t = title?.trim().orEmpty()
         val a = artist?.trim().orEmpty()
         if (t.isEmpty() || a.isEmpty()) return null
@@ -104,8 +142,7 @@ internal class LyricsRepository(
             lyricsProviderSongId = hit.providerSongId,
             lrc = hit.lrc,
             userChosen = false,
-            // This load is what fills memory; it replaces nothing anyone holds.
-            replaced = false,
+            replaced = replaced,
         )
         return YoinRepository.LoadedLyrics(
             lyrics = LrcParser.parse(hit.lrc),
@@ -312,6 +349,7 @@ internal class LyricsRepository(
         lyrics = LrcParser.parse(lrc),
         providerName = lyricsProvider,
         providerSongId = LyricsCachePolicy.providerSongId(this),
+        userChosen = LyricsCachePolicy.isUserChosen(this),
     )
 
     suspend fun translateLyrics(
