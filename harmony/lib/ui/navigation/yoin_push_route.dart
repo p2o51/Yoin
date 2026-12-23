@@ -26,8 +26,8 @@ class YoinPushRoute<T> extends PageRoute<T> {
   static const double travel = 96;
 
   /// The transition's progress over which the covered page fades out, and the page coming in fades in.
-  static const double coveredGoneAt = 0.45;
-  static const double enterFrom = 0.25;
+  static const double coveredGoneAt = 0.4;
+  static const double enterFrom = 0.33;
   static const double enterFullAt = 0.85;
 
   /// A page's opacity at [enter] (its own transition) and [cover] (the transition of the page above it).

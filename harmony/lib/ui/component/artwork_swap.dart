@@ -14,6 +14,9 @@
 ///   memory cache in the same frame snaps in too.
 /// - A change that interrupts a reveal freezes the half-revealed cover where
 ///   it is and reveals the next one over it.
+/// - The same cover asked for at another size (its cell growing with the
+///   window) is no change: the image in hand stays, scaled, until the size has
+///   rested, and the sharper one then takes its place without a reveal.
 library;
 
 import 'dart:async';
@@ -102,6 +105,11 @@ class ArtworkSwapLayers {
   }) => !revealFirstLoad && (!hasBase || (reveal == ArtworkReveal.crossfade && synchronous));
 }
 
+/// The cover [url] names, whatever size it is asked for at: Subsonic's `size` and Apple Music's `300x300` left out.
+String artworkCoverOf(String url) => coverCacheKey(url).replaceAll(_urlSize, '');
+
+final _urlSize = RegExp(r'(?<=[?&])size=\d+|(?<=/)\d+x\d+(?=[a-z.-])');
+
 @immutable
 class ArtworkSwapLayer {
   const ArtworkSwapLayer({required this.id, required this.key});
@@ -163,7 +171,10 @@ class ArtworkSwap extends StatefulWidget {
 }
 
 class _LiveLayer {
-  _LiveLayer({required this.direction, required this.progress});
+  _LiveLayer({required this.cover, required this.direction, required this.progress});
+
+  /// Which cover it is, at any size ([artworkCoverOf]).
+  final String cover;
 
   final int direction;
   final SpringValue progress;
@@ -208,7 +219,45 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
   @override
   void didUpdateWidget(ArtworkSwap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url || oldWidget.decodeWidth != widget.decodeWidth) _push();
+    if (oldWidget.url == widget.url && oldWidget.decodeWidth == widget.decodeWidth) return;
+    final top = _model.top;
+    if (top == null || _live[top.id]?.cover != artworkCoverOf(widget.url)) {
+      _push();
+    } else if (_model.top?.key != _keyOf(widget.url, widget.decodeWidth)) {
+      _restSize();
+    }
+  }
+
+  /// The frames a new size must hold before the cover is read at it.
+  static const int _restFrames = 6;
+  int _rested = 0;
+  bool _resting = false;
+
+  /// The same cover at another size: read it once the size has held for [_restFrames] and the image in hand has fully
+  /// come in. Every frame of a growing cell used to ask for its own size and drop the last one before it had loaded, so
+  /// the covers went blank for as long as the cell moved.
+  void _restSize() {
+    _rested = 0;
+    if (_resting) return;
+    _resting = true;
+    _awaitRest();
+  }
+
+  void _awaitRest() {
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final top = _model.top;
+      final live = top == null ? null : _live[top.id];
+      final revealing = live != null && live.info != null && live.progress.value < _revealedAt;
+      if (!revealing) _rested++;
+      if (_rested >= _restFrames) {
+        _resting = false;
+        _push();
+        return;
+      }
+      _awaitRest();
+    });
+    SchedulerBinding.instance.scheduleFrame();
   }
 
   @override
@@ -250,6 +299,7 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
         ..frozenTertiary = _tertiary;
     }
     final live = _LiveLayer(
+      cover: artworkCoverOf(widget.url),
       // A later skip can change direction while this image is still loading:
       // the image keeps the direction it arrived with.
       direction: widget.direction,
@@ -288,12 +338,17 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
       return;
     }
     final hasBase = _model.loaded(id);
-    final instant = ArtworkSwapLayers.revealsInstantly(
-      reveal: widget.reveal,
-      synchronous: synchronous,
-      hasBase: hasBase,
-      revealFirstLoad: widget.revealFirstLoad,
-    );
+    final layers = _model.layers;
+    final under = layers.indexWhere((l) => l.id == id) - 1;
+    final sharper = hasBase && under >= 0 && _live[layers[under].id]?.cover == live.cover;
+    final instant =
+        sharper ||
+        ArtworkSwapLayers.revealsInstantly(
+          reveal: widget.reveal,
+          synchronous: synchronous,
+          hasBase: hasBase,
+          revealFirstLoad: widget.revealFirstLoad,
+        );
     // Reaching 1 reports the reveal (the progress listener).
     if (instant) {
       live.progress.snapTo(1);

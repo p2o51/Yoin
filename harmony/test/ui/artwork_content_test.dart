@@ -66,6 +66,43 @@ void main() {
     ArtworkImages.debugReset();
   });
 
+  test('should_nameTheSameCover_when_onlyTheSizeDiffers', () {
+    String subsonic(String id, int size) => 'https://m.example/rest/getCoverArt?u=a&t=x&s=y&id=$id&size=$size';
+    expect(artworkCoverOf(subsonic('al-1', 96)), artworkCoverOf(subsonic('al-1', 300)));
+    expect(artworkCoverOf(subsonic('al-1', 96)), isNot(artworkCoverOf(subsonic('al-2', 96))));
+    const apple = 'https://is1.mzstatic.com/image/thumb/Music/ab/cover.jpg';
+    expect(artworkCoverOf('$apple/300x300bb.jpg'), artworkCoverOf('$apple/600x600bb.jpg'));
+  });
+
+  testWidgets('should_keepTheCoverInHand_when_itsCellGrows', (tester) async {
+    png = (await tester.runAsync(_pngBytes))!;
+    Widget at(int size) => MaterialApp(
+      home: Center(
+        child: SizedBox.square(
+          dimension: 96,
+          child: ArtworkContent(url: 'https://m.example/rest/getCoverArt?u=a&t=x&s=y&id=al-1&size=$size', decodeWidth: size),
+        ),
+      ),
+    );
+    final painted = find.descendant(of: find.byType(ArtworkSwap), matching: find.byType(CustomPaint));
+    await tester.pumpWidget(at(100));
+    await _settle(tester);
+    expect(fetches, 1);
+    // The cell grows for ten frames: one more read, once it has come to rest, and the cover is there throughout.
+    for (var i = 1; i <= 10; i++) {
+      await tester.pumpWidget(at(100 + i * 4));
+      expect(painted, paints..drawImageRect());
+      expect(fetches, 1);
+    }
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(painted, paints..drawImageRect());
+    }
+    await _settle(tester);
+    expect(fetches, 2);
+    expect(painted, paints..drawImageRect());
+  });
+
   testWidgets('should_showTypeIcon_when_noUrl', (tester) async {
     await tester.pumpWidget(_host(null));
     expect(find.byIcon(YoinSymbols.album), findsOneWidget);
