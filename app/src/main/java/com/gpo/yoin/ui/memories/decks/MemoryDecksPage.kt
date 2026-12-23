@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
@@ -14,11 +13,7 @@ import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -32,8 +27,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -97,7 +90,6 @@ internal fun MemoryDecksPage(
     val spatial = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
     // The profile flips at runtime, and the tap handlers below outlive a composition: they read it as it is then.
     val reduced by rememberUpdatedState(LocalMotionProfile.current == MotionProfile.AdaptiveReduced)
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     BoxWithConstraints(Modifier.fillMaxSize().padding(top = topInset)) {
         val l = remember(maxWidth, maxHeight) { deckLayout(maxWidth, maxHeight) }
         val locale = LocalConfiguration.current.locales[0]
@@ -365,7 +357,6 @@ internal fun MemoryDecksPage(
         val motion = remember {
             { MemoryDeckMotion(t = t, position = position, pull = pull.dp, closing = closing, back = backShrink.value) }
         }
-        val lifted by remember { derivedStateOf { t > 0f } }
         val actions = remember(all, onBack, onOpenCard) {
             MemoryDecksActions(
                 back = onBack,
@@ -375,18 +366,6 @@ internal fun MemoryDecksPage(
             )
         }
         Box(Modifier.fillMaxSize().then(if (open == null) listModifier else streamModifier)) {
-            // the open deck's fill runs on up behind the status bar (the frame draws the rest of it)
-            open?.let(all::getOrNull)?.takeIf { lifted }?.let { m ->
-                val fill = stageColors(deck.art(m.cards.first()).palette, dark, MaterialTheme.colorScheme).page
-                Box(
-                    Modifier
-                        .offset(y = -topInset)
-                        .fillMaxWidth()
-                        .height(topInset)
-                        .graphicsLayer { alpha = fillGrow(motion(), m.cards.size) }
-                        .background(fill),
-                )
-            }
             MemoryDecksFrame(
                 deck = deck,
                 open = open,
@@ -394,6 +373,7 @@ internal fun MemoryDecksPage(
                 listScroll = { listScroll },
                 pressed = pressed,
                 actions = actions,
+                topInset = topInset,
             )
         }
     }
