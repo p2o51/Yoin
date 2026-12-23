@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import com.gpo.yoin.ui.theme.YoinTheme
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -20,7 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The Blend page's rows move to where they go: under the finger, out of its way, and into the skipped songs. */
+/** The Blend page's rows move to where they go: under the finger and out of its way, never across each other. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w400dp-h1600dp-mdpi")
 class BlendDetailMotionTest {
@@ -32,21 +33,16 @@ class BlendDetailMotionTest {
     private val moves = mutableListOf<Pair<String, Int>>()
 
     @Test
-    fun a_block_keeps_its_key_in_reorder_mode_and_a_song_among_the_skipped_ones() {
+    fun a_block_keeps_its_key_in_reorder_mode_and_a_skipped_song_is_a_row_of_its_own() {
         val blocks = listOf(blendSong("a"), blendPlaylist("p", blendItem("one"), blendItem("two", hidden = true)))
         val list = blendDetailRows(blocks, reordering = false, expandedSkipped = setOf("p")).map { it.key }
         assertEquals(
-            listOf("block:a", "block:p", "playlist-track:one", "playlist-hidden-toggle:p", "playlist-track:two"),
+            listOf("block:a", "block:p", "playlist-track:one", "playlist-hidden-toggle:p", "playlist-skipped-track:two"),
             list,
         )
         assertEquals(
             listOf("blend-reorder-hint", "block:a", "block:p"),
             blendDetailRows(blocks, reordering = true, expandedSkipped = setOf("p")).map { it.key },
-        )
-        val restored = listOf(blendSong("a"), blendPlaylist("p", blendItem("one"), blendItem("two")))
-        assertTrue(
-            "playlist-track:two" in blendDetailRows(restored, reordering = false, expandedSkipped = emptySet())
-                .map { it.key },
         )
         assertEquals(
             listOf("blend-empty"),
@@ -117,6 +113,30 @@ class BlendDetailMotionTest {
         rule.waitForIdle()
         assertEquals(b, top("c"), 1f)
         rule.onAllNodesWithText("b").assertCountEquals(0)
+    }
+
+    @Test
+    fun a_restored_song_comes_in_at_its_place_and_does_not_cross_the_others() {
+        fun page(skipped: Boolean) = blendContent(
+            blendPlaylist("p", blendItem("one"), blendItem("two", hidden = skipped), blendItem("three")),
+            expanded = setOf("p"),
+        )
+        open(page(skipped = true))
+        val from = top("two")
+        val place = top("three")
+        rule.mainClock.autoAdvance = false
+        for (skipped in listOf(false, true)) {
+            state = page(skipped)
+            rule.waitForIdle()
+            repeat(40) {
+                rule.mainClock.advanceTimeByFrame()
+                val nodes = rule.onAllNodesWithText("two")
+                nodes.fetchSemanticsNodes().indices.forEach { i ->
+                    val at = nodes[i].getUnclippedBoundsInRoot().top.value
+                    assertTrue("frame $it: $at, not $from or $place", abs(at - from) < 1f || abs(at - place) < 1f)
+                }
+            }
+        }
     }
 
     private fun top(title: String): Float = rule.onNodeWithText(title).getUnclippedBoundsInRoot().top.value

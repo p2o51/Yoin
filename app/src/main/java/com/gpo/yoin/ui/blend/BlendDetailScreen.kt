@@ -238,7 +238,7 @@ internal fun BlendDetailScreen(
                             AnimatedContent(
                                 targetState = blendTopActions(content),
                                 contentKey = { it?.reordering },
-                                transitionSpec = { blendWordsSwap() },
+                                transitionSpec = { blendSwap() },
                                 contentAlignment = Alignment.CenterEnd,
                                 label = "blendTopActions",
                             ) { actions ->
@@ -357,7 +357,7 @@ internal fun BlendDetailScreen(
                 AnimatedContent(
                     targetState = uiState,
                     contentKey = { it::class },
-                    transitionSpec = { blendStateSwap() },
+                    transitionSpec = { blendSwap() },
                     label = "blendDetail",
                     modifier = Modifier.fillMaxSize(),
                 ) { shown ->
@@ -482,36 +482,30 @@ internal fun BlendDetailScreen(
                                                 }
                                             }
 
-                                            is BlendDetailRow.PlaylistTrack -> Box(modifier = blendItemMotion()) {
+                                            is BlendDetailRow.PlaylistTrack -> {
                                                 val item = row.item
-                                                BlendItemFaces(
-                                                    showBack = item.isHidden,
-                                                    front = {
-                                                        BlendPlaylistTrackRow(
-                                                            item = item,
-                                                            coverResolver = coverResolver,
-                                                            isCurrentTrack = currentTrackId != null &&
-                                                                item.track.id.toString() == currentTrackId,
-                                                            onClick = {
-                                                                if (item.isPlayable) {
-                                                                    onPlayPlaylistTrack(row.blockId, item.id)
-                                                                } else {
-                                                                    onUnavailableClick()
-                                                                }
-                                                            },
-                                                            onSkip = { onSetPlaylistTrackHidden(item.id, true) },
-                                                            modifier = Modifier.seamDissolve(),
-                                                        )
+                                                BlendPlaylistTrackRow(
+                                                    item = item,
+                                                    coverResolver = coverResolver,
+                                                    isCurrentTrack = currentTrackId != null &&
+                                                        item.track.id.toString() == currentTrackId,
+                                                    onClick = {
+                                                        if (item.isPlayable) {
+                                                            onPlayPlaylistTrack(row.blockId, item.id)
+                                                        } else {
+                                                            onUnavailableClick()
+                                                        }
                                                     },
-                                                    back = {
-                                                        BlendHiddenTrackRow(
-                                                            item = item,
-                                                            onRestore = { onSetPlaylistTrackHidden(item.id, false) },
-                                                            modifier = Modifier.seamFade(),
-                                                        )
-                                                    },
+                                                    onSkip = { onSetPlaylistTrackHidden(item.id, true) },
+                                                    modifier = blendItemMotion().seamDissolve(),
                                                 )
                                             }
+
+                                            is BlendDetailRow.SkippedTrack -> BlendHiddenTrackRow(
+                                                item = row.item,
+                                                onRestore = { onSetPlaylistTrackHidden(row.item.id, false) },
+                                                modifier = blendItemMotion().seamFade(),
+                                            )
 
                                             is BlendDetailRow.SkippedToggle -> BlendHiddenTracksToggleRow(
                                                 hiddenCount = row.count,

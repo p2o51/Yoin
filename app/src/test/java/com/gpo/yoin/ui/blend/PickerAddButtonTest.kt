@@ -12,7 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** The picker's add button: the plus gives way to the tick over a few frames, and is gone after. */
+/** The picker's add button: only the face coming in speaks, and the plus is gone after. */
 @RunWith(RobolectricTestRunner::class)
 class PickerAddButtonTest {
 
@@ -22,14 +22,14 @@ class PickerAddButtonTest {
     private var added by mutableStateOf(false)
 
     @Test
-    fun the_plus_fades_under_the_tick() {
+    fun the_plus_is_silent_while_it_gives_way_to_the_tick() {
         rule.setContent { YoinTheme { PickerAddButton(isAdding = false, isAdded = added, onAdd = {}) } }
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
         added = true
         rule.waitForIdle()
         repeat(2) { rule.mainClock.advanceTimeByFrame() }
-        rule.onAllNodesWithContentDescription("Add to Blend", useUnmergedTree = true).assertCountEquals(1)
+        rule.onAllNodesWithContentDescription("Add to Blend", useUnmergedTree = true).assertCountEquals(0)
         rule.onAllNodesWithContentDescription("Added", useUnmergedTree = true).assertCountEquals(1)
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()

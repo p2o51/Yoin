@@ -72,6 +72,8 @@ import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.detail.DetailBackButton
 import com.gpo.yoin.ui.detail.DetailBackButtonFace
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.ContinuousRoundedCornerShape
 import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -326,7 +328,10 @@ private fun landBounce(x: Float): Float =
 
 private const val LandOvershoot = 0.08f
 
-/** Folding on Medium and up, where in its flight (f) a card trades its stream face for its deck face. */
+/**
+ * Where in its flight (f) a card trades one face for the other: outright, about at the deck card's own size and
+ * shape. Their words are of other sizes and break elsewhere: a crossfade shows two titles and two scores.
+ */
 private const val FaceSwapAt = 0.1f
 
 /**
@@ -640,9 +645,9 @@ private fun DeckVeil(depth: Float, colors: CardColors, spec: CardSpec, w: Dp, h:
 /**
  * The open month's cards in flight between the deck (t 0) and the stream (t 1): the deck lifts first, then
  * each card fans down to its place in the stream a beat after the one above it. A card in flight is one frame
- * whose width, height and corners move from the deck card's to the stream card's; inside it the small face
- * gives way to the full one, each scaled to fill the frame (on Medium the portrait face opens into the card on
- * its side, cover into cover).
+ * whose width, height and corners move from the deck card's to the stream card's; inside it is one face, the small
+ * one near the deck and the full one from [FaceSwapAt] on, scaled to fill the frame (on Medium the portrait face
+ * opens into the card on its side, cover into cover).
  */
 @Composable
 private fun OpenDeck(
@@ -693,15 +698,19 @@ private fun OpenDeck(
         val chrome = if (closing) 1f - emphasized(phase(u, 0f, 0.2f)) else emphasized(phase(t, 0.68f, 0.32f))
         // the stream meets the bar at the app's scroll edge, as the list does (no band of page colour over the card
         // before). Only once the stream is up: the edge comes in with the bar. As the fold starts it runs up off the page
-        // over [EdgeOff], ahead of the cards that fly in from above: at once, a card pulled up under the bar would
-        // jump over the month in one frame; any later, it would cut the ones in flight.
+        // over [EdgeOff] (the bar it runs under goes with it, or it would stop there), ahead of the cards that fly in
+        // from above: at once, a card pulled up under the bar would jump over the month in one frame; any later, it
+        // would cut the ones in flight.
         val stepPx = with(LocalDensity.current) { (l.fh + l.gap).toPx() }
         val edgePx = with(LocalDensity.current) { SeamDissolveTokens.RevealDistance.toPx() }
         val edge = if (closing) 1f - phase(u, 0f, EdgeOff) else chrome
         Box(
             Modifier
                 .fillMaxSize()
-                .seamDissolveViewport(top = SeamTop.Chrome, topInset = listBarHeight(l)) {
+                .seamDissolveViewport(
+                    top = SeamTop.Chrome,
+                    topInset = if (closing) listBarHeight(l) * edge else listBarHeight(l),
+                ) {
                     (p.coerceAtLeast(0f) * stepPx).coerceAtMost(edgePx) * edge
                 },
         ) {
@@ -730,8 +739,13 @@ private fun OpenDeck(
                 val sx = l.fx + (l.fw - sw) / 2
                 // a card leaving the top shrinks toward its own foot
                 val inStream = l.top + (l.fh + l.gap) * d - motion.pull + (if (d < 0f) l.fh - l.fh * ss0 else 0.dp) + pose.drop
-                // folding, a card far above the screen starts from just above it (it was out of sight either way)
-                val sy = if (closing) max(inStream, -l.fh) else inStream
+                // folding, a card above the screen starts from just above it (it was out of sight either way). One whose
+                // foot is under the bar goes up there with the scroll edge that hides it, and comes in whole
+                val sy = when {
+                    !closing || d >= 0f -> inStream
+                    l.peekBoth -> max(inStream, -l.fh)
+                    else -> lerp(inStream, -sh - listBarHeight(l), gone * (1f - edge))
+                }
                 // fan: each card a beat after the one above; folding, the one in focus goes first and the rest a beat
                 // apart by how far they are from it
                 val f = if (closing) {
@@ -742,21 +756,19 @@ private fun OpenDeck(
                 // settled in the stream and well off screen: not drawn
                 val culled = f >= 0.999f && (d < -1.5f || d > 2.5f)
                 // folding a card on its side into an upright deck, it narrows first, so it is upright (and never so short
-                // that the next card's title shows under it) before it lands; its faces swap outright at [FaceSwapAt],
-                // when the frame is the deck card's own shape (a crossfade there showed two covers and two titles)
-                val narrow = closing && l.wide
-                val across = if (narrow) f * f else f
+                // that the next card's title shows under it) before it lands
+                val across = if (closing && l.wide) f * f else f
                 val x = lerp(dx, sx, across)
                 val y = lerp(dy, sy, f)
                 val w = lerp(dw, sw, across)
                 val h = lerp(dh, sh, f)
                 val corner = lerp(l.compact.corner * ds, l.full.corner * ss, clamp01(f))
-                val small = if (narrow) (if (f < FaceSwapAt) 1f else 0f) else 1f - emphasized(phase(f, 0.3f, 0.22f))
+                val small = f < FaceSwapAt
                 // a card that has left the top fades only once it is nearly there (and is solid all the flight back)
                 val alpha = when {
                     l.peekBoth -> 1f
-                    // folding, a card that had left the top is solid again before it shows under the bar
-                    closing -> 1f - 0.85f * gone * clamp01((f - 0.75f) / 0.25f)
+                    // folding, a card that had left the top is solid again once it is off the page with the scroll edge
+                    closing -> if (edge > 0f) 1f - 0.85f * gone else 1f
                     f >= 0.999f -> 1f - 0.85f * gone
                     else -> 1f
                 }
@@ -801,17 +813,15 @@ private fun OpenDeck(
                                 transformOrigin = TransformOrigin(0.5f, 0f)
                             },
                     ) {
-                        // the full face stays solid underneath; the small face fades off on top of it (never see-through)
-                        if (small < 1f) {
+                        if (small) {
+                            FaceIn(l.cw, l.ch, w, h) {
+                                MemoryPortraitCard(memory, deck, colors, l.compact, l.cw, l.ch, foot = false)
+                                DeckVeil(veilDepth, colors, l.compact, l.cw, l.ch, dark, MaterialTheme.colorScheme.surface)
+                            }
+                        } else {
                             FaceIn(l.fw, l.fh, w, h) {
                                 MemoryStreamCard(memory, deck, streamColors(memory, colors), l.full, l.fw, l.fh, l.wide)
                                 DeckVeil(veilDepth, colors, l.full, l.fw, l.fh, dark, tint.page)
-                            }
-                        }
-                        if (small > 0f) {
-                            FaceIn(l.cw, l.ch, w, h, alpha = small) {
-                                MemoryPortraitCard(memory, deck, colors, l.compact, l.cw, l.ch, foot = false)
-                                DeckVeil(veilDepth, colors, l.compact, l.cw, l.ch, dark, MaterialTheme.colorScheme.surface)
                             }
                         }
                     }
@@ -830,7 +840,7 @@ private fun OpenDeck(
 
 /** A face laid out at its own size ([fw] × [fh]) and scaled to fill a [w] × [h] frame from its top start. */
 @Composable
-private fun FaceIn(fw: Dp, fh: Dp, w: Dp, h: Dp, alpha: Float = 1f, content: @Composable () -> Unit) {
+private fun FaceIn(fw: Dp, fh: Dp, w: Dp, h: Dp, content: @Composable () -> Unit) {
     val s = max(w / fw, h / fh)
     Box(
         Modifier
@@ -840,7 +850,6 @@ private fun FaceIn(fw: Dp, fh: Dp, w: Dp, h: Dp, alpha: Float = 1f, content: @Co
                 scaleX = s
                 scaleY = s
                 transformOrigin = TransformOrigin(0f, 0f)
-                this.alpha = alpha
             },
     ) { content() }
 }
@@ -925,7 +934,8 @@ private val RailInset = 24.dp
 
 /**
  * Under the month's last card: the way back to the list. Pulled past [CollapseAt] it turns solid and says
- * let go; the two states cross-fade (fill, ink and words) on the fast effects spring rather than switching.
+ * let go: the fill changes over on the fast effects spring, and on the same value the words go and the others come,
+ * one after the other in their own colour, so two lines never lie on each other.
  */
 @Composable
 private fun EndHint(m: Month, l: DeckLayout, tint: CardColors, motion: MemoryDeckMotion, alpha: Float, width: Dp) {
@@ -936,8 +946,9 @@ private fun EndHint(m: Month, l: DeckLayout, tint: CardColors, motion: MemoryDec
     val grown by animateFloatAsState(hintScale(motion.pull), YoinMotion.fastSpatialSpec(), label = "fold hint size")
     // arming, a pop: a kick on a loose spatial spring (damping .6) that overshoots and settles
     val pop = remember { Animatable(0f) }
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     LaunchedEffect(isArmed) {
-        if (isArmed && !motion.closing) {
+        if (isArmed && !motion.closing && !reduced) {
             pop.snapTo(0f)
             pop.animateTo(0f, YoinMotion.memoryFoldHintPopSpring(), initialVelocity = 1.4f)
         }
@@ -966,24 +977,30 @@ private fun EndHint(m: Month, l: DeckLayout, tint: CardColors, motion: MemoryDec
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val on = lerp(tint.text, tint.card, armed)
-            Icon(YoinSymbols.UnfoldLess, null, tint = on, modifier = Modifier.size(22.dp))
+            val pulling = clamp01(1f - 2f * armed)
+            val letGo = clamp01(2f * armed - 1f)
+            Icon(
+                YoinSymbols.UnfoldLess,
+                contentDescription = null,
+                tint = if (armed < 0.5f) tint.text else tint.card,
+                modifier = Modifier.size(22.dp).graphicsLayer { this.alpha = pulling + letGo },
+            )
             val words = style(GoogleSansFlex, FontWeight.SemiBold, if (l.wide) 15f else 14f, 1.2f)
-            // both lines are laid out, so the pill keeps the longer one's width while they cross
+            // both lines are laid out, so the pill keeps the longer one's width while they change
             Box(contentAlignment = Alignment.Center) {
                 Text(
                     text = stringResource(R.string.memory_decks_keep_pulling),
                     style = words,
-                    color = on,
+                    color = tint.text,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.graphicsLayer { this.alpha = 1f - armed },
+                    modifier = Modifier.graphicsLayer { this.alpha = pulling },
                 )
                 Text(
                     text = stringResource(R.string.memory_decks_let_go),
                     style = words,
-                    color = on,
+                    color = tint.card,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.graphicsLayer { this.alpha = armed },
+                    modifier = Modifier.graphicsLayer { this.alpha = letGo },
                 )
             }
         }

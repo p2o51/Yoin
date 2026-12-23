@@ -5,6 +5,8 @@ package com.gpo.yoin.ui.blend
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -23,29 +25,23 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.VerticalAlignmentLine
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntOffset
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinMotion
-import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlin.math.min
 
 @Composable
 internal fun blendMotionReduced(): Boolean = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
 
 /**
- * One state of a Blend surface giving way to another (loading, empty, the list; an add button's plus, spinner
- * and tick): a cross-fade in place. The container keeps its size, so nothing around it moves.
+ * One state of a Blend surface giving way to another in the same place (loading, empty, the list; the top bar's
+ * actions; an add button's plus, spinner and tick): one goes, then the other comes, so no two are ever seen on top
+ * of each other. The container keeps its size, so nothing around it moves.
  */
-internal fun blendStateSwap(): ContentTransform = ContentTransform(
-    targetContentEnter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
-    initialContentExit = YoinMotion.fadeOut(role = YoinMotionRole.Standard),
-    sizeTransform = null,
-)
+internal fun blendSwap(): ContentTransform = YoinMotion.outThenIn(SwapMs)
 
-/** The same where both states have words in the same place: one goes, then the other comes. */
-internal fun blendWordsSwap(): ContentTransform = YoinMotion.outThenIn(WordsSwapMs)
-
-private const val WordsSwapMs = 160
+private const val SwapMs = 160
 
 /**
  * Rows of a Blend list. The rest glide to their places; a removed row is gone before they reach its spot, and a new
@@ -54,9 +50,16 @@ private const val WordsSwapMs = 160
 @Composable
 internal fun LazyItemScope.blendItemMotion(glides: Boolean = true): Modifier = Modifier.animateItem(
     fadeInSpec = tween(RowInMs, delayMillis = RowInDelayMs),
-    placementSpec = if (glides && !blendMotionReduced()) YoinMotion.spatialSpring() else null,
-    fadeOutSpec = YoinMotion.fastEffectsSpec(),
+    placementSpec = if (glides && !blendMotionReduced()) {
+        YoinMotion.spatialSpring(IntOffset.VisibilityThreshold)
+    } else {
+        null
+    },
+    // Alpha alone, and over at a fixed time: a spring's tail would still be there when the neighbours arrive.
+    fadeOutSpec = tween(RowOutMs, easing = LinearOutSlowInEasing),
 )
+
+private const val RowOutMs = 60
 
 private const val RowInDelayMs = 90
 private const val RowInMs = 120
@@ -72,6 +75,9 @@ internal fun Modifier.leaving(leaving: Boolean): Modifier = if (!leaving) {
     }
 }
 
+/** A button's face on its way out: a screen reader hears the one coming in, a finger still finds the button. */
+internal fun Modifier.silentWhile(leaving: Boolean): Modifier = if (leaving) clearAndSetSemantics { } else this
+
 internal val AnimatedContentScope.isLeaving: Boolean
     get() = transition.targetState == EnterExitState.PostExit
 
@@ -85,7 +91,7 @@ internal fun Modifier.blendFaceTitle(): Modifier = layout { measurable, constrai
 }
 
 /**
- * One list item with two faces (a block's row and its reorder card, a song's row and its skipped row). The item
+ * One list item with two faces (a block's row and its reorder card). The item
  * takes the shown face's height at once, so the list moves once, on the items' own placement spring. The title
  * travels from its place on one face to its place on the other; the rest of the faces give way one after the
  * other, so two lines are never read on top of each other.

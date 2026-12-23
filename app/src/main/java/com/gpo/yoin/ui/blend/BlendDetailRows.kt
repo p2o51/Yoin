@@ -26,8 +26,8 @@ import kotlin.math.sign
 
 /**
  * The Blend page's list under its header, as one flat list. A block keeps its [key] between the list and reorder
- * mode, and a song between its playlist and the skipped ones, so each moves to its new place instead of being
- * dropped and made again.
+ * mode, so it moves to its new place instead of being dropped and made again. A song skipped or restored is another
+ * row: its two places have other rows between them, which it would be drawn across on its way.
  */
 internal sealed interface BlendDetailRow {
     val key: String
@@ -46,6 +46,10 @@ internal sealed interface BlendDetailRow {
 
     data class PlaylistTrack(val blockId: String, val item: BlendTrackItem) : BlendDetailRow {
         override val key = "playlist-track:${item.id}"
+    }
+
+    data class SkippedTrack(val item: BlendTrackItem) : BlendDetailRow {
+        override val key = "playlist-skipped-track:${item.id}"
     }
 
     data class SkippedToggle(val blockId: String, val count: Int, val expanded: Boolean) : BlendDetailRow {
@@ -71,7 +75,7 @@ internal fun blendDetailRows(
         if (skipped.isNotEmpty()) {
             val expanded = block.id in expandedSkipped
             add(BlendDetailRow.SkippedToggle(block.id, skipped.size, expanded))
-            if (expanded) skipped.forEach { add(BlendDetailRow.PlaylistTrack(block.id, it)) }
+            if (expanded) skipped.forEach { add(BlendDetailRow.SkippedTrack(it)) }
         }
     }
 }
@@ -196,7 +200,8 @@ internal class BlendReorderState(
         }
     }
 
-    fun drop(blockId: String) {
+    /** [velocity] is the finger's as it let go, px/s: the landing goes on from it, never so fast that it overshoots. */
+    fun drop(blockId: String, velocity: Float = 0f) {
         if (heldId != blockId) return
         heldId = null
         val delta = (order ?: savedIds).indexOf(blockId) - heldFrom
@@ -209,8 +214,9 @@ internal class BlendReorderState(
             card.raised = false
             return
         }
+        val most = abs(card.offset) * LandingRate
         card.landing = scope.launch {
-            animate(card.offset, 0f, animationSpec = spec) { value, _ -> card.offset = value }
+            animate(card.offset, 0f, velocity.coerceIn(-most, most), spec) { value, _ -> card.offset = value }
             card.raised = false
         }
     }
@@ -218,6 +224,9 @@ internal class BlendReorderState(
     private companion object {
         /** Past this much of a neighbour's slot, the two trade places. */
         const val SwapAt = 0.6f
+
+        /** The most speed a landing takes over, in distances left a second: about the spring's own pace. */
+        const val LandingRate = 20f
     }
 }
 
@@ -229,7 +238,7 @@ internal fun rememberBlendReorderState(
 ): BlendReorderState {
     val scope = rememberCoroutineScope()
     val haptics = rememberYoinHaptics()
-    val landing = YoinMotion.spatialSpring<Float>()
+    val landing = YoinMotion.spatialSpring(visibilityThreshold = 0.5f)
     val reduced = blendMotionReduced()
     val state = remember(listState) { BlendReorderState(listState, scope) }
     val ids = blocks.map { it.id }

@@ -5,6 +5,7 @@ package com.gpo.yoin.ui.blend
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +48,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
@@ -221,12 +223,12 @@ internal fun AddToBlendList(
     AnimatedContent(
         targetState = blends,
         contentKey = { it.isEmpty() },
-        transitionSpec = { blendWordsSwap() },
+        transitionSpec = { blendSwap() },
         label = "addToBlendList",
         // A Blend made here: the sheet grows with its row.
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(if (reduced) snap() else YoinMotion.defaultSpatialSpec()),
+            .animateContentSize(if (reduced) snap() else YoinMotion.spatialSpring(IntSize.VisibilityThreshold)),
     ) { shown ->
         if (shown.isEmpty()) {
             Box(
@@ -310,7 +312,7 @@ private fun AddToBlendRow(
             }
             AnimatedContent(
                 targetState = working,
-                transitionSpec = { blendStateSwap() },
+                transitionSpec = { blendSwap() },
                 contentAlignment = Alignment.CenterEnd,
                 label = "addToBlendAction",
             ) { busy ->

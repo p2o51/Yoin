@@ -33,7 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.unit.Constraints
@@ -414,7 +416,6 @@ internal fun BlendHiddenTrackRow(
                 textDecoration = TextDecoration.LineThrough,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.blendFaceTitle(),
             )
             item.track.artist?.takeIf { it.isNotBlank() }?.let { artist ->
                 Text(
@@ -575,14 +576,19 @@ internal fun BlendReorderBlockCard(
                 modifier = Modifier
                     .size(36.dp)
                     .pointerInput(reorder, block.id) {
+                        // The handle goes with the finger, so the speed is read off the way made, not off its places.
+                        val speed = VelocityTracker()
+                        var way = 0f
                         detectDragGestures(
                             onDragStart = {
                                 held = true
+                                way = 0f
+                                speed.resetTracking()
                                 reorder.grab(block.id)
                             },
                             onDragEnd = {
                                 held = false
-                                reorder.drop(block.id)
+                                reorder.drop(block.id, speed.calculateVelocity().y)
                             },
                             onDragCancel = {
                                 held = false
@@ -590,6 +596,8 @@ internal fun BlendReorderBlockCard(
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
+                                way += dragAmount.y
+                                speed.addPosition(change.uptimeMillis, Offset(0f, way))
                                 reorder.drag(block.id, dragAmount.y)
                             },
                         )

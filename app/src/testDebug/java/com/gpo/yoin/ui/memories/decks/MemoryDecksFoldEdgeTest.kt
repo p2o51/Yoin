@@ -48,6 +48,23 @@ class MemoryDecksFoldEdgeTest {
         assertTrue("the card is whole", changed(held, barPixels()) > 0.3f)
     }
 
+    @Test
+    fun the_scroll_edge_runs_off_the_page_and_is_not_dropped_on_it() {
+        val deck = MemoryCardSamples.deck(null, null)
+        var motion by mutableStateOf(MemoryDeckMotion(t = 1f, position = 4f, pull = 72.dp, closing = true))
+        rule.setContent { YoinTheme { Box { MemoryDecksFrame(deck, open = 0, motion = motion) } } }
+        rule.waitForIdle()
+        var before = barPixels()
+        // The fold's first tenth, in frames of 16 ms.
+        for (frame in 1..8) {
+            motion = motion.copy(t = 1f - frame * 0.0145f)
+            rule.waitForIdle()
+            val after = barPixels()
+            assertTrue("frame $frame uncovers ${changed(before, after)}", changed(before, after) < 0.4f)
+            before = after
+        }
+    }
+
     /** The bar's part of the page: above the scroll edge. */
     private fun barPixels(): Bitmap = rule.onRoot().captureToImage().asAndroidBitmap().let {
         Bitmap.createBitmap(it, 0, 0, it.width, 60)

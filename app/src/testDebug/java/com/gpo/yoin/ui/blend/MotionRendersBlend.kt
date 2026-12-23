@@ -1,11 +1,14 @@
 package com.gpo.yoin.ui.blend
 
 import android.graphics.Bitmap
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,9 +37,13 @@ import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.shared.memory.MemoryLedgerEntry
 import com.gpo.yoin.shared.memory.MemoryLedgerKind
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
+import com.gpo.yoin.ui.landing.AppleTokenOptions
 import com.gpo.yoin.ui.landing.ErrorLine
+import com.gpo.yoin.ui.landing.RedirectUris
 import com.gpo.yoin.ui.landing.ServiceCta
 import com.gpo.yoin.ui.memories.decks.MemoryCardSamples
+import com.gpo.yoin.ui.memories.decks.MemoryDeckMotion
+import com.gpo.yoin.ui.memories.decks.MemoryDecksFrame
 import com.gpo.yoin.ui.memories.decks.MemoryDecksHands
 import com.gpo.yoin.ui.memories.decks.MemoryDecksPage
 import com.gpo.yoin.ui.memories.decks.MemoryDecksScreen
@@ -104,6 +111,25 @@ class MotionRendersBlend {
     }
 
     @Test fun detailRestore() = detailChange("detail-restore-song", skipped(expanded = true)) { blendContent(*list) }
+
+    @Test fun detailSkipWithTheListOpen() = detailChange(
+        "detail-skip-song-list-open",
+        blendContent(
+            list[0],
+            blendPlaylist("Playlist", blendItem("One"), blendItem("Two"), blendItem("Three", hidden = true)),
+            list[2],
+            list[3],
+            expanded = setOf("Playlist"),
+        ),
+    ) {
+        blendContent(
+            list[0],
+            blendPlaylist("Playlist", blendItem("One", hidden = true), blendItem("Two"), blendItem("Three", hidden = true)),
+            list[2],
+            list[3],
+            expanded = setOf("Playlist"),
+        )
+    }
 
     @Test fun detailReorderOn() = detailChange("detail-reorder-on", blendContent(*list)) {
         blendContent(*list, reordering = true)
@@ -214,6 +240,39 @@ class MotionRendersBlend {
     }
 
     @Test
+    fun appleTokenOptions() {
+        var own by mutableStateOf(false)
+        show {
+            Column(Modifier.background(MaterialTheme.colorScheme.primaryContainer).padding(24.dp)) {
+                AppleTokenOptions(own, onOwnService = { own = it }) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .background(MaterialTheme.colorScheme.surfaceBright),
+                    )
+                }
+            }
+        }
+        val shots = Shots("landing-token")
+        own = true
+        shots.untilStill()
+        own = false
+        shots.untilStill()
+    }
+
+    @Test
+    fun redirectUris() {
+        var open by mutableStateOf(false)
+        show { Column(Modifier.padding(24.dp)) { RedirectUris(open, onToggle = { open = !open }) } }
+        val shots = Shots("landing-uris")
+        open = true
+        shots.untilStill()
+        open = false
+        shots.untilStill()
+    }
+
+    @Test
     fun memoriesLoad() {
         var state by mutableStateOf<MemoryLedgerState?>(null)
         show { MemoryDecksScreen(state, onBack = {}, onOpenCard = {}) }
@@ -256,6 +315,87 @@ class MotionRendersBlend {
         shots.untilStill()
     }
 
+    /** Turned back half way: the opening runs back from where it is. */
+    @Test
+    @Config(qualifiers = "zh-rCN-w400dp-h720dp-notnight-mdpi")
+    fun memoriesOpenAndBack() {
+        showDecember()
+        rule.onAllNodes(hasContentDescription("12 月", substring = true))[0].performClick()
+        rule.mainClock.advanceTimeBy(540)
+        val shots = Shots("memories-open-back")
+        shots.next(count = 2, frames = 1)
+        rule.runOnUiThread { checkNotNull(back).onBackPressedDispatcher.onBackPressed() }
+        shots.untilStill()
+    }
+
+    /** Folded with the back button from the middle of the stream. */
+    @Test
+    @Config(qualifiers = "zh-rCN-w400dp-h720dp-notnight-mdpi")
+    fun memoriesFoldFromTheMiddle() = foldFrom("memories-fold-middle", card = 2)
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w400dp-h720dp-notnight-mdpi")
+    fun memoriesFoldFromTheTop() = foldFrom("memories-fold-top", card = 0)
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w800dp-h1280dp-notnight-mdpi")
+    fun memoriesWideUpright() = openAndFoldWide("memories-wide-upright", 800, 1280)
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w1280dp-h800dp-land-notnight-mdpi")
+    fun memoriesWide() = openAndFoldWide("memories-wide", 1280, 800)
+
+    /** Let go of system back at its fullest preview, from the middle of the stream. */
+    @Test
+    @Config(qualifiers = "zh-rCN-w400dp-h720dp-notnight-mdpi")
+    fun memoriesFoldFromBacksPreview() {
+        val deck = MemoryCardSamples.deck(null, null)
+        var motion by mutableStateOf(MemoryDeckMotion(t = 1f, position = 2f, back = 1f))
+        show { MemoryDecksFrame(deck, open = 0, motion = motion) }
+        val shots = Shots("memories-fold-preview")
+        shots.next()
+        for (frame in 0..36) {
+            motion = motion.copy(t = 1f - frame * 16f / 1100f, closing = true)
+            shots.next(frames = 1)
+        }
+    }
+
+    private fun foldFrom(spot: String, card: Int) {
+        val hands = showDecember()
+        hands.tapDeck(0)
+        rule.mainClock.advanceTimeBy(2_000)
+        repeat(card) {
+            hands.startDrag()
+            hands.dragBy(-300f)
+            hands.endDrag(-1_500f)
+            rule.mainClock.advanceTimeBy(1_500)
+        }
+        rule.runOnUiThread { checkNotNull(back).onBackPressedDispatcher.onBackPressed() }
+        val shots = Shots(spot)
+        shots.next(count = 36, frames = 1)
+        shots.untilStill()
+    }
+
+    private fun openAndFoldWide(spot: String, width: Int, height: Int) {
+        showDecember(width, height).tapDeck(0)
+        val shots = Shots(spot)
+        shots.next(count = 40)
+        rule.runOnUiThread { checkNotNull(back).onBackPressedDispatcher.onBackPressed() }
+        shots.untilStill()
+    }
+
+    private var back: OnBackPressedDispatcherOwner? = null
+
+    private fun showDecember(width: Int = 400, height: Int = 720): MemoryDecksHands {
+        val deck = MemoryCardSamples.deck(null, null)
+        val hands = MemoryDecksHands()
+        show(width, height) {
+            back = LocalOnBackPressedDispatcherOwner.current
+            MemoryDecksPage(deck, onBack = {}, onOpenCard = {}, hands = hands)
+        }
+        return hands
+    }
+
     private fun detailChange(spot: String, from: BlendDetailUiState, to: () -> BlendDetailUiState) {
         detail = from
         show { Detail() }
@@ -271,10 +411,10 @@ class MotionRendersBlend {
         expanded = if (expanded) setOf("Playlist") else emptySet(),
     )
 
-    private fun show(content: @Composable () -> Unit) {
+    private fun show(width: Int = 400, height: Int = 720, content: @Composable () -> Unit) {
         rule.setContent {
             YoinTheme {
-                ProvidePreviewWindow(widthDp = 400, heightDp = 720) {
+                ProvidePreviewWindow(widthDp = width, heightDp = height) {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
                 }
             }

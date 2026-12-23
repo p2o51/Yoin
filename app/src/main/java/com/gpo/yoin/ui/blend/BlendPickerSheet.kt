@@ -263,7 +263,7 @@ internal fun BlendPickerSheetBody(
             targetState = state,
             // The rows of one phase change in place; only the phases trade places.
             contentKey = { it.phase },
-            transitionSpec = { blendStateSwap() },
+            transitionSpec = { blendSwap() },
             label = "blendPicker",
             modifier = Modifier
                 .fillMaxWidth()
@@ -420,21 +420,26 @@ internal fun PickerAddButton(isAdding: Boolean, isAdded: Boolean, onAdd: () -> U
                 isAdded -> PickerAddFace.Added
                 else -> PickerAddFace.Add
             },
-            transitionSpec = { blendStateSwap() },
+            transitionSpec = { blendSwap() },
             contentAlignment = Alignment.Center,
             label = "pickerAdd",
         ) { face ->
             when (face) {
-                PickerAddFace.Adding -> CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                PickerAddFace.Adding -> CircularProgressIndicator(
+                    modifier = Modifier.silentWhile(isLeaving).size(22.dp),
+                    strokeWidth = 2.dp,
+                )
                 PickerAddFace.Added -> Icon(
                     imageVector = YoinSymbols.Check,
                     contentDescription = stringResource(R.string.blend_picker_added_cd),
                     tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.silentWhile(isLeaving),
                 )
                 PickerAddFace.Add -> Icon(
                     imageVector = YoinSymbols.Add,
                     contentDescription = stringResource(R.string.blend_picker_add_cd),
                     tint = plusTint,
+                    modifier = Modifier.silentWhile(isLeaving),
                 )
             }
         }
