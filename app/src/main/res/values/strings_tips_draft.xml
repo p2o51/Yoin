@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- DRAFT copy, 2026-12-23: waiting for Gemini's final wording. -->
+    <string name="home_tip_search_other_account_title">Search another account</string>
+    <string name="home_tip_search_other_account">In Library search, tap your avatar and pick an account. The music keeps playing, and the account switches only when you leave search</string>
+    <string name="home_tip_library_long_press_title">Hold an album, artist, or playlist</string>
+    <string name="home_tip_library_long_press">Share it or open it in Spotify or Apple Music. Albums and artists can go to the Inbox too</string>
+</resources>

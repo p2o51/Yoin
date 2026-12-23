@@ -67,17 +67,17 @@ class TipSteppedScenesTest {
         assertTrue(shown("The Lanterns"))
 
         // 3. Albums › Singles & EPs.
-        advanceTo(9_500)
+        advanceTo(8_900)
         caption(R.string.tip_library_collection_step_3)
         assertTrue(shown(context.getString(R.string.detail_artist_filter_singles)))
 
         // 4. The switch: a list now.
-        advanceTo(12_800)
+        advanceTo(11_800)
         caption(R.string.tip_library_collection_step_4)
         rule.onNodeWithContentDescription(toGrid).assertExists()
 
         // 5. ✕: All again, still a list; then the grid.
-        advanceTo(15_800)
+        advanceTo(14_800)
         caption(R.string.tip_library_collection_step_5)
         assertTrue(shown("Late Night Drive"))
         rule.onNodeWithContentDescription(toGrid).assertExists()

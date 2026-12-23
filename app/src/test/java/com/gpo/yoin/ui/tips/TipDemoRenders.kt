@@ -186,7 +186,9 @@ class TipDemoRenders {
         val Moments: Map<HomeBubbleTip, List<Long>> = mapOf(
             // The stepped demos: a frame on each step (and each of its answers).
             HomeBubbleTip.Inbox to listOf(1_200L, 3_000L, 5_200L, 6_400L, 8_300L, 10_800L, 13_300L, 15_000L, 16_300L, 18_300L, 19_300L),
-            HomeBubbleTip.LibraryCollection to listOf(1_500L, 4_200L, 6_800L, 9_500L, 12_800L, 15_800L, 18_800L),
+            HomeBubbleTip.SearchOtherAccount to listOf(1_000L, 2_300L, 3_600L, 5_000L, 6_300L, 8_000L, 9_500L, 11_500L, 13_500L),
+            HomeBubbleTip.LibraryLongPress to listOf(1_000L, 1_900L, 2_900L, 4_300L, 5_400L, 6_400L, 7_900L, 9_500L),
+            HomeBubbleTip.LibraryCollection to listOf(1_500L, 4_200L, 6_300L, 8_900L, 11_800L, 14_800L, 18_800L),
             HomeBubbleTip.MagicSharing to listOf(2_000L, 3_000L, 4_000L, 6_000L, 7_000L, 10_000L, 12_500L, 18_500L, 21_500L, 23_200L, 25_500L),
             HomeBubbleTip.SearchByLink to listOf(800L, 2_000L, 3_800L, 4_500L, 5_300L, 7_000L),
             HomeBubbleTip.OpenInYoin to listOf(800L, 2_300L, 3_200L, 3_800L, 5_000L, 7_000L),
@@ -196,7 +198,6 @@ class TipDemoRenders {
             HomeBubbleTip.AlbumArtistLink to listOf(800L, 2_100L, 2_700L, 3_200L, 4_500L, 6_000L),
             HomeBubbleTip.SingMode to listOf(800L, 2_150L, 3_200L, 4_100L, 5_000L, 6_500L),
             HomeBubbleTip.AlbumAbout to listOf(800L, 2_000L, 3_300L, 4_600L, 5_800L, 8_000L),
-            HomeBubbleTip.LibraryKindFilter to listOf(800L, 2_000L, 3_400L, 5_000L, 6_500L, 9_200L),
             HomeBubbleTip.ClearRating to listOf(800L, 1_900L, 3_200L, 4_100L, 5_600L, 7_000L),
         )
     }
