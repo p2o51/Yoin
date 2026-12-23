@@ -539,14 +539,6 @@ struct SearchView: View {
                                                   savedLibrary: scope == .library).map(Filter.init)
     }
 
-    /// The service's name for "N less relevant from …" (Android searchProviderName): the streaming services,
-    /// whose search ranks the whole catalog; nil for a Subsonic server and the mock.
-    private var providerName: String? {
-        guard model.store.isReal else { return nil }
-        if model.store.spotify != nil { return String(localized: "Spotify") }
-        return model.store.apple != nil ? "Apple Music" : nil
-    }
-
     /// The provider whose whole catalog the catalog scope searches.
     private var catalogName: String { model.store.spotify != nil ? String(localized: "Spotify") : "Apple Music" }
 
@@ -712,7 +704,7 @@ struct SearchView: View {
         let page = memories.page(r.names, query: trimmedQuery, columns: tileColumns,
                                  pinnedBest: ranking.pinnedBest, pinnedRelevantKeys: ranking.relevantKeys)
         return SearchAllTiles(page: page, query: trimmedQuery, results: r, memories: memories,
-                              providerName: providerName, width: width, columns: tileColumns,
+                              width: width, columns: tileColumns,
                               scheme: scheme, actions: tileActions(r), gate: switchGate)
     }
 

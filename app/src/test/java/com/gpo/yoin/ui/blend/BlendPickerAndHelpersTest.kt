@@ -20,6 +20,7 @@ import com.gpo.yoin.data.source.MusicSource
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -86,6 +87,18 @@ class BlendPickerAndHelpersTest {
     fun tearDown() {
         db.close()
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun should_findAPlaylistByNameAndOwner_whateverTheAccents_when_filteringThePicker() {
+        fun item(id: String, name: String, owner: String) = BlendPickerPlaylistItem(
+            Playlist(MediaId(MediaId.PROVIDER_SPOTIFY, id), name, owner, coverArt = null, songCount = null, durationSec = null),
+            coverUrl = null,
+        )
+        val rows = listOf(item("a", "Beyoncé Best", "Ann"), item("b", "Road Trip", "Ann"))
+        assertEquals(listOf(rows[0]), filterPickerPlaylists(rows, "beyonce ann"))
+        assertEquals(rows, filterPickerPlaylists(rows, " ann"))
+        assertEquals(rows, filterPickerPlaylists(rows, " "))
     }
 
     @Test
@@ -209,6 +222,40 @@ class BlendPickerAndHelpersTest {
         advanceUntilIdle()
         assertEquals(listOf(navidromeProfile.id to navTrack.id.toString()), addedTracks)
         assertTrue(trackPickerKey(navidromeProfile.id, navTrack.id) in controller.state.value.addedKeys)
+        controllerScope.cancel()
+    }
+
+    @Test
+    fun should_offerRetry_when_theServiceFailsASongSearch() = runTest(mainDispatcher) {
+        val library = mockk<MusicLibrary>()
+        coEvery { library.searchLibrary(any()) } returns SearchResults()
+        coEvery { library.search(any()) } throws IOException("unreachable")
+        val source = mockk<MusicSource>()
+        every { source.library() } returns library
+        every { source.capabilities } returns emptySet()
+        val controllerScope = CoroutineScope(SupervisorJob() + mainDispatcher)
+        val controller = BlendPickerController(
+            scope = controllerScope,
+            profilesFlow = MutableStateFlow(listOf(navidromeProfile)),
+            activeProfileId = { navidromeProfile.id },
+            withSourceFor = { _, block ->
+                block(source)
+                true
+            },
+            onAddTrack = { _, _ -> error("not used") },
+            onAddPlaylist = { _, _ -> error("not used") },
+            searchDebounceMs = 0L,
+        )
+        controller.selectTab(BlendPickerTab.SONGS)
+        controller.updateQuery("night")
+        advanceUntilIdle()
+        assertTrue(controller.state.value.loadError)
+        assertFalse(controller.state.value.isLoading)
+
+        coEvery { library.search(any()) } returns SearchResults()
+        controller.retry()
+        advanceUntilIdle()
+        assertFalse(controller.state.value.loadError)
         controllerScope.cancel()
     }
 

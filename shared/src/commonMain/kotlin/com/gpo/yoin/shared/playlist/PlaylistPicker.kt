@@ -1,5 +1,8 @@
 package com.gpo.yoin.shared.playlist
 
+import com.gpo.yoin.shared.search.SearchQuery
+import com.gpo.yoin.shared.search.holds
+
 /**
  * The rules of "Add to playlist" (Spotify's "Saved in" sheet), shared so the apps agree: Android's
  * `PlaylistPickerSheet` and the Mac's `PlaylistPopover` (desktopApp, `shell/PlaylistPopover.kt`) stage
@@ -47,11 +50,10 @@ object PlaylistPickerOrder {
     /** Whether Recent can mean anything: some playlist has a time. Otherwise it is library order. */
     fun hasTimes(playlists: List<PickerPlaylist>): Boolean = playlists.any { it.updatedAtMs != null }
 
-    /** Case-blind substring match, as the Mac's popover filters. A blank query matches everything. */
-    fun matches(name: String, query: String): Boolean {
-        val q = query.trim()
-        return q.isEmpty() || name.contains(q, ignoreCase = true)
-    }
+    /** Whether [name] holds every word of [query], as Library search reads a row. A blank query matches everything. */
+    fun matches(name: String, query: String): Boolean = matches(name, SearchQuery(query))
+
+    internal fun matches(name: String, typed: SearchQuery): Boolean = typed.isBlank || typed.holds(name)
 }
 
 /**
@@ -135,7 +137,8 @@ data class PlaylistPicks(
     /** The sheet's rows for [sorted] (already in the chosen order) and [query]. */
     fun sections(sorted: List<PickerPlaylist>, query: String): PickerSections {
         if (query.isNotBlank()) {
-            return PickerSections(emptyList(), sorted.filter { PlaylistPickerOrder.matches(it.name, query) }.map { it.id })
+            val typed = SearchQuery(query)
+            return PickerSections(emptyList(), sorted.filter { PlaylistPickerOrder.matches(it.name, typed) }.map { it.id })
         }
         val (saved, rest) = sorted.partition { holding[it.id] == true }
         return PickerSections(saved.map { it.id }, rest.map { it.id })

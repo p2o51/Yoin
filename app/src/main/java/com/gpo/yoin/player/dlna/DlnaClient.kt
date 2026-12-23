@@ -11,9 +11,11 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 internal class DlnaClient(
+    // No redirects: a renderer could pass the stream URL, and the token in it, on to another host.
     private val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(4, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS)
-        .callTimeout(8, TimeUnit.SECONDS).retryOnConnectionFailure(false).build()
+        .callTimeout(8, TimeUnit.SECONDS).retryOnConnectionFailure(false)
+        .followRedirects(false).followSslRedirects(false).build()
 ) : DlnaTransport {
     suspend fun resolveCoordinator(device: DlnaDevice): DlnaDevice {
         val topology = device.zoneGroupTopology ?: return device

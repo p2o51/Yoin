@@ -595,7 +595,7 @@ struct SearchByLinkDemo: View {
                 } results: {
                     if resultsShown {
                         SearchAllTiles(page: memories.page(Self.results.names, query: Self.keyword, columns: 3),
-                                       query: Self.keyword, results: Self.results, memories: memories, providerName: nil,
+                                       query: Self.keyword, results: Self.results, memories: memories,
                                        width: DemoPhoneMetrics.screenWidth - 32, columns: 3, scheme: scheme,
                                        actions: SearchTileActions(onSong: { _ in }, onNote: { _, _, _ in },
                                                                   onAlbum: { _, _ in }, onLedgerAlbum: { _, _ in },

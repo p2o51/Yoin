@@ -72,8 +72,7 @@ final class PlaylistPickerSession: Identifiable {
 
     /// The staged new playlists the query matches.
     var creates: [String] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return picks.creates.filter { q.isEmpty || $0.localizedCaseInsensitiveContains(q) }
+        picks.creates.filter { PlaylistPickerOrder.shared.matches(name: $0, query: query) }
     }
 
     // MARK: Reading
