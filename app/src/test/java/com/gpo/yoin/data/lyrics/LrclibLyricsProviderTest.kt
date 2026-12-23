@@ -155,7 +155,7 @@ class LrclibLyricsProviderTest {
             ),
         )
 
-        val matches = provider.searchMultiple("Blinding Lights The Weeknd", artist = "", limit = 3)
+        val matches = provider.searchSongs("Blinding Lights The Weeknd", artist = "", limit = 3).map { it.match }
 
         assertEquals(listOf(SongMatch("9", "Blinding Lights", "The Weeknd")), matches)
         val url = server.takeRequest().requestUrl!!
