@@ -51,6 +51,12 @@ class RevealState internal constructor(
     // release and landing only, never per frame.
     private var _settleTarget by mutableStateOf<Float?>(null)
 
+    /**
+     * The scope of the screen that owns this reveal, for a release whose gesture may leave composition before the
+     * spring lands (another window form lays the page out anew). Null when the screen sets none.
+     */
+    internal var ownerScope: CoroutineScope? = null
+
     val fraction: Float get() = _fraction
 
     /** The endpoint a settle in flight is heading for (0f open, 1f closed), or null. */

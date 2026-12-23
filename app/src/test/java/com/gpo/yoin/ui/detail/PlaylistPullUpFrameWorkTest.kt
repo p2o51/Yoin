@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composer
 import androidx.compose.runtime.CompositionTracer
 import androidx.compose.runtime.InternalComposeTracingApi
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.component.rememberStagedReveal
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
@@ -56,6 +58,7 @@ class PlaylistPullUpFrameWorkTest {
     private val recomposed = mutableListOf<String>()
     private var tracing = false
     private var expanded by mutableStateOf(false)
+    private var landscape by mutableStateOf(false)
     private lateinit var reveal: RevealState
 
     @After
@@ -122,6 +125,19 @@ class PlaylistPullUpFrameWorkTest {
         assertEquals(1f, reveal.fraction, 0f)
     }
 
+    /** The window turns while the page is still flying: the other overview takes over and the page still lands. */
+    @Test
+    fun should_landOnTheList_when_theWindowTurnsRightAfterAThrow() {
+        show(songs = 30)
+        rule.onNodeWithTag(PAGE).performTouchInput { swipeUp(startY = 600f, endY = 420f, durationMillis = 80) }
+        frames(2)
+        assertTrue(expanded)
+        assertTrue("${reveal.fraction}", reveal.fraction > 0.05f && reveal.fraction < 0.95f)
+        rule.runOnIdle { landscape = true }
+        frames(80)
+        assertEquals(0f, reveal.fraction, 0f)
+    }
+
     private fun row(title: String): SemanticsNodeInteraction = rule.onNodeWithText(title, useUnmergedTree = true)
 
     private fun frames(count: Int) = repeat(count) {
@@ -171,16 +187,20 @@ class PlaylistPullUpFrameWorkTest {
                     DetailPullUpReconcile(reveal, expanded)
                     val staged = rememberStagedReveal("test")
                     Box(Modifier.fillMaxSize().testTag(PAGE)) {
-                        PlaylistPullUpOverview(
-                            content = content,
-                            sleeveReveal = rememberPlaylistSleeveReveal(staged),
-                            rowMarks = Marks,
-                            onSongClick = {},
-                            revealState = reveal,
-                            expanded = expanded,
-                            onExpandedCommit = { expanded = it },
-                            stagedReveal = staged,
-                        )
+                        // Portrait and landscape are two call sites on the page too.
+                        key(landscape) {
+                            PlaylistPullUpOverview(
+                                content = content,
+                                sleeveReveal = rememberPlaylistSleeveReveal(staged),
+                                rowMarks = Marks,
+                                onSongClick = {},
+                                revealState = reveal,
+                                expanded = expanded,
+                                onExpandedCommit = { expanded = it },
+                                stagedReveal = staged,
+                                landscape = landscape,
+                            )
+                        }
                     }
                 }
             }

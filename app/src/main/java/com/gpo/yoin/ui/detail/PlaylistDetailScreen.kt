@@ -242,7 +242,7 @@ fun PlaylistDetailScreen(
 
     // The pull-up lives here, not in the overview: the header's spectrum bar
     // follows it too. fraction 1 = hero, 0 = track list; `expanded` is the
-    // durable truth and DetailPullUpReconcile its only settle driver (see
+    // durable truth, and one spring at a time settles to it (see
     // DetailPullUpReshape).
     val revealState = rememberRevealState(initialFraction = 1f)
     var expanded by rememberSaveable(content?.playlistId) { mutableStateOf(false) }

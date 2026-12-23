@@ -2,7 +2,9 @@ package com.gpo.yoin.ui.detail
 
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -26,6 +28,7 @@ class DetailPullUpThrowTest {
     val rule = createComposeRule()
 
     private var expanded by mutableStateOf(false)
+    private var layout by mutableIntStateOf(0)
     private lateinit var reveal: RevealState
     private lateinit var gestures: DetailPullUpGestures
 
@@ -102,22 +105,62 @@ class DetailPullUpThrowTest {
         assertEquals(0f, reveal.fraction, 0f)
     }
 
+    @Test
+    fun should_land_when_theLayoutIsSwappedRightAfterARelease() {
+        show()
+        rule.runOnIdle {
+            reveal.dragBy(400f, TRAVEL)
+            gestures.commit(-3_000f)
+        }
+        swapLayoutMidFlight()
+        frames()
+        assertEquals(0f, reveal.fraction, 0f)
+        assertNull(reveal.settleTarget)
+    }
+
+    /** The bool doesn't change here, so nothing but the release's own spring can bring the page back. */
+    @Test
+    fun should_returnToTheHero_when_theLayoutIsSwappedDuringASnapBack() {
+        show()
+        rule.runOnIdle {
+            reveal.dragBy(400f, TRAVEL)
+            gestures.commit(0f)
+        }
+        assertFalse(expanded)
+        swapLayoutMidFlight()
+        frames()
+        assertEquals(1f, reveal.fraction, 0f)
+        assertNull(reveal.settleTarget)
+    }
+
+    /** Two frames into the settle the gesture's layout goes and another takes its place; the screen stays. */
+    private fun swapLayoutMidFlight() {
+        frames(2)
+        assertTrue("${reveal.fraction}", reveal.fraction > 0.05f && reveal.fraction < 0.95f)
+        val before = gestures
+        rule.runOnIdle { layout++ }
+        frames(1)
+        assertTrue(gestures !== before)
+    }
+
     private fun show(settle: Boolean = true) {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             reveal = rememberRevealState(initialFraction = 1f)
             DetailPullUpReconcile(reveal, expanded)
-            gestures = rememberDetailPullUpGestures(
-                revealState = reveal,
-                listState = rememberLazyListState(),
-                travelPx = remember { mutableFloatStateOf(TRAVEL) },
-                onExpandedCommit = { expanded = it },
-            )
+            key(layout) {
+                gestures = rememberDetailPullUpGestures(
+                    revealState = reveal,
+                    listState = rememberLazyListState(),
+                    travelPx = remember { mutableFloatStateOf(TRAVEL) },
+                    onExpandedCommit = { expanded = it },
+                )
+            }
         }
         if (settle) frames()
     }
 
-    private fun frames(): List<Float> = List(60) {
+    private fun frames(count: Int = 60): List<Float> = List(count) {
         rule.mainClock.advanceTimeByFrame()
         rule.waitForIdle()
         reveal.fraction

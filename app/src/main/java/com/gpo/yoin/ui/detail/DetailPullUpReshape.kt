@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.Stable
@@ -33,7 +34,9 @@ import kotlinx.coroutines.CoroutineScope
  * `launchAnimateTo` the chosen endpoint at the finger's speed, so the page is
  * thrown the rest of the way. [DetailPullUpReconcile] only starts a spring when
  * none is heading for the bool's endpoint (a tap, a restore); restarting the
- * release's would stop it dead for a frame. `launchAnimateTo` is settleJob-
+ * release's would stop it dead for a frame. Both run in the reconcile's scope,
+ * the screen's: a turned or resized window swaps the layout the gesture lives in,
+ * and the page must still land. `launchAnimateTo` is settleJob-
  * tracked, so a fresh drag cancels either. Never call `settle()` /
  * `animateTo()` here.
  *
@@ -63,6 +66,10 @@ internal fun chooseExpandedTarget(fraction: Float, rawVelocity: Float, travelPx:
 @Composable
 internal fun DetailPullUpReconcile(revealState: RevealState, expanded: Boolean) {
     val scope = rememberCoroutineScope()
+    DisposableEffect(revealState, scope) {
+        revealState.ownerScope = scope
+        onDispose { if (revealState.ownerScope === scope) revealState.ownerScope = null }
+    }
     LaunchedEffect(expanded) {
         val end = if (expanded) 0f else 1f
         if (revealState.settleTarget != end) revealState.launchAnimateTo(scope, end)
@@ -104,7 +111,7 @@ internal class DetailPullUpGestures(
         val travel = travelPx.floatValue
         onExpandedCommit.value(target)
         revealState.launchAnimateTo(
-            scope = scope,
+            scope = revealState.ownerScope ?: scope,
             target = if (target) 0f else 1f,
             initialVelocity = if (travel > 0f) velocity / travel else 0f,
         )
