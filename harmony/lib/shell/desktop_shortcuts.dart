@@ -367,11 +367,13 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
     }
   }
 
-  /// Its own page over whatever is up (Android openMemoryLedger); on top already, it stays.
+  /// Its own page over the one that is up (Android openMemoryLedger); that page already, it stays. The sheets and
+  /// dialogs above go first, as with the other Go keys: under one, the page would be opened a second time.
   void _openAllMemories() {
     final navigator = widget.navigator.currentState;
     if (navigator == null) return;
     _clearNowPlayingForPage();
+    navigator.popUntil((route) => route is! PopupRoute);
     if (_topRouteName(navigator) == MemoryLedgerScreen.routeName) return;
     ref.read(homeEditProvider.notifier).exit();
     MemoryLedgerScreen.open(navigator.context);

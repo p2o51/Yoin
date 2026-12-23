@@ -86,6 +86,20 @@ void main() {
     await finishDesktopApp(tester, app);
   });
 
+  testWidgets('should_goBackToAllMemories_when_ctrlFourPressedOverASheetAboveIt', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    await _keys(tester, [_ctrl], LogicalKeyboardKey.digit4);
+    await _keys(tester, [_ctrl, _alt], LogicalKeyboardKey.keyU);
+    expect(find.byType(QueueSheet), findsOneWidget);
+    await _keys(tester, [_ctrl], LogicalKeyboardKey.digit4);
+    expect(find.byType(MemoryLedgerScreen, skipOffstage: false), findsOneWidget);
+    expect(find.byType(QueueSheet, skipOffstage: false), findsNothing);
+    // The queue's key opens it again: the shell knows its sheet has gone.
+    await _keys(tester, [_ctrl, _alt], LogicalKeyboardKey.keyU);
+    expect(find.byType(QueueSheet), findsOneWidget);
+    await finishDesktopApp(tester, app);
+  });
+
   testWidgets('should_leaveTheKeysToTheField_when_typing', (tester) async {
     final engine = _VolumeEngine();
     final app = await pumpDesktopApp(tester, engine: engine);
