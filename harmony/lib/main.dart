@@ -24,7 +24,7 @@ import 'neodb/neodb_providers.dart';
 import 'nowplaying/haptics.dart';
 import 'nowplaying/lyrics_prefetch.dart';
 import 'offline/offline_providers.dart';
-import 'platform/input/wheel_glide.dart';
+import 'platform/input/yoin_binding.dart';
 import 'platform/motion/system_motion.dart';
 import 'platform/playback/channel_playback_engine.dart';
 import 'platform/posture/display_posture.dart';

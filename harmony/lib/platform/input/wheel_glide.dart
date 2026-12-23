@@ -4,33 +4,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-/// The app's binding: a mouse wheel scrolls as a glide ([WheelGlide]).
-class YoinBinding extends WidgetsFlutterBinding {
-  static YoinBinding? _instance;
-
-  static WidgetsBinding ensureInitialized() {
-    if (_instance == null) YoinBinding();
-    return WidgetsBinding.instance;
-  }
-
-  late final WheelGlide _wheel = WheelGlide(
-    deliver: super.handlePointerEvent,
-    onFrame: (callback) => scheduleFrameCallback(callback),
-    reduceMotion: () => platformDispatcher.accessibilityFeatures.disableAnimations,
-  );
-
-  @override
-  void initInstances() {
-    super.initInstances();
-    _instance = this;
-  }
-
-  @override
-  void handlePointerEvent(PointerEvent event) {
-    if (!_wheel.take(event)) super.handlePointerEvent(event);
-  }
-}
-
 /// Turns a mouse wheel's notches into a glide. A notch comes as one large step (some 60 dp), which Flutter scrolls
 /// in a single frame: on a computer every list and page jumped from place to place. Here the step is handed on over
 /// the next frames, on a critically damped spring, so whatever is under the pointer scrolls there; another notch
