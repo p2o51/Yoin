@@ -257,6 +257,10 @@ class _RenderMasonry extends RenderBox
   void paint(PaintingContext context, Offset offset) => defaultPaint(context, offset);
 }
 
+/// The width a kept picture is read at to fill [pixels]: in steps, so a column that slides wider reads it again
+/// once or twice and not on every frame.
+int inboxDecodeWidth(double pixels) => math.max(1, (pixels / 240).ceil()) * 240;
+
 /// 什么都可以丢进来: the drop area on top of the Inbox, in place of the "+". 粘贴 the system Paste button where there
 /// is one (a picture kept, else the text into the sheet), else the sheet's paste;
 /// 选图片 the photo picker, 更多方式 the whole sheet (scan, search, a link typed in).
@@ -490,7 +494,8 @@ class InboxImagePiece extends StatelessWidget {
                                 File(image.filePath),
                                 fit: BoxFit.cover,
                                 alignment: Alignment.topCenter,
-                                cacheWidth: math.max(1, (c.maxWidth * MediaQuery.devicePixelRatioOf(context)).round()),
+                                cacheWidth: inboxDecodeWidth(c.maxWidth * MediaQuery.devicePixelRatioOf(context)),
+                                gaplessPlayback: true,
                                 errorBuilder: (_, _, _) => Icon(YoinSymbols.image, color: colors.onSurfaceVariant),
                               ),
                             ),

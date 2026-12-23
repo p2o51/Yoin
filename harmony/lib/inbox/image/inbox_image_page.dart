@@ -51,6 +51,7 @@ import '../inbox_actions.dart';
 import '../inbox_pane.dart';
 import '../inbox_strings.dart';
 import 'inbox_image_strings.dart';
+import 'inbox_scrapbook.dart' show inboxDecodeWidth;
 
 /// Opens [entryId]'s picture.
 void openInboxImage(BuildContext context, String entryId) =>
@@ -810,7 +811,8 @@ class _PictureWithLines extends StatelessWidget {
                     File(image.filePath),
                     fit: BoxFit.cover,
                     alignment: Alignment.topCenter,
-                    cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2400),
+                    cacheWidth: inboxDecodeWidth(width * MediaQuery.devicePixelRatioOf(context)).clamp(1, 2400),
+                    gaplessPlayback: true,
                     errorBuilder: (_, _, _) => Icon(YoinSymbols.image, color: colors.onSurfaceVariant),
                   ),
                 ),

@@ -186,7 +186,7 @@ class _LibraryCollectionViewState extends ConsumerState<LibraryCollectionView> w
     final newKeys = {for (final c in widget.model.cells) c.key};
     final oldCells = {for (final c in old.model.cells) c.key: c};
     const head = LibraryHeadCell();
-    final glide = <String, Offset>{};
+    final glide = <String, Rect>{};
     final stay = <String>{head.key};
     final leaving = <String, Rect>{};
     for (final MapEntry(:key, :value) in shown.entries) {
@@ -200,7 +200,7 @@ class _LibraryCollectionViewState extends ConsumerState<LibraryCollectionView> w
       } else if (reduce) {
         stay.add(key);
       } else {
-        glide[key] = value.topLeft;
+        glide[key] = value;
       }
     }
     final env = geometry.env;
@@ -214,7 +214,8 @@ class _LibraryCollectionViewState extends ConsumerState<LibraryCollectionView> w
             builder: (context) => _cellBody(context, cell, env, oldTab, old.state, progress),
           ),
     ];
-    _motion.begin(glideFrom: glide, stay: stay);
+    // Grid to list and back, the cells resize themselves on [_morph].
+    _motion.begin(glideFrom: glide, stay: stay, resize: !layoutChanged);
   }
 
   static bool _sameKeys(List<LibraryCell> a, List<LibraryCell> b) {
@@ -559,8 +560,12 @@ class LibraryCollectionMotion {
   final SpringValue fade;
 
   final Map<String, RenderLibraryFlipCell> _live = {};
-  Map<String, Offset> _from = const {};
-  final Map<String, Offset> _delta = {};
+  Map<String, Rect> _from = const {};
+
+  /// Each gliding cell's way to its new place: how far off it started, and how large against its new size (a view
+  /// with fewer columns has larger cells).
+  final Map<String, ({Offset shift, double scale})> _delta = {};
+  bool _resize = false;
   Set<String> _stay = const {};
   bool _active = false;
 
@@ -570,12 +575,13 @@ class LibraryCollectionMotion {
   /// Where each cell on screen shows now (global), as it is drawn: mid-glide, where the glide has it.
   Map<String, Rect> snapshot() => {
     for (final MapEntry(:key, :value) in _live.entries)
-      if (value.attached && value.hasSize) key: (value.localToGlobal(Offset.zero) + value.visualOffset) & value.size,
+      if (value.attached && value.hasSize)
+        key: (value.localToGlobal(Offset.zero) + _poseOf(value).shift) & (value.size * _poseOf(value).scale),
   };
 
-  /// Starts a switch: the cells in [glideFrom] glide from those global places, [stay] stay as they are,
-  /// every other cell drawn fades in.
-  void begin({required Map<String, Offset> glideFrom, required Set<String> stay}) {
+  /// Starts a switch: the cells in [glideFrom] glide from those global places (and with [resize] from those sizes),
+  /// [stay] stay as they are, every other cell drawn fades in.
+  void begin({required Map<String, Rect> glideFrom, required Set<String> stay, required bool resize}) {
     // Snapping settles the springs (and their status listeners) first; the switch starts after.
     place.snapTo(0);
     fade.snapTo(0);
@@ -584,6 +590,7 @@ class LibraryCollectionMotion {
     _from = Map.of(glideFrom);
     _delta.clear();
     _stay = stay;
+    _resize = resize;
     _active = true;
     for (final cell in _live.values) {
       cell.markNeedsPaint();
@@ -597,17 +604,23 @@ class LibraryCollectionMotion {
     _delta.clear();
   }
 
-  /// How far from its laid-out place [cell] draws now.
-  Offset _offsetOf(RenderLibraryFlipCell cell) {
-    if (!_active || _stay.contains(cell.cellKey)) return Offset.zero;
+  static const _atRest = (shift: Offset.zero, scale: 1.0);
+
+  /// How far from its laid-out place [cell] draws now, and how large against its laid-out size.
+  ({Offset shift, double scale}) _poseOf(RenderLibraryFlipCell cell) {
+    if (!_active || _stay.contains(cell.cellKey)) return _atRest;
     var delta = _delta[cell.cellKey];
     if (delta == null) {
       final from = _from.remove(cell.cellKey);
-      if (from == null || !cell.attached) return Offset.zero;
-      delta = from - cell.localToGlobal(Offset.zero);
+      if (from == null || !cell.attached) return _atRest;
+      delta = (
+        shift: from.topLeft - cell.localToGlobal(Offset.zero),
+        scale: _resize && cell.size.width > 0 ? from.width / cell.size.width : 1.0,
+      );
       _delta[cell.cellKey] = delta;
     }
-    return delta * (1 - place.value);
+    final left = 1 - place.value;
+    return (shift: delta.shift * left, scale: math.max(0.01, 1 + (delta.scale - 1) * left));
   }
 
   /// How opaque [cell] draws now: new to the screen, it fades in.
@@ -663,8 +676,6 @@ class RenderLibraryFlipCell extends RenderProxyBox {
     if (attached) _motion._live[_cellKey] = this;
   }
 
-  Offset get visualOffset => _motion._offsetOf(this);
-
   void _attachTo(LibraryCollectionMotion m) {
     m._live[_cellKey] = this;
     m.place.animation.addListener(markNeedsPaint);
@@ -693,9 +704,17 @@ class RenderLibraryFlipCell extends RenderProxyBox {
   void paint(PaintingContext context, Offset offset) {
     final child = this.child;
     if (child == null) return;
-    final at = offset + _motion._offsetOf(this);
+    final pose = _motion._poseOf(this);
+    final at = offset + pose.shift;
     final opacity = _motion._opacityOf(this);
-    if (opacity >= 1) {
+    if (pose.scale != 1) {
+      context.pushTransform(
+        needsCompositing,
+        at,
+        Matrix4.diagonal3Values(pose.scale, pose.scale, 1),
+        (context, offset) => context.paintChild(child, offset),
+      );
+    } else if (opacity >= 1) {
       context.paintChild(child, at);
     } else if (opacity > 0) {
       context.pushOpacity(at, (opacity * 255).round(), (context, offset) => context.paintChild(child, offset));
@@ -704,18 +723,21 @@ class RenderLibraryFlipCell extends RenderProxyBox {
 
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
-    final shift = _motion._offsetOf(this);
-    return result.addWithPaintOffset(
-      offset: shift,
+    return result.addWithPaintTransform(
+      transform: _poseTransform,
       position: position,
       hitTest: (result, position) => super.hitTestChildren(result, position: position),
     );
   }
 
+  Matrix4 get _poseTransform {
+    final (:shift, :scale) = _motion._poseOf(this);
+    return Matrix4.diagonal3Values(scale, scale, 1)..setTranslationRaw(shift.dx, shift.dy, 0);
+  }
+
   @override
   void applyPaintTransform(RenderBox child, Matrix4 transform) {
-    final shift = _motion._offsetOf(this);
-    transform.multiply(Matrix4.translationValues(shift.dx, shift.dy, 0));
+    transform.multiply(_poseTransform);
   }
 }
 
