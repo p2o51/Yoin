@@ -213,6 +213,18 @@ class SearchCoreTest {
         assertEquals(listOf(false, true, false), rows.map { it.wideAtEnd })
     }
 
+    /** The rows of [singles] numbered results and one note, read as the page is; the note itself left out. */
+    private fun packedOrder(singles: Int, columns: Int, maxRows: Int): List<Int> =
+        packSearchTiles((1..singles).toList() + 0, columns, maxRows) { it == 0 }.flatMap { it.tiles }.filter { it != 0 }
+
+    @Test
+    fun should_keepTheResultsInOrder_when_aNoteSitsAmongThem() {
+        assertEquals((1..12).toList(), packedOrder(singles = 12, columns = 3, maxRows = 0))
+        // What the page has no room for is the end of the list, not its middle.
+        assertEquals((1..10).toList(), packedOrder(singles = 20, columns = 3, maxRows = 4))
+        assertEquals((1..18).toList(), packedOrder(singles = 30, columns = 5, maxRows = 4))
+    }
+
     @Test
     fun should_offerPlaylistsOnlyWhereTheyCanBeSearched() {
         assertFalse(SearchFilter.Playlists in searchFilters(canSearchPlaylists = false, canReadPlaylists = true, savedLibrary = false))

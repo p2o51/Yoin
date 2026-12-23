@@ -457,8 +457,9 @@ final class _BestName {
 /// singles; the 1×2 rows are spread between rows of singles rather than
 /// stacked, and alternate sides. A full row of singles leads when there is
 /// one (names rank above notes); a short one goes last, so no row in the
-/// middle has a hole. At most [maxRows] rows and [maxWide] 1×2s (0 = no
-/// limit); a 1×2 over the limit is left out, as is what doesn't fit.
+/// middle has a hole. Singles keep their order down the page. At most
+/// [maxRows] rows and [maxWide] 1×2s (0 = no limit); a 1×2 over the limit is
+/// left out, as is what doesn't fit.
 List<PackedTileRow<T>> packSearchTiles<T>(
   List<T> tiles,
   int columns, {
@@ -476,11 +477,7 @@ List<PackedTileRow<T>> packSearchTiles<T>(
   final restN = singles.length - pairN;
   var singleRows = (restN + cols - 1) ~/ cols;
   final leadSingle = restN >= cols;
-  // Leading full rows take the best singles; otherwise the best ride beside the 1×2s.
-  final rest = leadSingle ? singles.take(restN).toList() : singles.skip(pairN).toList();
-  final pairs = leadSingle ? singles.skip(restN).toList() : singles.take(pairN).toList();
-  var restAt = 0;
-  var pairAt = 0;
+  var singleAt = 0;
   final plan = <bool>[]; // true = a 1×2 row
   var w = wides.length;
   if (leadSingle && singleRows > 0) {
@@ -504,15 +501,15 @@ List<PackedTileRow<T>> packSearchTiles<T>(
     if (maxRows > 0 && rows.length >= maxRows) break;
     if (wideRow) {
       final row = <T>[wides[nextWide++]];
-      for (var k = 0; k < perWide && pairAt < pairs.length; k++) {
-        row.add(pairs[pairAt++]);
+      for (var k = 0; k < perWide && singleAt < singles.length; k++) {
+        row.add(singles[singleAt++]);
       }
       rows.add(PackedTileRow(row, wideAtEnd: side % 2 == 1));
       side++;
     } else {
       final row = <T>[];
-      for (var k = 0; k < cols && restAt < rest.length; k++) {
-        row.add(rest[restAt++]);
+      for (var k = 0; k < cols && singleAt < singles.length; k++) {
+        row.add(singles[singleAt++]);
       }
       rows.add(PackedTileRow(row));
     }

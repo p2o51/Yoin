@@ -434,7 +434,7 @@ page ⟂ 夏 ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Albums ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 4
     tiles ⟂ [album:subsonic:al-1, album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9, album:subsonic:al-6, album:subsonic:al-7, album:subsonic:al-1, album:applemusic:1440, memory:p-apple|applemusic|1440]
     row ⟂ false ⟂ [album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9]
-    row ⟂ false ⟂ [album:subsonic:al-1[w], album:applemusic:1440]
+    row ⟂ false ⟂ [album:subsonic:al-1[w], album:subsonic:al-6]
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-1, title=夏の終わり, albumScore=8.5, lastAt=104, mark=LedgerMark(kind=AlbumRating, score=8.5, noteCount=2)), hit=MemorySearchHit(album=MemoryLedgerAlbum(profileId=p-sub, provider=subsonic, albumId=al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, coverKey=c-1), field=Title, entryId=title:a1, fragment=SearchFragment(text=夏の終わり, highlight=0..0), score=SearchScore(tier=Primary, strength=Prefix), title=夏の終わり, albumScore=8.5, lastAt=90, isOtherAccount=false, mark=LedgerMark(kind=AlbumRating, score=8.5, noteCount=2)), score=SearchScore(tier=Primary, strength=Prefix))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-2, name=Homogenic, artist=Björk, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-2, title=Icelandic winter, albumScore=null, lastAt=42, mark=LedgerMark(kind=TrackAverage, score=8.0, noteCount=1)), hit=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-4, name=The Dark Side of the Moon, artist=Pink Floyd, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-4, title=Moon days, albumScore=10.0, lastAt=30, mark=LedgerMark(kind=AlbumRating, score=10.0, noteCount=0)), hit=null, score=SearchScore(tier=Incidental, strength=None))
@@ -548,8 +548,8 @@ page ⟂ summer ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 0
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7]
     row ⟂ false ⟂ [song:subsonic:tr-1, song:subsonic:tr-3, song:subsonic:tr-4]
-    row ⟂ false ⟂ [song:subsonic:tr-2[w], song:subsonic:tr-7]
-    row ⟂ false ⟂ [song:subsonic:tr-5, song:subsonic:tr-6]
+    row ⟂ false ⟂ [song:subsonic:tr-2[w], song:subsonic:tr-5]
+    row ⟂ false ⟂ [song:subsonic:tr-6, song:subsonic:tr-7]
     tile ⟂ Song(track=Track(id=subsonic:tr-1, title=晴天, artist=周杰伦, artistId=null, album=叶惠美, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=NoteSearchHit(entryId=song-note:3, profileId=p-sub, provider=subsonic, songId=tr-2, trackTitle=Summer Nights, album=null, positionMs=12000, fragment=SearchFragment(text=summer again, louder, highlight=0..5), score=SearchScore(tier=Body, strength=Prefix), at=102, isOtherAccount=false), score=SearchScore(tier=Primary, strength=Prefix))
     tile ⟂ Song(track=Track(id=subsonic:tr-3, title=雨とカプチーノ, artist=ヨルシカ, artistId=null, album=エルマ, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
@@ -591,7 +591,7 @@ page ⟂ summer ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 2
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7]
     row ⟂ false ⟂ [song:subsonic:tr-1, song:subsonic:tr-3, song:subsonic:tr-4]
-    row ⟂ false ⟂ [song:subsonic:tr-2[w], song:subsonic:tr-7]
+    row ⟂ false ⟂ [song:subsonic:tr-2[w], song:subsonic:tr-5]
     tile ⟂ Song(track=Track(id=subsonic:tr-1, title=晴天, artist=周杰伦, artistId=null, album=叶惠美, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=NoteSearchHit(entryId=song-note:3, profileId=p-sub, provider=subsonic, songId=tr-2, trackTitle=Summer Nights, album=null, positionMs=12000, fragment=SearchFragment(text=summer again, louder, highlight=0..5), score=SearchScore(tier=Body, strength=Prefix), at=102, isOtherAccount=false), score=SearchScore(tier=Primary, strength=Prefix))
     tile ⟂ Song(track=Track(id=subsonic:tr-3, title=雨とカプチーノ, artist=ヨルシカ, artistId=null, album=エルマ, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
@@ -602,7 +602,7 @@ page ⟂ summer ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Albums ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 5
     tiles ⟂ [album:subsonic:al-1, album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9, album:subsonic:al-6, album:subsonic:al-7, album:subsonic:al-1, album:applemusic:1440, memory:p-apple|applemusic|1440, memory:p-spot|spotify|sp-5]
     row ⟂ false ⟂ [album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-6]
-    row ⟂ false ⟂ [album:subsonic:al-1[w], album:applemusic:1440]
+    row ⟂ false ⟂ [album:subsonic:al-1[w], album:subsonic:al-7]
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-1, title=夏の終わり, albumScore=8.5, lastAt=104, mark=LedgerMark(kind=AlbumRating, score=8.5, noteCount=2)), hit=MemorySearchHit(album=MemoryLedgerAlbum(profileId=p-sub, provider=subsonic, albumId=al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, coverKey=c-1), field=AlbumNote, entryId=album-note:a1-1, fragment=SearchFragment(text=…ong the river until the summer rain found me 🌧️ and then the night went on the…, highlight=25..30), score=SearchScore(tier=Body, strength=WordPrefix), title=夏の終わり, albumScore=8.5, lastAt=90, isOtherAccount=false, mark=LedgerMark(kind=AlbumRating, score=8.5, noteCount=2)), score=SearchScore(tier=Body, strength=WordPrefix))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-2, name=Homogenic, artist=Björk, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-2, title=Icelandic winter, albumScore=null, lastAt=42, mark=LedgerMark(kind=TrackAverage, score=8.0, noteCount=1)), hit=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-4, name=The Dark Side of the Moon, artist=Pink Floyd, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-4, title=Moon days, albumScore=10.0, lastAt=30, mark=LedgerMark(kind=AlbumRating, score=10.0, noteCount=0)), hit=null, score=SearchScore(tier=Incidental, strength=None))
@@ -631,8 +631,8 @@ page ⟂ summer ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 0
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7]
     row ⟂ false ⟂ [song:subsonic:tr-1, song:subsonic:tr-3, song:subsonic:tr-4]
-    row ⟂ false ⟂ [song:subsonic:tr-2[w], song:subsonic:tr-7]
-    row ⟂ false ⟂ [song:subsonic:tr-5, song:subsonic:tr-6]
+    row ⟂ false ⟂ [song:subsonic:tr-2[w], song:subsonic:tr-5]
+    row ⟂ false ⟂ [song:subsonic:tr-6, song:subsonic:tr-7]
     tile ⟂ Song(track=Track(id=subsonic:tr-1, title=晴天, artist=周杰伦, artistId=null, album=叶惠美, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=NoteSearchHit(entryId=song-note:3, profileId=p-sub, provider=subsonic, songId=tr-2, trackTitle=Summer Nights, album=null, positionMs=12000, fragment=SearchFragment(text=summer again, louder, highlight=0..5), score=SearchScore(tier=Body, strength=Prefix), at=102, isOtherAccount=false), score=SearchScore(tier=Primary, strength=Prefix))
     tile ⟂ Song(track=Track(id=subsonic:tr-3, title=雨とカプチーノ, artist=ヨルシカ, artistId=null, album=エルマ, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
@@ -723,8 +723,8 @@ page ⟂ summer ⟂ p-apple ⟂ 4 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 0
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7, note:song-note:3]
     row ⟂ false ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4]
-    row ⟂ false ⟂ [note:song-note:3[w], song:subsonic:tr-6, song:subsonic:tr-7]
-    row ⟂ false ⟂ [song:subsonic:tr-5]
+    row ⟂ false ⟂ [note:song-note:3[w], song:subsonic:tr-5, song:subsonic:tr-6]
+    row ⟂ false ⟂ [song:subsonic:tr-7]
     tile ⟂ Song(track=Track(id=subsonic:tr-1, title=晴天, artist=周杰伦, artistId=null, album=叶惠美, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Primary, strength=Prefix))
     tile ⟂ Song(track=Track(id=subsonic:tr-3, title=雨とカプチーノ, artist=ヨルシカ, artistId=null, album=エルマ, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
@@ -768,7 +768,7 @@ page ⟂ summer ⟂ p-apple ⟂ 4 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 1
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7, note:song-note:3]
     row ⟂ false ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4]
-    row ⟂ false ⟂ [note:song-note:3[w], song:subsonic:tr-6, song:subsonic:tr-7]
+    row ⟂ false ⟂ [note:song-note:3[w], song:subsonic:tr-5, song:subsonic:tr-6]
     tile ⟂ Song(track=Track(id=subsonic:tr-1, title=晴天, artist=周杰伦, artistId=null, album=叶惠美, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Primary, strength=Prefix))
     tile ⟂ Song(track=Track(id=subsonic:tr-3, title=雨とカプチーノ, artist=ヨルシカ, artistId=null, album=エルマ, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
@@ -780,7 +780,7 @@ page ⟂ summer ⟂ p-apple ⟂ 4 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Albums ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 4
     tiles ⟂ [album:subsonic:al-1, album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9, album:subsonic:al-6, album:subsonic:al-7, album:subsonic:al-1, album:applemusic:1440, memory:p-sub|subsonic|al-9, memory:p-sub|subsonic|al-1, memory:p-spot|spotify|sp-5]
     row ⟂ false ⟂ [album:subsonic:al-1, album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9]
-    row ⟂ false ⟂ [album:applemusic:1440[w], album:subsonic:al-7, album:subsonic:al-1]
+    row ⟂ false ⟂ [album:applemusic:1440[w], album:subsonic:al-6, album:subsonic:al-7]
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=null, hit=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-2, name=Homogenic, artist=Björk, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=null, hit=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-4, name=The Dark Side of the Moon, artist=Pink Floyd, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=null, hit=null, score=SearchScore(tier=Incidental, strength=None))
@@ -810,8 +810,8 @@ page ⟂ summer ⟂ p-apple ⟂ 4 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 0
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7, note:song-note:3]
     row ⟂ false ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4]
-    row ⟂ false ⟂ [note:song-note:3[w], song:subsonic:tr-6, song:subsonic:tr-7]
-    row ⟂ false ⟂ [song:subsonic:tr-5]
+    row ⟂ false ⟂ [note:song-note:3[w], song:subsonic:tr-5, song:subsonic:tr-6]
+    row ⟂ false ⟂ [song:subsonic:tr-7]
     tile ⟂ Song(track=Track(id=subsonic:tr-1, title=晴天, artist=周杰伦, artistId=null, album=叶惠美, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Primary, strength=Prefix))
     tile ⟂ Song(track=Track(id=subsonic:tr-3, title=雨とカプチーノ, artist=ヨルシカ, artistId=null, album=エルマ, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
@@ -903,9 +903,9 @@ page ⟂ 雨 ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 0
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7, note:song-note:4]
     row ⟂ false ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-4]
-    row ⟂ false ⟂ [song:subsonic:tr-3[w], song:subsonic:tr-6]
-    row ⟂ true ⟂ [note:song-note:4[w], song:subsonic:tr-7]
-    row ⟂ false ⟂ [song:subsonic:tr-5]
+    row ⟂ false ⟂ [song:subsonic:tr-3[w], song:subsonic:tr-5]
+    row ⟂ true ⟂ [note:song-note:4[w], song:subsonic:tr-6]
+    row ⟂ false ⟂ [song:subsonic:tr-7]
     tile ⟂ Song(track=Track(id=subsonic:tr-1, title=晴天, artist=周杰伦, artistId=null, album=叶惠美, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-3, title=雨とカプチーノ, artist=ヨルシカ, artistId=null, album=エルマ, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=NoteSearchHit(entryId=song-note:5, profileId=p-sub, provider=subsonic, songId=tr-3, trackTitle=雨とカプチーノ, album=MemoryLedgerAlbum(profileId=p-sub, provider=subsonic, albumId=al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, coverKey=c-1), positionMs=61500, fragment=SearchFragment(text=雨の音が好き とても, highlight=0..0), score=SearchScore(tier=Body, strength=Prefix), at=104, isOtherAccount=false), score=SearchScore(tier=Primary, strength=Prefix))
@@ -947,7 +947,7 @@ page ⟂ 雨 ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 3
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7, note:song-note:4]
     row ⟂ false ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-4]
-    row ⟂ false ⟂ [song:subsonic:tr-3[w], song:subsonic:tr-7]
+    row ⟂ false ⟂ [song:subsonic:tr-3[w], song:subsonic:tr-5]
     tile ⟂ Song(track=Track(id=subsonic:tr-1, title=晴天, artist=周杰伦, artistId=null, album=叶惠美, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-3, title=雨とカプチーノ, artist=ヨルシカ, artistId=null, album=エルマ, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=NoteSearchHit(entryId=song-note:5, profileId=p-sub, provider=subsonic, songId=tr-3, trackTitle=雨とカプチーノ, album=MemoryLedgerAlbum(profileId=p-sub, provider=subsonic, albumId=al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, coverKey=c-1), positionMs=61500, fragment=SearchFragment(text=雨の音が好き とても, highlight=0..0), score=SearchScore(tier=Body, strength=Prefix), at=104, isOtherAccount=false), score=SearchScore(tier=Primary, strength=Prefix))
@@ -959,7 +959,7 @@ page ⟂ 雨 ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Albums ⟂ SearchScore(tier=Body, strength=Prefix) ⟂ 4
     tiles ⟂ [album:subsonic:al-1, album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9, album:subsonic:al-6, album:subsonic:al-7, album:subsonic:al-1, album:applemusic:1440, memory:p-apple|applemusic|1440]
     row ⟂ false ⟂ [album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9]
-    row ⟂ false ⟂ [album:subsonic:al-1[w], album:applemusic:1440]
+    row ⟂ false ⟂ [album:subsonic:al-1[w], album:subsonic:al-6]
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-1, title=夏の終わり, albumScore=8.5, lastAt=104, mark=LedgerMark(kind=AlbumRating, score=8.5, noteCount=2)), hit=MemorySearchHit(album=MemoryLedgerAlbum(profileId=p-sub, provider=subsonic, albumId=al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, coverKey=c-1), field=Review, entryId=review:a1, fragment=SearchFragment(text=夏が来るたびに思い出す。雨の日も, highlight=12..12), score=SearchScore(tier=Body, strength=WordPrefix), title=夏の終わり, albumScore=8.5, lastAt=90, isOtherAccount=false, mark=LedgerMark(kind=AlbumRating, score=8.5, noteCount=2)), score=SearchScore(tier=Body, strength=WordPrefix))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-2, name=Homogenic, artist=Björk, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-2, title=Icelandic winter, albumScore=null, lastAt=42, mark=LedgerMark(kind=TrackAverage, score=8.0, noteCount=1)), hit=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-4, name=The Dark Side of the Moon, artist=Pink Floyd, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-4, title=Moon days, albumScore=10.0, lastAt=30, mark=LedgerMark(kind=AlbumRating, score=10.0, noteCount=0)), hit=null, score=SearchScore(tier=Incidental, strength=None))
@@ -987,9 +987,9 @@ page ⟂ 雨 ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 0
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7, note:song-note:4]
     row ⟂ false ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-4]
-    row ⟂ false ⟂ [song:subsonic:tr-3[w], song:subsonic:tr-6]
-    row ⟂ true ⟂ [note:song-note:4[w], song:subsonic:tr-7]
-    row ⟂ false ⟂ [song:subsonic:tr-5]
+    row ⟂ false ⟂ [song:subsonic:tr-3[w], song:subsonic:tr-5]
+    row ⟂ true ⟂ [note:song-note:4[w], song:subsonic:tr-6]
+    row ⟂ false ⟂ [song:subsonic:tr-7]
     tile ⟂ Song(track=Track(id=subsonic:tr-1, title=晴天, artist=周杰伦, artistId=null, album=叶惠美, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-3, title=雨とカプチーノ, artist=ヨルシカ, artistId=null, album=エルマ, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=NoteSearchHit(entryId=song-note:5, profileId=p-sub, provider=subsonic, songId=tr-3, trackTitle=雨とカプチーノ, album=MemoryLedgerAlbum(profileId=p-sub, provider=subsonic, albumId=al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, coverKey=c-1), positionMs=61500, fragment=SearchFragment(text=雨の音が好き とても, highlight=0..0), score=SearchScore(tier=Body, strength=Prefix), at=104, isOtherAccount=false), score=SearchScore(tier=Primary, strength=Prefix))
@@ -1075,8 +1075,8 @@ page ⟂ 晴天 ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=Exact) ⟂ 0
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7]
     row ⟂ false ⟂ [song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4]
-    row ⟂ false ⟂ [song:subsonic:tr-1[w], song:subsonic:tr-7]
-    row ⟂ false ⟂ [song:subsonic:tr-5, song:subsonic:tr-6]
+    row ⟂ false ⟂ [song:subsonic:tr-1[w], song:subsonic:tr-5]
+    row ⟂ false ⟂ [song:subsonic:tr-6, song:subsonic:tr-7]
     tile ⟂ Song(track=Track(id=subsonic:tr-1, title=晴天, artist=周杰伦, artistId=null, album=叶惠美, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=NoteSearchHit(entryId=song-note:1, profileId=p-sub, provider=subsonic, songId=tr-1, trackTitle=晴天, album=MemoryLedgerAlbum(profileId=p-sub, provider=subsonic, albumId=al-5, name=叶惠美, artist=周杰伦, coverKey=c-5), positionMs=84000, fragment=SearchFragment(text=the bridge at 1:24, 晴天 again, highlight=20..21), score=SearchScore(tier=Body, strength=WordPrefix), at=100, isOtherAccount=false), score=SearchScore(tier=Primary, strength=Exact))
     tile ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-3, title=雨とカプチーノ, artist=ヨルシカ, artistId=null, album=エルマ, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
@@ -1087,9 +1087,9 @@ page ⟂ 晴天 ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Albums ⟂ SearchScore(tier=Body, strength=Prefix) ⟂ 0
     tiles ⟂ [album:subsonic:al-1, album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9, album:subsonic:al-6, album:subsonic:al-7, album:subsonic:al-1, album:applemusic:1440, memory:p-spot|spotify|sp-5]
     row ⟂ false ⟂ [album:subsonic:al-1, album:subsonic:al-4, album:subsonic:al-9]
-    row ⟂ false ⟂ [album:subsonic:al-2[w], album:subsonic:al-1]
-    row ⟂ true ⟂ [memory:p-spot|spotify|sp-5[w], album:applemusic:1440]
-    row ⟂ false ⟂ [album:subsonic:al-6, album:subsonic:al-7]
+    row ⟂ false ⟂ [album:subsonic:al-2[w], album:subsonic:al-6]
+    row ⟂ true ⟂ [memory:p-spot|spotify|sp-5[w], album:subsonic:al-7]
+    row ⟂ false ⟂ [album:subsonic:al-1, album:applemusic:1440]
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-1, title=夏の終わり, albumScore=8.5, lastAt=104, mark=LedgerMark(kind=AlbumRating, score=8.5, noteCount=2)), hit=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-2, name=Homogenic, artist=Björk, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-2, title=Icelandic winter, albumScore=null, lastAt=42, mark=LedgerMark(kind=TrackAverage, score=8.0, noteCount=1)), hit=MemorySearchHit(album=MemoryLedgerAlbum(profileId=p-sub, provider=subsonic, albumId=al-2, name=Homogenic, artist=Björk, coverKey=null), field=AlbumNote, entryId=album-note:a2-1, fragment=SearchFragment(text=Listened with 晴天 on rainy days Björk's voice Bjork again, highlight=14..15), score=SearchScore(tier=Body, strength=WordPrefix), title=Icelandic winter, albumScore=null, lastAt=40, isOtherAccount=false, mark=LedgerMark(kind=TrackAverage, score=8.0, noteCount=1)), score=SearchScore(tier=Body, strength=WordPrefix))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-4, name=The Dark Side of the Moon, artist=Pink Floyd, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-4, title=Moon days, albumScore=10.0, lastAt=30, mark=LedgerMark(kind=AlbumRating, score=10.0, noteCount=0)), hit=null, score=SearchScore(tier=Incidental, strength=None))
@@ -1117,7 +1117,7 @@ page ⟂ 晴天 ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=Exact) ⟂ 2
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7]
     row ⟂ false ⟂ [song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4]
-    row ⟂ false ⟂ [song:subsonic:tr-1[w], song:subsonic:tr-7]
+    row ⟂ false ⟂ [song:subsonic:tr-1[w], song:subsonic:tr-5]
     tile ⟂ Song(track=Track(id=subsonic:tr-1, title=晴天, artist=周杰伦, artistId=null, album=叶惠美, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=NoteSearchHit(entryId=song-note:1, profileId=p-sub, provider=subsonic, songId=tr-1, trackTitle=晴天, album=MemoryLedgerAlbum(profileId=p-sub, provider=subsonic, albumId=al-5, name=叶惠美, artist=周杰伦, coverKey=c-5), positionMs=84000, fragment=SearchFragment(text=the bridge at 1:24, 晴天 again, highlight=20..21), score=SearchScore(tier=Body, strength=WordPrefix), at=100, isOtherAccount=false), score=SearchScore(tier=Primary, strength=Exact))
     tile ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-3, title=雨とカプチーノ, artist=ヨルシカ, artistId=null, album=エルマ, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
@@ -1128,7 +1128,7 @@ page ⟂ 晴天 ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Albums ⟂ SearchScore(tier=Body, strength=Prefix) ⟂ 4
     tiles ⟂ [album:subsonic:al-1, album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9, album:subsonic:al-6, album:subsonic:al-7, album:subsonic:al-1, album:applemusic:1440, memory:p-spot|spotify|sp-5]
     row ⟂ false ⟂ [album:subsonic:al-1, album:subsonic:al-4, album:subsonic:al-9]
-    row ⟂ false ⟂ [album:subsonic:al-2[w], album:applemusic:1440]
+    row ⟂ false ⟂ [album:subsonic:al-2[w], album:subsonic:al-6]
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-1, title=夏の終わり, albumScore=8.5, lastAt=104, mark=LedgerMark(kind=AlbumRating, score=8.5, noteCount=2)), hit=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-2, name=Homogenic, artist=Björk, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-2, title=Icelandic winter, albumScore=null, lastAt=42, mark=LedgerMark(kind=TrackAverage, score=8.0, noteCount=1)), hit=MemorySearchHit(album=MemoryLedgerAlbum(profileId=p-sub, provider=subsonic, albumId=al-2, name=Homogenic, artist=Björk, coverKey=null), field=AlbumNote, entryId=album-note:a2-1, fragment=SearchFragment(text=Listened with 晴天 on rainy days Björk's voice Bjork again, highlight=14..15), score=SearchScore(tier=Body, strength=WordPrefix), title=Icelandic winter, albumScore=null, lastAt=40, isOtherAccount=false, mark=LedgerMark(kind=TrackAverage, score=8.0, noteCount=1)), score=SearchScore(tier=Body, strength=WordPrefix))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-4, name=The Dark Side of the Moon, artist=Pink Floyd, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-4, title=Moon days, albumScore=10.0, lastAt=30, mark=LedgerMark(kind=AlbumRating, score=10.0, noteCount=0)), hit=null, score=SearchScore(tier=Incidental, strength=None))
@@ -1156,8 +1156,8 @@ page ⟂ 晴天 ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=Exact) ⟂ 0
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7]
     row ⟂ false ⟂ [song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4]
-    row ⟂ false ⟂ [song:subsonic:tr-1[w], song:subsonic:tr-7]
-    row ⟂ false ⟂ [song:subsonic:tr-5, song:subsonic:tr-6]
+    row ⟂ false ⟂ [song:subsonic:tr-1[w], song:subsonic:tr-5]
+    row ⟂ false ⟂ [song:subsonic:tr-6, song:subsonic:tr-7]
     tile ⟂ Song(track=Track(id=subsonic:tr-1, title=晴天, artist=周杰伦, artistId=null, album=叶惠美, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=NoteSearchHit(entryId=song-note:1, profileId=p-sub, provider=subsonic, songId=tr-1, trackTitle=晴天, album=MemoryLedgerAlbum(profileId=p-sub, provider=subsonic, albumId=al-5, name=叶惠美, artist=周杰伦, coverKey=c-5), positionMs=84000, fragment=SearchFragment(text=the bridge at 1:24, 晴天 again, highlight=20..21), score=SearchScore(tier=Body, strength=WordPrefix), at=100, isOtherAccount=false), score=SearchScore(tier=Primary, strength=Exact))
     tile ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-3, title=雨とカプチーノ, artist=ヨルシカ, artistId=null, album=エルマ, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
@@ -1168,9 +1168,9 @@ page ⟂ 晴天 ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Albums ⟂ SearchScore(tier=Body, strength=Prefix) ⟂ 0
     tiles ⟂ [album:subsonic:al-1, album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9, album:subsonic:al-6, album:subsonic:al-7, album:subsonic:al-1, album:applemusic:1440, memory:p-spot|spotify|sp-5]
     row ⟂ false ⟂ [album:subsonic:al-1, album:subsonic:al-4, album:subsonic:al-9]
-    row ⟂ false ⟂ [album:subsonic:al-2[w], album:subsonic:al-1]
-    row ⟂ true ⟂ [memory:p-spot|spotify|sp-5[w], album:applemusic:1440]
-    row ⟂ false ⟂ [album:subsonic:al-6, album:subsonic:al-7]
+    row ⟂ false ⟂ [album:subsonic:al-2[w], album:subsonic:al-6]
+    row ⟂ true ⟂ [memory:p-spot|spotify|sp-5[w], album:subsonic:al-7]
+    row ⟂ false ⟂ [album:subsonic:al-1, album:applemusic:1440]
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-1, title=夏の終わり, albumScore=8.5, lastAt=104, mark=LedgerMark(kind=AlbumRating, score=8.5, noteCount=2)), hit=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-2, name=Homogenic, artist=Björk, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-2, title=Icelandic winter, albumScore=null, lastAt=42, mark=LedgerMark(kind=TrackAverage, score=8.0, noteCount=1)), hit=MemorySearchHit(album=MemoryLedgerAlbum(profileId=p-sub, provider=subsonic, albumId=al-2, name=Homogenic, artist=Björk, coverKey=null), field=AlbumNote, entryId=album-note:a2-1, fragment=SearchFragment(text=Listened with 晴天 on rainy days Björk's voice Bjork again, highlight=14..15), score=SearchScore(tier=Body, strength=WordPrefix), title=Icelandic winter, albumScore=null, lastAt=40, isOtherAccount=false, mark=LedgerMark(kind=TrackAverage, score=8.0, noteCount=1)), score=SearchScore(tier=Body, strength=WordPrefix))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-4, name=The Dark Side of the Moon, artist=Pink Floyd, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=MemoryAttachment(albumKey=p-sub|subsonic|al-4, title=Moon days, albumScore=10.0, lastAt=30, mark=LedgerMark(kind=AlbumRating, score=10.0, noteCount=0)), hit=null, score=SearchScore(tier=Incidental, strength=None))
@@ -1564,8 +1564,8 @@ page ⟂ moon ⟂ null ⟂ 3 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 0
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7, note:song-note:6]
     row ⟂ false ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3]
-    row ⟂ false ⟂ [note:song-note:6[w], song:subsonic:tr-7]
-    row ⟂ false ⟂ [song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6]
+    row ⟂ false ⟂ [note:song-note:6[w], song:subsonic:tr-4]
+    row ⟂ false ⟂ [song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7]
     tile ⟂ Song(track=Track(id=subsonic:tr-1, title=晴天, artist=周杰伦, artistId=null, album=叶惠美, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-3, title=雨とカプチーノ, artist=ヨルシカ, artistId=null, album=エルマ, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
@@ -1577,9 +1577,9 @@ page ⟂ moon ⟂ null ⟂ 3 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Albums ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 0
     tiles ⟂ [album:subsonic:al-1, album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9, album:subsonic:al-6, album:subsonic:al-7, album:subsonic:al-1, album:applemusic:1440, memory:p-sub|subsonic|al-4]
     row ⟂ false ⟂ [album:subsonic:al-1, album:subsonic:al-2, album:subsonic:al-4]
-    row ⟂ false ⟂ [memory:p-sub|subsonic|al-4[w], album:applemusic:1440]
-    row ⟂ false ⟂ [album:subsonic:al-9, album:subsonic:al-6, album:subsonic:al-7]
-    row ⟂ false ⟂ [album:subsonic:al-1]
+    row ⟂ false ⟂ [memory:p-sub|subsonic|al-4[w], album:subsonic:al-9]
+    row ⟂ false ⟂ [album:subsonic:al-6, album:subsonic:al-7, album:subsonic:al-1]
+    row ⟂ false ⟂ [album:applemusic:1440]
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=null, hit=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-2, name=Homogenic, artist=Björk, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=null, hit=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-4, name=The Dark Side of the Moon, artist=Pink Floyd, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=null, hit=null, score=SearchScore(tier=Primary, strength=WordPrefix))
@@ -1607,7 +1607,7 @@ page ⟂ moon ⟂ null ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 3
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7, note:song-note:6]
     row ⟂ false ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3]
-    row ⟂ false ⟂ [note:song-note:6[w], song:subsonic:tr-7]
+    row ⟂ false ⟂ [note:song-note:6[w], song:subsonic:tr-4]
     tile ⟂ Song(track=Track(id=subsonic:tr-1, title=晴天, artist=周杰伦, artistId=null, album=叶惠美, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-3, title=雨とカプチーノ, artist=ヨルシカ, artistId=null, album=エルマ, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
@@ -1619,7 +1619,7 @@ page ⟂ moon ⟂ null ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Albums ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 4
     tiles ⟂ [album:subsonic:al-1, album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9, album:subsonic:al-6, album:subsonic:al-7, album:subsonic:al-1, album:applemusic:1440, memory:p-sub|subsonic|al-4]
     row ⟂ false ⟂ [album:subsonic:al-1, album:subsonic:al-2, album:subsonic:al-4]
-    row ⟂ false ⟂ [memory:p-sub|subsonic|al-4[w], album:applemusic:1440]
+    row ⟂ false ⟂ [memory:p-sub|subsonic|al-4[w], album:subsonic:al-9]
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=null, hit=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-2, name=Homogenic, artist=Björk, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=null, hit=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-4, name=The Dark Side of the Moon, artist=Pink Floyd, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=null, hit=null, score=SearchScore(tier=Primary, strength=WordPrefix))
@@ -1647,8 +1647,8 @@ page ⟂ moon ⟂ null ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 0
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7, note:song-note:6]
     row ⟂ false ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3]
-    row ⟂ false ⟂ [note:song-note:6[w], song:subsonic:tr-7]
-    row ⟂ false ⟂ [song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6]
+    row ⟂ false ⟂ [note:song-note:6[w], song:subsonic:tr-4]
+    row ⟂ false ⟂ [song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7]
     tile ⟂ Song(track=Track(id=subsonic:tr-1, title=晴天, artist=周杰伦, artistId=null, album=叶惠美, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ Song(track=Track(id=subsonic:tr-3, title=雨とカプチーノ, artist=ヨルシカ, artistId=null, album=エルマ, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null), note=null, score=SearchScore(tier=Incidental, strength=None))
@@ -1660,9 +1660,9 @@ page ⟂ moon ⟂ null ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Albums ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 0
     tiles ⟂ [album:subsonic:al-1, album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9, album:subsonic:al-6, album:subsonic:al-7, album:subsonic:al-1, album:applemusic:1440, memory:p-sub|subsonic|al-4]
     row ⟂ false ⟂ [album:subsonic:al-1, album:subsonic:al-2, album:subsonic:al-4]
-    row ⟂ false ⟂ [memory:p-sub|subsonic|al-4[w], album:applemusic:1440]
-    row ⟂ false ⟂ [album:subsonic:al-9, album:subsonic:al-6, album:subsonic:al-7]
-    row ⟂ false ⟂ [album:subsonic:al-1]
+    row ⟂ false ⟂ [memory:p-sub|subsonic|al-4[w], album:subsonic:al-9]
+    row ⟂ false ⟂ [album:subsonic:al-6, album:subsonic:al-7, album:subsonic:al-1]
+    row ⟂ false ⟂ [album:applemusic:1440]
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-1, name=だから僕は音楽を辞めた, artist=ヨルシカ, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=null, hit=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-2, name=Homogenic, artist=Björk, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=null, hit=null, score=SearchScore(tier=Incidental, strength=None))
     tile ⟂ AlbumRow(album=Album(id=subsonic:al-4, name=The Dark Side of the Moon, artist=Pink Floyd, artistId=null, coverArt=null, songCount=null, durationSec=null, year=null, genre=null, isStarred=false, tracks=[], addedAt=null, releaseType=null, libraryAddedAt=null, version=null, releaseDate=null, recordLabels=[], originalReleaseDate=null, editorialNotes=null, contentRating=null, artistCredits=[]), memory=null, hit=null, score=SearchScore(tier=Primary, strength=WordPrefix))
@@ -2015,15 +2015,15 @@ page ⟂ zzz ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ false ⟂ true
   best ⟂ null
   memories ⟂ []
 pack ⟂ ssssww ⟂ 3 ⟂ (0, 0) ⟂ [<w4,s0, >w5,s1, <s2,s3]
-pack ⟂ sssssssw ⟂ 3 ⟂ (0, 0) ⟂ [<s0,s1,s2, <w7,s6, <s3,s4,s5]
+pack ⟂ sssssssw ⟂ 3 ⟂ (0, 0) ⟂ [<s0,s1,s2, <w7,s3, <s4,s5,s6]
 pack ⟂ wwwww ⟂ 3 ⟂ (0, 0) ⟂ [<w0, >w1, <w2, >w3, <w4]
 pack ⟂ sssss ⟂ 3 ⟂ (0, 0) ⟂ [<s0,s1,s2, <s3,s4]
 pack ⟂ sswswsssw ⟂ 3 ⟂ (0, 0) ⟂ [<s0,s1,s3, <w2,s5, >w4,s6, <w8,s7]
-pack ⟂ sssssssssssssssssssswwwww ⟂ 3 ⟂ (4, 3) ⟂ [<s0,s1,s2, <w20,s17, <s3,s4,s5, >w21,s18]
+pack ⟂ sssssssssssssssssssswwwww ⟂ 3 ⟂ (4, 3) ⟂ [<s0,s1,s2, <w20,s3, <s4,s5,s6, >w21,s7]
 pack ⟂ ssssssw ⟂ 4 ⟂ (0, 0) ⟂ [<s0,s1,s2,s3, <w6,s4,s5]
 pack ⟂ wsws ⟂ 2 ⟂ (0, 0) ⟂ [<s1,s3, <w0, >w2]
 pack ⟂ sssw ⟂ 1 ⟂ (0, 0) ⟂ [<s0,s1, <w3, <s2]
-pack ⟂ sssssssssw ⟂ 5 ⟂ (2, 1) ⟂ [<s0,s1,s2,s3,s4, <w9,s6,s7,s8]
+pack ⟂ sssssssssw ⟂ 5 ⟂ (2, 1) ⟂ [<s0,s1,s2,s3,s4, <w9,s5,s6,s7]
 pack ⟂ wwsss ⟂ 3 ⟂ (1, 0) ⟂ [<w0,s2]
 pack ⟂  ⟂ 3 ⟂ (0, 0) ⟂ []
 filters ⟂ [] ⟂ CurrentLibrary ⟂ [All, Songs, Albums, Memories, Artists]

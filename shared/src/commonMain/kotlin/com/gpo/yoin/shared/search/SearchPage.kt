@@ -329,8 +329,8 @@ private class BestName {
  * Packs [tiles] (in rank order) into rows of [columns] cells, Home's Jump Back In way: a row holding a
  * 1×2 ([isWide]) is that 1×2 and `columns - 2` singles; the 1×2 rows are spread between rows of singles rather
  * than stacked, and alternate sides. A full row of singles leads when there is one (names rank above notes);
- * a short one goes last, so no row in the middle has a hole. At most [maxRows] rows and [maxWide] 1×2s
- * (0 = no limit); a 1×2 over the limit is left out, as is what doesn't fit.
+ * a short one goes last, so no row in the middle has a hole. Singles keep their order down the page. At most
+ * [maxRows] rows and [maxWide] 1×2s (0 = no limit); a 1×2 over the limit is left out, as is what doesn't fit.
  */
 fun <T> packSearchTiles(
     tiles: List<T>,
@@ -348,9 +348,6 @@ fun <T> packSearchTiles(
     val restN = singles.size - pairN
     var singleRows = (restN + cols - 1) / cols
     val leadSingle = restN >= cols
-    // Leading full rows take the best singles; otherwise the best ride beside the 1×2s.
-    val rest = ArrayDeque(if (leadSingle) singles.take(restN) else singles.drop(pairN))
-    val pairs = ArrayDeque(if (leadSingle) singles.drop(restN) else singles.take(pairN))
     val plan = ArrayList<Boolean>() // true = a 1×2 row
     var w = wides.size
     if (leadSingle && singleRows > 0) {
@@ -368,6 +365,7 @@ fun <T> packSearchTiles(
         }
     }
     val rows = ArrayList<PackedTileRow<T>>()
+    val singlesLeft = ArrayDeque(singles)
     var nextWide = 0
     var side = 0
     for (wideRow in plan) {
@@ -375,12 +373,12 @@ fun <T> packSearchTiles(
         if (wideRow) {
             val row = buildList {
                 add(wides[nextWide++])
-                repeat(perWide) { pairs.removeFirstOrNull()?.let(::add) }
+                repeat(perWide) { singlesLeft.removeFirstOrNull()?.let(::add) }
             }
             rows += PackedTileRow(row, wideAtEnd = side % 2 == 1)
             side++
         } else {
-            rows += PackedTileRow(buildList { repeat(cols) { rest.removeFirstOrNull()?.let(::add) } })
+            rows += PackedTileRow(buildList { repeat(cols) { singlesLeft.removeFirstOrNull()?.let(::add) } })
         }
     }
     return rows
