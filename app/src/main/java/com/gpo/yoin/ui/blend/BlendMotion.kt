@@ -16,8 +16,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
@@ -26,6 +24,7 @@ import androidx.compose.ui.layout.VerticalAlignmentLine
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -49,13 +48,14 @@ private const val SwapMs = 160
  */
 @Composable
 internal fun LazyItemScope.blendItemMotion(glides: Boolean = true): Modifier = Modifier.animateItem(
+    // motion-allow: alpha alone, at a fixed time, once the leaving row has cleared the place.
     fadeInSpec = tween(RowInMs, delayMillis = RowInDelayMs),
     placementSpec = if (glides && !blendMotionReduced()) {
         YoinMotion.spatialSpring(IntOffset.VisibilityThreshold)
     } else {
         null
     },
-    // Alpha alone, and over at a fixed time: a spring's tail would still be there when the neighbours arrive.
+    // motion-allow: alpha alone, and over at a fixed time: a spring's tail would still be there when the neighbours arrive.
     fadeOutSpec = tween(RowOutMs, easing = LinearOutSlowInEasing),
 )
 
@@ -63,17 +63,6 @@ private const val RowOutMs = 60
 
 private const val RowInDelayMs = 90
 private const val RowInMs = 120
-
-/** Content on its way out: a finger and a screen reader no longer reach it. */
-internal fun Modifier.leaving(leaving: Boolean): Modifier = if (!leaving) {
-    this
-} else {
-    clearAndSetSemantics { }.pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-        }
-    }
-}
 
 /** A button's face on its way out: a screen reader hears the one coming in, a finger still finds the button. */
 internal fun Modifier.silentWhile(leaving: Boolean): Modifier = if (leaving) clearAndSetSemantics { } else this

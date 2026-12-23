@@ -80,6 +80,7 @@ import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinPullToRefreshBox
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
