@@ -8,7 +8,11 @@
 .sub { font-size: 12px; line-height: 16px; color: var(--onSurfaceVariant); }
 .bd { position: relative; display: block; flex: none; width: var(--bd); height: var(--bd); }
 .bd-shape { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--pal); }
+.bd-lc .bd-shape { fill: var(--lc-bd); }
 .bd-in { position: absolute !important; right: 0; bottom: 0; width: 72%; height: 72%; }
+.cv.lc { container-type: size; display: grid; place-items: center; background: var(--lc-face); color: var(--lc-ink); }
+.lc-ch { font-size: 50cqw; line-height: 1; font-weight: 500; }
+.cv.lc > .ic { position: static; inset: auto; width: 42%; height: 42%; }
 .bd-round { position: absolute !important; inset: 0; border-radius: 50% !important; }
 .mmark { position: absolute; z-index: 2; right: 0; top: calc(28% - 8px); width: 16px; height: 16px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; }
 .mmark svg { width: 12px; height: 12px; fill: var(--ink); }
