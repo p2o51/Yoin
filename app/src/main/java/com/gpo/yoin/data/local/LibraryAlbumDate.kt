@@ -53,6 +53,13 @@ interface LibraryAlbumDateDao {
     @Query("SELECT COUNT(*) FROM library_album_dates WHERE profileId = :profileId AND provider = :provider")
     suspend fun count(profileId: String, provider: String): Int
 
+    /** Whether [profileId]'s library listed [albumId] when it was last read. */
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM library_album_dates " +
+            "WHERE profileId = :profileId AND provider = :provider AND albumId = :albumId)",
+    )
+    suspend fun holds(profileId: String, provider: String, albumId: String): Boolean
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(rows: List<LibraryAlbumDate>)
 
