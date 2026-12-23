@@ -20,6 +20,7 @@ import '../shell/bar_suppression.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/cover_art.dart';
+import '../ui/component/search_clear_button.dart';
 import '../ui/component/yoin_dropdown_menu.dart';
 import '../ui/component/surface_container_sheet.dart';
 import 'album_scrapbook.dart';
@@ -476,7 +477,7 @@ class _AlbumLinkPickerSheetState extends ConsumerState<AlbumLinkPickerSheet> {
                 color: scheme.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(999),
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsetsDirectional.only(start: 16, end: 4),
               child: Row(
                 children: [
                   Icon(YoinSymbols.search, size: 20, color: scheme.onSurfaceVariant),
@@ -495,6 +496,7 @@ class _AlbumLinkPickerSheetState extends ConsumerState<AlbumLinkPickerSheet> {
                       ),
                     ),
                   ),
+                  SearchClearButton(controller: _queryController, onCleared: () => setState(() => _query = '')),
                 ],
               ),
             ),

@@ -1544,6 +1544,7 @@ class RestoreSearchContent extends StatelessWidget {
               label: strings.searchHint,
               placeholder: serviceName,
               textInputAction: TextInputAction.search,
+              clearable: true,
             ),
           ),
           Expanded(

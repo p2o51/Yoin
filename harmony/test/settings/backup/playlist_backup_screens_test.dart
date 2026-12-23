@@ -250,6 +250,28 @@ void main() {
       expect(r.chosen, [(1, 1)]);
     });
 
+    testWidgets('should_emptyTheField_when_clearTapped', (tester) async {
+      final query = TextEditingController(text: 'Creep');
+      addTearDown(query.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RestoreSearchContent(
+              search: const RestoreSearchState(position: 2, query: 'Creep'),
+              target: target,
+              track: null,
+              query: query,
+              onPick: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pumpAndSettle();
+      expect(query.text, isEmpty);
+      expect(find.byTooltip('Clear search'), findsNothing);
+    });
+
     testWidgets('should_searchTheTarget_when_aSongWasNotFound', (tester) async {
       final r = await pumpReview(tester, rows());
       await tester.tap(find.text('Search'));
