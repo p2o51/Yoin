@@ -48,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.blend.BlendSummary
@@ -64,9 +65,16 @@ import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.seamScrolledPx
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.library.KeepPlaceAsPinsMove
+import com.gpo.yoin.ui.library.LibraryPinKey
+import com.gpo.yoin.ui.library.LibraryPinnedLine
+import com.gpo.yoin.ui.library.LibraryPins
 import com.gpo.yoin.ui.library.floatingBottomGroupContentPadding
 import com.gpo.yoin.ui.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinMotion
 
 @Composable
 internal fun BlendListPane(
@@ -88,6 +96,7 @@ internal fun BlendListPane(
         onCreateBlend = { title -> viewModel.createBlend(title, onCreated = onBlendClick) },
         onRenameBlend = viewModel::renameBlend,
         onDeleteBlend = viewModel::deleteBlend,
+        onPinBlend = viewModel::setPinned,
         modifier = modifier,
     )
 }
@@ -102,6 +111,7 @@ internal fun BlendListContent(
     onRenameBlend: (blendId: String, title: String) -> Unit,
     onDeleteBlend: (blendId: String, title: String) -> Unit,
     modifier: Modifier = Modifier,
+    onPinBlend: (blendId: String, pinned: Boolean) -> Unit = { _, _ -> },
 ) {
     // YOI-146: a new Blend is named in sheet A, as a new playlist is.
     var naming by remember { mutableStateOf(false) }
@@ -124,13 +134,15 @@ internal fun BlendListContent(
                 )
             } else {
                 BlendListBody(
-                    blends = state.blends,
+                    blends = state.pinnedFirst,
+                    pins = state.pins,
                     coverResolver = coverResolver,
                     nowMs = nowMs,
                     onBlendClick = onBlendClick,
                     onCreateClick = startCreate,
                     onRenameRequest = { renameTarget = it },
                     onDeleteRequest = { deleteTarget = it },
+                    onPinBlend = onPinBlend,
                     modifier = modifier,
                 )
             }
@@ -240,17 +252,30 @@ private fun BlendListEmptyState(
 @Composable
 private fun BlendListBody(
     blends: List<BlendSummary>,
+    pins: LibraryPins,
     coverResolver: BlendCoverResolver,
     nowMs: Long,
     onBlendClick: (String) -> Unit,
     onCreateClick: () -> Unit,
     onRenameRequest: (BlendSummary) -> Unit,
     onDeleteRequest: (BlendSummary) -> Unit,
+    onPinBlend: (blendId: String, pinned: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
     val haptics = rememberYoinHaptics()
     val bottomPadding = floatingBottomGroupContentPadding()
+    val reducedMotion = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val placement = YoinMotion.spatialSpring<IntOffset>()
+    KeepPlaceAsPinsMove(
+        pins = pins,
+        firstShownKey = {
+            listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key?.let { LibraryPinKey.blend(it.toString()) }
+        },
+        holdPlace = {
+            listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+        },
+    )
 
     LazyColumn(
         state = listState,
@@ -294,17 +319,26 @@ private fun BlendListBody(
         }
 
         items(items = blends, key = { it.id }) { summary ->
+            val pinned = LibraryPinKey.blend(summary.id) in pins
             BlendSummaryCard(
                 summary = summary,
+                pinned = pinned,
                 coverResolver = coverResolver,
                 nowMs = nowMs,
                 onClick = {
                     haptics.performTick()
                     onBlendClick(summary.id)
                 },
+                onPin = { onPinBlend(summary.id, !pinned) },
                 onRename = { onRenameRequest(summary) },
                 onDelete = { onDeleteRequest(summary) },
-                modifier = Modifier.seamDissolve(),
+                modifier = Modifier
+                    .animateItem(
+                        fadeInSpec = null,
+                        placementSpec = if (reducedMotion) null else placement,
+                        fadeOutSpec = null,
+                    )
+                    .seamDissolve(),
             )
         }
     }
@@ -314,9 +348,11 @@ private fun BlendListBody(
 @Composable
 private fun BlendSummaryCard(
     summary: BlendSummary,
+    pinned: Boolean,
     coverResolver: BlendCoverResolver,
     nowMs: Long,
     onClick: () -> Unit,
+    onPin: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -373,11 +409,13 @@ private fun BlendSummaryCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                MetaLine(
-                    groups = metaGroups,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                LibraryPinnedLine(pinned) {
+                    MetaLine(
+                        groups = metaGroups,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (summary.providers.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -407,6 +445,18 @@ private fun BlendSummaryCard(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                 ) {
+                    // Settled as the menu opens: it keeps its words while the menu fades.
+                    val pinnedAtOpen = remember { pinned }
+                    DropdownMenuItem(
+                        text = {
+                            Text(stringResource(if (pinnedAtOpen) R.string.library_menu_unpin else R.string.library_menu_pin))
+                        },
+                        leadingIcon = { Icon(YoinSymbols.Pin, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onPin()
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.blend_menu_rename)) },
                         leadingIcon = { Icon(YoinSymbols.Edit, contentDescription = null) },

@@ -386,6 +386,7 @@ internal class LibraryTabDataLoader(
         playlists = sorted.playlists,
         allItems = sorted.all,
         scrollSections = sorted.sections,
+        pins = sorted.pins,
         playlistsByYou = PlaylistsByYou(available = sorted.playlistsMixed, selected = playlistsByYouSelected),
     )
 

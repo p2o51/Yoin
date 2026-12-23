@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.library
 
+import androidx.annotation.StringRes
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import com.gpo.yoin.ui.newname.NewNameKind
@@ -170,10 +171,17 @@ internal fun LibraryCollection(
     val model = remember(
         tab, state.allItems, state.playlists, state.playlistsByYou, state.artists, state.albums,
         state.songs, state.favorites, state.canReshuffleSongs, state.songsMore, state.scrollSections,
-        kindFilters, kindFilter, favoritesSection,
+        kindFilters, kindFilter, favoritesSection, state.pins,
     ) { libraryCollection(state, kindFilters, kindFilter, favoritesSection) }
 
     KeepEachViewsPlace(gridState = gridState, tab = tab, cells = model.cells)
+    KeepPlaceAsPinsMove(
+        pins = state.pins,
+        firstShownKey = { gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.key },
+        holdPlace = {
+            gridState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+        },
+    )
     LoadMoreSongsEffect(
         gridState = gridState,
         more = if (tab == LibraryTab.Songs) state.songsMore else LibrarySongsMore.None,
@@ -316,6 +324,7 @@ internal fun LibraryCollection(
                         )
                         is LibraryCell.ArtistCell -> ArtistCell(
                             artist = cell.artist,
+                            pinned = cell.key in state.pins,
                             inAll = tab == LibraryTab.All,
                             coverArtUrl = libraryCoverArtUrl(cell.artist.coverArt, coverArtUrlBuilder),
                             requestSizePx = requestSizePx,
@@ -337,6 +346,7 @@ internal fun LibraryCollection(
                         )
                         is LibraryCell.AlbumCell -> AlbumCell(
                             album = cell.album,
+                            pinned = cell.key in state.pins,
                             inAll = tab == LibraryTab.All,
                             coverArtUrl = libraryCoverArtUrl(cell.album.coverArt, coverArtUrlBuilder)
                                 ?: cell.album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
@@ -363,6 +373,7 @@ internal fun LibraryCollection(
                         )
                         is LibraryCell.PlaylistCell -> PlaylistCell(
                             playlist = cell.playlist,
+                            pinned = cell.key in state.pins,
                             inAll = tab == LibraryTab.All,
                             coverArtUrl = playlistBackdropArtUrl(cell.playlist, coverArtUrlBuilder),
                             requestSizePx = requestSizePx,
@@ -588,6 +599,16 @@ private fun CellSubtitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** A cell's subtitle [line], with the pin before it while [pinned]; without a line, the [kind] stands in for the pin's. */
+@Composable
+private fun CellPinnedLine(pinned: Boolean, @StringRes kind: Int, line: (@Composable () -> Unit)?) {
+    if (line != null) {
+        LibraryPinnedLine(pinned, line = line)
+    } else {
+        LibraryPinnedOnlyLine(pinned) { CellSubtitle(stringResource(kind)) }
+    }
+}
+
 /** "Kind · creator" — a row's line in All, where the kinds mix (Spotify's). */
 @Composable
 private fun KindLine(kind: String, creator: String?) {
@@ -605,6 +626,7 @@ private fun KindLine(kind: String, creator: String?) {
 @Composable
 private fun ArtistCell(
     artist: Artist,
+    pinned: Boolean,
     inAll: Boolean,
     coverArtUrl: String?,
     requestSizePx: Int,
@@ -636,23 +658,35 @@ private fun ArtistCell(
             )
         },
         title = { CellTitle(artist.name, marquee = !list) },
-        gridSubtitle = albumCount?.let { count ->
-            {
-                Text(
-                    text = pluralStringResource(R.plurals.library_artist_grid_album_count, count, count),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    modifier = Modifier.seamFade(),
-                )
-            }
+        gridSubtitle = {
+            CellPinnedLine(
+                pinned = pinned,
+                kind = R.string.library_kind_artist,
+                line = albumCount?.let { count ->
+                    {
+                        Text(
+                            text = pluralStringResource(R.plurals.library_artist_grid_album_count, count, count),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.seamFade(),
+                        )
+                    }
+                },
+            )
         },
-        listSubtitle = when {
-            inAll -> { { CellSubtitle(stringResource(R.string.library_kind_artist)) } }
-            albumCount != null -> {
-                { CellSubtitle(pluralStringResource(R.plurals.library_artist_row_album_count, albumCount, albumCount)) }
-            }
-            else -> null
+        listSubtitle = {
+            CellPinnedLine(
+                pinned = pinned,
+                kind = R.string.library_kind_artist,
+                line = when {
+                    inAll -> { { CellSubtitle(stringResource(R.string.library_kind_artist)) } }
+                    albumCount != null -> {
+                        { CellSubtitle(pluralStringResource(R.plurals.library_artist_row_album_count, albumCount, albumCount)) }
+                    }
+                    else -> null
+                },
+            )
         },
         modifier = modifier,
     )
@@ -665,6 +699,7 @@ private fun ArtistCell(
 @Composable
 private fun AlbumCell(
     album: Album,
+    pinned: Boolean,
     inAll: Boolean,
     coverArtUrl: String?,
     requestSizePx: Int,
@@ -703,11 +738,23 @@ private fun AlbumCell(
         },
         // The name alone: the kind, the version and the "E" are marks of their own.
         title = { CellTitle(nameWithoutKindSuffix(albumNameWithoutVersion(album.name, album.version), album.releaseType), marquee = !list) },
-        gridSubtitle = album.artist?.let { artist -> { CellSubtitle(artist) } },
-        listSubtitle = if (inAll) {
-            { KindLine(kind = kindTag ?: stringResource(R.string.library_kind_album), creator = album.artist) }
-        } else {
-            album.artist?.let { artist -> { CellSubtitle(artist) } }
+        gridSubtitle = {
+            CellPinnedLine(
+                pinned = pinned,
+                kind = R.string.library_kind_album,
+                line = album.artist?.let { artist -> { CellSubtitle(artist) } },
+            )
+        },
+        listSubtitle = {
+            CellPinnedLine(
+                pinned = pinned,
+                kind = R.string.library_kind_album,
+                line = if (inAll) {
+                    { KindLine(kind = kindTag ?: stringResource(R.string.library_kind_album), creator = album.artist) }
+                } else {
+                    album.artist?.let { artist -> { CellSubtitle(artist) } }
+                },
+            )
         },
         trailing = if (hasEndMarks) {
             {
@@ -729,6 +776,7 @@ private fun AlbumCell(
 @Composable
 private fun PlaylistCell(
     playlist: Playlist,
+    pinned: Boolean,
     inAll: Boolean,
     coverArtUrl: String?,
     requestSizePx: Int,
@@ -762,11 +810,15 @@ private fun PlaylistCell(
             )
         },
         title = { CellTitle(playlist.name, marquee = !list) },
-        gridSubtitle = { CellSubtitle(owner ?: fallback) },
-        listSubtitle = if (inAll) {
-            { KindLine(kind = fallback, creator = owner) }
-        } else {
-            { PlaylistMeta(playlist, modifier = Modifier.seamFade()) }
+        gridSubtitle = { LibraryPinnedLine(pinned) { CellSubtitle(owner ?: fallback) } },
+        listSubtitle = {
+            LibraryPinnedLine(pinned) {
+                if (inAll) {
+                    KindLine(kind = fallback, creator = owner)
+                } else {
+                    PlaylistMeta(playlist, modifier = Modifier.seamFade())
+                }
+            }
         },
         modifier = modifier,
     )
