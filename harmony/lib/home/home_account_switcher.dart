@@ -139,13 +139,16 @@ AccountAvatar _avatarOf(AccountCard card, {required double size, required Color 
 
 /// The account in use as Home's header button: tap = the card, hold = the column.
 class HomeAccountButton extends ConsumerStatefulWidget {
-  const HomeAccountButton({super.key, required this.fallbackTitle, this.onEditHome, this.fallback});
+  const HomeAccountButton({super.key, required this.fallbackTitle, this.onEditHome, this.onSwitch, this.fallback});
 
   /// The active profile's name: the button's label.
   final String fallbackTitle;
 
   /// The card's "Edit Home" entry; hidden when null.
   final VoidCallback? onEditHome;
+
+  /// Another account was picked, before the switch starts: the desktop shell leaves the page it is on.
+  final VoidCallback? onSwitch;
 
   /// Drawn while the account cards load.
   final Widget? fallback;
@@ -208,7 +211,7 @@ class _HomeAccountButtonState extends ConsumerState<HomeAccountButton> {
             : () {
                 if (ref.read(homeSwitchTargetProvider) == null) widget.onEditHome!();
               },
-        onPick: (card) => switchHomeAccount(ref, card.id),
+        onPick: _switchTo,
         onClosed: () {
           _card?.remove();
           _card = null;
@@ -275,8 +278,24 @@ class _HomeAccountButtonState extends ConsumerState<HomeAccountButton> {
       final navigator = navigatorContextFrom(context);
       if (navigator != null) openSettings(navigator);
     } else {
-      switchHomeAccount(ref, card.id);
+      _switchTo(card);
     }
+  }
+
+  void _switchTo(AccountCard card) {
+    // Not while a switch or a Reconnect begun here runs: nothing would start.
+    if (ref.read(homeSwitchTargetProvider) != null || ref.read(accountReconnectorProvider)) return;
+    final leave = widget.onSwitch;
+    if (leave == null) {
+      switchHomeAccount(ref, card.id);
+      return;
+    }
+    leave();
+    // Home wakes from under the page first: what it watches must not change while it does.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) switchHomeAccount(ref, card.id);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override

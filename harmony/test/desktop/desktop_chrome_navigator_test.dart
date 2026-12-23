@@ -2,10 +2,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/data/about/song_about_store.dart';
+import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/model/model.dart';
+import 'package:yoin/data/profile/profile.dart';
+import 'package:yoin/desktop/desktop_history.dart';
 import 'package:yoin/desktop/desktop_now_playing.dart';
 import 'package:yoin/desktop/desktop_shell_host.dart';
 import 'package:yoin/detail/album_desktop_page.dart';
+import 'package:yoin/detail/detail_routes.dart';
 import 'package:yoin/home/home_account_switcher.dart';
 import 'package:yoin/notes/editor/mention_picker.dart';
 import 'package:yoin/notes/note_mentions.dart';
@@ -34,6 +38,11 @@ void main() {
     await desktopFrames(tester, 40);
     expect(tester.takeException(), isNull);
     expect(find.byType(MentionPicker), findsOneWidget);
+    // Short of the pane's top: no scrim shows round its corners.
+    final pane = tester.getRect(find.byType(Navigator).first);
+    final sheet = tester.getRect(find.byType(BottomSheet));
+    expect(sheet.top - pane.top, closeTo(48, 0.5));
+    expect(sheet.bottom, pane.bottom);
     await finishDesktopApp(tester, app);
   });
 
@@ -77,6 +86,39 @@ void main() {
     await desktopFrames(tester, 40);
     expect(tester.takeException(), isNull);
     expect(find.text('Written on a night train'), findsOneWidget);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_goHomeWithNothingAhead_when_anotherAccountIsPickedOverAPage', (tester) async {
+    final app = await pumpDesktopApp(tester, onSwitchPrepare: () async {});
+    final profiles = app.container.read(profileRepositoryProvider);
+    final first = (await profiles.activeProfile())!.id;
+    await profiles.add(
+      provider: MediaId.providerSubsonic,
+      displayName: 'Second',
+      credentials: const SubsonicCredentials(baseUrl: 'https://two.test', username: 'den', password: 'p'),
+    );
+    await profiles.setActive(first);
+    app.container.invalidate(homeAccountsProvider);
+    await desktopFrames(tester, 10);
+    final history = DesktopHistory.instance;
+    fire(DetailRoutes.openAlbum(desktopNavigatorContext(), desktopAlbum().id));
+    await desktopFrames(tester, 40);
+    fire(DetailRoutes.openAlbum(desktopNavigatorContext(), desktopAlbum().id));
+    await desktopFrames(tester, 40);
+    await tester.tap(find.byTooltip('Back').first);
+    await desktopFrames(tester, 40);
+    expect(find.byType(AlbumDesktopPage), findsOneWidget);
+    expect(history.canGoForward, isTrue);
+    await tester.tap(find.byType(HomeAccountButton));
+    await desktopFrames(tester, 40);
+    await tester.tap(find.text('den'));
+    await desktopFrames(tester, 80);
+    expect(tester.takeException(), isNull);
+    expect((await profiles.activeProfile())!.displayName, 'Second');
+    expect(find.byType(AlbumDesktopPage), findsNothing);
+    expect(history.canGoBack, isFalse);
+    expect(history.canGoForward, isFalse);
     await finishDesktopApp(tester, app);
   });
 }

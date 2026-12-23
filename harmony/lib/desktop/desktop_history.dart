@@ -98,6 +98,13 @@ class DesktopHistory extends NavigatorObserver with ChangeNotifier {
     notifyListeners();
   }
 
+  /// The pages Back left are another account's now: Forward has nowhere to go.
+  void forgetForward() {
+    if (_forward.isEmpty) return;
+    _forward.clear();
+    _changed();
+  }
+
   void _replay(VoidCallback action) {
     _replaying = true;
     try {
