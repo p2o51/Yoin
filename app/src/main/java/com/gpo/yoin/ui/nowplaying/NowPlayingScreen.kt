@@ -222,7 +222,9 @@ import com.gpo.yoin.ui.component.NoteWriteBarDefaults
 import com.gpo.yoin.ui.component.QueueEditActions
 import com.gpo.yoin.ui.component.QueueSheet
 import com.gpo.yoin.ui.component.RatingLabelMinHorizontal
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.SongInfoDisplay
+import com.gpo.yoin.ui.component.rememberTogglePop
 import com.gpo.yoin.ui.component.WaveProgressBar
 import com.gpo.yoin.ui.component.edgeFade
 import com.gpo.yoin.ui.component.horizontalFadeMask
@@ -2817,17 +2819,17 @@ private fun CompactPlayingContent(
         }
     }
 
-    // Queue bottom sheet
-    if (queueSheet.open) {
+    // Queue bottom sheet: a song picked in it changes the queue, but not the one sliding away.
+    SheetPresence(state.takeIf { queueSheet.open }) { shown ->
         ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
             QueueSheet(
-                queue = state.queue,
-                currentIndex = state.currentQueueIndex,
-                upcoming = state.upcomingQueue,
-                activityContext = state.activityContext,
-                isPlaying = state.isPlaying,
-                edit = state.queueEdit,
-                shuffling = state.playMode.shuffle,
+                queue = shown.queue,
+                currentIndex = shown.currentQueueIndex,
+                upcoming = shown.upcomingQueue,
+                activityContext = shown.activityContext,
+                isPlaying = shown.isPlaying,
+                edit = shown.queueEdit,
+                shuffling = shown.playMode.shuffle,
                 onItemClick = { index ->
                     onSkipToQueueItem(index)
                     queueSheet.setOpen(false)
@@ -2838,7 +2840,7 @@ private fun CompactPlayingContent(
         }
     }
 
-    if (showDevicesSheet) {
+    SheetPresence(showDevicesSheet) {
         ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
             DevicesSheet(
                 providerId = devicesState.providerId,
@@ -4208,16 +4210,16 @@ private fun TwoColumnSheets(
             },
         )
     }
-    if (showQueue) {
+    SheetPresence(state.takeIf { showQueue }) { shown ->
         ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
             QueueSheet(
-                queue = state.queue,
-                currentIndex = state.currentQueueIndex,
-                upcoming = state.upcomingQueue,
-                activityContext = state.activityContext,
-                isPlaying = state.isPlaying,
-                edit = state.queueEdit,
-                shuffling = state.playMode.shuffle,
+                queue = shown.queue,
+                currentIndex = shown.currentQueueIndex,
+                upcoming = shown.upcomingQueue,
+                activityContext = shown.activityContext,
+                isPlaying = shown.isPlaying,
+                edit = shown.queueEdit,
+                shuffling = shown.playMode.shuffle,
                 onItemClick = { index ->
                     onSkipToQueueItem(index)
                     onDismissQueue()
@@ -4227,7 +4229,7 @@ private fun TwoColumnSheets(
             )
         }
     }
-    if (showDevices) {
+    SheetPresence(showDevices) {
         ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
             DevicesSheet(
                 providerId = devicesState.providerId,
@@ -6465,26 +6467,15 @@ internal fun FavoriteButton(
         // Action lights (ActionGlow.kt): the heart fills or empties with a light from itself.
         val glowSignal = LocalNowPlayingTransportSignal.current
         val glowBounds = remember { GlowBounds() }
-        var tapPulse by remember { mutableIntStateOf(0) }
-        val bounce = remember { Animatable(1f) }
-        val bounceSpec = YoinMotion.defaultSpatialSpec<Float>()
-        // tapPulse drives a short squish-and-spring-back. Peak is higher
-        // when transitioning into starred — the "fill" moment — so the
-        // feedback reads as a heart pop rather than a generic tap.
-        LaunchedEffect(tapPulse) {
-            if (tapPulse == 0) return@LaunchedEffect
-            val peak = if (isStarred) 1.25f else 1.15f
-            bounce.animateTo(peak, tween(durationMillis = 90))
-            bounce.animateTo(1f, bounceSpec)
-        }
+        val pop = rememberTogglePop()
         Box(
             modifier = modifier
                 .size(44.dp)
                 .minimumTouchTarget()
                 .trackGlowBounds(glowBounds)
                 .graphicsLayer {
-                    scaleX = bounce.value
-                    scaleY = bounce.value
+                    scaleX = pop.scale
+                    scaleY = pop.scale
                 }
                 .clip(CircleShape)
                 .background(heartContainerColor)
@@ -6493,7 +6484,7 @@ internal fun FavoriteButton(
                     interactionSource = interactionSource,
                     indication = ripple(),
                     onClick = {
-                        tapPulse++
+                        pop.pop(filling = !isStarred)
                         if (!isStarred) {
                             haptics.performConfirm()
                         } else {

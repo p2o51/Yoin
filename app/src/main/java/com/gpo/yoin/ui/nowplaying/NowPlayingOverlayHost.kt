@@ -68,6 +68,7 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.blend.AddToBlendSheet
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.QueueEditActions
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.ShowAppNotices
 import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.showYoinSnackbar
@@ -1043,12 +1044,12 @@ fun BoxScope.NowPlayingAccessories(
     }
 
     val keepSheet by viewModel.keepSheet.collectAsState()
-    keepSheet?.let { keep ->
+    SheetPresence(keepSheet) { keep ->
         TemporaryKeepSheet(keep = keep, onKeep = viewModel::keep, onDismiss = viewModel::closeKeep)
     }
 
     val addToBlendTarget by container.blendQuickAdd.pendingTarget.collectAsState()
-    addToBlendTarget?.let { target ->
+    SheetPresence(addToBlendTarget) { target ->
         AddToBlendSheet(
             target = target,
             container = container,
@@ -1142,7 +1143,17 @@ private fun ShareSheetRequestHost(
     onMessage: (String) -> Unit,
     container: AppContainer,
 ) {
-    val request = host.request ?: return
+    SheetPresence(host.request) { request -> RequestedShareSheet(request, host, sources, onMessage, container) }
+}
+
+@Composable
+private fun RequestedShareSheet(
+    request: ShareRequest,
+    host: ShareSheetHost,
+    sources: ShareSources,
+    onMessage: (String) -> Unit,
+    container: AppContainer,
+) {
     val resources = LocalContext.current.resources
     // Frozen on the host when first read: a rotation redraws the same image, not the playhead's new line.
     val content = remember(request) {

@@ -11,8 +11,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.InteractionSource
@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
@@ -55,6 +56,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -70,7 +73,10 @@ import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.QuickPrompts
+import com.gpo.yoin.ui.component.heldWhile
 import com.gpo.yoin.ui.component.quickPromptsFor
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import androidx.graphics.shapes.RoundedPolygon
@@ -170,7 +176,11 @@ internal fun AskGeminiBar(
     }
     val animatedHeight by animateDpAsState(
         targetValue = targetHeight,
-        animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
+        animationSpec = if (LocalMotionProfile.current == MotionProfile.AdaptiveReduced) {
+            snap()
+        } else {
+            YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive)
+        },
         label = "askBarHeight",
     )
 
@@ -192,8 +202,7 @@ internal fun AskGeminiBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(animatedHeight)
-            .animateContentSize(),
+            .height(animatedHeight),
         shape = RoundedCornerShape(AskBarCornerRadius),
         // Tertiary, softened: the AI's own role. onTertiaryContainer gives
         // the "Ask <AI>" label enough contrast without fighting the title.
@@ -203,46 +212,88 @@ internal fun AskGeminiBar(
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
     ) {
-        when (askState) {
-            // One row for idle, asking and a failed ask: the leading circle stays put and turns into the
-            // loading indicator while the AI answers (and back).
-            is AskBarState.Idle,
-            is AskBarState.Loading,
-            is AskBarState.Error -> RestLayout(
-                message = (askState as? AskBarState.Error)?.message?.asString(),
-                loadingTitle = (askState as? AskBarState.Loading)?.title,
-                onTap = when (askState) {
-                    is AskBarState.Error -> onDismissError
-                    // Fire the state transition directly — don't try to
-                    // requestFocus on a FocusRequester that isn't
-                    // attached yet (it's scoped to the Focused layout
-                    // which hasn't composed). Once the state flips,
-                    // FocusedLayout's LaunchedEffect handles focusing.
-                    is AskBarState.Idle -> onFocus
-                    else -> null
-                },
-            )
-            AskBarState.Focused -> FocusedLayout(
-                draft = draft,
-                onDraftChange = { draft = it },
-                prompts = AboutFollowUpPrompt.mergeWithFallback(
-                    suggested = nanoFollowUps,
-                    fallback = quickPromptsFor(asked),
-                    asked = asked,
-                ),
-                focusRequester = focusRequester,
-                attachable = attachable,
-                attached = attached intersect attachable,
-                onAttachedChange = { attached = it },
-                onSubmit = {
-                    val text = draft.text.trim()
-                    if (text.isNotEmpty()) {
+        // The row and the open card trade places on a fade while the bar's height moves over them, both laid out
+        // at their own height from its top: nothing slides or squashes as it opens or closes.
+        AnimatedContent(
+            targetState = askState is AskBarState.Focused,
+            transitionSpec = {
+                YoinMotion.fadeIn(YoinMotionRole.Standard) togetherWith
+                    YoinMotion.fadeOut(YoinMotionRole.Standard) using null
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "askBarContent",
+        ) { open ->
+            // The one on its way out keeps what it showed and takes no taps.
+            val live = open == (askState is AskBarState.Focused)
+            if (open) {
+                val height = maxOf(animatedHeight, heldWhile(live, focusedHeight))
+                // Tapped open again before it closed: the field is still here and takes the keyboard back.
+                var left by remember { mutableStateOf(false) }
+                LaunchedEffect(live) {
+                    if (!live) {
+                        left = true
                         focusManager.clearFocus()
-                        onSubmit(text, attached intersect attachable)
+                    } else if (left) {
+                        focusRequester.requestFocus()
                     }
-                },
-            )
+                }
+                FocusedLayout(
+                    draft = heldWhile(live, draft),
+                    onDraftChange = { if (live) draft = it },
+                    prompts = heldWhile(
+                        live,
+                        AboutFollowUpPrompt.mergeWithFallback(
+                            suggested = nanoFollowUps,
+                            fallback = quickPromptsFor(asked),
+                            asked = asked,
+                        ),
+                    ),
+                    focusRequester = focusRequester,
+                    attachable = heldWhile(live, attachable),
+                    attached = heldWhile(live, attached intersect attachable),
+                    onAttachedChange = { attached = it },
+                    onSubmit = {
+                        val text = draft.text.trim()
+                        if (live && text.isNotEmpty()) {
+                            focusManager.clearFocus()
+                            onSubmit(text, attached intersect attachable)
+                        }
+                    },
+                    modifier = Modifier
+                        .wrapContentHeight(Alignment.Top, unbounded = true)
+                        .height(height)
+                        .then(if (live) Modifier else Modifier.takesNoTaps()),
+                )
+            } else {
+                // One row for idle, asking and a failed ask: the leading circle stays put and turns into the
+                // loading indicator while the AI answers (and back).
+                val shown = heldWhile(live, askState)
+                RestLayout(
+                    message = (shown as? AskBarState.Error)?.message?.asString(),
+                    loadingTitle = (shown as? AskBarState.Loading)?.title,
+                    onTap = when {
+                        !live -> null
+                        shown is AskBarState.Error -> onDismissError
+                        // Fire the state transition directly — don't try to
+                        // requestFocus on a FocusRequester that isn't
+                        // attached yet (it's scoped to the Focused layout
+                        // which hasn't composed). Once the state flips,
+                        // FocusedLayout's LaunchedEffect handles focusing.
+                        shown is AskBarState.Idle -> onFocus
+                        else -> null
+                    },
+                    modifier = Modifier
+                        .wrapContentHeight(Alignment.Top, unbounded = true)
+                        .height(AskBarRestHeight),
+                )
+            }
         }
+    }
+}
+
+private fun Modifier.takesNoTaps(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }
 

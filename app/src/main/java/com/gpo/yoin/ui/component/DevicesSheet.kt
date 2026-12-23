@@ -1,5 +1,8 @@
 package com.gpo.yoin.ui.component
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,22 +19,24 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
@@ -40,7 +45,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -50,8 +56,11 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.YoinDevice
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinMotion
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,9 +88,12 @@ fun DevicesSheet(
     val otherEmpty = stringResource(R.string.cmp_devices_empty_other)
     // Fetch on open: the sheet used to show whatever stale snapshot the VM
     // held until the user found the manual refresh button.
+    var asked by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         onRefresh()
+        asked = true
     }
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     // Back from Spotify's own picker ("More devices"): read where it plays now.
     var resumedOnce by rememberSaveable { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
@@ -168,21 +180,33 @@ fun DevicesSheet(
                     enabled = !loading,
                     modifier = Modifier.handPointer(enabled = !loading),
                 ) {
-                    if (loading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = YoinSymbols.Refresh,
-                            contentDescription = refreshDescription,
-                        )
+                    // The button greys out as it starts loading; the icon leaves in the colour it had.
+                    val iconTint = heldWhile(live = !loading, value = LocalContentColor.current)
+                    AnimatedContent(
+                        targetState = loading,
+                        transitionSpec = { YoinMotion.fillInPlace(reduced) },
+                        contentAlignment = Alignment.Center,
+                        label = "devicesRefresh",
+                    ) { busy ->
+                        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                            if (busy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = YoinSymbols.Refresh,
+                                    contentDescription = refreshDescription,
+                                    tint = iconTint,
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            PullToRefreshBox(
+            YoinPullToRefreshBox(
                 isRefreshing = loading,
                 onRefresh = {
                     haptics.performTick()
@@ -194,7 +218,10 @@ fun DevicesSheet(
                 LazyColumn(
                     state = listState,
                     // The heading stays above; the list's top edge is the tide line (owner 2026-11-06).
-                    modifier = Modifier.sheetScrollEdge(listState),
+                    // Its height follows the rows on their own spring, so the sheet and the rows move together.
+                    modifier = Modifier
+                        .then(if (reduced) Modifier else Modifier.animateContentSize(YoinMotion.spatialSpring()))
+                        .sheetScrollEdge(listState),
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         top = 8.dp,
@@ -205,18 +232,19 @@ fun DevicesSheet(
                 ) {
                     val shownError = errorMessage ?: openFailedMessage.takeIf { moreDevicesFailed }
                     if (shownError != null) {
-                        item {
+                        item(key = "error") {
                             Text(
                                 text = shownError,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = deviceItemMotion(reduced).padding(horizontal = 8.dp, vertical = 2.dp),
                             )
                         }
                     }
 
-                    if (!loading && devices.isEmpty()) {
-                        item {
+                    // Not before the first look: it would only flash by.
+                    if (asked && !loading && devices.isEmpty()) {
+                        item(key = "empty") {
                             Text(
                                 text = when (providerId) {
                                     MediaId.PROVIDER_SPOTIFY -> spotifyEmpty
@@ -225,7 +253,7 @@ fun DevicesSheet(
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                                modifier = deviceItemMotion(reduced).padding(horizontal = 8.dp, vertical = 12.dp),
                             )
                         }
                     }
@@ -243,6 +271,7 @@ fun DevicesSheet(
                                     onSelect(device)
                                 }
                             },
+                            modifier = deviceItemMotion(reduced),
                         )
                     }
 
@@ -255,6 +284,7 @@ fun DevicesSheet(
                                     haptics.performTick()
                                     openSpotifyPicker()
                                 },
+                                modifier = deviceItemMotion(reduced),
                             )
                         }
                     }
@@ -263,6 +293,14 @@ fun DevicesSheet(
         }
     }
 }
+
+/** Devices come and go as they are found; the others make room. */
+@Composable
+private fun LazyItemScope.deviceItemMotion(reduced: Boolean): Modifier = Modifier.animateItem(
+    fadeInSpec = YoinMotion.effectsSpring(),
+    placementSpec = if (reduced) null else YoinMotion.spatialSpring(),
+    fadeOutSpec = YoinMotion.effectsSpring(),
+)
 
 @Composable
 internal fun MoreDevicesRow(
@@ -314,12 +352,24 @@ internal fun DeviceRow(
 ) {
     val enabled = device.isSelectable && !busy
     val currentDevice = stringResource(R.string.cmp_devices_cd_current)
+    val shownAlpha by animateFloatAsState(
+        targetValue = if (enabled || device.isActive) 1f else 0.6f,
+        animationSpec = YoinMotion.effectsSpring(),
+        label = "deviceRowAlpha",
+    )
+    // Mixed from the scheme's own two colours: a new scheme never leaves the icon behind.
+    val activeTint by animateFloatAsState(
+        targetValue = if (device.isActive) 1f else 0f,
+        animationSpec = YoinMotion.effectsSpring(),
+        label = "deviceRowTint",
+    )
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     androidx.compose.material3.Surface(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier
             .fillMaxWidth()
-            .alpha(if (enabled || device.isActive) 1f else 0.6f),
+            .graphicsLayer { alpha = shownAlpha },
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = YoinContainerShapes.ListRow,
@@ -336,11 +386,7 @@ internal fun DeviceRow(
             Icon(
                 imageVector = iconForDevice(device),
                 contentDescription = null,
-                tint = if (device.isActive) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                tint = lerp(MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.primary, activeTint),
                 modifier = Modifier.size(22.dp),
             )
             Column(modifier = Modifier.weight(1f)) {
@@ -370,26 +416,41 @@ internal fun DeviceRow(
                     }
                 }
             }
-            Box(
-                modifier = Modifier.size(24.dp),
+            AnimatedContent(
+                targetState = when {
+                    busy -> DeviceMark.Busy
+                    device.isActive -> DeviceMark.Current
+                    else -> DeviceMark.None
+                },
+                transitionSpec = { YoinMotion.fillInPlace(reduced) },
                 contentAlignment = Alignment.Center,
-            ) {
-                when {
-                    busy -> CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                    )
-                    device.isActive -> Icon(
-                        imageVector = YoinSymbols.Check,
-                        contentDescription = currentDevice,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp),
-                    )
+                label = "deviceMark",
+            ) { mark ->
+                Box(
+                    modifier = Modifier.size(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when (mark) {
+                        DeviceMark.Busy -> CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        DeviceMark.Current -> Icon(
+                            imageVector = YoinSymbols.Check,
+                            contentDescription = currentDevice,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        DeviceMark.None -> Unit
+                    }
                 }
             }
         }
     }
 }
+
+/** What the row's end shows: moving playback there, playing there, or nothing. */
+private enum class DeviceMark { Busy, Current, None }
 
 /** [YoinDevice.statusText] of a DLNA renderer that isn't playing: the sheet shows [DlnaProtocolNames]. */
 internal const val DeviceStatusDlnaProtocols = "status:dlna-protocols"

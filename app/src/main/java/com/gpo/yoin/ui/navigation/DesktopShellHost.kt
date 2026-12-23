@@ -45,6 +45,7 @@ import com.gpo.yoin.ui.component.BarPlaySplitActions
 import com.gpo.yoin.ui.component.DevicesSheet
 import com.gpo.yoin.ui.component.QueueEditActions
 import com.gpo.yoin.ui.component.QueueSheet
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
@@ -372,15 +373,15 @@ internal fun DesktopShellHost(
     }
 
     val state = playing
-    if (showQueue && state != null) {
+    SheetPresence(state.takeIf { showQueue }) { shown ->
         QueueSheet(
-            queue = state.queue,
-            currentIndex = state.currentQueueIndex,
-            upcoming = state.upcomingQueue,
-            activityContext = state.activityContext,
-            isPlaying = state.isPlaying,
-            edit = state.queueEdit,
-            shuffling = state.playMode.shuffle,
+            queue = shown.queue,
+            currentIndex = shown.currentQueueIndex,
+            upcoming = shown.upcomingQueue,
+            activityContext = shown.activityContext,
+            isPlaying = shown.isPlaying,
+            edit = shown.queueEdit,
+            shuffling = shown.playMode.shuffle,
             onItemClick = { index ->
                 nowPlayingViewModel.skipToQueueItem(index)
                 showQueue = false
@@ -395,7 +396,7 @@ internal fun DesktopShellHost(
             onDismiss = { showQueue = false },
         )
     }
-    if (showDevices) {
+    SheetPresence(showDevices) {
         DevicesSheet(
             providerId = devicesState.providerId,
             devices = devicesState.devices.localizedForSheet(),
