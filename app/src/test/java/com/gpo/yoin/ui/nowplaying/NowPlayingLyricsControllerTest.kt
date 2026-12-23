@@ -125,6 +125,52 @@ class NowPlayingLyricsControllerTest {
     }
 
     @Test
+    fun should_showWhatTheSearchFound_when_theQueryIsEditedWhileItRuns() = runTest {
+        val searchGate = CompletableDeferred<Unit>()
+        val candidate = YoinRepository.LyricsSearchCandidate("qq", "qq-42", "Harbour Lights", "Night Band")
+        every { repository.searchLyrics("Harbour Lights Night Band", any()) } returns flow {
+            searchGate.await()
+            emit(listOf(YoinRepository.LyricsSearchProviderSection("qq", listOf(candidate), null)))
+        }
+        val controller = controller()
+        controller.openLyricsSearch()
+        runCurrent()
+
+        controller.updateLyricsSearchQuery("Harbour Lights Night Ban")
+        searchGate.complete(Unit)
+        advanceUntilIdle()
+
+        val state = controller.lyricsSearchState.value
+        assertFalse(state.loading)
+        assertEquals("Harbour Lights Night Ban", state.query)
+        assertEquals("qq:qq-42", state.providers.single().results.single().stableKey)
+    }
+
+    @Test
+    fun should_showOnlyTheNewSearch_when_anotherIsStartedWhileOneRuns() = runTest {
+        val searchGate = CompletableDeferred<Unit>()
+        every { repository.searchLyrics("Harbour Lights Night Band", any()) } returns flow {
+            searchGate.await()
+            emit(listOf(YoinRepository.LyricsSearchProviderSection("qq", emptyList(), null)))
+        }
+        every { repository.searchLyrics("Harbour", any()) } returns
+            flowOf(listOf(YoinRepository.LyricsSearchProviderSection("netease", emptyList(), null)))
+        val controller = controller()
+        controller.openLyricsSearch()
+        runCurrent()
+
+        controller.updateLyricsSearchQuery("Harbour")
+        controller.searchLyrics("Harbour")
+        advanceUntilIdle()
+        searchGate.complete(Unit)
+        advanceUntilIdle()
+
+        val state = controller.lyricsSearchState.value
+        assertFalse(state.loading)
+        assertEquals(listOf("netease"), state.providers.map { it.providerName })
+    }
+
+    @Test
     fun should_showTheFirstRowsWhileOthersAreStillComing_when_searchingLyrics() = runTest {
         val more = CompletableDeferred<Unit>()
         fun section(vararg ids: String) = listOf(

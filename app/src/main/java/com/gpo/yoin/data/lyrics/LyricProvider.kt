@@ -30,7 +30,7 @@ abstract class LyricProvider {
     /** 同一个查询用繁体和用简体，搜出来的不一样，所以两种都问；见 [LyricsManualSearch]。 */
     open val tellsSpellingsApart: Boolean = false
 
-    /** 按歌名、艺人两个字段搜；把整句都放进歌名（手动搜索的默认查询）基本搜不到。 */
+    /** 能按歌名、艺人两个字段搜，比整句（手动搜索的默认查询）准，所以手动搜索时也这么问一遍。 */
     open val searchesByField: Boolean = false
 
     /**

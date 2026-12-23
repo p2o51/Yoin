@@ -287,7 +287,8 @@ internal class NowPlayingLyricsController(
                 }
                 .collect { sections ->
                     val state = _lyricsSearchState.value
-                    if (state.isOpen && state.query == trimmed) {
+                    // An edit since doesn't stop this search (a newer one cancels it): what it found shows.
+                    if (state.isOpen) {
                         _lyricsSearchState.value = state.copy(providers = sections.map { it.toUi() })
                     }
                 }

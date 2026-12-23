@@ -315,7 +315,8 @@ private suspend fun fetchPickerSongs(source: MusicSource, query: String): List<T
     if (query.isNotEmpty()) {
         val libraryHits = runSuspendCatching { library.searchLibrary(query).tracks }.getOrNull().orEmpty()
         if (libraryHits.isNotEmpty()) return libraryHits
-        return runSuspendCatching { library.search(query).tracks }.getOrNull().orEmpty()
+        // A failure reaches the picker, which says so and offers a retry.
+        return library.search(query).tracks
     }
     if (Capability.LIBRARY_SONGS in source.capabilities) {
         val librarySongs = runSuspendCatching { library.getLibrarySongs(size = 80, offset = 0) }
