@@ -11,7 +11,6 @@ import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxOriginal
-import com.gpo.yoin.data.inbox.InboxPlaylist
 import com.gpo.yoin.data.inbox.InboxPlaylistMatch
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
 import com.gpo.yoin.data.inbox.InboxSearchKey

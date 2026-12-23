@@ -7,7 +7,6 @@ import com.gpo.yoin.data.inbox.InboxCoordinator
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxLibraryWriter
 import com.gpo.yoin.data.inbox.InboxMatcher
-import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.inbox.image.ImageSong

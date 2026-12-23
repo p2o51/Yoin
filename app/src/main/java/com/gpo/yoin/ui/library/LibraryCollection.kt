@@ -3,8 +3,6 @@
 package com.gpo.yoin.ui.library
 
 import androidx.annotation.StringRes
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import com.gpo.yoin.ui.blend.BlendCoverResolver
 import com.gpo.yoin.ui.newname.NewNameKind
 import com.gpo.yoin.ui.newname.NewNamePanel
@@ -44,10 +42,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -79,7 +73,6 @@ import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.coverKindTag
 import com.gpo.yoin.ui.component.expressivePageSeamBackground
 import com.gpo.yoin.ui.component.formatTrackDuration
-import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.nameWithoutKindSuffix
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
