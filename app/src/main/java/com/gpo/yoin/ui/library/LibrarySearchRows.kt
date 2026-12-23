@@ -2,6 +2,9 @@
 
 package com.gpo.yoin.ui.library
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -82,6 +89,33 @@ internal fun StayAtTop(listState: LazyListState, page: Any) {
     DisposableEffect(listState, page) {
         if (!listState.canScrollBackward) listState.requestScrollToItem(0)
         onDispose {}
+    }
+}
+
+/** The service's failure over the rows found on this device, with the way to ask it again. */
+@Composable
+internal fun SearchFailureLine(error: UiText?, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    // The words stay while the line leaves.
+    var shown by remember { mutableStateOf(error) }
+    if (error != null && error != shown) shown = error
+    AnimatedVisibility(
+        visible = error != null,
+        modifier = modifier,
+        enter = expandVertically(YoinMotion.spatialSpring()) + YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+        exit = shrinkVertically(YoinMotion.spatialSpring()) + YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = shown?.asString().orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            SearchRetryButton(onRetry)
+        }
     }
 }
 

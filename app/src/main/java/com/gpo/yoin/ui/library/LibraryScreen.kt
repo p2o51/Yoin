@@ -1645,7 +1645,8 @@ private fun LibraryContentBody(
                         },
                         onLedgerAlbumClick = { album -> leaveSearch(); onSearchLedgerAlbumClick(album) },
                         onShowAll = onSearchFilterSelected,
-                        inboxFound = inbox?.found,
+                        // The Inbox's answer lands on its own time: once the service's is in, an older query's hits go.
+                        inboxFound = inbox?.found?.takeIf { state.isSearching || it.query == state.searchQuery.trim() },
                         onInboxOpen = openInboxHit,
                         blendFound = blendHits,
                         onShowAllInbox = { searchExtra = LibrarySearchExtra.Inbox },
@@ -2125,15 +2126,10 @@ internal fun SearchResultsContent(
 ) {
     val inboxHits = inboxFound?.takeUnless { it.isEmpty }
     val blendHits = blendFound?.takeUnless { it.rows.isEmpty() }
-    if (searchError != null) {
-        SearchFailedPage(error = searchError, onRetry = onRetrySearch, modifier = modifier)
-        return
-    }
-
     // Nothing asked, nothing found: no page yet.
     val nothing = searchResults == null && memories.isEmpty && memoryRows?.memories?.isEmpty != false &&
         inboxHits == null && blendHits == null
-    if (nothing && !isSearching) return
+    if (nothing && !isSearching && searchError == null) return
     val results = searchResults ?: SearchResults()
 
     val songRow: @Composable (Track, Modifier) -> Unit = { song, rowModifier ->
@@ -2221,9 +2217,11 @@ internal fun SearchResultsContent(
             isEmpty && isSearching -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 YoinLoadingIndicator()
             }
+            // The Memories are on this device: the service's failure takes nothing from them.
             shownFilter == LibrarySearchFilter.Memories -> Column(modifier = Modifier.fillMaxSize()) {
                 val listState = scrollMemory.listState(rows.query, resultsScope, shownFilter)
                 StayAtTop(listState, page)
+                SearchFailureLine(error = searchError, onRetry = onRetrySearch)
                 SearchMemoriesList(
                     page = page,
                     query = query,
@@ -2234,11 +2232,13 @@ internal fun SearchResultsContent(
                     bottomReserve = SearchResultsBottomReserve,
                 )
             }
+            isEmpty && searchError != null -> SearchFailedPage(error = searchError, onRetry = onRetrySearch)
             isEmpty && searchResults == null -> Unit
             isEmpty -> EmptyState(message = stringResource(R.string.library_empty_search), doodle = EmptyDoodle.NoResults)
             shownFilter == LibrarySearchFilter.All -> Column(modifier = Modifier.fillMaxSize()) {
                 val listState = scrollMemory.listState(resultsQuery, resultsScope, shownFilter)
                 StayAtTop(listState, page)
+                SearchFailureLine(error = searchError, onRetry = onRetrySearch)
                 SearchAllTiles(
                     page = page,
                     inbox = inboxHits,

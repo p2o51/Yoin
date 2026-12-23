@@ -5,6 +5,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import com.gpo.yoin.data.inbox.InboxKind
+import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.SearchResults
@@ -20,6 +24,7 @@ import com.gpo.yoin.shared.search.SearchFragment
 import com.gpo.yoin.shared.search.SearchScore
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.inbox.InboxFoundUi
+import com.gpo.yoin.ui.inbox.InboxRowUi
 import com.gpo.yoin.ui.theme.YoinTheme
 import io.mockk.coEvery
 import io.mockk.every
@@ -200,6 +205,83 @@ class LibrarySearchStatesUiTest {
         assertNotShown(NO_RESULTS)
     }
 
+    // ── The service failed ─────────────────────────────────────────────
+
+    @Test
+    fun should_keepTheNotes_withTheFailureAndRetry_when_theServiceFails() {
+        notes["harbour"] = listOf(note("Harbour at dusk"))
+        typeAndPause("harbour")
+
+        answer("harbour").completeExceptionally(IllegalStateException("Server timeout"))
+        settle()
+
+        assertShown("Harbour at dusk")
+        assertShown(FAILED)
+        assertShown(RETRY)
+        select(LibrarySearchFilter.Memories)
+        assertShown("Harbour at dusk")
+        assertShown(RETRY)
+
+        // Retry finds the song; the failure line goes.
+        select(LibrarySearchFilter.All)
+        answers.remove("harbour")
+        rule.onAllNodesWithText(RETRY).onFirst().performClick()
+        settle(PAUSE_MS)
+        assertShown("Harbour at dusk")
+        answer("harbour").complete(SearchResults(tracks = listOf(track("t1", "Harbour Lights"))))
+        settle()
+        assertShown("Harbour Lights")
+        assertNotShown(RETRY)
+    }
+
+    @Test
+    fun should_keepTheNotesOnShow_whileTypingOn_when_everySearchFails() {
+        notes["harb"] = listOf(note("Harbour at dusk"))
+        notes["harbour"] = listOf(note("Harbour at dusk"))
+        typeAndPause("harb")
+        answer("harb").completeExceptionally(IllegalStateException("Server timeout"))
+        settle()
+
+        // Typed on, the notes of the longer word not read yet; then read, the service still asked.
+        coordinator.search("harbour")
+        settle()
+        assertShown("Harbour at dusk")
+        assertNotShown(RETRY)
+        settle(PAUSE_MS)
+        assertShown("Harbour at dusk")
+
+        // Cleared: an empty page, saying nothing.
+        coordinator.search("")
+        settle()
+        assertNotShown("Harbour at dusk")
+        assertNotShown(NO_RESULTS)
+    }
+
+    @Test
+    fun should_keepTheInboxHits_withTheFailureAndRetry_when_theServiceFails() {
+        inboxFound.value = InboxFoundUi(query = "harbour", rows = listOf(inboxRow("Harbour Bells")))
+        typeAndPause("harbour")
+
+        answer("harbour").completeExceptionally(IllegalStateException("Server timeout"))
+        settle()
+
+        assertShown("Harbour Bells")
+        assertShown(RETRY)
+    }
+
+    @Test
+    fun should_answerTheMemoriesChipFromTheDevice_when_theServiceFails() {
+        typeAndPause("harbour")
+        answer("harbour").completeExceptionally(IllegalStateException("Server timeout"))
+        settle()
+        assertShown(FAILED)
+        assertNotShown(NO_RESULTS)
+
+        select(LibrarySearchFilter.Memories)
+
+        assertShown(NO_MEMORIES)
+    }
+
     // ── From one query to the next ─────────────────────────────────────
 
     @Test
@@ -309,10 +391,24 @@ class LibrarySearchStatesUiTest {
         userRating = null,
     )
 
+    private fun inboxRow(title: String) = InboxRowUi(
+        id = title,
+        kind = InboxKind.Song,
+        title = title,
+        artist = "Bell Ringers",
+        album = null,
+        coverUrl = null,
+        origin = InboxOrigin.Shared,
+        originService = null,
+        listedAt = 0L,
+        accounts = emptyList(),
+    )
+
     private companion object {
         const val PAUSE_MS = LibrarySearchCoordinator.SEARCH_DEBOUNCE_MS + 1
         const val NO_RESULTS = "No results found"
         const val NO_MEMORIES = "Nothing you've written matches."
         const val FAILED = "Search failed."
+        const val RETRY = "Retry"
     }
 }
