@@ -45,8 +45,10 @@ import com.gpo.yoin.ui.home.JbiMemoryTurn
 import com.gpo.yoin.ui.home.SharedPrefsHomeEditHintStore
 import com.gpo.yoin.ui.home.SharedPrefsJbiHiddenStore
 import com.gpo.yoin.ui.library.LibraryOpenStore
+import com.gpo.yoin.ui.library.LibraryPinStore
 import com.gpo.yoin.ui.library.LibrarySortStore
 import com.gpo.yoin.ui.library.SharedPrefsLibraryOpenStore
+import com.gpo.yoin.ui.library.SharedPrefsLibraryPinStore
 import com.gpo.yoin.ui.library.SharedPrefsLibrarySortStore
 import com.gpo.yoin.ui.nowplaying.LyricHintStore
 import com.gpo.yoin.ui.nowplaying.SharedPrefsLyricHintStore
@@ -162,6 +164,9 @@ internal class StorageGraph(
 
     /** Device-local Library recent-open timestamps per profile. */
     val libraryOpenStore: LibraryOpenStore by lazy { SharedPrefsLibraryOpenStore(context) }
+
+    /** What each profile pinned in Library, kept on this device and in its backup. */
+    val libraryPinStore: LibraryPinStore by lazy { SharedPrefsLibraryPinStore(context) }
 
     /** Library Recents sourced from existing Room activity events and play history. */
     val libraryRecentsSource: LibraryRecentsSource by lazy {

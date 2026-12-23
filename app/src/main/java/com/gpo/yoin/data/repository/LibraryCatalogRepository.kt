@@ -144,6 +144,21 @@ internal class LibraryCatalogRepository(
         return requireSource().library().getPlaylists()
     }
 
+    /**
+     * Whether the active account's library lists the album, artist or playlist [id], asking no service: a server's
+     * music all is; Apple Music's library has ids of its own; Spotify's is its synced mirror. A catalog id, or
+     * another service's, isn't listed.
+     */
+    suspend fun isInLibrary(kind: WebLinkKind, id: MediaId): Boolean {
+        if (id.provider != activeSource.value?.id) return false
+        return when (id.provider) {
+            MediaId.PROVIDER_SPOTIFY ->
+                activeProfileId.value?.let { spotifyLibrarySyncCoordinator?.holds(it, kind, id.rawId) } == true
+            MediaId.PROVIDER_APPLE_MUSIC -> id.rawId.startsWith("library:")
+            else -> true
+        }
+    }
+
     suspend fun refreshSpotifyLibrary(force: Boolean = false): Result<Unit> {
         if (!isSpotifyActive()) return Result.success(Unit)
         val source = requireSpotifySource()

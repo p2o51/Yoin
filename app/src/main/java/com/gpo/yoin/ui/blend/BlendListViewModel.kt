@@ -8,30 +8,40 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.blend.BlendRepository
 import com.gpo.yoin.data.blend.BlendSummary
 import com.gpo.yoin.ui.common.UiText
+import com.gpo.yoin.ui.library.LibraryPinKey
+import com.gpo.yoin.ui.library.LibraryPinStore
+import com.gpo.yoin.ui.library.LibraryPins
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 sealed interface BlendListUiState {
     data object Loading : BlendListUiState
 
-    data class Ready(val blends: List<BlendSummary>) : BlendListUiState
+    /** [blends] in their own order; the page lists the pinned ones first ([pinnedFirst]). */
+    data class Ready(val blends: List<BlendSummary>, val pins: LibraryPins = LibraryPins.None) : BlendListUiState {
+        val pinnedFirst: List<BlendSummary> get() = pins.first(blends) { LibraryPinKey.blend(it.id) }
+    }
 }
 
 class BlendListViewModel(
     private val blendRepository: BlendRepository,
     val coverResolver: BlendCoverResolver,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val pinStore: LibraryPinStore = LibraryPinStore.InMemory(),
 ) : ViewModel() {
 
-    val uiState: StateFlow<BlendListUiState> = blendRepository.observeBlends()
-        .map<List<BlendSummary>, BlendListUiState> { BlendListUiState.Ready(it) }
+    val uiState: StateFlow<BlendListUiState> = combine(
+        blendRepository.observeBlends(),
+        // A Blend's pin is every account's, so none is named.
+        pinStore.observe(profileId = null),
+    ) { blends, pins -> BlendListUiState.Ready(blends, pins) as BlendListUiState }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -54,6 +64,9 @@ class BlendListViewModel(
                 }
         }
     }
+
+    fun setPinned(blendId: String, pinned: Boolean) =
+        pinStore.setPinned(profileId = null, key = LibraryPinKey.blend(blendId), pinned = pinned)
 
     fun renameBlend(blendId: String, title: String) {
         val trimmed = title.trim()
@@ -81,6 +94,7 @@ class BlendListViewModel(
             BlendListViewModel(
                 blendRepository = container.blendRepository,
                 coverResolver = BlendCoverResolver(container.profileManager),
+                pinStore = container.libraryPinStore,
             ) as T
     }
 }

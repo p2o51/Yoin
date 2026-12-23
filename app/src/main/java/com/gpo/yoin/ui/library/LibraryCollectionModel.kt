@@ -51,17 +51,17 @@ internal sealed interface LibraryCell {
     }
 
     data class ArtistCell(val artist: Artist) : LibraryCell {
-        override val key: Any get() = "artist:${artist.id}"
+        override val key: String get() = "artist:${artist.id}"
         override val contentType: Any get() = "artist"
     }
 
     data class AlbumCell(val album: Album) : LibraryCell {
-        override val key: Any get() = "album:${album.id}"
+        override val key: String get() = "album:${album.id}"
         override val contentType: Any get() = "album"
     }
 
     data class PlaylistCell(val playlist: Playlist) : LibraryCell {
-        override val key: Any get() = "playlist:${playlist.id}"
+        override val key: String get() = "playlist:${playlist.id}"
         override val contentType: Any get() = "playlist"
     }
 
@@ -126,12 +126,15 @@ internal fun libraryCollection(
             ?.map(LibraryCell::AlbumCell)
         LibraryTab.Songs -> state.songs?.mapIndexed { index, track -> LibraryCell.SongCell(track, index, favorite = false) }
         LibraryTab.Favorites -> state.favorites?.let { starred ->
+            // The one view the sort pass doesn't order: its pinned ones come first in their own group.
+            val favoriteArtists = state.pins.first(starred.artists.map(LibraryCell::ArtistCell)) { it.key }
+            val favoriteAlbums = state.pins.first(starred.albums.map(LibraryCell::AlbumCell)) { it.key }
             buildList {
                 if (activeSection != null) {
                     // One group picked: its items alone, no heading over them.
                     when (activeSection) {
-                        LibraryFavoritesSection.Artists -> starred.artists.mapTo(this, LibraryCell::ArtistCell)
-                        LibraryFavoritesSection.Albums -> starred.albums.mapTo(this, LibraryCell::AlbumCell)
+                        LibraryFavoritesSection.Artists -> addAll(favoriteArtists)
+                        LibraryFavoritesSection.Albums -> addAll(favoriteAlbums)
                         LibraryFavoritesSection.Songs -> starred.tracks.forEachIndexed { index, track ->
                             add(LibraryCell.SongCell(track, index, favorite = true))
                         }
@@ -140,11 +143,11 @@ internal fun libraryCollection(
                 }
                 if (starred.artists.isNotEmpty()) {
                     add(LibraryCell.Section(LibraryFavoritesSection.Artists))
-                    starred.artists.mapTo(this, LibraryCell::ArtistCell)
+                    addAll(favoriteArtists)
                 }
                 if (starred.albums.isNotEmpty()) {
                     add(LibraryCell.Section(LibraryFavoritesSection.Albums))
-                    starred.albums.mapTo(this, LibraryCell::AlbumCell)
+                    addAll(favoriteAlbums)
                 }
                 if (starred.tracks.isNotEmpty()) {
                     add(LibraryCell.Section(LibraryFavoritesSection.Songs))

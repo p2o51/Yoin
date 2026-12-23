@@ -565,7 +565,12 @@ fun LibraryScreen(
     }
     entityMenu?.let { target ->
         appContainer?.let { container ->
-            LibraryEntityMenuSheet(target = target, container = container, onDismissRequest = { entityMenu = null })
+            LibraryEntityMenuSheet(
+                target = target,
+                container = container,
+                onDismissRequest = { entityMenu = null },
+                listed = (uiState as? LibraryUiState.Content)?.lists(target) == true,
+            )
         }
     }
     val notedSongIds by viewModel.notedSongIds.collectAsState()

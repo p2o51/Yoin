@@ -280,11 +280,83 @@ class LibrarySortPipelineTest {
         assertEquals(listOf("The Apple", "Banana", "Zebra"), sorted.map(Track::title))
     }
 
+    @Test
+    fun should_listThePinnedFirstInEveryViewAndSort_when_somethingIsPinned() = runTest {
+        val pipeline = pipeline()
+        val inputs = LibraryListInputs(
+            artists = listOf(artist("z", "Zedd"), artist("b", "The Beatles"), artist("a", "ABBA")),
+            albums = listOf(album("al1", "Bloom", "2024-03-01T00:00:00Z"), album("al2", "Yes", "2020-03-01T00:00:00Z")),
+            playlists = listOf(playlist("p1", ownedByMe = true), playlist("p2", ownedByMe = true)),
+            allSettled = true,
+            allHoldsPlaylists = true,
+            pins = LibraryPins(
+                listOf("album:subsonic:al2", "blend:elsewhere", "artist:subsonic:z", "playlist:subsonic:p2"),
+            ),
+        )
+        for (sort in LibrarySort.entries) {
+            val sorts = LibraryTab.entries.associateWith { sort }
+            val plain = pipeline.sortLists(inputs.copy(sorts = sorts, pins = LibraryPins.None)).lists
+            val pinned = pipeline.sortLists(inputs.copy(sorts = sorts)).lists
+
+            assertEquals("$sort", listOf("album:subsonic:al2", "artist:subsonic:z", "playlist:subsonic:p2"), pinned.all!!.take(3).map { it.key })
+            // The rest, exactly as without pins.
+            assertEquals("$sort", plain.all!!.filterNot { it.key in inputs.pins }, pinned.all!!.drop(3))
+            assertEquals("$sort", "z", pinned.artists!!.first().id.rawId)
+            assertEquals("$sort", "al2", pinned.albums!!.first().id.rawId)
+            assertEquals("$sort", "p2", pinned.playlists!!.first().id.rawId)
+            assertEquals("$sort", plain.artists!!.filterNot { it.id.rawId == "z" }, pinned.artists!!.drop(1))
+        }
+    }
+
+    @Test
+    fun should_keepTheLettersOnTheirItems_when_anArtistIsPinned() = runTest {
+        val lists = pipeline().sortLists(
+            LibraryListInputs(
+                artists = listOf(artist("z", "Zedd"), artist("b", "The Beatles"), artist("a", "ABBA")),
+                ignoredArticles = LibraryIgnoredArticles,
+                sorts = mapOf(LibraryTab.Artists to LibrarySort.Alphabetical),
+                pins = LibraryPins(listOf("artist:subsonic:z")),
+            ),
+        ).lists
+
+        assertEquals(listOf("Zedd", "ABBA", "The Beatles"), lists.artists?.map(Artist::name))
+        assertEquals(
+            listOf(FastScrollSection(RecentsLabel.Pinned.key, 0), FastScrollSection("A", 1), FastScrollSection("B", 2)),
+            lists.sections[LibraryTab.Artists],
+        )
+    }
+
+    @Test
+    fun should_moveTheItemAndBack_when_pinnedAndUnpinned() = runTest {
+        val pinStore = LibraryPinStore.InMemory()
+        val pipeline = pipeline(pinStore = pinStore)
+        pipeline.start()
+        pipeline.applySortSettings(
+            LibrarySortSettings(emptyMap(), mapOf(LibraryTab.Artists to LibrarySort.Alphabetical), emptyList()),
+            capabilities = emptySet(),
+        )
+        pipeline.updateLists(1L, listOf(artist("a", "A"), artist("b", "B"), artist("c", "C")), null, null, allSettled = true)
+        advanceUntilIdle()
+        assertEquals(listOf("A", "B", "C"), pipeline.lastSorted?.artists?.map(Artist::name))
+
+        pinStore.setPinned("p1", "artist:subsonic:c", true)
+        advanceUntilIdle()
+        assertEquals(listOf("C", "A", "B"), pipeline.lastSorted?.artists?.map(Artist::name))
+        assertEquals(listOf("artist:subsonic:c"), pipeline.lastSorted?.pins?.keys)
+
+        // Another account's pin moves nothing here.
+        pinStore.setPinned("p2", "artist:subsonic:b", true)
+        pinStore.setPinned("p1", "artist:subsonic:c", false)
+        advanceUntilIdle()
+        assertEquals(listOf("A", "B", "C"), pipeline.lastSorted?.artists?.map(Artist::name))
+    }
+
     private fun pipeline(
         dispatcher: TestDispatcher = mainDispatcherRule.dispatcher,
         sortStore: LibrarySortStore = LibrarySortStore.InMemory(),
         recentsSource: LibraryRecentsSource = LibraryRecentsSource.None,
         openStore: LibraryOpenStore = LibraryOpenStore.InMemory(),
+        pinStore: LibraryPinStore = LibraryPinStore.InMemory(),
         clock: () -> Long = { 0L },
         nameOrder: () -> Comparator<String> = { String.CASE_INSENSITIVE_ORDER },
         scrollIndex: () -> LibraryScrollIndex = { JvmLibraryScrollIndex },
@@ -295,6 +367,7 @@ class LibrarySortPipelineTest {
         sortStore = sortStore,
         recentsSource = recentsSource,
         openStore = openStore,
+        pinStore = pinStore,
         clock = clock,
         sortDispatcher = dispatcher,
         nameOrder = nameOrder,
