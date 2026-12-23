@@ -59,6 +59,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 /**
  * Review renders of the player's motion, every second frame of each move until it rests (not a check: skipped
@@ -98,7 +99,8 @@ class MotionRendersNowplaying {
                 Box(Modifier.fillMaxSize().testTag(PageTag).background(MaterialTheme.colorScheme.surface), content = content)
             }
         }
-        run(1_500)
+        // In steps: a sheet's window comes, and its rise starts, only once the clock has been let go of.
+        repeat(30) { run(50) }
     }
 
     private fun run(ms: Long) {
@@ -107,14 +109,12 @@ class MotionRendersNowplaying {
         rule.waitForIdle()
     }
 
-    /** The page, and a sheet's window over it. */
+    /** The page, and a sheet over it: a window of its own, which captureToImage does not reach. */
     private fun shot(): Bitmap {
         val page = rule.onNode(isRoot() and hasAnyDescendant(hasTestTag(PageTag))).captureToImage().asAndroidBitmap()
-        val sheets = rule.onAllNodes(isRoot() and !hasAnyDescendant(hasTestTag(PageTag)))
-        if (sheets.fetchSemanticsNodes().isEmpty()) return page
-        val both = page.copy(Bitmap.Config.ARGB_8888, true)
-        Canvas(both).drawBitmap(sheets[0].captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false), 0f, 0f, null)
-        return both
+            .copy(Bitmap.Config.ARGB_8888, true)
+        ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window?.decorView?.draw(Canvas(page))
+        return page
     }
 
     /** The rest, then [act], then every second frame until six in a row are the same. */
@@ -199,6 +199,13 @@ class MotionRendersNowplaying {
         }
         run(400)
         film("queue-swipe") { rule.onNodeWithText("Cove").performTouchInput { up() } }
+    }
+
+    /** Here on the page: a row fading out of a list is missing where a sheet's window is drawn in software. */
+    @Test
+    fun queueLastRowGone() {
+        show { Queue() }
+        film("queue-last-gone") { queue = queue.dropLast(1) }
     }
 
     @Test
