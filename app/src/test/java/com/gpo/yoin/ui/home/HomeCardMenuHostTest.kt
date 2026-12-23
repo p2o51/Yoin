@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.ui.detail.TrackMenuHost
+import com.gpo.yoin.ui.library.LibraryPinStore
 import com.gpo.yoin.ui.memories.MemoryEntityType
 import com.gpo.yoin.ui.theme.YoinTheme
 import io.mockk.coEvery
@@ -34,6 +35,8 @@ class HomeCardMenuHostTest {
     private val container: AppContainer = mockk(relaxed = true) {
         every { blendLabsStore.enabled } returns MutableStateFlow(false)
         coEvery { repository.webUrl(any(), any()) } returns null
+        every { libraryPinStore } returns LibraryPinStore.InMemory()
+        every { profileManager.activeProfileId } returns MutableStateFlow("p1")
     }
     private val hidden = mutableListOf<Pair<HomeWidgetCard, JbiHideSpan>>()
     private val albums = mutableListOf<String>()
