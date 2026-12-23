@@ -183,6 +183,32 @@ void main() {
     });
   });
 
+  testWidgets('should_showTheCopyInMemory_when_theCoverComesBackAtAnotherSize', (tester) async {
+    png = (await tester.runAsync(_pngBytes))!;
+    Widget at(int size, {String place = 'a', String id = 'al-1'}) => MaterialApp(
+      home: Center(
+        child: SizedBox.square(
+          key: ValueKey(place),
+          dimension: 96,
+          child: ArtworkContent(url: 'https://m.example/rest/getCoverArt?u=a&t=x&s=y&id=$id&size=$size', decodeWidth: size),
+        ),
+      ),
+    );
+    final painted = find.descendant(of: find.byType(ArtworkSwap), matching: find.byType(CustomPaint));
+    await tester.pumpWidget(at(3));
+    await _settle(tester);
+    // Its page is laid out again: a new cell, another size.
+    await tester.pumpWidget(at(2, place: 'b'));
+    expect(painted, paints..drawImageRect());
+    await _settle(tester);
+    expect(painted, paints..drawImageRect());
+    expect(fetches, 2);
+    // Another cover has no copy to show.
+    await tester.pumpWidget(at(2, place: 'c', id: 'al-2'));
+    expect(painted, isNot(paints..drawImageRect()));
+    await _settle(tester);
+  });
+
   testWidgets('should_showTypeIcon_when_noUrl', (tester) async {
     await tester.pumpWidget(_host(null));
     expect(find.byIcon(YoinSymbols.album), findsOneWidget);
