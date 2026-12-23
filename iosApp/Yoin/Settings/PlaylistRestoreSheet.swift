@@ -646,8 +646,10 @@ private struct RestoreSearchSheet: View {
                     .submitLabel(.search)
                     .onSubmit { model.runSearch(query, debounce: false) }
                 if search?.loading == true { ProgressView().transition(.opacity) }
+                ClearSearchButton(text: $query, color: s.onSurfaceVariant)
             }
-            .padding(.horizontal, 16)
+            .padding(.leading, 16)
+            .padding(.trailing, query.isEmpty ? 16 : 10)
             .frame(height: 56)
             .background(s.surfaceContainerHigh, in: .capsule)
             ScrollView {
