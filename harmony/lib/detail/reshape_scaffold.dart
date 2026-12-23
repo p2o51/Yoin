@@ -35,6 +35,7 @@ final class ReshapeContent {
     required this.listChildren,
     this.backdrop,
     this.fallbackIcon = YoinSymbols.album,
+    this.letterName,
     this.secondPage,
     this.opensOnSecondPage = false,
     this.overviews,
@@ -50,6 +51,9 @@ final class ReshapeContent {
   /// The hero cover (decoded at 640 px), flying into the stamp on pull-up.
   final String? coverUrl;
   final IconData fallbackIcon;
+
+  /// A playlist's name: its letter cover stands in for missing artwork ([MediaArtwork.letterName]).
+  final String? letterName;
 
   /// Under the hero slot: track count + flowing titles (links live while [linksEnabled]).
   final Widget Function(bool linksEnabled) heroBelow;
@@ -573,6 +577,7 @@ class _ReshapeDetailScaffoldState extends State<ReshapeDetailScaffold> with Tick
                                   child: MediaArtwork(
                                     url: content.coverUrl,
                                     fallbackIcon: content.fallbackIcon,
+                                    letterName: content.letterName,
                                     radius: lerpDouble(PullUpMath.coverCorner(expand), _flight.coverCorner, toPage)!,
                                     decodeWidth: 640,
                                     fallbackIconSize: lerpDouble(lerpDouble(48, 24, expand)!, 24, toPage)!,
@@ -814,6 +819,7 @@ class _ReshapeDetailScaffoldState extends State<ReshapeDetailScaffold> with Tick
                     Widget cover = MediaArtwork(
                       url: content.coverUrl,
                       fallbackIcon: content.fallbackIcon,
+                      letterName: content.letterName,
                       radius: lerpDouble(PullUpMath.coverCorner(progress), _flight.coverCorner, toPage)!,
                       decodeWidth: 640,
                       fallbackIconSize: lerpDouble(lerpDouble(48, 24, progress)!, 24, toPage)!,
@@ -1750,6 +1756,7 @@ class _InPageCover extends StatelessWidget {
     Widget artwork = MediaArtwork(
       url: content.coverUrl,
       fallbackIcon: content.fallbackIcon,
+      letterName: content.letterName,
       radius: PullUpTokens.heroCorner,
       decodeWidth: decodeWidth,
     );

@@ -27,6 +27,7 @@ import '../playback/keep_screen_on.dart';
 import '../playback/playback_context.dart';
 import '../playback/playback_controller.dart';
 import '../playback/playhead.dart';
+import '../platform/browser/url_opener.dart';
 import '../platform/storage/stores.dart';
 import '../settings/settings_screen.dart' show openSettings;
 import '../shell/shell_state.dart';
@@ -89,6 +90,7 @@ import '../library/add_to_playlist_flow.dart';
 import '../ui/component/track_menu_sheet.dart';
 import 'queue_sheet.dart';
 import 'rating_and_heart.dart';
+import 'scrub_cancel_mark.dart';
 import 'stage_budget.dart';
 import 'stage_tabs.dart';
 import 'transport.dart';
@@ -219,7 +221,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
   /// The song's notes, the draft and delete-with-undo (one per player).
   late final NowPlayingNotes _notes = NowPlayingNotes(
     loadStore: () => ref.read(memoryStoreProvider.future),
-    positionMs: () => ref.read(playheadClockProvider).positionMs(),
+    positionMs: () => ref.read(playheadClockProvider).shownPositionMs(),
     nowMs: () => ref.read(playbackClockProvider).wallMs(),
     seekTo: (ms) {
       // A note row: the seek's buffering is not a play/pause, and a faint band lights at the row.
@@ -1128,6 +1130,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
                     ),
                   },
                 ),
+                // The wave bar drag's return mark: over everything, so no row clips it (YOI-70).
+                Positioned.fill(child: ScrubCancelMark(signal: _signal)),
               ],
             ),
           ),
@@ -2462,6 +2466,7 @@ class _AboutFullPage extends ConsumerWidget {
     final vm = ref.read(nowPlayingAboutProvider.notifier);
     final strings = NowPlayingStrings.of(context);
     final say = ref.read(playbackControllerProvider.notifier).showMessage;
+    final genius = geniusSearchUrl(track.title ?? '', track.artist);
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: inset),
       child: AboutPane(
@@ -2470,6 +2475,7 @@ class _AboutFullPage extends ConsumerWidget {
         onOpenSettings: () => _leaveTo(controller, openSettings),
         credits: ref.watch(_lyricCreditsProvider),
         facts: AboutSourceFacts.of(track),
+        onOpenGenius: genius == null ? null : () => unawaited(ref.read(urlOpenerProvider).open(Uri.parse(genius))),
         actions: AboutEntryActions(
           regenerating: about.regenerating,
           canManage: () => track.albumId != null,
@@ -3387,7 +3393,10 @@ class _IdleContent extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (size != null) ...[
-                SizedBox.fromSize(size: size, child: const NoteEmptyDoodle(doodle: NoteDoodle.stroke)),
+                SizedBox.fromSize(
+                  size: size,
+                  child: const NoteEmptyDoodle(doodle: NoteDoodle.stroke),
+                ),
                 const SizedBox(height: DoodleTokens.gap),
               ],
               Text(label, style: theme.textTheme.titleMedium!.copyWith(color: theme.colorScheme.onSurfaceVariant)),

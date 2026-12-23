@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -164,7 +165,12 @@ fun RatingSlider(
     // at a high score printed 8.4 on the fill itself): the number only shows
     // while the finger sets it.
     // Not measured yet (1): assume room, so a long bar's number doesn't fade in on open.
-    val labelRoom = trackDimensionPx <= 1 || with(density) { ratingLabelFits(trackDimensionPx.toDp(), isVertical) }
+    // Derived: the bar's length moves on every frame of a stage reshape, whether the number fits flips once.
+    val labelRoom by remember(density, isVertical) {
+        derivedStateOf {
+            trackDimensionPx <= 1 || with(density) { ratingLabelFits(trackDimensionPx.toDp(), isVertical) }
+        }
+    }
 
     fun snap(fraction: Float): Float = (fraction * 100).roundToInt().coerceIn(0, 100) / 10f
 

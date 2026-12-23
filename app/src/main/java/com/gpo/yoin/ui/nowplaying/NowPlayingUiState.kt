@@ -162,7 +162,17 @@ data class LyricsSearchState(
     val applyingCandidateKey: String? = null,
     val providers: List<LyricsSearchProviderUi> = emptyList(),
     val errorMessage: UiText? = null,
-)
+    /** The lyrics on screen are the user's own pick, so the list offers the way back to the original. */
+    val canRestoreOriginal: Boolean = false,
+) {
+    val restoringOriginal: Boolean
+        get() = applyingCandidateKey == RESTORE_ORIGINAL_KEY
+
+    companion object {
+        /** [applyingCandidateKey] while the original is being restored; a result's key always has a colon. */
+        const val RESTORE_ORIGINAL_KEY = "original"
+    }
+}
 
 data class LyricsSearchProviderUi(
     val providerName: String,

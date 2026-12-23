@@ -89,7 +89,9 @@ class OnDeviceAiPinTest {
                 refCues(v.obj("cues")), v.strings("avoidRecent"),
             )
             assertEquals(v.toString(), v["result"], json(app))
-            assertEquals(v.toString(), v["result"], json(ref))
+            // Changed on purpose (YOI-156): one good line is kept when the others only repeat this week's.
+            val onlyRepeatsFell = app != null && listOfNotNull(app.morning, app.afternoon, app.evening).size == 1
+            assertEquals(v.toString(), if (onlyRepeatsFell) JsonNull else v["result"], json(ref))
         }
         section("greetingParse").forEach { v ->
             val app = HomeGreetingPrompt.parse(
@@ -247,8 +249,8 @@ class OnDeviceAiPinTest {
         listOf(
             "greetingInstructions", "greetingUserPrompt", "greetingSanitize", "greetingValidate", "greetingParse",
             "visualWidth", "conflictsWithNoon", "slotAtHour", "dayOf", "cachedText", "needsGeneration",
-            "shouldGenerate", "merged", "history", "pickCues", "followUpPrepare", "followUpParse", "followUpValidate",
-            "followUpMerge",
+            "shouldGenerate", "merged", "missingLine", "nextDay", "nextDayPrompt", "nextDayValidate", "cueAlbumName", "history", "pickCues",
+            "followUpPrepare", "followUpParse", "followUpValidate", "followUpMerge",
         ).forEach { assertTrue(it, section(it).isNotEmpty()) }
     }
 

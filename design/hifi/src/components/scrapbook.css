@@ -93,3 +93,7 @@
 .sb.v34 .nclip { background: var(--primaryContainer); color: var(--onPrimaryContainer); }
 .sb.v34 .nclip::before { background: var(--onPrimaryContainer); }
 .sb.v34 .nc-l > span, .sb.v34 .nc-more { color: var(--onPrimaryContainer); }
+/* share glyph: 32 disc (own ink @ 12 %) in a 40 slot */
+.sb-sh { position: absolute; right: 12px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, currentColor 12%, transparent); }
+.sb-about, .rclip { position: relative; } .sb-about .sb-sh { top: 4px; } .rclip .sb-sh { bottom: 14px; }
+.rclip.sh small { display: flex; align-items: center; min-height: 32px; padding-right: 40px; }

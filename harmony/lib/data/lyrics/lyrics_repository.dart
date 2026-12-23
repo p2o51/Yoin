@@ -123,7 +123,19 @@ class LyricsRepository {
     if (!_changes.isClosed) _changes.close();
   }
 
+  final List<void Function(String songKey)> _replacedListeners = [];
+
+  /// [listener] hears of a change (see [changes]) before [changes] says so and before the call that made it
+  /// returns: the memory over this repository ([LyricsLoader]) is never a step behind.
+  void addReplacedListener(void Function(String songKey) listener) => _replacedListeners.add(listener);
+  void removeReplacedListener(void Function(String songKey) listener) => _replacedListeners.remove(listener);
+
   void _notifyChanged(String songKey) {
+    // A lookup from before the change may answer the old lyrics: nobody new joins it.
+    _inFlightLoads.removeWhere((key, _) => key.startsWith('$songKey|'));
+    for (final listener in [..._replacedListeners]) {
+      listener(songKey);
+    }
     if (!_changes.isClosed) _changes.add(songKey);
   }
 
@@ -140,21 +152,11 @@ class LyricsRepository {
     final loadKey = '${track.id}|${source.provider}';
     final existing = _inFlightLoads[loadKey];
     if (existing != null) return existing;
-    final future = _runTrackedLoad(loadKey, track, source);
-    _inFlightLoads[loadKey] = future;
-    return future;
-  }
-
-  Future<LoadedLyrics?> _runTrackedLoad(
-    String loadKey,
-    Track track,
-    MusicSource source,
-  ) async {
-    try {
-      return await _loadLyrics(track, source);
-    } finally {
-      _inFlightLoads.remove(loadKey);
-    }
+    late final Future<LoadedLyrics?> future;
+    future = _loadLyrics(track, source).whenComplete(() {
+      if (identical(_inFlightLoads[loadKey], future)) _inFlightLoads.remove(loadKey);
+    });
+    return _inFlightLoads[loadKey] = future;
   }
 
   Future<LoadedLyrics?> _loadLyrics(Track track, MusicSource source) async {

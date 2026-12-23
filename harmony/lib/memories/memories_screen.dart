@@ -1485,6 +1485,7 @@ class _PageSlots extends StatelessWidget {
                                     MetaLine(
                                       style: gsf(13, weight: 500, height: 1.3, letterSpacing: 0),
                                       color: colors.onSurfaceVariant,
+                                      overflow: MetaOverflow.share,
                                       groups: [
                                         if (artist.isNotEmpty) MetaPlain(artist),
                                         if (year != null) MetaMuted(year),

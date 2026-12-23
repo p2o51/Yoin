@@ -671,6 +671,12 @@ class _SlowLyrics implements LyricsRepository {
   Future<LoadedLyrics?> getLoadedLyrics(Track track, MusicSource source) => result.future;
 
   @override
+  void addReplacedListener(void Function(String songKey) listener) {}
+
+  @override
+  void removeReplacedListener(void Function(String songKey) listener) {}
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

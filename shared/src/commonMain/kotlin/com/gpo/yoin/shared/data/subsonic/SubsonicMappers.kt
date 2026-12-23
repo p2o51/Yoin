@@ -171,7 +171,7 @@ internal fun PlaylistDto.toPlaylistSummary(currentUsername: String?): PlaylistSu
     owner = owner,
     isPublic = isPublic,
     comment = comment,
-    coverArtId = coverArt ?: id,
+    coverArtId = (coverArt ?: id).takeUnless { songCount == 0 },
     songCount = songCount,
     durationSec = duration,
     created = created,

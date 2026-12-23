@@ -385,6 +385,7 @@ private fun Header(
                 Modifier.size(76.dp).popAnchor(app, com.gpo.yoin.desktop.app.Anchors.ALBUM_COVER).menuTargetRing(app, head.key, YoinArtworkShapes.Thumb)
                     .contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, head, scope, onItsPage = true) },
                 YoinArtworkShapes.Thumb, requestSize = 152.dp,
+                fallbackIcon = if (head.kind == ItemKind.PLAYLIST) YoinSymbols.Playlist else YoinSymbols.MusicNote, letterName = head.letterName,
             )
         }
         // Android's album header (AlbumDetailScreen title cluster): the title, then one line of who and what

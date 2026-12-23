@@ -322,6 +322,7 @@ class MemoryCardFace extends StatelessWidget {
                                   centered: true,
                                   style: artistStyle,
                                   color: colors.onSurfaceVariant,
+                                  overflow: MetaOverflow.share,
                                   groups: [if (artist.isNotEmpty) MetaPlain(artist), if (year != null) MetaMuted(year)],
                                 ),
                               ),

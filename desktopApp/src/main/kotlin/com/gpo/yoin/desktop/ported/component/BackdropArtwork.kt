@@ -109,7 +109,8 @@ enum class MemoryMark { SOLID, RING, DASH }
  * A cover on its entity's backdrop shape (Android WidgetBackdropArtwork): album → Bun, song → Circle,
  * playlist → Ghostish, the cover nested at 72 % in the bottom-end corner so the shape peeks out; an
  * artist is a clean circle. Given an [interactionSource], hover (or a press) morphs the shape into the Triangle
- * token, as Android's press does, and lifts the cover a little.
+ * token, as Android's press does, and lifts the cover a little. [letterName] (LibraryItem.letterName): with no artwork
+ * a playlist's cover is its letter cover, and the shape behind it takes that cover's backdrop.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -120,12 +121,15 @@ fun BackdropArtwork(
     size: Dp = 100.dp,
     mark: MemoryMark? = null,
     interactionSource: MutableInteractionSource? = null,
+    letterName: String? = null,
 ) {
     if (kind == ItemKind.ARTIST) {
         CoverImage(coverUrl, modifier.size(size), CircleShape, requestSize = size, fallbackIcon = YoinSymbols.Artist)
         return
     }
     val colors = rememberBackdropColors(coverUrl)
+    // No artwork at all: the backdrop is the letter cover's own, not the palette fallback.
+    val base = if (letterName != null && coverUrl.isNullOrBlank()) rememberLetterCoverColors(letterName).backdrop else colors.base
     val polygon = when (kind) {
         ItemKind.ALBUM -> MaterialShapes.Bun
         ItemKind.SONG -> MaterialShapes.Circle
@@ -137,7 +141,7 @@ fun BackdropArtwork(
     val hovered = interactionSource?.collectIsHoveredAsState()?.value == true
     val lift by animateFloatAsState(if (hovered) 1f else 0f, YoinMotion.morphSpec())
     Box(modifier.size(size)) {
-        Box(Modifier.fillMaxSize().clip(shape).background(colors.base))
+        Box(Modifier.fillMaxSize().clip(shape).background(base))
         Box(
             Modifier.fillMaxSize(ArtworkFraction).align(Alignment.BottomEnd)
                 .graphicsLayer {
@@ -148,6 +152,7 @@ fun BackdropArtwork(
             CoverImage(
                 coverUrl, Modifier.fillMaxSize(), YoinArtworkShapes.Thumb, requestSize = size,
                 fallbackIcon = if (kind == ItemKind.PLAYLIST) YoinSymbols.Playlist else YoinSymbols.Album,
+                letterName = letterName,
             )
             if (mark != null) MemoryMarkSticker(mark, colors, Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp), size * 0.14f)
         }

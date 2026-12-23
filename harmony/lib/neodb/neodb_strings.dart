@@ -14,7 +14,7 @@ class NeoDbStrings {
 
   // ---- the rate sheet's line (strings_detail.xml) ----
   String get name => 'NeoDB'; // detail_neodb_name (a brand, not translated)
-  String get lineSignIn => zh ? '登录以同步' : 'Sign in to sync'; // detail_neodb_sign_in
+  String get lineSignIn => zh ? '登录后即可同步' : 'Sign in to sync'; // detail_neodb_sign_in
   String get lineSyncing => zh ? '正在同步…' : 'Syncing…'; // detail_neodb_syncing
   String get lineSynced => zh ? '已同步' : 'Synced'; // detail_neodb_synced
   String get lineFailed => zh ? '无法同步' : "Couldn't sync"; // detail_neodb_failed

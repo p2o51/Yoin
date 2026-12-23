@@ -77,7 +77,7 @@ class MusicKitPlaybackErrorTest {
             val expected = if (language == "en") {
                 "Apple Music could not prepare this queue. Try another song or reopen the playlist."
             } else {
-                "Apple Music 无法准备此队列。请换一首歌曲或重新打开播放列表。"
+                "Apple Music 无法载入当前队列，请换一首歌或重新打开播放列表。"
             }
             assertEquals(expected, queueMessage)
         }
