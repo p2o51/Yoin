@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -131,6 +133,44 @@ class AboutRevealTest {
         check(frames = 60)
         assertEquals(300f, height(), 0f)
         assertEquals("whole again", 0, rule.rootBitmap().getPixel(200, 299) and 0xFF)
+    }
+
+    /** A tall text on the right taking over from a short placeholder on the left: row by row, one goes as the other comes. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun should_letTheLinesGoWhereTheTextComes_when_theTextIsMuchTaller() {
+        rule.setContent {
+            Box(modifier = Modifier.fillMaxSize().background(Color.White)) {
+                AboutReveal(
+                    generating = generating,
+                    placeholder = { Box(modifier = Modifier.width(100.dp).height(60.dp).background(Color.Black)) },
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth().height(300.dp)) {
+                        Box(modifier = Modifier.offset(x = 200.dp).width(100.dp).height(300.dp).background(Color.Black))
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+
+        /** Frames in which a row shows both sides in part. */
+        fun check(frames: Int): Int = (0 until frames).count {
+            rule.mainClock.advanceTimeByFrame()
+            val frame = rule.rootBitmap()
+            val rows = (8..52 step 4).map { y ->
+                (255 - (frame.getPixel(50, y) and 0xFF)) to (255 - (frame.getPixel(250, y) and 0xFF))
+            }
+            rows.forEach { (line, text) -> assertTrue("line and text both there: $rows", line + text <= 255 + 25) }
+            rows.any { (line, text) -> line in 40..215 && text in 40..215 }
+        }
+        generating = false
+        rule.waitForIdle()
+        assertTrue(check(frames = 40) >= 3)
+        assertEquals("the text is all there", 255, 255 - (rule.rootBitmap().getPixel(250, 30) and 0xFF))
+        generating = true
+        rule.waitForIdle()
+        check(frames = 40)
     }
 
     @Test

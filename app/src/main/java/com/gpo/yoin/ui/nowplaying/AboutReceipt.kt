@@ -61,6 +61,9 @@ import com.gpo.yoin.data.model.LyricCredits
 import com.gpo.yoin.ui.component.AboutPlaceholderLines
 import com.gpo.yoin.ui.component.AboutReveal
 import com.gpo.yoin.ui.component.ProvideAboutShimmer
+import com.gpo.yoin.ui.component.endsSoftly
+import com.gpo.yoin.ui.component.measuresRoom
+import com.gpo.yoin.ui.component.rememberOpeningRoom
 import com.gpo.yoin.ui.component.rememberAboutReducedMotion
 import androidx.compose.ui.platform.LocalResources
 import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
@@ -256,8 +259,10 @@ internal fun AboutReceipt(
             if (others.isNotEmpty()) {
                 if (rows.isNotEmpty()) DashedRule()
                 val reduced = rememberAboutReducedMotion()
+                val room = rememberOpeningRoom()
                 AnimatedVisibility(
                     visibleState = more,
+                    modifier = Modifier.measuresRoom(room),
                     enter = if (reduced) {
                         YoinMotion.fadeIn(YoinMotionRole.Standard)
                     } else {
@@ -269,7 +274,7 @@ internal fun AboutReceipt(
                         YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard)
                     },
                 ) {
-                    Column {
+                    Column(modifier = Modifier.endsSoftly(room)) {
                         others.forEach { credit ->
                             OtherCreditLine(credit)
                             DashedRule()

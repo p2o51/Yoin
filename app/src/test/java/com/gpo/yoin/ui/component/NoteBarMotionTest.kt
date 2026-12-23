@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.component
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.golden.rootBitmap
 import com.gpo.yoin.ui.assertGlides
 import com.gpo.yoin.ui.desktop.noteWriteBarSlot
 import com.gpo.yoin.ui.framesOf
@@ -40,6 +42,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** The write bar opening and closing in a slot that follows its height, and the stamp's realign glyph. */
 @RunWith(RobolectricTestRunner::class)
@@ -138,6 +141,68 @@ class NoteBarMotionTest {
         rule.onNodeWithTag(NoteWriteBarKeysLeavingTag, useUnmergedTree = true).assertDoesNotExist()
         assertEquals(56f, slotHeight(), 0.5f)
         assertEquals("a frame is still asked for", 0L, rule.framesStillAskedForMs())
+    }
+
+    /** How far the darkest and the lightest pixel of an area lie apart: what is drawn on its one ground. */
+    private fun contrast(frame: Bitmap, left: Float, top: Float, right: Float, bottom: Float): Int {
+        val px = rule.density.density
+        val lights = ((top * px).toInt() until (bottom * px).toInt()).flatMap { y ->
+            ((left * px).toInt() until (right * px).toInt()).map { x -> frame.getPixel(x, y) shr 8 and 0xFF }
+        }
+        return lights.max() - lights.min()
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun should_letOneGoBeforeTheOtherComes_when_theInlineBarHandsSaveToThePencil() {
+        val bar = NoteWriteBarState(NoteDraftState())
+        open(bar, inline = true)
+        val pill = rule.onNodeWithText("Save").getUnclippedBoundsInRoot()
+        val end = pill.right.value
+        val middle = (pill.top.value + pill.bottom.value) / 2
+
+        // Save's words, and the pencil where it lies in the pill's empty end.
+        fun look(): Pair<Int, Int> {
+            // Twice: a layer made in this very frame only shows in the second.
+            rule.rootBitmap()
+            val frame = rule.rootBitmap()
+            return contrast(frame, pill.left.value + 16f, middle - 6f, end - 24f, middle + 6f) to
+                contrast(frame, end - 15f, middle - 4f, end - 6f, middle + 4f)
+        }
+        fun frames(count: Int) = buildList {
+            rule.waitForIdle()
+            repeat(count) {
+                rule.mainClock.advanceTimeByFrame()
+                add(look())
+            }
+        }
+
+        val (save, none) = look()
+        assertTrue("Save is there alone: $save, $none", save > 40 && none <= 2)
+
+        rule.runOnUiThread { focus.clearFocus() }
+        val closing = frames(40)
+        val pencil = closing.last().second
+        assertTrue("the pencil is there alone: $closing", pencil > 40 && closing.last().first <= 2)
+        val saves = closing.map { it.first }
+        assertTrue("Save goes and stays gone: $saves", saves.zipWithNext { a, b -> b - a }.max() <= 2)
+        assertTrue("Save fades over frames: $saves", saves.count { it > save * 0.05f && it < save * 0.95f } >= 2)
+        fun neverBoth(frames: List<Pair<Int, Int>>) = frames.forEach { (s, p) ->
+            assertTrue("both to be seen: $s of $save, $p of $pencil in $frames", minOf(s / save.toFloat(), p / pencil.toFloat()) < 0.1f)
+        }
+        neverBoth(closing)
+
+        // Open, closed again and turned round after three frames.
+        rule.onNode(hasSetTextAction()).performClick()
+        neverBoth(frames(40))
+        rule.runOnUiThread { focus.clearFocus() }
+        val leaving = frames(3)
+        rule.onNode(hasSetTextAction()).performClick()
+        val back = frames(40)
+        neverBoth(leaving + back)
+        assertTrue("Save comes back from where it was: $leaving, $back", back.first().first < save * 0.9f)
+        assertEquals("Save as before: $back", save.toFloat(), back.last().first.toFloat(), 2f)
+        assertTrue(bar.open)
     }
 
     @Test

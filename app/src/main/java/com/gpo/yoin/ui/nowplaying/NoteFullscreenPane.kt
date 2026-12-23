@@ -1,6 +1,9 @@
 package com.gpo.yoin.ui.nowplaying
 
 import com.gpo.yoin.ui.component.pointerPressPreview
+import com.gpo.yoin.ui.component.endsSoftly
+import com.gpo.yoin.ui.component.measuresRoom
+import com.gpo.yoin.ui.component.rememberOpeningRoom
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -284,8 +287,10 @@ private fun ColumnScope.NoteRowsList(
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     // The first note saved opens the row above it; another song's notes come with theirs.
     key(songId) {
+        val room = rememberOpeningRoom()
         AnimatedVisibility(
             visible = counted,
+            modifier = Modifier.measuresRoom(room),
             enter = if (reduced) {
                 YoinMotion.fadeIn(YoinMotionRole.Standard)
             } else {
@@ -299,6 +304,7 @@ private fun ColumnScope.NoteRowsList(
         ) {
             Row(
                 modifier = Modifier
+                    .endsSoftly(room)
                     .fillMaxWidth()
                     .padding(bottom = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,

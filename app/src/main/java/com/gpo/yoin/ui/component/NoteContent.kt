@@ -717,8 +717,8 @@ fun NoteWriteBar(
                 contentDescription = null,
                 tint = if (filledAtRest) barContent else scheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp).graphicsLayer {
-                    // Inline it shares its spot with 保存: one is gone before the other comes.
-                    alpha = (1f - keys.value * (if (inline) 2f else 1f)).coerceIn(0f, 1f)
+                    // 保存 comes to this end of the card, inline to this very spot: the pencil is gone before that.
+                    alpha = (1f - keys.value * 2f).coerceIn(0f, 1f)
                 },
             )
         }
@@ -947,9 +947,15 @@ private fun NoteStampChip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
-        // Each opens its own room beside the moment, so the chip and the moment move as one.
-        AnimatedVisibility(visible = showCover, enter = pieceIn, exit = pieceOut) {
-            Row {
+        // Each opens its own room beside the moment and grows with it, so the chip, the piece and the moment move as one.
+        val coverRoom = rememberOpeningRoom()
+        AnimatedVisibility(
+            visible = showCover,
+            modifier = Modifier.measuresRoom(coverRoom),
+            enter = pieceIn,
+            exit = pieceOut,
+        ) {
+            Row(modifier = Modifier.growsWithRoom(coverRoom)) {
                 ExpressiveMediaArtwork(
                     model = cover,
                     contentDescription = null,
@@ -961,8 +967,14 @@ private fun NoteStampChip(
                 Spacer(modifier = Modifier.width(8.dp))
             }
         }
-        AnimatedVisibility(visible = showRealign, enter = pieceIn, exit = pieceOut) {
-            Row {
+        val realignRoom = rememberOpeningRoom()
+        AnimatedVisibility(
+            visible = showRealign,
+            modifier = Modifier.measuresRoom(realignRoom),
+            enter = pieceIn,
+            exit = pieceOut,
+        ) {
+            Row(modifier = Modifier.growsWithRoom(realignRoom)) {
                 Icon(
                     imageVector = YoinSymbols.Refresh,
                     contentDescription = null,

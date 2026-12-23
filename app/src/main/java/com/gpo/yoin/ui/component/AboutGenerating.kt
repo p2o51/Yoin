@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -281,7 +282,10 @@ fun AboutReveal(
         }
     }
     val height = rememberAboutSidesHeight()
-    val shown: (Float) -> Float = remember(height) { { height.shown.toFloat() } }
+    // Nothing laid out yet: the side's own height.
+    val shown: (Float) -> Float = remember(height) {
+        { own -> if (height.shown == Int.MAX_VALUE) own else height.shown.toFloat() }
+    }
     AboutSides(
         height = height,
         settling = generating || placeholderShown,
@@ -307,8 +311,10 @@ fun AboutReveal(
  * doesn't, under a soft edge ([AboutMotion.RevealEdge]); the content rises [AboutMotion.Rise] as it comes.
  * The mask gets a layer of its own only while the front is moving.
  *
- * [shown]: how much of this side's height there is room for right now (null: all of it). The front runs over that much, and
- * what reaches past it goes out in a soft edge there, which opens as soon as the block gets shorter than this side.
+ * [shown]: the height the block shows right now, given this side's own (null: this side's own). The front runs down
+ * that height, so for two sides of one block it is the same line: one goes out where the other comes in, however
+ * much taller either is. What reaches past the block goes out in a soft edge there, which opens as soon as the block gets
+ * shorter than this side.
  */
 @Composable
 internal fun Modifier.aboutRevealMask(
@@ -324,7 +330,8 @@ internal fun Modifier.aboutRevealMask(
         .drawWithContent {
             val p = front.value
             val landed = p >= 1f || p <= 0f
-            val below = if (shown == null) 0f else (size.height - shown(size.height)).coerceAtLeast(0f)
+            val block = shown?.invoke(size.height) ?: size.height
+            val below = (size.height - block).coerceAtLeast(0f)
             // At rest one side is all there and the other is about to leave composition.
             if (landed && (p >= 1f) != content) return@drawWithContent
             if (landed && below == 0f) {
@@ -333,11 +340,10 @@ internal fun Modifier.aboutRevealMask(
             }
             // The rising text is drawn that much lower than it stands.
             val lowered = if (content) (1f - p.coerceIn(0f, 1f)) * rise else 0f
-            val end = if (below == 0f) size.height else (size.height - below - lowered).coerceAtLeast(0f)
             // Its own layer, so the mask touches nothing but this block (a parent's edge fade, the other side).
             drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint())
             drawContent()
-            val y = p * (end + edge)
+            val y = p * (block + edge) - lowered
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = if (content) {
@@ -351,17 +357,22 @@ internal fun Modifier.aboutRevealMask(
                 blendMode = BlendMode.DstIn,
             )
             if (below > 0f) {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color.Black, Color.Transparent),
-                        startY = end - minOf(edge, below * CutEdgeGrowth),
-                        endY = end,
-                    ),
-                    blendMode = BlendMode.DstIn,
-                )
+                drawCutEdge(end = (block - lowered).coerceAtLeast(0f), below = below, edge = edge)
             }
             drawContext.canvas.restore()
         }
+}
+
+/** Fades what is in the current layer out towards [end], where the room for it stops; [below] is what doesn't fit. */
+internal fun DrawScope.drawCutEdge(end: Float, below: Float, edge: Float) {
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color.Black, Color.Transparent),
+            startY = end - minOf(edge, below * CutEdgeGrowth),
+            endY = end,
+        ),
+        blendMode = BlendMode.DstIn,
+    )
 }
 
 /** The soft edge at the cut opens this much faster than the block closes, so it is there before the cut meets a line. */
