@@ -3,9 +3,9 @@ import YoinShared
 
 /// Add to playlist as Spotify's "Saved in" sheet (Android `PlaylistPickerSheet`, YOI-49; the Mac's popover is
 /// the same staged model). The title row ("Saved in", a small loading mark beside it while Saved in is still
-/// being read, New playlist at the end); the heart's row (Liked Songs / Favorites) and the playlists that
-/// already hold the song, checked; Find a playlist and Sort; then every playlist the user can add to, each a
-/// toggle. Several at once. There is no Cancel or Done (owner 2026-12-07): leaving the sheet — a swipe down, a
+/// being read, New playlist at the end) and Find a playlist with Sort, both fixed over the list, so the field
+/// typed in stays put as rows come and go; the heart's row (Liked Songs / Favorites) and the playlists that
+/// already hold the song, checked; then every playlist the user can add to, each a toggle. Several at once. There is no Cancel or Done (owner 2026-12-07): leaving the sheet — a swipe down, a
 /// tap outside, VoiceOver's escape — writes what was staged (`PlaylistActions.commitPicker`, from the host's
 /// onDismiss), and the summary's Undo is the way back. One song shows checks; several (an album) only add.
 ///
@@ -29,10 +29,12 @@ struct AddToPlaylistSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             titleRow
+            findAndSort
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) { items }
                     .animation(Yoin.spatial, value: session.order)
                     .animation(Yoin.spatial, value: session.list)
+                    .animation(Yoin.spatial, value: session.query)
             }
             .scrollDismissesKeyboard(.interactively)
             .contentMargins(.bottom, 24, for: .scrollContent)
@@ -71,7 +73,6 @@ struct AddToPlaylistSheet: View {
                 if let p = session.rows[id] { playlistRow(p) }
             }
         }
-        findAndSort.id("find")
         let others = session.single ? sections.others : sections.savedIn + sections.others
         ForEach(others, id: \.self) { id in
             if let p = session.rows[id] { playlistRow(p) }
@@ -164,7 +165,7 @@ struct AddToPlaylistSheet: View {
             sortButton
         }
         .padding(.horizontal, 16)
-        .padding(.top, 12)
+        .padding(.top, 8)
         .padding(.bottom, 8)
     }
 
