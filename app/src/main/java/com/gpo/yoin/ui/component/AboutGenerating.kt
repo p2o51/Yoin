@@ -32,6 +32,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -161,23 +162,22 @@ internal fun rememberAboutReducedMotion(): Boolean {
  * Two sides of one block in one place, as tall as the one coming in ([secondLeads]: the second), so the height goes
  * straight to where it ends and doesn't step again when the other side leaves. While [settling] the height follows
  * on the spatial spring; at rest it is exactly the content's own, so a child growing on its own spring is not
- * chased by a second one.
+ * chased by a second one. [clip] false lets a side that fades as a whole do so uncut.
  */
 @Composable
 private fun AboutSides(
+    height: AboutSidesHeight,
     settling: Boolean,
     secondLeads: Boolean,
+    clip: Boolean,
     modifier: Modifier,
     alignment: Alignment,
     first: (@Composable () -> Unit)?,
     second: (@Composable () -> Unit)?,
 ) {
-    val scope = rememberCoroutineScope()
-    val height = remember(scope) { AboutSidesHeight(scope) }
-    height.spec = YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard)
     Layout(
         contents = listOf({ first?.invoke() }, { second?.invoke() }),
-        modifier = modifier.then(if (settling) Modifier.clipToBounds() else Modifier),
+        modifier = modifier.then(if (settling && clip) Modifier.clipToBounds() else Modifier),
     ) { (firstM, secondM), constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val a = firstM.firstOrNull()?.measure(loose)
@@ -185,8 +185,9 @@ private fun AboutSides(
         // The leading side joins a frame after the switch: until then the other still sets the height.
         val lead = (if (secondLeads) b ?: a else a ?: b)?.height ?: 0
         val width = constraints.constrainWidth(maxOf(a?.width ?: 0, b?.width ?: 0))
-        val shown = if (isLookingAhead) lead else height.at(lead, settling)
-        layout(width, constraints.constrainHeight(shown)) {
+        val tall = constraints.constrainHeight(if (isLookingAhead) lead else height.at(lead, settling))
+        if (!isLookingAhead) height.shown = tall
+        layout(width, tall) {
             listOf(a, b).forEach { side ->
                 if (side == null) return@forEach
                 val at = alignment.align(IntSize(side.width, 0), IntSize(width, 0), layoutDirection)
@@ -196,9 +197,20 @@ private fun AboutSides(
     }
 }
 
+@Composable
+private fun rememberAboutSidesHeight(): AboutSidesHeight {
+    val scope = rememberCoroutineScope()
+    val height = remember(scope) { AboutSidesHeight(scope) }
+    height.spec = YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard)
+    return height
+}
+
 /** [AboutSides]' height: the content's own at rest, on its way from there to the leading side's while settling. */
 private class AboutSidesHeight(private val scope: CoroutineScope) {
     lateinit var spec: FiniteAnimationSpec<Int>
+
+    /** The height laid out last, for the draw phase: where a taller side is cut ([aboutRevealMask]). */
+    var shown by mutableIntStateOf(Int.MAX_VALUE)
     private var rested = -1
     private var target = -1
     private var moving: Animatable<Int, *>? = null
@@ -227,7 +239,7 @@ private class AboutSidesHeight(private val scope: CoroutineScope) {
  * top down: one front runs down the block, the text drawing in above it (rising [AboutMotion.Rise]) and
  * the shimmering lines giving way below it, so there is never a blank beat between them. Going back to
  * writing (regenerate) runs the same front back up. The block's height follows on the spatial spring, to that of
- * the side coming in.
+ * the side coming in; a side taller than that ends in the same soft edge, never in a cut through its text.
  * Content that is already there the first time this composes (a cached About) just shows.
  * Reduced motion: a plain crossfade, the height snapping.
  */
@@ -268,18 +280,22 @@ fun AboutReveal(
             placeholderShown = false
         }
     }
+    val height = rememberAboutSidesHeight()
+    val shown: (Float) -> Float = remember(height) { { height.shown.toFloat() } }
     AboutSides(
+        height = height,
         settling = generating || placeholderShown,
         secondLeads = generating,
+        clip = true,
         modifier = modifier,
         alignment = contentAlignment,
         first = if (contentShown) {
-            { Box(modifier = Modifier.aboutRevealMask(front, content = true)) { content() } }
+            { Box(modifier = Modifier.aboutRevealMask(front, content = true, shown = shown)) { content() } }
         } else {
             null
         },
         second = if (placeholderShown) {
-            { Box(modifier = Modifier.aboutRevealMask(front, content = false)) { placeholder() } }
+            { Box(modifier = Modifier.aboutRevealMask(front, content = false, shown = shown)) { placeholder() } }
         } else {
             null
         },
@@ -290,9 +306,16 @@ fun AboutReveal(
  * The front itself (read in the layer and draw phases only): above it [content] shows and the placeholder
  * doesn't, under a soft edge ([AboutMotion.RevealEdge]); the content rises [AboutMotion.Rise] as it comes.
  * The mask gets a layer of its own only while the front is moving.
+ *
+ * [shown]: how much of this side's height there is room for right now (null: all of it). The front runs over that much, and
+ * what reaches past it goes out in a soft edge there, which opens as soon as the block gets shorter than this side.
  */
 @Composable
-internal fun Modifier.aboutRevealMask(front: Animatable<Float, *>, content: Boolean): Modifier {
+internal fun Modifier.aboutRevealMask(
+    front: Animatable<Float, *>,
+    content: Boolean,
+    shown: ((Float) -> Float)? = null,
+): Modifier {
     val density = LocalDensity.current
     val edge = with(density) { AboutMotion.RevealEdge.toPx() }
     val rise = with(density) { AboutMotion.Rise.toPx() }
@@ -300,15 +323,21 @@ internal fun Modifier.aboutRevealMask(front: Animatable<Float, *>, content: Bool
         .graphicsLayer { if (content) translationY = (1f - front.value.coerceIn(0f, 1f)) * rise }
         .drawWithContent {
             val p = front.value
-            if (p >= 1f || p <= 0f) {
-                // At rest one side is all there and the other is about to leave composition.
-                if ((p >= 1f) == content) drawContent()
+            val landed = p >= 1f || p <= 0f
+            val below = if (shown == null) 0f else (size.height - shown(size.height)).coerceAtLeast(0f)
+            // At rest one side is all there and the other is about to leave composition.
+            if (landed && (p >= 1f) != content) return@drawWithContent
+            if (landed && below == 0f) {
+                drawContent()
                 return@drawWithContent
             }
+            // The rising text is drawn that much lower than it stands.
+            val lowered = if (content) (1f - p.coerceIn(0f, 1f)) * rise else 0f
+            val end = if (below == 0f) size.height else (size.height - below - lowered).coerceAtLeast(0f)
             // Its own layer, so the mask touches nothing but this block (a parent's edge fade, the other side).
             drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint())
             drawContent()
-            val y = p * (size.height + edge)
+            val y = p * (end + edge)
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = if (content) {
@@ -321,9 +350,22 @@ internal fun Modifier.aboutRevealMask(front: Animatable<Float, *>, content: Bool
                 ),
                 blendMode = BlendMode.DstIn,
             )
+            if (below > 0f) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.Black, Color.Transparent),
+                        startY = end - minOf(edge, below * CutEdgeGrowth),
+                        endY = end,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
             drawContext.canvas.restore()
         }
 }
+
+/** The soft edge at the cut opens this much faster than the block closes, so it is there before the cut meets a line. */
+private const val CutEdgeGrowth = 3f
 
 /**
  * The generate button's hand-off (51, YOI-146: button → indicator → text as one sequence). While [written] is false
@@ -370,8 +412,11 @@ fun AboutHandOff(
     val density = LocalDensity.current
     val rise = with(density) { AboutMotion.HandOffRise.toPx() }
     AboutSides(
+        height = rememberAboutSidesHeight(),
         settling = !reduced && (!written || offerShown),
         secondLeads = written,
+        // The offer is as tall as the page with its mark in the middle: it fades where it stands, uncut.
+        clip = false,
         modifier = modifier,
         alignment = Alignment.TopStart,
         first = if (offerShown) {

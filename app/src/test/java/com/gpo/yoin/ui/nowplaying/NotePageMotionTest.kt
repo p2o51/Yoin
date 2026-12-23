@@ -12,7 +12,9 @@ import com.gpo.yoin.ui.component.NoteDraft
 import com.gpo.yoin.ui.component.NoteDraftState
 import com.gpo.yoin.ui.component.NoteSortMode
 import com.gpo.yoin.ui.component.NoteTarget
+import com.gpo.yoin.ui.compositionsOf
 import com.gpo.yoin.ui.framesOf
+import com.gpo.yoin.ui.framesStillAskedForMs
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -99,6 +101,17 @@ class NotePageMotionTest {
         assertTrue("makes room for the row: $tops", travel > 15f)
         assertGlides(tops, travel = travel)
         rule.onNodeWithText(COUNT).assertExists()
+    }
+
+    @Test
+    fun should_composeTheListOnlyAsItChanges_when_theFirstNoteIsSaved() {
+        writing = true
+        setPane()
+        rule.mainClock.advanceTimeBy(500L)
+        notes = listOf(first)
+        val composed = compositionsOf("NoteRowsList") { rule.framesOf(frames = 90) { 0f } }
+        assertTrue("composed $composed times", composed in 1..6)
+        assertEquals("a frame is still asked for", 0L, rule.framesStillAskedForMs())
     }
 
     @Test

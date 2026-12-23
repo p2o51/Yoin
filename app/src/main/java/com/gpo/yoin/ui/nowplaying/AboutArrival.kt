@@ -44,6 +44,9 @@ internal class AboutArrival {
     val room = Animatable(0f)
     val front = Animatable(0f)
     val alpha = Animatable(0f)
+
+    /** How much of its room is open. */
+    val share: Float get() = (room.value / ArrivalWhole).coerceIn(0f, 1f)
 }
 
 /** The answers on their way in, by row. [step] runs once per new list; [landed] ends one. */
@@ -51,16 +54,32 @@ internal class AboutArrivals {
     private var last: List<SongAboutEntry>? = null
     private val moving = mutableStateMapOf<AlbumScrapbookAboutRef, AboutArrival>()
 
-    fun step(entries: List<SongAboutEntry>) {
+    // The section that got its rule because an answer came in above it as the page's first → that answer.
+    private val rules = mutableMapOf<AlbumScrapbookAboutRef, AlbumScrapbookAboutRef>()
+
+    /** [sections]: the rows shown as sections, in order. */
+    fun step(entries: List<SongAboutEntry>, sections: List<AlbumScrapbookAboutRef>) {
         if (entries === last) return
-        arrivedAnswer(last, entries)?.let { moving[it] = AboutArrival() }
+        // A row that went (another song) took its arrival with it: back again, it is simply there.
+        if (moving.isNotEmpty()) {
+            val here = entries.mapTo(HashSet()) { it.aboutRef() }
+            moving.keys.filter { it !in here }.forEach(::landed)
+        }
+        arrivedAnswer(last, entries)?.let { ref ->
+            moving[ref] = AboutArrival()
+            if (sections.size > 1 && sections[0] == ref) rules[sections[1]] = ref
+        }
         last = entries
     }
 
     operator fun get(ref: AlbumScrapbookAboutRef): AboutArrival? = moving[ref]
 
+    /** The arrival [section]'s own rule comes in with; null once that has landed, whatever arrived since. */
+    fun ruleOf(section: AlbumScrapbookAboutRef): AboutArrival? = rules[section]?.let { moving[it] }
+
     fun landed(ref: AlbumScrapbookAboutRef) {
         moving.remove(ref)
+        rules.values.remove(ref)
     }
 }
 
@@ -103,10 +122,23 @@ internal fun Modifier.aboutArrival(arrival: AboutArrival?): Modifier {
         }
         .layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
-            val share = (arrival.room.value / ArrivalWhole).coerceIn(0f, 1f)
-            layout(placeable.width, (placeable.height * share).roundToInt()) { placeable.place(0, 0) }
+            layout(placeable.width, (placeable.height * arrival.share).roundToInt()) { placeable.place(0, 0) }
         }
-        .aboutRevealMask(arrival.front, content = true)
+        .aboutRevealMask(arrival.front, content = true, shown = { it * arrival.share })
+}
+
+/**
+ * The rule under a page's first answer comes in with that answer's room: as strong as the room is open, so it is
+ * there when the movement ends. One line, so neither the front's soft edge nor its rise fits it.
+ */
+internal fun Modifier.aboutArrivalRule(arrival: AboutArrival?): Modifier {
+    if (arrival == null) return this
+    return this
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, (placeable.height * arrival.share).roundToInt()) { placeable.place(0, 0) }
+        }
+        .graphicsLayer { alpha = arrival.alpha.value.coerceIn(0f, 1f) * arrival.share }
 }
 
 private const val ArrivalWhole = 1000f

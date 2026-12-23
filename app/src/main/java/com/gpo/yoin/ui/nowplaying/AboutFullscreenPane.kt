@@ -295,7 +295,7 @@ private fun ReadyContent(
     val paragraphs = remember(entries, reviewLabel) { aboutParagraphs(entries, reviewLabel) }
     // A new answer opens its own room under the review; whatever else changes is simply there.
     val arrivals = remember { AboutArrivals() }
-    arrivals.step(entries)
+    arrivals.step(entries, paragraphs.map { it.entry.aboutRef() })
     val uriHandler = LocalUriHandler.current
     val openGenius: (() -> Unit)? = geniusUrl?.let { url -> { runCatching { uriHandler.openUri(url) } } }
     Column(
@@ -342,8 +342,7 @@ private fun ReadyContent(
                         Column(modifier = Modifier.aboutArrival(arrival)) {
                             if (i > 0) {
                                 // The rule under a first answer comes in with it, not ahead of it.
-                                val above = if (i == 1) arrivals[paragraphs[0].entry.aboutRef()] else null
-                                DashedRule(modifier = Modifier.aboutArrival(above).padding(horizontal = 4.dp))
+                                DashedRule(modifier = Modifier.aboutArrivalRule(arrivals.ruleOf(ref)).padding(horizontal = 4.dp))
                             }
                             AboutParagraphSection(
                                 paragraph = paragraph,

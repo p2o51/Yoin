@@ -15,10 +15,13 @@ import com.gpo.yoin.data.album.aboutRef
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.LyricCredit
 import com.gpo.yoin.data.model.LyricCredits
+import com.gpo.yoin.golden.rootBitmap
 import com.gpo.yoin.ui.assertGlides
+import com.gpo.yoin.ui.compositionsOf
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.framesOf
+import com.gpo.yoin.ui.framesStillAskedForMs
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -28,6 +31,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 
 /** Now Playing's About: a new answer opens its own room, and "N more" pushes what is below it along. */
 @RunWith(RobolectricTestRunner::class)
@@ -108,6 +113,82 @@ class AboutArrivalTest {
     }
 
     @Test
+    fun should_composeTheSectionsOnlyAsItStartsAndLands_when_aNewAnswerArrives() {
+        setPane(listOf(review, older, oldest))
+        entries = listOf(review, new, older, oldest)
+        // Four sections, over seventy frames.
+        val composed = compositionsOf("AboutParagraphSection") { rule.framesOf(frames = 70) { 0f } }
+        assertTrue("composed $composed times", composed in 1..12)
+        assertEquals("a frame is still asked for", 0L, rule.framesStillAskedForMs())
+
+        // The check itself: under way, frames are asked for.
+        entries = listOf(review, row(SongAboutEntry.KIND_ASK, "more", "More."), new, older, oldest)
+        rule.framesOf(frames = 4) { 0f }
+        assertTrue(rule.framesStillAskedForMs() > 100L)
+    }
+
+    /** How strongly the rule over [heading]'s section is drawn (the page is at 2 px per dp). */
+    private fun ruleInk(heading: String): Float {
+        val bitmap = rule.rootBitmap()
+        val under = ((top(heading) - 14f) * 2f).toInt()
+        // Its two rows of pixels, or the one row it takes while its own room is still shut.
+        fun ink(x: Int, y: Int): Int {
+            val a = bitmap.getPixel(x, y)
+            val b = bitmap.getPixel(1, y)
+            return listOf(0, 8, 16).sumOf { abs((a shr it and 0xFF) - (b shr it and 0xFF)) }
+        }
+        return (40 until 120).maxOf { x -> maxOf(ink(x, under - 1), ink(x, under)) }.toFloat()
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun should_bringTheRuleInWithTheRoom_when_theFirstAnswerArrivesOnAPageWithoutAReview() {
+        setPane(listOf(older))
+        entries = listOf(new, older)
+        val inks = mutableListOf<Float>()
+        val tops = rule.framesOf(frames = 60) {
+            inks += ruleInk("Title older")
+            top("Title older")
+        }
+        val whole = inks.last()
+        assertTrue("there is a rule: $inks", whole > 20f)
+        val travel = tops.last() - tops.first()
+        tops.forEachIndexed { i, at ->
+            val share = (at - tops.first()) / travel
+            if (share >= 0.9f) assertTrue("frame $i at $share: $inks", inks[i] >= whole * 0.75f)
+        }
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun should_keepTheRulesStrengthGoing_when_aSecondAnswerArrivesOnTheWay() {
+        setPane(listOf(older))
+        entries = listOf(new, older)
+        val inks = rule.framesOf(frames = 5) { ruleInk("Title older") }.toMutableList()
+        entries = listOf(row(SongAboutEntry.KIND_ASK, "second", "The second answer."), new, older)
+        inks += rule.framesOf(frames = 60) { ruleInk("Title older") }.drop(1)
+        val step = inks.zipWithNext { a, b -> b - a }.max()
+        assertTrue("jumps: $inks", step <= inks.last() * 0.35f)
+    }
+
+    @Test
+    fun should_simplyShowAgain_when_theSongChangedDuringAnArrivalAndComesBack() {
+        val answered = listOf(review, new, older)
+        setPane(listOf(review, older))
+        entries = answered
+        rule.framesOf(frames = 5) { 0f }
+        entries = listOf(
+            row(SongAboutEntry.KIND_CANONICAL, SongAboutEntry.CANON_REVIEW, "Other review.", song = "other"),
+        )
+        rule.framesOf(frames = 5) { 0f }
+        entries = answered.toList()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeByFrame()
+        val tops = rule.framesOf(frames = 40) { top("The older answer.") }
+        assertEquals("$tops", 1, tops.distinct().size)
+    }
+
+    @Test
     fun should_simplyShow_when_theSongChanges() {
         setPane(listOf(review, older))
         entries = listOf(
@@ -170,5 +251,14 @@ class AboutArrivalTest {
             gaps.forEach { assertEquals("card edge in $gaps", under, it, 0.6f) }
         }
         assertEquals(closed, noticeTop(), 0f)
+        assertEquals("a frame is still asked for", 0L, rule.framesStillAskedForMs())
+    }
+
+    @Test
+    fun should_composeTheMoreRowsOnce_when_theyOpen() {
+        setReceipt()
+        rule.onNodeWithText("3 more", substring = true).performClick()
+        val composed = compositionsOf("OtherCreditLine") { rule.framesOf(frames = 60) { 0f } }
+        assertTrue("composed $composed times", composed in 3..6)
     }
 }
