@@ -106,10 +106,11 @@ fun LyricsFullscreenPane(
     onUserScroll: () -> Unit,
     onSeekToMs: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    viewportGrowthPx: Int = 0,
+    // Read at layout: it changes on every frame of the reshape.
+    viewportGrowthPx: () -> Int = { 0 },
     // How much of [viewportGrowthPx] the window still grows UPWARD (the slots
     // above it releasing); the rest it grows downward. Defaults to all of it.
-    viewportGrowthAbovePx: Int = viewportGrowthPx,
+    viewportGrowthAbovePx: () -> Int = viewportGrowthPx,
     trackKey: Any = Unit,
     queueIndex: Int = 0,
     songTitle: String? = null,
@@ -251,8 +252,8 @@ private fun LyricsFullscreenList(
     recenterRequestKey: Int,
     onUserScroll: () -> Unit,
     onSeekToMs: (Long) -> Unit,
-    viewportGrowthPx: Int,
-    viewportGrowthAbovePx: Int,
+    viewportGrowthPx: () -> Int,
+    viewportGrowthAbovePx: () -> Int,
     songTitle: String?,
     artist: String?,
     upNext: UpNextLyrics?,
@@ -866,8 +867,8 @@ private fun LyricsFullscreenList(
                 // page lands on the seat at once instead of in the middle
                 // and gliding up half a second later (2026-11-17 tablet log:
                 // 820px of growth, 545 up / 275 down).
-                val growth = viewportGrowthPx.coerceAtLeast(0)
-                val growthAbove = viewportGrowthAbovePx.coerceIn(0, growth)
+                val growth = viewportGrowthPx().coerceAtLeast(0)
+                val growthAbove = viewportGrowthAbovePx().coerceIn(0, growth)
                 windowGeometry = LyricsWindowGeometry(
                     topPx = coordinates.positionInRoot().y - growthAbove,
                     heightPx = coordinates.size.height + growth,

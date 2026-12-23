@@ -459,7 +459,8 @@ fun Modifier.nowPlayingAuroraBackground(
     pulseTrigger: TransportPulseKey?,
     isPlaying: Boolean,
     pressActive: Boolean,
-    gatherFocalRoot: Offset?,
+    /** Read in draw: it follows the PLAY button, which moves on every frame of the stage reshape. */
+    gatherFocalRoot: () -> Offset?,
     burstFocalRoot: Offset?,
     transportSignal: NowPlayingTransportSignal? = null,
     coverField: CoverField? = null,
@@ -1019,7 +1020,7 @@ fun Modifier.nowPlayingAuroraBackground(
             val fallback = Offset(w * 0.5f, h * 0.62f)
             val g = gather
             if (g > 0.001f) {
-                val focal = gatherFocalRoot?.minus(originRoot) ?: fallback
+                val focal = gatherFocalRoot()?.minus(originRoot) ?: fallback
                 drawBloom(focal, w * (0.55f - 0.25f * g), if (isPlaying) pauseTint else playTint, cap * 1.1f * g, blend)
             }
             val sweep = burst.value

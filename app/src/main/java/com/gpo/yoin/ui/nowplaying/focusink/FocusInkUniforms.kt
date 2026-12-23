@@ -542,8 +542,8 @@ internal fun focusGroundLum(luminance: Double): Double {
     return s * s
 }
 
-private const val FocusTextNeedSpare = 1.1
-private const val FocusTextGroundHead = 1.15
+private const val FocusTextNeedSpare = 1.06
+private const val FocusTextGroundHead = 1.4
 
 /** The [paper] at a luminance that carries the current line's type: thinned under dark type, deepened under light. */
 internal fun focusSungGround(paper: Rgb, dark: Boolean): Rgb = focusPaperAt(paper, if (dark) 0.095 else 0.33, dark)
@@ -847,6 +847,9 @@ const val FocusBigCoverLyricGap = 8f
 /** Between the cover and the lyrics (dp) where a near-square window holds the cover to the room they leave it. */
 const val FocusCoverLyricGap = 24f
 
+/** How far a cover's dissolving edge runs on past its rect in two columns, as a share of its side. */
+private const val FocusCoverInkRun = 0.13f
+
 /** Match the single column hero's actual margins, including narrow and inset windows. */
 internal fun focusPortraitAbout(left: Float, top: Float, width: Float): FloatArray? {
     if (!left.isFinite() || !top.isFinite() || left < 0f || width <= 2f * left || top < 64f) return null
@@ -929,9 +932,11 @@ fun focusStageGeometry(
         val grow = sstep(480.0, 600.0, heightDp.toDouble()).toFloat()
         val spare = (widthDp - lyricLeftDp - lyricWidthDp - TabletLyricMargin).coerceAtLeast(0f)
         val lyricX = lyricLeftDp + minOf(spare, (widthDp * TabletLyricStart - lyricLeftDp).coerceAtLeast(0f)) * grow
-        // (a near-square window's cover ends before the lyrics: it never runs under them)
-        val tabletSide = minOf(heightDp * 0.76f, lyricLeftDp * 1.16f, lyricX - FocusCoverLyricGap)
-        val side = compactSide + (tabletSide - compactSide).coerceAtLeast(0f) * grow
+        // (a near-square window's cover, and the ink that runs on past its edge, end before the lyrics)
+        val square = 1f - sstep(1.3, 1.55, (widthDp / heightDp).toDouble()).toFloat()
+        val clear = (lyricX - FocusCoverLyricGap * (1f - square / 2f)) / (1f + FocusCoverInkRun * square)
+        val tabletSide = minOf(maxOf(compactSide, minOf(heightDp * 0.76f, lyricLeftDp * 1.16f)), clear)
+        val side = compactSide + (tabletSide - compactSide) * grow
         val bottom = if (lyricsBottomDp.isNaN()) heightDp - 40f else lyricsBottomDp
         val top = (if (lyricsTopDp.isNaN()) 96f else lyricsTopDp + 14f) + 12f * grow
         val type = focusActiveSize(lyricWidthDp, twoColumnHeightDp = heightDp) / focusActiveSize(lyricWidthDp)

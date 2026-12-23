@@ -156,6 +156,15 @@ class FocusInkTransitionTest {
         )) {
             val g = focusStageGeometry(w, h, true, left, width, Float.NaN, Float.NaN, 40f, h - 90f, 300f, 300f)
             assertTrue("$w x $h: ${g.coverFull[2]} to ${g.frame.lyricX}", g.coverFull[2] <= g.frame.lyricX - FocusCoverLyricGap + 0.01f)
+            // (its ink runs on past its edge: that ends before them too)
+            if (w / h <= 1.3f) assertTrue("$w x $h: the ink of ${g.coverFull[2]}", g.coverFull[2] * 1.13f <= g.frame.lyricX - 11.9f)
+        }
+        // from near-square to a tablet's shape the cover grows without a step
+        var wide = focusStageGeometry(1000f, 800f, true, 520f, 440f, Float.NaN, Float.NaN, 40f, 710f, 300f, 300f)
+        for (w in 1001..1300) {
+            val g = focusStageGeometry(w.toFloat(), 800f, true, w * 0.52f, w * 0.44f, Float.NaN, Float.NaN, 40f, 710f, 300f, 300f)
+            assertTrue("$w: ${wide.coverFull[2]} to ${g.coverFull[2]}", abs(g.coverFull[2] - wide.coverFull[2]) <= 2.5f)
+            wide = g
         }
         // growing the window never makes the air, or the cover, jump
         var last = focusStageGeometry(700f, 780f, false, 24f, 652f, 536f, 680f, Float.NaN, Float.NaN, 0f, 0f, 39f)
@@ -190,7 +199,7 @@ class FocusInkTransitionTest {
         assertTrue(g.layout.general)
         // A narrower tablet ends the cover before the lyrics.
         val tight = focusStageGeometry(1000f, 800f, true, 520f, 440f, Float.NaN, Float.NaN, 150f, 716f, 700f, 700f)
-        assertEquals(530f - FocusCoverLyricGap, tight.coverFull[2], 0.01f)
+        assertEquals((530f - FocusCoverLyricGap / 2f) / 1.13f, tight.coverFull[2], 0.01f)
         assertEquals(530f, tight.frame.lyricX, 0.01f)
         assertEquals(176f, tight.frame.winTop, 0.01f)
         assertEquals(716f, tight.frame.winBottom, 0.01f)

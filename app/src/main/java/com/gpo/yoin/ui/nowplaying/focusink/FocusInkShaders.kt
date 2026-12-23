@@ -430,17 +430,21 @@ vec3 sungGround(vec3 c, vec2 P) {
   return sqrt(mix(c * c, uGround * uGround, w * clamp(t, 0., 1.)));
 }
 // The same under the title and what stands with it, where dark type would sink into a dark foot: the paper's ink
-// comes up through it to the luminance the type needs (uTextG.a) and no further. A light ground is untouched.
+// comes up through it to the luminance the type needs (uTextG.a). What was a little lighter ends a little lighter
+// still, so the ink keeps its shading; a light ground is untouched.
 vec3 textGround(vec3 c, vec2 P) {
   if (uTextK <= .001) return c;
   vec2 q = max(max(uText.xy - P, P - uText.zw), vec2(0.)) / uPx;
-  if (max(q.x, q.y) > 150.) return c;
+  if (max(q.x, q.y) > 220.) return c;
   float n = vn(P / uPx / 80. + vec2(23., 5.)) * .7 + vn(P / uPx / 31. + vec2(8., 17.)) * .3 - .5;
-  float w = uTextK * (1. - smoothstep(3., 62. + 84. * n, length(q * vec2(.7, 1.))));
+  float w = 1. - smoothstep(4., 104. + 92. * n, length(q * vec2(.7, 1.)));
+  w *= w * uTextK;
   if (w <= 0.) return c;
   c = clamp(c, 0., 1.);
   float lu = groundLum(c);
-  float t = (uTextG.a - lu) / max(groundLum(uTextG.rgb) - lu, .001);
+  float top = uTextG.a * 1.3;
+  if (lu >= top) return c;
+  float t = (uTextG.a * (1. + .3 * pow(lu / top, 4.33)) - lu) / max(groundLum(uTextG.rgb) - lu, .001);
   return sqrt(mix(c * c, uTextG.rgb * uTextG.rgb, w * clamp(t, 0., 1.)));
 }
 """

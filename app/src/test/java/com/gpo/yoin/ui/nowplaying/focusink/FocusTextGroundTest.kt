@@ -17,9 +17,12 @@ class FocusTextGroundTest {
     /** The shader's textGround at the middle of the type (its reach at 1), on [under]. */
     private fun carried(under: Rgb, paper: Rgb, ink: Rgb): Rgb {
         val need = focusTextNeed(ink)
-        val ground = focusPaperAt(paper, need * 1.15, dark = false)
+        val ground = focusPaperAt(paper, need * 1.4, dark = false)
         fun lum(c: Rgb) = .2126 * c[0] * c[0] + .7152 * c[1] * c[1] + .0722 * c[2] * c[2]
-        val t = ((focusGroundLum(need) - lum(under)) / maxOf(lum(ground) - lum(under), .001)).coerceIn(0.0, 1.0)
+        val top = focusGroundLum(need) * 1.3
+        if (lum(under) >= top) return under
+        val want = focusGroundLum(need) * (1 + .3 * Math.pow(lum(under) / top, 4.33))
+        val t = ((want - lum(under)) / maxOf(lum(ground) - lum(under), .001)).coerceIn(0.0, 1.0)
         return DoubleArray(3) { Math.sqrt(under[it] * under[it] * (1 - t) + ground[it] * ground[it] * t) }
     }
 
@@ -41,8 +44,20 @@ class FocusTextGroundTest {
     fun should_leaveAGroundThatCarriesTheTypeAlone() {
         val paper = doubleArrayOf(.92, .88, .80)
         val ink = mix(mix(black, paper, .085), paper, .16)
-        for (foot in listOf(paper, doubleArrayOf(.78, .60, .55), doubleArrayOf(.62, .66, .70), doubleArrayOf(1.0, 1.0, 1.0))) {
+        for (foot in listOf(paper, doubleArrayOf(.95, .78, .74), doubleArrayOf(.80, .84, .90), doubleArrayOf(1.0, 1.0, 1.0))) {
             assertArrayEquals(foot, carried(foot, paper, ink), 1e-6)
+        }
+    }
+
+    @Test
+    fun should_keepTheInksShading_underTheType() {
+        val paper = doubleArrayOf(.92, .88, .80)
+        val ink = mix(mix(black, paper, .085), paper, .16)
+        var last = 0.0
+        for (k in 0..100) {
+            val l = relativeLuminance(carried(doubleArrayOf(k / 100.0, k / 100.0, k / 100.0), paper, ink))
+            assertTrue("grey $k: $last to $l", l >= last - 0.004)
+            last = l
         }
     }
 
