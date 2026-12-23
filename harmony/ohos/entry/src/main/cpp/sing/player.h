@@ -78,7 +78,7 @@ public:
     void SetLevel(float gain, int ms, RampCurve curve, bool cutIn) { output_.SetLevel(gain, ms, curve, cutIn); }
     // ---- changing over with the normal player ----
     // `lineMs`: the place in the song (ms) that is heard from there, less the monotonic clock's ms. Starts there once
-    // it can, fading in over `fadeMs`; may be corrected until kJoined.
+    // it can, fading in over `fadeMs`; may be corrected until kJoined. NAN: not after all; so does a seek.
     void Join(double lineMs, int fadeMs);
     // Held no more, without joining: the next Play() or Seek() plays as usual.
     void LetGo() { output_.LetGo(); }
@@ -130,6 +130,8 @@ private:
     void Work();
     bool OpenSong();
     void WorkerFailed(int64_t code, const std::string &where);
+    // The place in hand can't be read.
+    void PlaceFailed();
     // Something for the player's thread to look at.
     void Poke();
 

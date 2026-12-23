@@ -191,6 +191,7 @@ void Player::Do(const Command &command) {
         case Command::Kind::kJoin:
             joinLine_ = command.line;
             joinFadeMs_ = static_cast<int>(command.a);
+            if (std::isnan(joinLine_)) output_.Disarm();
             break;
         case Command::Kind::kMeasure:
             measuring_ = command.a != 0;
@@ -220,6 +221,9 @@ void Player::GoTo(int64_t ms, int64_t originMs) {
         state_ = State::kPaused;
         finishing_ = false;
     }
+    // The line it was to join at led to the place before.
+    joinLine_ = NAN;
+    if (held_) output_.Disarm();
     auto feed = std::make_unique<Feed>(FrameOf(ms), kAheadSeconds);
     seeking_ = true;
     seekMs_ = ms;
@@ -240,9 +244,12 @@ void Player::GoTo(int64_t ms, int64_t originMs) {
     requested_ = feed_.get();
     requestedOrigin_ = originMs;
     joined_ = false;
-    failed_ = false;
-    // While the song is still being opened, that goes on: the worker takes the new place up right after.
-    if (opened_) bytes_->Interrupt();
+    // While the song is still being opened, that goes on (or has failed for good): the worker takes the new place up
+    // right after.
+    if (opened_) {
+        failed_ = false;
+        bytes_->Interrupt();
+    }
     work_.notify_all();
 }
 
@@ -573,6 +580,18 @@ void Player::WorkerFailed(int64_t code, const std::string &where) {
     Poke();
 }
 
+void Player::PlaceFailed() {
+    {
+        const std::lock_guard<std::mutex> lock(workMutex_);
+        // Sought meanwhile: what went wrong at the old place says nothing about the new one.
+        if (workStop_ || requested_ != filling_) return;
+        failed_ = true;
+        failure_ = decoder_->error();
+        failedAt_ = decoder_->what();
+    }
+    Poke();
+}
+
 void Player::Work() {
     OH_QoS_SetThreadQoS(QOS_USER_INITIATED);
     const bool ready = OpenSong();
@@ -622,12 +641,7 @@ void Player::Work() {
         full = false;
         if (begin && !pump->Begin(filling_)) {
             active = false;
-            bool overtaken;
-            {
-                const std::lock_guard<std::mutex> lock(workMutex_);
-                overtaken = workStop_ || requested_ != filling_;
-            }
-            if (!overtaken) WorkerFailed(decoder_->error(), decoder_->what());
+            PlaceFailed();
             continue;
         }
         active = true;
@@ -648,7 +662,7 @@ void Player::Work() {
             }
             case Pump::Step::kFailed:
                 active = false;
-                WorkerFailed(decoder_->error(), decoder_->what());
+                PlaceFailed();
                 break;
             case Pump::Step::kInterrupted:
                 // For a new place, or the end.

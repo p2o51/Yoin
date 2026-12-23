@@ -69,6 +69,9 @@ public:
         ended_ = false;
         end_ = -1;
         failures_ = 0;
+        // Slow at the old place says nothing about this one, which may lie before it.
+        skipUntil_ = INT64_MIN;
+        stepMs_ = 0;
         const int64_t from = resampler_.InputAt(std::max<int64_t>(0, songAt_));
         placed_ = false;
         warmFrom_ = songAt_;
@@ -168,7 +171,14 @@ private:
         const float *in = song_.data();
         const int64_t at = songAt_;
         bool good = false;
-        if (at >= skipUntil_ && Behind()) skipUntil_ = at + kSkipFrames;
+        if (at >= skipUntil_) {
+            if (skipUntil_ != INT64_MIN) {
+                // Went without for a while: how fast it is now is measured anew.
+                skipUntil_ = INT64_MIN;
+                stepMs_ = 0;
+            }
+            if (Behind()) skipUntil_ = at + kSkipFrames;
+        }
         if (at < skipUntil_) {
             // Warm again after the gap.
             warmFrom_ = at + Separator::kStep;

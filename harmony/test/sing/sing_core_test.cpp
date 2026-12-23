@@ -412,6 +412,49 @@ void PumpGoesWithoutWhenBehind() {
     CHECK(separator.steps < 150, "%lld steps", static_cast<long long>(separator.steps));
 }
 
+void PumpForgetsThatItWasSlow() {
+    // Slow for a while, so it goes without; then a seek back, or on, and all is well again: the vocals are there from
+    // the start.
+    for (int64_t start : {int64_t{0}, int64_t{kRate * 3}}) {
+        FakeSong song;
+        song.length = kRate * 8;
+        FakeSeparator separator;
+        separator.sleepMs = 25;
+        Pump pump(&song, &separator);
+        Feed feed(kRate, 0.2);
+        int64_t without = 0;
+        for (const Block &b : PumpAll(&pump, &feed)) {
+            for (int i = 0; i < b.frames; i++) without += (b.marks[i] & kVocalIn) == 0;
+        }
+        CHECK(without > kRate * 4, "%lld frames without", static_cast<long long>(without));
+        separator.sleepMs = 0;
+        Feed again(start, 0.2);
+        for (const Block &b : PumpAll(&pump, &again)) {
+            for (int i = 0; i < b.frames; i++) {
+                CHECK((b.marks[i] & kVocalIn) != 0, "frame %lld", static_cast<long long>(b.start + i));
+            }
+        }
+    }
+    // After a while without, the speed is measured anew: one slow stretch doesn't cost the rest of the song.
+    FakeSong song;
+    song.length = kRate * 40;
+    FakeSeparator separator;
+    separator.sleepMs = 25;
+    Pump pump(&song, &separator);
+    Feed feed(0, 0.2);
+    CHECK(pump.Begin(&feed));
+    int64_t without = 0;
+    for (Pump::Step step = Pump::Step::kMore; step != Pump::Step::kDone;) {
+        step = pump.Run();
+        while (const Block *b = feed.Front()) {
+            for (int i = 0; i < b->frames; i++) without += (b->marks[i] & kVocalIn) == 0;
+            if (b->start > kRate * 3) separator.sleepMs = 0;
+            feed.Pop();
+        }
+    }
+    CHECK(without > kRate * 9 && without < kRate * 12, "%lld frames without", static_cast<long long>(without));
+}
+
 void PumpReportsWhatItMeets() {
     FakeSong song;
     song.length = kRate * 2;
@@ -464,6 +507,8 @@ struct FakeServer : HttpTransport {
     // Answers that stop after this many bytes, and requests that say nothing.
     std::map<int, size_t> stopAfter;
     std::map<int, bool> silent;
+    // Requests that get a page of the server's own, with this status, this many bytes and no Content-Range.
+    std::map<int, std::pair<int, size_t>> page;
 
     std::mutex m;
     std::vector<int64_t> asked;
@@ -496,6 +541,14 @@ struct FakeServer : HttpTransport {
             answer->OnHead("", 9);
             answer->OnData("not here!", 9);
             answer->OnEnd(status, 0);
+            return;
+        }
+        if (page.count(n) != 0) {
+            const auto [code, size] = page[n];
+            answer->OnHead("", length ? static_cast<int64_t>(size) : -1);
+            const std::string html(size, '<');
+            answer->OnData(html.data(), html.size());
+            answer->OnEnd(code, 0);
             return;
         }
         size_t at = ranges ? static_cast<size_t>(from) : 0;
@@ -604,6 +657,60 @@ void HttpAsksAgain() {
     }
 }
 
+void HttpErrorPages() {
+    // The server restarts in the middle of the song: a page of its own comes instead, whatever its status and size.
+    for (int status : {502, 200}) {
+        for (bool length : {true, false}) {
+            for (size_t size : {size_t{2000}, size_t{100000}}) {
+                // So large, and it doesn't say how long it is: nobody can tell.
+                if (!length && size > 65536) continue;
+                FakeServer server;
+                server.body = Body(4 << 20);
+                server.length = length;
+                server.page = {{1, {status, size}}};
+                for (int i = 0; i < 50; i++) server.stopAfter[i] = 400000;
+                HttpSource source = Source(&server, {2000, 5, 4000});
+                CHECK(source.Open() == 4 << 20);
+                CHECK(ReadAt(&source, server, 390000, 20000) == 20000, "%d, %zu bytes", status, size);
+                CHECK(ReadAt(&source, server, 0, 5000) == 5000);
+                CHECK(ReadAt(&source, server, 3 << 20, 5000) == 5000);
+                CHECK(ReadAt(&source, server, 0, 4 << 20) == 4 << 20);
+                CHECK(server.asked[2] == 400000, "asked on at %lld", static_cast<long long>(server.asked[2]));
+            }
+        }
+    }
+    {
+        FakeServer server; // the very first answer is one
+        server.body = Body(1 << 20);
+        server.page = {{0, {503, 2000}}};
+        server.stopAfter = {{1, 300000}};
+        HttpSource source = Source(&server);
+        CHECK(source.Open() == 1 << 20);
+        CHECK(ReadAt(&source, server, 0, 1 << 20) == 1 << 20);
+        CHECK(server.asked[2] == 300000, "ranges are used again");
+    }
+    {
+        FakeServer server; // a transcode, asked again from its start: what is there stays
+        server.body = Body(1 << 20);
+        server.ranges = false;
+        server.stopAfter = {{0, 400000}};
+        server.page = {{1, {502, 2000}}};
+        HttpSource source = Source(&server);
+        CHECK(source.Open() == 1 << 20);
+        CHECK(ReadAt(&source, server, 500000, 5000) == 5000);
+        CHECK(ReadAt(&source, server, 0, 1 << 20) == 1 << 20);
+    }
+    {
+        FakeServer server; // nothing but pages: it ends
+        for (int i = 0; i < 100; i++) server.page[i] = {502, 2000};
+        server.body = Body(1000);
+        HttpSource source = Source(&server, {200, 1, 60000});
+        CHECK(source.Open() == -1);
+        CHECK(source.error() == 502);
+        CHECK(server.asked.size() < 20, "%zu requests", server.asked.size());
+    }
+}
+
 void HttpWrongLength() {
     // A transcode that names more bytes than it sends ends where it ends.
     FakeServer server;
@@ -629,11 +736,12 @@ void HttpFailures() {
     {
         FakeServer server; // says nothing, ever
         for (int i = 0; i < 100; i++) server.silent[i] = true;
-        HttpSource source = Source(&server, {100, 5, 300});
+        HttpSource source = Source(&server, {400, 5, 1000});
         const auto t0 = std::chrono::steady_clock::now();
         CHECK(source.Open() == -1);
         CHECK(source.error() == -1);
-        CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(3));
+        const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(s >= 1 && s < 2, "gave up after %.1f s", s);
     }
     {
         FakeServer server; // goes away in the middle: what came is still good, the rest is a failure and not the end
@@ -954,6 +1062,20 @@ void OutputJoinsInStep() {
     CHECK(q.output.held());
     q.Play(5760);
     CHECK(!q.output.held() && q.output.takenAt() == 9600);
+    // Not to be joined at that line after all (the song was sought or paused): silent until there is another.
+    const auto off = Flat(kRate, kRate * 2, 0.5f, false);
+    Player t;
+    t.output.Hold();
+    t.output.SetFeed(off.get());
+    t.output.SetPlaying(true);
+    t.output.Join(kRate - 9600, 0);
+    t.Play(4800);
+    t.output.Disarm();
+    t.Play(9600);
+    CHECK(t.output.held() && t.heard.back() == 0);
+    t.output.Join(kRate - 9600, 0);
+    t.Play(960);
+    CHECK(!t.output.held() && t.output.SongFrameAt(t.output.takenAt()) == kRate + 4800);
     const auto other = Flat(kRate, kRate * 2, 0.5f, false);
     Player r;
     r.output.Hold();
@@ -1199,12 +1321,14 @@ const std::map<std::string, std::function<void()>> kCases = {
     {"pump plays on when separation fails", PumpPlaysOnWhenSeparationFails},
     {"pump gives up on a broken separation", PumpGivesUpOnABrokenSeparation},
     {"pump goes without when behind", PumpGoesWithoutWhenBehind},
+    {"pump forgets that it was slow", PumpForgetsThatItWasSlow},
     {"pump reports what it meets", PumpReportsWhatItMeets},
     {"pump resamples", PumpResamples},
     {"http reads straight through", HttpReadsStraightThrough},
     {"http jumps around", HttpJumpsAround},
     {"http without ranges", HttpWithoutRanges},
     {"http asks again", HttpAsksAgain},
+    {"http error pages", HttpErrorPages},
     {"http wrong length", HttpWrongLength},
     {"http failures", HttpFailures},
     {"http interrupted", HttpInterrupted},

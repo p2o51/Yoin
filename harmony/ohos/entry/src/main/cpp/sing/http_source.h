@@ -122,7 +122,7 @@ private:
     // The request goes where the reader is when there is less than this ahead of it.
     static constexpr int64_t kLow = 256 * 1024;
     // An answer without Content-Range is a song only once this much of it came, or it ended well (it could be the
-    // server's error page: the status is known at the end only).
+    // server's error page: the status is known at the end only). Until then it is kept apart from what is there.
     static constexpr int64_t kSure = 64 * 1024;
     static constexpr int kMaxAttempts = 8;
 
@@ -144,11 +144,15 @@ private:
         int64_t at = 0;
         int64_t from = 0;
         bool unsure = false;
+        // Not the song: its length is another one.
+        bool other = false;
         bool ended = false;
         int status = 0;
         int failure = 0;
         bool progress = false;
+        // When the request in hand was made or last heard of, and when something last came at all.
         Clock::time_point lastData;
+        Clock::time_point lastByte{};
     };
 
     class Answer : public HttpAnswer {
@@ -161,14 +165,15 @@ private:
             s_->lastData = Clock::now();
             long long first = 0, last = 0, total = 0;
             if (sscanf(contentRange.c_str(), "bytes %lld-%lld/%lld", &first, &last, &total) == 3 && total > 0) {
+                s_->ranged = true;
                 s_->total = total;
                 s_->at = first;
             } else {
                 // From the start, whatever was asked for.
-                s_->ranged = false;
                 s_->at = 0;
                 s_->unsure = true;
                 length_ = contentLength;
+                s_->other = s_->total >= 0 && length_ >= 0 && length_ != s_->total;
             }
             s_->changed.notify_all();
         }
@@ -176,29 +181,28 @@ private:
         void OnData(const char *data, size_t length) override {
             std::unique_lock<std::mutex> lock(s_->m);
             if (s_->serial != serial_ || length == 0) return;
-            const int64_t at = s_->at;
-            const int fd = s_->fd;
-            lock.unlock();
-            size_t written = 0;
-            while (written < length) {
-                const ssize_t n = pwrite(fd, data + written, length - written, at + static_cast<int64_t>(written));
-                if (n <= 0) break;
-                written += static_cast<size_t>(n);
-            }
-            lock.lock();
-            if (s_->serial != serial_) return;
-            if (written < length) {
-                // The device is full.
-                s_->error = -2;
-                s_->serial = 0;
+            s_->lastData = s_->lastByte = Clock::now();
+            if (s_->unsure) {
+                s_->at += static_cast<int64_t>(length);
+                if (!s_->other) early_.append(data, length);
+                if (s_->other || s_->at < kSure) return;
+                TakeEarly();
                 s_->changed.notify_all();
                 return;
             }
+            const int64_t at = s_->at;
+            const int fd = s_->fd;
+            lock.unlock();
+            const bool written = Write(fd, data, length, at);
+            lock.lock();
+            if (s_->serial != serial_) return;
+            if (!written) {
+                Full();
+                return;
+            }
             s_->at = at + static_cast<int64_t>(length);
-            s_->lastData = Clock::now();
             s_->progress = true;
-            if (s_->unsure && s_->at >= kSure) Sure();
-            if (!s_->unsure) Add(at, s_->at);
+            Add(at, s_->at);
             s_->changed.notify_all();
         }
 
@@ -208,20 +212,46 @@ private:
             s_->status = status;
             s_->failure = error;
             s_->ended = true;
-            if (status >= 200 && status < 300 && s_->unsure) {
+            const bool good = status >= 200 && status < 300;
+            if (good && s_->unsure) {
                 if (error == 0 && length_ < 0) length_ = s_->at;
-                Sure();
-                Add(0, s_->at);
+                s_->other = s_->other || (s_->total >= 0 && length_ >= 0 && length_ != s_->total);
+                if (!s_->other) TakeEarly();
             }
-            if (error == 0 && status >= 200 && status < 300 && !s_->ranged && s_->total < 0) s_->total = s_->at;
+            if (error == 0 && good && !s_->unsure && !s_->ranged && s_->total < 0) s_->total = s_->at;
             s_->changed.notify_all();
         }
 
     private:
-        void Sure() {
+        // It is the song, from its start: what was kept apart goes where it belongs.
+        void TakeEarly() {
             s_->unsure = false;
+            s_->ranged = false;
+            if (!Write(s_->fd, early_.data(), early_.size(), 0)) {
+                Full();
+                return;
+            }
+            early_ = std::string();
+            s_->progress = s_->at > 0;
             if (length_ > 0) s_->total = length_;
             Add(0, s_->at);
+        }
+
+        static bool Write(int fd, const char *data, size_t length, int64_t at) {
+            size_t written = 0;
+            while (written < length) {
+                const ssize_t n = pwrite(fd, data + written, length - written, at + static_cast<int64_t>(written));
+                if (n <= 0) return false;
+                written += static_cast<size_t>(n);
+            }
+            return true;
+        }
+
+        // The device has no room left.
+        void Full() {
+            s_->error = -2;
+            s_->serial = 0;
+            s_->changed.notify_all();
         }
 
         void Add(int64_t from, int64_t to) {
@@ -246,6 +276,7 @@ private:
         const std::shared_ptr<State> s_;
         const int64_t serial_;
         int64_t length_ = -1;
+        std::string early_;
     };
 
     int64_t Have(int64_t at) const {
@@ -270,8 +301,7 @@ private:
             Keep(lock, at);
             if (is) return 1;
             if (ready() || s_->error != 0) continue;
-            if (Clock::now() - since > std::chrono::milliseconds(timing_.giveUpMs) &&
-                Clock::now() - s_->lastData > std::chrono::milliseconds(timing_.giveUpMs)) {
+            if (Clock::now() - std::max(since, s_->lastByte) > std::chrono::milliseconds(timing_.giveUpMs)) {
                 s_->error = -1;
                 return kFailed;
             }
@@ -284,18 +314,20 @@ private:
         const Clock::time_point now = Clock::now();
         if (s_->serial != 0 && s_->ended) Settle(now);
         if (s_->error != 0) return;
-        if (s_->serial != 0 && now - s_->lastData > std::chrono::milliseconds(timing_.stallMs)) {
+        // Silent, or a lot of something else.
+        if (s_->serial != 0 && (now - s_->lastData > std::chrono::milliseconds(timing_.stallMs) ||
+                (s_->other && s_->at >= kSure))) {
             Failed(now);
             s_->serial = 0;
         }
         const int64_t have = Have(at);
         const int64_t missing = at + have;
         const bool wanted = s_->total < 0 || missing < s_->total;
-        if (s_->serial != 0 && s_->ranged) {
+        if (s_->serial != 0 && s_->ranged && !s_->unsure) {
             // Running into what is there already, or far from where the reader is.
             const bool useful = s_->at <= missing && missing - s_->at <= kNear;
             const bool done = Have(s_->at) > 0;
-            if (wanted && (done || (!useful && have < kLow && !s_->unsure && s_->total >= 0))) s_->serial = 0;
+            if (wanted && (done || (!useful && have < kLow && s_->total >= 0))) s_->serial = 0;
         }
         const int old = s_->serial == 0 ? std::exchange(request_, -1) : -1;
         const bool start = s_->serial == 0 && wanted && now >= nextTry_;
@@ -305,7 +337,7 @@ private:
             serial = ++lastSerial_;
             s_->serial = serial;
             s_->at = s_->from = from;
-            s_->unsure = s_->ended = s_->progress = false;
+            s_->unsure = s_->other = s_->ended = s_->progress = false;
             s_->status = s_->failure = 0;
             s_->lastData = now;
         }
@@ -333,16 +365,17 @@ private:
             s_->error = s_->status;
             return;
         }
-        if (good && s_->failure == 0 && (s_->total < 0 || s_->at >= s_->total)) {
+        if (good && s_->failure == 0 && !s_->unsure && (s_->total < 0 || s_->at >= s_->total)) {
             attempts_ = 0;
             return;
         }
         // It stopped short. A server that doesn't do ranges and stops at the same byte twice named a wrong length.
-        if (!s_->ranged && good && s_->at > 0 && s_->at == shortAt_) {
+        const bool whole = !s_->ranged && good && !s_->unsure;
+        if (whole && s_->at > 0 && s_->at == shortAt_) {
             s_->total = s_->at;
             return;
         }
-        shortAt_ = s_->ranged ? -1 : s_->at;
+        if (whole) shortAt_ = s_->at;
         Failed(now);
     }
 

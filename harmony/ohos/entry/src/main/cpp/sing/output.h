@@ -68,6 +68,8 @@ public:
         line_.store(line);
     }
     bool held() const { return held_.load(std::memory_order_acquire); }
+    // Held: not at that line after all; silent until the next Join().
+    void Disarm() { line_.store(kNoLine); }
     // Everything heads for `level` (0 or 1) in a straight line over `frames`.
     void Fade(float level, int frames) {
         fadeSerial_ = (fadeSerial_ + 1) & 0xFF;

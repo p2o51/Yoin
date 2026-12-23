@@ -39,7 +39,8 @@ export const cutOut: (player: NativePlayer) => void;
 export const setVocalGain: (player: NativePlayer, gain: number) => void;
 /**
  * A held player starts exactly where the normal one is and fades in over `fadeMs`. `lineMs`: the place in the song that
- * is heard (ms) less the time (ms of the monotonic clock). May be corrected until the event that it joined.
+ * is heard (ms) less the time (ms of the monotonic clock). May be corrected until the event that it joined; NaN takes it
+ * back, and so does seek().
  */
 export const join: (player: NativePlayer, lineMs: number, fadeMs: number) => void;
 /** Held no more, without joining. */
