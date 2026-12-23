@@ -116,11 +116,20 @@ class DesktopShellControls extends ChangeNotifier {
   static bool _never() => false;
   static void _nothing() {}
 
+  /// The window has no room for the open Library beside the Now Playing panel: it shows the rail (the shell says).
+  ValueGetter<bool> libraryCrowdedOut = _never;
+
   /// Ctrl+B, the panel's Collapse key, the rail's handle, a double-click on the gutter: the panel opens or
-  /// folds to the rail; over the full-screen Library it gives the content area back first.
+  /// folds to the rail; over the full-screen Library it gives the content area back first. Where only one of the
+  /// two fits, asking for the Library closes the Now Playing panel (as opening that one folds the Library).
   void toggleLibrary() {
     if (libraryFullScreen()) {
       exitLibraryFullScreen();
+      return;
+    }
+    if (libraryCrowdedOut()) {
+      libraryOpen = true;
+      panelOpen = false;
       return;
     }
     libraryOpen = !libraryOpen;
@@ -140,6 +149,7 @@ class DesktopShellControls extends ChangeNotifier {
     } else {
       _libraryOpen = true;
       _libraryWidth = width;
+      if (libraryCrowdedOut()) panelOpen = false;
     }
     notifyListeners();
     onLibraryChanged?.call(_libraryOpen, _libraryWidth);
@@ -261,6 +271,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
     _history.addListener(_syncBack);
     _controls.libraryFullScreen = _libraryFullScreen;
     _controls.exitLibraryFullScreen = _exitLibraryFullScreen;
+    _controls.libraryCrowdedOut = _libraryCrowdedOut;
     // The Library panel comes back as it was left (open or the rail, its width), once per window.
     if (_controls.onLibraryChanged == null) {
       try {
@@ -320,6 +331,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
     if (_controls.libraryFullScreen == _libraryFullScreen) {
       _controls.libraryFullScreen = DesktopShellControls._never;
       _controls.exitLibraryFullScreen = DesktopShellControls._nothing;
+      _controls.libraryCrowdedOut = DesktopShellControls._never;
     }
     _back.dispose();
     super.dispose();
@@ -338,6 +350,11 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
 
   /// The Library fills the content area: its section, with no page over the shell.
   bool _libraryFullScreen() => ref.read(shellSectionProvider) == YoinSection.library && _history.stageDepth == 0;
+
+  bool _libraryCrowdedOut() =>
+      _controls.panelOpen &&
+      !_controls.focusOpen &&
+      !desktopLibraryLayout(MediaQuery.sizeOf(context).width, open: true, panelOpen: true).open;
 
   /// The panel's Full screen key: the Library fills the content area, or gives it back.
   void _toggleLibraryFullScreen() => _libraryFullScreen() ? _exitLibraryFullScreen() : _enterLibraryFullScreen();
