@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
@@ -1027,12 +1028,19 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
   }
 
   bool _onScrollNotification(ScrollNotification n) {
-    if (_full && n is ScrollStartNotification && n.dragDetails != null) {
-      _glide.stop();
-      // Browsing for lines in select mode isn't "stop following".
-      if (!_selecting) widget.autoFollow?.value = false;
-    }
+    if (_full && n is ScrollStartNotification && n.dragDetails != null) _onReadingOn();
     return false;
+  }
+
+  /// A wheel turned over the lines is reading on too, as a drag is.
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (_full && event is PointerScrollEvent && event.scrollDelta.dy != 0) _onReadingOn();
+  }
+
+  void _onReadingOn() {
+    _glide.stop();
+    // Browsing for lines in select mode isn't "stop following".
+    if (!_selecting) widget.autoFollow?.value = false;
   }
 
   /// The status under the card: at least [height] tall, taller where a large text size needs it.
@@ -1333,6 +1341,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
             ),
           ),
         );
+        list = Listener(onPointerSignal: _onPointerSignal, child: list);
         if (pullDown != null) list = PullDownHandoffListener(handoff: pullDown, child: list);
         Widget masked(double band) {
           final mask = lyricsEdgeMask(
