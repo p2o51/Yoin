@@ -5,7 +5,8 @@ package com.gpo.yoin.data.highlight
  * [LyricHighlightProcessor]).
  *
  * - At most [DAILY_LIMIT] answers per local day; songs stop at [LYRICS_DAILY_LIMIT], so an account opened late in
- *   the day still gets its Home greetings. [PER_VISIT_LIMIT] songs per visit to the app, [GAP_MS] apart.
+ *   the day still gets its Home greetings; the next day's greetings stop at [NEXT_DAY_LIMIT], after today's own.
+ *   [PER_VISIT_LIMIT] songs per visit to the app, [GAP_MS] apart.
  * - AICore says BUSY → back off 30 s, 2 min, 10 min (then stays at 10 min) before trying again.
  * - AICore says the app's long-term battery quota is used up → nothing more until the next day.
  */
@@ -28,6 +29,9 @@ data class NanoBudget(
 
     /** Whether one more song may run now. */
     fun allowsLyrics(now: Long, today: Long): Boolean = allows(now, today, LYRICS_DAILY_LIMIT)
+
+    /** Whether the next day's greetings may be written now. */
+    fun allowsNextDay(now: Long, today: Long): Boolean = allows(now, today, NEXT_DAY_LIMIT)
 
     private fun allows(now: Long, today: Long, limit: Int): Boolean {
         val current = rolled(today)
@@ -52,6 +56,9 @@ data class NanoBudget(
 
         /** The last answers of the day are kept for the greetings: one for each account Yoin holds. */
         const val LYRICS_DAILY_LIMIT = 35
+
+        /** Writing ahead leaves the very last answers to an account that still has no line today. */
+        const val NEXT_DAY_LIMIT = 38
         const val PER_VISIT_LIMIT = 5
         const val GAP_MS = 8_000L
         val BUSY_BACKOFF_MS = longArrayOf(30_000L, 120_000L, 600_000L)

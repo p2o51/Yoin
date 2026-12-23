@@ -249,8 +249,8 @@ class OnDeviceAiPinTest {
         listOf(
             "greetingInstructions", "greetingUserPrompt", "greetingSanitize", "greetingValidate", "greetingParse",
             "visualWidth", "conflictsWithNoon", "slotAtHour", "dayOf", "cachedText", "needsGeneration",
-            "shouldGenerate", "merged", "missingLine", "cueAlbumName", "history", "pickCues", "followUpPrepare", "followUpParse", "followUpValidate",
-            "followUpMerge",
+            "shouldGenerate", "merged", "missingLine", "nextDay", "nextDayPrompt", "nextDayValidate", "cueAlbumName", "history", "pickCues",
+            "followUpPrepare", "followUpParse", "followUpValidate", "followUpMerge",
         ).forEach { assertTrue(it, section(it).isNotEmpty()) }
     }
 

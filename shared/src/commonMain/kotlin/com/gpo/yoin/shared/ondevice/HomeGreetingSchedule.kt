@@ -16,6 +16,9 @@ import com.gpo.yoin.shared.sync.SyncProviders
  *   fruitless answers per time of day with the same cues and [MAX_DAILY_MISSES] a day, and the answer may fill the
  *   slot on screen: only the static greeting gives way, a line already there never changes (YOI-156);
  * - a 7-day phrase history per language so the model is told what not to repeat;
+ * - in the evening, once today's own lines are settled, one more ask writes the next day's three ([nextDayAt],
+ *   [nextDaySkip]), so that day's first opening already has a line: the greeting steps aside before a visit can write
+ *   one (YOI-156). The set is kept beside today's and used by its date alone ([setFor]);
  * - the cues: the latest play (morning), the week's most-played other artist (afternoon), a rated / noted song
  *   not heard for 14+ days or else an album not played for 3+ days (evening).
  */
@@ -28,6 +31,9 @@ object HomeGreetingSchedule {
 
     /** Answers a day (per account and language) that may leave a line missing, whatever the cues. */
     const val MAX_DAILY_MISSES = 4
+
+    /** From this hour until midnight a visit also writes the next day's lines. */
+    const val NEXT_DAY_FROM_HOUR = 18
 
     /** How many recent plays the cues read (Android `getRecentHistory` limit). */
     const val RECENT_HISTORY_LIMIT = 60
@@ -190,9 +196,70 @@ object HomeGreetingSchedule {
     fun idleReason(cached: DailyHomeGreetings?, today: Long, lang: String, currentSlot: HomeGreetingSlot): String =
         if (missesLine(cached, today, lang, currentSlot)) "skipped: no tries left for now" else "skipped: already written"
 
+    // ── the next day's lines, written the evening before ────────────────────────────────────────────────
+
     /**
-     * A visit's one line in the exported diagnostics log (both apps' PlayTrace): what came of the greetings, the
-     * time of day, the service and, when the model answered, how many of its 3 lines passed the checks. Never a
+     * The day a visit at [hour] on [today] writes ahead for, or null when it is not evening. After midnight there is
+     * none: the day to come is already today, and today's own lines cover it.
+     */
+    fun nextDayAt(today: Long, hour: Int): Long? = if (hour >= NEXT_DAY_FROM_HOUR) today + 1 else null
+
+    /**
+     * What the account holds for [day] in [lang]: its own row ([cached]), else the set written the evening before
+     * ([ahead]). By date and language only, so a set can't show on another day, whatever the clock or zone did.
+     */
+    fun setFor(cached: DailyHomeGreetings?, ahead: DailyHomeGreetings?, day: Long, lang: String): DailyHomeGreetings? =
+        todays(cached, day, lang) ?: todays(ahead, day, lang)
+
+    /**
+     * In the evening of [today]: why the next day's lines are not asked for, or null to ask. Today's own line comes
+     * first, one usable answer is enough (what it lacks is asked for the next day, as ever), and a fruitless one is
+     * retried once, within today's [MAX_DAILY_MISSES]. [misses] is the stored [missesAfter] / [missesAfterNextDay]
+     * value, [nextTries] the stored [nextTriesAfter] one.
+     */
+    fun nextDaySkip(
+        cached: DailyHomeGreetings?,
+        ahead: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        misses: String?,
+        nextTries: String?,
+    ): String? {
+        val (inEvening, inDay) = missCounts(misses, today, lang, HomeGreetingSlot.EVENING)
+        val daySpent = inDay >= MAX_DAILY_MISSES
+        val todayMisses = missesLine(setFor(cached, ahead, today, lang), today, lang, HomeGreetingSlot.EVENING)
+        return when {
+            todayMisses && !daySpent && inEvening < MAX_SLOT_MISSES -> "skipped: today's line comes first"
+            setFor(cached, ahead, today + 1, lang) != null -> "skipped: already written"
+            daySpent || nextTryCount(nextTries, today + 1, lang) >= MAX_SLOT_MISSES -> "skipped: no tries left for now"
+            else -> null
+        }
+    }
+
+    /** Today's miss counts after a fruitless answer for the next day: one more of the day's, none of the evening's. */
+    fun missesAfterNextDay(misses: String?, today: Long, lang: String): String {
+        val (inEvening, inDay) = missCounts(misses, today, lang, HomeGreetingSlot.EVENING)
+        return "$today|$lang|${HomeGreetingSlot.EVENING.name}|$inEvening|${inDay + 1}"
+    }
+
+    /** The fruitless answers for [nextDay] to store after one more. */
+    fun nextTriesAfter(nextTries: String?, nextDay: Long, lang: String): String =
+        "$nextDay|$lang|${nextTryCount(nextTries, nextDay, lang) + 1}"
+
+    private fun nextTryCount(raw: String?, nextDay: Long, lang: String): Int {
+        val parts = raw?.split('|')?.takeIf { it.size == 3 } ?: return 0
+        return if (parts[0] == nextDay.toString() && parts[1] == lang) parts[2].toIntOrNull() ?: 0 else 0
+    }
+
+    /**
+     * The phrases the next day's lines must not repeat, today's included. Newest first: the prompt names only the
+     * first few, and today's lines come from nearly the same cues.
+     */
+    fun nextDayAvoid(raw: String, today: Long): List<String> = recentHistory(raw, today + 1).asReversed()
+
+    /**
+     * A visit's one line in the exported diagnostics log (both apps' PlayTrace; an evening visit adds one for the
+     * next day): what came of the greetings, the time of day, the service and, when the model answered, how many of its 3 lines passed the checks. Never a
      * name, an account id or a greeting's text.
      */
     fun traceLine(outcome: String, slot: HomeGreetingSlot, provider: String?, passed: Int?): String = buildString {
