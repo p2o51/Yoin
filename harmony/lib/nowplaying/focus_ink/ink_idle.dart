@@ -31,7 +31,11 @@ bool focusIdleEligible({
 /// [idle] is where the controls are heading; [hidden] is whether they are gone. Tap routing reads
 /// [hidden]: while any part of a key still shows, a tap on it is that key's.
 class FocusIdleCount extends ChangeNotifier {
-  FocusIdleCount({int Function()? clock}) : _clock = clock ?? _monotonicMs;
+  FocusIdleCount({int Function()? clock}) : _clock = clock ?? testClock ?? _monotonicMs;
+
+  /// A widget test's own time.
+  @visibleForTesting
+  static int Function()? testClock;
 
   static final Stopwatch _watch = Stopwatch()..start();
   static int _monotonicMs() => _watch.elapsedMilliseconds;

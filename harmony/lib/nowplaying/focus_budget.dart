@@ -128,11 +128,14 @@ final class StageFocusPose {
 /// solveFocus / shortWindowFocus), or null when the cover can't grow by
 /// max(40, 12 %): then it is a plain image. Short windows (the lyrics rest
 /// on one line) keep the cover's size, centred, and open the lyrics.
+/// On the [ink] Focus lays out its own cover, edge to edge, and lyrics: it is
+/// there wherever there is a cover (Android focusOffered).
 StageFocusPose? resolveStageFocus({
   required StageColumnBudget rest,
   StageMetrics metrics = const StageMetrics(),
   double devicePixelRatio = 1,
   NowPlayingEnlargedSpec? enlarged,
+  bool ink = false,
 }) {
   if (rest.cover <= 0) return null;
   double px(double v) => (v * devicePixelRatio).roundToDouble() / devicePixelRatio;
@@ -235,7 +238,7 @@ StageFocusPose? resolveStageFocus({
       chosen = pose(freeCover, freeMin);
     }
     // §6: the cover is tappable only when it visibly grows.
-    return coverFocusOffered(rest.cover, chosen.cover) ? chosen : null;
+    return ink || coverFocusOffered(rest.cover, chosen.cover) ? chosen : null;
   }
 
   StageFocusPose? shortWindowFocus(int lines, {required bool coverGives}) {
@@ -270,7 +273,8 @@ StageFocusPose? resolveStageFocus({
     // The cover keeps its size before the lyrics keep their second line.
     return shortWindowFocus(_F.minCleanLines, coverGives: false) ??
         shortWindowFocus(1, coverGives: false) ??
-        shortWindowFocus(1, coverGives: true);
+        shortWindowFocus(1, coverGives: true) ??
+        (ink ? solveFocus(rest.labelsUnderWave) : null);
   }
   return solveFocus(rest.labelsUnderWave);
 }

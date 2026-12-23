@@ -51,7 +51,16 @@ import 'devices/devices_strings.dart';
 import 'flight.dart';
 import 'focus_field.dart';
 import 'focus_budget.dart';
-import 'focus_idle.dart';
+import 'focus_ink/focus_ink_host.dart';
+import 'focus_ink/focus_ink_plans.dart';
+import 'focus_ink/focus_ink_stage.dart';
+import 'focus_ink/focus_ink_taps.dart';
+import 'focus_ink/focus_ink_tint.dart';
+import 'focus_ink/ink_idle.dart';
+import 'focus_ink/ink_shaders.dart' show InkPrograms;
+import 'focus_ink/interact.dart' show FocusLikeGate;
+import 'focus_ink/solo_layout.dart';
+import 'focus_ink/stage_geometry.dart' show focusSoloAboutHeight;
 import 'gemini_wash.dart';
 import 'haptics.dart';
 import 'lyric_halftone.dart';
@@ -278,8 +287,34 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
   MediaId? _scheduledTrack;
   MemoryStore? _lastStore;
 
+  /// Between the layouts here and Focus's ink.
+  late FocusInkHost _ink = _inkHost();
+
+  FocusInkHost _inkHost() => FocusInkHost(widget.controller)
+    ..controlsShown = (() => 1 - _atEaseShown.value)
+    ..keysFocused = _focusIdle.holdAwake
+    ..formatShown.value = widget.controller.stage != NowPlayingStage.immersive;
+
+  /// Whether Focus lays out round timed lines, and how far it is there.
+  final FocusLyricsLaid _lyricsLaid = FocusLyricsLaid();
+  late final SpringValue _linePresence = SpringValue(
+    vsync: this,
+    initial: 1,
+    spring: YoinSprings.of(MotionTokens.stageSettle),
+  );
+
+  final FocusLikeGate _likeGate = FocusLikeGate();
+
+  /// The format tags beside the artist: shown a moment, once each time the player opens.
+  Timer? _formatTimer;
+  bool _wasOpen = false;
+  String? _formatSong;
+  static const Duration _formatTime = Duration(seconds: 4);
+
   /// Focus at ease: the idle count and its shown progress (Standard slow spatial).
-  final FocusIdle _focusIdle = FocusIdle();
+  final FocusIdleCount _focusIdle = FocusIdleCount();
+  final FocusEntryIdle _entryIdle = FocusEntryIdle();
+  bool _screenReader = false;
   late final SpringValue _atEase = SpringValue(
     vsync: this,
     initial: 0,
@@ -289,19 +324,22 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
 
   /// At ease as shown: capped by the focus itself and gone in Expanded, so
   /// leaving focus unwinds it on the focus's own clock.
-  late final Animation<double> _atEaseShown = _Derived(
-    [_atEase.animation, widget.controller.focus.animation, widget.controller.detail.animation],
-    () {
-      final c = widget.controller;
-      final f = c.focus.value.clamp(0.0, 1.0);
-      return (math.min(_atEase.value, f) * (1 - c.detail.value.clamp(0.0, 1.0))).clamp(0.0, 1.0);
-    },
+  late Animation<double> _atEaseShown = _easeShown();
+
+  Animation<double> _easeShown() => _Derived(
+    [_atEase.animation, _ink.pose, widget.controller.detail.animation],
+    () =>
+        focusIdleAmount(_atEase.value, _ink.pose.value) * (1 - widget.controller.detail.value.clamp(0.0, 1.0)),
   );
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onStage);
+    _focusIdle.shownAlpha = () => focusKeysAlpha(_atEaseShown.value);
+    _lyricsLaid.addListener(_onLyricsLaid);
+    InkPrograms.instance.state.addListener(_onTools);
+    _onFormat();
     widget.controller.handleComposerBack = _innerBack;
     widget.controller.detail.animation.addListener(_gateFocus);
     widget.controller.full.animation.addListener(_onFull);
@@ -455,21 +493,81 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     }
   }
 
-  /// Focus at ease is armed while synced lyrics play in focus, never while a screen reader runs (it sends
-  /// no taps to bring the buttons back; Android LyricToolsIdleEffect).
+  /// The controls step away while the song plays in Focus, and at once with the way in; never while a screen
+  /// reader runs (it sends no taps to bring them back).
   void _trackIdle(NowPlayingUiState state) {
-    final eligible =
-        !MediaQuery.accessibleNavigationOf(context) &&
-        widget.controller.stage == NowPlayingStage.immersive &&
-        state is NowPlayingContent &&
-        state.isPlaying &&
-        state.lyrics is LyricsReady &&
-        (state.lyrics as LyricsReady).sheet.isSynced;
-    if (eligible == _idleEligible) return;
+    final inFocus = widget.controller.stage == NowPlayingStage.immersive;
+    _entryIdle.focusChanged(inFocus, _nowMs());
+    final synced = _synced(state);
+    final eligible = focusIdleEligible(
+      immersive: inFocus,
+      playing: state is NowPlayingContent && state.isPlaying,
+      selecting: false,
+      hasSyncedLyrics: synced,
+      keepsLyrics: true,
+    );
+    final screenReader = MediaQuery.accessibleNavigationOf(context);
+    if (eligible == _idleEligible && screenReader == _screenReader) return;
     _idleEligible = eligible;
+    _screenReader = screenReader;
+    final first = _entryIdle.firstIdleMs(_nowMs());
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focusIdle.track(_idleEligible);
+      if (!mounted) return;
+      _focusIdle.track(eligible: _idleEligible, idleMs: _screenReader ? null : focusIdleMs, firstIdleMs: first);
     });
+  }
+
+  int _nowMs() => ref.read(playbackClockProvider).wallMs();
+
+  bool _synced(NowPlayingUiState state) =>
+      state is NowPlayingContent && state.lyrics is LyricsReady && (state.lyrics as LyricsReady).sheet.isSynced;
+
+  /// Focus with or without lyrics, told after the frame that shows them.
+  void _syncLyricsLaid(NowPlayingUiState state) {
+    if (state is! NowPlayingContent) return;
+    final lines = _synced(state);
+    final loading = state.lyrics is LyricsLoading;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _lyricsLaid.update(songId: state.songKey, hasLines: lines, loading: loading);
+    });
+  }
+
+  void _onLyricsLaid() {
+    if (!mounted) return;
+    if (_reduced || _ink.stage.value <= 0) {
+      _linePresence.snapTo(_lyricsLaid.target);
+    } else {
+      _linePresence.animateTo(_lyricsLaid.target);
+    }
+  }
+
+  /// The format tags: up as the player opens, for a few seconds; a new song or Focus ends them.
+  void _onFormat() {
+    final c = widget.controller;
+    final open = c.expanded;
+    if (open && !_wasOpen) {
+      _formatSong = null;
+      final shown = c.stage != NowPlayingStage.immersive;
+      _ink.formatShown.value = shown;
+      _formatTimer?.cancel();
+      if (shown) _formatTimer = Timer(_formatTime, _endFormat);
+    } else if (c.stage == NowPlayingStage.immersive) {
+      _endFormat();
+    }
+    _wasOpen = open;
+  }
+
+  void _endFormat() {
+    _formatTimer?.cancel();
+    _formatTimer = null;
+    if (mounted) _ink.formatShown.value = false;
+  }
+
+  void _syncFormat(NowPlayingUiState state) {
+    if (state is! NowPlayingContent || state.songKey == _formatSong) return;
+    final before = _formatSong;
+    _formatSong = state.songKey;
+    if (before != null) WidgetsBinding.instance.addPostFrameCallback((_) => _endFormat());
   }
 
   /// The body tells the controller whether its cover can focus; a stale
@@ -492,6 +590,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
       if (oldWidget.controller.handleComposerBack == _innerBack) oldWidget.controller.handleComposerBack = null;
       oldWidget.controller.detail.animation.removeListener(_gateFocus);
       widget.controller.addListener(_onStage);
+      final ink = _ink;
+      _ink = _inkHost();
+      _atEaseShown = _easeShown();
+      WidgetsBinding.instance.addPostFrameCallback((_) => ink.dispose());
       widget.controller.handleComposerBack = _innerBack;
       widget.controller.detail.animation.addListener(_gateFocus);
     }
@@ -520,7 +622,12 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     _focusIdle
       ..removeListener(_onIdle)
       ..dispose();
+    InkPrograms.instance.state.removeListener(_onTools);
+    _formatTimer?.cancel();
+    _lyricsLaid.dispose();
+    _linePresence.dispose();
     _atEase.dispose();
+    _ink.dispose();
     _pressed.dispose();
     _autoFollow.dispose();
     _signal.dispose();
@@ -541,7 +648,16 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
 
   /// Back to Compact (or the player closing) ends the writing; entering Expanded
   /// resets lyric auto-follow even when a rapid re-entry skipped unmounting _LyricsList.
+  /// A double tap on Focus's cover: it only ever likes.
+  void _likeFromCover(NowPlayingContent state) {
+    YoinHaptics.click();
+    if (_likeGate.shouldLike(state.songKey, starred: state.isStarred, nowMs: _nowMs())) {
+      unawaited(Future.sync(ref.read(nowPlayingViewModelProvider.notifier).toggleFavorite));
+    }
+  }
+
   void _onStage() {
+    _onFormat();
     if (widget.controller.stage == NowPlayingStage.expanded) {
       if (!_autoFollow.value) _autoFollow.value = true;
     } else if (_notes.focused) {
@@ -725,6 +841,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     final state = ref.watch(nowPlayingViewModelProvider);
     _syncNotes(state);
     _trackIdle(state);
+    _syncLyricsLaid(state);
+    _syncFormat(state);
     _syncSelection(state);
     _trackToolsIdle(state);
     _tools.actions = _lyricActions.actionsFor(state);
@@ -803,9 +921,12 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
         onPointerDown: (e) {
           _tools.idle.onInteraction();
           _signal.recordPointerDown(e.position);
+          _focusIdle.onInteraction();
         },
-        child: FocusIdleTouchTracker(
-          idle: _focusIdle,
+        onPointerMove: (_) => _focusIdle.onInteraction(),
+        onPointerHover: (_) => _focusIdle.onInteraction(),
+        child: FocusInkScope(
+          host: _ink,
           child: ColoredBox(
             color: colors.surface,
             child: Stack(
@@ -813,7 +934,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
               children: [
                 NowPlayingBackground(
                   field: field,
-                  focus: widget.controller.focus.animation,
+                  // The ink has no use for the old colour field: it stands in only where there is no ink.
+                  focus: _ink.fieldOf,
                   signal: _signal,
                   pulseKey: pulseKey,
                   isPlaying: content?.isPlaying ?? false,
@@ -826,6 +948,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
                 ),
                 // The AI thinking (a question, About's first fetch), or the key hint's glow.
                 GeminiWash(thinking: about.thinking, keyHint: _keyHint),
+                FocusInkStage(
+                  host: _ink,
+                  signal: _signal,
+                  state: content,
+                  clock: ref.watch(playheadClockProvider),
+                  direction: _journeyFromRight ? 1 : -1,
+                  atEase: _atEaseShown,
+                  linePresence: _linePresence.animation,
+                ),
                 // Into / out of the hinge layout: the posture swap (fade + scale).
                 // Keyed on the posture alone: a song arriving is not a posture swap.
                 NowPlayingPostureSwap(
@@ -870,6 +1001,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
                         onBarHeight: _onBarHeight,
                         barHeight: _barHeight.animation,
                         askSlot: _askSlot.animation,
+                        linePresence: _linePresence.animation,
                         atEase: _atEaseShown,
                         onOfferFocus: _offerFocus,
                       ),
@@ -890,6 +1022,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
                       onBarHeight: _onBarHeight,
                       barHeight: _barHeight.animation,
                       askSlot: _askSlot.animation,
+                      linePresence: _linePresence.animation,
                       atEase: _atEaseShown,
                       onOfferFocus: _offerFocus,
                     ),
@@ -911,13 +1044,39 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
                             metrics: _metrics(context),
                             devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
                             enlarged: _enlargedSpec(),
+                            ink: InkPrograms.instance.programs != null,
+                          );
+                          final spread = focusColumnSpread(
+                            size: constraints.biggest,
+                            focus: focus,
+                            enlarged: _enlargedSpec(),
                           );
                           _offerFocus(focus != null);
+                          if (content != null && focus != null) {
+                            final text = Theme.of(context).textTheme;
+                            _ink.plan = focusColumnPlan(
+                              size: constraints.biggest,
+                              insets: insets,
+                              rest: budget,
+                              focus: focus,
+                              spread: spread,
+                              titleInk: measureFocusTitleInk(
+                                context,
+                                title: content.track.title ?? '',
+                                titleStyle: text.displaySmall!,
+                                artist: content.track.artist ?? '',
+                                artistStyle: text.titleMedium!,
+                                beside: budget.heroOneLine,
+                                gap: NowPlayingTokens.heroOneLineGap,
+                              ),
+                            );
+                          }
                           // The enlarged phone narrows to its cover row, centred (the
                           // stage lays its column out in the middle of the width).
                           return _Stage(
                             budget: budget,
                             focus: focus,
+                            spread: spread,
                             atEase: _atEaseShown,
                             state: state,
                             controller: widget.controller,
@@ -943,6 +1102,19 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
                     ),
                   },
                 ),
+                if (content != null)
+                  FocusInkTaps(
+                    host: _ink,
+                    hidden: () => _focusIdle.hidden,
+                    onCoverTap: widget.controller.toggleFocus,
+                    onCoverMenu: () => _coverMenu(context, widget.controller, content.track),
+                    onLike: content.canFavorite ? () => _likeFromCover(content) : null,
+                    onSeek: (ms) {
+                      _signal.recordSeek();
+                      ref.read(nowPlayingViewModelProvider.notifier).seekTo(ms);
+                      _focusIdle.onPassingTap();
+                    },
+                  ),
                 // The wave bar drag's return mark: over everything, so no row clips it (YOI-70).
                 Positioned.fill(child: ScrubCancelMark(signal: _signal)),
               ],
@@ -980,9 +1152,15 @@ class _StageDelegate extends MultiChildLayoutDelegate {
     required this.askSlot,
     required this.imeLift,
     required this.toolsCollapse,
-  }) : super(relayout: Listenable.merge([detail, focus, atEase, page, heroYield, barHeight, askSlot, toolsCollapse]));
+    required this.ink,
+    required this.spread,
+  }) : super(relayout: Listenable.merge([ink.stage, detail, focus, atEase, page, heroYield, barHeight, askSlot, toolsCollapse]));
 
   final StageColumnBudget budget;
+
+  /// Focus's ink, and how much wider than the column its title is set, each side (a near-square window).
+  final FocusInkHost ink;
+  final double spread;
 
   /// The focus pose (null: the cover is a plain image).
   final StageFocusPose? focusPose;
@@ -1110,8 +1288,9 @@ class _StageDelegate extends MultiChildLayoutDelegate {
     positionChild(_Slot.controls, Offset(x0, controlsTop));
 
     final heroTop = controlsTop + s.controls;
-    layoutChild(_Slot.hero, BoxConstraints.tight(Size(w, heroH)));
-    positionChild(_Slot.hero, Offset(x0, heroTop));
+    final wider = spread * ink.inkPose * (1 - d);
+    layoutChild(_Slot.hero, BoxConstraints.tight(Size(w + 2 * wider, heroH)));
+    positionChild(_Slot.hero, Offset(x0 - wider, heroTop));
 
     layoutChild(_Slot.accessory, BoxConstraints.tight(Size(w, accessoryH)));
     positionChild(_Slot.accessory, Offset(x0, heroTop + heroH));
@@ -1129,7 +1308,9 @@ class _StageDelegate extends MultiChildLayoutDelegate {
       old.barHeight != barHeight ||
       old.askSlot != askSlot ||
       old.imeLift != imeLift ||
-      old.toolsCollapse != toolsCollapse;
+      old.toolsCollapse != toolsCollapse ||
+      old.ink != ink ||
+      old.spread != spread;
 }
 
 /// The band between the resting cover and the rating bar (NowPlayingScreen
@@ -1174,6 +1355,7 @@ class _Stage extends ConsumerWidget {
   const _Stage({
     required this.budget,
     required this.focus,
+    required this.spread,
     required this.atEase,
     required this.state,
     required this.controller,
@@ -1202,6 +1384,9 @@ class _Stage extends ConsumerWidget {
 
   /// The focus pose, or null: the cover is a plain image (no tap).
   final StageFocusPose? focus;
+
+  /// How much wider the title is set on the ink, each side.
+  final double spread;
   final Animation<double> atEase;
   final NowPlayingContent state;
   final NowPlayingOverlayController controller;
@@ -1228,7 +1413,8 @@ class _Stage extends ConsumerWidget {
     final vm = ref.read(nowPlayingViewModelProvider.notifier);
     final clock = ref.watch(playheadClockProvider);
     final detail = controller.detail.animation;
-    final focusAnim = controller.focus.animation;
+    final ink = FocusInkScope.maybeOf(context)!;
+    final focusAnim = ink.poseOf;
     final compact = _Mapped(detail, (d) => (1 - d).clamp(0.0, 1.0));
     final expandedStage = controller.stage == NowPlayingStage.expanded;
     final inFocus = controller.stage == NowPlayingStage.immersive;
@@ -1244,16 +1430,26 @@ class _Stage extends ConsumerWidget {
     // Focus shown (0 = rest), less the Expanded share; what retreats with it.
     double focusShown() => focusPose == null
         ? 0
-        : (controller.focus.value.clamp(0.0, 1.0) * (1 - controller.detail.value.clamp(0.0, 1.0)));
-    final retreat = _Derived([focusAnim, detail], focusShown);
-    final ratingRetreat = _Derived([focusAnim, detail], () {
-      final f = focusPose == null ? 0.0 : controller.focus.value.clamp(0.0, 1.0);
+        : (ink.chrome.value * (1 - controller.detail.value.clamp(0.0, 1.0)));
+    final retreat = _Derived([ink.chrome, detail], focusShown);
+    final ratingRetreat = _Derived([ink.chrome, detail], () {
+      final f = focusPose == null ? 0.0 : ink.chrome.value;
       return math.max(f, controller.detail.value.clamp(0.0, 1.0));
     });
-    // The resting window gives way to the Expanded list and to the focus list.
-    final windowShown = _Derived([focusAnim, detail], () {
-      final f = focusPose == null ? 0.0 : controller.focus.value.clamp(0.0, 1.0);
+    // The resting window gives way to the Expanded list and to the focus list, or to the ink's lines as those come.
+    final windowShown = _Derived([focusAnim, detail, ink.lyricsOwned, ink.linesFailed], () {
+      final f = focusPose == null
+          ? 0.0
+          : ink.route == FocusInkRoute.ink && !ink.linesFailed.value
+          ? ink.lyricsOwned.value
+          : ink.pose.value;
       return ((1 - controller.detail.value.clamp(0.0, 1.0)) * (1 - f)).clamp(0.0, 1.0);
+    });
+    // The app's own focus list shows only where the ink has no lines; under the ink it is the screen reader's.
+    final focusListShown = _Derived([focusAnim, detail, ink.lyricsOwned, ink.linesFailed], () {
+      if (ink.route == FocusInkRoute.ink && !ink.linesFailed.value) return 0;
+      final f = focusPose == null ? 0.0 : ink.pose.value * (1 - controller.detail.value.clamp(0.0, 1.0));
+      return _smooth(0.15, 1, f) * (1 - ink.lyricsOwned.value);
     });
     final coverTap = expandedStage
         ? controller.stepBackStage
@@ -1277,6 +1473,8 @@ class _Stage extends ConsumerWidget {
           askSlot: askSlot,
           imeLift: imeLift,
           toolsCollapse: toolsAway,
+          ink: ink,
+          spread: spread,
         ),
         children: [
           LayoutId(
@@ -1462,7 +1660,8 @@ class _Stage extends ConsumerWidget {
               child: IgnorePointer(
                 ignoring: !inFocus,
                 child: FadeTransition(
-                  opacity: _Mapped(retreat, (r) => _smooth(0.15, 1, r)),
+                  opacity: focusListShown,
+                  alwaysIncludeSemantics: inFocus,
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     // A tap on the focus lyrics opens them (the lyric window's tap).
@@ -1543,7 +1742,9 @@ class _Stage extends ConsumerWidget {
                 },
                 child: Align(
                   alignment: Alignment.topCenter,
-                  child: ListenableBuilder(
+                  child: FocusInkControls(
+                    away: atEase,
+                    child: ListenableBuilder(
                     listenable: notes,
                     builder: (context, _) => TransportControls(
                       noteAnchorsMs: [for (final n in notes.notes) ?n.positionMs],
@@ -1554,7 +1755,6 @@ class _Stage extends ConsumerWidget {
                       durationMs: state.durationMs,
                       labelsUnder: inFocus && focusPose != null ? focusPose.labelsUnderWave : budget.labelsUnderWave,
                       waveVisible: !expandedStage,
-                      atEase: atEase,
                       onPlayPause: vm.togglePlayPause,
                       onNext: vm.next,
                       onPrevious: vm.previous,
@@ -1565,6 +1765,7 @@ class _Stage extends ConsumerWidget {
                       pressed: pressed,
                     ),
                   ),
+                  ),
                 ),
               ),
             ),
@@ -1574,7 +1775,7 @@ class _Stage extends ConsumerWidget {
             child: _HeroYield(
               heroYield: heroYield,
               height: budget.hero,
-              child: _Hero(
+              child: FocusInkTint(child: _Hero(
                 title: track.title ?? '',
                 explicit: track.isExplicit,
                 artist: track.artist ?? '',
@@ -1592,7 +1793,7 @@ class _Stage extends ConsumerWidget {
                 isPlaying: state.isPlaying,
                 pressed: pressed,
                 oneLine: budget.heroOneLine,
-              ),
+              )),
             ),
           ),
           LayoutId(
@@ -1777,7 +1978,10 @@ class _StageCover extends StatelessWidget {
       onTap: onTap,
       onLongPress: onLongPress,
       onSecondaryTap: onLongPress,
-      child: signal == null ? cover : ReportBounds(probe: signal.cover, child: cover),
+      child: FocusInkOwned(
+        of: FocusInkOwned.cover,
+        child: signal == null ? cover : ReportBounds(probe: signal.cover, child: cover),
+      ),
     );
   }
 }
@@ -2704,8 +2908,11 @@ class _DualPane extends ConsumerWidget {
     required this.onBarHeight,
     required this.barHeight,
     required this.askSlot,
+    required this.linePresence,
   });
 
+  /// 1 while the song has timed lines, 0 without.
+  final Animation<double> linePresence;
   final Animation<double> barHeight;
 
   /// The focused Ask bar's slot (0 at rest).
@@ -2739,6 +2946,7 @@ class _DualPane extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final strings = NowPlayingStrings.of(context);
     final track = state.track;
+    final ink = FocusInkScope.maybeOf(context)!;
     return Padding(
       padding: EdgeInsets.only(
         left: insets.left + DualPaneTokens.framePadding,
@@ -2753,6 +2961,30 @@ class _DualPane extends ConsumerWidget {
             navBottom: insets.bottom,
           );
           onOfferFocus(budget.focusCover != null);
+          final plan = focusDualPlan(
+            window: Size(
+              constraints.maxWidth + insets.horizontal + 2 * DualPaneTokens.framePadding,
+              constraints.maxHeight,
+            ),
+            insets: insets,
+            budget: budget,
+            metrics: metrics,
+            titleInk: measureFocusTitleInk(
+              context,
+              title: track.title ?? '',
+              titleStyle: text.headlineMedium!,
+              artist: track.artist ?? '',
+              artistStyle: text.titleMedium!,
+            ),
+          );
+          final solo = plan.solo!;
+          ink.plan = plan;
+          // Focus shows the lyrics, as in the single column.
+          void toggleFocus() {
+            if (controller.stage != NowPlayingStage.immersive) onSelectPage(NowPlayingDetailPage.lyrics);
+            controller.toggleFocus();
+          }
+
           final inFocus = controller.stage == NowPlayingStage.immersive;
           final restStage = controller.stage == NowPlayingStage.compact;
           final titleInBar = budget.titleForm == DualPaneTitleForm.topBar;
@@ -2773,7 +3005,11 @@ class _DualPane extends ConsumerWidget {
               children: [
                 SizedBox(
                   height: DualPaneTokens.topBarHeight,
-                  child: Row(
+                  // A short window keeps its bar in focus: it carries the title.
+                  child: _Retreat(
+                    progress: titleInBar ? const AlwaysStoppedAnimation(0) : ink.chromeOf,
+                    shift: const Offset(0, -NowPlayingFocusTokens.retreatLift),
+                    child: Row(
                     children: [
                       Expanded(
                         child: _TopBar(
@@ -2806,6 +3042,7 @@ class _DualPane extends ConsumerWidget {
                       ),
                     ],
                   ),
+                  ),
                 ),
                 SizedBox(height: budget.barGap),
                 Expanded(
@@ -2814,13 +3051,29 @@ class _DualPane extends ConsumerWidget {
                     children: [
                       // LEFT — passive; focus grows the cover into the stack (TabletNP focus).
                       AnimatedBuilder(
-                        animation: controller.focus.animation,
+                        animation: Listenable.merge([ink.pose, ink.stage, linePresence]),
                         builder: (context, _) {
-                          final f = budget.focusCover == null ? 0.0 : controller.focus.value.clamp(0.0, 1.0);
+                          final f = budget.focusCover == null ? 0.0 : ink.pose.value.clamp(0.0, 1.0);
+                          // Without lyrics the title and the keys stand in one column beside the cover.
+                          final centred = (1 - linePresence.value.clamp(0.0, 1.0)) * ink.inkPose;
+                          Widget inColumn(double width, Widget child) => _InSolo(
+                            solo: solo,
+                            centred: centred,
+                                            width: width,
+                            child: child,
+                          );
                           final slot = lerpDouble(budget.slot, budget.focusSlot, f)!;
                           final cover = lerpDouble(budget.cover, budget.focusCover ?? budget.cover, f)!;
+                          // (the row's room for it follows, so the keys beyond the stack still take their taps)
+                          final room = math.min(
+                            math.max(slot, solo.columnWidth),
+                            math.max(
+                              slot,
+                              constraints.maxWidth - DualPaneTokens.columnGap - DualPaneTokens.rightColumnMin,
+                            ),
+                          );
                           return SizedBox(
-                            width: slot,
+                            width: lerpDouble(slot, room, centred),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -2837,7 +3090,7 @@ class _DualPane extends ConsumerWidget {
                                             state: state,
                                             detail: const AlwaysStoppedAnimation(0),
                                             requestEdge: math.max(budget.cover, budget.focusCover ?? 0),
-                                            onTap: budget.focusCover != null || inFocus ? controller.toggleFocus : null,
+                                            onTap: budget.focusCover != null || inFocus ? toggleFocus : null,
                                             onLongPress: () => _coverMenu(context, controller, state.track),
                                           ),
                                         ),
@@ -2884,82 +3137,64 @@ class _DualPane extends ConsumerWidget {
                                 SizedBox(
                                   height: lerpDouble(budget.coverToTransport, DualPaneTokens.coverToTransportMin, f),
                                 ),
-                                // The transport pads itself by the column padding: let it
-                                // overhang so its controls span exactly the stack.
-                                SizedBox(
-                                  width: slot,
-                                  height: dualPaneTransportHeight(metrics),
-                                  child: OverflowBox(
-                                    alignment: Alignment.topCenter,
-                                    minWidth: slot + 2 * NowPlayingTokens.columnPadding,
-                                    maxWidth: slot + 2 * NowPlayingTokens.columnPadding,
-                                    child: TransportControls(
-                                      noteAnchorsMs: [for (final n in notes.notes) ?n.positionMs],
-                                      isPlaying: state.isPlaying,
-                                      isWavePlaying: state.isWavePlaying,
-                                      playMode: state.playMode,
-                                      clock: clock,
-                                      durationMs: state.durationMs,
-                                      labelsUnder: !NowPlayingChrome.timeLabelsBeside(twoColumns: true),
-                                      waveVisible: true,
-                                      atEase: atEase,
-                                      onPlayPause: vm.togglePlayPause,
-                                      onNext: vm.next,
-                                      onPrevious: vm.previous,
-                                      onSetPlayMode: vm.setPlayMode,
-                                      showPlayModeSplitOnFullCycle: ref.watch(playModeSplitHintProvider),
-                                      onShowedPlayModeSplit: ref.read(playModeSplitHintProvider.notifier).markShown,
-                                      onSeek: _barSeek(context, vm),
-                                      pressed: pressed,
-                                    ),
-                                  ),
-                                ),
-                                const Spacer(),
-                                if (!titleInBar) ...[
-                                  SizedBox(height: budget.transportToTitle),
-                                  Row(
-                                    children: [
-                                      Flexible(
-                                        child: GestureDetector(
-                                          onTap: track.artistId == null ? null : openArtist,
-                                          child: Text(
-                                            track.artist ?? '',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: text.titleMedium!.copyWith(color: colors.onSurfaceVariant),
+                                // The transport stays under the cover and the title sinks to the bottom; without lyrics
+                                // the keys come down to the title, over the song's facts.
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment(-1, -1 + 2 * centred),
+                                    child: inColumn(
+                                      slot,
+                                      // The transport pads itself by the column padding: let it
+                                      // overhang so its controls span exactly the stack.
+                                      SizedBox(
+                                        height: dualPaneTransportHeight(metrics),
+                                        child: LayoutBuilder(
+                                          builder: (context, stack) => OverflowBox(
+                                            alignment: Alignment.topCenter,
+                                            minWidth: stack.maxWidth + 2 * NowPlayingTokens.columnPadding,
+                                            maxWidth: stack.maxWidth + 2 * NowPlayingTokens.columnPadding,
+                                            child: FocusInkControls(
+                                              away: atEase,
+                                              child: TransportControls(
+                                                noteAnchorsMs: [for (final n in notes.notes) ?n.positionMs],
+                                                isPlaying: state.isPlaying,
+                                                isWavePlaying: state.isWavePlaying,
+                                                playMode: state.playMode,
+                                                clock: clock,
+                                                durationMs: state.durationMs,
+                                                labelsUnder: !NowPlayingChrome.timeLabelsBeside(twoColumns: true),
+                                                waveVisible: true,
+                                                onPlayPause: vm.togglePlayPause,
+                                                onNext: vm.next,
+                                                onPrevious: vm.previous,
+                                                onSetPlayMode: vm.setPlayMode,
+                                                showPlayModeSplitOnFullCycle: ref.watch(playModeSplitHintProvider),
+                                                onShowedPlayModeSplit: ref
+                                                    .read(playModeSplitHintProvider.notifier)
+                                                    .markShown,
+                                                onSeek: _barSeek(context, vm),
+                                                pressed: pressed,
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ),
-                                      const NowPlayingFormatTags(),
-                                    ],
+                                    ),
                                   ),
-                                  const SizedBox(height: DualPaneTokens.titleLineGap),
-                                  GestureDetector(
-                                    onTap: track.albumId == null ? null : openAlbum,
-                                    // The "E" after the title in either form (hero size, PR #343).
-                                    child: budget.titleForm == DualPaneTitleForm.twoLines
-                                        ? ExplicitTitle(
-                                            text: track.title ?? '',
-                                            explicit: track.isExplicit,
-                                            style: text.headlineMedium,
-                                            maxLines: 2,
-                                            hero: true,
-                                            child: Text(
-                                              track.title ?? '',
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: text.headlineMedium!.copyWith(color: colors.onSurface),
-                                            ),
-                                          )
-                                        : NowPlayingExplicitLine(
-                                            text: track.title ?? '',
-                                            style: text.headlineMedium!,
-                                            explicit: track.isExplicit,
-                                            child: Marquee(
-                                              text: track.title ?? '',
-                                              style: text.headlineMedium!.copyWith(color: colors.onSurface),
-                                            ),
-                                          ),
+                                ),
+                                SizedBox(height: focusSoloAboutHeight * centred),
+                                if (!titleInBar) ...[
+                                  SizedBox(height: budget.transportToTitle),
+                                  inColumn(
+                                    slot,
+                                    FocusInkTint(
+                                      child: _DualTitle(
+                                        track: track,
+                                        twoLines: budget.titleForm == DualPaneTitleForm.twoLines,
+                                        onTitleTap: track.albumId == null ? null : openAlbum,
+                                        onArtistTap: track.artistId == null ? null : openArtist,
+                                      ),
+                                    ),
                                   ),
                                 ],
                               ],
@@ -2973,7 +3208,7 @@ class _DualPane extends ConsumerWidget {
                         // Idle tools close their slot and the lyric lines sink into it: once they are gone,
                         // the first tap where they stood only wakes them (it never seeks; Android PR #334).
                         child: LyricToolsWakeGuard(
-                          enabled: pageTarget == NowPlayingDetailPage.lyrics,
+                          enabled: pageTarget == NowPlayingDetailPage.lyrics && !inFocus,
                           band: DualPaneTokens.accessoryHeight + insets.bottom,
                           child: LayoutBuilder(
                             builder: (context, column) => Column(
@@ -2981,17 +3216,22 @@ class _DualPane extends ConsumerWidget {
                               children: [
                                 SizedBox(
                                   height: NowPlayingTokens.tabRowNominal,
-                                  child: StageTabs(
-                                    selected: pageTarget,
-                                    detail: const AlwaysStoppedAnimation(0),
-                                    onSelect: onSelectPage,
+                                  child: _Retreat(
+                                    progress: ink.chromeOf,
+                                    child: StageTabs(
+                                      selected: pageTarget,
+                                      detail: const AlwaysStoppedAnimation(0),
+                                      onSelect: onSelectPage,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(height: DualPaneTokens.rightGap),
                                 Expanded(
-                                  child: _PagerSurface(
+                                  child: FocusInkOwned(
+                                    of: FocusInkOwned.lyrics,
+                                    child: _PagerSurface(
                                     page: page,
-                                    swipe: true,
+                                    swipe: !inFocus,
                                     onDrag: onPageDrag,
                                     onDragEnd: onPageDragEnd,
                                     lyrics: Padding(
@@ -3004,7 +3244,7 @@ class _DualPane extends ConsumerWidget {
                                         clipLight: true,
                                         child: LyricHalftoneScope(
                                           focus: budget.focusCover != null
-                                              ? controller.focus.animation
+                                              ? ink.fieldOf
                                               : const AlwaysStoppedAnimation<double>(0),
                                           child: LyricsView(
                                             mode: LyricsListMode.full,
@@ -3028,6 +3268,7 @@ class _DualPane extends ConsumerWidget {
                                     about: _AboutFullPage(controller: controller, track: track),
                                     note: NotePage(notes: notes, clock: clock),
                                   ),
+                                  ),
                                 ),
                                 const SizedBox(height: DualPaneTokens.rightGap),
                                 _DualTools(
@@ -3047,7 +3288,7 @@ class _DualPane extends ConsumerWidget {
                                               _askFocusedSlack)
                                           .clamp(0.0, NowPlayingAboutTokens.askFocusedHeight),
                                   focus: budget.focusCover != null
-                                      ? controller.focus.animation
+                                      ? ink.poseOf
                                       : const AlwaysStoppedAnimation<double>(0),
                                 ),
                               ],
@@ -3063,6 +3304,93 @@ class _DualPane extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// [child] on its way into the one column Focus has without lyrics (FocusSolo): it takes the
+/// column's width.
+class _InSolo extends StatelessWidget {
+  const _InSolo({
+    required this.solo,
+    required this.centred,
+    required this.width,
+    required this.child,
+  });
+  final FocusSolo solo;
+  final double centred;
+  final double width;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: width,
+      child: OverflowBox(
+        alignment: Alignment.topLeft,
+        minWidth: 0,
+        maxWidth: double.infinity,
+        fit: OverflowBoxFit.deferToChild,
+        child: SizedBox(width: lerpDouble(width, solo.columnWidth, solo.moved(centred)), child: child),
+      ),
+    );
+  }
+}
+
+/// The two columns' title: the artist (with the format tags) over the title, in the colours around it.
+class _DualTitle extends StatelessWidget {
+  const _DualTitle({required this.track, required this.twoLines, this.onTitleTap, this.onArtistTap});
+  final Track track;
+  final bool twoLines;
+  final VoidCallback? onTitleTap;
+  final VoidCallback? onArtistTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final title = text.headlineMedium!.copyWith(color: colors.onSurface);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Flexible(
+              child: GestureDetector(
+                onTap: onArtistTap,
+                child: Text(
+                  track.artist ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.titleMedium!.copyWith(color: colors.onSurfaceVariant),
+                ),
+              ),
+            ),
+            const NowPlayingFormatTags(),
+          ],
+        ),
+        const SizedBox(height: DualPaneTokens.titleLineGap),
+        GestureDetector(
+          onTap: onTitleTap,
+          // The "E" after the title in either form (hero size, PR #343).
+          child: twoLines
+              ? ExplicitTitle(
+                  text: track.title ?? '',
+                  explicit: track.isExplicit,
+                  style: text.headlineMedium,
+                  maxLines: 2,
+                  hero: true,
+                  child: Text(track.title ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: title),
+                )
+              : NowPlayingExplicitLine(
+                  text: track.title ?? '',
+                  style: text.headlineMedium!,
+                  explicit: track.isExplicit,
+                  child: Marquee(text: track.title ?? '', style: title),
+                ),
+        ),
+      ],
     );
   }
 }
