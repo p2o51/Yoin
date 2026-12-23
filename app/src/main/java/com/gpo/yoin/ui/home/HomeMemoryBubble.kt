@@ -1266,6 +1266,12 @@ internal fun MemoryBubbleOverlay(
 /** Tucked from this far unrolled it flies away; less, the mark just folds back. */
 private const val FlyAwayFrom = 0.5f
 
+/**
+ * Folding back, the mark starts to go once the bubble is unrolled less than this. Any earlier and the title,
+ * sliding back with it, would run into the mark still rolling home across the widest bubble.
+ */
+private const val MarkFoldsBelow = 0.03f
+
 /** The bubble's springs: [out] as it speaks, [back] folding away, [fly] flying off into the arrow. */
 @Immutable
 internal class MemoryBubbleSprings(
@@ -1321,9 +1327,18 @@ internal suspend fun MemoryBubbleController.settle(
                     flyAway.animateTo(1f, springs.fly)
                 }
                 // Still only the mark beside the title (or a tip): it folds away.
+                // The mark goes on as the unroll runs out, so it never stands still in between.
                 else -> {
-                    unroll.animateTo(0f, springs.back)
-                    markIn.animateTo(0f, springs.back)
+                    var folding = false
+                    val foldMark = {
+                        if (!folding) {
+                            folding = true
+                            launch { markIn.animateTo(0f, springs.back) }
+                        }
+                    }
+                    if (unroll.value < MarkFoldsBelow) foldMark()
+                    unroll.animateTo(0f, springs.back) { if (value < MarkFoldsBelow) foldMark() }
+                    foldMark()
                 }
             }
         }

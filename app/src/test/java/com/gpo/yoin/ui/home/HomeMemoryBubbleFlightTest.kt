@@ -1,11 +1,13 @@
 package com.gpo.yoin.ui.home
 
 import androidx.compose.material3.MotionScheme
+import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import kotlin.math.abs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -182,6 +184,66 @@ class HomeMemoryBubbleFlightTest {
 
         assertNull(controller.flightGeometry)
         assertEquals(0f, controller.flyAway.value)
+        assertEquals(1f, controller.unroll.value)
+        assertEquals(1f, controller.markIn.value)
+    }
+
+    /** One frame of a tip folding back: how far the bubble is unrolled and the mark is out. */
+    private data class Folded(val unroll: Float, val markIn: Float)
+
+    /** Runs [move] on a stepped 60 Hz clock until it is over (or for [maxFrames]), and returns what each frame drew. */
+    private fun TestScope.stepped(
+        controller: MemoryBubbleController,
+        maxFrames: Int = 120,
+        move: suspend MemoryBubbleController.() -> Unit
+    ): List<Folded> {
+        val clock = BroadcastFrameClock()
+        val job = launch(clock) { controller.move() }
+        runCurrent()
+        val drawn = mutableListOf<Folded>()
+        while (!job.isCompleted && drawn.size < maxFrames) {
+            advanceTimeBy(ON_TIME_MS)
+            clock.sendFrame(testScheduler.currentTime * NANOS_PER_MS)
+            runCurrent()
+            drawn += Folded(controller.unroll.value, controller.markIn.value)
+        }
+        if (!job.isCompleted) job.cancel()
+        runCurrent()
+        return drawn
+    }
+
+    @Test
+    fun should_keepMoving_until_theTipIsFoldedAway() = runTest {
+        val controller = spokenController()
+        val drawn = stepped(controller) {
+            controller.settle(speaking = false, reduced = false, springs = springs, flyHome = false)
+        }
+
+        // As it is seen: the mark's way across the bubble, and the title's step (dp).
+        val steps = drawn.zipWithNext { a, b -> abs(b.unroll - a.unroll) * 240f + abs(b.markIn - a.markIn) * 56f }
+        val seen = steps.dropWhile { it < 0.5f }.dropLastWhile { it < 0.5f }
+        assertTrue("stands still in between: $steps", seen.none { it < 0.5f })
+        // The mark waits for the bubble: it is home before the title comes back over its place.
+        drawn.filter { it.markIn < 0.99f }.forEach { assertTrue("$it", it.unroll < 0.03f) }
+        assertEquals(Folded(0f, 0f), drawn.last())
+        assertEquals(0f, controller.flyAway.value)
+    }
+
+    @Test
+    fun should_speakAgain_when_calledBackWhileFolding() = runTest {
+        val controller = spokenController()
+        // as many frames as it takes the mark to be half-way home
+        val whole = stepped(spokenController()) {
+            settle(speaking = false, reduced = false, springs = springs, flyHome = false)
+        }
+        stepped(controller, maxFrames = whole.indexOfFirst { it.markIn < 0.6f } + 1) {
+            settle(speaking = false, reduced = false, springs = springs, flyHome = false)
+        }
+        assertTrue("caught with the mark on its way: ${controller.markIn.value}", controller.markIn.value in 0.05f..0.99f)
+
+        stepped(controller, maxFrames = 400) {
+            controller.settle(speaking = true, reduced = false, springs = springs, flyHome = false)
+        }
         assertEquals(1f, controller.unroll.value)
         assertEquals(1f, controller.markIn.value)
     }
