@@ -405,12 +405,18 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
     if (_content == null) return;
     await _loadRecents(gen);
     _releaseHeld();
-    await _resort(gen, arriving: true);
+    _arrivalDue = true;
+    await _resort(gen);
   }
+
+  /// The next order laid out is the one Library comes back in: kept until then, as another sort (a list read again)
+  /// may take the arrival's place.
+  bool _arrivalDue = false;
 
   /// Library left the screen: Songs' reads still out stop.
   void onHidden() {
     _shown = false;
+    _arrivalDue = false;
     _cancelSongs();
   }
 
@@ -975,7 +981,7 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
     }
   }
 
-  Future<void> _resort(int gen, {bool arriving = false}) async {
+  Future<void> _resort(int gen) async {
     final content = _content;
     if (content == null) return;
     final token = ++_sortToken;
@@ -999,7 +1005,10 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
     final sorted = await runLibrarySort(inputs);
     if (!_alive(gen) || token != _sortToken) return;
     final now = _content;
-    if (now != null) state = now.copyWith(sorted: sorted, arrival: arriving ? now.arrival + 1 : null);
+    if (now == null) return;
+    final arriving = _arrivalDue;
+    _arrivalDue = false;
+    state = now.copyWith(sorted: sorted, arrival: arriving ? now.arrival + 1 : null);
   }
 }
 

@@ -156,10 +156,11 @@ class _LibraryTabChipState extends State<LibraryTabChip> with TickerProviderStat
             mainAxisSize: MainAxisSize.min,
             children: [
               name,
-              if (partsRow != null)
-                reduce
-                    ? (split ? partsRow : const SizedBox.shrink())
-                    : HorizontalSpringReveal(visible: split, child: partsRow),
+              // There before the first parts are: a reveal that came with them would start out open.
+              if (reduce)
+                split ? partsRow! : const SizedBox.shrink()
+              else
+                HorizontalSpringReveal(visible: split, child: partsRow ?? const SizedBox.shrink()),
             ],
           ),
         );

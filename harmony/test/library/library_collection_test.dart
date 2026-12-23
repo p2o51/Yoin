@@ -137,16 +137,23 @@ void main() {
       final shown = ValueNotifier(true);
       addTearDown(shown.dispose);
       final (c, _) = await _pump(tester, _source, shown: shown);
-      final albumKey = 'album:${MediaId.subsonic('al5')}';
+      final key = 'playlist:${MediaId.subsonic('pl0')}';
+      final before = _drawn(tester, key);
       shown.value = false;
       await tester.pump();
-      await _vm(c).selectTab(LibraryTab.albums);
+      await _vm(c).selectTab(LibraryTab.playlists);
       await _frames(tester, 4);
       shown.value = true;
       await tester.pump();
-      final first = _drawn(tester, albumKey);
+      final first = _drawn(tester, key);
       await _settle(tester);
-      expect(_drawn(tester, albumKey), first, reason: 'nothing flies in when the page is shown');
+      final rest = _drawn(tester, key);
+      expect((rest.topLeft - before.topLeft).distance, greaterThan(100), reason: 'it has another place now');
+      expect((rest.topLeft - first.topLeft).distance, lessThan(1), reason: 'nothing flies in when the page is shown');
+      // On screen again, a switch glides as ever.
+      await _vm(c).selectTab(LibraryTab.all);
+      await tester.pump();
+      expect((_drawn(tester, key).topLeft - rest.topLeft).distance, lessThan(1));
     });
 
     testWidgets('should_growFromItsOldSize_when_theNewViewHasLargerCells', (tester) async {

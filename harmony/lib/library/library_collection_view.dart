@@ -125,6 +125,22 @@ class _LibraryCollectionViewState extends ConsumerState<LibraryCollectionView> w
     setState(() => _ghosts = const []);
   }
 
+  /// Out of sight (its clocks standing still), or in the very frame it is shown again: what changed behind Home comes
+  /// in that frame, all at once, and is laid out in place. It used to play out over the page as it faded in.
+  bool _arriving = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!TickerMode.valuesOf(context).enabled) {
+      _arriving = true;
+    } else if (_arriving) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _arriving = !TickerMode.valuesOf(context).enabled;
+      });
+    }
+  }
+
   bool get _reduceMotion => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
   @override
@@ -135,9 +151,7 @@ class _LibraryCollectionViewState extends ConsumerState<LibraryCollectionView> w
     final cellsChanged = !_sameKeys(old.model.cells, widget.model.cells);
     if (tabChanged) _keepPlace(old);
     if (!tabChanged && !layoutChanged && !cellsChanged) return;
-    // Behind Home its clocks stand still: a switch begun there would play out when the page is next shown.
-    final hidden = !TickerMode.of(context);
-    final animate = !hidden && (!layoutChanged || widget.animateLayout);
+    final animate = !_arriving && (!layoutChanged || widget.animateLayout);
     final reduce = _reduceMotion;
     final target = widget.layout == LibraryLayout.list ? 1.0 : 0.0;
     if (layoutChanged) {
