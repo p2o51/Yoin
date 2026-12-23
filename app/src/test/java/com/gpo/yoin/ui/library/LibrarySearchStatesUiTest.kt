@@ -1,0 +1,265 @@
+package com.gpo.yoin.ui.library
+
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import com.gpo.yoin.data.model.Album
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.SearchResults
+import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.repository.YoinRepository
+import com.gpo.yoin.data.search.MemorySearchSource
+import com.gpo.yoin.data.source.Capability
+import com.gpo.yoin.shared.search.MatchStrength
+import com.gpo.yoin.shared.search.MatchTier
+import com.gpo.yoin.shared.search.MemorySearchMatches
+import com.gpo.yoin.shared.search.NoteSearchHit
+import com.gpo.yoin.shared.search.SearchFragment
+import com.gpo.yoin.shared.search.SearchScore
+import com.gpo.yoin.ui.experience.ProvidePreviewWindow
+import com.gpo.yoin.ui.inbox.InboxFoundUi
+import com.gpo.yoin.ui.theme.YoinTheme
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * What Library search shows while the service is still answering, after it failed, and between one query and the
+ * next: the real coordinator under the real page, with the service's answers held until the test lets them go.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w412dp-h915dp")
+class LibrarySearchStatesUiTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val dispatcher = StandardTestDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val uiState = MutableStateFlow<LibraryUiState>(
+        LibraryUiState.Content(
+            selectedTab = LibraryTab.All,
+            artists = emptyList(),
+            albums = emptyList(),
+            songs = emptyList(),
+            playlists = emptyList(),
+            favorites = null,
+            searchQuery = "",
+            searchResults = null,
+            isSearching = false,
+            searchFocusRequestId = 1L,
+            searchHideKeyboardRequestId = 1L,
+        ),
+    )
+    private val answers = HashMap<String, CompletableDeferred<SearchResults>>()
+    private val notes = HashMap<String, List<NoteSearchHit>>()
+    private val inboxFound = MutableStateFlow<InboxFoundUi?>(null)
+    private lateinit var coordinator: LibrarySearchCoordinator
+
+    @Before
+    fun setUp() {
+        val repository = mockk<YoinRepository>(relaxed = true)
+        every { repository.currentProfileId() } returns "p1"
+        every { repository.currentProviderId() } returns MediaId.PROVIDER_SUBSONIC
+        every { repository.currentCapabilities() } returns setOf(Capability.SEARCH)
+        every { repository.activeProviderId } returns flowOf(MediaId.PROVIDER_SUBSONIC)
+        every { repository.capabilities } returns flowOf(setOf(Capability.SEARCH))
+        every { repository.favoriteOverrides } returns MutableStateFlow(emptyMap())
+        coEvery { repository.searchCurrentLibrary(any()) } coAnswers { answer(firstArg()).await() }
+        val memorySearch = mockk<MemorySearchSource>()
+        coEvery { memorySearch.search(any(), any()) } coAnswers {
+            MemorySearchMatches(notes = notes[firstArg<String>()].orEmpty())
+        }
+        coEvery { memorySearch.attachments(any(), any()) } returns emptyMap()
+        coordinator = LibrarySearchCoordinator(
+            scope = scope,
+            repository = repository,
+            uiState = uiState,
+            messages = MutableSharedFlow(extraBufferCapacity = 8),
+            copyResolver = LibraryCopyResolver(),
+            memorySearch = memorySearch,
+            musicLinkLookup = null,
+            currentDataGeneration = { 1L },
+            isDataLoadCurrent = { _, _ -> true },
+            cachedArtists = { emptyList() },
+            cachedFavorites = { null },
+            cachedPlaylists = { null },
+            visiblePlaylists = { it },
+        )
+        coordinator.start()
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            val state by uiState.collectAsState()
+            val found by inboxFound.collectAsState()
+            YoinTheme {
+                ProvidePreviewWindow(widthDp = 412, heightDp = 915) {
+                    LibraryContent(
+                        uiState = state,
+                        onTabSelected = {},
+                        onSearchQueryChanged = coordinator::search,
+                        onSearchSubmitted = coordinator::submitSearch,
+                        onClearSearch = coordinator::clearSearch,
+                        onRetrySearch = coordinator::retrySearch,
+                        onNavigateToSettings = {},
+                        onArtistClick = {},
+                        onAlbumClick = {},
+                        onPlaylistClick = {},
+                        onSongClick = {},
+                        onRetry = {},
+                        coverArtUrlBuilder = null,
+                        inbox = LibraryInboxSlot(
+                            chip = LibraryInboxChip(selected = false, full = false, onSelectedChange = {}, onFullClick = {}),
+                            found = found,
+                        ) {},
+                    )
+                }
+            }
+        }
+        settle()
+    }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+    }
+
+    // ── Still searching ────────────────────────────────────────────────
+
+    @Test
+    fun should_showTheNoteFound_and_noEmptyText_when_theServiceIsStillSearching() {
+        notes["harbour"] = listOf(note("Harbour at dusk"))
+
+        typeAndPause("harbour")
+
+        assertShown("Harbour at dusk")
+        assertNotShown(NO_RESULTS)
+
+        select(LibrarySearchFilter.Memories)
+        assertShown("Harbour at dusk")
+        assertNotShown(NO_MEMORIES)
+
+        // A type only the service can answer hasn't answered yet.
+        select(LibrarySearchFilter.Songs)
+        assertNotShown(NO_RESULTS)
+    }
+
+    @Test
+    fun should_showTheBestMatch_when_itLandsAboveTheNoteShownFirst() {
+        notes["harbour"] = listOf(note("Harbour at dusk"))
+        typeAndPause("harbour")
+        assertShown("Harbour at dusk")
+
+        // More than a page of rows, so the list could be left scrolled past the card.
+        val songs = listOf(track("t0", "Harbour")) + (1..20).map { track("t$it", "Harbour Lights $it") }
+        val albums = (1..9).map { Album(MediaId.subsonic("a$it"), "Harbour $it", "Artist", null, null, null, null, null, null) }
+        answer("harbour").complete(SearchResults(tracks = songs, albums = albums))
+        settle()
+
+        // The card, whole: not left above the list's top edge.
+        val card = rule.onAllNodesWithText("Harbour").fetchSemanticsNodes().first()
+        assertEquals(card.size.height.toFloat(), card.boundsInRoot.height, 0.5f)
+    }
+
+    @Test
+    fun should_sayNothingWasFound_onlyOnceTheServiceAnswered() {
+        typeAndPause("zzz")
+        assertNotShown(NO_RESULTS)
+        select(LibrarySearchFilter.Memories)
+        assertNotShown(NO_MEMORIES)
+
+        answer("zzz").complete(SearchResults())
+        settle()
+
+        assertShown(NO_MEMORIES)
+        select(LibrarySearchFilter.All)
+        assertShown(NO_RESULTS)
+
+        // The next word is another question: the old "nothing" isn't its answer.
+        typeAndPause("zz")
+        assertNotShown(NO_RESULTS)
+    }
+
+    private fun answer(query: String) = answers.getOrPut(query) { CompletableDeferred() }
+
+    /** Types [query] and waits past the typing pause: the notes have answered, the service is asked. */
+    private fun typeAndPause(query: String) {
+        coordinator.search(query)
+        settle(PAUSE_MS)
+    }
+
+    private fun select(filter: LibrarySearchFilter) {
+        coordinator.selectSearchFilter(filter)
+        settle()
+    }
+
+    private fun settle(ms: Long = 0L) {
+        repeat(2) {
+            dispatcher.scheduler.advanceTimeBy(ms)
+            dispatcher.scheduler.runCurrent()
+            rule.mainClock.advanceTimeBy(1_000L)
+            rule.waitForIdle()
+        }
+    }
+
+    private fun shown(text: String) =
+        rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size
+
+    private fun assertShown(text: String) = assertTrue("\"$text\" should be shown", shown(text) > 0)
+
+    private fun assertNotShown(text: String) = assertEquals("\"$text\" shown", 0, shown(text))
+
+    private fun note(text: String) = NoteSearchHit(
+        entryId = text,
+        profileId = "p1",
+        provider = MediaId.PROVIDER_SUBSONIC,
+        songId = "noted",
+        trackTitle = "Quay",
+        album = null,
+        positionMs = 1_000L,
+        fragment = SearchFragment(text, IntRange.EMPTY),
+        score = SearchScore(MatchTier.Body, MatchStrength.Contains),
+        at = 0L,
+        isOtherAccount = false,
+    )
+
+    private fun track(id: String, title: String) = Track(
+        id = MediaId.subsonic(id),
+        title = title,
+        artist = "Artist",
+        artistId = null,
+        album = "Album",
+        albumId = null,
+        coverArt = null,
+        durationSec = 200,
+        trackNumber = 1,
+        year = 2024,
+        genre = null,
+        userRating = null,
+    )
+
+    private companion object {
+        const val PAUSE_MS = LibrarySearchCoordinator.SEARCH_DEBOUNCE_MS + 1
+        const val NO_RESULTS = "No results found"
+        const val NO_MEMORIES = "Nothing you've written matches."
+    }
+}

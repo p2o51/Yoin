@@ -276,6 +276,8 @@ internal class LibrarySearchCoordinator(
                 copy(
                     searchQuery = query,
                     searchResults = searchResults.takeIf { query.isNotBlank() },
+                    // A new search starts from an empty page, not from the last one's notes.
+                    searchMemories = if (query.isBlank()) MemorySearchMatches.Empty else searchMemories,
                     isSearching = if (query.isBlank()) false else isSearching,
                     searchError = null,
                     searchLinkRewrite = null,
@@ -342,6 +344,7 @@ internal class LibrarySearchCoordinator(
                 searchLinkRewrite = null,
                 searchFilter = LibrarySearchFilter.All,
                 searchPaging = emptyMap(),
+                searchMemories = MemorySearchMatches.Empty,
                 searchFocusRequestId = 0L,
                 searchHideKeyboardRequestId = 0L,
                 searchPinnedBest = null,
@@ -533,11 +536,7 @@ internal class LibrarySearchCoordinator(
                     }
                     // Local ledger hits publish before the remote search finishes.
                     val memories = searchMemories(query, searchedProfileId)
-                    updateContent {
-                        copy(
-                            searchMemories = if (searchQuery == query) memories else searchMemories,
-                        )
-                    }
+                    updateContent { if (searchQuery == query) withMemories(memories) else this }
                     runSuspendCatching {
                         if (account != null) {
                             searchAccountWithScope(account, query, request.scope)
@@ -589,6 +588,8 @@ internal class LibrarySearchCoordinator(
                             } else {
                                 copy(
                                     searchResults = results,
+                                    searchResultsQuery = query,
+                                    searchResultsMemories = null,
                                     isSearching = false,
                                     searchError = null,
                                     searchMemoryAttachments = attachments,
@@ -970,6 +971,16 @@ private data class LibrarySearchRequest(
     val immediate: Boolean = false,
     /** The other account searched ([LibraryUiState.Content.searchAccount]); null: the account in use. */
     val accountId: String? = null,
+)
+
+/** [memories] answer the typed query; another query's rows still on show keep their own beside them. */
+private fun LibraryUiState.Content.withMemories(memories: MemorySearchMatches): LibraryUiState.Content = copy(
+    searchMemories = memories,
+    searchMemoriesQuery = searchQuery,
+    searchResultsMemories = when {
+        searchResults == null || searchResultsQuery == searchQuery -> null
+        else -> searchResultsMemories ?: searchMemories
+    },
 )
 
 /** Re-derives the available search filter chips for this scope and normalizes the active filter. */
