@@ -383,7 +383,7 @@ internal fun InboxPane(
     }
 }
 
-private val AddButtonSize = 64.dp
+internal val AddButtonSize = 64.dp
 private val AddButtonEnd = 16.dp
 
 /** The archive at the wall's end: its folded line, and its rows, only those in view composed. */

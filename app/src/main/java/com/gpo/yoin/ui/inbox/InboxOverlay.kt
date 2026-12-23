@@ -36,9 +36,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -633,12 +636,14 @@ internal fun InboxUndoPill(
                 // Out from behind the button: from under it to beside it.
                 val behind = (1f - out.value) * (UndoWidth + 8.dp).toPx()
                 translationX = if (rtl) -behind else behind
+                // Never past the button's outer edge.
+                shape = PillUpTo((UndoWidth + 8.dp + AddButtonSize).toPx() - behind, rtl)
+                clip = true
                 val s = 1f - 0.04f * squeeze.value
                 scaleX = s
                 scaleY = s
                 alpha = if (out.value < 0.01f) 0f else 1f
             }
-            .clip(RoundedCornerShape(UndoHeight / 2))
             .background(scheme.surfaceContainerHighest)
             .noRippleClickable(press, enabled = undo != null && !tucked) {
                 haptics.performClick()
@@ -687,6 +692,16 @@ internal fun InboxUndoPill(
                 .size(24.dp)
                 .graphicsLayer { alpha = ((out.value - 0.45f) / 0.45f).coerceIn(0f, 1f) },
         )
+    }
+}
+
+/** A pill from its box's outer side, [width] px at most. */
+private class PillUpTo(private val width: Float, private val rtl: Boolean) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val w = width.coerceIn(0f, size.width)
+        val left = if (rtl) size.width - w else 0f
+        val r = min(w, size.height) / 2
+        return Outline.Rounded(RoundRect(left, 0f, left + w, size.height, CornerRadius(r, r)))
     }
 }
 
