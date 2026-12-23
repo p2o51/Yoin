@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
@@ -426,6 +428,7 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
                     onItem: (context, item) => openLibraryItem(context, ref, item),
                     onRetry: _search.retry,
                     onAddToLibrary: _search.addToLibrary,
+                    onMore: _search.loadMore,
                   ),
                 ),
               ),
@@ -693,6 +696,7 @@ final class LibrarySearchTaps {
     required this.onRetry,
     this.onSongLongPress,
     this.onAddToLibrary,
+    this.onMore,
   });
 
   /// The All and Memories pages' taps, for these results.
@@ -712,6 +716,9 @@ final class LibrarySearchTaps {
 
   /// A catalogue song row's Add to library; null = no button.
   final ValueChanged<Track>? onAddToLibrary;
+
+  /// A type's list is near its end: read on. False when that failed; null = the first rows are all there is.
+  final Future<bool> Function()? onMore;
 }
 
 /// The rows [s]'s chip lists: the Memories' own can be a query ahead of the service's.
@@ -827,9 +834,39 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
                   onRetry: widget.taps.onRetry,
                 ),
         ),
-        Expanded(child: _list(context, state, r, page, rows.query, controller, columns, bottom)),
+        Expanded(
+          child: NotificationListener<ScrollMetricsNotification>(
+            // Rows landing, or a window too tall for the first of them.
+            onNotification: (n) {
+              if (n.depth == 0) _nearEnd(n.metrics);
+              return false;
+            },
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (n) {
+                if (n.depth != 0) return false;
+                // A page that couldn't be read is asked for again by the next scroll.
+                if (n is ScrollStartNotification) _moreFailed = false;
+                _nearEnd(n.metrics);
+                return false;
+              },
+              child: _list(context, state, r, page, rows.query, controller, columns, bottom),
+            ),
+          ),
+        ),
       ],
     );
+  }
+
+  bool _moreFailed = false;
+
+  void _nearEnd(ScrollMetrics metrics) {
+    final onMore = widget.taps.onMore;
+    if (onMore == null || _moreFailed || !metrics.hasContentDimensions) return;
+    if (metrics.extentAfter > metrics.viewportDimension) return;
+    unawaited(() async {
+      final read = await onMore();
+      if (!read && mounted) _moreFailed = true;
+    }());
   }
 
   /// The chosen type's list, for the [query] its rows answer.

@@ -606,6 +606,89 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
     );
   }
 
+  /// The least a service's first answer holds of a type when there may be more of it.
+  static const firstPage = 20;
+
+  /// Where each type goes on, once a page past the first has been read (null: no more); for [_moreToken]'s search.
+  final _moreFrom = <LibrarySearchFilter, int?>{};
+  int _moreToken = -1;
+  final _loadingMore = <LibrarySearchFilter>{};
+
+  /// The chosen type's next page, added after the rows on show. False when it couldn't be read; the rows stay.
+  Future<bool> loadMore() async {
+    final filter = state.filter;
+    final type = switch (filter) {
+      LibrarySearchFilter.songs => SearchMoreType.songs,
+      LibrarySearchFilter.albums => SearchMoreType.albums,
+      LibrarySearchFilter.artists => SearchMoreType.artists,
+      LibrarySearchFilter.playlists => SearchMoreType.playlists,
+      LibrarySearchFilter.all || LibrarySearchFilter.memories => null,
+    };
+    final shown = state.results;
+    final token = _token;
+    if (type == null || shown == null || state.isSearching || state.resultsQuery != state.query.trim()) return true;
+    if (_moreToken != token) {
+      _moreToken = token;
+      _moreFrom.clear();
+      _loadingMore.clear();
+    }
+    if (_loadingMore.contains(filter)) return true;
+    final source = _source;
+    final pages = switch (source?.library) {
+      final MusicSearchPages p => p,
+      _ => null,
+    };
+    if (source == null || pages == null) return true;
+    final held = switch (type) {
+      SearchMoreType.songs => shown.tracks.length,
+      SearchMoreType.albums => shown.albums.length,
+      SearchMoreType.artists => shown.artists.length,
+      SearchMoreType.playlists => shown.playlists.length,
+    };
+    // The first page's own rows: it may hold a few more, met again in this one and dropped.
+    final offset = _moreFrom.containsKey(filter) ? _moreFrom[filter] : (held < firstPage ? null : firstPage);
+    if (offset == null) return true;
+    _loadingMore.add(filter);
+    try {
+      final page = await pages.searchMore(
+        state.resultsQuery,
+        type,
+        offset: offset,
+        savedLibrary:
+            state.scope == LibrarySearchScope.library && source.capabilities.contains(Capability.catalogSearch),
+      );
+      if (!ref.mounted || token != _token) return true;
+      _moreFrom[filter] = page.next;
+      final now = state.results;
+      if (now == null) return true;
+      List<T> joined<T>(List<T> rows, List<T> more, MediaId Function(T) idOf) {
+        final seen = {for (final r in rows) idOf(r)};
+        final added = [
+          for (final m in more)
+            if (seen.add(idOf(m))) m,
+        ];
+        return added.isEmpty ? rows : [...rows, ...added];
+      }
+
+      state = state.copyWith(
+        results: SearchResults(
+          tracks: joined(now.tracks, page.results.tracks, (t) => t.id),
+          albums: joined(now.albums, page.results.albums, (a) => a.id),
+          artists: joined(now.artists, page.results.artists, (a) => a.id),
+          playlists: joined(now.playlists, page.results.playlists, (p) => p.id),
+        ),
+      );
+      if (state.scope == LibrarySearchScope.catalog && page.results.tracks.isNotEmpty) {
+        unawaited(_readMembership(source, page.results.tracks, token));
+      }
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      if (_moreToken == token) _loadingMore.remove(filter);
+    }
+  }
+
   /// Asks the library about the shown catalogue songs, a few at a time
   /// (Android observeSearchLibraryMembership). An answer that fails says nothing.
   Future<void> _readMembership(MusicSource source, List<Track> tracks, int token) async {

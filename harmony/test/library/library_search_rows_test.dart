@@ -16,8 +16,10 @@ import 'package:yoin/data/source/music_source.dart';
 import 'package:yoin/library/library_search.dart';
 import 'package:yoin/library/library_search_memories.dart';
 import 'package:yoin/library/library_search_view.dart';
+import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/ui/component/yoin_loading_indicator.dart';
 
+import '../support/fake_playback_engine.dart';
 import '../support/library_fake_source.dart';
 
 /// Answers each query with its own rows, once its gate (if any) opens.
@@ -32,6 +34,31 @@ class _Service extends LibraryFakeSource {
     final failure = failures['search'];
     if (failure != null) throw failure;
     return answers[query] ?? const SearchResults();
+  }
+}
+
+/// A service with [total] songs for any query, 20 of them first and 50 a page after.
+class _Long extends _Service implements MusicSearchPages {
+  static const total = 90;
+  final offsets = <int>[];
+  bool offline = false;
+
+  @override
+  Future<SearchResults> search(String query, {int trackCount = 20, int albumCount = 20, int artistCount = 20}) async =>
+      _songs([for (var i = 0; i < 20; i++) 'n$i']);
+
+  @override
+  Future<SearchMorePage> searchMore(
+    String query,
+    SearchMoreType type, {
+    required int offset,
+    bool savedLibrary = false,
+  }) async {
+    offsets.add(offset);
+    if (offline) throw const SourceNetworkException('down');
+    final end = offset + 50 < total ? offset + 50 : total;
+    // One already shown comes again: it is listed once.
+    return (results: _songs(['n0', for (var i = offset; i < end; i++) 'n$i']), next: end < total ? end : null);
   }
 }
 
@@ -94,6 +121,10 @@ void main() {
       overrides: [
         activeSourceProvider.overrideWith((ref) async => service),
         memorySearchPortProvider.overrideWithValue(const _Port()),
+        playbackEngineProvider.overrideWithValue(FakePlaybackEngine()),
+        keyValueStoreProvider.overrideWithValue(InMemoryStore()),
+        secretStoreProvider.overrideWithValue(InMemoryStore()),
+        activityLogProvider.overrideWith((ref) async => null),
       ],
     );
   });
@@ -349,6 +380,35 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('zone'), findsNothing);
       expect(find.text('zilk'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('should_readOn_when_aTypesListIsScrolledToItsEnd', (tester) async {
+      final long = _Long();
+      service = long;
+      await open(tester);
+      await type(tester, 'n');
+      await tester.pumpAndSettle();
+      expect(long.offsets, isEmpty, reason: 'All leads with the first rows');
+      search().setFilter(LibrarySearchFilter.songs);
+      await tester.pumpAndSettle();
+      long.offline = true;
+      final list = find.descendant(of: find.byType(LibrarySearchResults), matching: find.byType(ListView));
+      await tester.drag(list, const Offset(0, -900));
+      await tester.pumpAndSettle();
+      expect(long.offsets.toSet(), {20});
+      final asked = long.offsets.length;
+      expect(asked, lessThan(4), reason: 'a failure waits for the next scroll');
+      expect(state().rows.results!.tracks, hasLength(20));
+
+      long.offline = false;
+      for (var i = 0; i < 12; i++) {
+        await tester.drag(list, const Offset(0, -900));
+        await tester.pumpAndSettle();
+      }
+      expect(state().rows.results!.tracks.map((t) => t.title), [for (var i = 0; i < _Long.total; i++) 'n$i']);
+      expect(long.offsets.skip(asked), [20, 70]);
+      expect(find.text('n89'), findsOneWidget);
       await close(tester);
     });
 

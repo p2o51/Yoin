@@ -123,6 +123,20 @@ void main() {
       expect(server.requests.single.queryParameters['query'], 'AC/DC & friends?');
     });
 
+    test('should_askForOneTypeFromTheOffset_when_searchGoesOn', () async {
+      final server = _Server({'search3': fx.search3});
+      final page = await (server.source().library as MusicSearchPages).searchMore(
+        'rain',
+        SearchMoreType.albums,
+        offset: 20,
+      );
+      final q = server.requests.single.queryParameters;
+      expect((q['albumOffset'], q['albumCount'], q['songCount'], q['artistCount']), ('20', '50', '0', '0'));
+      expect(page.results.albums, isNotEmpty);
+      expect(page.results.tracks, isEmpty, reason: 'only what was asked for');
+      expect(page.next, isNull, reason: 'a short page is the last');
+    });
+
     test('should_signCoverUrlWithSize_when_sourceRelativeRefIsResolved', () {
       final url = Uri.parse(_sourceFor({}).resolveCoverUrl(const CoverSourceRelative('al-1'), size: 600)!);
       expect(url.path, '/rest/getCoverArt.view');

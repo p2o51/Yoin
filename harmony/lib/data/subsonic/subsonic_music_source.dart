@@ -154,7 +154,7 @@ final class _IdKinds {
   }
 }
 
-final class _SubsonicLibrary implements MusicLibrary, MusicTrackLookup, MusicServerIdentity {
+final class _SubsonicLibrary implements MusicLibrary, MusicTrackLookup, MusicServerIdentity, MusicSearchPages {
   _SubsonicLibrary(this._api, this._kinds);
   final SubsonicApi _api;
   final _IdKinds _kinds;
@@ -282,6 +282,10 @@ final class _SubsonicLibrary implements MusicLibrary, MusicTrackLookup, MusicSer
       ('albumCount', '$albumCount'),
       ('songCount', '$trackCount'),
     ]);
+    return _searchResults(body);
+  }
+
+  SearchResults _searchResults(Map<String, Object?> body) {
     final results = searchResultsFromJson((body['searchResult3'] as Map?)?.cast());
     results.tracks.forEach(_kinds.track);
     results.albums.forEach(_kinds.album);
@@ -289,6 +293,44 @@ final class _SubsonicLibrary implements MusicLibrary, MusicTrackLookup, MusicSer
       _kinds.artist(a.id);
     }
     return results;
+  }
+
+  static const _morePage = 50;
+
+  /// search3 for one type from an offset. Its playlists aren't searched.
+  @override
+  Future<SearchMorePage> searchMore(
+    String query,
+    SearchMoreType type, {
+    required int offset,
+    bool savedLibrary = false,
+  }) async {
+    if (type == SearchMoreType.playlists) return (results: const SearchResults(), next: null);
+    int count(SearchMoreType t) => t == type ? _morePage : 0;
+    final found = _searchResults(
+      await _api.call('search3', [
+        ('query', query),
+        ('artistCount', '${count(SearchMoreType.artists)}'),
+        ('albumCount', '${count(SearchMoreType.albums)}'),
+        ('songCount', '${count(SearchMoreType.songs)}'),
+        (
+          switch (type) {
+            SearchMoreType.artists => 'artistOffset',
+            SearchMoreType.albums => 'albumOffset',
+            _ => 'songOffset',
+          },
+          '$offset',
+        ),
+      ]),
+    );
+    // The type asked for alone: a server may answer a count of 0 with its default.
+    final results = switch (type) {
+      SearchMoreType.artists => SearchResults(artists: found.artists),
+      SearchMoreType.albums => SearchResults(albums: found.albums),
+      _ => SearchResults(tracks: found.tracks),
+    };
+    final got = results.artists.length + results.albums.length + results.tracks.length;
+    return (results: results, next: got < _morePage ? null : offset + got);
   }
 }
 
