@@ -72,6 +72,28 @@ final class WindowCaption {
   int get hashCode => Object.hash(active, height, buttonsRight, buttonsWidth, buttonsTop, buttonsHeight);
 }
 
+/// The colour of the system's three buttons over a page that isn't the theme's: light over a dark one, dark over a
+/// light one; null gives them back to the system.
+abstract final class WindowButtons {
+  static bool? _dark;
+
+  static void over({required bool? dark}) {
+    if (dark == _dark) return;
+    _dark = dark;
+    unawaited(_tell(dark));
+  }
+
+  static Future<void> _tell(bool? dark) async {
+    try {
+      await _windowChannel.invokeMethod<void>('setButtonsOver', {'dark': dark});
+    } on MissingPluginException {
+      // No such window here.
+    } on PlatformException {
+      // (they stay as they are)
+    }
+  }
+}
+
 /// The window host behind the caption: reads it, hears it change, and moves /
 /// maximizes the window. HarmonyOS: [ChannelWindowCaptionHost]; hosts that
 /// keep a system title bar (the Windows stub today): [SystemTitleBarHost].

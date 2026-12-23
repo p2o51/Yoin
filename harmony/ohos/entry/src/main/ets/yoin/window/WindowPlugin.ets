@@ -7,6 +7,7 @@ import {
   MethodChannel,
   MethodResult
 } from '@ohos/flutter_ohos';
+import { ConfigurationConstant } from '@kit.AbilityKit';
 import { display, promptAction, window } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -175,6 +176,23 @@ export class YoinWindowHost {
     }
   }
 
+  /** The three buttons light over a dark page ([dark] true), dark over a light one, or the system's own way (null). */
+  static setButtonsOver(dark: boolean | null): void {
+    const win = YoinWindowHost.win;
+    if (!YoinWindowHost.active || win === null) {
+      return;
+    }
+    const mode = dark === null ? ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET
+      : (dark ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT);
+    try {
+      const style = win.getDecorButtonStyle();
+      style.colorMode = mode;
+      win.setDecorButtonStyle(style);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'setDecorButtonStyle failed: %{public}s', JSON.stringify(e));
+    }
+  }
+
   static startMoving(): void {
     YoinWindowHost.win?.startMoving().catch((e: BusinessError) => {
       hilog.warn(DOMAIN, TAG, 'startMoving failed: %{public}d', e.code);
@@ -240,6 +258,12 @@ export default class YoinWindowPlugin implements FlutterPlugin, MethodCallHandle
       case 'setKeepScreenOn': {
         const on: Any = call.argument('on');
         YoinWindowHost.setKeepScreenOn(on === true);
+        result.success(null);
+        return;
+      }
+      case 'setButtonsOver': {
+        const dark: Any = call.argument('dark');
+        YoinWindowHost.setButtonsOver(typeof dark === 'boolean' ? dark as boolean : null);
         result.success(null);
         return;
       }
