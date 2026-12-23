@@ -45,6 +45,8 @@ import '../../shell/chrome_back.dart';
 import '../../shell/desktop_shortcuts.dart' show openLibrarySearchShortcut;
 import '../../theme/motion.dart';
 import '../../ui/component/media_artwork.dart';
+import '../../ui/component/search_clear_button.dart';
+import '../../ui/component/user_message.dart';
 import '../../ui/component/yoin_loading_indicator.dart';
 import '../../ui/navigation/pushed_page_ground.dart';
 import '../../ui/navigation/yoin_push_route.dart';
@@ -107,16 +109,25 @@ List<ImageVersionTag> imageVersionTags(Set<String> tags) => [
   if (tags.any((t) => t.contains('remix') || t.contains('mix'))) ImageVersionTag.remix,
 ];
 
-/// 改's search and what it found: [query] as run; [searched] once it has; [noAccount] nothing to search in.
+/// 改's search and what it found: [query] as run; [searched] once it has; [noAccount] nothing to search in;
+/// [error] why there is no answer.
 @immutable
 final class _Search {
-  const _Search({this.query = '', this.running = false, this.searched = false, this.hits = const [], this.noAccount = false});
+  const _Search({
+    this.query = '',
+    this.running = false,
+    this.searched = false,
+    this.hits = const [],
+    this.noAccount = false,
+    this.error,
+  });
 
   final String query;
   final bool running;
   final bool searched;
   final List<ImageSongChoice> hits;
   final bool noAccount;
+  final Object? error;
 }
 
 /// 选词: the words as tiles, those picked, and the words they join to (editable).
@@ -281,8 +292,8 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
     List<ImageSongChoice> found;
     try {
       found = await ref.read(inboxImagesProvider).choices(query);
-    } catch (_) {
-      found = const [];
+    } catch (error) {
+      return _Search(query: query, error: error);
     }
     final accounts = ref.read(inboxAccountsProvider);
     if (found.isEmpty && (await accounts.profiles()).isEmpty) {
@@ -1421,6 +1432,7 @@ class _LightField extends StatelessWidget {
             decoration: InputDecoration(
               hintText: hint,
               prefixIcon: const Icon(YoinSymbols.search),
+              suffixIcon: SearchClearButton(controller: controller, onCleared: () => onChanged?.call('')),
               filled: true,
               fillColor: colors.surfaceContainerHigh,
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
@@ -1500,6 +1512,17 @@ class _FixSheetState extends State<_FixSheet> {
             child: SingleChildScrollView(
               child: switch (_search) {
                 _Search(running: true) => const SizedBox(height: 56, child: Center(child: YoinLoadingIndicator(size: 28))),
+                _Search(:final error?) => Row(
+                  children: [
+                    Expanded(
+                      child: _QuietLine(userMessageText(context, error, InboxStrings.of(context).sheetSearchFailed)),
+                    ),
+                    TextButton(
+                      onPressed: () => unawaited(_go()),
+                      child: Text(InboxStrings.of(context).sheetBarcodeRetry),
+                    ),
+                  ],
+                ),
                 _Search(noAccount: true) => _QuietLine(s.noAccount),
                 _Search(searched: true, hits: []) => _QuietLine(s.fixNone),
                 _ => Column(

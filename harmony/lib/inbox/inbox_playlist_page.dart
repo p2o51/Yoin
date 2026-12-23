@@ -19,11 +19,14 @@ import '../data/model/model.dart';
 import '../data/profile/profile.dart';
 import '../data/source/music_source.dart';
 import '../data/transfer/playlist_transfer.dart';
+import '../library/library_search_view.dart' show LibrarySearchFieldLoader;
 import '../playback/playback_controller.dart';
 import '../settings/account_switch.dart';
 import '../shell/bar_suppression.dart';
 import '../ui/component/media_artwork.dart';
+import '../ui/component/search_clear_button.dart';
 import '../ui/component/spring_cross_fade.dart';
+import '../ui/component/user_message.dart';
 import '../ui/navigation/pushed_page_ground.dart';
 import '../ui/navigation/yoin_push_route.dart';
 import 'inbox_actions.dart';
@@ -330,6 +333,10 @@ class _ReplaceSheet extends ConsumerStatefulWidget {
 class _ReplaceSheetState extends ConsumerState<_ReplaceSheet> {
   late final TextEditingController _query = TextEditingController(text: widget.query);
   List<Track>? _results;
+
+  /// Why the last search has no answer: not the same as finding nothing.
+  Object? _error;
+  bool _searching = false;
   int _serial = 0;
 
   @override
@@ -345,26 +352,35 @@ class _ReplaceSheetState extends ConsumerState<_ReplaceSheet> {
   }
 
   Future<void> _search() async {
-    final serial = ++_serial;
     final q = _query.text.trim();
     if (q.isEmpty) return;
-    List<Track> found;
+    final serial = ++_serial;
+    // Songs found before stay until the new ones come.
+    setState(() => _searching = true);
+    List<Track>? found;
+    Object? error;
     try {
       found =
           await ref
               .read(inboxAccountsProvider)
               .withSource(widget.profileId, (MusicSource s) async => (await s.library.search(q)).tracks) ??
           const [];
-    } catch (_) {
-      found = const [];
+    } catch (e) {
+      error = e;
     }
-    if (mounted && serial == _serial) setState(() => _results = found);
+    if (!mounted || serial != _serial) return;
+    setState(() {
+      _results = found;
+      _error = error;
+      _searching = false;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final strings = InboxStrings.of(context);
     final results = _results;
+    final waiting = _searching && (results == null || results.isEmpty);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SizedBox(
@@ -381,6 +397,13 @@ class _ReplaceSheetState extends ConsumerState<_ReplaceSheet> {
                   labelText: strings.playlistSearchTitle,
                   hintText: strings.playlistSearchHint,
                   prefixIcon: const Icon(YoinSymbols.search),
+                  suffixIcon: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      LibrarySearchFieldLoader(searching: _searching && !waiting),
+                      SearchClearButton(controller: _query),
+                    ],
+                  ),
                 ),
                 onSubmitted: (_) => unawaited(_search()),
               ),
@@ -388,9 +411,27 @@ class _ReplaceSheetState extends ConsumerState<_ReplaceSheet> {
             Expanded(
               // The wait, the empty line and each search's own list cross-fade.
               child: SpringCrossFade(
-                childKey: results ?? 'searching',
-                child: results == null
+                childKey: waiting ? 'searching' : (results ?? _error ?? 'idle'),
+                child: waiting
                     ? const Center(child: CircularProgressIndicator())
+                    : results == null
+                    ? _error == null
+                          ? const SizedBox.shrink()
+                          : Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    userMessageText(context, _error, strings.sheetSearchFailed),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  TextButton(
+                                    onPressed: () => unawaited(_search()),
+                                    child: Text(strings.sheetBarcodeRetry),
+                                  ),
+                                ],
+                              ),
+                            )
                     : results.isEmpty
                     ? Center(child: Text(strings.playlistSearchEmpty))
                     : ListView(

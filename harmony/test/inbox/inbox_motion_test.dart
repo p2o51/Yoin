@@ -6,6 +6,7 @@ import 'package:yoin/data/inbox/inbox_models.dart';
 import 'package:yoin/data/inbox/inbox_providers.dart';
 import 'package:yoin/data/inbox/inbox_repository.dart';
 import 'package:yoin/data/model/model.dart';
+import 'package:yoin/data/source/music_source.dart';
 import 'package:yoin/inbox/inbox_pane.dart';
 import 'package:yoin/inbox/inbox_playlist_page.dart';
 import 'package:yoin/library/library_screen.dart';
@@ -235,7 +236,7 @@ void main() {
     expect(find.text('Odelay'), findsNothing);
   });
 
-  testWidgets('should_crossFadeTheReplaceSheetsResults_when_searched', (tester) async {
+  Future<void> openReplaceSheet(WidgetTester tester, InboxFakeSource source) async {
     final repository = _repository();
     await repository.keepTextPlaylist('List', '', const [InboxPlaylistTrack(title: 'Lost')]);
     await repository.savePlaylistMatch(
@@ -250,12 +251,6 @@ void main() {
         updatedAt: 1,
       ),
     );
-    final source = InboxFakeSource(
-      byQuery: {
-        'Lost': SearchResults(tracks: [song('a', 'Old hit', 'X')]),
-        'Again': SearchResults(tracks: [song('b', 'New hit', 'Y')]),
-      },
-    );
     await _pump(
       tester,
       repository,
@@ -266,6 +261,38 @@ void main() {
     await _settle(tester);
     await tester.tap(find.byType(PopupMenuItem<int>).first);
     await _settle(tester);
+  }
+
+  testWidgets('should_sayItCouldNotConnect_when_replacingOffline', (tester) async {
+    final source = InboxFakeSource(results: SearchResults(tracks: [song('a', 'Old hit', 'X')]))
+      ..failSearch = const SourceNetworkException('down');
+    await openReplaceSheet(tester, source);
+    expect(find.text('No matching songs'), findsNothing);
+    source.failSearch = null;
+    await tester.tap(find.text('Retry'));
+    await _settle(tester);
+    expect(find.text('Old hit'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    // Finding nothing is still said as such.
+    source.results = const SearchResults();
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await _settle(tester);
+    expect(find.text('No matching songs'), findsOneWidget);
+    // The field empties in one tap.
+    await tester.tap(find.byTooltip('Clear search'));
+    await _settle(tester);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+    expect(find.byTooltip('Clear search'), findsNothing);
+  });
+
+  testWidgets('should_crossFadeTheReplaceSheetsResults_when_searched', (tester) async {
+    final source = InboxFakeSource(
+      byQuery: {
+        'Lost': SearchResults(tracks: [song('a', 'Old hit', 'X')]),
+        'Again': SearchResults(tracks: [song('b', 'New hit', 'Y')]),
+      },
+    );
+    await openReplaceSheet(tester, source);
     expect(find.text('Old hit'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'Again');
     await tester.testTextInput.receiveAction(TextInputAction.search);
