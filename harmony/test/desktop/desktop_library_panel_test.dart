@@ -256,12 +256,31 @@ void main() {
     await desktopFrames(tester, 40);
     expect(_libraryWidth(tester), greaterThanOrEqualTo(DesktopShellTokens.libraryMinOpen));
     expect(controls.panelOpen, isFalse);
-    // So does dragging the gutter open.
+    // So does dragging the gutter open, as wide as the pointer goes.
     controls.openPanel();
     await desktopFrames(tester, 40);
-    await _dragGutter(tester, 220);
-    expect(_libraryWidth(tester), greaterThanOrEqualTo(DesktopShellTokens.libraryMinOpen));
+    await _dragGutter(tester, 260);
+    expect(_libraryWidth(tester), closeTo(DesktopShellTokens.railWidth + 260, 24));
     expect(controls.panelOpen, isFalse);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_keepTheWordsBeingWritten_when_thePanelGivesWay', (tester) async {
+    final app = await pumpDesktopApp(tester, size: const Size(1045, 697));
+    final controls = _controls(tester);
+    controls.writeNote();
+    await desktopFrames(tester, 40);
+    tester.testTextInput.enterText('night train');
+    await desktopFrames(tester, 10);
+    await _openPanel(tester);
+    expect(controls.panelOpen, isFalse);
+    expect(find.text('night train'), findsNothing);
+    controls.openPanel();
+    await desktopFrames(tester, 40);
+    expect(
+      find.byWidgetPredicate((w) => w is EditableText && w.controller.text == 'night train'),
+      findsOneWidget,
+    );
     await finishDesktopApp(tester, app);
   });
 
