@@ -4,11 +4,16 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import com.gpo.yoin.R
+import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -26,6 +31,12 @@ class LyricsSearchRestoreRowTest {
 
     private var state by mutableStateOf(LyricsSearchState(isOpen = true, query = "Harbour Lights"))
     private var restores = 0
+    private val results = listOf("qq", "netease").map { provider ->
+        LyricsSearchProviderUi(
+            providerName = provider,
+            results = List(12) { LyricsSearchResultUi(provider, "$it", "Take $it", "Night Band") },
+        )
+    }
 
     @Test
     fun should_restoreOnTap_when_theLyricsAreAPick() {
@@ -54,6 +65,29 @@ class LyricsSearchRestoreRowTest {
         show()
 
         rule.onNodeWithText(ROW).assertDoesNotExist()
+    }
+
+    @Test
+    fun should_showTheMessage_when_theOriginalIsNotFound() {
+        // The message goes in above the rows: a list that keeps its first row in place hides it.
+        state = state.copy(canRestoreOriginal = true, providers = results)
+        show()
+
+        rule.runOnIdle { state = state.copy(errorMessage = UiText.Res(R.string.np_lyrics_none_found)) }
+
+        rule.onNodeWithText("No lyrics found.").assertIsDisplayed()
+        rule.onNodeWithText(ROW).assertIsDisplayed()
+    }
+
+    @Test
+    fun should_showTheMessage_when_aResultFurtherDownCannotBeApplied() {
+        state = state.copy(providers = results)
+        show()
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(12)
+
+        rule.runOnIdle { state = state.copy(errorMessage = UiText.Res(R.string.np_msg_couldnt_apply)) }
+
+        rule.onNodeWithText("Couldn't apply lyrics").assertIsDisplayed()
     }
 
     private fun show() {

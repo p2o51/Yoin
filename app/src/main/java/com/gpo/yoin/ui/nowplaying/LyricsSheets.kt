@@ -155,6 +155,11 @@ internal fun LyricsSearchSheet(
         ) {
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val resultsState = rememberLazyListState()
+            // The error goes in above the row the list is resting on, and the message behind this
+            // full-screen window can't be seen: bring it into view.
+            LaunchedEffect(state.errorMessage) {
+                if (state.errorMessage != null) resultsState.animateScrollToItem(0)
+            }
             LazyColumn(
                 state = resultsState,
                 modifier = Modifier
