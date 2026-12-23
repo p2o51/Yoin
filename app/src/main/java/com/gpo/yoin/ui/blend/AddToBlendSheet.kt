@@ -80,7 +80,6 @@ internal fun AddToBlendSheet(
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val haptics = rememberYoinHaptics()
-    val reduced = blendMotionReduced()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coverResolver = remember(container) { BlendCoverResolver(container.profileManager) }
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -178,51 +177,15 @@ internal fun AddToBlendSheet(
                 }
             }
 
-            AnimatedContent(
-                targetState = blends,
-                contentKey = { it.isEmpty() },
-                transitionSpec = { blendStateSwap() },
-                label = "addToBlendList",
-                // A Blend made here: the sheet grows with its row.
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(if (reduced) snap() else YoinMotion.defaultSpatialSpec()),
-            ) { shown ->
-                if (shown.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.blend_chooser_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 360.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(items = shown, key = { it.id }) { summary ->
-                            AddToBlendRow(
-                                summary = summary,
-                                coverResolver = coverResolver,
-                                working = workingBlendId == summary.id,
-                                onClick = {
-                                    haptics.performContextClick()
-                                    addTo(summary.id, summary.title)
-                                },
-                                modifier = blendItemMotion(),
-                            )
-                        }
-                    }
-                }
-            }
+            AddToBlendList(
+                blends = blends,
+                workingBlendId = workingBlendId,
+                coverResolver = coverResolver,
+                onPick = { summary ->
+                    haptics.performContextClick()
+                    addTo(summary.id, summary.title)
+                },
+            )
         }
     }
 
@@ -243,6 +206,59 @@ internal fun AddToBlendSheet(
             },
             onDismiss = { showCreateDialog = false },
         )
+    }
+}
+
+/** The Blends to pick from, or the line saying there are none yet. */
+@Composable
+internal fun AddToBlendList(
+    blends: List<BlendSummary>,
+    workingBlendId: String?,
+    coverResolver: BlendCoverResolver,
+    onPick: (BlendSummary) -> Unit,
+) {
+    val reduced = blendMotionReduced()
+    AnimatedContent(
+        targetState = blends,
+        contentKey = { it.isEmpty() },
+        transitionSpec = { blendWordsSwap() },
+        label = "addToBlendList",
+        // A Blend made here: the sheet grows with its row.
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(if (reduced) snap() else YoinMotion.defaultSpatialSpec()),
+    ) { shown ->
+        if (shown.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.blend_chooser_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(items = shown, key = { it.id }) { summary ->
+                    AddToBlendRow(
+                        summary = summary,
+                        coverResolver = coverResolver,
+                        working = workingBlendId == summary.id,
+                        onClick = { onPick(summary) },
+                        modifier = blendItemMotion(),
+                    )
+                }
+            }
+        }
     }
 }
 

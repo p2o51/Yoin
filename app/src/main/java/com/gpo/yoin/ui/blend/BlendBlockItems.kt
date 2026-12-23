@@ -121,6 +121,7 @@ internal fun BlendPlaylistBlockHeader(
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.blendFaceTitle(),
                 )
             },
             badge = {
@@ -413,6 +414,7 @@ internal fun BlendHiddenTrackRow(
                 textDecoration = TextDecoration.LineThrough,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.blendFaceTitle(),
             )
             item.track.artist?.takeIf { it.isNotBlank() }?.let { artist ->
                 Text(
@@ -624,6 +626,7 @@ internal fun BlendReorderBlockCard(
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.blendFaceTitle(),
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -735,6 +738,7 @@ private fun BlendTrackRowFrame(
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.blendFaceTitle(),
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

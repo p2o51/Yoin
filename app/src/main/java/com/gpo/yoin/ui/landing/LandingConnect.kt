@@ -18,9 +18,6 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -181,7 +178,7 @@ private fun ServiceHeader(service: SetupService) {
 /** The step's main button in the service's colour; spins while busy, settles into "Connected". */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ServiceCta(
+internal fun ServiceCta(
     service: SetupService,
     @StringRes label: Int,
     busyLabel: String?,
@@ -212,9 +209,9 @@ private fun ServiceCta(
     }
 }
 
-/** What the button says: label, spinner and "Connected" cross-fade with its colour, on the button's centre line. */
+/** What the button says, on its centre line: label, spinner and "Connected" one after the other, with its colour. */
 @Composable
-internal fun ServiceCtaContent(@StringRes label: Int, busyLabel: String?, done: Boolean) {
+private fun ServiceCtaContent(@StringRes label: Int, busyLabel: String?, done: Boolean) {
     val textStyle = MaterialTheme.typography.titleSmall
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     val textRoom = YoinMotion.defaultSpatialSpec<IntSize>(role = YoinMotionRole.Standard)
@@ -227,8 +224,7 @@ internal fun ServiceCtaContent(@StringRes label: Int, busyLabel: String?, done: 
         // The spinner turns on through "Reaching…" and "Connecting…": only its words change.
         contentKey = { it::class },
         transitionSpec = {
-            YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                YoinMotion.fadeOut(role = YoinMotionRole.Standard) using null
+            YoinMotion.outThenIn(CtaWordsMs)
         },
         contentAlignment = Alignment.Center,
         label = "ctaFace",
@@ -246,8 +242,7 @@ internal fun ServiceCtaContent(@StringRes label: Int, busyLabel: String?, done: 
                     AnimatedContent(
                         targetState = face.label,
                         transitionSpec = {
-                            YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                                YoinMotion.fadeOut(role = YoinMotionRole.Standard) using
+                            YoinMotion.outThenIn(CtaWordsMs) using
                                 if (reduced) null else SizeTransform(clip = false) { _, _ -> textRoom }
                         },
                         contentAlignment = Alignment.CenterStart,
@@ -260,6 +255,8 @@ internal fun ServiceCtaContent(@StringRes label: Int, busyLabel: String?, done: 
     }
 }
 
+private const val CtaWordsMs = 160
+
 private sealed interface CtaFace {
     data class Idle(@param:StringRes val label: Int) : CtaFace
 
@@ -270,13 +267,16 @@ private sealed interface CtaFace {
 
 @Composable
 internal fun ErrorLine(text: String?) {
+    // The words stay while the line folds away.
+    var last by remember { mutableStateOf(text) }
+    if (text != null) last = text
     AnimatedVisibility(
         visible = text != null,
-        enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + expandVertically(YoinMotion.defaultSpatialSpec()),
-        exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) + shrinkVertically(YoinMotion.defaultSpatialSpec()),
+        enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + YoinMotion.expandVertically(role = YoinMotionRole.Standard),
+        exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) + YoinMotion.shrinkVertically(role = YoinMotionRole.Standard),
     ) {
         Text(
-            text = text.orEmpty(),
+            text = last.orEmpty(),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp),
@@ -473,9 +473,9 @@ internal fun SpotifyConnectScene(
             }
             AnimatedVisibility(
                 visible = pasted,
-                enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + expandVertically(YoinMotion.defaultSpatialSpec()),
+                enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + YoinMotion.expandVertically(role = YoinMotionRole.Standard),
                 exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) +
-                    shrinkVertically(YoinMotion.defaultSpatialSpec()),
+                    YoinMotion.shrinkVertically(role = YoinMotionRole.Standard),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -518,9 +518,9 @@ internal fun SpotifyConnectScene(
         )
         AnimatedVisibility(
             visible = connected && imported != null,
-            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + expandVertically(YoinMotion.defaultSpatialSpec()),
+            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + YoinMotion.expandVertically(role = YoinMotionRole.Standard),
             exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) +
-                shrinkVertically(YoinMotion.defaultSpatialSpec()),
+                YoinMotion.shrinkVertically(role = YoinMotionRole.Standard),
         ) {
             imported?.let { SpotoolfyWrittenLine(it) }
         }
@@ -630,8 +630,8 @@ private fun RedirectUris(open: Boolean, onToggle: () -> Unit) {
             }
             AnimatedVisibility(
                 visible = open,
-                enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + expandVertically(YoinMotion.defaultSpatialSpec()),
-                exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) + shrinkVertically(YoinMotion.defaultSpatialSpec()),
+                enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + YoinMotion.expandVertically(role = YoinMotionRole.Standard),
+                exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) + YoinMotion.shrinkVertically(role = YoinMotionRole.Standard),
             ) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -784,8 +784,8 @@ internal fun AppleConnectScene(
             )
             AnimatedVisibility(
                 visible = ownService,
-                enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + expandVertically(YoinMotion.defaultSpatialSpec()),
-                exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) + shrinkVertically(YoinMotion.defaultSpatialSpec()),
+                enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + YoinMotion.expandVertically(role = YoinMotionRole.Standard),
+                exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) + YoinMotion.shrinkVertically(role = YoinMotionRole.Standard),
             ) {
                 Column(
                     modifier = Modifier

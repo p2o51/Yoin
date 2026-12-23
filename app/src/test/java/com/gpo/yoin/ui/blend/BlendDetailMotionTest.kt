@@ -11,12 +11,6 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
-import com.gpo.yoin.data.blend.BlendBlockDetail
-import com.gpo.yoin.data.blend.BlendBlockKind
-import com.gpo.yoin.data.blend.BlendDetail
-import com.gpo.yoin.data.blend.BlendTrackItem
-import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,7 +33,7 @@ class BlendDetailMotionTest {
 
     @Test
     fun a_block_keeps_its_key_in_reorder_mode_and_a_song_among_the_skipped_ones() {
-        val blocks = listOf(song("a"), playlist("p", item("one"), item("two", hidden = true)))
+        val blocks = listOf(blendSong("a"), blendPlaylist("p", blendItem("one"), blendItem("two", hidden = true)))
         val list = blendDetailRows(blocks, reordering = false, expandedSkipped = setOf("p")).map { it.key }
         assertEquals(
             listOf("block:a", "block:p", "playlist-track:one", "playlist-hidden-toggle:p", "playlist-track:two"),
@@ -49,7 +43,7 @@ class BlendDetailMotionTest {
             listOf("blend-reorder-hint", "block:a", "block:p"),
             blendDetailRows(blocks, reordering = true, expandedSkipped = setOf("p")).map { it.key },
         )
-        val restored = listOf(song("a"), playlist("p", item("one"), item("two")))
+        val restored = listOf(blendSong("a"), blendPlaylist("p", blendItem("one"), blendItem("two")))
         assertTrue(
             "playlist-track:two" in blendDetailRows(restored, reordering = false, expandedSkipped = emptySet())
                 .map { it.key },
@@ -62,15 +56,15 @@ class BlendDetailMotionTest {
 
     @Test
     fun a_blend_being_deleted_keeps_its_page_until_it_is_gone() {
-        val page = content(song("a"))
+        val page = blendContent(blendSong("a"))
         assertEquals(page, blendShownWhileDeleting(BlendDetailUiState.NotFound, page))
-        assertEquals(page, blendShownWhileDeleting(content(), page))
+        assertEquals(page, blendShownWhileDeleting(blendContent(), page))
         assertEquals(BlendDetailUiState.NotFound, blendShownWhileDeleting(BlendDetailUiState.NotFound, null))
     }
 
     @Test
     fun a_held_card_stays_under_the_finger_and_the_move_is_saved_once() {
-        open(content(song("a"), song("b"), song("c"), reordering = true))
+        open(blendContent(blendSong("a"), blendSong("b"), blendSong("c"), reordering = true))
         rule.mainClock.autoAdvance = false
         val a = top("a")
         val b = top("b")
@@ -104,18 +98,18 @@ class BlendDetailMotionTest {
         assertEquals("a lands in b's slot, held there until it is saved", b, top("a"), 1f)
         assertEquals(a, top("b"), 1f)
 
-        state = content(song("b"), song("a"), song("c"), reordering = true)
+        state = blendContent(blendSong("b"), blendSong("a"), blendSong("c"), reordering = true)
         rule.waitForIdle()
         assertEquals(b, top("a"), 1f)
     }
 
     @Test
     fun a_removed_song_fades_and_the_next_one_glides_up() {
-        open(content(song("a"), song("b"), song("c")))
+        open(blendContent(blendSong("a"), blendSong("b"), blendSong("c")))
         val b = top("b")
         val c = top("c")
         rule.mainClock.autoAdvance = false
-        state = content(song("a"), song("c"))
+        state = blendContent(blendSong("a"), blendSong("c"))
         rule.waitForIdle()
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
         assertTrue("c is on its way, not there yet: $b ${top("c")} $c", top("c") > b)
@@ -157,66 +151,4 @@ class BlendDetailMotionTest {
         }
         rule.waitForIdle()
     }
-
-    private fun content(vararg blocks: BlendBlockDetail, reordering: Boolean = false) = BlendDetailUiState.Content(
-        detail = BlendDetail("blend", "Night drive", blocks.toList(), 0L, 0L, 0L),
-        playableEntries = emptyList(),
-        playableIndexByEntryId = emptyMap(),
-        coverRefs = emptyList(),
-        providers = emptySet(),
-        isReorderMode = reordering,
-    )
-
-    private fun song(id: String) = block(id, BlendBlockKind.TRACK, emptyList())
-
-    private fun playlist(id: String, vararg items: BlendTrackItem) =
-        block(id, BlendBlockKind.PLAYLIST, items.toList())
-
-    private fun block(id: String, kind: BlendBlockKind, items: List<BlendTrackItem>) = BlendBlockDetail(
-        id = id,
-        blendId = "blend",
-        position = 0,
-        kind = kind,
-        provider = MediaId.PROVIDER_SUBSONIC,
-        accountKey = null,
-        localProfileId = "home",
-        resolvedProfileId = "home",
-        accountDisplayName = "Home",
-        sourceId = id,
-        title = id,
-        subtitle = "Artist",
-        coverArt = null,
-        durationSec = 180,
-        track = track(id).takeIf { kind == BlendBlockKind.TRACK },
-        tracks = items,
-        lastSyncedAt = 0L,
-        unavailableReason = null,
-    )
-
-    private fun item(id: String, hidden: Boolean = false) = BlendTrackItem(
-        id = id,
-        blockId = "p",
-        position = 0,
-        track = track(id),
-        isHidden = hidden,
-        resolvedProfileId = "home",
-        provider = MediaId.PROVIDER_SUBSONIC,
-        accountDisplayName = "Home",
-        unavailableReason = null,
-    )
-
-    private fun track(id: String) = Track(
-        id = MediaId(MediaId.PROVIDER_SUBSONIC, id),
-        title = id,
-        artist = "Artist",
-        artistId = null,
-        album = null,
-        albumId = null,
-        coverArt = null,
-        durationSec = 180,
-        trackNumber = null,
-        year = null,
-        genre = null,
-        userRating = null,
-    )
 }

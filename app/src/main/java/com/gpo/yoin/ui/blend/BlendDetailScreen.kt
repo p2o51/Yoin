@@ -238,7 +238,7 @@ internal fun BlendDetailScreen(
                             AnimatedContent(
                                 targetState = blendTopActions(content),
                                 contentKey = { it?.reordering },
-                                transitionSpec = { blendStateSwap() },
+                                transitionSpec = { blendWordsSwap() },
                                 contentAlignment = Alignment.CenterEnd,
                                 label = "blendTopActions",
                             ) { actions ->
@@ -451,7 +451,7 @@ internal fun BlendDetailScreen(
                                                     // In hand or landing, the card's own offset moves it.
                                                     modifier = blendItemMotion(glides = !card.raised)
                                                         .zIndex(if (card.raised) 1f else 0f)
-                                                        .graphicsLayer { translationY = card.offset },
+                                                        .graphicsLayer { translationY = reorder.drawnOffset(row.block.id) },
                                                 ) {
                                                     BlendItemFaces(
                                                         showBack = shown.isReorderMode,

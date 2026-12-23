@@ -96,6 +96,11 @@ internal class BlendHeldCard {
     var offset by mutableFloatStateOf(0f)
     var raised by mutableStateOf(false)
     var landing: Job? = null
+
+    /** The slots it has had since it was grabbed, counted from that one, and how far each is from it. */
+    val slotTops = mutableMapOf(0 to 0f)
+    var slot = 0
+    var grabbedIndex = -1
 }
 
 /**
@@ -123,6 +128,18 @@ internal class BlendReorderState(
 
     fun card(blockId: String): BlendHeldCard = cards.getOrPut(blockId) { BlendHeldCard() }
 
+    /**
+     * How far the card is drawn from where the list has it. The list can lay out a trade a frame after it is made:
+     * until then the card is still in its old slot, and keeps to the finger from there.
+     */
+    fun drawnOffset(blockId: String): Float {
+        // A row on its way out is still drawn: it must not get a card again.
+        val card = cards[blockId]?.takeIf { it.raised } ?: return 0f
+        val index = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == blendBlockKey(blockId) }?.index
+        val laidOut = index?.let { card.slotTops[it - card.grabbedIndex] } ?: return card.offset
+        return card.offset + card.slotTops.getValue(card.slot) - laidOut
+    }
+
     fun arrange(blocks: List<BlendBlockDetail>): List<BlendBlockDetail> {
         val ids = order ?: return blocks
         val byId = blocks.associateBy { it.id }
@@ -130,7 +147,10 @@ internal class BlendReorderState(
     }
 
     fun setSaved(ids: List<String>) {
+        if (ids == savedIds) return
         savedIds = ids
+        // Blocks that are gone take their cards with them; one in hand or landing keeps its own.
+        cards.entries.removeAll { (id, card) -> id !in ids && !card.raised }
     }
 
     /** The saved list changed: it wins, unless a card is still in hand. */
@@ -142,6 +162,11 @@ internal class BlendReorderState(
         val card = card(blockId)
         card.landing?.cancel()
         card.raised = true
+        card.slotTops.clear()
+        card.slotTops[0] = 0f
+        card.slot = 0
+        card.grabbedIndex = listState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.key == blendBlockKey(blockId) }?.index ?: -1
         heldId = blockId
         heldFrom = (order ?: savedIds).indexOf(blockId)
         onSlot()
@@ -164,6 +189,8 @@ internal class BlendReorderState(
             // The list holds its place by its first row's key: were that row one of the two, it would scroll with it.
             listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
             order = ids.toMutableList().apply { add(from + direction, removeAt(from)) }
+            card.slotTops[card.slot + direction] = card.slotTops.getValue(card.slot) + direction * slot
+            card.slot += direction
             card.offset -= direction * slot
             onSlot()
         }
