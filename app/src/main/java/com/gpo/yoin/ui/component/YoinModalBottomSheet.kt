@@ -2,9 +2,11 @@ package com.gpo.yoin.ui.component
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -14,6 +16,7 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import com.gpo.yoin.ui.notes.editor.LocalWindowTaps
 import com.gpo.yoin.ui.notes.editor.WindowTaps
@@ -23,6 +26,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.core.view.WindowCompat
@@ -45,7 +51,7 @@ import com.gpo.yoin.ui.navigation.back.rememberSheetBackBridge
  *
  * No @Preview: a sheet is its own dialog window, which previews don't render.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun YoinModalBottomSheet(
     onDismissRequest: () -> Unit,
@@ -89,14 +95,40 @@ fun YoinModalBottomSheet(
             sheetMaxWidth = sheetMaxWidth,
             sheetGesturesEnabled = !leaving,
             containerColor = containerColor,
-            contentWindowInsets = contentWindowInsets,
+            contentWindowInsets = { heldFrom(leaving, contentWindowInsets()) },
             properties = properties,
             dragHandle = dragHandle,
         ) {
             SheetWindowBackInput(back)
+            // Down with the sheet, not after it.
+            val keyboard = LocalSoftwareKeyboardController.current
+            val typing = leaving && WindowInsets.isImeVisible
+            LaunchedEffect(typing) { if (typing) keyboard?.hide() }
             Column(modifier = Modifier.fillMaxWidth().windowTapSource(sheetTaps).ignoreTouches(leaving), content = content)
         }
       }
+    }
+}
+
+/**
+ * [insets] as they were when the sheet began to leave: each change of its height starts M3's way down over, so
+ * with the keyboard going from under it the sheet would wait for that to end.
+ */
+@Composable
+private fun heldFrom(leaving: Boolean, insets: WindowInsets): WindowInsets {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    return remember(leaving, insets) {
+        if (!leaving) {
+            insets
+        } else {
+            WindowInsets(
+                left = insets.getLeft(density, direction),
+                top = insets.getTop(density),
+                right = insets.getRight(density, direction),
+                bottom = insets.getBottom(density),
+            )
+        }
     }
 }
 

@@ -71,8 +71,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -979,18 +977,10 @@ private fun RestoreSearchSheet(
     val service = serviceOf(target.provider)
     val serviceName = stringResource(service.nameRes)
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // A song picked, the sheet keeps the height it has: each change of it starts M3's way down over, so
-    // with the keyboard going from under it the sheet would wait for that to end.
-    var pickedAt by remember { mutableStateOf<WindowInsets?>(null) }
     YoinModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        contentWindowInsets = { pickedAt ?: BottomSheetDefaults.modalWindowInsets },
     ) {
-        // The sheet's own window's.
-        val keyboard = LocalSoftwareKeyboardController.current
-        val insets = BottomSheetDefaults.modalWindowInsets
-        val density = LocalDensity.current
         Column(modifier = Modifier.fillMaxHeight(0.92f)) {
             Row(
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
@@ -1066,9 +1056,6 @@ private fun RestoreSearchSheet(
                                     shape = settingsSegmentShape(index, search.results.size),
                                     onClick = {
                                         haptics.performConfirm()
-                                        pickedAt = WindowInsets(top = insets.getTop(density), bottom = insets.getBottom(density))
-                                        // Down with the sheet, not after it.
-                                        keyboard?.hide()
                                         onPick(result)
                                     },
                                 )
