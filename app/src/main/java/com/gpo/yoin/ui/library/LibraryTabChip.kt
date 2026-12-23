@@ -3,11 +3,13 @@
 package com.gpo.yoin.ui.library
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -200,17 +204,34 @@ internal fun LibraryTabChip(
                 enter = if (reduced) {
                     EnterTransition.None
                 } else {
-                    YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start) +
-                        YoinMotion.fadeIn(role = YoinMotionRole.Standard)
+                    YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start)
                 },
                 exit = if (reduced) {
                     ExitTransition.None
                 } else {
-                    YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start) +
-                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                    YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start)
                 },
             ) {
-                shownParts?.let { LibraryTabPartsRow(it) }
+                // The parts fade with the fold by their own colours' alpha. fadeOut would draw them through a layer
+                // of its own, made on the first frame of the fade: inside the row's edge-fade layer that frame
+                // showed the pill empty.
+                val fadeSpec = if (reduced) {
+                    snap()
+                } else {
+                    YoinMotion.defaultEffectsSpec<Float>(role = YoinMotionRole.Standard)
+                }
+                val partsAlpha = transition.animateFloat({ fadeSpec }, label = "libraryTabPartsAlpha") { state ->
+                    if (state == EnterExitState.Visible) 1f else 0f
+                }
+                shownParts?.let {
+                    LibraryTabPartsRow(
+                        parts = it,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = partsAlpha.value
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        },
+                    )
+                }
             }
         }
     }
@@ -218,7 +239,7 @@ internal fun LibraryTabChip(
 
 /** The pill's parts after a ›: M3 Expressive filter chips, the one in use in the ink. */
 @Composable
-private fun LibraryTabPartsRow(parts: LibraryTabParts) {
+private fun LibraryTabPartsRow(parts: LibraryTabParts, modifier: Modifier = Modifier) {
     val haptics = rememberYoinHaptics()
     val scope = rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
@@ -235,7 +256,7 @@ private fun LibraryTabPartsRow(parts: LibraryTabParts) {
         selectedLeadingIconColor = scheme.onPrimary,
     )
     Row(
-        modifier = Modifier.padding(end = PartsInset),
+        modifier = modifier.padding(end = PartsInset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(YoinSymbols.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
