@@ -49,13 +49,13 @@ internal class MemoriesDeckStrip(first: MemoriesUiState.Content) {
     fun offset(slot: Int): Float = slot - position.value / UnitsPerPage
 
     /**
-     * Slides the leading pane into place, then lets go of the others. On steady frames: the arriving deck's
+     * Slides the pane in [slot] into place, then lets go of the others. On steady frames: the arriving deck's
      * first ones, composing and laying out a whole page, come late and would swallow half of the slide.
      */
-    suspend fun settle(spec: AnimationSpec<Float>) {
-        val slot = lead.slot
+    suspend fun settle(slot: Int, spec: AnimationSpec<Float>) {
         withSteadyFrames { position.animateTo(slot * UnitsPerPage, spec) }
-        _panes.removeAll { it.slot != slot }
+        // A deck dealt in this slide's last frame leads already, its own slide yet to start: that one tidies up.
+        if (lead.slot == slot) _panes.removeAll { it.slot != slot }
     }
 
     private companion object {

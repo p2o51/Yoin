@@ -30,6 +30,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -537,9 +538,10 @@ internal fun MemoriesContent(
         slideSpec
     }
     val turnScope = rememberCoroutineScope()
-    LaunchedEffect(strip.lead.slot) {
+    val leadSlot = strip.lead.slot
+    LaunchedEffect(leadSlot) {
         // Outside this effect: restarted by the next turn it would stop the strip first and lose its speed.
-        turnScope.launch { strip.settle(turnSpec) }
+        turnScope.launch { strip.settle(leadSlot, turnSpec) }
     }
 
     LaunchedEffect(contentState.deckRevision) {
@@ -598,6 +600,9 @@ internal fun MemoriesContent(
                             }
                         }
                 }
+                // This drag has asked for the next deck: what is left of it pulls no more. Kept outside the
+                // connection, which is a new one each time the loading flag flips under the finger.
+                var spent by remember(pagerState) { mutableStateOf(false) }
                 val pagerEdgeConnection = remember(
                     pagerState,
                     memories,
@@ -605,9 +610,6 @@ internal fun MemoriesContent(
                     onAdvanceDeck,
                 ) {
                     object : NestedScrollConnection {
-                        // This drag has asked for the next deck: what is left of it pulls no more.
-                        private var spent = false
-
                         override fun onPostScroll(
                             consumed: Offset,
                             available: Offset,
@@ -637,6 +639,8 @@ internal fun MemoriesContent(
                         }
 
                         override suspend fun onPreFling(available: Velocity): Velocity {
+                            // here, not after the fling: the next drag may cut that short
+                            spent = false
                             // the finger let go after pulling past an end of the deck: a release far enough along,
                             // or flung on outward, turns the deck (the pager still settles back on its own)
                             val direction = edgeAdvanceState.direction
@@ -664,7 +668,6 @@ internal fun MemoriesContent(
                             consumed: Velocity,
                             available: Velocity,
                         ): Velocity {
-                            spent = false
                             edgeAdvanceState.reset()
                             return Velocity.Zero
                         }

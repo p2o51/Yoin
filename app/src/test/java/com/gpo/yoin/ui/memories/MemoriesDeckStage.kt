@@ -12,9 +12,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
@@ -44,7 +46,11 @@ internal class MemoriesDeckStage(private val widthDp: Int, private val heightDp:
     val asked = mutableListOf<MemoryDeckDirection>()
     val awards = MemoriesAwardLifecycle()
 
-    private val covers = HashMap<String, LayoutCoordinates>()
+    /** The albums opened from the cards. */
+    val opened = mutableListOf<String>()
+
+    /** Every place a memory's cover is drawn in: its card and, with the diary open, the bar. */
+    private val covers = HashMap<String, MutableSet<LayoutCoordinates>>()
 
     /** How often a cover's content was composed. */
     var coverCompositions = 0
@@ -60,11 +66,25 @@ internal class MemoriesDeckStage(private val widthDp: Int, private val heightDp:
         )
     }
 
+    /** The deck asked for doesn't come: the loading ends with the old one still there. */
+    fun fail() {
+        content = content.copy(isLoadingAdjacentDeck = false)
+    }
+
     fun id(deck: Int, card: Int) = "deck$deck-card$card"
 
     /** The left edge of a card's cover in the window, px; null once it left the composition. */
     fun coverLeft(deck: Int, card: Int): Float? =
-        covers[id(deck, card)]?.takeIf { it.isAttached }?.positionInRoot()?.x
+        placed(deck, card).maxByOrNull { it.size.width }?.positionInRoot()?.x
+
+    /** The bar's cover in the window, px: what its clips leave of it, and all of it. Null when it isn't there. */
+    fun barCover(deck: Int, card: Int): Pair<Rect, Rect>? {
+        val bar = placed(deck, card).takeIf { it.size > 1 }?.minByOrNull { it.size.width } ?: return null
+        val root = bar.findRootCoordinates()
+        return root.localBoundingBoxOf(bar, clipBounds = true) to root.localBoundingBoxOf(bar, clipBounds = false)
+    }
+
+    private fun placed(deck: Int, card: Int) = covers[id(deck, card)].orEmpty().filter { it.isAttached }
 
     private val palettes = with(MemoryPaletteSamples) { listOf(M1, M2, M3, M4, M5, M2) }
 
@@ -73,7 +93,7 @@ internal class MemoriesDeckStage(private val widthDp: Int, private val heightDp:
         cover = { memory, modifier ->
             SideEffect { coverCompositions++ }
             val palette = palettes[decks.flatten().indexOfFirst { it.stableId == memory.stableId }]
-            Canvas(modifier.onPlaced { covers[memory.stableId] = it }) {
+            Canvas(modifier.onPlaced { covers.getOrPut(memory.stableId) { mutableSetOf() } += it }) {
                 drawRect(Brush.verticalGradient(listOf(palette.base, palette.accent)))
                 drawCircle(Color.White.copy(alpha = 0.7f), radius = size.minDimension * 0.26f)
             }
@@ -106,7 +126,7 @@ internal class MemoriesDeckStage(private val widthDp: Int, private val heightDp:
                         awards = awards,
                         router = router,
                         onHome = {},
-                        onOpenAlbum = {},
+                        onOpenAlbum = { opened += it.stableId },
                         onAdvanceDeck = { direction ->
                             asked += direction
                             content = content.copy(isLoadingAdjacentDeck = true)
