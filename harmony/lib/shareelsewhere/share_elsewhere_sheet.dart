@@ -251,7 +251,7 @@ class _ShareElsewhereSheetState extends ConsumerState<ShareElsewhereSheet> {
                     _session.pick(service, c);
                     Navigator.of(sheetContext).pop();
                   },
-                  onRetry: () => _session.retry(service),
+                  onRetry: () => _session.retryRepick(service),
                   bottomPadding: MediaQuery.paddingOf(sheetContext).bottom,
                 ),
               ),

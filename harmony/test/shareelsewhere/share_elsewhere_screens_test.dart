@@ -588,6 +588,11 @@ void main() {
     expect(find.byType(PickRow), findsNothing);
     expect(find.textContaining('No results'), findsOneWidget);
     expect(between, inExclusiveRange(height(), found));
+    // Other words: the field empties in one tap.
+    await tester.tap(find.byTooltip('Clear search'));
+    await settle(tester);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+    expect(find.byTooltip('Clear search'), findsNothing);
   });
 
   group('track menu', () {

@@ -13,6 +13,7 @@ import '../nowplaying/haptics.dart';
 import '../settings/ai_settings_screen.dart' show AiSpringSwap;
 import '../theme/tokens.dart';
 import '../ui/brand/service_logos.dart';
+import '../ui/component/search_clear_button.dart';
 import 'share_elsewhere_parts.dart';
 import 'share_elsewhere_strings.dart';
 
@@ -59,16 +60,16 @@ class _RepickContentState extends State<RepickContent> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final strings = ShareElsewhereStrings.of(context);
-    final slot = widget.state.slotOf(widget.service);
-    if (slot == null) return const SizedBox.shrink();
+    final result = widget.state.repickOf(widget.service);
+    if (result == null) return const SizedBox.shrink();
     final shown = widget.state.shown(widget.service);
     final bottom = widget.bottomPadding;
     // A new search's results are a list of their own, even when they come while the old ones still fade.
-    final phase = switch (slot.result) {
+    final phase = switch (result) {
       ServiceFound() => (ServiceFound, widget.state.queryFor(widget.service)),
       final other => (other.runtimeType, ''),
     };
-    final body = switch (slot.result) {
+    final body = switch (result) {
       ServiceLoading() => Padding(
         padding: const EdgeInsets.all(ShareElsewhereTokens.inset),
         child: SkeletonBreath(
@@ -192,6 +193,8 @@ class _RepickContentState extends State<RepickContent> {
                     ),
                   ),
                 ),
+                SearchClearButton(controller: _query),
+                const SizedBox(width: 4),
                 SizedBox.square(
                   dimension: ShareElsewhereTokens.repickFieldButton,
                   child: IconButton.filledTonal(
