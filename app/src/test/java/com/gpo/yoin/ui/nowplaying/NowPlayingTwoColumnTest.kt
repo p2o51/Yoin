@@ -11,14 +11,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -50,6 +54,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSystemClock
 
 /**
@@ -327,6 +332,30 @@ class NowPlayingTwoColumnTest {
         assertTrue(rule.onNodeWithTag(PageAskTag, useUnmergedTree = true).getBoundsInRoot().bottom <= left.bottom + 0.5.dp)
         rule.mainClock.advanceTimeBy(1_500)
         assertEquals(0, asks())
+    }
+
+    @Config(qualifiers = "w1280dp-h800dp-land-notnight-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun should_neverShowTheWritePill_when_anEmptyOpenCardLeavesForAbout() {
+        var page by androidx.compose.runtime.mutableStateOf(NowPlayingDetailPage.Note)
+        setPlayer(1280, 800, NowPlayingPresentation.DualPane, stage = NowPlayingStageMode.Expanded, page = page, pageNow = { page })
+        fun field() = rule.onNode(hasSetTextAction()).getBoundsInRoot()
+        val resting = field()
+        rule.onNode(hasSetTextAction()).performClick()
+        rule.mainClock.advanceTimeBy(1_500)
+        val open = field()
+        assertTrue("the card did not open: $resting, $open", open.top < resting.top - 40.dp)
+        // Inside the card, clear of any words, the formatting row and Share.
+        val x = (open.left + open.right) / 2
+        val y = resting.top + 4.dp
+        page = NowPlayingDetailPage.About
+        repeat(14) { frame ->
+            rule.mainClock.advanceTimeByFrame()
+            val shot = rule.onRoot().captureToImage().toPixelMap()
+            val light = with(rule.density) { shot[x.roundToPx(), y.roundToPx()] }.luminance()
+            assertTrue("frame $frame is dark: $light", light > 0.5f)
+        }
     }
 
     @Config(qualifiers = "w1280dp-h800dp-land")

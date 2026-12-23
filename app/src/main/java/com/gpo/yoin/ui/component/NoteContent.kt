@@ -498,10 +498,12 @@ fun NoteWriteBar(
     inline: Boolean = false,
     focusGate: Boolean = true,
     filledAtRest: Boolean = false,
+    // False on its way out with its page: an open card leaves as the card, though it has lost focus.
+    live: Boolean = true,
 ) {
     val draftState = state.draftState
     val draft = draftState.draft
-    val open = state.open
+    val open = heldWhile(live, state.open)
     val currentTarget by rememberUpdatedState(current)
     val latestPosition by rememberUpdatedState(positionMs)
     val focusRequester = remember { FocusRequester() }

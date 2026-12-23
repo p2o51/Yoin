@@ -237,6 +237,7 @@ import com.gpo.yoin.ui.component.SongInfoDisplay
 import com.gpo.yoin.ui.component.rememberTogglePop
 import com.gpo.yoin.ui.component.WaveProgressBar
 import com.gpo.yoin.ui.component.edgeFade
+import com.gpo.yoin.ui.component.heldWhile
 import com.gpo.yoin.ui.component.horizontalFadeMask
 import com.gpo.yoin.ui.component.ignoreParentHorizontalPadding
 import com.gpo.yoin.ui.component.imeAboveNavigationBarInsets
@@ -3554,6 +3555,7 @@ private fun TwoColumnPlayingContent(
                 } else {
                     pagerState.settledPage == NowPlayingDetailPage.Note.ordinal
                 },
+                live = !spineShown || detailPage == NowPlayingDetailPage.Note,
                 modifier = lead.padding(top = NoteWriteBarDefaults.TopGap),
             )
         } else {
@@ -4658,11 +4660,13 @@ private fun TwoColumnLeftPage(
                 val toNote by turn.animateFloat({ YoinMotion.fillInPlaceSpec() }, label = "twoColumnLeftPlate") { tab ->
                     if (tab == NowPlayingDetailPage.Note) 1f else 0f
                 }
+                // An open write card goes without a pill, for the whole turn: it closes a frame into it.
+                val wrote = heldWhile(live = !turn.isRunning, value = writing)
                 val scheme = MaterialTheme.colorScheme
                 turn.AnimatedContent(
                     transitionSpec = { YoinMotion.outThenIn(YoinMotion.FILL_IN_PLACE_MS) },
                     modifier = lead.drawBehind {
-                        if (writing || !turn.isRunning) return@drawBehind
+                        if (wrote || writing || !turn.isRunning) return@drawBehind
                         // As tall as what stands on it: an open Ask card fills the row as it comes down, the bars at
                         // rest leave their gap above.
                         val rest = AskBarRestHeight.toPx()

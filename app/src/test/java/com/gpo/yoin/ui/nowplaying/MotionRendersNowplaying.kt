@@ -374,6 +374,9 @@ class MotionRendersNowplaying {
         ask = AskBarState.Focused
         run(1_500)
         film("left-page-actions-ask-open", max = 24) { page = NowPlayingDetailPage.Note }
+        rule.onNode(hasSetTextAction()).performClick()
+        run(1_500)
+        film("left-page-actions-note-open", max = 24) { page = NowPlayingDetailPage.About }
     }
 
     @Composable
