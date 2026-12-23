@@ -14,6 +14,7 @@ import '../detail/scrapbook_focus.dart';
 import '../nowplaying/about_logic.dart';
 import '../nowplaying/about_view_model.dart';
 import '../nowplaying/about_widgets.dart';
+import '../nowplaying/focus_ink/focus_ink_host.dart';
 import '../nowplaying/lyric_tools.dart';
 import '../nowplaying/lyrics_view.dart';
 import '../nowplaying/note_controller.dart';
@@ -37,6 +38,7 @@ import '../ui/component/ai_service_scope.dart';
 import '../ui/component/cover_art.dart';
 import '../ui/component/desktop_context_menu.dart' show ContextMenuOrigin;
 import '../ui/component/spring_cross_fade.dart';
+import 'desktop_focus_ink.dart';
 import 'desktop_lyric_tools.dart';
 import 'desktop_strings.dart';
 
@@ -266,7 +268,13 @@ class DesktopFollowingLyrics extends StatefulWidget {
     this.horizontalInset = 0,
     this.followScrub = true,
     this.footFade = 0,
+    this.scroll,
+    this.seatAt,
   });
+
+  /// [LyricsView.scroll] and [LyricsView.seatAt]: Focus's ink shares them.
+  final ScrollController? scroll;
+  final double? Function()? seatAt;
 
   /// Select mode, the follow flag and a line's menu.
   final DesktopLyricSession tools;
@@ -369,6 +377,8 @@ class _DesktopFollowingLyricsState extends State<DesktopFollowingLyrics> {
         onSelectLimit: tools.onSelectLimit,
         selectCaption: false,
         footFade: widget.footFade,
+        scroll: widget.scroll,
+        seatAt: widget.seatAt,
         emptyKeys: DesktopNoLyricsKeys(session: tools),
         emptyKeysReserve: DesktopLyricToolsMetrics.emptyKeysReserve,
       ),
@@ -442,10 +452,13 @@ class _AboutPage extends ConsumerWidget {
   }
 }
 
-/// Full-window Focus (prototype V1, owner 2026-12-03; Android DesktopFocus): Now Playing's room (the
-/// focus field and its dots), the cover with the artist and title, and the lyrics beside it; without
-/// lyrics the cover stands alone, larger. The playback bar stays over the room and fades while the
-/// pointer rests (the frame does that).
+/// Full-window Focus: the ink stage ([DesktopFocusInk]) over the whole window, with the leave key and the lyric
+/// tools above it. The playback bar stays over the room and fades while the pointer rests (the frame does that).
+/// Closed, it stays mounted out of sight, with only the stage at rest in it.
+///
+/// Until the ink can be drawn (its programs or the cover are still on their way, or it can't be here at all) the room
+/// before it stands in (prototype V1, owner 2026-12-03): the focus field and its dots, the cover with the artist and
+/// title, and the lyrics beside it; without lyrics the cover stands alone, larger. The ink then grows over it.
 ///
 /// The two layouts are one, on the spatial spring (0 = the cover alone, 1 = beside its lyrics). While a song's lyrics
 /// are still being read the layout stays as it is: a song without any never flashed two columns on its way in.
@@ -458,7 +471,18 @@ class DesktopFocus extends ConsumerStatefulWidget {
     this.bar = kAlwaysCompleteAnimation,
     this.captionEndInset = 0,
     this.topInset = 0,
+    this.open = true,
+    this.coverFrom,
+    this.held,
   });
+
+  final bool open;
+
+  /// Where the playback bar has its cover (global), which grows into Focus's.
+  final Rect? Function()? coverFrom;
+
+  /// Set while the ink is still on its way out: Focus is to be kept in sight.
+  final ValueNotifier<bool>? held;
 
   final VoidCallback onExit;
   final DesktopLyricSession lyricTools;
@@ -483,7 +507,47 @@ class DesktopFocus extends ConsumerStatefulWidget {
 
 class _DesktopFocusState extends ConsumerState<DesktopFocus> with SingleTickerProviderStateMixin {
   /// 0 = the cover alone, 1 = the lyrics beside it.
-  late final SpringValue _lyrics = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial);
+  late final SpringValue _lyrics;
+
+  late final DesktopFocusDrive _drive = DesktopFocusDrive(widget.enter, asked: widget.open);
+  late final FocusInkHost _ink = FocusInkHost(_drive);
+  final GlobalKey _roomCover = GlobalKey();
+
+  /// The stand-in room is up.
+  bool _roomUp = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _roomUp = widget.open;
+    _lyrics = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial);
+    _ink.field.addListener(_onField);
+    _ink.stage.addListener(_onStage);
+  }
+
+  @override
+  void didUpdateWidget(DesktopFocus oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    assert(identical(oldWidget.enter, widget.enter));
+    // With the ink at hand it grows over the page itself, and there is no room.
+    if (widget.open && !oldWidget.open && _ink.stage.value <= 0 && !(_ink.ready?.call() ?? false)) _roomUp = true;
+    _drive.asked = widget.open;
+  }
+
+  /// The field is 0 once the ink has the window, and when the room has gone.
+  void _onField() {
+    final up = _ink.field.value > 0 || (widget.open && _ink.route == FocusInkRoute.app);
+    if (up != _roomUp && mounted) setState(() => _roomUp = up);
+  }
+
+  void _onStage() => widget.held?.value = _ink.stage.value > 0;
+
+  /// The keys come and go with whatever is on screen.
+  double _keysAlpha() {
+    if (_ink.route == FocusInkRoute.ink) return desktopInkShown(_ink.stage.value);
+    final e = widget.enter.value;
+    return DesktopFocus.roomAlpha(e) * DesktopFocus.contentAlpha(e);
+  }
 
   /// Whether the room is laid out for lyrics (null: not laid out yet).
   bool? _hasLyrics;
@@ -503,6 +567,8 @@ class _DesktopFocusState extends ConsumerState<DesktopFocus> with SingleTickerPr
 
   @override
   void dispose() {
+    _ink.dispose();
+    _drive.dispose();
     _lyrics.dispose();
     super.dispose();
   }
@@ -511,7 +577,10 @@ class _DesktopFocusState extends ConsumerState<DesktopFocus> with SingleTickerPr
   Widget build(BuildContext context) {
     final state = ref.watch(nowPlayingViewModelProvider);
     final content = state is NowPlayingContent ? state : null;
-    _follow(content);
+    // (the frame shows it from the first frame of its way in to the last of its way out)
+    final shown = widget.open || widget.enter.value > 0.001 || _ink.stage.value > 0;
+    // (closed, the room isn't laid out: the next opening takes the song as it finds it)
+    shown ? _follow(content) : _hasLyrics = null;
     final captionEndInset = widget.captionEndInset;
     final topInset = widget.topInset;
     final onExit = widget.onExit;
@@ -552,29 +621,64 @@ class _DesktopFocusState extends ConsumerState<DesktopFocus> with SingleTickerPr
               ),
             ),
           ),
-          PositionedDirectional(
-            top: topInset + DesktopShellTokens.focusExitTop,
-            end: captionEndInset + DesktopShellTokens.focusExitEnd,
-            child: staged(
-              DesktopFocus.contentAlpha,
-              Row(
+        ],
+      ),
+    );
+    final keys = PositionedDirectional(
+      top: topInset + DesktopShellTokens.focusExitTop,
+      end: captionEndInset + DesktopShellTokens.focusExitEnd,
+      child: AnimatedBuilder(
+        animation: Listenable.merge([widget.enter, _ink.stage, _ink.field]),
+        builder: (context, child) => Opacity(opacity: _keysAlpha(), child: child),
+        child: Material(
+          type: MaterialType.transparency,
+          child: DesktopInkKeys(
+            host: _ink,
+            child: Builder(
+              builder: (context) => Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (content != null) DesktopFocusLyricTools(session: widget.lyricTools, bar: widget.bar),
                   const SizedBox(width: DesktopLyricToolsMetrics.focusExitGap),
+                  // (over the ink it stands on the tools' own ground: the cover may be under it)
                   IconButton(
                     tooltip: strings.exitFocus,
                     onPressed: onExit,
-                    icon: Icon(YoinSymbols.fullscreenExit, color: colors.onSurface),
+                    style: IconButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(
+                        alpha: DesktopLyricToolsMetrics.focusFillAlpha * (_ink.look.value?.shown ?? 0),
+                      ),
+                    ),
+                    icon: Icon(YoinSymbols.fullscreenExit, color: Theme.of(context).colorScheme.onSurface),
                   ),
                 ],
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
-    return staged(DesktopFocus.roomAlpha, room);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (shown && (_roomUp || content == null))
+          KeyedSubtree(key: const ValueKey('focus-room'), child: staged(DesktopFocus.roomAlpha, room)),
+        if (content != null)
+          DesktopFocusInk(
+            key: const ValueKey('focus-ink'),
+            host: _ink,
+            open: widget.open,
+            content: content,
+            tools: widget.lyricTools,
+            bar: widget.bar,
+            top: topInset + DesktopShellTokens.focusExitTop + DesktopLyricToolsMetrics.focusKey + 2 * DesktopLyricToolsMetrics.pillPadding,
+            coverFrom: () => widget.coverFrom?.call(),
+            roomCover: () => desktopRectOf(_roomCover.currentContext),
+            onExit: onExit,
+          ),
+        if (shown) keys,
+      ],
+    );
   }
 
   /// The cover with its names, and the lyrics beside it, [p] of the way from alone to beside.
@@ -622,6 +726,7 @@ class _DesktopFocusState extends ConsumerState<DesktopFocus> with SingleTickerPr
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   CoverArt(
+                    key: _roomCover,
                     cover: content?.track.coverArt,
                     size: cover,
                     radius: DesktopShellTokens.focusCoverRadius,

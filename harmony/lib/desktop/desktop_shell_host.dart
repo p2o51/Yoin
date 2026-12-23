@@ -38,10 +38,12 @@ import '../shell/yoin_section.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/adaptive/yoin_window_info.dart';
+import '../ui/component/cover_art.dart';
 import '../ui/component/desktop_context_menu.dart' show ContextMenuOrigin;
 import '../ui/component/spring_cross_fade.dart';
 import '../ui/component/yoin_dialog.dart';
 import '../ui/navigation/yoin_push_route.dart';
+import 'desktop_focus_ink.dart' show desktopRectOf;
 import 'desktop_history.dart';
 import 'desktop_item_menu.dart';
 import 'desktop_layout.dart';
@@ -388,6 +390,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
       });
     }
     _searchFocus.dispose();
+    _focusHeld.dispose();
     _releaseStrip();
     _controls.removeListener(_syncBack);
     _history.removeListener(_syncBack);
@@ -565,6 +568,26 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
     (navigator) => showQueueSheet(navigator, onSkip: ref.read(nowPlayingViewModelProvider.notifier).skipTo),
   );
 
+  final GlobalKey _barKey = GlobalKey();
+  final ValueNotifier<bool> _focusHeld = ValueNotifier(false);
+
+  /// Where the bar has the cover: Focus's grows out of it, and back into it.
+  Rect? _barCover() {
+    Element? find(Element? from, bool Function(Widget widget) test) {
+      Element? found;
+      void visit(Element e) {
+        if (found != null) return;
+        test(e.widget) ? found = e : e.visitChildElements(visit);
+      }
+
+      from?.visitChildElements(visit);
+      return found;
+    }
+
+    final key = find(_barKey.currentContext as Element?, (w) => w.key == const ValueKey('desktop-bar-cover'));
+    return desktopRectOf(find(key, (w) => w is CoverArt));
+  }
+
   void _devices() => _toggleSheet('devices', showDevicesSheet);
 
   void _shortcuts() => _toggleSheet('shortcuts', showDesktopShortcuts);
@@ -646,7 +669,11 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
                   notes: _panelNotes,
                   lyricTools: _lyrics,
                 ),
+                focusHeld: _focusHeld,
                 focus: (context, enter, bar) => DesktopFocus(
+                  open: _controls.focusOpen,
+                  coverFrom: _barCover,
+                  held: _focusHeld,
                   enter: enter,
                   bar: bar,
                   lyricTools: _lyrics,
@@ -654,7 +681,10 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
                   captionEndInset: captionEnd,
                   topInset: topInset,
                 ),
-                bar: _Bar(controls: _controls, onQueue: _queue, onDevices: _devices),
+                bar: KeyedSubtree(
+                  key: _barKey,
+                  child: _Bar(controls: _controls, onQueue: _queue, onDevices: _devices),
+                ),
               );
             },
           ),

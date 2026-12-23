@@ -52,6 +52,7 @@ import 'devices/devices_strings.dart';
 import 'flight.dart';
 import 'focus_field.dart';
 import 'focus_budget.dart';
+import 'focus_ink/focus_ink_drive.dart';
 import 'focus_ink/focus_ink_host.dart';
 import 'focus_ink/focus_ink_plans.dart';
 import 'focus_ink/focus_ink_stage.dart';
@@ -291,7 +292,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
   /// Between the layouts here and Focus's ink.
   late FocusInkHost _ink = _inkHost();
 
-  FocusInkHost _inkHost() => FocusInkHost(widget.controller)
+  FocusInkHost _inkHost() => FocusInkHost(OverlayFocusDrive(widget.controller))
     ..controlsShown = (() => 1 - _atEaseShown.value)
     ..keysFocused = _focusIdle.holdAwake
     ..formatShown.value = widget.controller.stage != NowPlayingStage.immersive;

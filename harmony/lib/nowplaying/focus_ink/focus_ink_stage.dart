@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -12,7 +13,6 @@ import '../../platform/window/window_caption.dart' show WindowButtons;
 import '../../ui/component/artwork_image.dart' show DemoArtwork;
 import '../lyrics_logic.dart';
 import '../now_playing_view_model.dart';
-import '../overlay_controller.dart';
 import '../playhead_clock.dart';
 import '../transport_pulse.dart';
 import '../transport_signal.dart';
@@ -23,6 +23,7 @@ import 'cover_ink.dart';
 import 'ink_color.dart';
 import 'cover_matte.dart';
 import 'entry.dart';
+import 'focus_ink_drive.dart';
 import 'focus_ink_host.dart';
 import 'focus_ink_overlay.dart';
 import 'ink_atlas.dart';
@@ -126,7 +127,7 @@ List<double> _list(Rect r) => [r.left, r.top, r.width, r.height];
 @visibleForTesting
 class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindingObserver {
   FocusInkHost get _host => widget.host;
-  NowPlayingOverlayController get _controller => widget.host.controller;
+  FocusInkDrive get _drive => widget.host.drive;
 
   FocusInkRenderer? _renderer;
   bool _tilesAsked = false;
@@ -178,6 +179,18 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
   FocusTrackLyrics? _pendingLyrics;
   FocusTrackLyrics? _scrollFor;
   Object? _laidFor;
+
+  /// The same lines laid out for a new width: they take the old ones' place once their glyphs are here.
+  FocusTrackLyrics? _relaid;
+  InkLyricType? _relaidType;
+  Timer? _relay;
+  Size _laidSize = Size.zero;
+  bool _resized = false;
+
+  /// How far each line the mouse is (or was) on stands out, 0..1.
+  final Map<int, double> _lift = {};
+  double _lastList = double.nan;
+  int? _lineNow;
   InkAtlasBuilder? _builder;
   Object? _builderFor;
   bool _building = false;
@@ -225,6 +238,9 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
   bool get running => _callback != null || _pause != null;
   @visibleForTesting
   bool get prepared => _prepared;
+
+  @visibleForTesting
+  Size? get drawnSize => _renderer?.drawnSize;
   @visibleForTesting
   FocusLyricFrame? get lyricFrame => _frame;
 
@@ -252,9 +268,11 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
       ..lineAt = _lineAt
       ..onCover = ((at) => _coverNow.contains(at))
       ..onColumn = _onColumn
-      ..keysAt = _keysAt;
-    _controller.addListener(_wake);
-    _controller.focus.animation.addListener(_onFocus);
+      ..keysAt = _keysAt
+      ..settledLineY = _settledLineY
+      ..ready = (() => _prepared);
+    _drive.addListener(_wake);
+    _drive.focus.addListener(_onFocus);
     _host.dismissed.addListener(_onDismiss);
     widget.atEase.addListener(_wake);
     widget.linePresence.addListener(_wake);
@@ -280,6 +298,30 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     }
     _muted = muted;
     _wakeSoon();
+  }
+
+  /// A stage that fills its window learns of the new size before the frame that shows it, and draws for it at once: the
+  /// picture is never stretched, nor short of the window's edge.
+  @override
+  void didChangeMetrics() {
+    final planFor = _host.planFor;
+    if (planFor == null || !mounted || !_active || _size.isEmpty) return;
+    final view = View.of(context);
+    final size = view.physicalSize / view.devicePixelRatio;
+    if (size.isEmpty || (size == _size && view.devicePixelRatio == _dpr)) return;
+    final plan = planFor(size);
+    if (plan == null) return;
+    _dpr = view.devicePixelRatio;
+    _host.plan = plan;
+    _resizeTo(size);
+    _wake();
+  }
+
+  void _resizeTo(Size size) {
+    if (size == _size) return;
+    _size = size;
+    _resized = true;
+    _handoff.relayout();
   }
 
   @override
@@ -320,15 +362,18 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
       ..lineAt = null
       ..onCover = null
       ..onColumn = null
-      ..keysAt = null;
-    _controller.removeListener(_wake);
-    _controller.focus.animation.removeListener(_onFocus);
+      ..keysAt = null
+      ..settledLineY = null
+      ..ready = null;
+    _drive.removeListener(_wake);
+    _drive.focus.removeListener(_onFocus);
     _host.dismissed.removeListener(_onDismiss);
     widget.atEase.removeListener(_wake);
     widget.linePresence.removeListener(_wake);
     widget.clock.removeListener(_onClock);
     InkPrograms.instance.state.removeListener(_onPrograms);
     _sleep();
+    _relay?.cancel();
     _feed?.dispose();
     _renderer?.dispose();
     _builder?.dispose();
@@ -432,7 +477,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     final state = widget.state;
     final plan = _host.plan;
     if (state == null || plan == null || _size.isEmpty) return;
-    if (!_controller.focusOffered || InkPrograms.instance.state.value == InkProgramsState.unavailable) return;
+    if (!_drive.offered || InkPrograms.instance.state.value == InkProgramsState.unavailable) return;
     final wide = math.max(plan.focusCover.width, math.min(_size.shortestSide, _size.height * .62));
     final px = focusCoverDecodeWidth(wide, _dpr);
     final cover = state.track.coverArt;
@@ -468,6 +513,18 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
         scale;
     final key = (state.songKey, sheet, width, size);
     if (key == _laidFor) return;
+    final before = _laidFor;
+    if (_active && before is (String, LyricSheet?, double, double) && before.$1 == state.songKey && before.$2 == sheet) {
+      // (the window is being resized: the lines keep their rows until it holds still)
+      if (_size != _laidSize) {
+        _laidSize = _size;
+        _relay?.cancel();
+        _relay = Timer(_relayAfter, _wake);
+        return;
+      }
+      if (_relay?.isActive ?? false) return;
+    }
+    _laidSize = _size;
     _laidFor = key;
     final rows = sheet == null || !sheet.isSynced
         ? const <LyricRow>[]
@@ -475,7 +532,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
             for (final r in sheet.rows)
               if (r.startMs != null && r.text.trim().isNotEmpty) r,
           ];
-    final type = _type = InkLyricType(size, fallback: focusInkFontFallback);
+    final type = _relaidType = InkLyricType(size, fallback: focusInkFontFallback);
     if (rows.isEmpty) {
       // (while they load, the song before keeps its lines leaving; nothing takes their place yet)
       _pendingLyrics = null;
@@ -492,7 +549,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     );
   }
 
-  void _askGlyphs(FocusTrackLyrics lyrics, FocusLineRange regular, FocusLineRange bold) {
+  void _askGlyphs(FocusTrackLyrics lyrics, FocusLineRange regular, FocusLineRange bold, {InkLyricType? type}) {
     if (_building || lyrics.lineCount == 0) return;
     final light = (_incoming ?? _art)!.reading.palette.dark;
     final key = (identityHashCode(lyrics), light, _dpr);
@@ -502,7 +559,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
       _glyphsFailed = false;
       _builder = InkAtlasBuilder(
         lines: [for (final l in lyrics.layouts) InkAtlasLine(l.rows, l.metric.heightDp)],
-        type: _type!,
+        type: type ?? _type!,
         width: lyrics.columnWidthDp,
         devicePixelRatio: _dpr,
         lightType: light,
@@ -524,6 +581,12 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
       if (key == _builderFor) _glyphsFailed = true;
     }
     _building = false;
+    final relaid = mounted && key == _builderFor && identical(lyrics, _relaid);
+    if (relaid) {
+      _relaid = null;
+      _lyrics = lyrics;
+      _type = _relaidType;
+    }
     if (made == null || !mounted || key != _builderFor) {
       made?.dispose();
       if (mounted) _wake();
@@ -541,7 +604,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     _atlasRegular = regular;
   }
 
-  bool get _asked => _controller.stage == NowPlayingStage.immersive;
+  bool get _asked => _drive.asked;
 
   bool get _active => _handoff.e > 0 || _handoff.active;
 
@@ -581,7 +644,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
 
   /// The app opened Focus by itself, on its old field: the ink comes in over it once it stands.
   void _onFocus() {
-    if (_asked && !_active && _controller.focus.value >= 0.999) _wake();
+    if (_asked && !_active && _drive.focus.value >= 0.999) _wake();
   }
 
   void _onDismiss() {
@@ -659,6 +722,11 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     _poolIn = 0;
     _chrome = 0;
     _lastLines = const [];
+    _lift.clear();
+    _lineNow = null;
+    _lastList = double.nan;
+    _relay?.cancel();
+    _relaid = null;
     _frame = null;
     _coverNow = Rect.zero;
     _setAtlas(null, null, FocusLineRange.empty);
@@ -705,7 +773,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
         return null;
       }
       // At once from the resting player; once the app's own Focus has opened, not before that stands.
-      if (!first && host.route == FocusInkRoute.app && _controller.focus.value < 0.999) return null;
+      if (!first && host.route == FocusInkRoute.app && _drive.focus.value < 0.999) return null;
       if (_pendingArt != null) _takeArt();
       host.route = first || host.route == FocusInkRoute.ink ? FocusInkRoute.ink : FocusInkRoute.app;
       _everDrew = true;
@@ -721,7 +789,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     _chrome = plan.twoColumn
         ? en.chrome
         : focusChromeStep(_chrome, dt, e: e, inward: _handoff.inward, reduced: reduced);
-    if (host.route == FocusInkRoute.app && e >= 0.999 && _controller.focus.value >= 0.999) {
+    if (host.route == FocusInkRoute.app && e >= 0.999 && _drive.focus.value >= 0.999) {
       host.route = FocusInkRoute.ink;
     }
     if (_host.route == FocusInkRoute.ink) {
@@ -790,7 +858,15 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     if (!_change.lingerOn) _lingering = null;
     if (_change.typeTurn >= 1) _turnsFrom = null;
     final target = art.reading.palette;
-    WindowButtons.over(dark: e >= 0.5 && _host.dismissed.value < 0.3 ? target.dark : null);
+    // (without lyrics the cover runs to the window's top right, under the buttons)
+    final overCover = plan.solo != null && widget.linePresence.value < 0.5;
+    WindowButtons.over(
+      dark: e < 0.5 || _host.dismissed.value >= 0.3
+          ? null
+          : overCover && art.hasCover
+          ? art.reading.topLuminance < _darkCoverTop
+          : target.dark,
+    );
     final turn = _turnsFrom == null ? 1.0 : _change.typeTurn;
     final title = _turnsFrom == null ? target.title : _mix(_turnsFrom!.$1, target.title, turn);
     final dim = _turnsFrom == null ? target.dim : _mix(_turnsFrom!.$2, target.dim, turn);
@@ -879,7 +955,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
 
     final absent = 1 - laid;
     final inApp = host.route == FocusInkRoute.app;
-    final rest = _list(inApp ? plan.focusCover : plan.restCover);
+    final rest = _list(inApp ? plan.appCover ?? plan.focusCover : plan.restCover);
     final solo = plan.solo;
     final floatAt = absent <= 0.001 ? null : (solo?.cover ?? _list(plan.focusCover));
     final full = floatAt != null
@@ -1010,7 +1086,39 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
       if (_ix.reducedFade < 1) own = [for (final l in own) l.copyWith(entryOp: l.entryOp * _ix.reducedFade)];
       if (swapIn) own = _swap.inLines(own, travel);
       own = focusWholeLines(own, lyrics.metrics, drawFrame, controlsShown);
+      final line = lyrics.lineAt(songAt);
+      if (line != _lineNow) {
+        _lineNow = line;
+        host.onLine?.call();
+      }
     }
+    var lifting = false;
+    final hover = host.hoverLine;
+    if (hover != null) _lift.putIfAbsent(hover, () => 0);
+    for (final at in [..._lift.keys]) {
+      final to = at == hover ? 1.0 : 0.0;
+      final k = _lift[at]! + (to - _lift[at]!) * (reduced ? 1 : chase(dt, _hoverGlide));
+      final settled = (to - k).abs() < 0.01;
+      lifting |= !settled;
+      if (settled && to == 0) {
+        _lift.remove(at);
+      } else {
+        _lift[at] = settled ? to : k;
+      }
+    }
+    if (_lift.isNotEmpty) {
+      // (away from the pool's colour, not into it)
+      own = [
+        for (final l in own)
+          if (_lift[l.index] case final k? when l.rel != 0)
+            l.copyWith(tone: l.tone + (_hoverTone - l.tone) * k)
+          else
+            l,
+      ];
+    }
+    final listShown = host.listShown.value;
+    final listMoving = listShown != _lastList;
+    _lastList = listShown;
     final old = _swap.old;
     final sameColumn = old != null && (old.columnWidthDp.isNaN || (old.columnWidthDp - frame.lyricWidth).abs() < 0.5);
     final leaving = old != null && sameColumn && _swap.leaving && _oldAtlas != null
@@ -1052,7 +1160,17 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
           atlas != null &&
           (identityHashCode(lyrics), light, _dpr) == _builderFor &&
           atlas.holds((first: win.first, last: win.last), (first: bold.first, last: bold.last));
-      if (!holds && !_glyphsFailed) {
+      final relaid = _relaid;
+      if (relaid != null) {
+        final at = math.max(relaid.lineAt(songAt), 0);
+        final last = relaid.lineCount - 1;
+        _askGlyphs(
+          relaid,
+          FocusLineRange(math.max(at - frame.history - 2, 0), math.min(at + _linesBelow + 8, last)),
+          FocusLineRange(math.max(at - 1, 0), math.min(at + 3, last)),
+          type: _relaidType,
+        );
+      } else if (!holds && !_glyphsFailed) {
         _askGlyphs(
           lyrics,
           FocusLineRange(math.max(win.first - 2, 0), math.min(win.last + 8, count - 1)),
@@ -1084,6 +1202,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     final moving =
         stageMoving ||
         _change.on ||
+        lifting ||
         _poolIn < 1 ||
         _ix.active ||
         _ix.seek != null ||
@@ -1098,20 +1217,21 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
         _roomEase != easeTarget ||
         _roomOver != overTarget ||
         own.any((l) => l.entry > 0 || (l.rel == 0 && l.cur < 0.999) || (l.exitOn && l.soak < 0.5));
-    final gap = moving || controlsMoving ? 0 : focusDrawGapNs(level, pace, moving: false);
+    final gap = moving || controlsMoving || listMoving ? 0 : focusDrawGapNs(level, pace, moving: false);
     final period = focusPoolPeriodNs(level, pace);
     final poolDue = now - _lastPool >= period || !poolReady;
     final backgroundDue = _background.due(now);
     final owed = renderer.owesBackground && backgroundDue;
-    final due = now - _lastDraw >= gap || owed || swapped;
+    final due = now - _lastDraw >= gap || owed || swapped || _resized;
     if (due) {
       _lastDraw = now;
+      _resized = false;
       if (poolDue) _lastPool = now;
       final (sx, sy) = _poolSeed ??= focusPoolSeed(art.coverKey);
       final a = _change.on ? (_oldArt ?? art) : art;
       final b = _change.on ? (_incoming ?? art) : art;
       final inks = _shown!;
-      final ground = _textGround(plan, geo, target.dim, laid, controlsShown, turn);
+      final ground = _textGround(plan, geo, target.dim, laid, controlsShown, turn, listShown);
       final impulses = InkImpulses(places: Float32List(24), speeds: Float32List(24), carry: Float32List(24));
       if (!reduced) _ix.fill(impulses.places, impulses.speeds, impulses.carry);
       InkCoverSampling sampling(FocusCoverArt of) {
@@ -1196,7 +1316,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
           wholePhrases: drawFrame.wholePhraseEntry,
           topGone: drawFrame.topGone.isNaN ? null : drawFrame.topGone,
         ),
-        lyricsAlpha: en.outward ? handover.lyricsOwned : 1,
+        lyricsAlpha: (en.outward ? handover.lyricsOwned : 1) * (1 - listShown),
         stirs: [
           for (final s in focusEntryStirs(
             lyrics != null && !reduced
@@ -1224,7 +1344,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
             : null,
         text: ground,
         like: _likeT.isNaN ? null : InkLike(at: _likeAt, seconds: _likeT, still: _likeStill),
-        statusBar: MediaQuery.paddingOf(context).top > 0,
+        statusBar: _host.statusBar && MediaQuery.paddingOf(context).top > 0,
         coverTopLuminance: art.reading.topLuminance,
       );
       final drew = renderer.prepare(
@@ -1311,11 +1431,19 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     final now = _lyrics;
     if (next != null && next.key == song) {
       if (identical(next, now)) return;
-      if (now?.key != next.key) leave(now, next.key);
+      if (now?.key != next.key) {
+        leave(now, next.key);
+      } else if (e > 1e-3 && _atlas != null && identical(_atlasLyrics, now)) {
+        _relaid = next;
+        return;
+      }
+      _relaid = null;
+      _type = _relaidType;
       _lyrics = next;
     } else if (now != null && now.key != song) {
       leave(now, song);
       _lyrics = null;
+      _relaid = null;
     }
   }
 
@@ -1428,6 +1556,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     double laid,
     double controlsShown,
     double turned,
+    double listShown,
   ) {
     final solo = plan.solo;
     final absent = 1 - laid;
@@ -1437,19 +1566,36 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     final about = _about;
     final facts = _host.aboutInk.value;
     final spine = _spine.value;
+    // The app's list over the ink: the paper comes up under the whole of it, beside the cover by its own block, over the
+    // title in the one column.
+    final list = listShown <= 0 ? null : _host.listAt;
+    final beside = plan.twoColumn;
     final g = focusTextGround(
       left: left,
-      top: plan.title.top,
+      top: list == null || beside ? plan.title.top : plan.title.top + (list.top - plan.title.top) * listShown,
       bottom: plan.title.bottom,
-      width: math.min(plan.titleInk, plan.title.width),
+      width: lerpDouble(
+        math.min(plan.titleInk, plan.title.width),
+        plan.lyricWidth,
+        list == null || beside ? 0 : listShown,
+      )!,
       about: about == null || facts == null ? null : (top: about[3] - facts.height, width: facts.width),
       aboutShown: facts == null ? 0 : _host.aboutShown.value,
       windowWidth: _size.width,
       shown: (solo?.shown(absent) ?? 1) * turned,
       ink: ink,
-      aside: spine == null ? null : focusSpineInk(spine, _host.spineInk.value),
-      asideShown: spine == null || _host.spineInk.value <= 0 ? 0 : laid * turned,
-      times: (top: plan.controls.top, width: plan.title.width),
+      aside: list != null && beside
+          ? [list.left, list.top, list.right, list.bottom]
+          : spine == null
+          ? null
+          : focusSpineInk(spine, _host.spineInk.value),
+      asideShown: list != null && beside
+          ? listShown
+          : spine == null || _host.spineInk.value <= 0
+          ? 0
+          : laid * turned * (1 - listShown),
+      // (no room for controls: they are elsewhere, their times too)
+      times: plan.controls.height <= 0 ? null : (top: plan.controls.top, width: plan.title.width),
       timesShown: controlsShown,
       beside: solo == null ? 0 : absent,
     );
@@ -1481,6 +1627,16 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
   double? _listCentre() {
     final y = widget.signal.currentLineRootY;
     return y == null ? null : _toStage(Offset(0, y))?.dy;
+  }
+
+  double? _settledLineY() {
+    final frame = _frame;
+    final lyrics = _lyrics;
+    if (frame == null || lyrics == null || lyrics.lineCount == 0) return null;
+    final at = lyrics.lineAt(_clock.songSec);
+    if (at < 0) return null;
+    final y = focusSeekSettled(lyrics, lyrics.metrics, frame, at, controlsShown: _host.controlsShown())[at];
+    return y == null || !y.isFinite ? null : y + lyrics.metrics[at].heightDp / 2;
   }
 
   // ---- taps --------------------------------------------------------------------------------------------------------
@@ -1528,8 +1684,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
       builder: (context, constraints) {
         final size = constraints.biggest;
         if (size != _size) {
-          _size = size;
-          _handoff.relayout();
+          _resizeTo(size);
           WidgetsBinding.instance.addPostFrameCallback((_) => _wake());
         }
         final renderer = _renderer;
@@ -1565,3 +1720,13 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
 /// A track change's colour glide (s).
 const double _paletteGlide = FocusInkParams.trPal;
 const double _keysGlide = 0.05;
+
+/// A line under the mouse: how fast it stands out (s), and its tone there, past the ink's own.
+const double _hoverGlide = 0.06;
+const double _hoverTone = -0.35;
+
+/// A cover this dark at its top takes light window buttons.
+const double _darkCoverTop = 0.18;
+
+/// The lines are laid out anew once the window has held its size this long.
+const Duration _relayAfter = Duration(milliseconds: 160);

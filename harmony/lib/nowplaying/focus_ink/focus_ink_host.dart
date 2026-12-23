@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import '../overlay_controller.dart';
+import 'focus_ink_drive.dart';
 import 'ink_color.dart';
 import 'interact.dart';
 import 'key_inks.dart';
@@ -19,11 +20,13 @@ class FocusInkPlan {
     required this.restCover,
     required this.focusCover,
     this.easeCover,
+    this.appCover,
     required this.lyricLeft,
     required this.lyricWidth,
     this.typeColumn = double.nan,
     required this.lyricsTop,
     required this.lyricsBottom,
+    this.easeLyricsBottom,
     required this.controls,
     required this.title,
     this.titleSink = 0,
@@ -41,12 +44,18 @@ class FocusInkPlan {
   /// The cover once the controls have stepped away, where it grows into their room.
   final Rect? easeCover;
 
+  /// Where the app's own Focus has the cover, if elsewhere: the ink starts there when it comes in over that.
+  final Rect? appCover;
+
   /// The lyric column; [typeColumn] is the width its type size goes by, where that is another.
   final double lyricLeft;
   final double lyricWidth;
   final double typeColumn;
   final double lyricsTop;
   final double lyricsBottom;
+
+  /// The column's foot once the controls have stepped away, where the lines go on into their room.
+  final double? easeLyricsBottom;
 
   /// The transport and the artist with the title.
   final Rect controls;
@@ -65,16 +74,18 @@ class FocusInkPlan {
   /// This, with the controls [ease] of the way gone.
   FocusInkPlan eased(double ease) {
     final to = easeCover;
-    if (ease <= 0 || (to == null && titleSink == 0)) return this;
+    final foot = easeLyricsBottom;
+    if (ease <= 0 || (to == null && titleSink == 0 && foot == null)) return this;
     return FocusInkPlan(
       twoColumn: twoColumn,
       restCover: restCover,
       focusCover: to == null ? focusCover : Rect.lerp(focusCover, to, ease)!,
+      appCover: appCover,
       lyricLeft: lyricLeft,
       lyricWidth: lyricWidth,
       typeColumn: typeColumn,
       lyricsTop: lyricsTop,
-      lyricsBottom: lyricsBottom,
+      lyricsBottom: foot == null ? lyricsBottom : lerpDouble(lyricsBottom, foot, ease)!,
       controls: controls,
       title: title.shift(Offset(0, titleSink * ease)),
       titleInk: titleInk,
@@ -97,6 +108,8 @@ class FocusInkPlan {
       other.controls == controls &&
       other.title == title &&
       other.easeCover == easeCover &&
+      other.appCover == appCover &&
+      other.easeLyricsBottom == easeLyricsBottom &&
       other.titleSink == titleSink &&
       other.titleInk == titleInk &&
       other.about == about &&
@@ -131,30 +144,20 @@ enum FocusInkRoute {
 /// The channel between Now Playing and its ink stage: the layouts say where things are, the stage says how far it
 /// is and what it paints. Whatever the stage paints, the app's own widget is kept for taps and screen readers, unseen.
 class FocusInkHost {
-  FocusInkHost(this.controller) {
-    controller.focus.animation.addListener(_follow);
-    for (final a in _dismissing) {
+  FocusInkHost(this.drive) {
+    drive.focus.addListener(_follow);
+    for (final a in drive.dismissing) {
       a.addListener(_dismiss);
     }
     _follow();
   }
 
-  final NowPlayingOverlayController controller;
-
-  List<Listenable> get _dismissing => [
-    controller.dragDy.animation,
-    controller.dragDx.animation,
-    controller.open.animation,
-  ];
+  final FocusInkDrive drive;
 
   /// How far the player is pulled down or leaving: the ink fades with it, and the app's own cover flies on.
   final ValueNotifier<double> dismissed = ValueNotifier(0);
 
-  void _dismiss() {
-    dismissed.value = controller.expanded
-        ? math.max(controller.dismissFraction, controller.panelDismissFraction)
-        : math.max(dismissed.value, 1 - controller.open.value.clamp(0.0, 1.0));
-  }
+  void _dismiss() => dismissed.value = drive.dismissedAfter(dismissed.value);
 
   FocusInkPlan? _plan;
   FocusInkPlan? get plan => _plan;
@@ -164,6 +167,10 @@ class FocusInkHost {
     // (a layout says so while it is being built)
     scheduleMicrotask(wake);
   }
+
+  /// The plan of a window of another size, for a stage that fills the window: it is drawn for the new size in the very
+  /// frame that first shows it.
+  FocusInkPlan? Function(Size size)? planFor;
 
   /// How far Focus is, for the layouts: 0 the resting player, 1 Focus.
   final ValueNotifier<double> pose = ValueNotifier(0);
@@ -214,7 +221,7 @@ class FocusInkHost {
   }
 
   void _follow() {
-    final app = controller.focus.value.clamp(0.0, 1.0);
+    final app = drive.focus.value.clamp(0.0, 1.0);
     if (_leaving && app <= 0.001) {
       _leaving = false;
       _route = FocusInkRoute.app;
@@ -241,6 +248,27 @@ class FocusInkHost {
   /// Focus stands in.
   double get inkPose => math.min(pose.value, stage.value);
 
+  /// How much of the app's own lyric list stands in for the ink's lines (a translation, reading on, picking lines).
+  final ValueNotifier<double> listShown = ValueNotifier(0);
+
+  /// Where that list stands: the paper comes up under it.
+  Rect? listAt;
+
+  /// The ink line under the mouse.
+  int? hoverLine;
+
+  /// Where the middle of the line being sung comes to rest. Set by the stage.
+  double? Function()? settledLineY;
+
+  /// Everything the way in needs is there: it can start on the ink. Set by the stage.
+  bool Function()? ready;
+
+  /// The song moved on to another line.
+  VoidCallback? onLine;
+
+  /// The system draws its status bar over the stage. (A desktop window has only its own buttons there.)
+  bool statusBar = true;
+
   /// How much of the transport shows.
   double Function() controlsShown = () => 1;
 
@@ -266,8 +294,8 @@ class FocusInkHost {
   bool get settled => poolActive.value && stage.value >= 0.999;
 
   void dispose() {
-    controller.focus.animation.removeListener(_follow);
-    for (final a in _dismissing) {
+    drive.focus.removeListener(_follow);
+    for (final a in drive.dismissing) {
       a.removeListener(_dismiss);
     }
     onWake = null;
@@ -286,6 +314,7 @@ class FocusInkHost {
       spineInk,
       aboutInk,
       aboutShown,
+      listShown,
     ]) {
       n.dispose();
     }

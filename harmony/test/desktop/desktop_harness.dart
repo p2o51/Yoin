@@ -198,12 +198,13 @@ Future<DesktopApp> pumpDesktopApp(
   Future<void> Function()? onSwitchPrepare,
   Map<String, Lyrics?>? lyrics,
   List<Override> overrides = const [],
+  double dpr = 2,
 }) async {
   DesktopHistory.instance.reset();
   HomeViewModel.clearProcessCache();
   HomeScreen.resetProcessState();
-  tester.view.physicalSize = size * 2;
-  tester.view.devicePixelRatio = 2;
+  tester.view.physicalSize = size * dpr;
+  tester.view.devicePixelRatio = dpr;
   addTearDown(tester.view.reset);
   final store = InMemoryStore();
   store.values[LyricHighlightStore.introSeenKey] = '1';

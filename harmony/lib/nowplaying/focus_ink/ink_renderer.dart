@@ -133,6 +133,9 @@ class FocusInkRenderer extends ChangeNotifier {
   InkImage? _blank;
 
   InkFrame? _frame;
+
+  /// The size of the frame that is up.
+  Size? get drawnSize => _frame?.size;
   InkTextures? _textures;
   List<_LineJob> _jobs = const [];
   bool _coverDirect = false;

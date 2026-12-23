@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../theme/motion.dart';
@@ -76,6 +77,7 @@ class DesktopShellFrame extends StatefulWidget {
     required this.panel,
     required this.focus,
     required this.bar,
+    this.focusHeld,
     this.captionHeight = 0,
     this.captionButtonsCentre,
     this.captionEndInset = 0,
@@ -117,6 +119,9 @@ class DesktopShellFrame extends StatefulWidget {
   /// and the bar's fade, which its own keys share.
   final Widget Function(BuildContext context, Animation<double> enter, Animation<double> bar) focus;
   final Widget bar;
+
+  /// Focus is still on its way out by its own clock: it stays in sight.
+  final ValueListenable<bool>? focusHeld;
 
   /// The window's caption strip (HarmonyOS 2-in-1 / free window: `yoin/window`), 0 without one.
   final double captionHeight;
@@ -372,15 +377,19 @@ class _DesktopShellFrameState extends State<DesktopShellFrame> with TickerProvid
                       ),
                   ],
                 ),
-                // Full-window Focus over the rooms, on the standard spring.
+                // Full-window Focus over the rooms, on the standard spring. Closed it is out of sight, but there: what its
+                // next opening needs is at hand.
                 AnimatedBuilder(
-                  animation: _focus.animation,
+                  animation: Listenable.merge([_focus.animation, widget.focusHeld]),
                   builder: (context, child) {
                     final f = _focus.value.clamp(0.0, 1.0);
-                    if (f <= 0.001 && !widget.focusOpen) return const SizedBox.shrink();
-                    return IgnorePointer(
-                      ignoring: !widget.focusOpen,
-                      child: child,
+                    final gone = f <= 0.001 && !widget.focusOpen && !(widget.focusHeld?.value ?? false);
+                    return Offstage(
+                      offstage: gone,
+                      child: ExcludeFocus(
+                        excluding: !widget.focusOpen,
+                        child: IgnorePointer(ignoring: !widget.focusOpen, child: child),
+                      ),
                     );
                   },
                   child: widget.focus(context, _focus.animation, _barAlpha.animation),

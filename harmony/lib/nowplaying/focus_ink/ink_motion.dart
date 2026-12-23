@@ -167,6 +167,7 @@ class FocusLineState {
     double? arrival,
     double? entryOp,
     double? edge,
+    double? tone,
     int? set,
   }) => FocusLineState(
     index: index ?? this.index,
@@ -183,7 +184,7 @@ class FocusLineState {
     advY: advY ?? this.advY,
     exitOn: exitOn ?? this.exitOn,
     trackEntry: trackEntry ?? this.trackEntry,
-    tone: tone,
+    tone: tone ?? this.tone,
     pos: pos,
     moving: moving ?? this.moving,
     stirStrength: stirStrength ?? this.stirStrength,

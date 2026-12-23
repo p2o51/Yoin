@@ -85,8 +85,8 @@ class FocusInkOverlay extends ConsumerWidget {
                 width: strip[2],
                 height: strip[3],
                 child: _Shown(
-                  of: [host.stage, linePresence],
-                  alpha: () => _last(host) * (upright ? 1 : linePresence.value.clamp(0.0, 1.0)),
+                  of: [host.stage, linePresence, host.listShown],
+                  alpha: () => _last(host) * (1 - host.listShown.value) * (upright ? 1 : linePresence.value.clamp(0.0, 1.0)),
                   child: FocusInkTint(
                     host: host,
                     child: _Spine(host: host, items: items, songKey: playing.songKey, length: strip[3]),

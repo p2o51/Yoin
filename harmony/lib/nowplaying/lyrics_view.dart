@@ -157,7 +157,16 @@ class LyricsView extends StatelessWidget {
     this.footFade = 0,
     this.emptyKeys,
     this.emptyKeysReserve = 0,
+    this.scroll,
+    this.seatAt,
   });
+
+  /// Full list: its scroll position, where something else moves it too (a wheel over Focus's ink).
+  final ScrollController? scroll;
+
+  /// Full list: where the followed line's middle sits, from the list's top, where another layout says so; null: the
+  /// list's own seat.
+  final double? Function()? seatAt;
 
   /// Full list: a right click on line [index] at [position] (global). The desktop shell's line menu.
   final void Function(int index, Offset position)? onLineMenu;
@@ -283,6 +292,8 @@ class LyricsView extends StatelessWidget {
         onSelectLimit: onSelectLimit,
         selectCaption: selectCaption,
         footFade: footFade,
+        scroll: mode == LyricsListMode.full ? scroll : null,
+        seatAt: seatAt,
       ),
     };
   }
@@ -317,7 +328,12 @@ class _LyricsList extends StatefulWidget {
     this.onSelectLimit,
     this.selectCaption = true,
     this.footFade = 0,
+    this.scroll,
+    this.seatAt,
   });
+
+  final ScrollController? scroll;
+  final double? Function()? seatAt;
 
   /// See [LyricsView].
   final void Function(int index, Offset position)? onLineMenu;
@@ -352,7 +368,7 @@ class _LyricsList extends StatefulWidget {
 }
 
 class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin {
-  final ScrollController _scroll = ScrollController();
+  late final ScrollController _scroll = widget.scroll ?? ScrollController();
   late final AnimationController _glide = AnimationController.unbounded(vsync: this)
     ..addListener(_onGlide)
     ..addStatusListener(_onGlideStatus);
@@ -542,7 +558,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
     _upNextLinesAlpha.dispose();
     _upNextRise.dispose();
     _currentBlock.dispose();
-    _scroll.dispose();
+    if (widget.scroll == null) _scroll.dispose();
     super.dispose();
   }
 
@@ -679,7 +695,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
     var fraction = ((screenH * LyricsPaneMetrics.screenPull - widget.windowTop - fade) / band).clamp(0.2, 0.5);
     fraction = (fraction * 50).round() / 50;
     final rowH = _rowHeight(row) ?? 0;
-    final rowTop = (fade + band * fraction - rowH / 2).clamp(fade, math.max(fade, fade + band - rowH));
+    final rowTop = ((widget.seatAt?.call() ?? fade + band * fraction) - rowH / 2).clamp(fade, math.max(fade, fade + band - rowH));
     // [top] is measured inside the list's top padding: a scroll offset of s
     // puts it at contentPad + top - s in the window (Android's scrollToItem
     // offset is from the content padding too), so the seat lands on [rowTop].
