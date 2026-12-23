@@ -8,7 +8,7 @@
     <string name="inbox_add_pick_audio">选音频文件</string>
     <string name="inbox_add_back">返回</string>
     <string name="inbox_add_text_quoted">「%1$s」</string>
-    <string name="inbox_add_text_none">没找到歌曲</string>
+    <string name="inbox_add_text_none">未找到歌曲</string>
     <string name="inbox_add_reading_picture">正在识别图片</string>
     <string name="inbox_add_barcode_title">专辑条码</string>
     <string name="inbox_add_take_again">重新拍照</string>
@@ -18,7 +18,7 @@
     <string name="inbox_file_identify">识别</string>
     <string name="inbox_file_identifying">正在识别…</string>
     <string name="inbox_file_identified">已识别</string>
-    <string name="inbox_file_no_match">没有认出这首歌</string>
+    <string name="inbox_file_no_match">未能识别这首歌</string>
     <string name="inbox_file_offline">无法连接，请重试。</string>
     <string name="inbox_file_failed">无法读取这个文件</string>
 </resources>

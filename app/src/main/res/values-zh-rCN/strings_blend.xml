@@ -82,7 +82,7 @@
     <string name="blend_picker_spotify_unsupported">暂不支持 Spotify（受 Spotify 客户端播放限制）</string>
     <string name="blend_picker_no_accounts">请先连接 Apple Music 或 Navidrome 账号后再添加音乐。</string>
     <string name="blend_picker_empty_playlists">此账号下暂无歌单。</string>
-    <string name="blend_picker_empty_songs">暂无歌曲，试试按歌名或艺人搜索。</string>
+    <string name="blend_picker_empty_songs">暂无歌曲，试试按歌名或艺术家搜索。</string>
     <string name="blend_picker_load_error">无法从此账号加载内容。</string>
     <string name="blend_picker_retry">重试</string>
     <string name="blend_picker_add_cd">加入 Blend</string>
@@ -95,5 +95,5 @@
     <string name="blend_provider_apple_music">Apple Music</string>
     <string name="blend_provider_subsonic">Navidrome</string>
     <string name="blend_provider_spotify">Spotify</string>
-    <string name="blend_unknown_artist">未知艺人</string>
+    <string name="blend_unknown_artist">未知艺术家</string>
 </resources>

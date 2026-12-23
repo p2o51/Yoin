@@ -9,7 +9,7 @@
         <item quantity="other">%d 周年</item>
     </plurals>
     <string name="echoes_kind_note">笔记</string>
-    <string name="echoes_kind_review">乐评</string>
+    <string name="echoes_kind_review">评论</string>
     <string name="echoes_kind_rating">打分</string>
     <string name="echoes_released_today">今天发行</string>
     <string name="echoes_listened">这天听了什么</string>
