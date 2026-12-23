@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -134,6 +136,8 @@ internal fun NewNameSheet(
                     true
                 }
                 .imePadding()
+                // A phone on its side has no room for the choice, the cover and a keyboard at once.
+                .then(if (choices.size > 1) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 20.dp + navBottom),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
