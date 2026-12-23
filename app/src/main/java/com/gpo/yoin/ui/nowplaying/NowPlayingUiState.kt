@@ -177,7 +177,7 @@ data class LyricsSearchState(
 data class LyricsSearchProviderUi(
     val providerName: String,
     val results: List<LyricsSearchResultUi> = emptyList(),
-    val errorMessage: String? = null,
+    val errorMessage: UiText? = null,
 )
 
 data class LyricsSearchResultUi(
