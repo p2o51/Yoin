@@ -284,7 +284,7 @@ private fun BoxScope.DemoWidgetList(
         Surface(
             shape = BottomSheetDefaults.ExpandedShape,
             color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().demoSheetFoot(MaterialTheme.colorScheme.surfaceContainer),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(

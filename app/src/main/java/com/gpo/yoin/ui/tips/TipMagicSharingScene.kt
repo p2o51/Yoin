@@ -324,7 +324,8 @@ private fun BoxScope.DemoShareSheet(
                 .fillMaxWidth()
                 .then(if (fullHeight) Modifier.fillMaxSize() else Modifier)
                 .topBarsPadding()
-                .padding(top = SheetTop),
+                .padding(top = SheetTop)
+                .demoSheetFoot(MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
             ShareSheetTop(clearancePx = { 0f }) { content() }
         }

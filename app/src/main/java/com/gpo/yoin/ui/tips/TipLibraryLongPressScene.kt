@@ -189,7 +189,7 @@ private fun BoxScope.DemoEntitySheet(
         Surface(
             shape = BottomSheetDefaults.ExpandedShape,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth().topBarsPadding(),
+            modifier = Modifier.fillMaxWidth().topBarsPadding().demoSheetFoot(MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 BottomSheetDefaults.DragHandle()

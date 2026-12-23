@@ -941,7 +941,12 @@ internal fun BoxScope.DemoSongSheet(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             // M3's modal sheet stops under the status bar.
             // M3's widest, for a screen wider than a phone.
-            modifier = Modifier.widthIn(max = BottomSheetDefaults.SheetMaxWidth).fillMaxWidth().topBarsPadding().padding(top = SheetTopGap),
+            modifier = Modifier
+                .widthIn(max = BottomSheetDefaults.SheetMaxWidth)
+                .fillMaxWidth()
+                .topBarsPadding()
+                .padding(top = SheetTopGap)
+                .demoSheetFoot(MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 BottomSheetDefaults.DragHandle()
@@ -1018,15 +1023,24 @@ private fun demoSongSheetRecord(rating: Float) = TrackMenuRecord(
     onOpenScrapbook = {},
 )
 
-/** The sheet's list rows for a song, as TrackMenuSheet lists them (Go to album only away from the album). */
+/**
+ * The sheet's list rows for a song of a self-hosted account, as TrackMenuSheet lists them: Add to playlist (among
+ * the quick actions for the playing song), Download, Add to Inbox; then Go to album (only away from the album).
+ */
 @Composable
 internal fun demoSongSheetRows(withGoToAlbum: Boolean, nowPlaying: Boolean = false): List<List<TrackMenuRow>> {
     val addToPlaylist = stringResource(R.string.detail_menu_add_to_playlist)
     val goToAlbum = stringResource(R.string.track_menu_go_to_album)
     val goToArtist = stringResource(R.string.track_menu_go_to_artist)
+    val download = stringResource(R.string.offline_download)
+    val addToInbox = stringResource(R.string.inbox_menu_add)
     return remember(withGoToAlbum, nowPlaying, goToAlbum) {
         listOf(
-            if (nowPlaying) emptyList() else listOf(TrackMenuRow(addToPlaylist, YoinSymbols.Playlist) {}),
+            listOfNotNull(
+                if (nowPlaying) null else TrackMenuRow(addToPlaylist, YoinSymbols.Playlist) {},
+                TrackMenuRow(download, YoinSymbols.Download) {},
+                TrackMenuRow(addToInbox, YoinSymbols.WatchLater) {},
+            ),
             listOfNotNull(
                 if (withGoToAlbum) TrackMenuRow(goToAlbum, YoinSymbols.Album) {} else null,
                 TrackMenuRow(goToArtist, YoinSymbols.Artist) {},

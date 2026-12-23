@@ -38,7 +38,6 @@ import com.gpo.yoin.data.album.AlbumScrapbookNote
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.player.PlayMode
-import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.BarPlaySplitActions
 import com.gpo.yoin.ui.desktop.DesktopBarActions
 import com.gpo.yoin.ui.desktop.DesktopBarTools
@@ -60,7 +59,6 @@ import com.gpo.yoin.ui.detail.AlbumSong
 import com.gpo.yoin.ui.detail.AlbumScrapbookUiState
 import com.gpo.yoin.ui.detail.LocalAlbumDesktopDemo
 import com.gpo.yoin.ui.detail.TrackMenuRecord
-import com.gpo.yoin.ui.detail.TrackMenuRow
 import com.gpo.yoin.ui.detail.buildAlbumScrapbook
 import com.gpo.yoin.ui.experience.LocalShellChromeInsets
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
@@ -168,14 +166,13 @@ internal fun DesktopLayoutDemo(playing: Boolean) {
             // The song stays on the sheet while it goes down.
             var shownIndex by remember { mutableIntStateOf(0) }
             if (menuIndex != null) shownIndex = menuIndex
-            val saveToInbox = TrackMenuRow(stringResource(R.string.inbox_menu_add), YoinSymbols.WatchLater) {}
             val song = content.songs[shownIndex.coerceIn(content.songs.indices)]
             DemoSongSheet(
                 open = menuIndex != null,
                 onDismiss = { menuSong = null },
                 track = demoTrack(0, DemoAlbums[DesktopAlbum], covers[DesktopAlbum]).copy(title = song.title),
                 coverUrl = covers[DesktopAlbum],
-                groups = demoSongSheetRows(withGoToAlbum = false).let { (own, elsewhere) -> listOf(own + saveToInbox, elsewhere) },
+                groups = demoSongSheetRows(withGoToAlbum = false),
                 quickActions = demoSongSheetQuickActions(nowPlaying = false),
                 record = TrackMenuRecord(
                     songId = song.id,

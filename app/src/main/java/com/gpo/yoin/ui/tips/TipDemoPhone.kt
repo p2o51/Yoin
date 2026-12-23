@@ -1,6 +1,5 @@
 package com.gpo.yoin.ui.tips
 
-import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,11 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -43,8 +43,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -55,13 +57,13 @@ import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.theme.YoinMotion
+import kotlin.coroutines.CoroutineContext
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.CoroutineContext
-import kotlin.math.roundToInt
 
 /*
  * The tip page's demo phone. Its screen is laid out at a real phone's size
@@ -375,7 +377,12 @@ internal fun DemoPhone(
             val r = with(density) { 14.dp.toPx() } * grow
             val down = finger.press.value
             val primary = colors.primary
+            // A light edge, so the touch reads on a cover of its own colour too.
+            val edge = with(density) { 1.5.dp.toPx() }
+            val halo = colors.surface
+            drawCircle(halo.copy(alpha = 0.45f * a), r * (1f - 0.15f * down) + edge / 2f, c, style = Stroke(width = edge))
             drawCircle(primary.copy(alpha = 0.22f * a), r * (1f - 0.15f * down), c)
+            drawCircle(halo.copy(alpha = 0.7f * a), r * 0.42f * (1f - 0.15f * down) + edge, c)
             drawCircle(primary.copy(alpha = 0.9f * a), r * 0.42f * (1f - 0.15f * down), c)
             val ripple = finger.ripple.value
             if (ripple < 1f) {
@@ -394,6 +401,15 @@ internal fun DemoPhone(
             }
             val ring = finger.ring.value
             if (ring > 0f) {
+                drawArc(
+                    halo.copy(alpha = 0.7f * a),
+                    startAngle = -90f,
+                    sweepAngle = 360f * ring,
+                    useCenter = false,
+                    topLeft = Offset(c.x - r * 1.3f, c.y - r * 1.3f),
+                    size = Size(r * 2.6f, r * 2.6f),
+                    style = Stroke(width = with(density) { 5.dp.toPx() }, cap = StrokeCap.Round),
+                )
                 drawArc(
                     primary.copy(alpha = a),
                     startAngle = -90f,
@@ -483,6 +499,16 @@ internal data object BringIntoViewBoundaryElement : ModifierNodeElement<BringInt
 internal class BringIntoViewBoundaryNode : Modifier.Node(), BringIntoViewModifierNode {
     override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) = Unit
 }
+
+/**
+ * More of a sheet's [color] below its foot, past the phone's edge: a sheet that comes up a little too far on its
+ * spring shows no page under it. M3's own sheet stretches instead (verticalScaleUp).
+ */
+internal fun Modifier.demoSheetFoot(color: Color): Modifier = drawBehind {
+    drawRect(color, topLeft = Offset(0f, size.height - 1f), size = Size(size.width, SheetFoot.toPx()))
+}
+
+private val SheetFoot = 72.dp
 
 private val PhoneWidth = 168.dp
 private val PhoneHeight = 300.dp

@@ -201,6 +201,7 @@ private fun BoxScope.DemoPlaylistSheet(
             color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier
                 .graphicsLayer { translationY = pullPx() }
+                .demoSheetFoot(MaterialTheme.colorScheme.surfaceContainer)
                 .draggable(
                     state = rememberDraggableState { onPull((pullPx() + it).coerceAtLeast(0f)) },
                     orientation = Orientation.Vertical,

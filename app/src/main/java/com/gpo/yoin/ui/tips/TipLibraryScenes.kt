@@ -216,17 +216,16 @@ internal fun DownloadsDemo(playing: Boolean) {
     var downloaded by remember { mutableStateOf(false) }
     val album = DemoAlbums[1]
     val cover = demoCoverUrl(album)
-    val addToPlaylist = stringResource(R.string.detail_menu_add_to_playlist)
     val download = stringResource(R.string.offline_download)
     val remove = stringResource(R.string.offline_remove_download)
     val baseRows = demoSongSheetRows(withGoToAlbum = false)
-    val groups = remember(baseRows, downloaded, download, remove, addToPlaylist) {
+    val groups = remember(baseRows, downloaded, download, remove) {
         val offline = if (downloaded) {
             TrackMenuRow(remove, YoinSymbols.DownloadDone) { downloaded = false }
         } else {
             TrackMenuRow(download, YoinSymbols.Download) { downloaded = true }
         }
-        listOf(listOf(TrackMenuRow(addToPlaylist, YoinSymbols.Playlist) {}, offline)) + baseRows.drop(1)
+        baseRows.map { group -> group.map { row -> if (row.label == download) offline else row } }
     }
     DemoPhone(playing = playing, script = {
         open = false
