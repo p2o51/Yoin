@@ -250,6 +250,16 @@ struct SearchView: View {
             try? await Task.sleep(for: .milliseconds(600))
             scrollPosition.scrollTo(y: 380)
         }
+        #if DEBUG
+        .task {
+            // Screenshots: `-searchThen`, `-searchScrollY` once the first results are in.
+            guard model.searchActive, LaunchConfig.searchThen != nil || LaunchConfig.searchScrollY > 0 else { return }
+            for _ in 0..<100 where model.store.searchPhase != .loaded { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .seconds(1))
+            if LaunchConfig.searchScrollY > 0 { scrollPosition.scrollTo(y: LaunchConfig.searchScrollY) }
+            if let then = LaunchConfig.searchThen { query = then }
+        }
+        #endif
         // Source search once typing pauses (300 ms); a scope change asks again. The ledger is local: its hits
         // land first (Android observeSearch), every account's whatever the scope.
         .task(id: "\(model.store.generation)|\(scope)|\(query)") {
@@ -679,11 +689,14 @@ struct SearchView: View {
         switch model.store.searchMore(kind) {
         case .none: EmptyView()
         case .available, .loading:
-            // The id outermost: each page's foot is a new view, so its onAppear asks for the page after
+            // The id outermost: each page's foot is a new view, so it asks for the page after
             // (an id inside the onAppear left the foot's appearance as it was: only page 2 was read).
             RowSkeleton(scheme: scheme, rows: 2)
                 .transition(.opacity.animation(Yoin.effects))
-                .onAppear { Task { await model.store.loadMoreSearch(kind) } }
+                // Once it scrolls into view: the rows aren't lazy, so its onAppear read every page at once.
+                .onScrollVisibilityChange(threshold: 0.01) { visible in
+                    if visible { Task { await model.store.loadMoreSearch(kind) } }
+                }
                 .id(model.store.search?.offsets[kind])
         case .failed:
             RetryRow(

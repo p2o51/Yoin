@@ -16,6 +16,7 @@ struct AddToPlaylistSheet: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var naming = false
     @State private var name = ""
     @State private var ticks = 0
@@ -34,7 +35,7 @@ struct AddToPlaylistSheet: View {
                 LazyVStack(alignment: .leading, spacing: 0) { items }
                     .animation(Yoin.spatial, value: session.order)
                     .animation(Yoin.spatial, value: session.list)
-                    .animation(Yoin.spatial, value: session.query)
+                    .animation(reduceMotion ? Yoin.effects : Yoin.spatial, value: session.query)
             }
             .scrollDismissesKeyboard(.interactively)
             .contentMargins(.bottom, 24, for: .scrollContent)

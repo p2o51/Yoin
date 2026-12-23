@@ -366,6 +366,15 @@ final class AppModel {
                 guard let p = self?.mockPlayback else { return }
                 PlaylistActions.shared.openMenu(PlaylistEntry(album: p.album, track: p.track), context: .nowPlaying)
             }
+        case "add-to-playlist":
+            // Home with Add to playlist up; `-findPlaylist night` types into its field.
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(2500))
+                guard let self else { return }
+                PlaylistActions.shared.requestAdd([PlaylistEntry(album: mockPlayback.album, track: mockPlayback.track)])
+                try? await Task.sleep(for: .seconds(2))
+                if let find = UserDefaults.standard.string(forKey: "findPlaylist") { PlaylistActions.shared.picker?.query = find }
+            }
         case "idle": isIdle = true
         case "library-idle": isIdle = true; section = .library
         default: break
