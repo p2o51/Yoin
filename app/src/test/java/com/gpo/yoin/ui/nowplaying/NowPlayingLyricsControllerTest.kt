@@ -6,6 +6,7 @@ import com.gpo.yoin.data.model.LyricLine as SourceLyricLine
 import com.gpo.yoin.data.model.Lyrics as SourceLyrics
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.repository.LyricsLoadCoordinator
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.player.PlaybackState
 import com.gpo.yoin.testutil.MainDispatcherRule
@@ -14,13 +15,17 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -319,12 +324,123 @@ class NowPlayingLyricsControllerTest {
         assertTrue(messages.isEmpty())
     }
 
-    private fun controller() = NowPlayingLyricsController(
+    // ── Source order ─────────────────────────────────────────────────────────
+
+    /** Every list of lines and loading flag the screen was given, in order. */
+    private fun shownBy(controller: NowPlayingLyricsController): List<Pair<List<String>, Boolean>> {
+        val shown = mutableListOf<Pair<List<String>, Boolean>>()
+        testScope.launch {
+            controller.uiState.map { state -> state.lyrics.map { it.text } to state.loading }.distinctUntilChanged()
+                .collect { shown += it }
+        }
+        return shown
+    }
+
+    @Test
+    fun should_swapThePlayingSongsLyricsInPlace_when_theSourceOrderChanges() = runTest {
+        lyricsFor(songA, "qq line", "qq")
+        val loader = loader()
+        val controller = controller(loader)
+        controller.startFollowingSourceOrder()
+        controller.onSongChanged(songA.id, songA)
+        advanceUntilIdle()
+        val shown = shownBy(controller)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<YoinRepository.LoadedLyrics?>()
+        coEvery { repository.getLoadedLyrics(songA.id, any(), any(), any(), any(), any()) } coAnswers { gate.await() }
+
+        loader.onSourceOrderChanged { !it.userChosen }
+        advanceUntilIdle()
+        gate.complete(YoinRepository.LoadedLyrics(synced("lrclib line"), "lrclib", "l"))
+        advanceUntilIdle()
+
+        assertEquals(
+            "never blank, never loading",
+            listOf(listOf("qq line") to false, listOf("lrclib line") to false),
+            shown,
+        )
+    }
+
+    @Test
+    fun should_keepTheLyricsOnScreen_when_theNewLookupFails() = runTest {
+        lyricsFor(songA, "qq line", "qq")
+        val loader = loader()
+        val controller = controller(loader)
+        controller.startFollowingSourceOrder()
+        controller.onSongChanged(songA.id, songA)
+        advanceUntilIdle()
+        coEvery { repository.getLoadedLyrics(songA.id, any(), any(), any(), any(), any()) } throws IOException("offline")
+
+        loader.onSourceOrderChanged { true }
+        advanceUntilIdle()
+
+        assertEquals(listOf("qq line"), controller.uiState.first().lyrics.map { it.text })
+        assertFalse(controller.uiState.first().loading)
+    }
+
+    @Test
+    fun should_keepAPick_when_theSourceOrderChanges() = runTest {
+        coEvery { repository.getLoadedLyrics(songA.id, any(), any(), any(), any(), any()) } returns
+            YoinRepository.LoadedLyrics(synced("picked"), "netease", "n", userChosen = true)
+        val loader = loader()
+        val controller = controller(loader)
+        controller.startFollowingSourceOrder()
+        controller.onSongChanged(songA.id, songA)
+        advanceUntilIdle()
+
+        loader.onSourceOrderChanged { !it.userChosen }
+        advanceUntilIdle()
+
+        assertEquals(listOf("picked"), controller.uiState.first().lyrics.map { it.text })
+        coVerify(exactly = 1) { repository.getLoadedLyrics(songA.id, any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun should_openOnTheCachedLyrics_when_aSongFromAnOlderOrderIsLookedUpAgain() = runTest {
+        val gate = CompletableDeferred<YoinRepository.LoadedLyrics?>()
+        coEvery { repository.getLoadedLyrics(songA.id, any(), any(), any(), any(), any()) } coAnswers { gate.await() }
+        val controller = controller(
+            loader(olderOrder = { YoinRepository.LoadedLyrics(synced("qq line"), "qq", "q") }),
+        )
+
+        val opening = testScope.launch { controller.onSongChanged(songA.id, songA) }
+        advanceUntilIdle()
+        assertEquals(listOf("qq line"), controller.uiState.first().lyrics.map { it.text })
+        assertFalse(controller.uiState.first().loading)
+
+        gate.complete(YoinRepository.LoadedLyrics(synced("lrclib line"), "lrclib", "l"))
+        opening.join()
+        assertEquals(listOf("lrclib line"), controller.uiState.first().lyrics.map { it.text })
+    }
+
+    private fun lyricsFor(track: Track, line: String, provider: String) {
+        coEvery { repository.getLoadedLyrics(track.id, any(), any(), any(), any(), any()) } returns
+            YoinRepository.LoadedLyrics(synced(line), provider, "id")
+    }
+
+    private fun loader(olderOrder: suspend (MediaId) -> YoinRepository.LoadedLyrics? = { null }) = LyricsLoadCoordinator(
+        scope = testScope,
+        fetch = { request, askAi ->
+            repository.getLoadedLyrics(
+                request.trackId,
+                request.title,
+                request.artist,
+                request.durationMs,
+                album = request.album,
+                askAi = askAi,
+            )
+        },
+        cachedFromOlderOrder = olderOrder,
+        log = {},
+    )
+
+    private fun controller(loader: LyricsLoadCoordinator? = null) = NowPlayingLyricsController(
         scope = testScope,
         playbackState = playbackState,
         currentSongId = currentSongId,
         repository = repository,
         onMessage = { messages += it },
+        sharedLyricsLoader = loader,
     )
 
     private fun synced(vararg texts: String) = SourceLyrics.Synced(

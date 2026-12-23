@@ -61,6 +61,7 @@
 | `Note` | **`笔记`** / **`手记`** | 带播放时间戳的单曲随手记与手记记录 |
 | `Continue playing`（手表首页、卡片）/ `Play` / `Done` / `Turn the crown to rate` / `Note`（听写一条） / `Accounts` | **`继续播放`** / **`播放`** / **`完成`** / **`转动表冠调分`** / **`说一句`** / **`账号`** | Yoin on Wear OS（[wear.md](../wear.md)，2026-11-30 Claude 暂拟，**待 Rebecca / Argon 定稿**）；手表上的 Memories 仍写 `Memories` |
 | `Volume leveling` | **`音量平衡`** | 设置中控制 Subsonic ReplayGain 的入口 |
+| `Lyrics source order` | **`歌词源顺序`** | `设置 › 智慧辅助 › 歌词` 里可拖动排序的歌词源（QQ 音乐、网易云、LRCLIB）（Claude 暂拟，**待 Rebecca / Argon 定稿**） |
 | `Screen corners` / `Scroll edge` | **`屏幕圆角`** / **`滚动边缘`** | `设置 › 外观` 下的视觉设置 |
 | `Continue On` | **跨设备接力** / **应用接续** / **Handoff** | Android 用「跨设备接力」/ Continue On，HarmonyOS 用「应用接续」，Apple 用「Handoff」 |
 | `Open in Yoin` / `Listen` / `Open` / `Search` | **`在 Yoin 中打开`** / **`收听`** / **`打开`** / **`搜索`** | 分享入口、剪贴板/分享卡片主按钮与账号切换动作（Rebecca 2026-11-24，#388/#420 更新，[open-in-yoin.md](../open-in-yoin.md)） |
