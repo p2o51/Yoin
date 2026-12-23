@@ -19,8 +19,10 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -195,6 +197,35 @@ class YoinRepositoryLyricsNativeNamesTest {
         coVerify(exactly = 0) { geminiService.resolveReleaseNames(any(), any(), any(), any(), any(), any()) }
     }
 
+    @Test
+    fun should_searchUnderEveryKnownNameWithoutAi_when_theQueryIsTheSongsOwn() = runTest {
+        coEvery { metadata.isrc(ferriesWheel) } returns "TWD950519106"
+        releasedByIsrc["TWD950519106"] = TrackNames("摩天輪", "田馥甄")
+        provider.lyricsFor("摩天輪", "田馥甄")
+        val song = LyricsRequest(ferriesWheel, "Ferries wheel", "ヒビ・ティエン", durationMs)
+
+        val found = repository().searchLyrics("Ferries wheel ヒビ・ティエン", song).last().single()
+
+        assertEquals(listOf("摩天輪"), found.candidates.map { it.title })
+        assertEquals(
+            setOf(
+                Query("Ferries wheel ヒビ・ティエン", ""),
+                Query("Ferries wheel", "田馥甄"),
+                Query("摩天輪", "田馥甄"),
+            ),
+            provider.queries.toSet(),
+        )
+        coVerify(exactly = 0) { geminiService.resolveReleaseNames(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun should_searchOnlyTheText_when_theQueryWasEdited() = runTest {
+        repository().searchLyrics("Ferries", song = null).last()
+
+        assertEquals(listOf(Query("Ferries", "")), provider.queries.toList())
+        coVerify(exactly = 0) { metadata.nativeNames(any()) }
+    }
+
     private fun TestScope.repository(): YoinRepository {
         val source = mockk<MusicSource>(relaxed = true)
         every { source.id } returns MediaId.PROVIDER_SPOTIFY
@@ -223,7 +254,7 @@ class YoinRepositoryLyricsNativeNamesTest {
     private class NamedProvider : LyricProvider() {
         override val name: String = "named"
         private val known = mutableSetOf<Pair<String, String>>()
-        val queries = mutableListOf<Query>()
+        val queries = CopyOnWriteArrayList<Query>()
 
         fun lyricsFor(title: String, artist: String) {
             known += title to artist

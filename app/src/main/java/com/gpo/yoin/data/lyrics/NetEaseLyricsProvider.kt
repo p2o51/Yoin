@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.lyrics
 
 import android.util.Log
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +37,10 @@ import okhttp3.Request
  * 自动匹配（[search]）多要几条，交给 [LyricCandidateMatcher] 校验，和 QQ、华为同一套
  * 规则：标题必须对上，艺人能比就必须对上，原版优先于 Live / Remix，伴奏不算。认不出
  * 就返回 null 让下一个 provider 试——网易云的第一条常是翻唱、同名的别人，甚至标题都
- * 不对的歌。手动搜索（[searchMultiple]）保持网易云自己的排序。
+ * 不对的歌。手动搜索怎么排见 [LyricsManualSearch]。
+ *
+ * 「線香花火 ガガガSP」和「线香花火 ガガガSP」的排序不一样，只有后一种把两条对的都排在最前
+ * （YOI-159），所以有繁体字时两种写法都问：自动匹配见 [searchBothSpellings]。
  */
 class NetEaseLyricsProvider(
     private val client: OkHttpClient = defaultClient(),
@@ -50,13 +54,17 @@ class NetEaseLyricsProvider(
 
     private val matcher = LyricCandidateMatcher()
 
+    override val tellsSpellingsApart: Boolean = true
+
     override suspend fun search(title: String, artist: String, durationMs: Long?): SongMatch? =
         withContext(Dispatchers.IO) {
-            val songs = findSongs(title, artist, SEARCH_PAGE_SIZE) ?: return@withContext null
+            val songs = searchBothSpellings(
+                query = "$title $artist",
+                idOf = NetEaseSong::id,
+                isEnough = { songs -> songs.any { matcher.isExact(it.toCandidate(), title, artist) } },
+            ) { findSongs(it, SEARCH_PAGE_SIZE) } ?: return@withContext null
             val picked = matcher.pick(
-                candidates = songs.map {
-                    LyricCandidateMatcher.Candidate(it.title.orEmpty(), it.artists, it.album, it.durationMs)
-                },
+                candidates = songs.map(NetEaseSong::toCandidate),
                 title = title,
                 artist = artist,
                 durationMs = durationMs,
@@ -68,20 +76,23 @@ class NetEaseLyricsProvider(
         title: String,
         artist: String,
         limit: Int,
-    ): List<SongMatch> = withContext(Dispatchers.IO) {
-        if (limit <= 0) return@withContext emptyList()
-        findSongs(title, artist, limit).orEmpty()
-            .take(limit)
-            .map { it.toMatch(fallbackTitle = title, fallbackArtist = artist) }
-    }
+    ): List<SongMatch> = searchSongs(title, artist, limit).map(FoundSong::match)
+
+    override suspend fun searchSongs(title: String, artist: String, limit: Int): List<FoundSong> =
+        withContext(Dispatchers.IO) {
+            if (limit <= 0) return@withContext emptyList()
+            (findSongs("$title $artist".trim(), limit) ?: throw IOException(UNAVAILABLE_MESSAGE))
+                .take(limit)
+                .map { FoundSong(it.toMatch(fallbackTitle = title, fallbackArtist = artist), it.toCandidate()) }
+        }
 
     /**
      * `cloudsearch/pc`，按网易云的原序返回。null = 没答上（网络、非 2xx、解析失败）；
      * 空列表是真实的"搜不到"。没有 id 的条目取不了词，直接跳过。
      */
-    private suspend fun findSongs(title: String, artist: String, pageSize: Int): List<NetEaseSong>? {
+    private suspend fun findSongs(query: String, pageSize: Int): List<NetEaseSong>? {
         val form = FormBody.Builder()
-            .add("s", "$title $artist")
+            .add("s", query)
             .add("type", "1")
             .add("limit", pageSize.toString())
             .add("offset", "0")
@@ -143,6 +154,8 @@ class NetEaseLyricsProvider(
         val album: String?,
         val durationMs: Long? = null,
     ) {
+        fun toCandidate() = LyricCandidateMatcher.Candidate(title.orEmpty(), artists, album, durationMs)
+
         fun toMatch(fallbackTitle: String, fallbackArtist: String): SongMatch = SongMatch(
             songId = id,
             title = title ?: fallbackTitle,
@@ -239,6 +252,7 @@ class NetEaseLyricsProvider(
     companion object {
         private const val TAG = "NetEaseLyricsProvider"
         private const val DEFAULT_BASE_URL = "https://music.163.com"
+        private const val UNAVAILABLE_MESSAGE = "NetEase is unavailable right now"
 
         /** 照网页版的样子带上来源和桌面浏览器 UA，和 Yoin 其他直连网易的请求一样。 */
         private const val REFERER = "https://music.163.com/"

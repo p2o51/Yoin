@@ -4,5 +4,5 @@
     <string name="inbox_playlist_copy">复制到账号</string>
     <string name="inbox_playlist_copy_title">复制到</string>
     <string name="inbox_playlist_episode">电台节目</string>
-    <string name="inbox_playlist_unreadable">暂时读不到这个歌单里的歌</string>
+    <string name="inbox_playlist_unreadable">暂时无法读取此歌单中的歌曲</string>
 </resources>

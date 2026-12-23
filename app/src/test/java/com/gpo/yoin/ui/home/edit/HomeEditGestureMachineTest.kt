@@ -16,6 +16,7 @@ import com.gpo.yoin.shared.home.HomeEditGestureAction.ExitBlank
 import com.gpo.yoin.shared.home.HomeEditGestureAction.LatchPlate
 import com.gpo.yoin.shared.home.HomeEditGestureAction.Lift
 import com.gpo.yoin.shared.home.HomeEditGestureAction.LongPressHaptic
+import com.gpo.yoin.shared.home.HomeEditGestureAction.OpenCardMenu
 import com.gpo.yoin.shared.home.HomeEditGestureAction.OpenPlaceholders
 import com.gpo.yoin.shared.home.HomeEditGestureAction.PinchBy
 import com.gpo.yoin.shared.home.HomeEditGestureAction.PinchEnd
@@ -66,6 +67,7 @@ class HomeEditGestureMachineTest {
     private val size = HomeSize(328f, 420f)
     private val point = HomePoint(100f, 300f)
     private val block = HomeEditHit.Block(section, local, size)
+    private val card = HomeEditHit.Card(section, local)
     private val handle = HomeEditHit.Handle(section, HomePoint(300f, 20f), size)
     private val machine = HomeEditGestureMachine(longPressMs = LongPressMs, slopPx = Slop)
     private val specs = HomeEditSpecs.create(MotionScheme.expressive(), reduced = false)
@@ -217,6 +219,45 @@ class HomeEditGestureMachineTest {
         // In edit mode the secondary button does nothing.
         assertEquals(emptyList<HomeEditGestureAction>(), down(block, editing = true, secondaryClick = true))
         assertEquals(HomeEditGestureState.Idle, machine.state)
+    }
+
+    // ── A card with its own menu ──────────────────────────────────────────
+
+    @Test
+    fun should_openTheCardsMenu_notEdit_when_cardWithMenuHeld() {
+        assertEquals(emptyList<HomeEditGestureAction>(), down(card))
+        // No charge on the way: it announces edit mode.
+        assertEquals(HomeEditTimerAt(HomeEditTimer.LongPress, LongPressMs), machine.pendingTimer)
+
+        // The haptic, the menu, and the rest of the finger: its up is no tap, a move no scroll.
+        assertEquals(listOf(LongPressHaptic, OpenCardMenu(section, local), ConsumeRest), fireNext())
+        assertEquals(HomeEditGestureState.Done, machine.state)
+        assertEquals(emptyList<HomeEditGestureAction>(), moveBy(0f, 200f, t = LongPressMs + 10L))
+        assertEquals(emptyList<HomeEditGestureAction>(), machine.handle(Up(LongPressMs + 20L)))
+        assertEquals(HomeEditGestureState.Idle, machine.state)
+    }
+
+    @Test
+    fun should_letTapScrollAndFlingThrough_when_onACardWithMenu() {
+        down(card)
+        assertEquals(listOf(Abandon), machine.handle(Up(150L)))
+
+        down(card)
+        assertEquals(listOf(Abandon), moveBy(Slop + 1f, 0f))
+        assertNull(machine.pendingTimer)
+
+        assertEquals(emptyList<HomeEditGestureAction>(), down(card, fling = true))
+        assertEquals(HomeEditGestureState.Idle, machine.state)
+    }
+
+    @Test
+    fun should_openTheCardsMenu_when_mouseSecondaryPressOnIt() {
+        assertEquals(listOf(OpenCardMenu(section, local), ConsumeRest), down(card, secondaryClick = true))
+        assertEquals(HomeEditGestureState.Done, machine.state)
+        // The next press starts clean.
+        machine.handle(Up(80L))
+        down(block)
+        assertEquals(HomeEditTimer.HalfT, machine.pendingTimer!!.kind)
     }
 
     // ── Edit mode ─────────────────────────────────────────────────────────

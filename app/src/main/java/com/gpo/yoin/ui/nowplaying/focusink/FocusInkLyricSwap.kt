@@ -142,8 +142,8 @@ internal class FocusLyricSwap {
  * side taking every slot — the leaving block keeps at least half of [max] while the coming one is in.
  */
 internal fun focusSwapLines(own: List<FocusLineState>, leaving: List<FocusLineState>, max: Int): List<FocusLineState> {
-    val shown = own.filter { it.opacityIn * it.entryOp > 1e-4f }
-    val gone = leaving.filter { it.opacityIn * it.entryOp > 1e-4f }
+    val shown = own.filter { it.shown > 1e-4f }
+    val gone = leaving.filter { it.shown > 1e-4f }
     if (gone.isEmpty()) return shown.take(max)
     val keepLeaving = gone.take(maxOf(max / 2, max - shown.size))
     return keepLeaving + shown.take(max - keepLeaving.size)

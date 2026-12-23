@@ -92,7 +92,9 @@ internal class FeatureGraph(
     private val appNotices: AppNotices,
     private val onPlaylistMutation: () -> Unit,
 ) {
-    val lyricsProviderRegistry: LyricsProviderRegistry by lazy { LyricsProviderRegistry() }
+    val lyricsProviderRegistry: LyricsProviderRegistry by lazy {
+        LyricsProviderRegistry(orderStore = storage.lyricsSourceOrderStore)
+    }
 
     val neoDbSyncService: NeoDBSyncService by lazy {
         NeoDBSyncService(
@@ -186,7 +188,21 @@ internal class FeatureGraph(
                 )
             },
             profileKey = repo::currentProfileId,
-        ).also { loader -> repo.addLyricsReplacedListener(loader::forget) }
+            cachedFromOlderOrder = repo::lyricsFromOlderOrder,
+        ).also { loader ->
+            repo.addLyricsReplacedListener(loader::forget)
+            val registry = lyricsProviderRegistry
+            var seen = registry.sourceOrder.value
+            scope.launch {
+                registry.sourceOrder.collect { order ->
+                    if (order == seen) return@collect
+                    seen = order
+                    loader.onSourceOrderChanged { lyrics ->
+                        !lyrics.userChosen && lyrics.providerName?.let(registry::dependsOnOrder) == true
+                    }
+                }
+            }
+        }
     }
 
     val playlistDeletions: PlaylistDeletions by lazy {

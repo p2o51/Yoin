@@ -1,4 +1,5 @@
 import Foundation
+import YoinShared
 
 /// A kind of search result: the unit Spotify pages and the Search filters list
 /// (Android SearchResultType).
@@ -54,22 +55,17 @@ extension SpotifySource {
 
     // MARK: Saved library
 
-    /// [text] as the saved-library search compares it: case and accents dropped
-    /// ("thien duong" finds "Thiên Đường"; Android foldForLibrarySearch).
-    nonisolated static func folded(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            .replacingOccurrences(of: "đ", with: "d")
-    }
-
     /// What the saved library holds that matches [term]: saved and liked
     /// songs, saved albums, playlists, followed artists plus the artists of the
     /// saved albums and songs. Every match, not a page (Android: the names a
-    /// row shows only, never the opaque id).
+    /// row shows only, never the opaque id). A row matches by :shared's rule:
+    /// every word typed is somewhere in its names, in any order.
     nonisolated static func filterLibrary(_ term: String, artists: [LibraryItem], albums: [Album],
                                           songs: [PlaylistEntry], playlists: [LibraryItem]) -> SearchResults {
-        let needle = folded(term.trimmingCharacters(in: .whitespacesAndNewlines))
-        guard !needle.isEmpty else { return SearchResults(artists: [], albums: [], songs: [], playlists: []) }
-        func hit(_ fields: String?...) -> Bool { fields.contains { $0.map { folded($0).contains(needle) } ?? false } }
+        let filter = YoinRowFilter(query: term)
+        func hit(_ title: String?, _ artist: String? = nil, _ album: String? = nil) -> Bool {
+            filter.holds(title: title, artist: artist, album: album)
+        }
 
         let everyArtist = libraryArtists(followed: artists, albums: albums, songs: songs)
         var seenAlbums = Set<MediaId>()

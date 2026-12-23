@@ -48,8 +48,6 @@ data class SearchPageTile(
     val key: String,
     val index: Int,
     val score: SearchScore,
-    /** The query met the row itself, or a note / memory joined to it. Ledger tiles always are. */
-    val relevant: Boolean,
     val wide: Boolean,
     /** Song: one of this account's notes on it the query met, shown beside the cover. Note: the note. */
     val note: NoteSearchHit?,
@@ -64,12 +62,10 @@ data class PackedTileRow<T>(val tiles: List<T>, val wideAtEnd: Boolean = false)
 
 data class SearchPageSection(
     val section: SearchSection,
-    /** Every tile of the section, best first: what its own type chip lists (folded rows last). */
+    /** Every tile of the section: the service's rows in its order, then the ledger's. What its own type chip lists. */
     val tiles: List<SearchPageTile>,
     /** What All shows of it, packed into rows. */
     val allRows: List<PackedTileRow<SearchPageTile>>,
-    /** The service's rows the query didn't meet at all, left out of All (they still list under the type). */
-    val folded: Int,
     /** Tiles the All page had no room for. */
     val more: Int,
     val score: SearchScore,
@@ -95,20 +91,33 @@ data class SearchPageLayout(
 const val SEARCH_ALL_MAX_ROWS = YoinTokens.Search.ALL_MAX_ROWS
 const val SEARCH_ALL_MAX_WIDE = YoinTokens.Search.ALL_MAX_WIDE
 
-/** How well [query] met one song: its title, else its artist or album. */
-fun SearchQuery.scoreOf(song: SearchSongRow): SearchScore = maxOf(
-    score(song.title, MatchTier.Primary),
-    score(song.artist, MatchTier.Secondary),
-    score(song.album, MatchTier.Secondary),
-)
+/** How many of a list's first rows are the service's own top answers, for the best match between equals. */
+private const val SERVICE_TOP_ROWS = 3
 
-fun SearchQuery.scoreOf(album: SearchAlbumRow): SearchScore =
-    maxOf(score(album.name, MatchTier.Primary), score(album.artist, MatchTier.Secondary))
+/** How well [query] met one song: its title, its artist or album, or the words of all three together ([scoreRow]). */
+fun SearchQuery.scoreOf(song: SearchSongRow): SearchScore = scoreRow(song.title, song.artist, song.album)
 
-fun SearchQuery.scoreOf(artist: SearchArtistRow): SearchScore = score(artist.name, MatchTier.Primary)
+fun SearchQuery.scoreOf(album: SearchAlbumRow): SearchScore = scoreRow(album.name, album.artist)
 
-fun SearchQuery.scoreOf(playlist: SearchPlaylistRow): SearchScore =
-    maxOf(score(playlist.name, MatchTier.Primary), score(playlist.owner, MatchTier.Secondary))
+fun SearchQuery.scoreOf(artist: SearchArtistRow): SearchScore = scoreRow(artist.name)
+
+fun SearchQuery.scoreOf(playlist: SearchPlaylistRow): SearchScore = scoreRow(playlist.name, playlist.owner)
+
+/**
+ * The artist (an index into [SearchServiceRows.artists]) the query names in full, who then leads the page over songs
+ * and albums of that name: "Taylor Swift" is her, not the song called "Taylor Swift". Null when the service itself put
+ * a song or album of exactly that name first and it is someone else's: "hello" is Adele's song, though there is a band
+ * called Hello. The service's order decides because its songs may credit the artist in another script (Jay Chou).
+ */
+fun SearchQuery.leadingArtist(rows: SearchServiceRows): Int? {
+    val at = rows.artists.indexOfFirst { isArtist(it.name) }
+    if (at < 0) return null
+    val song = rows.songs.firstOrNull()
+    val album = rows.albums.firstOrNull()
+    val someoneElses = (song != null && isTitle(song.title) && !isCredited(song.artist)) ||
+        (album != null && isTitle(album.name) && !isCredited(album.artist))
+    return at.takeUnless { someoneElses }
+}
 
 /**
  * Lays out the All page for [query] from the service's [rows], the ledger's [memories] and the memories
@@ -116,10 +125,14 @@ fun SearchQuery.scoreOf(playlist: SearchPlaylistRow): SearchScore =
  * a returned song joins that song's tile only when it's this account's. [columns] is the grid's width in
  * cells (3 on a phone).
  *
- * Relevance: a service can answer with rows the query doesn't appear in at all (Spotify often does). When
- * any of a section's service rows does meet the query, the ones that don't leave All (they still list
- * under the section's own chip, after the rest). When none does — a romanised query, say — the service
- * is trusted and its rows stay.
+ * The rule: the service answers and ranks, this only picks the best match.
+ * - Rows: every row the service returned stays, in its order. Its search is fuzzy on purpose (typos, aliases,
+ *   romanisation, meaning), so a name without the words typed is often the right one: "zhou jielun" is 周杰倫. What
+ *   All has no room for ([maxRows], [maxWide]) waits under the section's own chip.
+ * - Best match: the artist named in full ([leadingArtist]); else the thing the query names best ([scoreRow]).
+ *   Between equals, what the service had in its first three rows, then songs before albums before artists before
+ *   playlists, then the service's order: for "dont stop me now" and "告白气球" the original it put first leads, not a
+ *   cover further down that is spelled the same way as the query.
  */
 fun layoutSearchPage(
     query: SearchQuery,
@@ -135,17 +148,20 @@ fun layoutSearchPage(
 ): SearchPageLayout {
     if (query.isBlank) return SearchPageLayout.Empty
 
-    fun pinnedScore(kind: SearchTileKind, index: Int, key: String, base: SearchScore): Pair<SearchScore, Boolean> {
+    // A music link's search (Open in Yoin): the item it names, and the others that match it, rank as named.
+    fun pinnedScore(kind: SearchTileKind, index: Int, key: String, base: SearchScore): SearchScore {
         val isBest = pinnedBest?.kind == kind && pinnedBest.index == index
-        val isRelevant = isBest || key in pinnedRelevantKeys
-        if (!isRelevant) return base to base.isHit
+        if (!isBest && key !in pinnedRelevantKeys) return base
         val boosted = if (isBest) {
             SearchScore(MatchTier.Primary, MatchStrength.Exact)
         } else {
             SearchScore(MatchTier.Primary, MatchStrength.Prefix)
         }
-        return maxOf(base, boosted) to true
+        return maxOf(base, boosted)
     }
+
+    // What each row is called earns the best-match card, never a note or memory on it.
+    val names = BestName()
 
     // Songs: notes on returned songs (this account's) join their tile; the rest stand alone.
     val notesBySong = memories.notes
@@ -155,13 +171,12 @@ fun layoutSearchPage(
         val note = notesBySong[song.ref]?.maxWithOrNull(compareBy<NoteSearchHit> { it.score }.thenBy { it.at })
         val own = query.scoreOf(song)
         val key = "song:${song.ref.key}"
-        val (score, relevant) = pinnedScore(SearchTileKind.Song, index, key, maxOf(own, note?.score ?: SearchScore.None))
+        names.offer(SearchTileKind.Song, index, pinnedScore(SearchTileKind.Song, index, key, own))
         SearchPageTile(
             kind = SearchTileKind.Song,
             key = key,
             index = index,
-            score = score,
-            relevant = relevant || note != null,
+            score = pinnedScore(SearchTileKind.Song, index, key, maxOf(own, note?.score ?: SearchScore.None)),
             wide = note != null,
             note = note,
             hit = null,
@@ -184,13 +199,12 @@ fun layoutSearchPage(
         val hit = albumKey?.let(hitsByAlbum::get)?.takeIf { it.field != MemoryHitField.Album }
         val own = query.scoreOf(album)
         val key = "album:${album.ref.key}"
-        val (score, relevant) = pinnedScore(SearchTileKind.Album, index, key, maxOf(own, hit?.score ?: SearchScore.None))
+        names.offer(SearchTileKind.Album, index, pinnedScore(SearchTileKind.Album, index, key, own))
         SearchPageTile(
             kind = SearchTileKind.Album,
             key = key,
             index = index,
-            score = score,
-            relevant = relevant || hit != null,
+            score = pinnedScore(SearchTileKind.Album, index, key, maxOf(own, hit?.score ?: SearchScore.None)),
             wide = hit != null,
             note = null,
             hit = hit,
@@ -204,13 +218,15 @@ fun layoutSearchPage(
 
     val artistTiles = rows.artists.mapIndexed { index, artist ->
         val key = "artist:${artist.ref.key}"
-        val (score, relevant) = pinnedScore(SearchTileKind.Artist, index, key, query.scoreOf(artist))
-        serviceTile(SearchTileKind.Artist, key, index, score, relevant)
+        val score = pinnedScore(SearchTileKind.Artist, index, key, query.scoreOf(artist))
+        names.offer(SearchTileKind.Artist, index, score)
+        serviceTile(SearchTileKind.Artist, key, index, score)
     }
     val playlistTiles = rows.playlists.mapIndexed { index, playlist ->
         val key = "playlist:${playlist.ref.key}"
-        val (score, relevant) = pinnedScore(SearchTileKind.Playlist, index, key, query.scoreOf(playlist))
-        serviceTile(SearchTileKind.Playlist, key, index, score, relevant)
+        val score = pinnedScore(SearchTileKind.Playlist, index, key, query.scoreOf(playlist))
+        names.offer(SearchTileKind.Playlist, index, score)
+        serviceTile(SearchTileKind.Playlist, key, index, score)
     }
 
     val sections = listOf(
@@ -228,7 +244,9 @@ fun layoutSearchPage(
 
     return SearchPageLayout(
         sections,
-        bestMatch(songTiles, albumTiles, artistTiles, playlistTiles, pinnedBest),
+        pinnedBest?.takeIf { it.isIn(rows) }
+            ?: query.leadingArtist(rows)?.let { SearchPageBest(SearchTileKind.Artist, it) }
+            ?: names.best,
         memoryTiles,
     )
 }
@@ -238,7 +256,6 @@ private fun noteTile(note: NoteSearchHit) = SearchPageTile(
     key = "note:${note.entryId}",
     index = -1,
     score = note.score,
-    relevant = true,
     wide = true,
     note = note,
     hit = null,
@@ -250,25 +267,17 @@ private fun memoryTile(hit: MemorySearchHit) = SearchPageTile(
     key = "memory:${hit.album.key}",
     index = -1,
     score = hit.score,
-    relevant = true,
     wide = hit.field != MemoryHitField.Album,
     note = null,
     hit = hit,
     attachment = null,
 )
 
-private fun serviceTile(
-    kind: SearchTileKind,
-    key: String,
-    index: Int,
-    score: SearchScore,
-    relevant: Boolean = score.isHit,
-) = SearchPageTile(
+private fun serviceTile(kind: SearchTileKind, key: String, index: Int, score: SearchScore) = SearchPageTile(
     kind = kind,
     key = key,
     index = index,
     score = score,
-    relevant = relevant,
     wide = false,
     note = null,
     hit = null,
@@ -284,52 +293,44 @@ private fun section(
     maxWide: Int,
 ): SearchPageSection? {
     if (service.isEmpty() && ledger.isEmpty()) return null
-    val fold = service.any { it.relevant } && service.any { !it.relevant }
-    val kept = service.filter { !fold || it.relevant }
-    val folded = service.filter { fold && !it.relevant }
     // The service's order stands inside its rows (it ranks by more than names); the ledger's hits follow.
-    val tiles = kept + ledger + folded
-    val shown = kept + ledger
-    val rows = packSearchTiles(shown, columns, maxRows, maxWide) { it.wide }
-    val score = (kept + ledger).maxOfOrNull { it.score } ?: SearchScore.None
-    return SearchPageSection(section, tiles, rows, folded.size, shown.size - rows.sumOf { it.tiles.size }, score)
+    val tiles = service + ledger
+    val rows = packSearchTiles(tiles, columns, maxRows, maxWide) { it.wide }
+    return SearchPageSection(section, tiles, rows, tiles.size - rows.sumOf { it.tiles.size }, tiles.maxOf { it.score })
 }
 
-private fun bestMatch(
-    songs: List<SearchPageTile>,
-    albums: List<SearchPageTile>,
-    artists: List<SearchPageTile>,
-    playlists: List<SearchPageTile>,
-    pinnedBest: SearchPageBest? = null,
-): SearchPageBest? {
-    if (pinnedBest != null) {
-        val valid = when (pinnedBest.kind) {
-            SearchTileKind.Song -> pinnedBest.index in songs.indices
-            SearchTileKind.Album -> pinnedBest.index in albums.indices
-            SearchTileKind.Artist -> pinnedBest.index in artists.indices
-            SearchTileKind.Playlist -> pinnedBest.index in playlists.indices
-            SearchTileKind.Note, SearchTileKind.Memory -> false
-        }
-        if (valid) return pinnedBest
+private fun SearchPageBest.isIn(rows: SearchServiceRows): Boolean = when (kind) {
+    SearchTileKind.Song -> index in rows.songs.indices
+    SearchTileKind.Album -> index in rows.albums.indices
+    SearchTileKind.Artist -> index in rows.artists.indices
+    SearchTileKind.Playlist -> index in rows.playlists.indices
+    SearchTileKind.Note, SearchTileKind.Memory -> false
+}
+
+/** The row the query names best, offered in kind then service order: the first of equals stays. */
+private class BestName {
+    private var score = SearchScore.None
+    private var isTop = false
+    var best: SearchPageBest? = null
+        private set
+
+    fun offer(kind: SearchTileKind, index: Int, score: SearchScore) {
+        if (!score.isStrongName) return
+        val top = index < SERVICE_TOP_ROWS
+        val order = score.compareTo(this.score)
+        if (best != null && (order < 0 || (order == 0 && (isTop || !top)))) return
+        this.score = score
+        isTop = top
+        best = SearchPageBest(kind, index)
     }
-    var best: Pair<SearchScore, SearchPageBest>? = null
-    fun offer(score: SearchScore, tile: SearchPageTile) {
-        if (score.isStrongName && (best == null || score > best!!.first)) best = score to SearchPageBest(tile.kind, tile.index)
-    }
-    // Only the thing's own name earns the card, never a note or memory on it.
-    songs.forEach { offer(it.score.takeIf { _ -> it.note == null } ?: SearchScore.None, it) }
-    albums.forEach { offer(it.score.takeIf { _ -> it.hit == null } ?: SearchScore.None, it) }
-    artists.forEach { offer(it.score, it) }
-    playlists.forEach { offer(it.score, it) }
-    return best?.second
 }
 
 /**
  * Packs [tiles] (in rank order) into rows of [columns] cells, Home's Jump Back In way: a row holding a
  * 1×2 ([isWide]) is that 1×2 and `columns - 2` singles; the 1×2 rows are spread between rows of singles rather
  * than stacked, and alternate sides. A full row of singles leads when there is one (names rank above notes);
- * a short one goes last, so no row in the middle has a hole. At most [maxRows] rows and [maxWide] 1×2s
- * (0 = no limit); a 1×2 over the limit is left out, as is what doesn't fit.
+ * a short one goes last, so no row in the middle has a hole. Singles keep their order down the page. At most
+ * [maxRows] rows and [maxWide] 1×2s (0 = no limit); a 1×2 over the limit is left out, as is what doesn't fit.
  */
 fun <T> packSearchTiles(
     tiles: List<T>,
@@ -347,9 +348,6 @@ fun <T> packSearchTiles(
     val restN = singles.size - pairN
     var singleRows = (restN + cols - 1) / cols
     val leadSingle = restN >= cols
-    // Leading full rows take the best singles; otherwise the best ride beside the 1×2s.
-    val rest = ArrayDeque(if (leadSingle) singles.take(restN) else singles.drop(pairN))
-    val pairs = ArrayDeque(if (leadSingle) singles.drop(restN) else singles.take(pairN))
     val plan = ArrayList<Boolean>() // true = a 1×2 row
     var w = wides.size
     if (leadSingle && singleRows > 0) {
@@ -367,6 +365,7 @@ fun <T> packSearchTiles(
         }
     }
     val rows = ArrayList<PackedTileRow<T>>()
+    val singlesLeft = ArrayDeque(singles)
     var nextWide = 0
     var side = 0
     for (wideRow in plan) {
@@ -374,12 +373,12 @@ fun <T> packSearchTiles(
         if (wideRow) {
             val row = buildList {
                 add(wides[nextWide++])
-                repeat(perWide) { pairs.removeFirstOrNull()?.let(::add) }
+                repeat(perWide) { singlesLeft.removeFirstOrNull()?.let(::add) }
             }
             rows += PackedTileRow(row, wideAtEnd = side % 2 == 1)
             side++
         } else {
-            rows += PackedTileRow(buildList { repeat(cols) { rest.removeFirstOrNull()?.let(::add) } })
+            rows += PackedTileRow(buildList { repeat(cols) { singlesLeft.removeFirstOrNull()?.let(::add) } })
         }
     }
     return rows

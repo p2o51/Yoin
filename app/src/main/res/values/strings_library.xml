@@ -24,6 +24,7 @@
     <string name="library_empty_albums">No albums found</string>
     <string name="library_empty_songs">No songs found</string>
     <string name="library_empty_playlists">No playlists</string>
+    <string name="library_empty_blends">No Blends</string>
     <string name="library_empty_favorites">No favorites yet</string>
     <string name="library_empty_search">No results found</string>
 
@@ -33,6 +34,7 @@
     <string name="library_songs_random_mix">Random mix</string>
 
     <string name="library_playlist_fab">New playlist</string>
+    <string name="library_new_fab">New</string>
     <string name="library_playlist_dialog_title">New playlist</string>
     <string name="library_playlist_create">Create</string>
     <string name="library_playlist_fallback">Playlist</string>
@@ -55,7 +57,6 @@
     <string name="library_search_filter_all">All</string>
     <string name="library_search_filter_memories">Memories</string>
     <string name="library_search_show_all">Show all</string>
-    <string name="library_search_folded">%1$d less relevant from %2$s</string>
     <string name="library_search_your_note">Your note</string>
     <string name="library_search_your_memory">Your memory</string>
     <string name="library_search_no_memories">Nothing you\'ve written matches.</string>

@@ -3,6 +3,7 @@ package com.gpo.yoin.data.lyrics
 import android.icu.text.Transliterator
 import android.os.Build
 import androidx.annotation.RequiresApi
+import com.gpo.yoin.data.source.TrackNames
 import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
@@ -50,15 +51,73 @@ internal class LyricCandidateMatcher(
         val cuts = candidates.mapIndexedNotNull { index, candidate ->
             val fit = fitOf(wantedTitle, candidate) ?: return@mapIndexedNotNull null
             val performers = candidate.artists.map(::nameOf).filter { it.key.isNotEmpty() }
-            val offLength = durationMs != null && candidate.durationMs != null &&
-                abs(candidate.durationMs - durationMs) > LYRIC_DURATION_TOLERANCE_MS
-            Cut(index, fit, performers, verdictOf(wantedArtists, performers), offLength)
+            Cut(index, fit, performers, verdictOf(wantedArtists, performers), isOffLength(candidate, durationMs))
         }
         if (cuts.isEmpty()) return null
 
         cuts.filter { it.verdict == Verdict.Match }.preferred()?.let { return it.index }
         return dominantPerformerCut(cuts.filter { it.verdict == Verdict.Unknown })?.index
     }
+
+    /** [candidate] is the song asked for: its original title and one of its artists. */
+    fun isExact(candidate: Candidate, title: String, artist: String): Boolean {
+        val wanted = wantedOf(TrackNames(title, artist)) ?: return false
+        return tierOf(wanted, candidate) == Fit.Original.ordinal
+    }
+
+    /** Equal for names that differ only in script, case or punctuation. */
+    fun keyOf(names: TrackNames): String = nameOf(names.title).key + "/" + nameOf(names.artist).key
+
+    /**
+     * [items] with the best match for a song's [names] first: a title and an artist it has, then a title alone,
+     * then the rest. Any of the titles goes with any of the artists, as a source may file 時の流れに身をまかせ under
+     * 邓丽君. Within those, one that is off [durationMs] is behind the others, then the plain title leads, then an
+     * earlier name: the shown title wins over the same singer's version in another language. Nothing is dropped.
+     */
+    fun <T> bestFirst(
+        items: List<T>,
+        names: List<TrackNames>,
+        durationMs: Long?,
+        candidateOf: (T) -> Candidate,
+    ): List<T> {
+        val titles = names.map { titleOf(it.title) }
+        val artists = names.flatMap { artistNamesOf(it.artist) }
+        return items.map { item ->
+            val candidate = candidateOf(item)
+            val fits = titles.map { title -> title?.let { fitOf(it, candidate)?.ordinal } ?: Int.MAX_VALUE }
+            val fit = fits.minOrNull() ?: Int.MAX_VALUE
+            val byArtist = fit != Int.MAX_VALUE && isBy(artists, candidate)
+            val group = if (byArtist) 0 else if (fit != Int.MAX_VALUE) 1 else 2
+            Placed(item, group, isOffLength(candidate, durationMs), fit, fits.indexOf(fit))
+        }.sortedWith(compareBy({ it.group }, { it.offLength }, { it.fit }, { it.name })).map { it.item }
+    }
+
+    /** [bestFirst] for typed [text] that may hold a title and an artist, in either order: every split is tried. */
+    fun <T> bestFirstForText(items: List<T>, text: String, candidateOf: (T) -> Candidate): List<T> {
+        val words = prepare(text).split(' ').filter(String::isNotEmpty)
+        val splits = (1 until words.size).flatMap { at ->
+            val head = words.take(at).joinToString(" ")
+            val tail = words.drop(at).joinToString(" ")
+            listOf(TrackNames(head, tail), TrackNames(tail, head))
+        }
+        val wanted = (splits + TrackNames(text, "")).mapNotNull(::wantedOf)
+        return items.sortedBy { item -> wanted.minOfOrNull { tierOf(it, candidateOf(item)) } ?: TIER_OTHER }
+    }
+
+    private fun wantedOf(names: TrackNames): Wanted? =
+        titleOf(names.title)?.let { Wanted(it, artistNamesOf(names.artist)) }
+
+    private fun tierOf(wanted: Wanted, candidate: Candidate): Int {
+        val fit = fitOf(wanted.title, candidate) ?: return TIER_OTHER
+        return if (isBy(wanted.artists, candidate)) fit.ordinal else TIER_TITLE_ONLY
+    }
+
+    private fun isBy(artists: List<Name>, candidate: Candidate): Boolean =
+        verdictOf(artists, candidate.artists.map(::nameOf).filter { it.key.isNotEmpty() }) == Verdict.Match
+
+    private fun isOffLength(candidate: Candidate, durationMs: Long?): Boolean =
+        durationMs != null && candidate.durationMs != null &&
+            abs(candidate.durationMs - durationMs) > LYRIC_DURATION_TOLERANCE_MS
 
     private fun fitOf(wanted: TitleShape, candidate: Candidate): Fit? {
         val offered = titleOf(candidate.title) ?: return null
@@ -217,6 +276,11 @@ internal class LyricCandidateMatcher(
         val isOriginal: Boolean get() = masterKey == coreKey
     }
 
+    private class Wanted(val title: TitleShape, val artists: List<Name>)
+
+    /** An item's place in [bestFirst]; [name] is the index of the title it fits best. */
+    private class Placed<T>(val item: T, val group: Int, val offLength: Boolean, val fit: Int, val name: Int)
+
     /** 剥下来的一段注记：[key] 是注记内容，[segmentKey] 连着 `feat` 之类的引导词。 */
     private class Note(val key: String, val segmentKey: String, val sameMaster: Boolean)
 
@@ -243,6 +307,10 @@ internal class LyricCandidateMatcher(
     private companion object {
         /** 无从判断艺人时，排位第一的艺人至少要有这么多条同名录音才可信。 */
         const val MIN_DOMINANT_CUTS = 2
+
+        /** Behind every [Fit] of a title with its artist, see [bestFirstForText]. */
+        val TIER_TITLE_ONLY = Fit.entries.size
+        val TIER_OTHER = TIER_TITLE_ONLY + 1
 
         /** 结尾注记，从外往里一层层剥；第 1 组是注记内容。 */
         val TRAILING_NOTES = listOf(

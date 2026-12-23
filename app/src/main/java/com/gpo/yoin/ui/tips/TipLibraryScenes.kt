@@ -963,7 +963,6 @@ internal fun MemorySearchDemo(playing: Boolean) {
                     SearchAllTiles(
                         page = page,
                         query = SearchQuery(word),
-                        providerName = null,
                         listState = rememberLazyListState(),
                         actions = MemorySearchDemoActions,
                         coverArtUrlBuilder = null,
@@ -1141,7 +1140,6 @@ internal fun SearchByLinkDemo(playing: Boolean) {
                     SearchAllTiles(
                         page = page,
                         query = SearchQuery(keyword),
-                        providerName = null,
                         listState = rememberLazyListState(),
                         actions = MemorySearchDemoActions,
                         coverArtUrlBuilder = null,

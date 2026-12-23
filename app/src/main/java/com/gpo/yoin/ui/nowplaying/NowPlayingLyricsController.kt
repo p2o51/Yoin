@@ -14,6 +14,7 @@ import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.player.PlaybackState
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.aiProviderNameText
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -24,8 +25,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -88,6 +92,13 @@ internal class NowPlayingLyricsController(
 
     private val _lyricsSearchState = MutableStateFlow(LyricsSearchState())
     val lyricsSearchState: StateFlow<LyricsSearchState> = _lyricsSearchState.asStateFlow()
+
+    /** The lyrics on screen are the user's own pick (a search result, pasted text, a source switch). */
+    private var currentLyricsUserChosen = false
+        set(value) {
+            field = value
+            _lyricsSearchState.value = _lyricsSearchState.value.copy(canRestoreOriginal = value)
+        }
 
     private var pendingLyricsTranslationSwitchOffer:
         YoinRepository.LyricsTranslationProviderSwitchOffer? = null
@@ -157,6 +168,25 @@ internal class NowPlayingLyricsController(
     }
 
     /**
+     * The user reordered the lyrics sources: the playing song's automatic lyrics are looked up again.
+     * What is on screen stays until the answer is in, and for good when there is none.
+     */
+    fun startFollowingSourceOrder() {
+        scope.launch {
+            lyricsLoader.sourceOrderChanges.drop(1).collectLatest {
+                val track = playbackState.value.currentTrack ?: return@collectLatest
+                // Still loading: that lookup starts over by itself. None found: every source was asked.
+                val nothingToRefresh = _lyricsOwnerSongId.value != track.id.toString() ||
+                    _lyricsLoading.value ||
+                    _lyrics.value.isEmpty() ||
+                    currentLyricsUserChosen ||
+                    lyricsLoader.isCurrent(track.id)
+                if (!nothingToRefresh) refreshLyrics(track.toLyricsRequest())
+            }
+        }
+    }
+
+    /**
      * Resets lyrics state immediately on track change (applying lyrics already in memory in place)
      * and suspends to load lyrics when memory has none.
      */
@@ -164,6 +194,8 @@ internal class NowPlayingLyricsController(
         if (songId != null) {
             val changedAt = now()
             val cached = lyricsLoader.peek(songId)
+            // In memory and still what today's source order would find: no lookup at all.
+            val current = cached != null && lyricsLoader.isCurrent(songId)
             _lyrics.value = cached?.lyrics?.toUiLyrics() ?: emptyList()
             _lyricCredits.value = cached?.lyrics?.credits
             _lyricsLoading.value = cached == null
@@ -175,13 +207,16 @@ internal class NowPlayingLyricsController(
             pendingLyricsTranslationSwitchOffer = null
             lyricsSearchJob?.cancel()
             _lyricsSearchState.value = LyricsSearchState()
+            currentLyricsUserChosen = cached?.userChosen == true
 
-            if (cached != null) {
+            if (current) {
                 log("lyrics shown track=$songId fromCache=true ms=0")
             } else {
                 val request = track?.takeIf { it.id == songId }?.toLyricsRequest()
                     ?: LyricsRequest(songId, track?.title, track?.artist, track?.durationSec?.times(1_000L), track?.album)
-                loadLyrics(request, changedAt)
+                val older = if (cached == null) lyricsLoader.olderOrderLyrics(songId) else null
+                older?.let(::showLoaded)
+                if (cached != null || older != null) refreshLyrics(request) else loadLyrics(request, changedAt)
             }
         } else {
             _lyrics.value = emptyList()
@@ -194,15 +229,13 @@ internal class NowPlayingLyricsController(
             pendingLyricsTranslationSwitchOffer = null
             lyricsSearchJob?.cancel()
             _lyricsSearchState.value = LyricsSearchState()
+            currentLyricsUserChosen = false
         }
     }
 
     fun openLyricsSearch() {
         val song = playbackState.value.currentTrack ?: return
-        val query = listOf(song.title.orEmpty(), song.artist.orEmpty())
-            .map(String::trim)
-            .filter(String::isNotEmpty)
-            .joinToString(" ")
+        val query = song.lyricsQuery()
         if (query.isBlank()) {
             onMessage(UiText.Res(R.string.np_msg_need_title_artist))
             return
@@ -211,6 +244,7 @@ internal class NowPlayingLyricsController(
             isOpen = true,
             query = query,
             providers = emptyLyricsSearchProviders(),
+            canRestoreOriginal = currentLyricsUserChosen,
         )
         searchLyrics(query)
     }
@@ -243,26 +277,22 @@ internal class NowPlayingLyricsController(
             errorMessage = null,
         )
         lyricsSearchJob = scope.launch {
-            repository.searchLyricsProviderSections(trimmed)
-                .onSuccess { sections ->
-                    if (!_lyricsSearchState.value.isOpen ||
-                        _lyricsSearchState.value.query != trimmed
-                    ) {
-                        return@onSuccess
-                    }
+            val song = playbackState.value.currentTrack?.takeIf { it.lyricsQuery() == trimmed }
+            repository.searchLyrics(trimmed, song?.toLyricsRequest())
+                .catch {
                     _lyricsSearchState.value = _lyricsSearchState.value.copy(
-                        loading = false,
-                        providers = sections.map { it.toUi() },
-                        errorMessage = null,
-                    )
-                }
-                .onFailure { error ->
-                    _lyricsSearchState.value = _lyricsSearchState.value.copy(
-                        loading = false,
                         providers = emptyLyricsSearchProviders(),
-                        errorMessage = userMessage(error.message, R.string.np_msg_couldnt_search),
+                        errorMessage = UiText.Res(R.string.np_msg_couldnt_search),
                     )
                 }
+                .collect { sections ->
+                    val state = _lyricsSearchState.value
+                    // An edit since doesn't stop this search (a newer one cancels it): what it found shows.
+                    if (state.isOpen) {
+                        _lyricsSearchState.value = state.copy(providers = sections.map { it.toUi() })
+                    }
+                }
+            _lyricsSearchState.value = _lyricsSearchState.value.copy(loading = false)
         }
     }
 
@@ -287,16 +317,59 @@ internal class NowPlayingLyricsController(
             if (!stillPlaying(songId)) return@launch
             applied
                 .onSuccess { result ->
-                    applyLyricsResult(result.lyrics, result.providerName, result.providerSongId)
                     _lyricsSearchState.value = LyricsSearchState()
+                    applyLyricsResult(result.lyrics, result.providerName, result.providerSongId, userChosen = true)
                     onMessage(lyricsAppliedFrom(result.providerName))
                 }
                 .onFailure { error ->
+                    val message = applyFailed(error)
                     _lyricsSearchState.value = _lyricsSearchState.value.copy(
                         applyingCandidateKey = null,
-                        errorMessage = userMessage(error.message, R.string.np_msg_couldnt_apply),
+                        errorMessage = message,
                     )
-                    onMessage(userMessage(error.message, R.string.np_msg_couldnt_apply))
+                    onMessage(message)
+                }
+            _lyricsActionInFlight.value = null
+        }
+    }
+
+    /** Drops the user's pick for the playing song, back to the lyrics it gets on its own; kept if none are found. */
+    fun restoreOriginalLyrics() {
+        val song = playbackState.value.currentTrack ?: return
+        if (_lyricsSearchState.value.applyingCandidateKey != null || _lyricsActionInFlight.value != null) return
+        _lyricsSearchState.value = _lyricsSearchState.value.copy(
+            applyingCandidateKey = LyricsSearchState.RESTORE_ORIGINAL_KEY,
+            errorMessage = null,
+        )
+        _lyricsActionInFlight.value = LyricsAction.Search
+        scope.launch {
+            val request = song.toLyricsRequest()
+            val restored = repository.restoreOriginalLyrics(
+                trackId = request.trackId,
+                title = request.title,
+                artist = request.artist,
+                durationMs = request.durationMs,
+                album = request.album,
+            )
+            if (!stillPlaying(song.id)) return@launch
+            restored
+                .onSuccess { original ->
+                    _lyricsSearchState.value = LyricsSearchState()
+                    applyLyricsResult(
+                        original.lyrics,
+                        original.providerName,
+                        original.providerSongId,
+                        original.userChosen,
+                    )
+                    onMessage(UiText.Res(R.string.np_msg_lyrics_original_restored))
+                }
+                .onFailure { error ->
+                    val message = applyFailed(error)
+                    _lyricsSearchState.value = _lyricsSearchState.value.copy(
+                        applyingCandidateKey = null,
+                        errorMessage = message,
+                    )
+                    onMessage(message)
                 }
             _lyricsActionInFlight.value = null
         }
@@ -320,11 +393,11 @@ internal class NowPlayingLyricsController(
             if (!stillPlaying(songId)) return@launch
             applied
                 .onSuccess { result ->
-                    applyLyricsResult(result.lyrics, result.providerName, result.providerSongId)
+                    applyLyricsResult(result.lyrics, result.providerName, result.providerSongId, userChosen = true)
                     onMessage(UiText.Res(R.string.np_msg_lyrics_applied))
                 }
                 .onFailure { error ->
-                    onMessage(userMessage(error.message, R.string.np_msg_couldnt_apply))
+                    onMessage(applyFailed(error))
                 }
             _lyricsActionInFlight.value = null
         }
@@ -367,7 +440,9 @@ internal class NowPlayingLyricsController(
                 YoinRepository.LyricsTranslationResult.ApiKeyMissing ->
                     onMessage(UiText.Res(R.string.ai_key_missing, listOf(aiName())))
                 is YoinRepository.LyricsTranslationResult.Error ->
-                    onMessage(UiText.Raw(result.message))
+                    onMessage(UiText.Res(R.string.ai_failed, listOf(aiName())))
+                YoinRepository.LyricsTranslationResult.NothingToTranslate ->
+                    onMessage(UiText.Res(R.string.np_lyrics_none))
                 is YoinRepository.LyricsTranslationResult.Success -> {
                     val baseLyrics = result.lyrics?.toUiLyrics() ?: currentLyrics
                     result.lyrics?.let { _lyricCredits.value = it.credits }
@@ -402,6 +477,7 @@ internal class NowPlayingLyricsController(
             _lyricCredits.value = offer.lyrics.credits
             _currentLyricsProviderName.value = offer.providerName
             _currentLyricsProviderSongId.value = offer.providerSongId
+            currentLyricsUserChosen = true
             _showLyricsTranslation.value = true
             pendingLyricsTranslationSwitchOffer = null
             _lyricsActionInFlight.value = null
@@ -426,30 +502,43 @@ internal class NowPlayingLyricsController(
                     "ms=${now() - changedAt} via=${result.source} found=${loadedLyrics != null}",
             )
             when (loadedLyrics) {
-                null -> {
-                    _lyrics.value = emptyList()
-                    _lyricCredits.value = null
-                    _lyricsLoading.value = false
-                    _showLyricsTranslation.value = false
-                    _currentLyricsProviderName.value = null
-                    _currentLyricsProviderSongId.value = null
-                }
-                else -> applyLyricsResult(
-                    loadedLyrics.lyrics,
-                    loadedLyrics.providerName,
-                    loadedLyrics.providerSongId,
-                )
+                null -> showNoLyrics()
+                else -> showLoaded(loadedLyrics)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            _lyrics.value = emptyList()
-            _lyricCredits.value = null
-            _lyricsLoading.value = false
-            _showLyricsTranslation.value = false
-            _currentLyricsProviderName.value = null
-            _currentLyricsProviderSongId.value = null
+            showNoLyrics()
         }
+    }
+
+    /** Looks the shown song up again behind its lyrics, and swaps them only for different ones. */
+    private suspend fun refreshLyrics(request: LyricsRequest) {
+        val found = runSuspendCatching { lyricsLoader.load(request, askAi = true).loaded }.getOrNull() ?: return
+        // The user moved on, picked lyrics, or is working with the ones on screen.
+        if (_lyricsOwnerSongId.value != request.trackId.toString() ||
+            currentLyricsUserChosen ||
+            _lyricsActionInFlight.value != null
+        ) {
+            return
+        }
+        val same = found.providerName == _currentLyricsProviderName.value &&
+            found.lyrics.toUiLyrics() == _lyrics.value.map { it.copy(translation = null) }
+        if (!same) showLoaded(found)
+    }
+
+    private fun showLoaded(loaded: YoinRepository.LoadedLyrics) =
+        applyLyricsResult(loaded.lyrics, loaded.providerName, loaded.providerSongId, loaded.userChosen)
+
+    private fun showNoLyrics() {
+        _lyrics.value = emptyList()
+        _lyricCredits.value = null
+        _lyricsLoading.value = false
+        _showLyricsTranslation.value = false
+        _currentLyricsProviderName.value = null
+        _currentLyricsProviderSongId.value = null
+        currentLyricsUserChosen = false
+        pendingLyricsTranslationSwitchOffer = null
     }
 
     /** Guards async lyric actions so a late response never overwrites a newly started song. */
@@ -460,6 +549,7 @@ internal class NowPlayingLyricsController(
         lyrics: SourceLyrics,
         providerName: String?,
         providerSongId: String?,
+        userChosen: Boolean,
     ) {
         _lyrics.value = lyrics.toUiLyrics()
         _lyricCredits.value = lyrics.credits
@@ -467,7 +557,13 @@ internal class NowPlayingLyricsController(
         _showLyricsTranslation.value = false
         _currentLyricsProviderName.value = providerName
         _currentLyricsProviderSongId.value = providerSongId
+        currentLyricsUserChosen = userChosen
         pendingLyricsTranslationSwitchOffer = null
+    }
+
+    private fun applyFailed(error: Throwable): UiText = when (error) {
+        is NoSuchElementException -> UiText.Res(R.string.np_lyrics_none_found)
+        else -> UiText.Res(R.string.np_msg_couldnt_apply)
     }
 
     private fun aiName(): UiText = aiProviderNameText(repository.activeAiProvider())

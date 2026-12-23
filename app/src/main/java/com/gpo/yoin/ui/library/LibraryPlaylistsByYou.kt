@@ -36,3 +36,7 @@ internal fun List<Playlist>.hasMixedOwnership(): Boolean = any { it.ownedByMe ==
  */
 internal fun shownPlaylists(playlists: List<Playlist>?, byYou: PlaylistsByYou): List<Playlist>? =
     if (byYou.filtering) playlists?.filter { it.ownedByMe == true } else playlists
+
+/** [items] as the Playlists view lists them: as [shownPlaylists], with every Blend, always the user's own. */
+internal fun shownPlaylistItems(items: List<LibraryItem>, byYou: PlaylistsByYou): List<LibraryItem> =
+    if (byYou.filtering) items.filter { it !is LibraryItem.PlaylistItem || it.playlist.ownedByMe == true } else items
