@@ -34,6 +34,15 @@ const RETRY_MS = 40;
 const RETRIES = 60;
 
 /**
+ * The system puts a new window's title bar back about 40 ms after the first call that hides it (MateBook, API 26):
+ * it counts as hidden once it has stayed so for this many looks, [RETRY_MS] apart ...
+ */
+const HIDDEN_LOOKS = 3;
+
+/** ... and is looked after for this many more. */
+const WATCH_LOOKS = 50;
+
+/**
  * The window's caption on 2in1 / free windows: the system title bar is hidden so the app's own ground runs to the
  * window's top edge, and only the system's three buttons stay, floating at the top right, centred in a
  * [DECOR_HEIGHT] strip. Dart gets the caption (`caption` → {active, height, buttonsRight, buttonsWidth, buttonsTop,
@@ -59,13 +68,6 @@ export class YoinWindowHost {
     }
     try {
       win.setWindowDecorVisible(false);
-      YoinWindowHost.active = true;
-      YoinWindowHost.pending = false;
-      YoinWindowHost.keepButtons(win);
-      YoinWindowHost.setDecorHeight(win);
-      win.on('windowTitleButtonRectChange', () => YoinWindowHost.notify());
-      win.on('windowStatusChange', () => YoinWindowHost.notify());
-      hilog.info(DOMAIN, TAG, 'caption: title bar hidden, buttons kept');
     } catch (e) {
       YoinWindowHost.active = false;
       // The content may not be up yet when the window first shows (1300002): try again shortly.
@@ -75,7 +77,50 @@ export class YoinWindowHost {
       }
       YoinWindowHost.pending = false;
       hilog.warn(DOMAIN, TAG, 'caption setup failed: %{public}s', JSON.stringify(e));
+      YoinWindowHost.notify();
+      return;
     }
+    YoinWindowHost.keepHidden(win, 0, 0);
+  }
+
+  /** Looks after a title bar just hidden, hiding it again if the system put it back; settled once it stays away. */
+  private static keepHidden(win: window.Window, looks: number, hidden: number): void {
+    if (YoinWindowHost.win !== win) {
+      return; // Closed meanwhile.
+    }
+    let stayed = hidden;
+    try {
+      if (win.getWindowDecorVisible()) {
+        win.setWindowDecorVisible(false);
+        stayed = 0;
+      } else {
+        stayed += 1;
+      }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'title bar check failed: %{public}s', JSON.stringify(e));
+      stayed += 1;
+    }
+    if (!YoinWindowHost.active && (stayed >= HIDDEN_LOOKS || looks >= WATCH_LOOKS)) {
+      YoinWindowHost.settle(win);
+    }
+    if (looks < WATCH_LOOKS) {
+      setTimeout(() => YoinWindowHost.keepHidden(win, looks + 1, stayed), RETRY_MS);
+    }
+  }
+
+  /** The title bar is gone: the buttons stay, and Dart hears of the caption. */
+  private static settle(win: window.Window): void {
+    YoinWindowHost.active = true;
+    YoinWindowHost.pending = false;
+    YoinWindowHost.keepButtons(win);
+    YoinWindowHost.setDecorHeight(win);
+    try {
+      win.on('windowTitleButtonRectChange', () => YoinWindowHost.notify());
+      win.on('windowStatusChange', () => YoinWindowHost.notify());
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'caption events failed: %{public}s', JSON.stringify(e));
+    }
+    hilog.info(DOMAIN, TAG, 'caption: title bar hidden, buttons kept');
     YoinWindowHost.notify();
   }
 

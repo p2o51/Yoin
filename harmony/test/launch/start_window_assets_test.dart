@@ -89,6 +89,18 @@ void main() {
     expect(body(plugin, 'onDetachedFromEngine('), contains('YoinWindowHost.offChange('));
   });
 
+  // Seen on a MateBook: the system puts a new window's title bar back just after the first call that hides it. Taken
+  // for gone, it stayed on top of the app's own title row, and the launch mark jumped down by half of it.
+  test('should_countTheTitleBarAsGone_when_itHasStayedHidden', () {
+    final plugin = File('$_main/ets/yoin/window/WindowPlugin.ets').readAsStringSync();
+    final attach = plugin.substring(plugin.indexOf('static attach('), plugin.indexOf('static keepHidden('));
+    expect(attach, contains('YoinWindowHost.keepHidden('));
+    expect(attach, isNot(contains('active = true')));
+    final keep = plugin.substring(plugin.indexOf('static keepHidden('), plugin.indexOf('static settle('));
+    expect(keep, contains('win.getWindowDecorVisible()'));
+    expect(keep, contains('stayed >= HIDDEN_LOOKS'));
+  });
+
   for (final MapEntry(key: folder, value: dpr) in _densities.entries) {
     testWidgets('should_showTheAppsFlatMark_when_startWindowDraws_$folder', (tester) async {
       await tester.runAsync(() async {
