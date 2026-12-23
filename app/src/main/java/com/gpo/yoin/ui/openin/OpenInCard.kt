@@ -82,6 +82,7 @@ import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.YoinTheme
+import com.gpo.yoin.ui.tips.demoTarget
 import kotlinx.coroutines.delay
 
 /**
@@ -373,6 +374,7 @@ private fun OpenInSplitButton(
             modifier = Modifier
                 .weight(1f)
                 .height(SPLIT_BUTTON_HEIGHT)
+                .demoTarget("openInOpen")
                 .handPointer()
                 .then(
                     if (!hit && searchLabel != null) {

@@ -1,7 +1,10 @@
 package com.gpo.yoin.ui.tips
 
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -9,6 +12,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.gpo.yoin.R
@@ -18,10 +22,14 @@ import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.shared.release.ReleaseType
 import com.gpo.yoin.ui.component.ReleaseKindFilter
 import com.gpo.yoin.ui.component.YoinButtonGroup
+import com.gpo.yoin.ui.home.HomeAccountButton
 import com.gpo.yoin.ui.library.LibraryContent
+import com.gpo.yoin.ui.library.LibraryInboxChip
+import com.gpo.yoin.ui.library.LibraryInboxSlot
 import com.gpo.yoin.ui.library.LibraryItem
 import com.gpo.yoin.ui.library.LibraryLayout
 import com.gpo.yoin.ui.library.LibrarySort
@@ -29,6 +37,7 @@ import com.gpo.yoin.ui.library.LibraryTab
 import com.gpo.yoin.ui.library.LibraryUiState
 import com.gpo.yoin.ui.library.LocalLibraryKindFilter
 import com.gpo.yoin.ui.navigation.YoinSection
+import com.gpo.yoin.ui.settings.ProfileCard
 import kotlinx.coroutines.delay
 
 /**
@@ -36,14 +45,15 @@ import kotlinx.coroutines.delay
  * library (playlists, artists as round photos, albums of every release kind, songs), acted out in five steps:
  *
  * 1. All at rest: every kind in one grid of shaped covers.
- * 2. Artists, then Albums: a chip is a filter, the ✕ unfolds in front of the row, the cells glide.
- * 3. Albums' release-kind tabs: Singles & EPs.
+ * 2. Albums: a chip is a filter, the ✕ unfolds in front of the row, the cells glide.
+ * 3. Albums' release kinds, inside its chip: Singles & EPs.
  * 4. The grid / list switch at the end of the sort row: each cover morphs into its row.
  * 5. ✕ back to All, still a list (one layout for the whole Library); the switch brings the grid back.
  */
 @Composable
 internal fun LibraryCollectionDemo(playing: Boolean) {
     val gridState = rememberLazyGridState()
+    val chipRow = rememberScrollState()
     var step by remember { mutableIntStateOf(0) }
     var tab by remember { mutableStateOf(LibraryTab.All) }
     var layout by remember { mutableStateOf(LibraryLayout.Grid) }
@@ -57,20 +67,17 @@ internal fun LibraryCollectionDemo(playing: Boolean) {
             layout = LibraryLayout.Grid
             kindFilter.value = ReleaseKindFilter.All
             gridState.scrollToItem(0)
-            delay(1_800)
+            chipRow.animateScrollTo(0, tween(300))
+            delay(1_500)
             // 2. A chip is a filter over the one collection.
             step = 1
-            moveTo("libraryChip-Artists")
-            delay(250)
-            tap { tab = LibraryTab.Artists }
-            delay(1_500)
-            moveTo("libraryChip-Albums")
+            moveTo("libraryChip-Albums", fx = 0.4f)
             delay(250)
             tap { tab = LibraryTab.Albums }
-            delay(1_300)
+            delay(1_500)
             // 3. Albums' release kinds.
             step = 2
-            moveTo("libraryTabPart-Albums-2")
+            moveTo("libraryTabPart-Albums-2", fx = 0.35f)
             delay(250)
             tap { kindFilter.value = ReleaseKindFilter.SinglesAndEps }
             delay(1_700)
@@ -84,10 +91,7 @@ internal fun LibraryCollectionDemo(playing: Boolean) {
             step = 4
             moveTo("libraryClearChip")
             delay(250)
-            tap {
-                tab = LibraryTab.All
-                kindFilter.value = ReleaseKindFilter.All
-            }
+            tap { tab = LibraryTab.All }
             delay(1_600)
             moveTo("libraryLayoutToggle")
             delay(250)
@@ -95,7 +99,7 @@ internal fun LibraryCollectionDemo(playing: Boolean) {
             lift()
             delay(1_800)
         }) {
-            CompositionLocalProvider(LocalLibraryKindFilter provides kindFilter) {
+            CompositionLocalProvider(LocalLibraryKindFilter provides kindFilter, LocalDemoChipRow provides chipRow) {
                 LibraryContent(
                     uiState = state,
                     onTabSelected = { tab = it },
@@ -108,6 +112,8 @@ internal fun LibraryCollectionDemo(playing: Boolean) {
                     onSongClick = {},
                     onRetry = {},
                     coverArtUrlBuilder = null,
+                    headerAction = { HomeAccountButton(card = DemoLibraryAccount, onClick = {}, modifier = it) },
+                    inbox = DemoInboxSlot,
                     allGridState = gridState,
                     libraryLayout = layout,
                     onLibraryLayoutChange = { layout = it },
@@ -131,7 +137,19 @@ internal fun LibraryCollectionDemo(playing: Boolean) {
     }
 }
 
-/** The five steps' captions (draft copy, pending review). */
+/** The chip row's scroll on a demo phone, for a script that puts it back. Null, always so in the app: the row's own. */
+internal val LocalDemoChipRow = staticCompositionLocalOf<ScrollState?> { null }
+
+/** The account the demo library is in: the header's avatar, and the owner of its playlists. */
+internal val DemoLibraryAccount: ProfileCard = DemoAccounts.first { it.provider == ProviderKind.SPOTIFY }
+
+/** Library's first chip, at rest (the Inbox has a tip of its own). */
+internal val DemoInboxSlot = LibraryInboxSlot(
+    chip = LibraryInboxChip(selected = false, full = false, onSelectedChange = {}, onFullClick = {}),
+    content = {},
+)
+
+/** The five steps' captions. */
 internal val LibraryCollectionSteps = listOf(
     R.string.tip_library_collection_step_1,
     R.string.tip_library_collection_step_2,
@@ -143,14 +161,20 @@ internal val LibraryCollectionSteps = listOf(
 /**
  * The demo library as Library's collection lists it: three playlists, the artists (their first album's cover
  * standing in for a portrait), the albums with their release kinds, a page of songs, and All mixing the first
- * three in Recents order. Chips as a service whose favourites are its library gives them (no Favorites).
+ * three in Recents order. [account]'s: its own playlists, and its service's chips (no Favorites on Spotify, whose
+ * favourites are its library).
  */
 @Composable
-private fun rememberDemoCollection(): LibraryUiState.Content {
+internal fun rememberDemoCollection(account: ProfileCard = DemoLibraryAccount): LibraryUiState.Content {
     val covers = demoCoverUrls()
     val baseAlbums = demoLibraryAlbums()
-    return remember(covers, baseAlbums) {
-        val albums = baseAlbums.mapIndexed { i, album -> album.copy(releaseType = DemoReleaseKinds[i % DemoReleaseKinds.size]) }
+    return remember(covers, baseAlbums, account) {
+        val albums = baseAlbums.mapIndexed { i, album ->
+            album.copy(
+                name = DemoOtherAlbumNames.getOrNull(i - DemoAlbums.size) ?: album.name,
+                releaseType = DemoReleaseKinds[i % DemoReleaseKinds.size],
+            )
+        }
         val artists = DemoLibraryArtists.map { artist ->
             val first = DemoAlbums.indexOfFirst { it.artist == artist.name }
             artist.copy(coverArt = CoverRef.Url(covers[first]))
@@ -159,7 +183,7 @@ private fun rememberDemoCollection(): LibraryUiState.Content {
             Playlist(
                 id = MediaId.subsonic("tip-playlist-$i"),
                 name = name,
-                owner = "Mira", // i18n-allow: demo account name
+                owner = account.displayName,
                 coverArt = CoverRef.Url(covers[cover]),
                 songCount = 18 + i * 7,
                 durationSec = 3_600 + i * 900,
@@ -177,7 +201,7 @@ private fun rememberDemoCollection(): LibraryUiState.Content {
             searchQuery = "",
             searchResults = null,
             isSearching = false,
-            availableTabs = listOf(LibraryTab.Playlists, LibraryTab.Artists, LibraryTab.Albums, LibraryTab.Songs),
+            availableTabs = LibraryTab.Chips.filter { it != LibraryTab.Favorites || account.provider == ProviderKind.SUBSONIC },
             allItems = demoAllItems(playlists, artists, albums),
             sorts = DemoSortedViews.associateWith { LibrarySort.Recents },
             sortOptions = DemoSortedViews.associateWith { listOf(LibrarySort.Recents, LibrarySort.Alphabetical) },
@@ -205,6 +229,16 @@ private val DemoReleaseKinds = listOf(
     ReleaseType.Compilation,
     ReleaseType.Album,
     ReleaseType.EP,
+)
+
+/** The names of the albums past [DemoAlbums] (demoLibraryAlbums lists those again, last first), so none is there twice. */
+private val DemoOtherAlbumNames = listOf(
+    "Open Windows", // i18n-allow: demo album name
+    "Late Sun", // i18n-allow: demo album name
+    "Moth Season", // i18n-allow: demo album name
+    "Shorelines", // i18n-allow: demo album name
+    "Small Fires", // i18n-allow: demo album name
+    "Last Boat Home", // i18n-allow: demo album name
 )
 
 /** The demo's playlists: a name and the [DemoAlbums] cover it shows. */

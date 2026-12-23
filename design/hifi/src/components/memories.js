@@ -1,5 +1,5 @@
 /* Memories (ui/memories). The deck (showcase: MemoriesShowcase, MemoryCardFace, MemoriesTopBar, MemoryDiary,
-   MemoriesSpread) and All Memories (ledger: MemoryLedgerScreen, MemoryGridView).
+   MemoriesSpread) and All Memories (ledger: MemoryDecksScreen, MemoryGridView).
    Colour: each card's colours are straight sRGB lerps of the album's palette (base / accent / deep / soft) — never
    fromSeed, never the global tokens. Light: ink = button = dot = base, onButton white. Dark: ink = button = dot =
    lift = mix(base, soft, .6), onButton = deep. Background = the page colour + an "aurora" of 3 blooms in base /

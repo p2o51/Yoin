@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.component
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.SearchBarColors
@@ -37,6 +38,8 @@ fun ProvideFullScreenSearchBarIcons(
  */
 @Composable
 fun SystemBarIconsOverride(lightStatusBars: Boolean, lightNavigationBars: Boolean) {
+    // No activity of its own: a demo phone on the tips page, whose bars are the page's.
+    if (LocalActivity.current == null) return
     val view = LocalView.current
     val window = view.context.findActivityOrNull()?.window ?: return
     val darkTheme = isSystemInDarkTheme()

@@ -40,6 +40,7 @@ internal fun MemoryDecksScreen(
     onOpenCard: (MemoryCard) -> Unit,
     modifier: Modifier = Modifier,
     focusKey: String? = null,
+    hands: MemoryDecksHands? = null,
 ) {
     // Loaded before the page was first drawn: nothing to fade.
     val shown = remember { Animatable(if (state == null) 0f else 1f) }
@@ -65,6 +66,7 @@ internal fun MemoryDecksScreen(
                         onOpenCard = onOpenCard,
                         focusKey = focusKey,
                         topInset = WindowInsets.topBars.asPaddingValues().calculateTopPadding(),
+                        hands = hands,
                     )
                 }
             }
