@@ -91,6 +91,7 @@ import com.gpo.yoin.shared.search.SearchFragment
 import com.gpo.yoin.data.search.SearchPage
 import com.gpo.yoin.shared.search.SearchQuery
 import com.gpo.yoin.shared.search.SearchSection
+import com.gpo.yoin.shared.search.marks
 import com.gpo.yoin.data.search.SearchSectionPage
 import com.gpo.yoin.data.search.SearchTile
 import com.gpo.yoin.data.search.SearchTileRow
@@ -378,7 +379,7 @@ private fun SearchBlendRow(
             Column(modifier = Modifier.weight(1f)) {
                 MarkedText(
                     text = summary.title,
-                    marks = listOfNotNull(query.match(summary.title).originalRange.takeUnless { it.isEmpty() }),
+                    marks = query.marks(summary.title).first(),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -409,6 +410,8 @@ private fun InboxSearchRow(
 ) {
     val image = row.image
     val title = rowTitle(row)
+    val subtitle = (if (image != null) null else row.artist.ifBlank { kindLabel(row.kind) }).takeIf { snippet == null }
+    val (titleMarks, subtitleMarks) = remember(query, title, snippet, subtitle) { query.marks(title, snippet?.text ?: subtitle) }
     val source = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
@@ -445,7 +448,7 @@ private fun InboxSearchRow(
             Column(modifier = Modifier.weight(1f)) {
                 MarkedText(
                     text = title,
-                    marks = listOfNotNull(query.match(title).originalRange.takeUnless { it.isEmpty() }),
+                    marks = titleMarks,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -458,17 +461,14 @@ private fun InboxSearchRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                     )
-                } else {
-                    val subtitle = if (image != null) null else row.artist.ifBlank { kindLabel(row.kind) }
-                    if (!subtitle.isNullOrBlank()) {
-                        MarkedText(
-                            text = subtitle,
-                            marks = listOfNotNull(query.match(subtitle).originalRange.takeUnless { it.isEmpty() }),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
+                } else if (!subtitle.isNullOrBlank()) {
+                    MarkedText(
+                        text = subtitle,
+                        marks = subtitleMarks,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
                 }
             }
         }
@@ -785,6 +785,7 @@ private fun TileFrame(
     explicit: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
+    val (titleMarks, subtitleMarks) = remember(query, title, subtitle) { query.marks(title, subtitle) }
     Column(
         modifier = Modifier
             .width(width)
@@ -815,7 +816,7 @@ private fun TileFrame(
             ) { titleModifier ->
                 MarkedText(
                     text = title,
-                    marks = listOfNotNull(query.match(title).originalRange.takeUnless { it.isEmpty() }),
+                    marks = titleMarks,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -829,7 +830,7 @@ private fun TileFrame(
                 if (!subtitle.isNullOrBlank()) {
                     MarkedText(
                         text = subtitle,
-                        marks = listOfNotNull(query.match(subtitle).originalRange.takeUnless { it.isEmpty() }),
+                        marks = subtitleMarks,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -941,6 +942,7 @@ private fun SearchBestMatchCard(
         is SearchBestMatch.ArtistMatch -> Triple(best.artist.name, "", stringResource(R.string.library_search_section_artists))
         is SearchBestMatch.PlaylistMatch -> Triple(best.playlist.name, best.playlist.owner.orEmpty(), stringResource(R.string.library_search_section_playlists))
     }
+    val (titleMarks, subtitleMarks) = remember(query, title, subtitle) { query.marks(title, subtitle) }
     val open = {
         when (best) {
             is SearchBestMatch.Song -> actions.onSong(best.track)
@@ -1008,7 +1010,7 @@ private fun SearchBestMatchCard(
                 ) { titleModifier ->
                     MarkedText(
                         text = title,
-                        marks = listOfNotNull(query.match(title).originalRange.takeUnless { it.isEmpty() }),
+                        marks = titleMarks,
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
@@ -1016,7 +1018,13 @@ private fun SearchBestMatchCard(
                     )
                 }
                 if (subtitle.isNotBlank()) {
-                    Text(text = subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    MarkedText(
+                        text = subtitle,
+                        marks = subtitleMarks,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
                 }
                 (best as? SearchBestMatch.AlbumMatch)?.memory?.let { memory ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
