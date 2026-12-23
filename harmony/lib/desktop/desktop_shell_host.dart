@@ -230,10 +230,11 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
   final DesktopHistory _history = DesktopHistory.instance;
   DesktopShellControls get _controls => widget.controls;
 
-  /// Focus and the panel take system back while open (Focus first; the window's back order otherwise).
+  /// Focus and the panel take system back while open (Focus first; the window's back order otherwise); the title
+  /// row's Back is the page's.
   late final ChromeBackEntry _back = ChromeBackEntry(
     () => _controls.back(),
-    owns: () => _controls.ownsBack,
+    owns: () => _controls.ownsBack && !_history.goingBack,
     priority: ChromeBackPriority.nowPlaying,
   );
   WindowCaptionScope? _caption;
@@ -484,7 +485,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
                 dragArea: captionActive ? WindowCaptionDragArea(host: _caption!.host) : null,
                 onBack: () {
                   final nav = _navigator;
-                  if (nav != null) _history.back(nav);
+                  if (nav != null) unawaited(_history.back(nav));
                 },
                 onForward: () {
                   final nav = _navigator;

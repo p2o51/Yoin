@@ -283,6 +283,24 @@ class _ContentState extends ConsumerState<_Content> {
     return _model;
   }
 
+  /// The Inbox's pull is reading: the indicator rests until this falls.
+  bool _inboxRefreshing = false;
+
+  Future<void> _refreshInbox() async {
+    setState(() => _inboxRefreshing = true);
+    // The indicator lets go when this falls: it has to have seen it up, even with nothing to read.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    try {
+      await ref.read(shareToInboxProvider).enrichPending(force: true);
+      if (mounted) ref.read(inboxCoordinatorProvider).matchAllMissing();
+    } catch (e) {
+      debugPrint('inbox: refresh failed: ${e.runtimeType}');
+    } finally {
+      if (mounted) setState(() => _inboxRefreshing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
@@ -324,14 +342,13 @@ class _ContentState extends ConsumerState<_Content> {
             child: inboxOn
                 // The Inbox in the collection's place; a pull reads unread links again.
                 ? YoinPullToRefresh(
-                    refreshing: false,
-                    onRefresh: () async {
-                      await ref.read(shareToInboxProvider).enrichPending(force: true);
-                      ref.read(inboxCoordinatorProvider).matchAllMissing();
-                    },
+                    key: const ValueKey('library-pull-inbox'),
+                    refreshing: _inboxRefreshing,
+                    onRefresh: _refreshInbox,
                     child: const InboxPane(),
                   )
                 : YoinPullToRefresh(
+                    key: const ValueKey('library-pull-collection'),
                     refreshing: state.isRefreshing,
                     onRefresh: vm.refresh,
                     // One collection; the chips filter it (Android LibraryCollection, #436).

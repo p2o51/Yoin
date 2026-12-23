@@ -31,6 +31,14 @@ class DesktopHistory extends NavigatorObserver with ChangeNotifier {
   final List<DesktopForwardPage> _forward = [];
   final List<Route<dynamic>> _stack = [];
 
+  /// The detail page the title row's Back asked to leave: it joins [_forward] once it has really gone.
+  Route<dynamic>? _leaving;
+
+  /// The title row's Back is being dispatched: the page answers it, Focus and the panel stay as they are
+  /// (Android's desktopBack).
+  bool get goingBack => _goingBack;
+  bool _goingBack = false;
+
   /// A push made by Forward itself (it must not clear the forward list).
   bool _replaying = false;
 
@@ -55,18 +63,21 @@ class DesktopHistory extends NavigatorObserver with ChangeNotifier {
   void reset() {
     _forward.clear();
     _stack.clear();
+    _leaving = null;
+    _goingBack = false;
     _replaying = false;
   }
 
-  /// Back: the page on top.
-  void back(NavigatorState navigator) {
+  /// Back: the page on top. A page that keeps the back for a state of its own stays, and Forward gains nothing.
+  Future<void> back(NavigatorState navigator) async {
     if (!navigator.canPop()) return;
-    final top = _stack.isNotEmpty ? _stack.last : null;
-    if (top is YoinPushRoute && top.settings.name == detailRouteName) {
-      _forward.add(DesktopForwardPage(top.builder, top.settings));
+    _leaving = _stack.isNotEmpty ? _stack.last : null;
+    _goingBack = true;
+    try {
+      await navigator.maybePop();
+    } finally {
+      _goingBack = false;
     }
-    navigator.maybePop();
-    notifyListeners();
   }
 
   /// Forward: re-opens what Back left last.
@@ -89,6 +100,7 @@ class DesktopHistory extends NavigatorObserver with ChangeNotifier {
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     _stack.add(route);
+    _leaving = null;
     // A page route opened by anything but Forward starts a new path (menus and sheets don't).
     if (!_replaying && route is PageRoute && _stack.length > 1) _forward.clear();
     _changed();
@@ -97,6 +109,10 @@ class DesktopHistory extends NavigatorObserver with ChangeNotifier {
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     _stack.remove(route);
+    if (identical(route, _leaving) && route is YoinPushRoute && route.settings.name == detailRouteName) {
+      _forward.add(DesktopForwardPage(route.builder, route.settings));
+    }
+    _leaving = null;
     _changed();
   }
 

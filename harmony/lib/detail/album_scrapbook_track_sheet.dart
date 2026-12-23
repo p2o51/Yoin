@@ -614,10 +614,9 @@ class _ScoreHeaderState extends State<_ScoreHeader> {
                     onFill: c.onInk,
                     unratedHint: strings.scrapRateHint,
                     onChanged: (v) => setState(() => _live = v),
-                    onActive: (active) {
-                      _held = active;
-                      if (!active) _commit(_live);
-                    },
+                    onActive: (active) => _held = active,
+                    onRated: _commit,
+                    onCancelled: () => setState(() => _live = _saved),
                   ),
                 ),
                 // The only clear in the app: back to "not rated", never 0.0. Undo puts the score back.

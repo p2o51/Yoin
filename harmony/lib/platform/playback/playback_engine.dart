@@ -469,6 +469,13 @@ abstract interface class SystemLyricsMirror {
   Future<void> setLyric(String id, String? lyric);
 }
 
+/// A player with an output volume of its own (the desktop bar's slider and mute key), on top of each entry's
+/// [EngineItem.gain]. Kept apart from [PlaybackEngine] so existing test fakes keep working.
+abstract interface class OutputVolume {
+  /// 0 (silent) to 1 (the file as it is); applies at once and to every later entry.
+  Future<void> setOutputVolume(double volume);
+}
+
 int? _int(Object? v) => switch (v) {
       final int i => i,
       final double d => d.round(),

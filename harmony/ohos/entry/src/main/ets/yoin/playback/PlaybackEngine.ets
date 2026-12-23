@@ -159,6 +159,7 @@ export class PlaybackEngine {
   private released: boolean = false;
   /** Another app asked us to duck (shared focus); every volume set meanwhile is ducked too. */
   private ducked: boolean = false;
+  private outputVolume: number = 1;
   /** While a seek is in flight, hold [lastPositionMs] until onSeekDone so emit() never reports stale currentTime(). */
   private seekingUntilMs: number = 0;
   private readonly onQaSilent = (): void => this.reapplyVolume();
@@ -168,13 +169,24 @@ export class PlaybackEngine {
   }
 
   /**
-   * The volume [item] plays at: its volume-leveling gain (ReplayGain, from Dart), ducked while another app asks,
-   * 0 in QA silent mode. Each AVPlayer holds one item, so setting this before it plays (load, gapless swap) changes
-   * the level on the song's first sample (Android switches it in the audio sink at the period boundary).
+   * The volume [item] plays at: its volume-leveling gain (ReplayGain, from Dart), at Yoin's own output volume,
+   * ducked while another app asks, 0 in QA silent mode. Each AVPlayer holds one item, so setting this before it plays
+   * (load, gapless swap) changes the level on the song's first sample (Android switches it in the audio sink at the
+   * period boundary).
    */
   private volumeFor(item: QueueItem | null): number {
     const gain = item !== null ? clampGain(item.gain) : 1;
-    return outVolume(gain * (this.ducked ? DUCK_VOLUME : 1.0));
+    return outVolume(gain * this.outputVolume * (this.ducked ? DUCK_VOLUME : 1.0));
+  }
+
+  /** The PC playback bar's slider and mute key, 0–1 (Dart OutputVolume): Yoin's own output, whatever plays. */
+  setOutputVolume(volume: number): void {
+    const next = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1;
+    if (next === this.outputVolume) {
+      return;
+    }
+    this.outputVolume = next;
+    this.reapplyVolume();
   }
 
   /** The QA flag, the duck or the item's gain changed: the current source plays at the volume that now applies. */

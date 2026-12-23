@@ -90,7 +90,7 @@ final class OutputTransferException implements Exception {
 /// DlnaMedia3Player turns into ±1.
 const dlnaVolumeKeyStep = 1;
 
-class PlaybackRouter implements QueuePlaybackEngine, SystemLyricsMirror {
+class PlaybackRouter implements QueuePlaybackEngine, SystemLyricsMirror, OutputVolume {
   PlaybackRouter(
     this.native, {
     DlnaManager? dlna,
@@ -644,6 +644,13 @@ class PlaybackRouter implements QueuePlaybackEngine, SystemLyricsMirror {
   @override
   Future<void> setLyric(String id, String? lyric) => switch (native) {
     final SystemLyricsMirror mirror => mirror.setLyric(id, lyric),
+    _ => Future.value(),
+  };
+
+  /// This device's own volume, whoever plays: a renderer keeps its own.
+  @override
+  Future<void> setOutputVolume(double volume) => switch (native) {
+    final OutputVolume output => output.setOutputVolume(volume),
     _ => Future.value(),
   };
 

@@ -40,7 +40,8 @@ export default class YoinPlaybackPlugin implements FlutterPlugin, MethodCallHand
   }
 
   onAttachedToEngine(binding: FlutterPluginBinding): void {
-    YoinPlaybackHost.bind(this.context);
+    // A new UI shows its volume at full: the engine, which can outlive the last one, starts there too.
+    YoinPlaybackHost.bind(this.context).engine.setOutputVolume(1);
     this.methodChannel = new MethodChannel(binding.getBinaryMessenger(), METHOD_CHANNEL);
     this.methodChannel.setMethodCallHandler(this);
     this.eventChannel = new EventChannel(binding.getBinaryMessenger(), EVENT_CHANNEL);
@@ -100,6 +101,9 @@ export default class YoinPlaybackPlugin implements FlutterPlugin, MethodCallHand
         }
         case 'setGains':
           engine.setGains(gainsArg(call));
+          break;
+        case 'setOutputVolume':
+          engine.setOutputVolume(numberArg(call, 'volume', 1));
           break;
         case 'getSnapshot':
           result.success(host.snapshotMap());

@@ -245,14 +245,12 @@ class _AlbumRateSheetState extends ConsumerState<AlbumRateSheet> with TickerProv
               fill: tones.button,
               onFill: tones.onButton,
               onChanged: (v) => setState(() => _live = v),
-              onActive: (active) {
-                _lift.animateTo(active ? 1 : 0);
-                if (!active) {
-                  final value = _live ?? 0;
-                  _scores.setRating(value);
-                  if (value > 0) _award.play(mode: GrooveAwardMode.replay);
-                  setState(() => _live = null);
-                }
+              onActive: (active) => _lift.animateTo(active ? 1 : 0),
+              onCancelled: () => setState(() => _live = null),
+              onRated: (value) {
+                _scores.setRating(value);
+                if (value > 0) _award.play(mode: GrooveAwardMode.replay);
+                setState(() => _live = null);
               },
             ),
             const SizedBox(height: 16),
@@ -326,9 +324,10 @@ class _AlbumRateSheetState extends ConsumerState<AlbumRateSheet> with TickerProv
 }
 
 /// The horizontal rating bar (RatingSlider, Orientation.Horizontal): a 48 dp
-/// stadium, filled to the score in the cover's colour, 0.1 a step; a tap
-/// rates too. A vertical swipe that starts on it belongs to the sheet.
-class HorizontalRatingBar extends StatelessWidget {
+/// stadium, filled to the score in the cover's colour, 0.1 a step. Only a tap
+/// (however long it is held) or a sideways drag rates; a swipe the sheet takes
+/// leaves the score alone (Android's claimOnDown = false).
+class HorizontalRatingBar extends StatefulWidget {
   const HorizontalRatingBar({
     super.key,
     required this.rating,
@@ -336,83 +335,130 @@ class HorizontalRatingBar extends StatelessWidget {
     required this.onFill,
     required this.onChanged,
     required this.onActive,
+    required this.onRated,
+    required this.onCancelled,
     this.unratedHint,
   });
 
   final double? rating;
   final Color fill;
   final Color onFill;
+
+  /// The value under the finger while a drag runs, and a tap's.
   final ValueChanged<double> onChanged;
+
+  /// A drag began (true) or ended (false).
   final ValueChanged<bool> onActive;
+
+  /// The value to keep: a tap's, or a drag's when the finger lifts.
+  final ValueChanged<double> onRated;
+
+  /// The system took the drag away: nothing to keep, the value shown goes back to the stored one.
+  final VoidCallback onCancelled;
 
   /// Shown in the empty bar while unrated (the scrapbook sheet's "Tap or slide to rate").
   final String? unratedHint;
 
   @override
+  State<HorizontalRatingBar> createState() => _HorizontalRatingBarState();
+}
+
+class _HorizontalRatingBarState extends State<HorizontalRatingBar> {
+  /// The running drag's value (null: no drag).
+  double? _dragged;
+
+  void _drag(double value) {
+    _dragged = value;
+    widget.onChanged(value);
+  }
+
+  void _dragEnd() {
+    final value = _dragged;
+    // Already let go by a cancel.
+    if (value == null) return;
+    _dragged = null;
+    widget.onActive(false);
+    widget.onRated(value);
+  }
+
+  /// A drag recognizer that has won says "end" for a cancelled pointer too, so the pointer itself is watched: it is
+  /// told first.
+  void _pointerCancel(PointerCancelEvent _) {
+    if (_dragged == null) return;
+    _dragged = null;
+    widget.onActive(false);
+    widget.onCancelled();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final rating = widget.rating;
+    final fill = widget.fill;
+    final unratedHint = widget.unratedHint;
     return LayoutBuilder(
       builder: (context, c) {
         double valueAt(double x) => ((x / c.maxWidth).clamp(0.0, 1.0) * 100).round() / 10;
         final f = ((rating ?? 0) / 10).clamp(0.0, 1.0);
         return Semantics(
           slider: true,
-          value: rating == null ? '' : MemoryScores.text(rating!),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: (d) {
-              onActive(true);
-              YoinHaptics.tick();
-              onChanged(valueAt(d.localPosition.dx));
-            },
-            onTapUp: (_) => onActive(false),
-            onTapCancel: () => onActive(false),
-            onHorizontalDragStart: (d) {
-              onActive(true);
-              onChanged(valueAt(d.localPosition.dx));
-            },
-            onHorizontalDragUpdate: (d) {
-              final v = valueAt(d.localPosition.dx);
-              if (v != rating && v * 10 % 10 == 0) YoinHaptics.lightTick();
-              onChanged(v);
-            },
-            onHorizontalDragEnd: (_) => onActive(false),
-            onHorizontalDragCancel: () => onActive(false),
-            child: Container(
-              height: 48,
-              decoration: ShapeDecoration(shape: const StadiumBorder(), color: colors.surfaceContainerHighest),
-              clipBehavior: Clip.antiAlias,
-              child: Stack(
-                children: [
-                  FractionallySizedBox(
-                    widthFactor: f,
-                    heightFactor: 1,
-                    child: DecoratedBox(
-                      decoration: ShapeDecoration(shape: const StadiumBorder(), color: fill),
-                    ),
-                  ),
-                  if (rating == null && unratedHint != null)
-                    Center(
-                      child: Text(
-                        unratedHint!,
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(color: colors.onSurfaceVariant),
+          value: rating == null ? '' : MemoryScores.text(rating),
+          child: Listener(
+            onPointerCancel: _pointerCancel,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (d) {
+                final v = valueAt(d.localPosition.dx);
+                YoinHaptics.tick();
+                widget.onChanged(v);
+                widget.onRated(v);
+              },
+              onHorizontalDragStart: (d) {
+                widget.onActive(true);
+                _drag(valueAt(d.localPosition.dx));
+              },
+              onHorizontalDragUpdate: (d) {
+                final v = valueAt(d.localPosition.dx);
+                if (v != rating && v * 10 % 10 == 0) YoinHaptics.lightTick();
+                _drag(v);
+              },
+              onHorizontalDragEnd: (_) => _dragEnd(),
+              child: Container(
+                height: 48,
+                decoration: ShapeDecoration(shape: const StadiumBorder(), color: colors.surfaceContainerHighest),
+                clipBehavior: Clip.antiAlias,
+                child: Stack(
+                  children: [
+                    FractionallySizedBox(
+                      widthFactor: f,
+                      heightFactor: 1,
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(shape: const StadiumBorder(), color: fill),
                       ),
                     ),
-                  if (rating != null)
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 18),
+                    if (rating == null && unratedHint != null)
+                      Center(
                         child: Text(
-                          MemoryScores.text(rating!),
-                          style: gsf(16, weight: 600, height: 1, letterSpacing: 0).copyWith(
-                            color: f > 0.88 ? onFill : colors.onSurface,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                          unratedHint,
+                          style: Theme.of(context).textTheme.labelLarge?.copyWith(color: colors.onSurfaceVariant),
+                        ),
+                      ),
+                    if (rating != null)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 18),
+                          child: Text(
+                            MemoryScores.text(rating),
+                            style: gsf(16, weight: 600, height: 1, letterSpacing: 0).copyWith(
+                              color: f > 0.88 ? widget.onFill : colors.onSurface,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

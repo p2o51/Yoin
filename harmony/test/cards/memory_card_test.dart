@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/cards/memory_card.dart';
@@ -5,8 +8,6 @@ import 'package:yoin/data/memory/album_memory_candidate.dart';
 import 'package:yoin/data/memory/memory_store.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/platform/cards/cards_channel.dart';
-
-const _day = Duration.millisecondsPerDay;
 
 AlbumMemoryCandidate _memory(String id, {int? heardAt, int? lastPlayedAt, double? album, double? songs}) =>
     AlbumMemoryCandidate(
@@ -63,19 +64,6 @@ void main() {
       expect(memoryCardScore(_memory('a', songs: 7)), '7.0');
       expect(memoryCardScore(_memory('a')), isNull);
     });
-
-    test('should_sayHowLongAgo_when_lastHeardKnown', () {
-      const now = 1000 * _day;
-      expect(lastHeardText(null, now, zh: false), isNull);
-      expect(lastHeardText(now - 1000, now, zh: false), 'Today');
-      expect(lastHeardText(now - _day, now, zh: false), '1 Day Ago');
-      expect(lastHeardText(now - 3 * _day, now, zh: false), '3 Days Ago');
-      expect(lastHeardText(now - 45 * _day, now, zh: false), '1 Month Ago');
-      expect(lastHeardText(now - 100 * _day, now, zh: false), '3 Months Ago');
-      expect(lastHeardText(now - 800 * _day, now, zh: false), '2 Years Ago');
-      expect(lastHeardText(now - 3 * _day, now, zh: true), '3 天前');
-      expect(lastHeardText(now, now, zh: true), '今天');
-    });
   });
 
   group('channel', () {
@@ -94,14 +82,30 @@ void main() {
       });
       addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
       await const ChannelCardsHost().publishMemory([
-        const MemoryCardItem(sessionId: 7, album: 'A', score: '8.0', lastHeard: 'Today'),
+        const MemoryCardItem(sessionId: 7, album: 'A', score: '8.0', lastPlayedAt: 1798016356017),
       ]);
       expect(calls.single.method, 'publishMemory');
       final item = ((calls.single.arguments as Map)['items'] as List).single as Map;
       expect(item['session'], '7');
       expect(item['artist'], '');
       expect(item['score'], '8.0');
-      expect(item['lastHeard'], 'Today');
+      expect(item['lastPlayedAt'], '1798016356017', reason: 'the card words it, on the day it is drawn');
     });
+  });
+
+  test('should_haveEveryAgeWord_when_cardResourcesRead', () {
+    const root = 'ohos/entry/src/main';
+    final store = File('$root/ets/yoin/cards/CardStore.ets').readAsStringSync();
+    for (final lang in ['base', 'en_US', 'zh_CN']) {
+      List<String> names(String file, String key) => [
+        for (final e in (jsonDecode(File('$root/resources/$lang/element/$file').readAsStringSync()) as Map)[key] as List)
+          (e as Map)['name'] as String,
+      ];
+      expect(names('string.json', 'string'), contains('card_heard_today'), reason: lang);
+      expect(names('plural.json', 'plural'), ['card_heard_days', 'card_heard_months', 'card_heard_years'], reason: lang);
+    }
+    for (final name in ['card_heard_today', 'card_heard_days', 'card_heard_months', 'card_heard_years']) {
+      expect(store, contains("'$name'"));
+    }
   });
 }

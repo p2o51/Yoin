@@ -793,12 +793,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
       child: child,
     );
 
+    final recentlyPlayed = content.recentlyPlayedBeside(activityBentoEntries(frame));
+
     // Whether a section has anything to show (an empty one shows its placeholder only while editing).
     bool has(HomeSection section) => switch (section) {
       HomeSection.activities => true,
       HomeSection.jumpBackIn => jbi.isNotEmpty,
       HomeSection.recentlyAdded => content.recentlyAddedTracks.isNotEmpty || content.recentlyAddedAlbums.isNotEmpty,
-      HomeSection.recentlyPlayed => content.recentlyPlayed.isNotEmpty,
+      HomeSection.recentlyPlayed => recentlyPlayed.isNotEmpty,
       HomeSection.yourPlaylists => content.playlists.isNotEmpty,
       HomeSection.rediscover => homeEchoesHasContent(echoes, rediscover.length),
       HomeSection.memoryGrid => ledger != null && !ledger.isEmpty,
@@ -834,7 +836,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
         albums: content.recentlyAddedAlbums,
         frame: frame,
       ),
-      HomeSection.recentlyPlayed => RecentlyPlayedSection(albums: content.recentlyPlayed, frame: frame),
+      HomeSection.recentlyPlayed => RecentlyPlayedSection(albums: recentlyPlayed, frame: frame),
       HomeSection.yourPlaylists => YourPlaylistsSection(playlists: content.playlists, frame: frame),
       HomeSection.rediscover => EchoesSection(
         echoes: echoes,
@@ -881,7 +883,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
         cell: cell,
         scrollable: !editingNow,
       ),
-      HomeSection.recentlyPlayed => gridRecentlyPlayed(context, content.recentlyPlayed, f, cell, !editingNow),
+      HomeSection.recentlyPlayed => gridRecentlyPlayed(context, recentlyPlayed, f, cell, !editingNow),
       HomeSection.yourPlaylists => gridYourPlaylists(context, content.playlists, f, cell, !editingNow),
       HomeSection.rediscover => GridEchoesSection(
         echoes: echoes,
@@ -1671,7 +1673,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
             StripCover(r.cover, HomeCardKind.album),
         ];
       case HomeSection.recentlyPlayed:
-        return [for (final a in content.recentlyPlayed.take(count)) StripCover(a.coverArt, HomeCardKind.album)];
+        final frame = _frame;
+        final beside = frame == null ? HomeBentoMetrics.phoneEntries : activityBentoEntries(frame);
+        return [
+          for (final a in content.recentlyPlayedBeside(beside).take(count)) StripCover(a.coverArt, HomeCardKind.album),
+        ];
       case HomeSection.yourPlaylists:
         return [for (final p in content.playlists.take(count)) StripCover(p.coverArt, HomeCardKind.playlist)];
       case HomeSection.otherProfiles:

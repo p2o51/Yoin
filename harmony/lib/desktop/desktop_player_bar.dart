@@ -7,7 +7,7 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
-import '../app/providers.dart' show activeSourceProvider;
+import '../app/providers.dart' show activeSourceProvider, playbackEngineProvider;
 import '../library/playlist_writes.dart' show playlistAbilities;
 import '../nowplaying/devices/devices_pill.dart' show devicesShownFor;
 import '../nowplaying/haptics.dart';
@@ -16,6 +16,7 @@ import '../nowplaying/nowplaying_strings.dart';
 import '../nowplaying/playhead_clock.dart';
 import '../nowplaying/rating_and_heart.dart' show formatRating, ratingVerticalFillPath;
 import '../nowplaying/wave_progress_bar.dart';
+import '../platform/playback/playback_engine.dart' show OutputVolume;
 import '../playback/play_mode.dart';
 import '../playback/playback_controller.dart';
 import '../shell/bar_edit_pose.dart';
@@ -72,9 +73,8 @@ final class DesktopBarActions {
 /// The bar's volume, 0–1 ([DesktopVolume]).
 final desktopVolumeProvider = NotifierProvider<DesktopVolume, double>(DesktopVolume.new);
 
-/// The bar's volume. Kept here, not in the player: HarmonyOS's player takes no output volume from Dart
-/// (AVPlayer's own volume carries Volume leveling's gain, `replay_gain.dart`), so the slider and the mute
-/// key move this value only, for the session, until the engine has a volume of its own to wire it to.
+/// The bar's volume, for the session: Yoin's own output ([OutputVolume]), on top of Volume leveling's gain. The
+/// system's media volume is not an app's to set on HarmonyOS (Android's bar moves that one).
 class DesktopVolume extends Notifier<double> {
   /// What unmuting returns to.
   double _beforeMute = 1;
@@ -83,16 +83,29 @@ class DesktopVolume extends Notifier<double> {
   double build() => 1;
 
   void setLevel(double level) {
-    state = level.clamp(0.0, 1.0);
+    _apply(level.clamp(0.0, 1.0));
     if (state > 0) _beforeMute = state;
+  }
+
+  void _apply(double level) {
+    if (level == state) return;
+    state = level;
+    final engine = ref.read(playbackEngineProvider);
+    if (engine is OutputVolume) {
+      unawaited(
+        (engine as OutputVolume)
+            .setOutputVolume(level)
+            .catchError((Object e) => debugPrint('desktop: volume not set: ${e.runtimeType}')),
+      );
+    }
   }
 
   void toggleMute() {
     if (state > 0) {
       _beforeMute = state;
-      state = 0;
+      _apply(0);
     } else {
-      state = _beforeMute > 0 ? _beforeMute : 1;
+      _apply(_beforeMute > 0 ? _beforeMute : 1);
     }
   }
 }
@@ -103,7 +116,7 @@ class DesktopVolume extends Notifier<double> {
 /// - **Left**: Now Playing's two rows — the play key (a pill while playing, a circle while paused; the
 ///   width springs) and plain NEXT, shuffle and repeat at the row's end; under them plain PREVIOUS, the
 ///   elapsed time, the wave (20 % of the window, 200–340) and the length — then the speaker and its slim
-///   slider (local to the shell: the player has no output volume; the slider gives way first).
+///   slider (Yoin's own output volume; the slider gives way first).
 /// - **Right**, from the window's edge in: the arrow and the cover (a click opens or closes the Now Playing
 ///   panel; the arrow turns to point right once it is open), the title and artist right-aligned (a click
 ///   opens the album), the score ring stacked above a round-backed heart, then Note, Devices, Queue, Focus.
