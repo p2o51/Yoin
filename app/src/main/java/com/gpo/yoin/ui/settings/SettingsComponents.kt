@@ -35,6 +35,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -166,7 +167,8 @@ internal fun SettingsSegments(
     val state = rememberSettingsRows()
     state.move = rowsMove
     // Read here: a row that has closed is dropped on the next pass.
-    val rows = key(state.gone) { state.update(items, animate = state.animates) }
+    // What the pass itself turns is not read as state, or it would run twice.
+    val rows = key(state.gone) { Snapshot.withoutReadObservation { state.update(items, animate = state.animates) } }
     CompositionLocalProvider(LocalSettingsRows provides state) {
         Layout(
             modifier = modifier.fillMaxWidth(),
