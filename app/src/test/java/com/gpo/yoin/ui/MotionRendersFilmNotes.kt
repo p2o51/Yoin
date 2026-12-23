@@ -24,6 +24,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -303,6 +304,12 @@ class MotionRendersFilmNotes {
         record("note-inline-bar-opens")
         closeBar()
         record("note-inline-bar-closes")
+        openBar()
+        settle()
+        closeBar()
+        record("note-inline-bar-turned-round", frames = 3, last = false)
+        openBar()
+        record("note-inline-bar-turned-round", from = 3)
     }
 
     @Test fun noteBarReopenedOnTheWay() {
@@ -323,6 +330,8 @@ class MotionRendersFilmNotes {
         settle()
         rule.onNode(hasSetTextAction()).performTextInput("A")
         record("note-first-letter")
+        rule.onNode(hasSetTextAction()).performTextClearance()
+        record("note-letter-gone")
     }
 
     @Test fun carriedDraftClosesUp() {
@@ -359,6 +368,9 @@ class MotionRendersFilmNotes {
         settle()
         tapText("Save")
         record("note-first-saved")
+        // Still writing as the only note goes: the count row closes over the list.
+        notes = emptyList()
+        record("note-only-one-goes")
     }
 
     // ── The collapsed notes ──────────────────────────────────────────────
