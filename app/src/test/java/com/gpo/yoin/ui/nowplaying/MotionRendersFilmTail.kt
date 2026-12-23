@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -30,6 +33,8 @@ import com.gpo.yoin.ui.desktop.DesktopBarActions
 import com.gpo.yoin.ui.desktop.DesktopBarTools
 import com.gpo.yoin.ui.desktop.DesktopNowPlaying
 import com.gpo.yoin.ui.desktop.DesktopPlayerBar
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.library.LibraryFilterRow
 import com.gpo.yoin.ui.library.LibraryTab
 import com.gpo.yoin.ui.library.LibraryTabParts
@@ -45,7 +50,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Review renders of four small moves: the play-mode key splitting and merging, the rating bar's first frames, a song
- * change on the desktop bar and the ✕ in Library's chip row (not a check: skipped unless YOIN_RENDER_OUT names a
+ * change on the desktop bar and a pill opening and its ✕ in Library's chip row (not a check: skipped unless YOIN_RENDER_OUT names a
  * folder). Files are `<YOIN_RENDER_OUT>/<spot>/<spot>-<NN>.png`: 00 is the rest before, then every frame at first
  * (what goes wrong for one frame shows), every second one after that, until it rests.
  *
@@ -167,8 +172,31 @@ class MotionRendersFilmTail {
 
     /** The ✕ with [tab]'s pill open on [part]. */
     private fun chipClear(spot: String, tab: LibraryTab, part: Int) {
-        var selected by mutableStateOf(tab)
-        show {
+        chipRow(tab, part)
+        film(spot) { rule.onNodeWithContentDescription("Clear", substring = true).performClick() }
+    }
+
+    @Test
+    @Config(qualifiers = RowWindow)
+    fun chipOpen() = chipOpen("chip-open", MotionProfile.Full)
+
+    @Test
+    @Config(qualifiers = RowWindow)
+    fun chipOpenReduced() = chipOpen("chip-open-reduced", MotionProfile.AdaptiveReduced)
+
+    private fun chipOpen(spot: String, motion: MotionProfile) {
+        val selected = chipRow(LibraryTab.All, part = 0, motion)
+        film(spot) { selected.value = LibraryTab.Albums }
+    }
+
+    private fun chipRow(
+        tab: LibraryTab,
+        part: Int,
+        motion: MotionProfile = MotionProfile.Full,
+    ): MutableState<LibraryTab> {
+        val state = mutableStateOf(tab)
+        var selected by state
+        show(motion) {
             LibraryFilterRow(
                 tabs = LibraryTab.Chips,
                 selectedTab = selected,
@@ -184,15 +212,17 @@ class MotionRendersFilmTail {
                 modifier = Modifier.align(Alignment.Center),
             )
         }
-        film(spot) { rule.onNodeWithContentDescription("Clear", substring = true).performClick() }
+        return state
     }
 
-    private fun show(content: @androidx.compose.runtime.Composable BoxScope.() -> Unit) {
+    private fun show(motion: MotionProfile = MotionProfile.Full, content: @Composable BoxScope.() -> Unit) {
         assumeTrue("YOIN_RENDER_OUT not set", out != null)
         rule.mainClock.autoAdvance = false
         rule.setContent {
-            YoinTheme(darkTheme = false) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface), content = content)
+            CompositionLocalProvider(LocalMotionProfile provides motion) {
+                YoinTheme(darkTheme = false) {
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface), content = content)
+                }
             }
         }
         repeat(REST_FRAMES) { frame() }
