@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,8 @@ class _EditingController extends NowPlayingFakeController {
   @override
   Future<void> clearUserQueue() async => calls.add('clearUserQueue');
 }
+
+Finder _menuRow(String label) => find.byKey(ValueKey('desktop-menu-row-$label'));
 
 NowPlayingState _state({int n = 5, Set<int> userQueued = const {}, bool shuffle = false, List<int>? upcoming}) {
   final base = playingState(nowPlayingTracks(n));
@@ -98,6 +101,58 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
+
+    Future<void> rightClick(WidgetTester tester, String song) async {
+      await tester.tap(find.text(song), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('should_offerPlayGoToAndRemove_when_rowRightClicked', (tester) async {
+      await pump(tester, _state());
+      await rightClick(tester, 'Song 2');
+      expect(_menuRow('Play'), findsOneWidget);
+      // These songs came without an album or artist to open.
+      expect(_menuRow('Go to album'), findsNothing);
+      expect(_menuRow('Go to artist'), findsNothing);
+      await tester.tap(_menuRow('Remove from queue'));
+      await tester.pumpAndSettle();
+      expect(controller.calls, ['remove:2']);
+      await rightClick(tester, 'Song 3');
+      await tester.tap(_menuRow('Play'));
+      await tester.pumpAndSettle();
+      expect(controller.calls, ['remove:2', 'skip:3']);
+    });
+
+    testWidgets('should_notOfferRemove_when_theSongPlayingNowIsRightClicked', (tester) async {
+      await pump(tester, _state());
+      await rightClick(tester, 'Song 0');
+      expect(_menuRow('Play'), findsOneWidget);
+      expect(_menuRow('Remove from queue'), findsNothing);
+    });
+
+    testWidgets('should_removeTheSameEntry_when_theQueueMovedUnderTheMenu', (tester) async {
+      await pump(tester, _state());
+      await rightClick(tester, 'Song 3');
+      final now = _state();
+      controller.emit(
+        now.copyWith(
+          queue: [...now.queue]..removeAt(1),
+          entryIds: [...now.entryIds]..removeAt(1),
+          upcoming: [1, 2, 3],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(_menuRow('Remove from queue'));
+      await tester.pumpAndSettle();
+      expect(controller.calls, ['remove:2']);
+    });
+
+    testWidgets('should_openNoMenu_when_rowIsLongPressedByTouch', (tester) async {
+      await pump(tester, _state());
+      await tester.longPress(find.text('Song 2'));
+      await tester.pumpAndSettle();
+      expect(_menuRow('Play'), findsNothing);
+    });
 
     testWidgets('should_clearUserQueue_when_clearTapped', (tester) async {
       await pump(tester, _state(userQueued: {1}));

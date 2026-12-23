@@ -18,6 +18,7 @@ import '../ui/component/swipe_to_remove.dart';
 import '../ui/component/surface_container_sheet.dart';
 import 'haptics.dart';
 import 'nowplaying_strings.dart';
+import 'queue_row_menu.dart';
 
 /// One queue entry in the sheet: its index in the player's list, its stable
 /// entry id (the same song queued twice is two rows) and the song.
@@ -167,6 +168,7 @@ class _ReorderModel extends ChangeNotifier {
 /// playlist. Tap a song to play it. Drag a row's handle to move it within its
 /// part and swipe it left to take it out; nothing is reordered while shuffle
 /// plays (the list isn't the play order), and a line under the header says so.
+/// A right click on a row opens its menu ([showQueueRowMenu]).
 class QueueSheet extends ConsumerStatefulWidget {
   const QueueSheet({super.key, required this.onSkip});
 
@@ -208,6 +210,25 @@ class _QueueSheetState extends ConsumerState<QueueSheet> {
     }
     _dropped = false;
     return _presence.layOut(rows);
+  }
+
+  /// The row's right click. The queue may move on under the open menu, so its rows find the entry again.
+  void _menu(QueueRow row, Offset position, {required bool current}) {
+    void act(void Function(int index) run) {
+      if (!mounted) return;
+      final sections = queueSectionsOf(ref.read(playbackControllerProvider));
+      for (final now in [?sections.now, ...sections.queued, ...sections.next]) {
+        if (now.entryId == row.entryId) return run(now.index);
+      }
+    }
+
+    showQueueRowMenu(
+      context,
+      position: position,
+      track: row.track,
+      onPlay: () => act(widget.onSkip),
+      onRemove: current ? null : () => act(ref.read(playbackControllerProvider.notifier).removeQueueItem),
+    );
   }
 
   @override
@@ -283,6 +304,7 @@ class _QueueSheetState extends ConsumerState<QueueSheet> {
               canMove: canMove,
               onTap: () => widget.onSkip(row.index),
               onRemove: () => controller.removeQueueItem(row.index),
+              onMenu: (at) => _menu(row, at, current: false),
               onDrop: (from, to) {
                 final order = [for (final r in shown) r.entryId];
                 order.insert(to, order.removeAt(from));
@@ -301,7 +323,16 @@ class _QueueSheetState extends ConsumerState<QueueSheet> {
     final rows = _arrange([
       if (sections.now case final now?) ...[
         item('queue-label-now', _SectionLabel(text: strings.queueSectionNow)),
-        item(now.entryId, _QueueRowContent(track: now.track, current: true, playing: state.playWhenReady, onTap: null)),
+        item(
+          now.entryId,
+          _QueueRowContent(
+            track: now.track,
+            current: true,
+            playing: state.playWhenReady,
+            onTap: null,
+            onMenu: (at) => _menu(now, at, current: true),
+          ),
+        ),
       ],
       if (sections.queued.isNotEmpty)
         ...section(
@@ -465,6 +496,7 @@ class _EditableQueueRow extends StatefulWidget {
     required this.canMove,
     required this.onTap,
     required this.onRemove,
+    required this.onMenu,
     required this.onDrop,
   });
 
@@ -475,6 +507,7 @@ class _EditableQueueRow extends StatefulWidget {
   final bool canMove;
   final VoidCallback onTap;
   final VoidCallback onRemove;
+  final ValueChanged<Offset> onMenu;
   final void Function(int from, int to) onDrop;
 
   @override
@@ -599,6 +632,7 @@ class _EditableQueueRowState extends State<_EditableQueueRow> with TickerProvide
       current: false,
       playing: false,
       onTap: lifted ? null : widget.onTap,
+      onMenu: lifted ? null : widget.onMenu,
       handle: handle,
       lifted: lifted,
     );
@@ -670,6 +704,7 @@ class _QueueRowContent extends StatelessWidget {
     required this.current,
     required this.playing,
     required this.onTap,
+    this.onMenu,
     this.handle,
     this.lifted = false,
   });
@@ -678,6 +713,9 @@ class _QueueRowContent extends StatelessWidget {
   final bool current;
   final bool playing;
   final VoidCallback? onTap;
+
+  /// Its menu, at a global point (a right click).
+  final ValueChanged<Offset>? onMenu;
   final Widget? handle;
   final bool lifted;
 
@@ -689,8 +727,10 @@ class _QueueRowContent extends StatelessWidget {
     // The drag handle sits outside the row's ink: holding it lifts the row
     // (the overlay copy) instead of greying the row in place.
     final handle = this.handle;
-    final body = InkWell(
+    final onMenu = this.onMenu;
+    final ink = InkWell(
       onTap: onTap,
+      onSecondaryTapUp: onMenu == null ? null : (d) => onMenu(d.globalPosition),
       child: SizedBox(
         height: SheetTokens.queueRowHeight,
         child: Padding(
@@ -746,6 +786,7 @@ class _QueueRowContent extends StatelessWidget {
         ),
       ),
     );
+    final body = onMenu == null ? ink : QueueRowMenuKey(onMenu: onMenu, child: ink);
     return Material(
       // Lifted, the copy's own container shows.
       color: lifted ? Colors.transparent : colors.surfaceContainer,
