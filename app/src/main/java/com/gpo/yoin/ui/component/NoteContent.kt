@@ -75,6 +75,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -293,13 +294,15 @@ fun NoteLine(
                         Modifier.layout { measurable, constraints ->
                             val words = measurable.measure(constraints)
                             val baseline = words[FirstBaseline].takeIf { it != AlignmentLine.Unspecified } ?: 0
+                            // Where the words begin: the right edge in a right-to-left layout.
+                            val lineStart = if (layoutDirection == LayoutDirection.Rtl) 1f else 0f
                             layout(words.width, words.height) {
                                 words.placeWithLayer(0, 0) {
                                     // From the first baseline, which the stamp shares; the row scales them both.
                                     val s = wordSize.value / styleSize / scale.value
                                     scaleX = s
                                     scaleY = s
-                                    transformOrigin = TransformOrigin(0f, baseline / words.height.coerceAtLeast(1).toFloat())
+                                    transformOrigin = TransformOrigin(lineStart, baseline / words.height.coerceAtLeast(1).toFloat())
                                 }
                             }
                         }
@@ -708,24 +711,30 @@ fun NoteWriteBar(
         )
     }
     val trailingSlot: @Composable () -> Unit = {
-        when {
-            open && inline -> NoteSavePill(enabled = draft.canSave, onClick = save)
-            !open || pencilShows -> Icon(
+        if (!open || pencilShows) {
+            Icon(
                 imageVector = YoinSymbols.Edit,
                 contentDescription = null,
                 tint = if (filledAtRest) barContent else scheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp).graphicsLayer { alpha = 1f - keys.value.coerceIn(0f, 1f) },
+                modifier = Modifier.size(20.dp).graphicsLayer {
+                    // Inline it shares its spot with 保存: one is gone before the other comes.
+                    alpha = (1f - keys.value * (if (inline) 2f else 1f)).coerceIn(0f, 1f)
+                },
             )
-            else -> Unit
         }
     }
+    val leavingKeys = if (open) {
+        Modifier
+    } else {
+        Modifier.clearAndSetSemantics { testTag = NoteWriteBarKeysLeavingTag }.outOfReach()
+    }
     val footerSlot: @Composable () -> Unit = {
-        if ((open || keysShow) && !inline) {
+        if ((open || keysShow) && inline) {
+            // 保存 alone, at the end of the line.
+            Box(modifier = leavingKeys) { NoteSavePill(enabled = savable, onClick = save) }
+        } else if (open || keysShow) {
             // The formatting row (@, B, I, H, list, to-do) beside 保存.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = if (open) Modifier else Modifier.clearAndSetSemantics { testTag = NoteWriteBarKeysLeavingTag }.outOfReach(),
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = leavingKeys) {
                 // The row takes what 保存 leaves and scrolls if even that is short (a phone).
                 NoteFormatToolbar(
                     state = editor,
@@ -772,18 +781,20 @@ fun NoteWriteBar(
 
         val stamp = stampM.firstOrNull()?.measure(Constraints())
         val trailing = trailingM.firstOrNull()?.measure(Constraints())
-        val footer = footerM.firstOrNull()?.measure(
+        val keysPlaced = footerM.firstOrNull()?.measure(
             Constraints(maxWidth = (width - padStart - footerInset - padEnd).coerceAtLeast(0)),
         )
+        val pill = keysPlaced?.takeIf { inline }
+        val footer = keysPlaced?.takeIf { !inline }
         val stampW = stamp?.width ?: 0
         val stampH = stamp?.height ?: 0
-        // The pencil fading out over an opening card takes no room from the words.
-        val trailingRoom = trailing != null && (!open || inline)
-        val trailingW = trailing?.width ?: 0
-        val trailingH = trailing?.height ?: 0
+        // The end of the line belongs to 保存 (inline) while open, to the pencil at rest; the one fading out over
+        // the other takes no room from the words.
+        val lineEnd = if (open) pill else trailing
+        val pillH = pill?.takeIf { open }?.height ?: 0
         // A footer on its way out takes no room either.
         val footerBlock = footer?.takeIf { open }?.let { footerGap + it.height } ?: 0
-        val fieldW = (width - padStart - stampW - itemGap - padEnd - (if (trailingRoom) trailingW + itemGap else 0))
+        val fieldW = (width - padStart - stampW - itemGap - padEnd - (if (lineEnd != null) lineEnd.width + itemGap else 0))
             .coerceAtLeast(0)
         // The first line sits centred on the stamp.
         val lineOffset = ((stampH - lineHeightPx) / 2).coerceAtLeast(0)
@@ -796,7 +807,7 @@ fun NoteWriteBar(
         // (2–6, read from the layout just made) — for the host's slot. It
         // doesn't depend on the height given here, so the slot can't chase it.
         val fieldNatural = lineHeightPx * lineCount.coerceIn(minLines, maxLines)
-        val rowNatural = maxOf(stampH, lineOffset + fieldNatural, if (inline) trailingH else 0)
+        val rowNatural = maxOf(stampH, lineOffset + fieldNatural, pillH)
         val openNatural = padV * 2 + rowNatural + footerBlock
         if (open && openNatural != state.openHeightPx) state.openHeightPx = openNatural
 
@@ -807,24 +818,21 @@ fun NoteWriteBar(
         } else {
             constraints.constrainHeight(if (open) openNatural else idlePx)
         }
-        val rowHeight = maxOf(stampH, lineOffset + field.height, if (inline && open) trailingH else 0)
+        val rowHeight = maxOf(stampH, lineOffset + field.height, pillH)
         // Closing, the row stays at the top while the slot shrinks to it; at the capsule's height that is its middle.
         val rowTop = if (open) padV else minOf(padV, ((height - rowHeight) / 2).coerceAtLeast(0))
         layout(width, height) {
             stamp?.placeRelative(padStart, rowTop)
             val fieldX = padStart + stampW + itemGap
             field.placeRelative(fieldX, rowTop + lineOffset)
-            trailing?.let { t ->
-                val x = width - padEnd - t.width
-                // At the end of the last line inline; beside the first line otherwise (at rest, or the
-                // open card's Share).
-                val y = if (open && inline) {
-                    rowTop + rowHeight - (stampH + t.height) / 2
-                } else {
-                    rowTop + (stampH - t.height) / 2
-                }
-                // Never past the card's edge, however short the slot.
-                t.placeRelative(x, y.coerceIn(0, (height - t.height).coerceAtLeast(0)))
+            // Never past the card's edge, however short the slot.
+            fun inside(y: Int, h: Int) = y.coerceIn(0, (height - h).coerceAtLeast(0))
+            // Beside the first line.
+            trailing?.let { it.placeRelative(width - padEnd - it.width, inside(rowTop + (stampH - it.height) / 2, it.height)) }
+            // At the end of the last line.
+            pill?.let {
+                val y = inside(rowTop + rowHeight - (stampH + it.height) / 2, it.height)
+                it.placeRelativeWithLayer(width - padEnd - it.width, y) { alpha = (keys.value * 2f - 1f).coerceIn(0f, 1f) }
             }
             footer?.let { f ->
                 val y = height - padV - f.height
