@@ -27,6 +27,7 @@ class DesktopStrings {
   String get exitFocus => _zh ? '退出聚焦' : 'Exit Focus'; // desktop_exit_focus
   String get closeScrapbook => _zh ? '关闭剪贴簿' : 'Close scrapbook'; // desktop_close_scrapbook
   String get volume => _zh ? '音量' : 'Volume'; // desktop_volume (HarmonyOS first; not in Android yet)
+  String get volumeKeys => _zh ? '增大 / 减小音量' : 'Volume up / down'; // sc_volume (desktopApp)
   String get mute => _zh ? '静音' : 'Mute'; // desktop_mute (HarmonyOS first)
   String get unmute => _zh ? '取消静音' : 'Unmute'; // desktop_unmute (HarmonyOS first)
   // The playback bar, bar v3f (owner 2026-12-05, YOI-43): the ring rates on a long-press; the heart likes on a
