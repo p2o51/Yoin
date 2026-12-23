@@ -4,9 +4,11 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/data/lyrics/lyric_provider.dart';
 import 'package:yoin/data/lyrics/lyrics_registry.dart';
 import 'package:yoin/data/lyrics/lyrics_repository.dart';
 import 'package:yoin/data/ai/ai_service.dart';
@@ -64,6 +66,24 @@ class _Translations extends LyricsRepository {
   Future<void> applySwitch(Track track, LyricsSwitchOffer offer) async {}
 }
 
+/// Finds one song, and gives its lyrics when [gate] opens.
+class _SlowProvider extends LyricProvider {
+  final Completer<void> gate = Completer<void>();
+
+  @override
+  String get name => 'lrclib';
+  @override
+  bool get automatic => false;
+  @override
+  Future<SongMatch?> search(String title, String artist, {int? durationMs}) async =>
+      const SongMatch(songId: '1', title: 'Found song', artist: 'Someone');
+  @override
+  Future<String?> fetchLyric(String songId) async {
+    await gate.future;
+    return '[00:01.00]found line';
+  }
+}
+
 DesktopShellControls _controls(WidgetTester tester) =>
     tester.widget<DesktopShellHost>(find.byType(DesktopShellHost)).controls;
 
@@ -74,6 +94,7 @@ Future<DesktopApp> _pump(
   Map<String, Lyrics?>? lyrics,
   Size size = const Size(1280, 800),
   FakeCaptionHost? caption,
+  List<LyricProvider> providers = const [],
 }) async {
   _Translations.gate = null;
   _Translations.asked = 0;
@@ -83,7 +104,7 @@ Future<DesktopApp> _pump(
     lyrics: lyrics,
     caption: caption,
     overrides: [
-      lyricsRegistryProvider.overrideWithValue(LyricsProviderRegistry(providers: const [])),
+      lyricsRegistryProvider.overrideWithValue(LyricsProviderRegistry(providers: providers)),
       lyricsRepositoryProvider.overrideWith(_Translations.new),
     ],
   );
@@ -144,8 +165,86 @@ Map<String, Lyrics?> _lines(int n) => {
   't4': SyncedLyrics([for (var i = 0; i < n; i++) LyricLine(i * 4000, 'line $i')]),
 };
 
+/// The song after the playing one (t5) starts, with lyrics of its own.
+Future<void> _nextSong(WidgetTester tester, DesktopApp app) async {
+  app.player.emit(playingState(desktopTracks(), index: 5));
+  await desktopFrames(tester, 40);
+}
+
+final Map<String, Lyrics?> _twoSongs = {
+  ..._lines(6),
+  't5': const SyncedLyrics([LyricLine(0, 'another song'), LyricLine(4000, 'its second line')]),
+};
+
 void main() {
   setUpAll(loadDesktopFonts);
+
+  testWidgets('should_answerAScreenReadersTap_when_keyIsEnabled', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final app = await _pump(tester, lyrics: _lines(6));
+    bool taps(String label) =>
+        tester.getSemantics(find.bySemanticsLabel(label)).getSemanticsData().hasAction(SemanticsAction.tap);
+    for (final label in ['Search lyrics', 'Translate lyrics', 'Select lyrics']) {
+      expect(taps(label), isTrue, reason: label);
+    }
+    final select = tester.getSemantics(find.bySemanticsLabel('Select lyrics'));
+    select.owner!.performAction(select.id, SemanticsAction.tap);
+    await desktopFrames(tester, 25);
+    expect(find.byKey(_done), findsOneWidget);
+    expect(taps('Edit lyrics'), isTrue);
+    // Nothing picked yet: the key waits, for a screen reader too.
+    expect(taps('Copy selected lyrics'), isFalse);
+    semantics.dispose();
+    await finishDesktopApp(tester, app);
+  });
+
+  group('A song change', () {
+    testWidgets('should_closeTheEditorAndApplyNothing_when_songChanges', (tester) async {
+      final app = await _pump(tester, lyrics: _twoSongs);
+      await _tap(tester, find.byKey(_select));
+      await _tap(tester, find.byKey(_edit));
+      expect(find.byType(LyricsEditorDialog), findsOneWidget);
+      await _nextSong(tester, app);
+      expect(find.byType(LyricsEditorDialog), findsNothing);
+      expect(_line('another song'), findsOneWidget);
+      expect(find.text('Lyrics applied'), findsNothing);
+      await finishDesktopApp(tester, app);
+    });
+
+    testWidgets('should_closeTheSearchAndDropItsPick_when_songChangesWhileFetching', (tester) async {
+      final provider = _SlowProvider();
+      final app = await _pump(tester, lyrics: _twoSongs, providers: [provider]);
+      await _tap(tester, find.byKey(_search));
+      await desktopFrames(tester, 20);
+      await _tap(tester, find.text('Found song'));
+      await _nextSong(tester, app);
+      expect(find.byType(LyricsSearchSurface), findsNothing);
+      provider.gate.complete();
+      await desktopFrames(tester, 30);
+      expect(_line('another song'), findsOneWidget);
+      expect(_line('found line'), findsNothing);
+      await finishDesktopApp(tester, app);
+    });
+
+    testWidgets('should_keepTheShareSheet_when_songChanges', (tester) async {
+      final app = await _pump(tester, lyrics: _twoSongs);
+      await _tap(tester, find.byKey(_select));
+      await _tap(tester, _line('line 1'));
+      await _tap(tester, find.byKey(_share));
+      await _nextSong(tester, app);
+      expect(find.byType(ShareSheet), findsOneWidget);
+      await finishDesktopApp(tester, app);
+    });
+
+    testWidgets('should_closeTheLineMenu_when_songChanges', (tester) async {
+      final app = await _pump(tester, lyrics: _twoSongs);
+      await _rightClick(tester, _line('line 1'));
+      expect(_row('Play from here'), findsOneWidget);
+      await _nextSong(tester, app);
+      expect(_row('Play from here'), findsNothing);
+      await finishDesktopApp(tester, app);
+    });
+  });
 
   group('Translate', () {
     for (final focus in [false, true]) {

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../data/memory/memory_store.dart' show SongNote;
+import '../nowplaying/closes_when_stale.dart';
 import '../nowplaying/lyric_actions.dart';
 import '../nowplaying/lyric_tools.dart';
 import '../nowplaying/lyrics_selection.dart';
@@ -137,7 +138,14 @@ class DesktopLyricSession extends ChangeNotifier {
     _nudging = value;
   }
 
-  /// A right click on line [index]: its menu at [position].
+  /// The song playing now has [lyrics], as when a line's menu opened on them.
+  bool _shows(String songKey, LyricsState lyrics) => switch (_state) {
+    NowPlayingContent(songKey: final now, lyrics: final its) => now == songKey && its == lyrics,
+    _ => false,
+  };
+
+  /// A right click on line [index]: its menu at [position]. It speaks for that line, so it closes with the song or
+  /// its lyrics.
   void openLineMenu(BuildContext context, int index, Offset position) {
     final state = _state;
     if (state is! NowPlayingContent || state.lyrics is! LyricsReady) return;
@@ -159,60 +167,65 @@ class DesktopLyricSession extends ChangeNotifier {
       showDesktopContextMenu(
         context,
         position: position,
-        builder: (_) => DesktopMenu(
-          semanticLabel: row.text,
-          groups: [
-            [
-              if (row.startMs case final at?)
+        builder: (_) => ClosesWhenStale(
+          listenable: this,
+          stale: () => !_shows(state.songKey, state.lyrics),
+          close: (context) => DesktopContextMenuScope.maybeOf(context)?.close(),
+          child: DesktopMenu(
+            semanticLabel: row.text,
+            groups: [
+              [
+                if (row.startMs case final at?)
+                  DesktopMenuAction(
+                    icon: YoinSymbols.playArrow,
+                    label: words.lyricsPlayFromHere,
+                    onTap: () {
+                      follow.value = true;
+                      actions.ref.read(nowPlayingViewModelProvider.notifier).seekTo(at);
+                    },
+                  ),
+              ],
+              [
                 DesktopMenuAction(
-                  icon: YoinSymbols.playArrow,
-                  label: words.lyricsPlayFromHere,
+                  icon: YoinSymbols.copy,
+                  label: many ? strings.cdCopyLyrics : words.lyricsCopyLine,
+                  onTap: () => actions.copy(state, sheet, only: many ? null : index),
+                ),
+                DesktopMenuAction(
+                  icon: YoinSymbols.share,
+                  label: words.lyricsShareImage,
+                  onTap: () => actions.share(state, sheet, only: picked ? null : index),
+                ),
+                if (!selecting)
+                  DesktopMenuAction(
+                    icon: YoinSymbols.check,
+                    label: strings.cdSelectLyrics,
+                    onTap: () {
+                      tools.select();
+                      selection.toggle(index);
+                    },
+                  ),
+                DesktopMenuAction(
+                  icon: YoinSymbols.translate,
+                  label: strings.cdTranslateLyrics,
+                  checked: state.showTranslation,
                   onTap: () {
-                    follow.value = true;
-                    actions.ref.read(nowPlayingViewModelProvider.notifier).seekTo(at);
+                    if (canTranslate) tools.actions.onTranslate();
                   },
                 ),
-            ],
-            [
-              DesktopMenuAction(
-                icon: YoinSymbols.copy,
-                label: many ? strings.cdCopyLyrics : words.lyricsCopyLine,
-                onTap: () => actions.copy(state, sheet, only: many ? null : index),
-              ),
-              DesktopMenuAction(
-                icon: YoinSymbols.share,
-                label: words.lyricsShareImage,
-                onTap: () => actions.share(state, sheet, only: picked ? null : index),
-              ),
-              if (!selecting)
+              ],
+              [
                 DesktopMenuAction(
-                  icon: YoinSymbols.check,
-                  label: strings.cdSelectLyrics,
+                  icon: YoinSymbols.search,
+                  label: strings.cdSearchLyrics,
                   onTap: () {
-                    tools.select();
-                    selection.toggle(index);
+                    if (!tools.actions.busy) tools.actions.onSearch(from);
                   },
                 ),
-              DesktopMenuAction(
-                icon: YoinSymbols.translate,
-                label: strings.cdTranslateLyrics,
-                checked: state.showTranslation,
-                onTap: () {
-                  if (canTranslate) tools.actions.onTranslate();
-                },
-              ),
+                DesktopMenuAction(icon: YoinSymbols.edit, label: strings.cdEditLyrics, onTap: edit),
+              ],
             ],
-            [
-              DesktopMenuAction(
-                icon: YoinSymbols.search,
-                label: strings.cdSearchLyrics,
-                onTap: () {
-                  if (!tools.actions.busy) tools.actions.onSearch(from);
-                },
-              ),
-              DesktopMenuAction(icon: YoinSymbols.edit, label: strings.cdEditLyrics, onTap: edit),
-            ],
-          ],
+          ),
         ),
       ),
     );

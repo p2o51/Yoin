@@ -249,6 +249,8 @@ class DesktopRoundKey extends StatelessWidget {
         selected: selected,
         label: label,
         excludeSemantics: true,
+        // The button's own tap is excluded with the rest of it.
+        onTap: enabled ? onTap : null,
         child: button,
       ),
     );

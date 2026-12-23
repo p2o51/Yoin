@@ -12,6 +12,7 @@ import '../playback/playback_controller.dart';
 import '../ui/component/ai_service_scope.dart';
 import 'about_logic.dart';
 import 'about_view_model.dart';
+import 'closes_when_stale.dart';
 import 'haptics.dart';
 import 'lyric_tools.dart';
 import 'lyrics_logic.dart';
@@ -63,8 +64,9 @@ class LyricActions extends ChangeNotifier {
   bool _busy = false;
   bool _disposed = false;
 
-  /// What select mode belongs to: a song change or a lyrics swap leaves it.
-  String? _song;
+  /// What select mode belongs to: a song change or a lyrics swap leaves it. The search and the editor close with
+  /// the song (Android: both states are the song's), so what they apply is never the next one's.
+  final ValueNotifier<String?> _song = ValueNotifier(null);
   LyricsState? _lyrics;
 
   BuildContext? get _sheets => sheetContext == null ? context() : sheetContext!();
@@ -72,6 +74,7 @@ class LyricActions extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _song.dispose();
     super.dispose();
   }
 
@@ -86,8 +89,8 @@ class LyricActions extends ChangeNotifier {
   void syncSelection(NowPlayingUiState state, {required bool onScreen}) {
     final song = state is NowPlayingContent ? state.songKey : null;
     final lyrics = state is NowPlayingContent ? state.lyrics : null;
-    final stale = song != _song || lyrics != _lyrics || !onScreen;
-    _song = song;
+    final stale = song != _song.value || lyrics != _lyrics || !onScreen;
+    _song.value = song;
     _lyrics = lyrics;
     if (stale && tools.selection.active) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -108,7 +111,7 @@ class LyricActions extends ChangeNotifier {
       showTranslation: content?.showTranslation ?? false,
       onTranslate: translate,
       onSearch: (from) => openSearch(content, from),
-      onEdit: () => openEditor(sheet),
+      onEdit: () => openEditor(content, sheet),
       onCopy: () => copy(content, sheet),
       onShare: () => share(content, sheet),
       onBeforeSelect: onBeforeSelect,
@@ -161,6 +164,16 @@ class LyricActions extends ChangeNotifier {
     }
   }
 
+  /// The song a sheet was opened for ([song]) is still the one playing.
+  bool _plays(String? song) => switch (ref.read(nowPlayingViewModelProvider)) {
+    NowPlayingContent(:final songKey) => songKey == song,
+    _ => false,
+  };
+
+  /// [child] closes once [song] is over.
+  Widget _whileSong(String? song, Widget child) =>
+      ClosesWhenStale(listenable: _song, stale: () => _song.value != song, child: child);
+
   void openSearch(NowPlayingContent? content, Rect? from) {
     if (content == null) return;
     final strings = NowPlayingStrings.of(context());
@@ -171,11 +184,15 @@ class LyricActions extends ChangeNotifier {
     }
     final sheets = _sheets;
     if (sheets == null) return;
+    final song = content.songKey;
     showLyricsSearch(
       sheets,
+      wrap: (child) => _whileSong(song, child),
       from: from,
       initialQuery: query,
       onApply: (hit) async {
+        // Its lyrics took their time and the song moved on.
+        if (!mounted() || !_plays(song)) return false;
         var applied = false;
         await _run(() async {
           applied = await ref
@@ -190,12 +207,17 @@ class LyricActions extends ChangeNotifier {
     );
   }
 
-  Future<void> openEditor(LyricSheet sheet) async {
+  Future<void> openEditor(NowPlayingContent? content, LyricSheet sheet) async {
     final strings = NowPlayingStrings.of(context());
     final sheets = _sheets;
     if (sheets == null) return;
-    final text = await showLyricsEditor(sheets, initialText: editableLyricsText(sheet.rows));
-    if (text == null || !mounted()) return;
+    final song = content?.songKey;
+    final text = await showLyricsEditor(
+      sheets,
+      initialText: editableLyricsText(sheet.rows),
+      wrap: (child) => _whileSong(song, child),
+    );
+    if (text == null || !mounted() || !_plays(song)) return;
     var applied = false;
     await _run(() async {
       applied = await ref.read(nowPlayingViewModelProvider.notifier).applyLyrics(text);

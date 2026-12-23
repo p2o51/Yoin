@@ -46,11 +46,13 @@ final class _Section {
 /// result applies its lyrics through [onApply] (false keeps the surface open
 /// with the error). Its own route: the back arrow, a picked result and the
 /// system back all pop it, and it shrinks back into the key on the same spring.
+/// [wrap] goes round the surface, inside its route.
 Future<void> showLyricsSearch(
   BuildContext navigatorContext, {
   Rect? from,
   required String initialQuery,
   required Future<bool> Function(LyricsSearchHit hit) onApply,
+  Widget Function(Widget child)? wrap,
 }) {
   final navigator = Navigator.of(navigatorContext);
   // The key's rect in the navigator's own space (the player may be a side panel).
@@ -61,7 +63,10 @@ Future<void> showLyricsSearch(
   return navigator.push(
     LyricsSearchRoute(
       from: local,
-      builder: (_) => LyricsSearchSurface(initialQuery: initialQuery, onApply: onApply),
+      builder: (_) {
+        final surface = LyricsSearchSurface(initialQuery: initialQuery, onApply: onApply);
+        return wrap?.call(surface) ?? surface;
+      },
     ),
   );
 }
@@ -456,10 +461,17 @@ class _ResultRow extends StatelessWidget {
 }
 
 /// The LRC editor (Android LyricsApplyDialog): the lyrics as LRC, Apply once
-/// it isn't blank. Resolves with the text to apply, or null.
-Future<String?> showLyricsEditor(BuildContext context, {required String initialText}) => showYoinDialog<String>(
+/// it isn't blank. Resolves with the text to apply, or null. [wrap] goes round the dialog, inside its route.
+Future<String?> showLyricsEditor(
+  BuildContext context, {
+  required String initialText,
+  Widget Function(Widget child)? wrap,
+}) => showYoinDialog<String>(
   context: context,
-  builder: (context) => LyricsEditorDialog(initialText: initialText),
+  builder: (context) {
+    final dialog = LyricsEditorDialog(initialText: initialText);
+    return wrap?.call(dialog) ?? dialog;
+  },
 );
 
 class LyricsEditorDialog extends StatefulWidget {
