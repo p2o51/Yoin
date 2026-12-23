@@ -155,3 +155,15 @@ function useRealShelves(base) {
   for (const c of ['sora', 'sunday', 'baizhou', 'tidepool', 'postcards', 'smallhours']) CAT[c].kind = 'none';
   CAT.real = true;
 }
+/** Six playlists for Library › Playlists under --catalog real: three with real covers and three coverless
+    (covering all three LetterCover tones in both English and Chinese). */
+function realPlaylists() {
+  return [
+    { t: loc('Late Night', '夜间漫步'), kind: 'playlist', noCover: true },
+    { t: loc('Dream Pop', '梦幻流行'), k: 'cocteau', kind: 'playlist' },
+    { t: loc('Morning Run', '清晨慢跑'), kind: 'playlist', noCover: true },
+    { t: loc('Rainy Bus', '雨天通勤'), k: 'nujabes', kind: 'playlist' },
+    { t: loc('Quiet Hours', '独处时刻'), kind: 'playlist', noCover: true },
+    { t: loc('Golden Hour', '日落时分'), k: 'jbreakfast', kind: 'playlist' },
+  ];
+}
