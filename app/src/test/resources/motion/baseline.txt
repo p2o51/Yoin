@@ -57,7 +57,6 @@ app/src/main/java/com/gpo/yoin/ui/library/LibrarySearchRows.kt | shrinkVerticall
 app/src/main/java/com/gpo/yoin/ui/memories/decks/MemoryDecksPage.kt | spring | private fun spatial() = spring<Float>(SpatialDamping, SpatialStiffness)
 app/src/main/java/com/gpo/yoin/ui/memories/decks/MemoryDecksPage.kt | tween | animate(0f, 1f, animationSpec = tween(OpenMillis, easing = LinearEasing)) { v, _ -> t = v }
 app/src/main/java/com/gpo/yoin/ui/memories/decks/MemoryDecksPage.kt | tween | val clock = tween<Float>((FoldMillis * from).roundToInt(), easing = LinearEasing)
-app/src/main/java/com/gpo/yoin/ui/memories/ledger/MemoryLedgerScreen.kt | animateColorAsState | val barContent by animateColorAsState(
 app/src/main/java/com/gpo/yoin/ui/memories/showcase/MemoriesSpread.kt | expandVertically | enter = expandVertically(YoinMotion.defaultSpatialSpec()) +
 app/src/main/java/com/gpo/yoin/ui/memories/showcase/MemoriesSpread.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) +
 app/src/main/java/com/gpo/yoin/ui/memories/showcase/MemoryCardFace.kt | expandVertically | enter = expandVertically(YoinMotion.defaultSpatialSpec()) +
