@@ -164,6 +164,8 @@ data class LyricsSearchState(
     val errorMessage: UiText? = null,
     /** The lyrics on screen are the user's own pick, so the list offers the way back to the original. */
     val canRestoreOriginal: Boolean = false,
+    /** Where the lyrics on screen come from; not always one of [providers] (a server's own lyrics). */
+    val providerInUse: String? = null,
 ) {
     val restoringOriginal: Boolean
         get() = applyingCandidateKey == RESTORE_ORIGINAL_KEY

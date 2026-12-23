@@ -97,6 +97,7 @@
     <string name="np_lyrics_searching">正在搜索…</string>
     <string name="np_lyrics_no_results">无结果</string>
     <string name="np_lyrics_restore_original">用回自动歌词</string>
+    <string name="np_lyrics_more">更多</string>
     <string name="np_lyrics_apply_title">应用歌词</string>
     <string name="np_lyrics_field_placeholder">歌词</string>
     <string name="np_lyrics_apply">应用</string>

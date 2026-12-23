@@ -52,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,6 +64,9 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -167,6 +171,10 @@ internal fun LyricsSearchSheet(
             }
             var touched by remember { mutableStateOf(false) }
             val providers = heldWhile(touched, state.providers)
+            val expanded = remember { mutableStateSetOf<String>() }
+            // A new search starts with every source empty, and short again.
+            val searchedAnew = state.providers.all { it.results.isEmpty() }
+            LaunchedEffect(searchedAnew) { if (searchedAnew) expanded.clear() }
             LazyColumn(
                 state = resultsState,
                 modifier = Modifier
@@ -232,7 +240,11 @@ internal fun LyricsSearchSheet(
                     else -> {
                         providers.forEachIndexed { providerIndex, provider ->
                             item(key = "header:${provider.providerName}") {
-                                LyricsProviderHeader(provider.providerName, Modifier.animateLyricsRow(this))
+                                LyricsProviderHeader(
+                                    providerName = provider.providerName,
+                                    inUse = provider.providerName == state.providerInUse,
+                                    modifier = Modifier.animateLyricsRow(this),
+                                )
                             }
                             when {
                                 provider.errorMessage != null -> {
@@ -262,8 +274,10 @@ internal fun LyricsSearchSheet(
                                     }
                                 }
                                 else -> {
+                                    val short = provider.results.size > ROWS_PER_PROVIDER &&
+                                        provider.providerName !in expanded
                                     items(
-                                        items = provider.results,
+                                        items = if (short) provider.results.take(ROWS_PER_PROVIDER) else provider.results,
                                         key = LyricsSearchResultUi::stableKey,
                                     ) { result ->
                                         LyricsSearchResultRow(
@@ -274,6 +288,14 @@ internal fun LyricsSearchSheet(
                                             onClick = { onSelect(result) },
                                             modifier = Modifier.animateLyricsRow(this),
                                         )
+                                    }
+                                    if (short) {
+                                        item(key = "more:${provider.providerName}") {
+                                            LyricsMoreRow(
+                                                onClick = { expanded += provider.providerName },
+                                                modifier = Modifier.animateLyricsRow(this),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -297,6 +319,9 @@ internal fun LyricsSearchSheet(
         }
     }
 }
+
+/** Rows shown per source before its "More". */
+private const val ROWS_PER_PROVIDER = 3
 
 /** Rows found later push the others along instead of making them jump. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -388,14 +413,58 @@ internal class SearchFieldEchoes {
 @Composable
 private fun LyricsProviderHeader(
     providerName: String,
+    inUse: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Text(
-        text = providerName.toLyricsProviderLabel(LocalContext.current.resources),
-        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-        color = MaterialTheme.colorScheme.primary,
-        modifier = modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-    )
+    Row(
+        modifier = modifier
+            .semantics(mergeDescendants = true) { if (inUse) selected = true }
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = providerName.toLyricsProviderLabel(LocalContext.current.resources),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.primary,
+        )
+        // The mark the devices sheet has for the active one.
+        if (inUse) {
+            Icon(
+                imageVector = YoinSymbols.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+/** Opens the rest of a source's rows in place. */
+@Composable
+private fun LyricsMoreRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(YoinContainerShapes.ListRow)
+            .handPointer()
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.np_lyrics_more),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            imageVector = YoinSymbols.ChevronDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable

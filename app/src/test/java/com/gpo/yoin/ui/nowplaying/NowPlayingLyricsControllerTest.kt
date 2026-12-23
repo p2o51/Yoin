@@ -321,12 +321,14 @@ class NowPlayingLyricsControllerTest {
         controller.onSongChanged(songA.id, songA)
         controller.openLyricsSearch()
         assertFalse(controller.lyricsSearchState.value.canRestoreOriginal)
+        assertEquals("qq", controller.lyricsSearchState.value.providerInUse)
         controller.applyLyricsSearchResult(LyricsSearchResultUi("netease", "n1", "Harbour Lights", "Night Band"))
         advanceUntilIdle()
 
         controller.openLyricsSearch()
         advanceUntilIdle()
         assertTrue(controller.lyricsSearchState.value.canRestoreOriginal)
+        assertEquals("netease", controller.lyricsSearchState.value.providerInUse)
         controller.restoreOriginalLyrics()
         assertTrue(controller.lyricsSearchState.value.restoringOriginal)
         advanceUntilIdle()
@@ -336,6 +338,7 @@ class NowPlayingLyricsControllerTest {
         assertFalse(controller.lyricsSearchState.value.isOpen)
         controller.openLyricsSearch()
         assertFalse(controller.lyricsSearchState.value.canRestoreOriginal)
+        assertEquals("qq", controller.lyricsSearchState.value.providerInUse)
         assertEquals(UiText.Res(R.string.np_msg_lyrics_original_restored), messages.last())
     }
 
