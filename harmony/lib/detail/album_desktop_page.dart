@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
@@ -30,6 +32,9 @@ import 'scrapbook_focus.dart';
 /// with its button. A double click plays; a right click (or a long press) opens the song's menu.
 class AlbumDesktopPage extends ConsumerStatefulWidget {
   const AlbumDesktopPage({super.key, required this.state, required this.coverUrl, required this.artistLinkTap});
+
+  /// Persisted flag in [keyValueStoreProvider] (matches Android `DesktopAlbumHintStore.KEY_SHOWN`).
+  static const String hintShownKey = 'desktop_album_hint_shown';
 
   final AlbumDetailContent state;
   final String? coverUrl;
@@ -97,9 +102,6 @@ class _AlbumDesktopPageState extends ConsumerState<AlbumDesktopPage> with Ticker
   Widget build(BuildContext context) {
     final album = _state.album;
     final strings = DetailStrings.of(context);
-    final desktopStrings = DesktopStrings.of(context);
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final tracks = _state.tracks;
     final canFavorite = ref.watch(activeSourceProvider).value?.capabilities.contains(Capability.favorites) ?? false;
     final songIds = [album.id, for (final t in tracks) t.id];
@@ -162,17 +164,7 @@ class _AlbumDesktopPageState extends ConsumerState<AlbumDesktopPage> with Ticker
                   ...rows,
                   if (album.parsedReleaseDate case final date? when tracks.isNotEmpty)
                     AlbumReleaseDateLine(date, key: const ValueKey('album-release-date')),
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(
-                      start: DesktopShellTokens.albumCountInset,
-                      top: DesktopShellTokens.albumHintTop,
-                      bottom: DesktopShellTokens.albumHintBottom,
-                    ),
-                    child: Text(
-                      desktopStrings.albumHint,
-                      style: theme.textTheme.bodySmall!.copyWith(color: colors.onSurfaceVariant),
-                    ),
-                  ),
+                  const SizedBox(height: DesktopShellTokens.albumHintBottomInset),
                 ],
               ),
             ),
@@ -206,47 +198,59 @@ class _AlbumDesktopPageState extends ConsumerState<AlbumDesktopPage> with Ticker
             ],
           ),
         );
-        return AnimatedBuilder(
-          animation: _open.animation,
-          builder: (context, _) {
-            final o = _open.value.clamp(0.0, 1.0);
-            final shown = o > 0.001 || _scrapbookOpen;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                header,
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: list),
-                      if (shown)
-                        ClipRect(
-                          child: SizedBox(
-                            width: scrapbookWidth * o,
-                            child: OverflowBox(
-                              alignment: AlignmentDirectional.centerStart,
-                              minWidth: scrapbookWidth,
-                              maxWidth: scrapbookWidth,
-                              child: Opacity(
-                                opacity: o,
-                                child: _ScrapbookRoom(
-                                  album: album,
-                                  coverUrl: widget.coverUrl,
-                                  page: _page,
-                                  focus: _focus,
-                                  onClose: () => _setOpen(false),
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            AnimatedBuilder(
+              animation: _open.animation,
+              builder: (context, _) {
+                final o = _open.value.clamp(0.0, 1.0);
+                final shown = o > 0.001 || _scrapbookOpen;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    header,
+                    Expanded(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: list),
+                          if (shown)
+                            ClipRect(
+                              child: SizedBox(
+                                width: scrapbookWidth * o,
+                                child: OverflowBox(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  minWidth: scrapbookWidth,
+                                  maxWidth: scrapbookWidth,
+                                  child: Opacity(
+                                    opacity: o,
+                                    child: _ScrapbookRoom(
+                                      album: album,
+                                      coverUrl: widget.coverUrl,
+                                      page: _page,
+                                      focus: _focus,
+                                      onClose: () => _setOpen(false),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          },
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: DesktopShellTokens.albumHintBottomInset),
+                child: _AlbumDesktopHint(ready: tracks.isNotEmpty),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -389,6 +393,149 @@ class _ScrapbookRoom extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The one-time album hint (D8, desktopApp `AlbumPage.kt` / Android `AlbumDesktopOverview.kt`):
+/// an inverse-surface pill that rises in at the bottom centre the first time a non-empty album
+/// page opens, stays for [DesktopShellTokens.albumHintMs] (3 s), and fades out without repeating.
+class _AlbumDesktopHint extends ConsumerStatefulWidget {
+  const _AlbumDesktopHint({required this.ready});
+
+  final bool ready;
+
+  @override
+  ConsumerState<_AlbumDesktopHint> createState() => _AlbumDesktopHintState();
+}
+
+class _AlbumDesktopHintState extends ConsumerState<_AlbumDesktopHint> with TickerProviderStateMixin {
+  late final SpringValue _move = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial);
+  late final SpringValue _alpha = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultEffects);
+  Timer? _timer;
+  bool _checked = false;
+  bool _mounted = false;
+  bool _visible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _alpha.animation.addStatusListener(_onAlphaStatus);
+    if (widget.ready) unawaited(_maybeShow());
+  }
+
+  @override
+  void didUpdateWidget(_AlbumDesktopHint oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.ready && !oldWidget.ready) unawaited(_maybeShow());
+  }
+
+  Future<void> _maybeShow() async {
+    if (_checked || !widget.ready) return;
+    _checked = true;
+    String? shown;
+    try {
+      final store = ref.read(keyValueStoreProvider);
+      shown = await store.read(AlbumDesktopPage.hintShownKey);
+      if (shown == '1') return;
+      unawaited(store.write(AlbumDesktopPage.hintShownKey, '1'));
+    } catch (_) {
+      // Isolated tests without keyValueStoreProvider still show once in memory.
+    }
+    if (!mounted) return;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    setState(() {
+      _mounted = true;
+      _visible = true;
+    });
+    if (reduced) {
+      _move.snapTo(1);
+      _alpha.snapTo(1);
+    } else {
+      _move.spring = YoinSprings.defaultSpatial;
+      _move.animateTo(1);
+      _alpha.animateTo(1);
+    }
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: DesktopShellTokens.albumHintMs), _hide);
+  }
+
+  void _hide() {
+    _timer?.cancel();
+    if (!mounted || !_visible) return;
+    _visible = false;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _move.snapTo(0);
+      _alpha.snapTo(0);
+      setState(() => _mounted = false);
+    } else {
+      _move.spring = YoinSprings.standardDefaultSpatial;
+      _move.animateTo(0);
+      _alpha.animateTo(0);
+    }
+  }
+
+  void _onAlphaStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed || _visible || !_mounted) return;
+    if (_alpha.value > 0.01) return;
+    if (mounted) setState(() => _mounted = false);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _alpha.animation.removeStatusListener(_onAlphaStatus);
+    _move.dispose();
+    _alpha.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_mounted) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final desktopStrings = DesktopStrings.of(context);
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final pill = Semantics(
+      liveRegion: true,
+      child: Material(
+        key: const ValueKey('desktop-album-hint'),
+        color: colors.inverseSurface,
+        elevation: DesktopShellTokens.albumHintElevation,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(DesktopShellTokens.albumHintCorner)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: DesktopShellTokens.albumHintHorizontal,
+            vertical: DesktopShellTokens.albumHintVertical,
+          ),
+          child: Text(
+            desktopStrings.albumHint,
+            style: theme.textTheme.bodyMedium!.copyWith(
+              color: colors.onInverseSurface,
+              fontWeight: FontWeight.w500,
+              fontVariations: const [FontVariation.weight(500)],
+            ),
+          ),
+        ),
+      ),
+    );
+    return IgnorePointer(
+      child: reduced
+          ? pill
+          : AnimatedBuilder(
+              animation: Listenable.merge([_move.animation, _alpha.animation]),
+              builder: (context, child) => Opacity(
+                opacity: _alpha.value.clamp(0.0, 1.0),
+                child: FractionalTranslation(
+                  translation: Offset(0, 0.5 * (1 - _move.value)),
+                  child: child,
+                ),
+              ),
+              child: pill,
+            ),
     );
   }
 }
