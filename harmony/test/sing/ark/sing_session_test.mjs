@@ -27,6 +27,20 @@ class Rig {
   get sing() {
     return this.engine.sing.current();
   }
+  /** Lets `done` happen; meanwhile the place reported (the lyrics go by it) moves with the clock. */
+  async watching(done) {
+    let last = null;
+    const timer = setInterval(() => {
+      const next = { at: system.clock(), place: this.engine.snapshot().positionMs };
+      if (last !== null) {
+        const off = next.place - last.place - (next.at - last.at);
+        assert.ok(Math.abs(off) < 150, `the place reported jumped by ${off} ms`);
+      }
+      last = next;
+    }, 20);
+    await done;
+    clearInterval(timer);
+  }
   get player() {
     return made.sing.at(-1);
   }
@@ -97,8 +111,7 @@ const cases = {
       assert.equal(rig.sing.state, 'preparing');
       await pass(200);
       assert.equal(parts()[0].by, 'normal', 'the normal player goes on meanwhile');
-      await until(() => rig.sing.state === 'on');
-      await pass(3000);
+      await rig.watching(until(() => rig.sing.state === 'on').then(() => pass(3000)));
       assert.deepEqual(parts().map((p) => [p.by, p.vocals]), [['sing', LEVEL]]);
       assert.equal(made.av.at(-1).state, 'idle');
       seamless(from);
@@ -110,8 +123,7 @@ const cases = {
       rig.engine.sing.set(false, LEVEL);
       assert.equal(rig.sing.state, 'off', 'off at once');
       assert.equal(p.gain, 1, 'and the vocals are back');
-      await until(() => p.closed, 40000);
-      await pass(500);
+      await rig.watching(until(() => p.closed, 40000).then(() => pass(500)));
       assert.deepEqual(parts().map((x) => [x.by, x.level]), [['normal', 1]]);
       seamless(back);
       assert.equal(rig.last.isPlaying, true);

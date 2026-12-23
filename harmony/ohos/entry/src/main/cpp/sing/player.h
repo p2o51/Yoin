@@ -171,6 +171,7 @@ private:
     double joinLine_;
     int joinFadeMs_ = 0;
     bool held_ = false;
+    bool joined_ = false; // the feed in hand came in by Join()
     std::unique_ptr<Feed> feed_;
     std::vector<std::pair<std::unique_ptr<Feed>, uint32_t>> oldFeeds_;
     bool seeking_ = false;

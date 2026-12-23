@@ -239,6 +239,7 @@ void Player::GoTo(int64_t ms, int64_t originMs) {
     const std::lock_guard<std::mutex> lock(workMutex_);
     requested_ = feed_.get();
     requestedOrigin_ = originMs;
+    joined_ = false;
     failed_ = false;
     // While the song is still being opened, that goes on: the worker takes the new place up right after.
     if (opened_) bytes_->Interrupt();
@@ -356,12 +357,15 @@ void Player::Tick() {
         Emit(PlayerEvent::kBuffering, waiting ? 1 : 0);
     }
 
+    const bool joinedNow = held_ && !output_.held();
+    if (joinedNow) {
+        held_ = false;
+        joined_ = playing;
+    }
     UpdatePosition();
     if (measuring_) UpdateLine();
-    if (held_ && !output_.held()) {
-        held_ = false;
-        if (playing) Emit(PlayerEvent::kJoined, kMixedLaterMs);
-    }
+    // Once PositionMs() goes by the join.
+    if (joinedNow && playing) Emit(PlayerEvent::kJoined, kMixedLaterMs);
     if (playing && output_.finished() && output_.current() == feed_.get()) {
         if (!finishing_) {
             finishing_ = true;
@@ -403,6 +407,10 @@ void Player::UpdatePosition() {
         if (heard >= output_.takenAt()) {
             ms = MsOf(std::max(output_.SongFrameAt(heard), feed_->start()));
             moves = state_ == State::kPlaying && !output_.starving() && !finishing_;
+        } else if (joined_) {
+            // Not heard yet, but the normal player is, and this is where.
+            ms = std::max<int64_t>(0, MsOf(output_.SongFrameAt(output_.takenAt()) - (output_.takenAt() - heard)));
+            moves = state_ == State::kPlaying;
         }
     }
     lastMs_ = std::max(lastMs_, ms);

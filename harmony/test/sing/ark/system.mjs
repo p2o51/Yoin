@@ -312,7 +312,8 @@ const sing = {
   cutIn: (p, gain) => (p.calls.push(`cutIn ${gain}`), (p.gain = gain)),
   cutOut: (p) => (p.calls.push('cutOut'), (p.gain = 1)),
   setVocalGain: (p, gain) => (p.calls.push(`gain ${gain}`), (p.gain = gain)),
-  position: (p) => Math.floor(p.at()),
+  // The place joined is some way off still: what is heard till then is the normal player, just before it.
+  position: (p) => Math.floor(p.at() - (p.playing && !p.held && p.fades.ms > 0 ? Math.max(0, p.from - time) : 0)),
   duration: () => habits.songMs,
   close: async (p) => {
     p.open = false;
