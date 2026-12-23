@@ -3,10 +3,11 @@
 package com.gpo.yoin.ui.desktop
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -107,6 +108,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1400,15 +1402,7 @@ private fun BarTitle(playing: DesktopNowPlaying?, maxWidth: Dp, onOpenAlbum: () 
             )
             return@Column
         }
-        AnimatedContent(
-            targetState = playing.title,
-            transitionSpec = {
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-            },
-            contentAlignment = Alignment.CenterEnd,
-            label = "desktopBarTitle",
-        ) { title ->
+        BarTitleLine(text = playing.title, label = "desktopBarTitle") { title ->
             Text(
                 text = title,
                 color = scheme.onSurface,
@@ -1422,16 +1416,40 @@ private fun BarTitle(playing: DesktopNowPlaying?, maxWidth: Dp, onOpenAlbum: () 
                 ),
             )
         }
-        Text(
-            text = playing.artist,
-            color = scheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
-        )
+        BarTitleLine(text = playing.artist, label = "desktopBarArtist") { artist ->
+            Text(
+                text = artist,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
+            )
+        }
     }
 }
+
+/**
+ * One line of [BarTitle] through a song change: the old words go, then the new ones come, and the line's width
+ * glides, so the keys before it do too. Both lines change alike; one that stays the same (the next song of an
+ * album) doesn't move.
+ */
+@Composable
+private fun BarTitleLine(text: String, label: String, content: @Composable (String) -> Unit) {
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val width = if (reduced) snap() else YoinMotion.defaultSpatialSpec<IntSize>(role = YoinMotionRole.Standard)
+    AnimatedContent(
+        targetState = text,
+        transitionSpec = {
+            YoinMotion.outThenIn(BarTitleSwapMs).using(SizeTransform { _, _ -> width })
+        },
+        contentAlignment = Alignment.CenterEnd,
+        label = label,
+    ) { shown -> content(shown) }
+}
+
+/** As long as the effects spring's cross-fade was. */
+private const val BarTitleSwapMs = 160
 
 /**
  * The cover and the arrow at the bar's far right (prototype .b3-cvb): a click opens or closes the Now

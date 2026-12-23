@@ -1,0 +1,121 @@
+package com.gpo.yoin.ui.desktop
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
+import com.gpo.yoin.ui.theme.YoinTheme
+import kotlin.math.abs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** A song change on the desktop bar: the artist changes as the title does, and what stands before them glides. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "en-w1280dp-h100dp-mdpi")
+class DesktopBarTitleMotionTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private var playing by mutableStateOf(song("Bell", "Ada"))
+
+    private fun song(title: String, artist: String) = DesktopNowPlaying(
+        songId = title,
+        title = title,
+        artist = artist,
+        coverUrl = null,
+        rating = null,
+        isStarred = false,
+        canLike = true,
+        isPlaying = false,
+        durationMs = 200_000L,
+    )
+
+    private fun show() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            CompositionLocalProvider(LocalMotionProfile provides MotionProfile.Full) {
+                YoinTheme {
+                    Box(Modifier.fillMaxWidth().height(80.dp)) {
+                        DesktopPlayerBar(
+                            playing = playing,
+                            positionMs = { 0L },
+                            bufferedMs = { 0L },
+                            tools = DesktopBarTools(),
+                            actions = DesktopBarActions(),
+                        )
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(500)
+    }
+
+    private fun frame() {
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+    }
+
+    private fun titleLeft(): Float = rule.onNodeWithTag(DesktopBarTags.TITLE).getUnclippedBoundsInRoot().left.value
+
+    private fun shown(text: String): Int =
+        rule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size
+
+    @Test
+    fun should_glideTheTitlesEdge_when_theNextArtistIsLonger() {
+        show()
+        val lefts = mutableListOf(titleLeft())
+        playing = song("Cove", "The Meridians Orchestra")
+        repeat(60) {
+            frame()
+            lefts += titleLeft()
+        }
+        val travel = abs(lefts.last() - lefts.first())
+        assertTrue("the longer artist takes more room ($travel dp)", travel > 60f)
+        val biggest = lefts.zipWithNext { a, b -> abs(b - a) }.max()
+        assertTrue("one frame moved $biggest of $travel dp ($lefts)", biggest < travel * 0.35f)
+    }
+
+    @Test
+    fun should_changeTheArtistWithTheTitle_when_theSongChanges() {
+        show()
+        playing = song("Cove", "Meridians")
+        repeat(3) { frame() }
+        // Both lines are on their way: the old words are still there.
+        assertEquals(1, shown("Bell"))
+        assertEquals(1, shown("Ada"))
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals(0, shown("Bell"))
+        assertEquals(0, shown("Ada"))
+        assertEquals(1, shown("Meridians"))
+    }
+
+    @Test
+    fun should_leaveTheArtistAlone_when_theNextSongIsTheirsToo() {
+        show()
+        playing = song("Cove", "Ada")
+        repeat(20) {
+            frame()
+            assertEquals(1, shown("Ada"))
+        }
+    }
+}
