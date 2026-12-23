@@ -24,17 +24,61 @@ class FocusInkMotionTest {
         focusLineStates(clock, metrics, frame, t, reduced, track)
 
     @Test
+    fun should_keepThreeSungLinesAndTheFullTabletWindow() {
+        val tablet = frame.copy(winTop = 90f, winBottom = 735f, row1 = 711f, history = 3, edgeFade = 1f)
+        val lines = focusLineStates(clock, metrics, tablet, clock.startSec(5) + 0.2)
+        assertTrue(lines.single { it.rel == -4 }.exitOn)
+        assertTrue(lines.filter { it.rel in -3..-1 }.count { !it.exitOn } == 3)
+        assertTrue(lines.any { it.rel >= 7 })
+        val settled = focusLineStates(clock, metrics, tablet, clock.startSec(5) + 2.0)
+        assertEquals(90f, settled.single { it.rel == -3 }.y, 0.01f)
+        val original = focusLineStates(clock, metrics, tablet.copy(history = 1), clock.startSec(5) + 2.0)
+        val step = metrics.first().heightDp * 0.875f + FocusInkParams.Gap.toFloat()
+        assertEquals(original.single { it.rel == 0 }.y + 2 * step, settled.single { it.rel == 0 }.y, 0.01f)
+    }
+
+    @Test
     fun should_stirAtTheNewLine_evenBeforeAnyLineHasLeft() {
         fun arrival(period: Double, reduced: Boolean = false): List<FocusStir> {
             val lines = focusLineStates(FixedClock(20, period), metrics, frame, .18, reduced)
             return focusStirs(lines, metrics, frame, trackOn = false)
         }
-        val slow = arrival(4.0).single()
+        val opening = arrival(4.0)
+        assertEquals(2, opening.size)
+        assertTrue(opening.last().cy > opening.first().cy)
+        val slow = opening.first()
         assertTrue(slow.amp > 0f)
         assertTrue(slow.cy > frame.winTop)
         assertTrue(arrival(.5).single().amp < slow.amp)
         assertTrue(arrival(4.0, reduced = true).isEmpty())
         assertTrue(focusStirs(at(2.5), metrics, frame, false).isEmpty())
+    }
+
+    @Test
+    fun should_stirAtTheLowestEnteringPhraseAndVaryTheCurrentOrigin() {
+        val lines = at(clock.startSec(5) + .35)
+        val current = lines.single { it.rel == 0 }
+        val first = lines.first { it.rel == 1 }.copy(entry = .5f, opacityIn = 1f)
+        val last = lines.first { it.rel == 2 }.copy(entry = .5f, opacityIn = 1f)
+        val stirs = focusStirs(listOf(current, first, last), metrics, frame, false)
+        assertEquals(2, stirs.size)
+        assertTrue(stirs.last().cy > last.yCenter)
+        assertTrue(stirs.last().amp in .01f..stirs.first().amp)
+        val other = focusStirs(listOf(current.copy(index = 6)), metrics, frame, false)
+        assertTrue(kotlin.math.abs(stirs.first().cx - other.first().cx) > 20f)
+        assertTrue(focusStirs(at(4.7, reduced = true), metrics, frame, false).isEmpty())
+    }
+
+    @Test
+    fun should_limitStirsDuringRapidChangesAndTrackSwaps() {
+        for (period in listOf(.35, .6, 1.0, 4.6)) {
+            val song = FixedClock(20, period)
+            for (step in 1..100) {
+                val lines = focusLineStates(song, metrics, frame, period * (4 + step * .05))
+                assertTrue(focusStirs(lines, metrics, frame, true).size <= 2)
+                assertTrue(focusStirs(lines, metrics, frame, false).size <= if (period < .8) 2 else 3)
+            }
+        }
     }
 
     @Test
@@ -166,6 +210,31 @@ class FocusInkMotionTest {
     }
 
     @Test
+    fun should_keepTheTypesToneUntilThePoolHasTurned_when_thePaperChangesSides() {
+        val tc = FocusTrackChange()
+        assertEquals("at rest it is the song's own", 1f, tc.typeTurn, 0f)
+        tc.begin(reducedMotion = false)
+        while (!tc.step(1 / 60.0)) Unit
+        // the frame the covers change hands the pool is still the old song's: so is the type
+        assertEquals(0f, tc.typeTurn, 0f)
+        assertEquals(0f, tc.lineTurn, 0f)
+        var last = 0f
+        var turned = Double.NaN
+        repeat(120) {
+            tc.step(1 / 60.0)
+            assertTrue(tc.typeTurn >= last && tc.lineTurn >= tc.typeTurn)
+            assertTrue("never in one frame", tc.typeTurn - last < 0.2f)
+            // it waits for half the pool, and not for the last pockets
+            if (tc.paletteSpread < 0.4f) assertEquals(0f, tc.typeTurn, 0f)
+            last = tc.typeTurn
+            if (turned.isNaN() && last >= 1f) turned = tc.linger
+        }
+        assertTrue("turned by $turned s", turned in 0.8..1.3)
+        tc.settle()
+        assertEquals(1f, tc.typeTurn, 0f)
+    }
+
+    @Test
     fun should_staggerTheOldWordsAndTheNew_when_theTrackChanges() {
         val oldPhase = FocusTrackPhase(old = true, m = 0.3f)
         val lines = at(5 * 4.6 + 2.0, track = oldPhase)
@@ -205,5 +274,49 @@ class FocusInkMotionTest {
         val b2 = focusLineBox(still, metrics[still.index], frame, 2.625f)
         assertTrue(focusLineQuad(b2, still).contentEquals(b2))
         assertNull(lines.firstOrNull { it.y > frame.winBottom + 10 })
+    }
+
+    @Test
+    fun should_keepALineTooTallToWait_offTheTitle_asItBecomesTheCurrentOne() {
+        // (a system type of 200 %: eight rows, taller than the window over the title)
+        val tall = metrics.toMutableList().also { it[1] = FocusLineMetric(heightDp = 340f, widthDp = 300f) }
+        val phone = frame.copy(wholePhraseEntry = true, topGone = 420f)
+        val from = clock.startSec(1)
+        for (step in 0..200) {
+            val line = focusLineStates(clock, tall, phone, from + step * .01).single { it.index == 1 }
+            val over = line.y + tall[1].heightDp * line.scale - phone.winBottom
+            if (over > 20f) assertTrue("over the title by $over dp at ${step * 10} ms", line.opacityIn < .05f)
+        }
+        val rest = focusLineStates(clock, tall, phone, from + 2.5).single { it.index == 1 }
+        assertEquals(1f, rest.opacityIn, .001f)
+        assertTrue(rest.y + tall[1].heightDp <= phone.winBottom)
+    }
+
+    @Test
+    fun should_showTheCurrentLine_whateverTheHeightOfTheOneBefore() {
+        val tall = metrics.toMutableList().also { m -> for (i in 3..5) m[i] = FocusLineMetric(heightDp = 460f, widthDp = 300f) }
+        val phone = frame.copy(wholePhraseEntry = true, topGone = 420f)
+        for (i in 3..6) {
+            // (coming up from under the one before, never down from over the cover)
+            val first = (1..150).firstNotNullOf { step ->
+                focusLineStates(clock, tall, phone, clock.startSec(i) + step * .01).firstOrNull { it.index == i && it.opacityIn > .05f }
+            }
+            val line = focusLineStates(clock, tall, phone, clock.startSec(i) + 2.5).single { it.rel == 0 }
+            assertEquals(i, line.index)
+            assertTrue("${first.y} then ${line.y}", first.y >= line.y - 1f)
+            assertEquals(1f, line.opacityIn, .001f)
+            assertTrue(line.y + tall[i].heightDp <= phone.winBottom)
+        }
+    }
+
+    @Test
+    fun should_leaveBehindWhatIsReallyInThePool_when_theNextChangeComesEarly() {
+        fun inks(l: Double) = Triple(List(4) { doubleArrayOf(l, .01, .02) }, doubleArrayOf(.3, .6, .9), doubleArrayOf(l, 0.0, 0.0))
+        val navy = inks(.2)
+        val paper = inks(.9)
+        // hardly begun: the pool is navy still, whatever song is on by now; done: paper
+        assertEquals(.2, focusInksInPool(navy, paper, -.15f).first[0][0], 1e-9)
+        assertEquals(.55, focusInksInPool(navy, paper, .5f).first[3][0], 1e-9)
+        assertEquals(.9, focusInksInPool(navy, paper, 2f).third[0], 1e-9)
     }
 }

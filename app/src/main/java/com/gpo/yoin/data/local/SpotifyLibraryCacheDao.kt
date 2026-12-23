@@ -75,6 +75,12 @@ interface SpotifyLibraryCacheDao {
     ): List<SpotifyLibraryPlaylistCache>
 
     @Query(
+        "SELECT EXISTS(SELECT 1 FROM spotify_library_playlist_cache " +
+            "WHERE profileId = :profileId AND playlistId = :playlistId)",
+    )
+    suspend fun hasPlaylist(profileId: String, playlistId: String): Boolean
+
+    @Query(
         "SELECT * FROM spotify_library_track_cache " +
             "WHERE profileId = :profileId AND trackId = :trackId LIMIT 1",
     )

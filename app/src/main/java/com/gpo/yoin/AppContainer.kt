@@ -72,6 +72,7 @@ import com.gpo.yoin.ui.home.HomeEditHintStore
 import com.gpo.yoin.ui.home.JbiHiddenStore
 import com.gpo.yoin.ui.home.JbiMemoryTurn
 import com.gpo.yoin.ui.library.LibraryOpenStore
+import com.gpo.yoin.ui.library.LibraryPinStore
 import com.gpo.yoin.ui.library.LibrarySortStore
 import com.gpo.yoin.ui.library.PlaylistDeletions
 import com.gpo.yoin.ui.memories.AlbumMemoryTitleResolver
@@ -209,6 +210,7 @@ class AppContainer(private val context: Context) {
     val albumLinkStore: AlbumLinkStore get() = storageGraph.albumLinkStore
     val linkedSongRatings: LinkedSongRatings get() = storageGraph.linkedSongRatings
     val homeLayoutStore: HomeLayoutStore get() = storageGraph.homeLayoutStore
+    val libraryPinStore: LibraryPinStore get() = storageGraph.libraryPinStore
     val librarySortStore: LibrarySortStore get() = storageGraph.librarySortStore
     val libraryOpenStore: LibraryOpenStore get() = storageGraph.libraryOpenStore
     val libraryRecentsSource: LibraryRecentsSource get() = storageGraph.libraryRecentsSource
@@ -416,12 +418,13 @@ class AppContainer(private val context: Context) {
                 notifyMusicConfigurationChanged()
             },
             // A deleted profile's home layout row, feed snapshot, and Library
-            // opens and sort choices would otherwise be orphaned.
+            // opens, sort choices and pins would otherwise be orphaned.
             onProfileDeleted = { profileId ->
                 homeLayoutStore.clearLayout(profileId)
                 homeSnapshotStore.delete(profileId)
                 libraryOpenStore.clear(profileId)
                 librarySortStore.clear(profileId)
+                libraryPinStore.clear(profileId)
                 appleMusicNameRegionStore.remove(profileId)
                 // Ratings it still owed its server can't be sent now (I10).
                 database.localRatingDao().clearPendingForProfile(profileId)

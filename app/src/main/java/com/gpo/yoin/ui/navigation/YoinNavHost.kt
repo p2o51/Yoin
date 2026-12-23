@@ -1605,6 +1605,22 @@ private fun YoinShell(
             else -> Unit
         }
     }
+    // A Home card's long press (YOI-163): its song sheet and its album menu reach the shell through this.
+    val latestGoToAlbum by rememberUpdatedState(navigateToAlbumFromShell)
+    val latestGoToArtist by rememberUpdatedState(navigateToArtistFromShell)
+    val homeCardMenus = remember(app.container, nowPlayingViewModel) {
+        TrackMenuHost(
+            container = app.container,
+            // Each card brings its own song.
+            trackFor = { null },
+            onMessage = { message ->
+                shellScope.launch { snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short) }
+            },
+            onAddToPlaylist = nowPlayingViewModel::requestAddTracksToPlaylist,
+            onGoToAlbum = { albumId -> latestGoToAlbum(albumId, null) },
+            onGoToArtist = { artistId -> latestGoToArtist(artistId, null) },
+        )
+    }
     // Home or Library, as both shells show them: the touch shell's section
     // switch and the desktop shell's stage.
     val shellSectionPage: @Composable (YoinSection) -> Unit = { section ->
@@ -1624,6 +1640,7 @@ private fun YoinShell(
                                 memoryLedger = memoryLedger,
                                 madeForYou = madeForYou,
                                 echoes = echoes,
+                                cardMenus = homeCardMenus,
                                 isPlaying = isPlaying,
                                 activeSongId = currentTrack?.id?.toString(),
                                 // Something above Home owns the screen (Now

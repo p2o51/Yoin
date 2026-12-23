@@ -37,6 +37,9 @@ internal interface HomeEditCardSpot {
 
     /** The card's rect in its block's px at this moment; null when it can't be resolved. Events only. */
     fun rectInBlock(): Rect?
+
+    /** Opens the card's own menu; null when it has none (its long press edits Home). Events only. */
+    val openMenu: (() -> Unit)? get() = null
 }
 
 /**
@@ -486,6 +489,12 @@ internal class HomeEditMotion(
      */
     fun cardAt(section: HomeSection, posInBlock: Offset): Int? =
         cardSpots[section]?.firstOrNull { spot -> spot.rectInBlock()?.contains(posInBlock) == true }?.cardIndex
+
+    /** Opens the menu of the card under [posInBlock], resolved as [cardAt] does; null when there is none. */
+    fun cardMenuAt(section: HomeSection, posInBlock: Offset): (() -> Unit)? =
+        cardSpots[section]?.firstNotNullOfOrNull { spot ->
+            spot.openMenu?.takeIf { spot.rectInBlock()?.contains(posInBlock) == true }
+        }
 
     // ── Hide and show (§5.1–5.3) ──────────────────────────────────────────
 

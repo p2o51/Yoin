@@ -354,8 +354,8 @@ object LibraryIndex {
 }
 
 /**
- * The Recents sections a [FastScrollSection] names by key ([LibraryIndex.recents]):
- * the scroller draws them in the app's language ([LibraryGridFastScroller]).
+ * The sections a [FastScrollSection] names by key, Recents' ([LibraryIndex.recents]) and the pinned items' at the
+ * top of any order ([pinnedFirst]): the scroller draws them in the app's language ([LibraryGridFastScroller]).
  */
 enum class RecentsLabel {
     Today,
@@ -363,7 +363,10 @@ enum class RecentsLabel {
     ThisMonth,
 
     /** Never opened or played in Yoin: the last section. */
-    NotOpened;
+    NotOpened,
+
+    /** What is pinned: before every other section. */
+    Pinned;
 
     /** What a section carries until it is drawn: no name a list item could have. */
     val key: String get() = KEY_PREFIX + name

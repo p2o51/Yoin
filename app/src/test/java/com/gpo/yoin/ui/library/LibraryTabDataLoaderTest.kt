@@ -434,6 +434,7 @@ class LibraryTabDataLoaderTest {
             sortStore = sortStore,
             recentsSource = LibraryRecentsSource.None,
             openStore = LibraryOpenStore.InMemory(),
+            pinStore = LibraryPinStore.InMemory(),
             clock = { 0L },
             sortDispatcher = mainDispatcherRule.dispatcher,
             nameOrder = { String.CASE_INSENSITIVE_ORDER },

@@ -31,6 +31,18 @@ class NowPlayingBudgetTest {
         compactTransport = 96.dp,
     )
 
+    @Test
+    fun should_keepTheTitleItsOwnRow_when_aLargerTypeSetsItALittleTaller() {
+        // The shortest window the stacked title still fits in, by its line heights.
+        val height = (600..1000).first { !resolveStageColumnBudget(412.dp, it.dp, column()).heroOneLine }.dp
+        val taller = column().copy(hero = 78.dp, heroForm = 70.dp)
+        val budget = resolveStageColumnBudget(412.dp, height, taller)
+        assertFalse(budget.heroOneLine)
+        assertTrue(budget.rest.hero >= 78.dp)
+        assertEquals(height.value, budget.rest.total.value, 0.5f)
+        assertEquals(height.value, nn(budget.focus).total.value, 0.5f)
+    }
+
     private fun <T> nn(value: T?): T {
         assertNotNull(value)
         return value!!

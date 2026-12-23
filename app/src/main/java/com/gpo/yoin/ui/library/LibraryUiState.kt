@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.library
 
 import com.gpo.yoin.R
+import com.gpo.yoin.data.blend.BlendSummary
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.MediaId
@@ -101,11 +102,15 @@ sealed interface LibraryUiState {
          */
         val availableTabs: List<LibraryTab> = LibraryTab.Chips,
         /**
-         * The All view: artists, albums and playlists mixed, in its sort's
+         * The All view: artists, albums, playlists and Blends mixed, in its sort's
          * order — never songs. Whatever has loaded so far: `null` while none
          * of its lists has, empty only once each has loaded or failed.
          */
         val allItems: List<LibraryItem>? = null,
+        /** The Playlists view: [playlists] with the Blends among them, in its sort's order. Null: [playlists] alone. */
+        val playlistItems: List<LibraryItem>? = playlists?.map(LibraryItem::PlaylistItem),
+        /** The listener's Blends in their own view's order; null while Labs' Blend is off, or before they're read. */
+        val blends: List<BlendSummary>? = null,
         /** Each view's current order ([LibrarySortStore], per profile). */
         val sorts: Map<LibraryTab, LibrarySort> = emptyMap(),
         /**
@@ -120,6 +125,11 @@ sealed interface LibraryUiState {
          * sort pass.
          */
         val scrollSections: Map<LibraryTab, List<FastScrollSection>> = emptyMap(),
+        /**
+         * What is pinned (YOI-162): the lists above already have it first, and its cells wear the mark
+         * ([LibraryPinnedLine]). Read with its lists, as [scrollSections].
+         */
+        val pins: LibraryPins = LibraryPins.None,
         /**
          * Playlists' By You sub-chip. [playlists] stays the whole list; the
          * view lists [shownPlaylists].
@@ -151,6 +161,14 @@ sealed interface LibraryUiState {
     data class Error(val message: UiText, val diagnostics: String? = null) : LibraryUiState
 }
 
+/** Whether Library lists [target] now: what it shows can be pinned, whatever its service would say. */
+internal fun LibraryUiState.Content.lists(target: LibraryEntityMenuTarget): Boolean = when (target) {
+    is LibraryEntityMenuTarget.AlbumTarget -> albums.orEmpty().any { it.id == target.album.id }
+    is LibraryEntityMenuTarget.ArtistTarget -> artists.orEmpty().any { it.id == target.artist.id }
+    is LibraryEntityMenuTarget.PlaylistTarget -> playlists.orEmpty().any { it.id == target.playlist.id }
+    is LibraryEntityMenuTarget.BlendTarget -> blends.orEmpty().any { it.id == target.blend.id }
+}
+
 /**
  * Library's views, in chip order (Spotify's Your Library). [All] is the
  * resting view, with no chip on.
@@ -161,11 +179,14 @@ enum class LibraryTab {
     Artists,
     Albums,
     Songs,
-    Favorites;
+    Favorites,
+
+    /** The listener's Blends (Labs): its chip stands apart from [Chips], on every service ([LibraryBlendChip]). */
+    Blends;
 
     companion object {
-        /** Every view that has a chip of its own. */
-        val Chips: List<LibraryTab> = entries - All
+        /** Every view whose chip follows the service. */
+        val Chips: List<LibraryTab> = entries - All - Blends
     }
 }
 
@@ -241,6 +262,8 @@ internal fun LibraryTab.loadFailureRes(): Int = when (this) {
     LibraryTab.Songs -> R.string.library_error_load_tab_songs
     LibraryTab.Playlists -> R.string.library_error_load_tab_playlists
     LibraryTab.Favorites -> R.string.library_error_load_tab_favorites
+    // Read from this device: nothing to fail.
+    LibraryTab.Blends -> R.string.library_error_load_library
 }
 
 internal fun LibraryTab.loadFailure(): UiText = UiText.Res(loadFailureRes())

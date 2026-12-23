@@ -123,6 +123,7 @@ internal class LibraryRevisionObservers(
             LibraryTab.Songs -> rereadSongs(isCurrent)?.let { view to it }
             LibraryTab.Playlists -> rereadPlaylists(isCurrent)?.let { view to it }
             LibraryTab.Favorites -> rereadFavorites(isCurrent)?.let { view to it }
+            LibraryTab.Blends -> null
         }
 
     private suspend fun rereadArtists(isCurrent: () -> Boolean): Throwable? =
