@@ -29,6 +29,7 @@ import com.gpo.yoin.data.inbox.InboxDraft
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.ui.addpanel.AddPanelHost
+import com.gpo.yoin.ui.addpanel.AddPanelState
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,13 +55,17 @@ class InboxMeetTest {
     private var rows by mutableStateOf(emptyList<InboxRowUi>())
     private var sheet by mutableStateOf(InboxSheetState())
     private var landing by mutableStateOf<InboxLanding?>(null)
+    private var kind by mutableStateOf<InboxKind?>(null)
     private var undo by mutableStateOf<InboxUndoUi?>(null)
     private var pageLeft = 0
+    private var archivedOnPage by mutableStateOf<String?>(null)
+    private val archived = mutableListOf<String>()
     private val scroll = ScrollState(0)
     private val target = InboxLandingTarget()
     private lateinit var stage: InboxStage
     private lateinit var springs: InboxSprings
     private lateinit var back: OnBackPressedDispatcher
+    private lateinit var panel: AddPanelState
 
     @Before
     fun still() {
@@ -103,6 +108,7 @@ class InboxMeetTest {
                                 onLandingShown = { landing = null },
                                 addOpen = sheet.open,
                                 addPanel = {
+                                    panel = it
                                     InboxAddPanel(
                                         state = it,
                                         sheet = sheet,
@@ -119,6 +125,10 @@ class InboxMeetTest {
                                     )
                                 },
                                 undo = undo,
+                                onArchive = { archived += it },
+                                archivedOnPage = archivedOnPage,
+                                onArchivedOnPageTaken = { archivedOnPage = null },
+                                kindFilter = kind,
                             )
                         }
                         InboxStageLayer(stage)
@@ -310,6 +320,68 @@ class InboxMeetTest {
 
         rule.runOnIdle { back.onBackPressed() }
         assertEquals(1, pageLeft)
+    }
+
+    @Test
+    fun should_goAwayAndComeBackOnASpring_when_aSongIsOpened() {
+        show(wall(2))
+        // Once, for the button's own state.
+        rule.runOnIdle { sheet = InboxSheetState(open = true) }
+        rule.waitForIdle()
+        rule.runOnIdle { sheet = InboxSheetState() }
+        rule.waitForIdle()
+        val plus = hasContentDescription("Add")
+        rule.onNode(plus).assertIsEnabled()
+
+        rule.mainClock.autoAdvance = false
+        fun steps(change: () -> Unit): List<Float> {
+            rule.runOnUiThread(change)
+            return List(60) {
+                rule.waitForIdle()
+                rule.mainClock.advanceTimeByFrame()
+                panel.away.value
+            }
+        }
+
+        fun assertSmooth(steps: List<Float>) =
+            assertTrue("no jump in $steps", steps.zipWithNext().all { (a, b) -> kotlin.math.abs(b - a) < .3f })
+        val out = steps { stage.wall["e0"]!!.let { stage.open(InboxCard(it.row, it), springs) } }
+        assertSmooth(out)
+        assertEquals(1f, out.last(), .01f)
+        rule.onAllNodes(plus).assertCountEquals(0)
+
+        // Asked for from outside now: the button is back before anything grows out of it.
+        val shown = mutableListOf<Boolean>()
+        rule.runOnUiThread { sheet = InboxSheetState(open = true) }
+        val back = List(90) {
+            rule.waitForIdle()
+            shown += panel.shown
+            rule.mainClock.advanceTimeByFrame()
+            panel.away.value
+        }
+        assertSmooth(back)
+        assertTrue(shown.last())
+        assertTrue(back[shown.indexOf(true)] < .1f)
+        rule.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun should_letGoOnTheWall_asAPullDoes_when_archivedOnItsPage() {
+        show(wall(3))
+        rule.runOnIdle { archivedOnPage = "e1" }
+        rule.waitForIdle()
+        assertEquals(listOf("e1"), archived)
+        assertNull(archivedOnPage)
+        assertEquals("the wall has closed up", listOf("e0", "e2"), stage.wall.plan!!.slots.map { it.id })
+    }
+
+    @Test
+    fun should_archiveAllTheSame_when_itsPieceIsNotShown() {
+        kind = InboxKind.Album
+        show(wall(3))
+        rule.runOnIdle { archivedOnPage = "e1" }
+        rule.waitForIdle()
+        assertEquals(listOf("e1"), archived)
     }
 
     private companion object {

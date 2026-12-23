@@ -160,7 +160,7 @@ internal fun AddPanelButton(
     // Open before the window was made anew (a rotation): it is simply there, not opened again.
     var wasOpen by rememberSaveable { mutableStateOf(false) }
     val content by rememberUpdatedState(panel)
-    val back by remember { derivedStateOf { state.away.value < .02f } }
+    val back by remember { derivedStateOf { state.away.value < .06f } }
     SideEffect {
         state.reduced = reduced
         state.ground = host?.coords

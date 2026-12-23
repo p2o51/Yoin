@@ -214,6 +214,12 @@ class InboxCoordinator(
     /** Takes [entryId] out of the list by hand ([InboxRepository.archive]); null when it wasn't listed. */
     suspend fun archive(entryId: String): InboxArchiveResult? = outlivingThePage { repository.archive(entryId) }
 
+    /**
+     * The entry archived on a page of its own over the wall: once that page is back in its piece the wall lets it go
+     * itself, as a pull does, with its few seconds to call it back. Null once taken.
+     */
+    val archivedOnPage = MutableStateFlow<String?>(null)
+
     suspend fun undoArchive(result: InboxArchiveResult) = outlivingThePage {
         repository.undoArchive(result)
         if (!result.kept) matchMissing(result.entryId)

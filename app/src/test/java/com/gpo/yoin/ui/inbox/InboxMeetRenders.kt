@@ -151,9 +151,12 @@ class InboxMeetRenders {
         settle(3)
         strip("pill-land-$frame") { add(song("new"), hit) }
 
-        // A song's card is open as the panel is asked for from outside.
+        // A song's card: the button goes and comes back; and the panel asked for from outside meanwhile.
         from(wall(), InboxSheetState())
-        rule.runOnUiThread { stage.wall["e1"]!!.let { stage.open(InboxCard(it.row, it), springs) } }
+        val open = { stage.wall["e1"]!!.let { stage.open(InboxCard(it.row, it), springs) } }
+        strip("card-open-$frame") { open() }
+        strip("card-close-$frame") { stage.close(stage.open!!, springs) }
+        rule.runOnUiThread { open() }
         settle(3)
         strip("card-$frame") { sheet = menu }
 

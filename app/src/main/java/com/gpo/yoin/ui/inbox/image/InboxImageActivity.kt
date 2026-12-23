@@ -64,6 +64,9 @@ import kotlinx.coroutines.flow.first
  * 改 and 选词搜索 take back first.
  */
 open class InboxImageActivity : ComponentActivity() {
+    /** The wall is under it, its piece there: what leaves here leaves there. */
+    protected open val overWall: Boolean get() = false
+
     /** What the page comes and goes in; [content] is given the way back. */
     @Composable
     protected open fun Frame(content: @Composable (onBack: () -> Unit) -> Unit) = content(::finish)
@@ -81,7 +84,7 @@ open class InboxImageActivity : ComponentActivity() {
             YoinActivityRoot {
                 Frame { onBack ->
                     val context = LocalContext.current
-                    val viewModel: InboxImageViewModel = viewModel(factory = InboxImageViewModel.Factory(container, entryId))
+                    val viewModel: InboxImageViewModel = viewModel(factory = InboxImageViewModel.Factory(container, entryId, overWall))
                     val state by viewModel.state.collectAsState()
                     val snackbar = remember { SnackbarHostState() }
                     ShowAppNotices(container.appNotices, snackbar)
@@ -188,6 +191,8 @@ open class InboxImageActivity : ComponentActivity() {
 
     /** Over the page it was opened from, which stays drawn under it: it grows out of its piece there, and goes back. */
     class FromWall : InboxImageActivity() {
+        override val overWall get() = true
+
         override fun onCreate(savedInstanceState: Bundle?) {
             super.onCreate(savedInstanceState)
             installCoveredWindowAnimationGate(intent.detailWindowKey())

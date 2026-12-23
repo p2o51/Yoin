@@ -521,7 +521,7 @@ class InboxViewModel internal constructor(
     }
 
     /**
-     * Archives [id] (a pull to the end, or the opened piece's 归档): kept under 已归档 on the unlimited Inbox, gone on
+     * Archives [id] (a pull to the end, the opened piece's 归档, or its page's): kept under 已归档 on the unlimited Inbox, gone on
      * the free one. It can be called back for a few seconds either way ([undo]); the free Inbox's first archive also
      * shows the one-time note that archived items aren't kept there.
      */
@@ -534,6 +534,13 @@ class InboxViewModel internal constructor(
             if (!result.kept && !archiveNoteSeen()) archiveNote.value = true
             offerUndo(row, added = false, Undoing(back = { coordinator.undoArchive(result) }))
         }
+    }
+
+    /** Archived on its own page: the wall lets it go once that is closed. */
+    val archivedOnPage: StateFlow<String?> = coordinator.archivedOnPage.asStateFlow()
+
+    fun onArchivedOnPageTaken() {
+        coordinator.archivedOnPage.value = null
     }
 
     /** The note read: it doesn't come back. */

@@ -59,6 +59,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -81,6 +82,7 @@ import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.addpanel.AddPanelButton
 import com.gpo.yoin.ui.addpanel.AddPanelState
+import com.gpo.yoin.ui.component.PagePieces
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -182,6 +184,9 @@ internal fun InboxPane(
     // one opens in place, an archived one opens the archive. [onRevealed] once taken.
     reveal: String? = null,
     onRevealed: () -> Unit = {},
+    // An entry archived on its own page over the wall: it leaves from here once that page is back in its piece.
+    archivedOnPage: String? = null,
+    onArchivedOnPageTaken: () -> Unit = {},
     // The piece that left last, for as long as it can be called back.
     undo: InboxUndoUi? = null,
     onUndo: (InboxUndoUi) -> Unit = {},
@@ -276,6 +281,16 @@ internal fun InboxPane(
     // Only from outside (the launcher's shortcuts, Quick Settings) is the panel asked for while a song is open: the song
     // goes back first, and the button comes back before it grows into the panel.
     LaunchedEffect(addOpen) { if (addOpen) stage.open?.let { stage.close(it, springs) } }
+    val windowInfo = LocalWindowInfo.current
+    val currentOnArchive by rememberUpdatedState(onArchive)
+    LaunchedEffect(archivedOnPage, state.loaded) {
+        val id = archivedOnPage ?: return@LaunchedEffect
+        if (!state.loaded) return@LaunchedEffect
+        snapshotFlow { windowInfo.isWindowFocused && PagePieces[id]?.lifted != true }.first { it }
+        onArchivedOnPageTaken()
+        // Not on the wall (another kind picked meanwhile): archived all the same.
+        if (rows.any { it.id == id } && stage.wall[id] != null) stage.leaveFromWall?.invoke(id, 1) else currentOnArchive(id)
+    }
     val byId = remember(state.rows) { state.rows.associateBy { it.id } }
     SideEffect {
         stage.host = InboxHost(

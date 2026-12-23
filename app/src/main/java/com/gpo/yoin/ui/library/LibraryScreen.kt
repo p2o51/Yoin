@@ -301,6 +301,7 @@ private fun rememberLibraryInboxSlot(
     val found by viewModel.found.collectAsState()
     val reveal by viewModel.reveal.collectAsState()
     val undo by viewModel.undo.collectAsState()
+    val archivedOnPage by viewModel.archivedOnPage.collectAsState()
     val stage = com.gpo.yoin.ui.inbox.rememberInboxStage()
     // Leaving Yoin ends the seconds to think again: what was added is written now.
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { viewModel.settleUndo() }
@@ -400,6 +401,8 @@ private fun rememberLibraryInboxSlot(
             },
             reveal = reveal,
             onRevealed = viewModel::onRevealed,
+            archivedOnPage = archivedOnPage,
+            onArchivedOnPageTaken = viewModel::onArchivedOnPageTaken,
             undo = undo,
             onUndo = { viewModel.undoLast() },
         )

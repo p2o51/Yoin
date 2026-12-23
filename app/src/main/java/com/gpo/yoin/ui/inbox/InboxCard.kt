@@ -470,8 +470,15 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
                     placeable.placeWithLayer(0, 0) {
                         val rest = lerp(places.words, smallWordsNow(), card.more.value)
                         val t = card.text.value
-                        translationX = if (rtl) rest.left - 12.dp.toPx() else rest.right - placeable.width + 12.dp.toPx()
-                        translationY = rest.top + dropped() + (rest.height - placeable.height) / 2 + (1f - t) * 16.dp.toPx()
+                        // It keeps to the card's own edge while that is still on its way.
+                        val g = groundNow()
+                        val home = groundRest()
+                        translationX = if (rtl) {
+                            rest.left - 12.dp.toPx() + g.left - home.left
+                        } else {
+                            rest.right - placeable.width + 12.dp.toPx() + g.right - home.right
+                        }
+                        translationY = rest.top + dropped() + (rest.height - placeable.height) / 2 + (1f - t) * 16.dp.toPx() + g.bottom - home.bottom
                         alpha = step(0.5f, 1f, minOf(t, card.openness))
                     }
                 }
