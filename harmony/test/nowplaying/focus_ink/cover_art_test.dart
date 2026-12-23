@@ -65,8 +65,6 @@ void main() {
     expect(await pixel(art.cover128!, 64, 64), 0x8ACE00);
     expect(await pixel(art.band, 5, 5), 0x8ACE00);
     expect(art.palette.dark, isFalse);
-    expect(art.reading.stillLight.dark, isFalse);
-    expect(art.reading.stillDark.dark, isTrue);
     expect(art.matte, FocusCoverMatte.none);
     expect(art.cut.k, closeTo(focusCutDefault, 0.006));
     art.dispose();
@@ -214,8 +212,45 @@ void main() {
     expect(got, 0);
   });
 
-  test('decodes as wide as the window, within reason', () {
-    expect(focusCoverDecodeWidth(411, 2.625), 1079);
+  test('one cover at another size is asked for only when it has to be sharper', () async {
+    final urls = <(String, int)>[];
+    final got = <FocusCoverArt>[];
+    final l = FocusCoverArtLoader(
+      provider: (url, width) {
+        urls.add((url, width));
+        return _Cover(0xFF8ACE00);
+      },
+    );
+    final feed = FocusCoverArtFeed(l, onArt: got.add);
+    String url(int size) => 'https://music.example/rest/getCoverArt?id=1&size=$size';
+    Future<void> settle(int n) async {
+      while (got.length < n) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(got.length, n);
+    }
+
+    feed.want(url(1024), width: 1024);
+    // (narrower again before it is even here: the one on its way will do)
+    feed.want(url(768), width: 768);
+    await settle(1);
+    feed.want(url(512), width: 512);
+    await settle(1);
+    expect([for (final u in urls) u.$2], [1024]);
+    feed.want(url(1280), width: 1280);
+    await settle(2);
+    expect([for (final u in urls) u.$2], [1024, 1280]);
+    feed.dispose();
+    for (final art in got) {
+      art.dispose();
+    }
+    l.dispose();
+  });
+
+  test('decodes as wide as the window, within reason and in steps', () {
+    expect(focusCoverDecodeWidth(411, 2.625), 1280);
+    expect({for (var w = 1030.0; w <= 1280; w++) focusCoverDecodeWidth(w, 1)}, {1280});
     expect(focusCoverDecodeWidth(1560, 2), 1600);
     expect(focusCoverDecodeWidth(50, 1), 256);
   });

@@ -362,7 +362,10 @@ class _DensePlaceLabel extends StatelessWidget {
 /// The dense left column's title row (DenseTitleRow): the title on a marquee line (to the album), the
 /// artist (to the artist page) and the quality tags, all on one line.
 class _DenseTitleRow extends StatelessWidget {
-  const _DenseTitleRow({required this.track, required this.controller});
+  const _DenseTitleRow({required this.track, required this.controller, required this.titleScale});
+
+  /// Of the title's own size, as Focus sets it over a short window's lyrics.
+  final double titleScale;
 
   final Track track;
   final NowPlayingOverlayController controller;
@@ -381,13 +384,16 @@ class _DenseTitleRow extends StatelessWidget {
                 final id? => () => _leaveTo(controller, (nav) => DetailRoutes.openAlbum(nav, id)),
                 null => null,
               },
-              child: NowPlayingExplicitLine(
-                text: track.title ?? '',
-                style: text.titleLarge!,
-                explicit: track.isExplicit,
-                child: Marquee(
+              child: FocusTitleScale(
+                scale: titleScale,
+                child: NowPlayingExplicitLine(
                   text: track.title ?? '',
-                  style: text.titleLarge!.copyWith(color: colors.onSurface),
+                  style: text.titleLarge!,
+                  explicit: track.isExplicit,
+                  child: Marquee(
+                    text: track.title ?? '',
+                    style: text.titleLarge!.copyWith(color: colors.onSurface),
+                  ),
                 ),
               ),
             ),
@@ -536,18 +542,31 @@ class _DensePane extends ConsumerWidget {
             controls: controlsFull,
             controlsAtEase: controlsAtEase,
           );
+          final window = Size(
+            constraints.maxWidth + insets.left + 2 * NowPlayingChrome.denseFramePadding,
+            constraints.maxHeight + insets.vertical + 2 * NowPlayingChrome.denseFrameVertical,
+          );
+          // Over a short window's lyrics the title steps down with them, a touch under the line being sung.
+          double titleScale(double lyricWidth, double share) => focusShortTitleScale(
+            scaler.scale(text.titleLarge!.fontSize!),
+            focusActiveSize(math.max(lyricWidth, 120), twoColumnHeightDp: window.height) * scaler.scale(1),
+            window.height,
+            share,
+          );
+          final timed = switch (state.lyrics) {
+            LyricsReady(:final sheet) => sheet.isSynced,
+            LyricsLoading() => false,
+          };
           final plan = focusDensePlan(
-            window: Size(
-              constraints.maxWidth + insets.left + 2 * NowPlayingChrome.denseFramePadding,
-              constraints.maxHeight + insets.vertical + 2 * NowPlayingChrome.denseFrameVertical,
-            ),
+            window: window,
             insets: insets,
             columns: geometry,
             titleRow: titleRow,
             gap: _denseTitleToProgress,
             pageInset: _densePageInset,
-            titleInk: measureFocusTitleInk(
+            titleInk: (lyricWidth) => measureFocusTitleInk(
               context,
+              titleScale: titleScale(lyricWidth, timed ? 1 : 0),
               title: state.track.title ?? '',
               titleStyle: text.titleLarge!,
               artist: state.track.artist ?? '',
@@ -645,7 +664,11 @@ class _DensePane extends ConsumerWidget {
                             child: SizedBox(
                               height: titleRow,
                               child: FocusInkTint(
-                                child: _DenseTitleRow(track: state.track, controller: controller),
+                                child: _DenseTitleRow(
+                                  track: state.track,
+                                  controller: controller,
+                                  titleScale: titleScale(plan.lyricWidth, linePresence.value * ink.inkPose),
+                                ),
                               ),
                             ),
                           ),

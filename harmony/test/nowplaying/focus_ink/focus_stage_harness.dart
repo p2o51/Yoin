@@ -170,6 +170,7 @@ Future<InkFocusBench> pumpInkFocus(
   bool reduced = false,
   bool canFavorite = true,
   bool screenReader = false,
+  FocusCoverArtLoader? loader,
   int positionMs = 0,
 }) async {
   tester.view.physicalSize = size * dpr;
@@ -222,9 +223,9 @@ Future<InkFocusBench> pumpInkFocus(
           keyValueStoreProvider.overrideWithValue(kv),
           secretStoreProvider.overrideWithValue(kv),
           focusCoverArtLoaderProvider.overrideWith((ref) {
-            final loader = FocusCoverArtLoader();
-            ref.onDispose(loader.dispose);
-            return loader;
+            final made = loader ?? FocusCoverArtLoader();
+            ref.onDispose(made.dispose);
+            return made;
           }),
         ],
         child: MaterialApp(

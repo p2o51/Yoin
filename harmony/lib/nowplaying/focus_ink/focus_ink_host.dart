@@ -220,6 +220,17 @@ class FocusInkHost {
     _follow();
   }
 
+  /// The ink is gone, whether or not it came to its end: the app's own player has everything back.
+  void rest() {
+    stage.value = 0;
+    coverOwned.value = 0;
+    lyricsOwned.value = 0;
+    poolActive.value = false;
+    look.value = null;
+    linesFailed.value = false;
+    statusIcons.value = null;
+  }
+
   void _follow() {
     final app = drive.focus.value.clamp(0.0, 1.0);
     if (_leaving && app <= 0.001) {
@@ -270,6 +281,9 @@ class FocusInkHost {
   /// The song moved on to another line.
   VoidCallback? onLine;
 
+  /// The status bar's icons over the ink: made for a light cover or a dark one. Null: the page's own.
+  final ValueNotifier<Brightness?> statusIcons = ValueNotifier(null);
+
   /// The system draws its status bar over the stage. (A desktop window has only its own buttons there.)
   bool statusBar = true;
 
@@ -319,6 +333,7 @@ class FocusInkHost {
       aboutInk,
       aboutShown,
       listShown,
+      statusIcons,
     ]) {
       n.dispose();
     }

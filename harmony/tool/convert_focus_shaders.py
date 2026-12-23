@@ -13,8 +13,7 @@ What changes on the way:
  - `uCoordK` (offset xy, scale z) turns FlutterFragCoord, which is in the canvas's own units, into the stage's
    device px; a pass is then the same whether it draws into an image or straight onto the canvas.
  - `uPoolSize` and `uAtlasSize` carry the image sizes the divisions need.
- - The status bar's scrim is measured from the window's top and also drawn by the base, so it runs across the
-   whole width (Android's stops at the cover's edge).
+ - The status bar's scrim is measured from the window's top, not from the cover's.
 
 The tables (float offset and size, sampler index) go into lib/nowplaying/focus_ink/ink_shaders.dart between its
 "generated" marks: looking a uniform up by name fails in the fork's release engine.
@@ -48,13 +47,6 @@ SIZES = {
 }
 
 SCRIM_AT = "smoothstep(0., uScrim.z, L.y)"
-SCRIM_BASE = """
-  if (uScrim.x > .001) {
-    float sh = 1. - smoothstep(0., uScrim.z, fc.y / uPx);
-    sh = sh * sh * (3. - 2. * sh) * uScrim.x;
-    col = uScrim.y > 0. ? mix(col, col * .32, sh) : mix(col, mix(col, vec3(1.), .85), sh);
-  }
-"""
 
 
 def fragments(src):
@@ -98,9 +90,6 @@ def replaced(code, old, new, times):
 def convert(code, name):
     if name == "cover":
         code = replaced(code, SCRIM_AT, "smoothstep(0., uScrim.z, P.y / uPx)", 2)
-    if name == "base":
-        code = replaced(code, "uniform float uDark;", "uniform float uDark;\nuniform vec3 uScrim;", 1)
-        code = replaced(code, "  col = likeInk(col, fc);\n", "  col = likeInk(col, fc);" + SCRIM_BASE, 1)
     code = textures(code).replace("uniform shader ", "uniform sampler2D ")
     code = code.replace("uniform vec4 uPoolScale;", "uniform vec4 uPoolScale;\nuniform vec4 uPoolSize;", 1)
     code = code.replace("uniform sampler2D uAtlasB;", "uniform sampler2D uAtlasB;\nuniform vec4 uAtlasSize;", 1)

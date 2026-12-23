@@ -24,8 +24,6 @@ import 'ink_color.dart';
 final class FocusCoverReading {
   const FocusCoverReading({
     required this.palette,
-    required this.stillLight,
-    required this.stillDark,
     required this.topLuminance,
     required this.matte,
     required this.subjects,
@@ -34,10 +32,6 @@ final class FocusCoverReading {
 
   /// The live pool's colours, and which way their paper goes ([FocusInkPalette.dark]).
   final FocusInkPalette palette;
-
-  /// The colours of the still picture drawn without a shader, by the app's theme.
-  final FocusInkPalette stillLight;
-  final FocusInkPalette stillDark;
 
   /// Mean relative luminance of what stands under the status bar.
   final double topLuminance;
@@ -102,9 +96,12 @@ final class FocusCoverArt {
   }
 }
 
-/// How wide Focus decodes a cover (px) in a window [widthDp] wide.
+/// How wide Focus decodes a cover (px) in a window [widthDp] wide: in steps, so that a window being resized does not
+/// have it read again for every pixel.
 int focusCoverDecodeWidth(double widthDp, double devicePixelRatio) =>
-    (widthDp * devicePixelRatio).round().clamp(256, 1600);
+    ((widthDp * devicePixelRatio / _decodeStep).ceil() * _decodeStep).clamp(256, 1600);
+
+const int _decodeStep = 256;
 
 /// Makes [FocusCoverArt]s: one load per cover at a time however many ask, the last [capacity] kept ready.
 final class FocusCoverArtLoader {
@@ -293,15 +290,18 @@ final class FocusCoverArtFeed {
   final void Function(FocusCoverArt art) onArt;
 
   FocusCoverArtLoad? _load;
+
+  /// The cover wanted ([artworkCoverOf]; null for none), and how wide.
   (String?, int)? _wanted;
   Timer? _again;
 
-  /// Asks for [url]'s cover, [width] px wide; nothing happens while that is the one wanted already. Songs of one
-  /// album, whose covers share a url, bring no new art. Never calls [onArt] before it returns.
+  /// Asks for [url]'s cover, [width] px wide; nothing happens while that is the one wanted already, as wide
+  /// or wider. Songs of one album, whose covers share a url, bring no new art. Never calls [onArt] before it returns.
   void want(String? url, {required int width}) {
-    final wanted = (url == null ? null : coverCacheKey(url), width);
-    if (wanted == _wanted) return;
-    _wanted = wanted;
+    final cover = url == null ? null : artworkCoverOf(url);
+    final before = _wanted;
+    if (before != null && before.$1 == cover && width <= before.$2) return;
+    _wanted = (cover, width);
     _again?.cancel();
     _load?.cancel();
     _ask(url, width, 0);
@@ -399,8 +399,6 @@ FocusCoverReading _read(FocusInkSource source, FocusCoverMatte matte, FocusCover
   final palette = focusCoverInk(source);
   return FocusCoverReading(
     palette: palette,
-    stillLight: focusInkPalette(source, dark: false),
-    stillDark: focusInkPalette(source, dark: true),
     // (off a letterbox the status bar stands on the paper, not on the picture)
     topLuminance: matte.inset[1] > 0 ? relativeLuminance(palette.paper) : source.topLuminance,
     matte: matte,

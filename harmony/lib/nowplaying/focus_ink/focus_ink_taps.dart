@@ -39,7 +39,12 @@ class _FocusInkTapsState extends State<FocusInkTaps> {
 
   FocusInkHost get _host => widget.host;
 
-  bool _onCover(Offset at) => _host.settled && (_host.onCover?.call(at) ?? false) && !_onKeys(at);
+  /// On the cover, and not on words that run over it.
+  bool _onCover(Offset at) =>
+      _host.settled &&
+      (_host.onCover?.call(at) ?? false) &&
+      !_onKeys(at) &&
+      !(_host.lineAt?.call(at)?.onText ?? false);
 
   /// On the transport or the title, while they take their own taps.
   bool _onKeys(Offset at) {

@@ -1,14 +1,24 @@
 // Focus on its ink stage in the player: who paints what, the way in and out, its taps, its songs.
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/nowplaying/focus_ink/cover_art.dart';
 import 'package:yoin/nowplaying/focus_ink/focus_ink_host.dart';
 import 'package:yoin/nowplaying/focus_ink/focus_ink_taps.dart';
 import 'package:yoin/nowplaying/focus_ink/focus_ink_tint.dart';
+import 'package:yoin/nowplaying/focus_ink/focus_title_scale.dart';
+import 'package:yoin/nowplaying/focus_ink/interact.dart';
 import 'package:yoin/nowplaying/now_playing_presentation.dart';
 import 'package:yoin/nowplaying/overlay_controller.dart';
 import 'package:yoin/nowplaying/transport.dart';
+import 'package:yoin/theme/system_bars.dart';
+import 'package:yoin/ui/component/artwork_image.dart';
+import 'package:yoin/nowplaying/marquee.dart';
 
 import 'focus_stage_harness.dart';
 import 'ink_scene.dart' show loadInkFonts;
@@ -30,6 +40,26 @@ double _appCover(WidgetTester tester) => tester
 
 /// The middle of the ink's cover, and of the pool under it.
 Offset _onCover(InkFocusBench b) => b.stage.cover.center;
+
+/// A plain cover of one [colour], once [gate] has opened.
+class _PlainCover extends ImageProvider<_PlainCover> {
+  const _PlainCover(this.colour, [this.gate]);
+  final Color colour;
+  final Future<void>? gate;
+
+  @override
+  Future<_PlainCover> obtainKey(ImageConfiguration configuration) => SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(_PlainCover key, ImageDecoderCallback decode) => OneFrameImageStreamCompleter(_paint());
+
+  Future<ImageInfo> _paint() async {
+    await gate;
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawColor(colour, BlendMode.src);
+    return ImageInfo(image: await recorder.endRecording().toImage(128, 128));
+  }
+}
 
 void main() {
   setUpAll(loadInkFonts);
@@ -303,18 +333,102 @@ void main() {
     await b.close();
   });
 
-  testWidgets('Pulled down, the ink gives way to the app\'s own cover', (tester) async {
+  testWidgets('Pulled down, the whole picture leaves on the ink; let back, nothing changed', (tester) async {
     final b = await pumpInkFocus(tester);
     await b.open();
     await b.run(600);
-    b.controller.dragDy.snapTo(nowPlayingDismissDistance / 3);
+    void whole() {
+      expect(b.host.dismissed.value, 0);
+      expect(b.host.coverOwned.value, 1);
+      expect(_appCover(tester), 0);
+    }
+
+    b.controller.dragUpdate(nowPlayingDismissDistance / 2);
     await b.run(66);
-    expect(b.host.dismissed.value, greaterThan(0));
-    expect(b.host.coverOwned.value, inExclusiveRange(0, 1));
-    expect(_appCover(tester), closeTo(1 - b.host.coverOwned.value, 1e-9));
-    b.controller.dragDy.snapTo(0);
+    whole();
+    b.controller.dragEnd(0);
     await b.run(1000);
-    expect(b.host.coverOwned.value, 1);
+    whole();
+    b.controller.dragUpdate(nowPlayingDismissDistance + 10);
+    b.controller.dragEnd(0);
+    for (var i = 0; i < 60 && b.controller.isMounted; i++) {
+      whole();
+      expect(b.stage.progress, 1);
+      await b.run(16, step: 16);
+    }
+    expect(b.controller.isMounted, isFalse);
+    await b.run(600);
+    expect(b.stage.progress, 0);
+    await b.close();
+  });
+
+  testWidgets('The status bar\'s icons go by the cover under them, and by the page again outside Focus', (tester) async {
+    SystemUiOverlayStyle? style() {
+      final region = find.byKey(const ValueKey('np-ink-status-bar'));
+      return region.evaluate().isEmpty
+          ? null
+          : tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(region).value;
+    }
+
+    for (final (colour, under) in const [
+      (Color(0xFFF4F0E4), Brightness.light),
+      (Color(0xFF202838), Brightness.dark),
+    ]) {
+      final b = await pumpInkFocus(tester, loader: FocusCoverArtLoader(provider: (_, _) => _PlainCover(colour)));
+      expect(style(), isNull);
+      await b.open();
+      await b.run(100);
+      expect(style(), yoinStatusBarStyle(under));
+      b.controller.toggleFocus();
+      await b.run(1500);
+      expect(style(), isNull);
+      await b.close();
+    }
+  });
+
+  testWidgets('A cover still on its way is never taken for the new song\'s', (tester) async {
+    final gate = Completer<void>();
+    final b = await pumpInkFocus(
+      tester,
+      loader: FocusCoverArtLoader(
+        provider: (url, width) => url.endsWith('4') ? _PlainCover(const Color(0xFF204080), gate.future) : artworkImageProvider(url, cacheWidth: width),
+      ),
+    );
+    await b.prepared();
+    b.playback.emit(b.playback.state.copyWith(index: 1, positionMs: 0));
+    await b.run(400);
+    expect(b.stage.prepared, isFalse, reason: 'the last song\'s cover is no cover of this one');
+    gate.complete();
+    await b.prepared();
+    await b.close();
+  });
+
+  testWidgets('A line that runs over the cover is a line there', (tester) async {
+    final b = await pumpInkFocus(tester, positionMs: 13000);
+    await b.open();
+    await b.run(600);
+    final at = _onCover(b);
+    b.host.lineAt = (p) => FocusLyricTap(line: 2, startSec: 8, xDp: p.dx, yDp: p.dy, onText: true);
+    await tester.tapAt(at);
+    await b.run(600);
+    expect(b.controller.stage, NowPlayingStage.immersive);
+    expect(b.playback.calls, contains('seekTo:8000'));
+    await b.close();
+  });
+
+  testWidgets('In a short window the title stays under the line being sung', (tester) async {
+    double height(WidgetTester tester) => tester
+        .getRect(find.descendant(of: find.byType(FocusTitleScale), matching: find.byType(Marquee)))
+        .height;
+    final b = await pumpInkFocus(tester, size: const Size(780, 360));
+    final rest = height(tester);
+    await b.open();
+    expect(height(tester), lessThan(rest * .9));
+    expect(b.host.plan!.titleInk, greaterThan(0));
+    expect(tester.takeException(), isNull);
+    b.controller.toggleFocus();
+    await b.run(1500);
+    expect(height(tester), closeTo(rest, 1e-6));
     await b.close();
   });
 

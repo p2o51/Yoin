@@ -10,6 +10,7 @@ import 'package:yoin/desktop/desktop_player_bar.dart';
 import 'package:yoin/nowplaying/focus_ink/focus_desktop_plan.dart';
 import 'package:yoin/nowplaying/focus_ink/focus_ink_host.dart';
 import 'package:yoin/nowplaying/now_playing_background.dart';
+import 'package:yoin/playback/now_playing_state.dart';
 import 'package:yoin/ui/component/cover_art.dart';
 
 import 'desktop_focus_harness.dart';
@@ -193,6 +194,22 @@ void main() {
     await b.run(800);
     expect(b.host.plan!.twoColumn, isTrue);
     expect(b.host.plan!.restCover.bottom, closeTo(tester.getRect(find.byType(DesktopPlayerBar)).bottom - 8, 2));
+    await b.close();
+  });
+
+  testWidgets('should_leaveNothingBehind_when_thePlayerIsEmptied', (tester) async {
+    final b = await pumpDesktopFocus(tester);
+    await b.open();
+    final host = b.host;
+    final exit = find.byTooltip('Exit Focus');
+    expect(exit, findsOneWidget);
+    b.app.player.emit(NowPlayingState.idle);
+    await b.run(1500);
+    expect(host.stage.value, 0);
+    b.controls.focusOpen = false;
+    await b.run(1500);
+    expect(exit, findsNothing);
+    expect(find.byType(DesktopFocus), findsNothing);
     await b.close();
   });
 

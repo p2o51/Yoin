@@ -565,6 +565,15 @@ class _DesktopFocusState extends ConsumerState<DesktopFocus> with SingleTickerPr
     first || MediaQuery.disableAnimationsOf(context) ? _lyrics.snapTo(has ? 1 : 0) : _lyrics.animateTo(has ? 1 : 0);
   }
 
+  /// The player was emptied in Focus: its stage went without its way out, and what it held goes with it.
+  void _restInk() {
+    if (!mounted || ref.read(nowPlayingViewModelProvider) is NowPlayingContent) return;
+    _ink
+      ..rest()
+      ..route = FocusInkRoute.app;
+    setState(() {});
+  }
+
   @override
   void dispose() {
     _ink.dispose();
@@ -581,6 +590,7 @@ class _DesktopFocusState extends ConsumerState<DesktopFocus> with SingleTickerPr
     final shown = widget.open || widget.enter.value > 0.001 || _ink.stage.value > 0;
     // (closed, the room isn't laid out: the next opening takes the song as it finds it)
     shown ? _follow(content) : _hasLyrics = null;
+    if (content == null && _ink.stage.value > 0) WidgetsBinding.instance.addPostFrameCallback((_) => _restInk());
     final captionEndInset = widget.captionEndInset;
     final topInset = widget.topInset;
     final onExit = widget.onExit;

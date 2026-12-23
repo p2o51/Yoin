@@ -43,7 +43,9 @@ class OverlayFocusDrive implements FocusInkDrive {
   ];
 
   @override
-  double dismissedAfter(double before) => controller.expanded
+  double dismissedAfter(double before) => controller.focusLeavesWhole
+      ? 0
+      : controller.expanded
       ? math.max(controller.dismissFraction, controller.panelDismissFraction)
       : math.max(before, 1 - controller.open.value.clamp(0.0, 1.0));
 

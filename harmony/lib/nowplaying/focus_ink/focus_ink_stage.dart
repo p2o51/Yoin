@@ -4,13 +4,16 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/model/model.dart';
+import '../../data/source/music_source.dart' show MusicSource;
 import '../../app/providers.dart';
 import '../../platform/window/window_caption.dart' show WindowButtons;
-import '../../ui/component/artwork_image.dart' show DemoArtwork;
+import '../../theme/system_bars.dart';
+import '../../ui/component/artwork_image.dart' show DemoArtwork, artworkCoverOf;
 import '../lyrics_logic.dart';
 import '../now_playing_view_model.dart';
 import '../playhead_clock.dart';
@@ -478,17 +481,32 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     final plan = _host.plan;
     if (state == null || plan == null || _size.isEmpty) return;
     if (!_drive.offered || InkPrograms.instance.state.value == InkProgramsState.unavailable) return;
+    final source = ref.read(activeSourceProvider).value;
     final wide = math.max(plan.focusCover.width, math.min(_size.shortestSide, _size.height * .62));
     final px = focusCoverDecodeWidth(wide, _dpr);
     final cover = state.track.coverArt;
+    // (asked every frame: the url is worked out only when something it comes from is new)
+    final asked = (state.songKey, cover, source, px);
+    if (asked != _coverAsked) {
+      _coverAsked = asked;
+      _wantUrl(cover, source, px);
+    }
+    // (songs of one album: nothing new comes, the cover is this song's already)
+    if (_pendingArt == null && _art?.coverKey == _coverKey) _artSong = state.songKey;
+  }
+
+  /// What the cover was last asked for by, and which one that was ([FocusCoverArt.coverKey]).
+  (String, CoverRef?, MusicSource?, int)? _coverAsked;
+  String _coverKey = '';
+
+  void _wantUrl(CoverRef? cover, MusicSource? source, int px) {
     final url = switch (cover) {
       null => null,
       CoverUrl(:final url) when DemoArtwork.parse(url) != null => url,
-      _ => ref.read(activeSourceProvider).value?.resolveCoverUrl(cover, size: px),
+      _ => source?.resolveCoverUrl(cover, size: px),
     };
+    _coverKey = url == null ? '' : artworkCoverOf(url);
     (_feed ??= FocusCoverArtFeed(ref.read(focusCoverArtLoaderProvider), onArt: _onArt)).want(url, width: px);
-    // (songs of one album: nothing new comes, the cover is this song's already)
-    if (_pendingArt == null && _art != null) _artSong = state.songKey;
   }
 
   /// The lines on stage: the timed ones, laid out for the column.
@@ -736,13 +754,9 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     _builder = null;
     _builderFor = null;
     _emptyTrash();
-    _host.stage.value = 0;
-    _host.coverOwned.value = 0;
-    _host.lyricsOwned.value = 0;
-    _host.poolActive.value = false;
-    _host.look.value = null;
-    _host.linesFailed.value = false;
-    _host.leave();
+    _host
+      ..rest()
+      ..leave();
   }
 
   /// The stage has been up since it last rested.
@@ -867,6 +881,11 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
           ? art.reading.topLuminance < _darkCoverTop
           : target.dark,
     );
+    host.statusIcons.value = !host.statusBar || e < 0.5 || host.dismissed.value >= 0.3
+        ? null
+        : art.reading.topLuminance >= _lightCoverTop
+        ? Brightness.light
+        : Brightness.dark;
     final turn = _turnsFrom == null ? 1.0 : _change.typeTurn;
     final title = _turnsFrom == null ? target.title : _mix(_turnsFrom!.$1, target.title, turn);
     final dim = _turnsFrom == null ? target.dim : _mix(_turnsFrom!.$2, target.dim, turn);
@@ -1706,6 +1725,16 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
                 RepaintBoundary(
                   child: CustomPaint(painter: FocusInkPainter(renderer), size: Size.infinite),
                 ),
+                ValueListenableBuilder(
+                  valueListenable: _host.statusIcons,
+                  builder: (context, over, _) => over == null
+                      ? const SizedBox.expand()
+                      : AnnotatedRegion<SystemUiOverlayStyle>(
+                          key: const ValueKey('np-ink-status-bar'),
+                          value: yoinStatusBarStyle(over),
+                          child: const SizedBox.expand(),
+                        ),
+                ),
                 FocusInkOverlay(
                   host: _host,
                   state: widget.state,
@@ -1734,6 +1763,9 @@ const double _hoverTone = -0.35;
 
 /// A cover this dark at its top takes light window buttons.
 const double _darkCoverTop = 0.18;
+
+/// A cover at least this light at its top takes dark status bar icons (Android's own bound).
+const double _lightCoverTop = 0.42;
 
 /// The lines are laid out anew once the window has held its size this long.
 const Duration _relayAfter = Duration(milliseconds: 160);

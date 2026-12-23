@@ -34,7 +34,6 @@ uniform vec4 uTextG;
 uniform vec4 uTextB;
 uniform float uTextBK;
 uniform float uDark;
-uniform vec3 uScrim;
 uniform vec4 uLike;
 uniform vec3 uLikeAcc;
 out vec4 fragColor;
@@ -290,11 +289,6 @@ void main() {
   col = textGround(sungGround(col - gr * uGrain, fc), fc) + gr * uGrain;
   col = applyDens(col, fc);
   col = likeInk(col, fc);
-  if (uScrim.x > .001) {
-    float sh = 1. - smoothstep(0., uScrim.z, fc.y / uPx);
-    sh = sh * sh * (3. - 2. * sh) * uScrim.x;
-    col = uScrim.y > 0. ? mix(col, col * .32, sh) : mix(col, mix(col, vec3(1.), .85), sh);
-  }
   // entering: the room the app shows, wetted by a darker translucent front (and its faint tide-line), then
   // the pool's colour ink (premultiplied: the room shows through where nothing is yet)
   vec3 em = entMask(fc);

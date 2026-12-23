@@ -226,9 +226,8 @@ class _NowPlayingLayerState extends ConsumerState<NowPlayingLayer> {
       // Scrim: black at 0.5 while expanded, on the effects spring.
       IgnorePointer(
         child: AnimatedBuilder(
-          animation: controller.fade.animation,
-          builder: (context, _) =>
-              ColoredBox(color: Colors.black.withValues(alpha: 0.5 * controller.fade.value.clamp(0.0, 1.0))),
+          animation: Listenable.merge([controller.fade.animation, controller.open.animation]),
+          builder: (context, _) => ColoredBox(color: Colors.black.withValues(alpha: 0.5 * controller.scrim)),
         ),
       ),
       AnimatedBuilder(

@@ -134,13 +134,14 @@ FocusInkPlan focusDensePlan({
   required double titleRow,
   required double gap,
   required double pageInset,
-  required double titleInk,
+  required double Function(double lyricWidth) titleInk,
 }) {
   final left = insets.left + NowPlayingChrome.denseFramePadding;
   final top = insets.top + NowPlayingChrome.denseFrameVertical;
   final foot = window.height - insets.bottom - NowPlayingChrome.denseFrameVertical;
   final transport = denseTransportHeight(NowPlayingChrome.denseControlSize);
   final lyricLeft = left + columns.leftWidth + NowPlayingChrome.denseColumnGap + pageInset;
+  final lyricWidth = window.width - insets.right - NowPlayingChrome.denseFramePadding - pageInset - lyricLeft;
   Rect cover(double side) => Rect.fromLTWH(left, top, side, side);
   return FocusInkPlan(
     twoColumn: true,
@@ -148,13 +149,13 @@ FocusInkPlan focusDensePlan({
     focusCover: cover(columns.focusCover),
     easeCover: cover(columns.easeCover),
     lyricLeft: lyricLeft,
-    lyricWidth: window.width - insets.right - NowPlayingChrome.denseFramePadding - pageInset - lyricLeft,
+    lyricWidth: lyricWidth,
     lyricsTop: top + NowPlayingChrome.denseTopRowHeight + NowPlayingChrome.denseRowGap,
     lyricsBottom: foot - NowPlayingChrome.denseRowGap,
     controls: Rect.fromLTWH(left, foot - transport, columns.leftWidth, transport),
     title: Rect.fromLTWH(left, foot - transport - gap - titleRow, columns.leftWidth, titleRow),
     titleSink: transport + gap,
-    titleInk: titleInk,
+    titleInk: titleInk(lyricWidth),
     solo: _solo(
       window: window,
       textLeft: left,
@@ -164,7 +165,7 @@ FocusInkPlan focusDensePlan({
   );
 }
 
-/// How wide the [title] and the [artist] are set, each on one line.
+/// How wide the [title] and the [artist] are set, each on one line, the title at [titleScale] of its size.
 double measureFocusTitleInk(
   BuildContext context, {
   required String title,
@@ -173,6 +174,7 @@ double measureFocusTitleInk(
   required TextStyle artistStyle,
   bool beside = false,
   double gap = 0,
+  double titleScale = 1,
 }) {
   final scaler = MediaQuery.textScalerOf(context);
   double width(String text, TextStyle style) {
@@ -187,5 +189,5 @@ double measureFocusTitleInk(
     return w;
   }
 
-  return focusTitleInk(width(title, titleStyle), width(artist, artistStyle), beside: beside, gap: gap);
+  return focusTitleInk(width(title, titleStyle) * titleScale, width(artist, artistStyle), beside: beside, gap: gap);
 }

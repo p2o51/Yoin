@@ -104,18 +104,15 @@ void main() {
   test('the shade needs a status bar and a cover that reaches the top', () {
     final scene = InkScene(dpr: .25);
     const view = InkPoolView(a: Size(10, 10), b: Size(10, 10), mix: 1);
-    double base(InkFrame f) => (BasePack()..fillFrom(f, view)).at(BaseSlots.uScrim);
     double cover(InkFrame f) {
       final p = CoverPack();
       fillCover(p, f, view, const Size(600, 600), const Size(600, 600));
       return p.at(CoverSlots.uScrim);
     }
 
-    expect(base(scene.frame()), 0);
     expect(cover(scene.frame()), 0);
-    expect(base(scene.frame(statusBar: true)), closeTo(.55, 1e-6));
-    // the cover's shader takes its melt itself, the base is told
-    expect(base(scene.frame(statusBar: true, melt: .5)), closeTo(.275, 1e-6));
+    expect(cover(scene.frame(statusBar: true)), closeTo(.55, 1e-6));
+    // (its shader takes its melt itself)
     expect(cover(scene.frame(statusBar: true, melt: .5)), closeTo(.55, 1e-6));
     scene.dispose();
   });
@@ -162,8 +159,4 @@ void main() {
       expect(tile[3], 255);
     }
   });
-}
-
-extension on BasePack {
-  void fillFrom(InkFrame f, InkPoolView v) => fillBase(this, f, v);
 }

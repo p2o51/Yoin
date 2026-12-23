@@ -138,9 +138,8 @@ abstract final class BaseSlots {
   static const uTextB = InkSlot(114, 4);
   static const uTextBK = InkSlot(118, 1);
   static const uDark = InkSlot(119, 1);
-  static const uScrim = InkSlot(120, 3);
-  static const uLike = InkSlot(123, 4);
-  static const uLikeAcc = InkSlot(127, 3);
+  static const uLike = InkSlot(120, 4);
+  static const uLikeAcc = InkSlot(124, 3);
   static const all = <String, InkSlot>{
     'uCoordK': uCoordK,
     'uPoolMix': uPoolMix,
@@ -170,11 +169,10 @@ abstract final class BaseSlots {
     'uTextB': uTextB,
     'uTextBK': uTextBK,
     'uDark': uDark,
-    'uScrim': uScrim,
     'uLike': uLike,
     'uLikeAcc': uLikeAcc,
   };
-  static const floats = 130;
+  static const floats = 127;
 }
 
 /// The samplers of shaders/focus_base.frag, in order.
@@ -371,14 +369,14 @@ enum InkProgramsState {
   /// Nobody asked yet.
   idle,
 
-  /// On the way: draw the still pool (ink_renderer.dart InkStillPoolPainter) or nothing meanwhile.
+  /// On the way: the app's own Focus stands in meanwhile.
   loading,
 
   /// [InkPrograms.programs] is there.
   ready,
 
-  /// The shaders can't be built here, and won't be tried again: the still pool stays, with the app's own cover
-  /// and lyrics over it.
+  /// The shaders can't be built here, and won't be tried again: Focus stays the app's own, its colour field
+  /// behind its own cover and lyrics.
   unavailable,
 }
 

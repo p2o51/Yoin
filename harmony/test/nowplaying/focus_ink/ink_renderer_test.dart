@@ -111,7 +111,7 @@ void main() {
     other.dispose();
   });
 
-  test('the status bar\'s shade runs across the whole width, and there is none without a status bar', () async {
+  test('the status bar\'s shade is the cover\'s, and goes with it', () async {
     final scene = InkScene();
     final renderer = FocusInkRenderer(programs, tiles);
     final t = InkTextures(cover: scene.textures);
@@ -133,9 +133,8 @@ void main() {
     }
 
     final shades = [for (var x = 10.0; x < 950; x += 20) shade(x)];
-    for (final s in shades) {
-      expect(s, lessThan(.75), reason: 'shaded all the way: $shades');
-    }
+    expect(shades.first, lessThan(.75));
+    expect(shades.last, closeTo(1, .02), reason: 'the paper beside it takes none: $shades');
     // no step at the cover's right edge, nor anywhere
     for (var i = 1; i < shades.length; i++) {
       expect((shades[i] - shades[i - 1]).abs(), lessThan(.06), reason: 'at ${10 + 20 * i} dp: $shades');
@@ -208,7 +207,7 @@ void main() {
     scene.dispose();
   });
 
-  testWidgets('the painter follows the renderer; the still pool stands in without shaders', (tester) async {
+  testWidgets('the painter follows the renderer', (tester) async {
     final scene = InkScene(dpr: .25);
     final renderer = FocusInkRenderer(programs, tiles);
     await tester.pumpWidget(Center(child: CustomPaint(size: scene.size, painter: FocusInkPainter(renderer))));
@@ -218,31 +217,5 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     renderer.dispose();
     scene.dispose();
-    final focus = ValueNotifier<double>(1);
-    final still = InkStillPoolPainter(
-      inks: const InkStillInks(
-        area: [
-          [.3, .05, -.07],
-          [.4, .1, -.04],
-          [.3, .02, -.09],
-          [.5, .08, .03],
-        ],
-        accent: [.7, .13, .09],
-        lightness: .3,
-      ),
-      focus: focus,
-    );
-    await tester.runAsync(() async {
-      final i = picture(412, 915, (c) => still.paint(c, const ui.Size(412, 915)));
-      final px = await pixels(i);
-      expect(px[3], 255);
-      expect(px[0] + px[1] + px[2], greaterThan(20));
-      await keep(i, 'still_pool');
-      i.dispose();
-      focus.value = 0;
-      final gone = picture(412, 915, (c) => still.paint(c, const ui.Size(412, 915)));
-      expect((await pixels(gone)).every((v) => v == 0), isTrue);
-      gone.dispose();
-    });
   });
 }

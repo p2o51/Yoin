@@ -824,9 +824,9 @@ void _grounds(InkPack p, InkFrame f, _Grounds s) {
 }
 
 /// The scrim's strength, direction (darker / lighter) and height. A cover whose top dissolves (it floats) has none.
-void _scrim(InkPack p, InkFrame f, InkSlot s, double by) => p.f3(
+void _scrim(InkPack p, InkFrame f, InkSlot s) => p.f3(
       s,
-      f.statusBar ? InkParams.scrim * (1 - f.layout.edges[1]).clamp(0, 1) * by : 0,
+      f.statusBar ? InkParams.scrim * (1 - f.layout.edges[1]).clamp(0, 1) : 0,
       f.coverTopLuminance < .42 ? 1 : -1,
       InkParams.scrimHeight,
     );
@@ -902,7 +902,6 @@ void fillBase(BasePack p, InkFrame f, InkPoolView pool, {double coordScale = 1})
   p.list(BaseSlots.uImpB, f.impulses?.speeds);
   p.f4(BaseSlots.uDens, inks.paper[0], inks.paper[1], inks.paper[2], InkParams.rippleInk);
   _grounds(p, f, _baseGrounds);
-  _scrim(p, f, BaseSlots.uScrim, f.melt);
   _like(p, f, BaseSlots.uLike, BaseSlots.uLikeAcc);
 }
 
@@ -946,7 +945,7 @@ void fillCover(CoverPack p, InkFrame f, InkPoolView pool, Size a, Size b, {doubl
   p.f4(CoverSlots.uTr, f.track == null ? 0 : f.track!.m.clamp(.0001, .9999), 0, f.fieldTime, f.track?.seed ?? 0);
   p.colour(CoverSlots.uWater, f.inks.paper);
   p.f1(CoverSlots.uSolid, f.inks.solid);
-  _scrim(p, f, CoverSlots.uScrim, 1);
+  _scrim(p, f, CoverSlots.uScrim);
   p.f1(CoverSlots.uBleedSoft, InkParams.bleedSoft);
   p.list(CoverSlots.uEdgeM, f.layout.edges);
   p.f1(CoverSlots.uSideK, f.layout.sideFeather);

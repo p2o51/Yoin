@@ -1,8 +1,7 @@
 /// What Focus reads off one cover, and the inks it makes of it (Android FocusInkPalette.kt and FocusCoverInk.kt).
 ///
-/// The live pool uses [focusCoverInk]: the paper and its washes, from the colour the cover's edges are printed on.
-/// The still picture without a shader keeps [focusInkPalette], the prototype's k-means palette. Both are read once
-/// per cover, off the UI isolate. Pure Dart.
+/// [focusCoverInk]: the paper and its washes, from the colour the cover's edges are printed on. Read once per cover,
+/// off the UI isolate. Pure Dart.
 library;
 
 import 'dart:math' as math;
@@ -11,10 +10,6 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 
 import 'ink_color.dart';
-
-/// The prototype's knobs these colours depend on (FocusInkParams.Acc, .DarkL).
-const double _acc = 0.85;
-const double _darkL = 0.36;
 
 @immutable
 final class FocusInkSource {
@@ -120,12 +115,6 @@ final class FocusInkPalette {
 
   /// The paper the words turn to over deep ink.
   Rgb get inverse => dark ? base : paper;
-
-  /// The still picture's mean lightness on light paper (whiter under a black-and-white cover's black ink).
-  double get lightMean => 0.872 + (mono ? 0.06 * math.min(1, _acc * 2) : 0);
-
-  /// The same on dark paper.
-  double get darkMean => _darkL - (mono ? 0.12 * math.min(1, _acc * 2) : 0);
 
   /// The pool's colour over a cover that is under water (a track change).
   Rgb get water {
@@ -373,122 +362,6 @@ List<InkCluster> kmeans(List<List<double>> pts, int k) {
     for (var i = 0; i < k; i++)
       if (counts[i] / pts.length > 0.01) InkCluster(centres[i], counts[i] / pts.length),
   ];
-}
-
-final class _Ink {
-  _Ink(this.lch, this.n);
-  final List<double> lch;
-  final double n;
-}
-
-/// The still palette of [source] for the [dark] or light theme: k-means (7) in OKLab; the most chromatic big cluster
-/// is the primary, three more inks are picked by share × chroma, at least 22° of hue (or 0.2 of lightness) apart;
-/// their lightness order is kept and they are placed in a band words read on.
-FocusInkPalette focusInkPalette(FocusInkSource source, {required bool dark}) {
-  final cl = kmeans([for (final p in source.sample40) toLab(argbToRgb(p))], 7);
-  var maxC = 0.0;
-  for (final c in cl) {
-    if (c.n > 0.02) maxC = math.max(maxC, c.lch[1]);
-  }
-  final mono = maxC < 0.04;
-  final big = cl.where((c) => c.n > 0.04).toList();
-  final prim = big.isEmpty ? cl.first : _maxBy(big, (c) => c.lch[1]);
-  final inks = [_Ink(prim.lch, prim.n)];
-  for (final q in _sortedDescending(cl, (c) => c.n * (0.25 + c.lch[1] * 6))) {
-    if (inks.length >= 4) break;
-    if (identical(q, prim)) continue;
-    final ok = mono
-        ? inks.every((i) => (i.lch[0] - q.lch[0]).abs() > 0.06)
-        : inks.every((i) => hueDistance(i.lch[2], q.lch[2]) > 22 || (i.lch[0] - q.lch[0]).abs() > 0.2);
-    if (ok) inks.add(_Ink(q.lch, q.n));
-  }
-  final ph = prim.lch[2];
-  final pc = prim.lch[1];
-  final fill = [(ph + 40, pc * 0.7), (ph - 35, pc * 0.6), (ph + 15, pc * 0.9)];
-  while (inks.length < 4) {
-    final f = fill[inks.length - 1];
-    inks.add(_Ink([prim.lch[0], mono ? pc : f.$2, (f.$1 + 360) % 360], 0));
-  }
-  final byL = _sortedDescending(inks, (q) => -q.lch[0]);
-  final slots = dark ? const [0.33, 0.39, 0.44, 0.50] : const [0.81, 0.85, 0.89, 0.93];
-  final cMax = dark ? 0.13 : 0.10;
-  final cMin = mono
-      ? 0.0
-      : dark
-      ? 0.05
-      : 0.04;
-  final toned = [
-    for (final (i, q) in byL.indexed) lch(slots[i], math.min(cMax, math.max(cMin, q.lch[1])), q.lch[2]),
-  ];
-  // The cover's edge colours pressed into the readable band.
-  final band = Uint32List(source.small32.length);
-  for (var i = 0; i < band.length; i++) {
-    final l = labToLch(toLab(argbToRgb(source.small32[i])));
-    final lb = dark ? math.min(0.46, math.max(0.28, l[0] * 0.55)) : math.min(0.92, math.max(0.80, 0.78 + l[0] * 0.14));
-    band[i] = rgbToArgb(lch(lb, math.min(cMax * 0.8, l[1]), l[2]));
-  }
-  // Watercolour pigment: the most chromatic ink, yellow / olive held back (mud at mid lightness).
-  final chromaticInks = inks.where((q) => q.lch[1] > 0.03).toList();
-  final pg = chromaticInks.isEmpty
-      ? null
-      : _maxBy(
-          chromaticInks,
-          (q) => q.lch[1] * (q.lch[2] > 70 && q.lch[2] < 118 ? 0.35 : 1.0) * (0.4 + math.min(1.0, q.n * 4)),
-        );
-  final pgH = pg?.lch[2] ?? ph;
-  final pgC = pg?.lch[1] ?? pc;
-  // The toned inks by the share of the cover they cover (the pool keeps that balance).
-  final byArea = _sortedDescending([
-    for (final q in inks) (toned[byL.indexOf(q)], math.max(0.1, q.n)),
-  ], (e) => e.$2);
-  var total = 0.0;
-  for (final e in byArea) {
-    total += e.$2;
-  }
-  var acc = 0.0;
-  final cum = [for (final e in byArea.take(3)) acc += e.$2 / total];
-  bool yellow(double h) => h > 60 && h < 128;
-  final accents = cl.where((c) => c.n > 0.03 && c.lch[1] > 0.04).toList();
-  final candA = accents.isEmpty
-      ? null
-      : _maxBy(accents, (c) => c.lch[1] * (0.4 + math.min(1.0, c.n * 4)) * (yellow(c.lch[2]) ? 0.3 : 1.0));
-  final aH = candA?.lch[2] ?? ph;
-  final aC = candA?.lch[1] ?? pc;
-  final accent = dark
-      ? lch(mono ? 0.94 : 0.80, mono ? math.min(0.012, pc) : math.min(0.16, math.max(0.09, aC * 1.2)), aH)
-      : lch(
-          mono
-              ? 0.20
-              : yellow(aH)
-              ? 0.66
-              : 0.40,
-          mono ? math.min(0.012, pc) : math.min(0.17, math.max(0.10, aC * 1.3)),
-          aH,
-        );
-  Rgb tint(double l, double most, double share) => lch(l, math.min(most, pc * share), ph);
-  return FocusInkPalette(
-    dark: dark,
-    mono: mono,
-    primaryHue: ph,
-    primaryChroma: pc,
-    area: [for (final e in byArea) toLab(e.$1)],
-    cum: cum,
-    accent: toLab(accent),
-    base: dark ? tint(0.16, 0.03, 0.3) : tint(0.965, 0.014, 0.15),
-    paper: dark ? tint(0.15, 0.03, 0.3) : tint(0.972, 0.012, 0.1),
-    lyricActive: dark ? tint(0.93, 0.10, 0.9) : tint(0.37, 0.15, 1.2),
-    lyricRest: dark ? tint(0.95, 0.02, 0.2) : tint(0.35, 0.07, 0.5),
-    title: dark ? tint(0.96, 0.03, 0.3) : tint(0.22, 0.05, 0.4),
-    dim: dark ? tint(0.84, 0.03, 0.3) : tint(0.36, 0.04, 0.3),
-    pigment: dark
-        ? lch(0.72, math.min(0.15, math.max(0.07, pgC * 1.2)), pgH)
-        : lch(0.66, math.min(0.16, math.max(0.08, pgC * 1.3)), pgH),
-    pigmentRim: dark
-        ? lch(0.84, math.min(0.12, math.max(0.06, pgC)), pgH)
-        : lch(0.50, math.min(0.15, math.max(0.07, pgC * 1.2)), pgH),
-    small: source.small32,
-    band: band,
-  );
 }
 
 // ---- pixels -----------------------------------------------------------------------------------------------------
