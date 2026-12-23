@@ -1,8 +1,6 @@
 package com.gpo.yoin.ui.component
 
 import com.gpo.yoin.shared.nowplaying.NowPlayingChrome
-import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -21,12 +19,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -151,16 +146,12 @@ fun RatingSlider(
     val latestOnClear by rememberUpdatedState(onClear)
     val latestGestureKey by rememberUpdatedState(gestureKey)
     val latestClearTarget by rememberUpdatedState(clearTarget)
-    // Read in draw: the finger and the fill's spring redraw the bar without recomposing it.
-    val ratedFraction = ratingFillFraction(shownRating)
-    val fill = remember { RatingFill(ratedFraction) }
-    val fillSpec = YoinMotion.spatialSpring<Float>()
-    // While a finger holds the fill, the rating it sets doesn't move it.
-    val restingFraction = if (fill.held) null else ratedFraction
-    LaunchedEffect(fill, fill.grabs, restingFraction) {
-        if (restingFraction != null) fill.rest(restingFraction)
-        fill.settle(fillSpec)
-    }
+    // A State, read in draw: the fill's spring redraws the bar without recomposing it.
+    val animatedFraction = animateFloatAsState(
+        targetValue = ratingFillFraction(shownRating),
+        animationSpec = YoinMotion.spatialSpring(),
+        label = "ratingFill",
+    )
 
     // The track's length along its fill axis (height when vertical, width when
     // horizontal). One holder; the axis is selected at the gesture/measure sites.
@@ -223,9 +214,7 @@ fun RatingSlider(
                     // step the drag crosses afterwards ticks.
                     var lastSnapped = Float.NaN
                     fun applyAt(rawPos: Float) {
-                        val raw = ratingFractionFrom(rawPos, trackDimensionPx, orientation)
-                        fill.follow(raw.coerceIn(0f, 1f))
-                        val snapped = snap(raw)
+                        val snapped = snap(ratingFractionFrom(rawPos, trackDimensionPx, orientation))
                         if (!lastSnapped.isNaN() && snapped != lastSnapped) {
                             haptics.performTick()
                         }
@@ -271,7 +260,6 @@ fun RatingSlider(
                                     applyAt(along(up))
                                 } finally {
                                     held = false
-                                    fill.release()
                                     latestOnInteractionChange(false)
                                 }
                             }
@@ -327,12 +315,11 @@ fun RatingSlider(
                                 break
                             }
                             // Over the button the value holds; the bar previews empty.
-                            if (over) fill.release() else applyAt(along(change))
+                            if (!over) applyAt(along(change))
                             change.consume()
                         }
                     } finally {
                         held = false
-                        fill.release()
                         target?.reset()
                         // A replaced item's pointer coroutine is cancelled after
                         // recomposition: the latest callback already belongs to
@@ -343,7 +330,7 @@ fun RatingSlider(
             },
         contentAlignment = if (isVertical) Alignment.BottomCenter else Alignment.CenterStart,
     ) {
-        val fraction = { fill.fraction }
+        val fraction = { animatedFraction.value }
         ColumnBarFill(fraction = fraction, isVertical = isVertical, color = MaterialTheme.colorScheme.primary)
 
         // Unrated: no number. The last one fades out (and a first score fades
@@ -408,57 +395,6 @@ fun RatingSlider(
                 textAlign = if (labelEndPadding != null) TextAlign.End else TextAlign.Unspecified,
                 modifier = Modifier.widthIn(min = 36.dp),
             )
-        }
-    }
-}
-
-/**
- * How full the rating bar is drawn. Held by a finger, the fill moves exactly as far as the finger does; the distance
- * left over from before (the press landing away from the fill, the 0.1 step a lift snaps to, a rating set elsewhere)
- * closes on a spring.
- */
-@Stable
-internal class RatingFill(initial: Float) {
-    private var target by mutableFloatStateOf(initial)
-    private var gap by mutableFloatStateOf(0f)
-    private var gapVelocity = 0f
-
-    val fraction: Float get() = target + gap
-
-    var held by mutableStateOf(false)
-        private set
-
-    /** Counts takes and lifts, so each starts [settle] again even when the rating stays the same. */
-    var grabs by mutableIntStateOf(0)
-        private set
-
-    /** The finger is at [position]. The first call only takes hold: what is between them closes on the spring. */
-    fun follow(position: Float) {
-        if (held) {
-            target = position
-        } else {
-            rest(position)
-            held = true
-            grabs++
-        }
-    }
-
-    fun release() {
-        if (!held) return
-        held = false
-        grabs++
-    }
-
-    /** Moves the target without moving the fill. */
-    fun rest(position: Float) {
-        gap = fraction - position
-        target = position
-    }
-
-    suspend fun settle(spec: AnimationSpec<Float>) {
-        animate(gap, 0f, gapVelocity, spec) { value, velocity ->
-            gap = value
-            gapVelocity = velocity
         }
     }
 }
