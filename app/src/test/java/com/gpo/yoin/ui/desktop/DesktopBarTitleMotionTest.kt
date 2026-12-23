@@ -8,10 +8,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
@@ -92,6 +96,46 @@ class DesktopBarTitleMotionTest {
         assertTrue("the longer artist takes more room ($travel dp)", travel > 60f)
         val biggest = lefts.zipWithNext { a, b -> abs(b - a) }.max()
         assertTrue("one frame moved $biggest of $travel dp ($lefts)", biggest < travel * 0.35f)
+    }
+
+    @Test
+    fun should_softenTheCutLetters_when_theLineIsNarrowerThanTheLongerArtist() {
+        show()
+        fun line() = rule.onNodeWithTag(DesktopBarTags.TITLE).getUnclippedBoundsInRoot()
+        val start = line().run { right - left }
+        playing = song("Cove", "The Meridians Orchestra")
+        val cuts = mutableListOf<Pair<Float, Float>>()
+        repeat(40) {
+            frame()
+            val bounds = line()
+            val image = rule.onRoot().captureToImage().toPixelMap()
+            // The artist's half of the line: how far each column stands off the bar, in the words and at their edge.
+            val rows = ((bounds.top + bounds.bottom).value / 2 + 2).toInt() until bounds.bottom.value.toInt()
+            val left = bounds.left.value.toInt() + 12
+            val bar = image[left - 3, rows.first]
+            fun off(x: Int) = rows.maxOf { abs(image[x, it].luminance() - bar.luminance()) }
+            cuts += (bounds.right - bounds.left - start).value to
+                off(left) / (left + 20 until left + 60).maxOf(::off).coerceAtLeast(0.01f)
+        }
+        val full = cuts.last().first
+        val moving = cuts.filter { it.first > 2f && it.first < full }
+        assertTrue("some frames cut the words ($cuts)", moving.size > 4)
+        assertTrue("a hard edge through the letters ($cuts)", moving.all { it.second < 0.5f })
+    }
+
+    @Test
+    fun should_fadeOnlyWhatIsCut() {
+        // At rest on either text, and past the wide one: nothing.
+        assertEquals(0f, barTitleCutFade(40f, 40, 140, 16f))
+        assertEquals(0f, barTitleCutFade(140f, 40, 140, 16f))
+        assertEquals(0f, barTitleCutFade(142f, 40, 140, 16f))
+        assertEquals(0f, barTitleCutFade(40f, 0, 0, 16f))
+        // Never into the narrow text, and thinner as the last letter comes out.
+        assertEquals(5f, barTitleCutFade(45f, 40, 140, 16f))
+        assertEquals(16f, barTitleCutFade(90f, 40, 140, 16f))
+        assertEquals(6f, barTitleCutFade(137f, 40, 140, 16f))
+        // Interrupted, narrower than both.
+        assertEquals(16f, barTitleCutFade(20f, 40, 140, 16f))
     }
 
     @Test
