@@ -151,9 +151,10 @@ internal fun SettingsGroup(
  *
  * A row that comes opens under the one above it, a row that goes closes
  * there, still showing what it showed, and its gap goes with it
- * (SettingsRowMotion.kt). So key rows that come and go, and let a row read
- * the values it was built with. [rowsMove] false: a list typed into a search
- * field just shows what matches.
+ * (SettingsRowMotion.kt). Rows in another order are simply there: opaque cards
+ * passing over each other would cut their texts. So key rows that come and
+ * go, and let a row read the values it was built with. [rowsMove] false: a
+ * list typed into a search field just shows what matches.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -175,7 +176,15 @@ internal fun SettingsSegments(
             content = {
                 rows.forEach { row ->
                     key(row.key) {
-                        SettingsSegment(row, row.item, row.index, row.count, rowColor, state.animates, onGone = { state.gone++ })
+                        SettingsSegment(
+                            row,
+                            row.item,
+                            row.index,
+                            row.count,
+                            rowColor,
+                            cornersMove = state.animates && !state.reordered,
+                            onGone = { state.gone++ },
+                        )
                     }
                 }
             },
@@ -197,10 +206,7 @@ internal fun SettingsSegments(
             }
             val height = constraints.constrainHeight((bottom - gap).roundToInt().coerceAtLeast(0))
             layout(constraints.constrainWidth(placeables.maxOfOrNull { it.width } ?: 0), height) {
-                placeables.forEachIndexed { i, placeable ->
-                    val top = if (isLookingAhead) tops[i] else rows[i].placeAt(tops[i])
-                    placeable.placeRelative(0, top.roundToInt())
-                }
+                placeables.forEachIndexed { i, placeable -> placeable.placeRelative(0, tops[i].roundToInt()) }
             }
         }
     }
@@ -214,18 +220,14 @@ private fun SettingsSegment(
     index: Int,
     count: Int,
     rowColor: Color,
-    animates: Boolean,
+    cornersMove: Boolean,
     onGone: () -> Unit,
 ) {
     UnfoldEffect(row.unfold, onGone)
-    if (row.glides > 0) {
-        val spec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
-        LaunchedEffect(row.glides) { row.runGlide(spec) }
-    }
-    val shape = animateShapeAsState(remember(index, count) { settingsSegmentShape(index, count) }, animates)
+    val shape = animateShapeAsState(remember(index, count) { settingsSegmentShape(index, count) }, cornersMove)
     Surface(
         // Under the bar a segment breaks up (dots, the tide or the cookie lip); its text fades.
-        modifier = Modifier.fillMaxWidth().seamDissolve(),
+        modifier = Modifier.fillMaxWidth().endFade(row).seamDissolve(),
         shape = shape,
         color = if (item.paintsOwnSegment) Color.Transparent else rowColor,
     ) {
@@ -327,12 +329,11 @@ internal fun SettingsItem(
 ) {
     val haptics = rememberYoinHaptics()
     val rows = LocalSettingsRows.current ?: rememberSettingsRows()
-    val rowWidth = remember { SettingsRowWidth() }
+    val height = remember { SettingsRowHeight() }
+    if (trailing == null) height.trailing = 0
     val heightSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
     val animates = remember(rows) { { rows.animates } }
-    val glide = Modifier.glideHeight(rowWidth, heightSpec, clip = false, animates)
     // A line with another under it ends at its own bottom while it moves; one that had it still does.
-    val glideOver = Modifier.glideHeight(rowWidth, heightSpec, clip = true, animates)
     val hadSummary = remember { booleanArrayOf(false) }
     val hadDetail = remember { booleanArrayOf(false) }
     if (summary != null || summaryContent != null) hadSummary[0] = true
@@ -341,15 +342,15 @@ internal fun SettingsItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .reportRowWidth(rowWidth)
+                .followLines(height, least = SettingsRowMinHeight, padding = SettingsRowPadding)
                 .heightIn(min = SettingsRowMinHeight)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = SettingsRowPadding),
             horizontalArrangement = Arrangement.spacedBy(SettingsRowIconGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leading != null) leading() else SettingsRowIcon(icon, tone = iconTone)
             Column(
-                modifier = Modifier.weight(1f).seamFade(),
+                modifier = Modifier.weight(1f).reportHeight { height.text = it }.seamFade(),
                 // A summary line carries its own gap, so the two come and go as one.
                 verticalArrangement = Arrangement.spacedBy(if (summaryContent != null) SettingsRowLineGap else 0.dp),
             ) {
@@ -357,19 +358,20 @@ internal fun SettingsItem(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = if (hadSummary[0] || hadDetail[0]) glideOver else glide,
+                    modifier = Modifier.glideHeight(height, height.title, heightSpec, clip = hadSummary[0] || hadDetail[0], animates),
                 )
                 if (summaryContent != null) {
                     summaryContent()
                 } else {
                     // Summaries wrap in full: no mid-page truncation (docs/design.md), and on a narrow phone
                     // in English two lines cut the Labs descriptions short.
-                    SummaryLine(summary, rows.animates, clip = hadDetail[0], modifier = if (hadDetail[0]) glideOver else glide)
-                    SummaryLine(summaryDetail, rows.animates, clip = false, modifier = glide)
+                    SummaryLine(summary, height, height.summary, heightSpec, clip = hadDetail[0], animates)
+                    SummaryLine(summaryDetail, height, height.detail, heightSpec, clip = false, animates)
                 }
             }
             if (trailing != null) {
                 Row(
+                    modifier = Modifier.reportHeight { height.trailing = it },
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     content = trailing,
@@ -402,20 +404,33 @@ internal fun SettingsItem(
 
 /** A line under a row's title; gone (null), it closes showing what it last said. */
 @Composable
-private fun SummaryLine(text: String?, animate: Boolean, clip: Boolean, modifier: Modifier = Modifier) {
+private fun SummaryLine(
+    text: String?,
+    row: SettingsRowHeight,
+    line: SettingsRowLine,
+    spec: FiniteAnimationSpec<Float>,
+    clip: Boolean,
+    animates: () -> Boolean,
+) {
     val unfold = remember { Unfold(shown = text != null) }
     // Plain, not state: only the pass that writes it reads it.
     val last = remember { arrayOf(text) }
     if (text != null) last[0] = text
-    unfold.turn(text != null, animate)
+    unfold.turn(text != null, animates())
     UnfoldEffect(unfold)
     val said = last[0]
-    if (said == null || !(unfold.shown || unfold.moving)) return
+    if (said == null || !(unfold.shown || unfold.moving)) {
+        line.ahead = 0
+        return
+    }
     Text(
         text = said,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.unfolding(unfold, clip).padding(top = SettingsRowLineGap).then(modifier),
+        modifier = Modifier
+            .unfolding(unfold, clip, line)
+            .padding(top = SettingsRowLineGap)
+            .glideHeight(row, line, spec, clip, animates),
     )
 }
 
@@ -424,6 +439,9 @@ private val SettingsRowLineGap = 2.dp
 
 /** Pixel / M3 two-line list row height. */
 internal val SettingsRowMinHeight = 72.dp
+
+/** Above and under what a row holds. */
+private val SettingsRowPadding = 14.dp
 
 /** Icon column (40dp) to text, as in Pixel Settings and M3 list tokens. */
 internal val SettingsRowIconGap = 12.dp

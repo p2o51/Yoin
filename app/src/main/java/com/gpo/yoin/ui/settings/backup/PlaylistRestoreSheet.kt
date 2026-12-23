@@ -70,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -980,6 +981,8 @@ private fun RestoreSearchSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
+        // The sheet's own window's.
+        val keyboard = LocalSoftwareKeyboardController.current
         Column(modifier = Modifier.fillMaxHeight(0.92f)) {
             Row(
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
@@ -1055,6 +1058,8 @@ private fun RestoreSearchSheet(
                                     shape = settingsSegmentShape(index, search.results.size),
                                     onClick = {
                                         haptics.performConfirm()
+                                        // Down with the sheet, not after it.
+                                        keyboard?.hide()
                                         onPick(result)
                                     },
                                 )

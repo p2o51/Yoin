@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -69,7 +70,9 @@ import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.LocalSettingsRowShape
+import com.gpo.yoin.ui.settings.SettingsFold
 import com.gpo.yoin.ui.settings.SettingsGroup
+import com.gpo.yoin.ui.settings.SettingsGroupLabel
 import com.gpo.yoin.ui.settings.SettingsItem
 import com.gpo.yoin.ui.settings.SettingsRowMinHeight
 import com.gpo.yoin.ui.settings.SettingsRowTextInset
@@ -302,8 +305,12 @@ internal fun CloudSyncOnContent(
         }
 
         val notSyncing = notSyncingOf(state)
-        if (notSyncing.isNotEmpty()) {
-            SettingsGroup(title = stringResource(R.string.settings_sync_section_not_syncing)) {
+        // The group comes and goes whole: its label and the gap under it fold with its rows.
+        Column {
+            SettingsFold(visible = notSyncing.isNotEmpty()) {
+                SettingsGroupLabel(stringResource(R.string.settings_sync_section_not_syncing), Modifier.padding(bottom = 8.dp))
+            }
+            SettingsSegments {
                 notSyncing.forEach { account ->
                     item(key = "local-${account.localProfileId}") {
                         NotSyncingRow(
@@ -315,9 +322,9 @@ internal fun CloudSyncOnContent(
                     }
                 }
             }
+            SettingsFold(visible = notSyncing.isNotEmpty()) { Spacer(Modifier.height(SyncGroupGap)) }
+            BackupGroup(actions, itemModifier = { key -> Modifier.demoTarget("sync-$key") })
         }
-
-        BackupGroup(actions, itemModifier = { key -> Modifier.demoTarget("sync-$key") })
 
         SettingsGroup(title = stringResource(R.string.settings_sync_section_manage)) {
             item(key = "turnOff") {
@@ -461,11 +468,10 @@ private fun SyncStatusRow(state: CloudSyncState, now: Long, onSyncNow: () -> Uni
         else -> true
     }
     val haptics = rememberYoinHaptics()
-    val tint by animateColorAsState(
-        targetValue = if (problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = YoinMotion.effectsSpring(),
-        label = "syncStatusTint",
-    )
+    // The icon wears its own colour from its first frame, and keeps both while it fades out for the spinner.
+    val still = remember { arrayOf(statusIconOf(state) to problem) }
+    if (!syncing) still[0] = statusIconOf(state) to problem
+    val (statusIcon, wrong) = still[0]
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -489,9 +495,9 @@ private fun SyncStatusRow(state: CloudSyncState, now: Long, onSyncNow: () -> Uni
                         YoinLoadingIndicator(size = 32.dp)
                     } else {
                         Icon(
-                            imageVector = statusIconOf(state),
+                            imageVector = statusIcon,
                             contentDescription = null,
-                            tint = tint,
+                            tint = if (wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(24.dp),
                         )
                     }

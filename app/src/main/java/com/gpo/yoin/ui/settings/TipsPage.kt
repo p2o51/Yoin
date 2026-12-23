@@ -111,20 +111,18 @@ internal fun TipsPageContent(modifier: Modifier = Modifier) {
                 }
             }
         }
-        SettingsFold(visible = read.isNotEmpty()) {
-            Column {
-                Spacer(modifier = Modifier.height(16.dp))
-                SettingsSegments {
-                    item {
-                        SettingsItem(
-                            icon = YoinSymbols.Refresh,
-                            title = stringResource(R.string.settings_tips_mark_all_unread),
-                            onClick = {
-                                haptics.performClick()
-                                store.setAllUnread()
-                            },
-                        )
-                    }
+        SettingsFold(visible = read.isNotEmpty()) { Spacer(modifier = Modifier.height(16.dp)) }
+        SettingsSegments {
+            if (read.isNotEmpty()) {
+                item(key = "unread") {
+                    SettingsItem(
+                        icon = YoinSymbols.Refresh,
+                        title = stringResource(R.string.settings_tips_mark_all_unread),
+                        onClick = {
+                            haptics.performClick()
+                            store.setAllUnread()
+                        },
+                    )
                 }
             }
         }

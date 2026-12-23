@@ -34,6 +34,7 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.invalidateMeasurement
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -117,14 +118,15 @@ internal fun UnfoldEffect(unfold: Unfold, onGone: () -> Unit = {}) {
 
 /**
  * Draws as much of this as [unfold] has open; on its way out it takes no taps and TalkBack no longer finds it.
- * [clip] false, for a text with nothing under it: it runs on to the edge of the row, not cut in the open.
+ * [line]: this is a line of a row that stays, so a tap on it is still the row's. [clip] false, for a text with
+ * nothing under it: it runs on to the edge of the row, not cut in the open.
  */
-internal fun Modifier.unfolding(unfold: Unfold, clip: Boolean = true): Modifier {
+internal fun Modifier.unfolding(unfold: Unfold, clip: Boolean = true, line: SettingsRowLine? = null): Modifier {
     if (!unfold.moving) return this
-    val leaving = if (unfold.shown) {
-        Modifier
-    } else {
-        Modifier
+    val leaving = when {
+        unfold.shown -> Modifier
+        line != null -> Modifier.clearAndSetSemantics { }
+        else -> Modifier
             .clearAndSetSemantics { }
             .pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -142,11 +144,17 @@ internal fun Modifier.unfolding(unfold: Unfold, clip: Boolean = true): Modifier 
         }
         .layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
-            layout(placeable.width, (placeable.height * unfold.fraction).roundToInt()) { placeable.place(0, 0) }
+            val height = (placeable.height * unfold.fraction).roundToInt()
+            // The text inside has just said how far it is from its own height.
+            if (line != null && !isLookingAhead) line.ahead = height - if (unfold.shown) placeable.height - line.ahead else 0
+            layout(placeable.width, height) { placeable.place(0, 0) }
         }
 }
 
-/** A part of a Settings page that comes and goes whole, its gap to what is above included. */
+/**
+ * A gap or a label that comes and goes with the rows next to it. Not for a card: this cuts straight across, a row
+ * of [SettingsSegments] keeps its corners.
+ */
 @Composable
 internal fun SettingsFold(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val rows = rememberSettingsRows()
@@ -156,7 +164,7 @@ internal fun SettingsFold(visible: Boolean, modifier: Modifier = Modifier, conte
     if (unfold.shown || unfold.moving) Box(modifier = modifier.unfolding(unfold)) { content() }
 }
 
-/** One row of a [SettingsSegments]: what it shows, kept while it leaves, and where it is. */
+/** One row of a [SettingsSegments]: what it shows, kept while it leaves. */
 @Stable
 internal class SettingsRowState(val key: Any, item: SettingsGroupScope.Row) {
     var item = item
@@ -167,32 +175,27 @@ internal class SettingsRowState(val key: Any, item: SettingsGroupScope.Row) {
         private set
     val unfold = Unfold(shown = false)
 
-    /** Where the row was last placed, px from the group's top. */
-    var top = 0f
-
-    /** The way from [glideFrom] to the row's place in a new order: 1 as it starts, 0 there. */
-    var glide by mutableFloatStateOf(0f)
-        private set
-    var glides by mutableIntStateOf(0)
-        private set
-    private var glideFrom = 0f
+    /** Nothing that stays is above it, or nothing below: [endFade]. */
+    var atEnd = false
 
     fun set(item: SettingsGroupScope.Row, index: Int, count: Int) {
         this.item = item
         this.index = index
         this.count = count
     }
+}
 
-    fun startGlide() {
-        glideFrom = top
-        glide = 1f
-        glides++
-    }
+/** The last bit of a row's way. */
+private const val EndFade = 0.2f
 
-    suspend fun runGlide(spec: FiniteAnimationSpec<Float>) =
-        animate(glide * UnfoldUnits, 0f, animationSpec = spec) { value, _ -> glide = value / UnfoldUnits }
-
-    fun placeAt(place: Float): Float = (place + (glideFrom - place) * glide).also { top = it }
+/**
+ * A row at the group's end closes against a neighbour's round corners: over the last bit of its way its card
+ * fades too, or a bare strip is left beside them. One between two others stays a card.
+ */
+internal fun Modifier.endFade(row: SettingsRowState): Modifier = if (!row.unfold.moving) {
+    this
+} else {
+    graphicsLayer { alpha = if (row.atEnd) (row.unfold.fraction / EndFade).coerceAtMost(1f) else 1f }
 }
 
 /** A [SettingsSegments]' rows, the ones on their way out among them. */
@@ -210,10 +213,14 @@ internal class SettingsRowsState {
     /** Counts the rows that have finished leaving, so the group drops them. */
     var gone by mutableIntStateOf(0)
 
+    /** The last [update] put the rows in another order: they stand there at once, their corners with them. */
+    var reordered = false
+        private set
+
     /**
      * The rows to show for [items], in order: one no longer asked for stays where it was until it has closed. More
-     * than [SettingsRowsMoved] at once (Downloads' Remove all) are not a move to follow, mostly off screen and all
-     * composed: they are swapped.
+     * than [SettingsRowsMoved] in one go (a long list emptied) are not a move to follow, mostly off screen: they are
+     * swapped, while rows already on their way finish it.
      */
     fun update(items: List<SettingsGroupScope.Row>, animate: Boolean): List<SettingsRowState> {
         val old = rows.associateBy { it.key }
@@ -225,21 +232,23 @@ internal class SettingsRowsState {
             (old[key] ?: SettingsRowState(key, item)).also { it.set(item, index, items.size) }
         }
         val asked = next.toHashSet()
-        val moves = animate && next.count { it.key !in old } + rows.count { it !in asked } <= SettingsRowsMoved
+        val changed = next.count { it.key !in old } + rows.count { it !in asked && it.unfold.shown }
+        val moves = animate && changed <= SettingsRowsMoved
         next.forEach { it.unfold.turn(true, moves) }
-        if (moves && next.size <= SettingsRowsMoved && rows.filter { it in asked } != next.filter { it.key in old }) {
-            next.forEach { if (it.key in old) it.startGlide() }
-        }
+        reordered = rows.filter { it in asked } != next.filter { it.key in old }
         val result = next.toMutableList()
         var above: SettingsRowState? = null
         rows.forEach { row ->
             if (row !in asked) {
                 row.unfold.turn(false, moves)
-                if (!moves || !row.unfold.moving) return@forEach
+                if (!animate || !row.unfold.moving) return@forEach
                 result.add(above?.let { result.indexOf(it) + 1 } ?: 0, row)
             }
             above = row
         }
+        val first = result.indexOfFirst { it in asked }
+        val last = result.indexOfLast { it in asked }
+        result.forEachIndexed { i, row -> row.atEnd = i <= first || i >= last }
         rows = result
         return result
     }
@@ -271,40 +280,100 @@ private fun SettleEffect(rows: SettingsRowsState) {
     }
 }
 
-/** The width a row was last laid out at, so its texts can tell a changed text from a changed window. */
-@Stable
-internal class SettingsRowWidth {
-    var px = -1
+/** One line of a row's text: how much taller it stands, px, than it will once it is still. */
+internal class SettingsRowLine {
+    var ahead = 0
 }
 
-internal fun Modifier.reportRowWidth(width: SettingsRowWidth): Modifier = layout { measurable, constraints ->
-    width.px = constraints.maxWidth
+/**
+ * A [SettingsItem]'s height while its lines move. They take the row with them, but it ends at its least height,
+ * or its trailing control's, where they do not: so the whole way from the old height to the new is shared out
+ * over theirs, and row and lines stand still together.
+ */
+@Stable
+internal class SettingsRowHeight {
+    /** The width the row was last laid out at, so its texts can tell a changed text from a changed window. */
+    var width = -1
+    val title = SettingsRowLine()
+    val summary = SettingsRowLine()
+    val detail = SettingsRowLine()
+
+    /** The text's height as it stands, and the trailing control's. */
+    var text = 0
+    var trailing = 0
+
+    private var shown = 0f
+    private var shownText = 0
+    private var goal = 0
+    private var goalText = 0
+    private var from = 0f
+    private var textWay = 0
+
+    /** The height to show for a row that measures [measured]; [least] and [padding] are the row's own. */
+    fun follow(measured: Int, least: Int, padding: Int): Float {
+        val ahead = title.ahead + summary.ahead + detail.ahead
+        val toText = text - ahead
+        val to = if (ahead == 0) measured else maxOf(least, maxOf(toText, trailing) + padding)
+        if (toText != goalText || to != goal) {
+            from = shown
+            textWay = shownText - toText
+            goalText = toText
+            goal = to
+        }
+        shown = if (ahead == 0 || textWay == 0) {
+            measured.toFloat()
+        } else {
+            (to + (from - to) * (ahead.toFloat() / textWay).coerceAtLeast(0f)).coerceAtLeast(measured.toFloat())
+        }
+        shownText = text
+        return shown
+    }
+}
+
+/** Around a row, its least height ([least]) and [padding] included: lays it out at [SettingsRowHeight.follow]. */
+internal fun Modifier.followLines(row: SettingsRowHeight, least: Dp, padding: Dp): Modifier = layout { measurable, constraints ->
+    row.width = constraints.maxWidth
     val placeable = measurable.measure(constraints)
+    val height = if (isLookingAhead) {
+        placeable.height.toFloat()
+    } else {
+        row.follow(placeable.height, least.roundToPx(), padding.roundToPx() * 2)
+    }
+    // The row centres what is in it, so it stays centred in what shows of it.
+    layout(placeable.width, height.roundToInt()) { placeable.place(0, ((height - placeable.height) / 2f).roundToInt()) }
+}
+
+internal fun Modifier.reportHeight(onHeight: (Int) -> Unit): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    if (!isLookingAhead) onHeight(placeable.height)
     layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
 /**
- * A text's height, travelling on [spec] when the text takes more or fewer lines. Not when the row itself got
+ * A [line]'s height, travelling on [spec] when the text takes more or fewer lines. Not when the row itself got
  * wider or narrower (a rotation, a pane being dragged): the lines follow the window at once. [clip] as in
  * [unfolding].
  */
 internal fun Modifier.glideHeight(
-    row: SettingsRowWidth,
+    row: SettingsRowHeight,
+    line: SettingsRowLine,
     spec: FiniteAnimationSpec<Float>,
     clip: Boolean,
     animates: () -> Boolean,
-): Modifier = this then GlideHeightElement(row, spec, clip, animates)
+): Modifier = this then GlideHeightElement(row, line, spec, clip, animates)
 
 private data class GlideHeightElement(
-    private val row: SettingsRowWidth,
+    private val row: SettingsRowHeight,
+    private val line: SettingsRowLine,
     private val spec: FiniteAnimationSpec<Float>,
     private val clip: Boolean,
     private val animates: () -> Boolean,
 ) : ModifierNodeElement<GlideHeightNode>() {
-    override fun create() = GlideHeightNode(row, spec, clip, animates)
+    override fun create() = GlideHeightNode(row, line, spec, clip, animates)
 
     override fun update(node: GlideHeightNode) {
         node.row = row
+        node.line = line
         node.spec = spec
         node.clip = clip
         node.animates = animates
@@ -312,7 +381,8 @@ private data class GlideHeightElement(
 }
 
 private class GlideHeightNode(
-    var row: SettingsRowWidth,
+    var row: SettingsRowHeight,
+    var line: SettingsRowLine,
     var spec: FiniteAnimationSpec<Float>,
     var clip: Boolean,
     var animates: () -> Boolean,
@@ -328,20 +398,22 @@ private class GlideHeightNode(
         val placeable = measurable.measure(constraints)
         if (isLookingAhead) return layout(placeable.width, placeable.height) { placeable.place(0, 0) }
         if (placeable.height != goal) {
-            val from = if (gliding) height else goal.toFloat()
-            val glide = goal >= 0 && rowPx == row.px && animates()
+            val was = goal.toFloat()
+            val glide = goal >= 0 && rowPx == row.width && animates()
             goal = placeable.height
             job?.cancel()
-            if (glide) start(from) else stop()
+            if (glide) start(from = if (gliding) height else was, was) else stop()
         }
-        rowPx = row.px
+        rowPx = row.width
         val shown = if (gliding) height.roundToInt() else goal
+        line.ahead = shown - goal
         return layout(placeable.width, shown) { placeable.place(0, 0) }
     }
 
-    private fun start(from: Float) {
+    /** [was]: where it was heading. Turned round, it may run on that way until its speed is used up. */
+    private fun start(from: Float, was: Float) {
         val to = goal.toFloat()
-        val range = minOf(from, to)..maxOf(from, to)
+        val range = minOf(from, to, was)..maxOf(from, to, was)
         gliding = true
         height = from
         job = coroutineScope.launch {

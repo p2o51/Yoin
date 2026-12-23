@@ -41,6 +41,7 @@ import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.data.remote.ai.AiProviderPrefs
 import com.gpo.yoin.data.remote.ai.AiTier
+import com.gpo.yoin.data.sync.SyncAccountStatus
 import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
@@ -153,6 +154,29 @@ class MotionRendersSettings {
                 actions = CloudSyncOnActions(),
             )
         }) { state = CloudSyncSamples.upToDate(Now) }
+    }
+
+    /** The only account that did not sync starts to: its group goes whole, and it opens among the synced ones. */
+    @Test fun cloudStartSyncing() {
+        val before = CloudSyncSamples.proto(Now)
+        var state by mutableStateOf(before)
+        spot(
+            "cloud-start-syncing",
+            {
+                CloudSyncOnContent(
+                    state = state,
+                    now = Now,
+                    turningOn = false,
+                    deleting = false,
+                    summary = null,
+                    files = null,
+                    removing = emptySet(),
+                    preparingTransfer = null,
+                    actions = CloudSyncOnActions(),
+                )
+            },
+            before = { rule.onNodeWithText("Turn off on this device").performScrollTo() },
+        ) { state = before.copy(accounts = before.accounts.map { it.copy(status = SyncAccountStatus.Syncing) }) }
     }
 
     @Test fun aiTier() {
