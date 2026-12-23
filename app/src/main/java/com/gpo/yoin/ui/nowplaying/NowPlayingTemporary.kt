@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.togetherWith
@@ -46,6 +47,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
@@ -56,6 +58,7 @@ import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.theme.YoinMotionSpeed
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -249,13 +252,15 @@ internal fun TemporaryKeepContent(keep: TemporaryKeepUi, onKeep: (profileId: Str
             keep.searching -> R.string.np_temp_keep_searching
             else -> R.string.np_temp_keep_none
         }
+        val room: FiniteAnimationSpec<IntSize> =
+            if (reduced) snap() else YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard)
         AnimatedContent(
             targetState = message,
             transitionSpec = {
-                YoinMotion.fadeIn(YoinMotionRole.Standard) togetherWith YoinMotion.fadeOut(YoinMotionRole.Standard) using
-                    SizeTransform { _, _ ->
-                        if (reduced) snap() else YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard)
-                    }
+                YoinMotion.fadeIn(YoinMotionRole.Standard) togetherWith
+                    // Gone before the first row reaches it.
+                    YoinMotion.fadeOut(YoinMotionRole.Standard, YoinMotionSpeed.Fast) using
+                    SizeTransform { _, _ -> room }
             },
             label = "keepMessage",
         ) { shown ->

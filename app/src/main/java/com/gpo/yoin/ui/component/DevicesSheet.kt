@@ -1,7 +1,6 @@
 package com.gpo.yoin.ui.component
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -220,7 +220,7 @@ fun DevicesSheet(
                     // The heading stays above; the list's top edge is the tide line (owner 2026-11-06).
                     // Its height follows the rows on their own spring, so the sheet and the rows move together.
                     modifier = Modifier
-                        .then(if (reduced) Modifier else Modifier.animateContentSize(YoinMotion.spatialSpring()))
+                        .listHeightGlide(listState, glides = !reduced)
                         .sheetScrollEdge(listState),
                     contentPadding = PaddingValues(
                         start = 16.dp,
@@ -363,6 +363,8 @@ internal fun DeviceRow(
         animationSpec = YoinMotion.effectsSpring(),
         label = "deviceRowTint",
     )
+    val idleInk = MaterialTheme.colorScheme.onSurfaceVariant
+    val activeInk = MaterialTheme.colorScheme.primary
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     androidx.compose.material3.Surface(
         onClick = onClick,
@@ -384,9 +386,9 @@ internal fun DeviceRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(
-                imageVector = iconForDevice(device),
+                painter = rememberVectorPainter(iconForDevice(device)),
                 contentDescription = null,
-                tint = lerp(MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.primary, activeTint),
+                tint = { lerp(idleInk, activeInk, activeTint) },
                 modifier = Modifier.size(22.dp),
             )
             Column(modifier = Modifier.weight(1f)) {
