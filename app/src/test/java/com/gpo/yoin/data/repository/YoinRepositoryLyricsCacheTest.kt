@@ -20,11 +20,13 @@ import com.gpo.yoin.data.repository.YoinRepository.LyricsTranslationProviderSwit
 import com.gpo.yoin.data.repository.YoinRepository.LyricsTranslationResult
 import com.gpo.yoin.data.source.MusicMetadata
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.data.source.TrackNames
 import com.gpo.yoin.testutil.testYoinRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -58,6 +60,7 @@ class YoinRepositoryLyricsCacheTest {
 
     private val spotifyTrack = MediaId.spotify("track-1")
     private val subsonicTrack = MediaId.subsonic("song-1")
+    private val appleTrack = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "1440857781")
 
     @Before
     fun setUp() {
@@ -342,6 +345,128 @@ class YoinRepositoryLyricsCacheTest {
         assertEquals(1, qq.searches)
     }
 
+    // ── the way back to the original (YOI-159) ───────────────────────────────
+
+    @Test
+    fun should_restoreTheAutomaticMatch_when_anAppleMusicPickIsDropped() =
+        assertRestoresAutomaticMatch(MediaId.PROVIDER_APPLE_MUSIC, appleTrack)
+
+    @Test
+    fun should_restoreTheAutomaticMatch_when_aSpotifyPickIsDropped() =
+        assertRestoresAutomaticMatch(MediaId.PROVIDER_SPOTIFY, spotifyTrack)
+
+    /** Picked twice, then the app restarts: the original still comes back, and stays automatic. */
+    private fun assertRestoresAutomaticMatch(sourceId: String, track: MediaId) = runTest {
+        val firstRun = repository(sourceId)
+        val original = firstRun.getLoadedLyrics(track, "Track", "Artist")!!
+        assertFalse(original.userChosen)
+        firstRun.applyLyricsSearchResult(track, providerName = "netease", songId = "n1").getOrThrow()
+        firstRun.applyLyricsSearchResult(track, providerName = "qq", songId = "q1").getOrThrow()
+        firstRun.applyLyricsSearchResult(track, providerName = "netease", songId = "n1").getOrThrow()
+
+        val repository = repository(sourceId)
+        assertTrue(repository.getLoadedLyrics(track, "Track", "Artist")!!.userChosen)
+        val restored = repository.restoreOriginalLyrics(track, "Track", "Artist").getOrThrow()
+
+        assertEquals(original, restored)
+        assertFalse(LyricsCachePolicy.isUserChosen(stored(track)))
+        assertEquals(original, repository(sourceId).getLoadedLyrics(track, "Track", "Artist"))
+    }
+
+    @Test
+    fun should_restoreTheServersLyrics_when_aSubsonicPickIsDropped() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_SUBSONIC)
+        val original = repository.getLoadedLyrics(subsonicTrack, "Track", "Artist")!!
+        repository.applyLyricsSearchResult(subsonicTrack, providerName = "netease", songId = "n1").getOrThrow()
+
+        val restored = repository.restoreOriginalLyrics(subsonicTrack, "Track", "Artist").getOrThrow()
+
+        assertEquals(Lyrics.Unsynced("server placeholder"), restored.lyrics)
+        assertEquals(original, restored)
+        assertEquals(original, repository.getLoadedLyrics(subsonicTrack, "Track", "Artist"))
+        assertEquals(0, qq.searches)
+    }
+
+    @Test
+    fun should_restoreTheOriginal_when_theLyricsWereTyped() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_APPLE_MUSIC)
+        repository.applyLyrics(appleTrack, "[00:01.00]typed placeholder").getOrThrow()
+
+        repository.restoreOriginalLyrics(appleTrack, "Track", "Artist").getOrThrow()
+
+        assertEquals("qq", repository.getLoadedLyrics(appleTrack, "Track", "Artist")?.providerName)
+    }
+
+    @Test
+    fun should_restoreTheOriginal_when_thePickCameFromAnotherDevice() = runTest {
+        // What a sync seeds: only the row, never picked on this device.
+        database.lyricsCacheDao().upsert(
+            LyricsCache(appleTrack.provider, appleTrack.rawId, "netease", "user|n1", "[00:01.00]picked one", now),
+        )
+        val repository = repository(sourceId = MediaId.PROVIDER_APPLE_MUSIC)
+        assertTrue(repository.getLoadedLyrics(appleTrack, "Track", "Artist")!!.userChosen)
+
+        repository.restoreOriginalLyrics(appleTrack, "Track", "Artist").getOrThrow()
+
+        assertEquals("qq", repository.getLoadedLyrics(appleTrack, "Track", "Artist")?.providerName)
+    }
+
+    @Test
+    fun should_restoreTheOriginal_when_itIsOnlyFoundUnderTheNativeNames() = runTest {
+        // The search list looks under the shown names only, so this original is never in it.
+        qq.searchHit = null
+        qq.hitsByTitle["原名"] = SongMatch("q1", "原名", "歌手")
+        coEvery { serverMetadata.nativeNames(appleTrack) } returns listOf(TrackNames("原名", "歌手"))
+        val repository = repository(sourceId = MediaId.PROVIDER_APPLE_MUSIC)
+        val original = repository.getLoadedLyrics(appleTrack, "Track", "Artist")!!
+        repository.applyLyricsSearchResult(appleTrack, providerName = "netease", songId = "n1").getOrThrow()
+
+        val restored = repository.restoreOriginalLyrics(appleTrack, "Track", "Artist").getOrThrow()
+
+        assertEquals("q1", restored.providerSongId)
+        assertEquals(original, restored)
+    }
+
+    @Test
+    fun should_keepThePick_when_theOriginalIsNotFound() = runTest {
+        qq.searchHit = null
+        coEvery { serverMetadata.nativeNames(any()) } returns emptyList()
+        val repository = repository(sourceId = MediaId.PROVIDER_APPLE_MUSIC)
+        repository.applyLyricsSearchResult(appleTrack, providerName = "netease", songId = "n1").getOrThrow()
+
+        val restored = repository.restoreOriginalLyrics(appleTrack, "Track", "Artist")
+
+        assertTrue(restored.exceptionOrNull() is NoSuchElementException)
+        assertEquals("netease", repository.getLoadedLyrics(appleTrack, "Track", "Artist")?.providerName)
+    }
+
+    @Test
+    fun should_keepThePick_when_theServerFailsOrHasNoLyrics() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_SUBSONIC)
+        repository.applyLyrics(subsonicTrack, "[00:01.00]typed placeholder").getOrThrow()
+
+        coEvery { serverMetadata.getLyrics(any()) } throws IOException("offline")
+        assertTrue(repository.restoreOriginalLyrics(subsonicTrack, "Track", "Artist").isFailure)
+        coEvery { serverMetadata.getLyrics(any()) } returns null
+        assertTrue(repository.restoreOriginalLyrics(subsonicTrack, "Track", "Artist").isFailure)
+
+        assertEquals("manual", repository.getLoadedLyrics(subsonicTrack, "Track", "Artist")?.providerName)
+    }
+
+    @Test
+    fun should_dropTheSharedCopyOfThePick_when_theOriginalIsRestored() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_APPLE_MUSIC)
+        repository.applyLyricsSearchResult(appleTrack, providerName = "netease", songId = "n1").getOrThrow()
+        val loader = loader(repository)
+        val request = LyricsRequest(appleTrack, "Track", "Artist", null)
+        loader.load(request, askAi = true)
+        assertEquals("netease", loader.peek(appleTrack)?.providerName)
+
+        repository.restoreOriginalLyrics(appleTrack, "Track", "Artist").getOrThrow()
+
+        assertEquals("qq", loader.load(request, askAi = true).loaded?.providerName)
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private fun TestScope.repository(sourceId: String): YoinRepository {
@@ -378,13 +503,14 @@ class YoinRepositoryLyricsCacheTest {
     ) : LyricProvider() {
         val payloads = mutableMapOf<String, LyricPayload>()
         var searchHit: SongMatch? = null
+        val hitsByTitle = mutableMapOf<String, SongMatch>()
         val fetchedIds = mutableListOf<String>()
         var searches = 0
             private set
 
         override suspend fun search(title: String, artist: String, durationMs: Long?): SongMatch? {
             searches += 1
-            return searchHit
+            return hitsByTitle[title] ?: searchHit
         }
 
         override suspend fun fetchLyric(songId: String): String? = payloads[songId]?.lyric

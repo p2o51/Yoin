@@ -394,6 +394,8 @@ class NowPlayingViewModel(
 
     fun applyLyricsSearchResult(candidate: LyricsSearchResultUi) = lyricsController.applyLyricsSearchResult(candidate)
 
+    fun restoreOriginalLyrics() = lyricsController.restoreOriginalLyrics()
+
     fun dismissLyricsSearch() = lyricsController.dismissLyricsSearch()
 
     fun applyLyrics(rawLrc: String) = lyricsController.applyLyrics(rawLrc)
