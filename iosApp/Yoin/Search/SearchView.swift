@@ -135,7 +135,12 @@ struct SearchView: View {
     @State private var focusTask: Task<Void, Never>?
     @State private var closeResetTask: Task<Void, Never>?
     @Namespace private var morph
-    private var showsField: Bool { grown || model.searchOrigin != .bar }
+    /// Reduce Motion: the field never leaves its place, it fades in with the rest.
+    private var showsField: Bool { grown || model.searchOrigin != .bar || reduceMotion }
+    private var fieldOpacity: Double {
+        if reduceMotion, model.searchOrigin == .bar { return staged ? 1 : 0 }
+        return showsField || !model.searchActive ? 1 : 0
+    }
     private var isPadHosted: Bool { onClose != nil }
 
     /// Search's own content arrives a beat after its surface (fade through).
@@ -511,7 +516,7 @@ struct SearchView: View {
                 // Closing, the field itself folds back (the stand-in stays out).
                 // (Inside the matched effect: a nil animation outside it would
                 // cancel the morph too.)
-                .opacity(showsField || !model.searchActive ? 1 : 0)
+                .opacity(fieldOpacity)
                 .animation(nil, value: showsField)
                 .matchedGeometryEffect(id: "search.field", in: morph, isSource: showsField)
 
