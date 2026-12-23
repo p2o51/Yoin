@@ -150,6 +150,51 @@ final class SearchKeepsTests: XCTestCase {
         XCTAssertEqual(store.search?.songs.map(\.track.title), ["Old Favourite"])
     }
 
+    /// Liked Songs in three pages of 50, the later two held back; the song searched for is on the last.
+    private nonisolated static func slowLibrary(_ request: URLRequest) -> (Int, String) {
+        let url = request.url!
+        guard url.path.contains("me/tracks") else { return (200, #"{"items":[],"artists":{"items":[]},"next":null}"#) }
+        let offset = Int(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "offset" }?.value ?? "0") ?? 0
+        if offset > 0 { Thread.sleep(forTimeInterval: 0.4) }
+        let last = offset >= 100
+        let rows = last ? [liked("old", "Old Favourite")] : (offset..<(offset + 50)).map { liked("s\($0)", "Song \($0)") }
+        let next = last ? "null" : #""https://api.spotify.com/v1/me/tracks?offset=\#(offset + 50)""#
+        return (200, #"{"items":[\#(rows.joined(separator: ","))],"next":\#(next),"total":101}"#)
+    }
+
+    func test_should_keepLoading_when_aSecondSearchComesWhileAPageIsBeingRead() async {
+        SearchKeepsStub.set(Self.slowLibrary)
+        let store = makeStore(.spotify, spotify: spotify())
+        await store.loadSongs()
+        await store.runSearch("old", scope: .library)
+        for _ in 0..<200 where store.songsMore != .loading { try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(store.songsMore, .loading, "the first search is reading a page")
+        await store.runSearch("old favourite", scope: .library)
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(store.searchPhase, .loading, "the library isn't read yet: not \"No results\"")
+        for _ in 0..<100 where store.searchPhase == .loading { try? await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(store.searchPhase, .loaded)
+        XCTAssertEqual(store.search?.query, "old favourite")
+        XCTAssertEqual(store.search?.songs.map(\.track.title), ["Old Favourite"])
+    }
+
+    func test_should_keepLoading_when_librarysSongsAreReadingAPage() async {
+        SearchKeepsStub.set(Self.slowLibrary)
+        let store = makeStore(.spotify, spotify: spotify())
+        await store.loadLibrary(nil)
+        await store.loadSongs()
+        let scrolled = Task { await store.loadMoreSongs() }
+        for _ in 0..<200 where store.songsMore != .loading { try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(store.songsMore, .loading)
+        await store.runSearch("old favourite", scope: .library)
+        // The page Library asked for goes on being read when its row leaves the screen.
+        scrolled.cancel()
+        for _ in 0..<100 where store.searchPhase == .loading { try? await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(store.searchPhase, .loaded)
+        XCTAssertEqual(store.search?.songs.map(\.track.title), ["Old Favourite"])
+        XCTAssertEqual(store.songs.count, 101)
+    }
+
     // MARK: Share elsewhere
 
     @MainActor private final class Answers: ShareElsewhereSearcher {

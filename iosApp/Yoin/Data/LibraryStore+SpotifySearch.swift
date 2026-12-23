@@ -37,10 +37,11 @@ extension LibraryStore {
     }
 
     /// Library's lists, then the rest of Liked Songs a read at a time; a failed read (the rate limit) stops.
+    /// A page someone else is reading (an earlier search, Library's scroll) is waited for, not taken for the end.
     func readSpotifyLibraryForSearch() async {
         await loadLibrary(nil)
         await loadSongs()
-        while spotifySongsNext != nil, songsMore == .available || songsMore == .failed, !Task.isCancelled {
+        while spotifySongsNext != nil, songsMore != .none, !Task.isCancelled {
             let before = spotifySongsNext
             await loadMoreSongs()
             if songsMore == .failed || spotifySongsNext == before { break }

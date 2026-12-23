@@ -112,6 +112,8 @@ final class LibraryStore {
     var searchPaging: [SearchKind: SongsMore] = [:]
     /// Where Liked Songs' next read starts (Spotify; nil: the list is whole).
     @ObservationIgnored var spotifySongsNext: Int?
+    /// The page of Liked Songs being read, shared by Library's scroll and every search that waits for it.
+    @ObservationIgnored private var spotifySongsPage: Task<Void, Never>?
     /// Where Apple Music Library › Songs' next read starts (nil: the list is whole).
     @ObservationIgnored var appleSongsNextOffset: Int?
     /// Last-seen song entries (e.g. removed on unlike or liked from Now Playing) so #65 re-likes stay local.
@@ -223,6 +225,7 @@ final class LibraryStore {
         songsMore = .none
         songsPager = nil
         spotifySongsNext = nil
+        spotifySongsPage = nil
         appleSongsNextOffset = nil
         rememberedSongEntries = [:]
         observedHeartSongs = []
@@ -1359,17 +1362,29 @@ final class LibraryStore {
         }
     }
 
-    /// Spotify's Liked Songs beyond the first read (`savedTracksPage(offset:)`), capped at 2000.
+    /// Spotify's Liked Songs beyond the first read (`savedTracksPage(offset:)`), capped at 2000. A caller that
+    /// comes while a page is read waits for that page, and none of them leaving drops it for the others.
     private func loadMoreSpotifySongs() async {
+        if let running = spotifySongsPage { return await running.value }
         guard let spotify, let from = spotifySongsNext, songsMore == .available || songsMore == .failed else { return }
         guard from < SpotifySource.maxSavedTracks && songs.count < SpotifySource.maxSavedTracks else {
             spotifySongsNext = nil
             songsMore = .none
             return
         }
-        let gen = generation
         songsMore = .loading
         setFailureReport("songsMore", error: nil)
+        let gen = generation
+        let page = Task {
+            await readSpotifySongsPage(spotify, from: from)
+            if gen == generation { spotifySongsPage = nil }
+        }
+        spotifySongsPage = page
+        await page.value
+    }
+
+    private func readSpotifySongsPage(_ spotify: SpotifySource, from: Int) async {
+        let gen = generation
         do {
             let more = try await spotify.savedTracksPage(offset: from)
             guard gen == generation, self.spotify === spotify else { return }
