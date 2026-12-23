@@ -75,6 +75,10 @@ final class SpotifySearchTests: XCTestCase {
         XCTAssertEqual(d.songs.count, 1)
         XCTAssertEqual(d.playlists.count, 1)
         XCTAssertEqual(d.albums.count, 1)
+        // Every word, in any order, across what the row shows (:shared's rule).
+        let both = SpotifySource.filterLibrary("someone xa duong", artists: [], albums: [thien, other], songs: [liked], playlists: [pl])
+        XCTAssertEqual(both.songs.count, 1)
+        XCTAssertTrue(both.albums.isEmpty)
         let artists = SpotifySource.filterLibrary("someone", artists: [], albums: [thien, other], songs: [], playlists: [])
         XCTAssertEqual(artists.artists.map(\.title), ["Someone"])
         XCTAssertEqual(artists.albums.count, 1)

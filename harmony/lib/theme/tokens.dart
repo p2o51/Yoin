@@ -1437,12 +1437,6 @@ abstract final class SearchTokens {
   static const double otherAccountBadge = 8;
   static const double otherAccountBadgeGap = 4;
 
-  /// "N less relevant from …": its card.
-  static const double foldedCorner = 16;
-  static const double foldedTop = 12;
-  static const double foldedPaddingH = 14;
-  static const double foldedPaddingV = 10;
-
   /// The best-match card.
   static const double bestCorner = 28;
   static const double bestMarginTop = 8;

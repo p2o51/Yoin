@@ -44,7 +44,9 @@ object DlnaSsdp {
     /**
      * The description URLs that answer within [windowMs]. [destinations]: where the search goes (the SSDP group;
      * tests send it to a fake renderer's unicast port). [interfaces]: send a multicast search out of each of these;
-     * empty = the system's default route. Unicast destinations always go by the default route.
+     * empty = the system's default route. Unicast destinations always go by the default route. [accepts]: whose
+     * answers count, LAN addresses ([DlnaLan]) unless a test or a dev run is on loopback; an answer's LOCATION must
+     * be on the very address that sent it.
      *
      * IPv4 [DatagramChannel]s, one per route, each reading the replies to its own searches. Not a [java.net.MulticastSocket]:
      * on macOS its dual-stack (IPv6) socket can't send to an IPv4 group out of a chosen interface (NoRouteToHost).
@@ -53,6 +55,7 @@ object DlnaSsdp {
         destinations: List<InetSocketAddress> = listOf(InetSocketAddress(InetAddress.getByName(MULTICAST_HOST), PORT)),
         interfaces: List<NetworkInterface> = emptyList(),
         windowMs: Long = WINDOW_MS,
+        accepts: (InetAddress) -> Boolean = DlnaLan::isLanAddress,
     ): Set<URI> = withContext(Dispatchers.IO) {
         val multicast = destinations.filter { it.address.isMulticastAddress }
         val unicast = destinations - multicast.toSet()
@@ -114,7 +117,10 @@ object DlnaSsdp {
                             }
                             if (from == null) break
                             buffer.flip()
-                            DlnaProtocol.ssdpLocation(Charsets.UTF_8.decode(buffer).toString())?.let(locations::add)
+                            val sender = (from as InetSocketAddress).address
+                            DlnaProtocol.ssdpLocation(Charsets.UTF_8.decode(buffer).toString())
+                                ?.takeIf { accepts(sender) && DlnaLan.literalHost(it) == sender }
+                                ?.let(locations::add)
                         }
                     }
                 }

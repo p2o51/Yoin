@@ -95,6 +95,14 @@ class PlaylistPickerTest {
     }
 
     @Test
+    fun should_findAPlaylist_byItsWordsWhateverTheirOrderOrSpelling() {
+        assertTrue(PlaylistPickerOrder.matches("Beyoncé – Road Trip", "road beyonce"))
+        assertTrue(PlaylistPickerOrder.matches("我的華語歌", "华语"))
+        assertTrue(PlaylistPickerOrder.matches("Anything", " "))
+        assertFalse(PlaylistPickerOrder.matches("Road Trip", "road home"))
+    }
+
+    @Test
     fun should_summarizeLikeTheMac() {
         assertNull(PlaylistEditSummary.of(emptyList(), emptyList()))
         assertEquals(PlaylistEditSummary.Added("A", 0), PlaylistEditSummary.of(listOf("A"), emptyList()))

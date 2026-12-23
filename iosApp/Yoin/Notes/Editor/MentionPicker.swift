@@ -162,7 +162,7 @@ struct MentionPickerSheet: View {
             onPlaylist: { _ in },
             onShowAll: { section in withAnimation(Yoin.spatial) { filter = SearchView.Filter(section) } },
             picks: true)
-        return SearchAllTiles(page: page, query: trimmed, results: r, memories: memories, providerName: nil,
+        return SearchAllTiles(page: page, query: trimmed, results: r, memories: memories,
                               width: width, columns: columns, scheme: scheme, actions: actions, gate: gate)
     }
 

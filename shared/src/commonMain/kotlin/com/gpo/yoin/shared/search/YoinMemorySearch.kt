@@ -148,7 +148,6 @@ data class YoinSearchTile(
     val key: String,
     val index: Int,
     val wide: Boolean,
-    val relevant: Boolean,
     val tier: YoinSearchTier,
     val strength: YoinSearchStrength,
     /** Song: this account's note on it the query met (shown beside the cover); Note: the note. */
@@ -164,11 +163,10 @@ data class YoinSearchTileRow(val tiles: List<YoinSearchTile>, val wideAtEnd: Boo
 
 data class YoinSearchSectionPage(
     val section: YoinSearchSection,
-    /** Every tile, best first: what the section's own chip lists (folded rows last). */
+    /** Every tile: the service's rows in its order, then the ledger's. What the section's own chip lists. */
     val tiles: List<YoinSearchTile>,
     /** What All shows of it. */
     val rows: List<YoinSearchTileRow>,
-    val folded: Int,
     val more: Int,
     val tier: YoinSearchTier,
     val strength: YoinSearchStrength,
@@ -208,6 +206,16 @@ data class YoinNoteOpenTarget(
     val seekToMs: Long?,
     val subject: String?,
 )
+
+/**
+ * [query] against a saved library's rows, read once for all of them: every word typed is somewhere in the names a row
+ * shows ([holds]; Android's saved-library scope). A blank query holds nothing.
+ */
+class YoinRowFilter(query: String) {
+    private val typed = SearchQuery(query)
+
+    fun holds(title: String?, artist: String?, album: String?): Boolean = typed.holds(title, artist, album)
+}
 
 class YoinMemorySearch(private val ledger: YoinMemorySearchLedger) {
 
@@ -282,7 +290,7 @@ class YoinMemorySearch(private val ledger: YoinMemorySearchLedger) {
             pinnedRelevantKeys = emptyList(),
         )
 
-        /** Same as [page], pinning [pinnedBest] and keeping [pinnedRelevantKeys] unfolded in All. */
+        /** Same as [page], pinning [pinnedBest] and ranking [pinnedRelevantKeys] as named by the query. */
         fun pageWithPin(
             query: String,
             songs: List<YoinSearchSong>,
@@ -332,7 +340,6 @@ class YoinMemorySearch(private val ledger: YoinMemorySearchLedger) {
                 key = t.key,
                 index = t.index,
                 wide = t.wide,
-                relevant = t.relevant,
                 tier = t.score.tier.toFlat(),
                 strength = t.score.strength.toFlat(),
                 note = t.note?.toFlat(),
@@ -345,7 +352,6 @@ class YoinMemorySearch(private val ledger: YoinMemorySearchLedger) {
                         section = YoinSearchSection.valueOf(s.section.name),
                         tiles = s.tiles.map(::tile),
                         rows = s.allRows.map { row -> YoinSearchTileRow(row.tiles.map(::tile), row.wideAtEnd) },
-                        folded = s.folded,
                         more = s.more,
                         tier = s.score.tier.toFlat(),
                         strength = s.score.strength.toFlat(),

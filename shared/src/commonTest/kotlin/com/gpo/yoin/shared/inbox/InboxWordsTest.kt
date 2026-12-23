@@ -21,6 +21,8 @@ class InboxWordsTest {
         assertEquals("周 杰 伦 的 晴 天 bohemian rhapsody", InboxWords.document("周杰伦的《晴天》 Bohemian-Rhapsody"))
         // Width and accents folded as Library's search folds them.
         assertEquals("bjork 2024", InboxWords.document("Ｂｊöｒｋ ２０２４"))
+        // Traditional characters and split elisions stay as the index already stored on phones has them.
+        assertEquals("周 杰 倫 don t", InboxWords.document("周杰倫 don't"))
         // A kana's voicing mark stays with it, so が is not か.
         assertTrue(InboxWords.matches("がとう", "ありがとう"))
         assertFalse(InboxWords.matches("か", "が"))
