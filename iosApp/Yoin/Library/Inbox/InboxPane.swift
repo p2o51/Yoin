@@ -117,6 +117,7 @@ struct InboxPane: View {
             ShareToInbox.shared.rereadPending()
             // Kept playlists' songs missing answers from an account are looked for (YOI-63).
             matcher.matchMissing()
+            InboxImages.shared.retryUnreached()
             #if DEBUG
             // `-inboxDemo pictures -inboxImageOpen YES`: the chat screenshot's page (screenshots). The Inbox is built more
             // than once while Library settles, and a page on a pane that went goes with it: asked again while not up.
@@ -142,6 +143,7 @@ struct InboxPane: View {
         .onChange(of: coordinator.accounts().map(\.id)) {
             coordinator.matchMissing()
             matcher.matchMissing()
+            InboxImages.shared.retryUnreached()
         }
         .sheet(item: $songsPage) { InboxPlaylistPage(entryId: $0.entryId) }
         .sheet(item: $imagePage) { InboxImagePage(entryId: $0.entryId) }

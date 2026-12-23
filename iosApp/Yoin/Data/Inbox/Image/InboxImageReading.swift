@@ -117,12 +117,14 @@ enum InboxImageText {
 
 /// A song the text may name (`:shared` SongCandidate): [lines] are the lines it was read from; [swappable] the text
 /// doesn't say which side is the title ("A - B").
-struct InboxImageCandidate: Sendable, Hashable {
+struct InboxImageCandidate: Codable, Sendable, Hashable {
     var title: String
     var artist: String?
     var album: String?
     var lines: [Int]
     var swappable: Bool
+    /// Big letters alone, one Latin word: shown only once a search finds it (Android SongCandidate.weak).
+    var weak: Bool
     var key: String
 
     @MainActor init(_ c: SongCandidate) {
@@ -131,15 +133,18 @@ struct InboxImageCandidate: Sendable, Hashable {
         album = c.album
         lines = c.lines.map(\.intValue)
         swappable = c.swappable
+        weak = c.weak
         key = c.key
     }
 
-    init(title: String, artist: String?, album: String? = nil, lines: [Int] = [], swappable: Bool = false, key: String) {
+    init(title: String, artist: String?, album: String? = nil, lines: [Int] = [], swappable: Bool = false,
+         weak: Bool = false, key: String) {
         self.title = title
         self.artist = artist
         self.album = album
         self.lines = lines
         self.swappable = swappable
+        self.weak = weak
         self.key = key
     }
 }
@@ -359,7 +364,7 @@ struct InboxImageFinder {
                                        provider: hit.provider, mediaId: hit.mediaId, title: hit.title,
                                        artist: hit.artist, album: hit.album, artworkUrl: hit.artworkUrl,
                                        coverKey: hit.coverKey, durationSec: hit.durationSec))
-            } else {
+            } else if !candidate.weak {
                 songs.append(ImageSong(key: candidate.key, candidateTitle: candidate.title,
                                        candidateArtist: candidate.artist, state: .notFound, lines: candidate.lines))
             }
@@ -385,7 +390,7 @@ struct InboxImageFinder {
                     switch Self.verdict(title: title, artist: artist, readText: readText, hit: hit) {
                     case .found: return (.found, hit, title, artist)
                     case .review: if review == nil { review = (.review, hit, title, artist) }
-                    case .notFound: break
+                    case .notFound, .unlooked: break
                     }
                 }
             }

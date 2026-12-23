@@ -160,29 +160,36 @@ final class InboxImages {
         }
     }
 
-    /// Picks the names out of [image]'s text and looks for them; left for later when no account answered.
+    /// Picks the names out of [image]'s text (once: they are kept) and looks for them; a look-up no account answered
+    /// keeps them as not looked for, tried again with them later ([retryUnreached]).
     private func check(_ image: InboxImage) async {
-        let read = await names.read(image.lines) { [store, id = image.entryId] in
-            store.markImageTextSent(id)
+        let id = image.entryId
+        let candidates: [InboxImageCandidate]
+        if let kept = image.names {
+            candidates = kept
+        } else {
+            let read = await names.read(image.lines) { [store] in store.markImageTextSent(id) }
+            guard store.image(id)?.textState == .read else { return }
+            store.setImageNames(id, read.candidates, by: read.by, textSent: read.textSent)
+            candidates = read.candidates
         }
-        guard store.image(image.entryId)?.textState == .read else { return }
-        if read.candidates.isEmpty {
-            store.setImageSongs(image.entryId, [], namesBy: read.by, textSent: read.textSent)
+        if candidates.isEmpty {
+            store.setImageSongs(id, [], namesBy: nil)
             return
         }
         let text = image.text ?? image.lines.map(\.text).joined(separator: "\n")
-        guard let songs = await finder.find(read.candidates, readText: text) else {
-            // No account answered: kept as checked with nothing found, so the page offers 再找一次.
-            let none = read.candidates.map {
-                ImageSong(key: $0.key, candidateTitle: $0.title, candidateArtist: $0.artist, state: .notFound, lines: $0.lines)
-            }
-            store.setImageSongs(image.entryId, merged(none, before: store.image(image.entryId)?.songs ?? []),
-                                namesBy: read.by, textSent: read.textSent)
-            return
-        }
+        let songs = await finder.find(candidates, readText: text)
+        // Cleared or read again meanwhile: these names are another reading's.
+        guard let now = store.image(id), now.textState == .read, now.names == candidates else { return }
         // Hand-made changes since (a song saved, torn off or picked) stand.
-        store.setImageSongs(image.entryId, merged(songs, before: store.image(image.entryId)?.songs ?? []),
-                            namesBy: read.by, textSent: read.textSent)
+        if let songs {
+            store.setImageSongs(id, merged(songs, before: now.songs), namesBy: nil)
+        } else {
+            let waiting = candidates.map {
+                ImageSong(key: $0.key, candidateTitle: $0.title, candidateArtist: $0.artist, state: .unlooked, lines: $0.lines)
+            }
+            store.setImageUnreached(id, merged(waiting, before: now.songs))
+        }
     }
 
     /// [songs], each one the listener worked on by hand kept as they left it, and hand-found ones not in [songs] kept.
@@ -209,9 +216,16 @@ final class InboxImages {
         poke()
     }
 
-    /// Its page opened: a read that failed is tried again now.
+    /// Its page opened: a read that failed, or a look-up no account answered, is tried again now.
     func opened(_ entryId: String) {
-        if store.retryImage(entryId) { poke() }
+        let read = store.retryImage(entryId)
+        let looked = store.retryUnreached(entryId)
+        if read || looked { poke() }
+    }
+
+    /// The network back, Yoin in front, an account added: the names no account could be asked about, again.
+    func retryUnreached() {
+        if store.retryUnreached() { poke() }
     }
 
     func updateSong(_ entryId: String, key: String, _ change: (ImageSong?) -> ImageSong?) {

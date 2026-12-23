@@ -168,7 +168,9 @@ struct InboxImagePage: View {
         let wordsFirst = !image.modelRead
         let found = image.foundSongs
         let review = image.reviewSongs
-        let notFound = image.shownSongs.filter { $0.state == .notFound || $0.mediaId == nil }
+        let notFound = image.shownSongs.filter { $0.state == .notFound || ($0.mediaId == nil && $0.state != .unlooked) }
+        let unlooked = image.shownSongs.filter { $0.state == .unlooked }
+        let noAccount = image.reading == .unreached && InboxCoordinator.shared.accounts().isEmpty
         VStack(alignment: .leading, spacing: 0) {
             privacyLine(image)
             if wordsFirst { tools(image).padding(.top, 12) }
@@ -188,14 +190,15 @@ struct InboxImagePage: View {
                 section(InboxImageCopy.sectionNotFound)
                 ForEach(notFound) { notFoundRow($0) }
             }
-            if let quiet = quiet(image) {
+            // The names no account could be asked about yet: why, the way on, then the names.
+            if let quiet = noAccount ? InboxImageCopy.noAccount : quiet(image) {
                 Text(quiet)
                     .yoinRole(Tokens.type.bodyMedium)
                     .foregroundStyle(scheme.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
             }
-            if image.reading == .done, !image.shownSongs.isEmpty, found.isEmpty {
+            if (image.reading == .unreached && !noAccount) || (image.reading == .done && !image.shownSongs.isEmpty && found.isEmpty) {
                 Button { page.lookAgain() } label: {
                     HStack(spacing: 8) {
                         YoinIcon("refresh", size: 18)
@@ -208,6 +211,12 @@ struct InboxImagePage: View {
                 .buttonStyle(PressScale())
                 .padding(.top, 4)
             }
+            if !unlooked.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(unlooked) { notFoundRow($0) }
+                }
+                .padding(.top, 8)
+            }
             if !wordsFirst { tools(image).padding(.top, 16) }
         }
         .animation(Yoin.spatial, value: image.songs)
@@ -218,6 +227,7 @@ struct InboxImagePage: View {
         case .none: return InboxImageCopy.noTextBody
         case .cleared: return InboxImageCopy.clearedBody
         case .failed: return InboxImageCopy.failedBody
+        case .read where image.reading == .unreached: return InboxImageCopy.unreached
         default: return image.reading == .done && image.shownSongs.isEmpty ? InboxImageCopy.noneBody : nil
         }
     }

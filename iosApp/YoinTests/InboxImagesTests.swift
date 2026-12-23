@@ -149,17 +149,59 @@ final class InboxImagesTests: XCTestCase {
         XCTAssertFalse(image.textSent)
     }
 
-    func test_should_keepTheNamesAsNotFound_whenNoAccountAnswers() async throws {
+    func test_should_keepTheNamesNotLookedFor_andLookAgainWithThem_whenNoAccountAnswers() async throws {
         let store = makeStore()
-        let images = makeImages(store, reader: CannedReader(lines: ["晴天 - 周杰伦"]), offline: true)
+        let offline = makeImages(store, reader: CannedReader(lines: ["晴天 - 周杰伦"]), offline: true)
+        guard case .kept(let id, _) = await offline.importData(Self.png(), name: nil, origin: .pasted) else {
+            return XCTFail("not kept")
+        }
+        await offline.idle()
+        let image = try XCTUnwrap(store.image(id))
+        XCTAssertEqual(image.reading, .unreached)
+        XCTAssertFalse(image.songs.isEmpty)
+        XCTAssertTrue(image.songs.allSatisfy { $0.state == .unlooked }, "not looked for is not \"not found\"")
+
+        // The network back: the same names, no model asked again.
+        let calls = Calls()
+        let names = InboxNameReader(device: { calls.n += 1; return nil }, cloud: { nil })
+        let online = makeImages(store, reader: CannedReader(lines: []), names: names,
+                                catalog: ["p1": [Self.hit("p1", "晴天", "周杰伦")]])
+        online.retryUnreached()
+        await online.idle()
+        XCTAssertEqual(store.image(id)?.reading, .done)
+        XCTAssertEqual(store.image(id)?.foundSongs.map(\.title), ["晴天"])
+        XCTAssertEqual(calls.n, 0)
+    }
+
+    func test_should_keepWhatWasDoneByHand_whenNoAccountAnswersALookAgain() async throws {
+        let store = makeStore()
+        let images = makeImages(store, reader: CannedReader(lines: ["晴天 - 周杰伦"]),
+                                catalog: ["p1": [Self.hit("p1", "晴天", "周杰伦")]])
         guard case .kept(let id, _) = await images.importData(Self.png(), name: nil, origin: .pasted) else {
             return XCTFail("not kept")
         }
         await images.idle()
-        let image = try XCTUnwrap(store.image(id))
-        XCTAssertEqual(image.songsState, .checked)
-        XCTAssertFalse(image.songs.isEmpty)
-        XCTAssertTrue(image.songs.allSatisfy { $0.state == .notFound })
+        let key = try XCTUnwrap(store.image(id)?.foundSongs.first?.key)
+        images.updateSong(id, key: key) { var s = $0; s?.saved = true; return s }
+        let offline = makeImages(store, reader: CannedReader(lines: []), offline: true)
+        offline.recheck(id)
+        await offline.idle()
+        XCTAssertEqual(store.image(id)?.songs.first { $0.key == key }?.saved, true)
+        XCTAssertEqual(store.image(id)?.foundSongs.map(\.title), ["晴天"])
+    }
+
+    func test_should_showAWeakName_onlyOnceASearchFindsIt() async {
+        let weak = InboxImageCandidate(title: "qhe", artist: nil, weak: true, key: "qhe")
+        let real = InboxImageCandidate(title: "晴天", artist: "周杰伦", key: "晴天|周杰伦")
+        func finder(_ hits: [ImageSearchHit]) -> InboxImageFinder {
+            InboxImageFinder(accounts: { Self.accounts }, search: { _, q in
+                hits.filter { q.lowercased().contains(($0.title ?? "").lowercased()) }
+            })
+        }
+        let none = await finder([]).find([weak, real], readText: "qhe\n晴天 周杰伦")
+        XCTAssertEqual(none?.map(\.key), ["晴天|周杰伦"])
+        let found = await finder([Self.hit("p1", "qhe", "Someone")]).find([weak], readText: "qhe")
+        XCTAssertEqual(found?.map(\.key), ["qhe"])
     }
 
     func test_should_sayNoText_andFailed_andReadAgainWhenItsPageOpens() async throws {

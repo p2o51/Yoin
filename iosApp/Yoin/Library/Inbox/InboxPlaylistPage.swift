@@ -161,6 +161,17 @@ struct InboxPlaylistPage: View {
             .topEdgeBlur(scheme.surface)
         }
         .background(scheme.surface.ignoresSafeArea())
+        // The shell's toast sits under this sheet: the page has its own.
+        .overlay(alignment: .bottom) {
+            if let t = PlaylistActions.shared.toast {
+                ToastPill(toast: t)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .id(t.id)
+            }
+        }
+        .animation(Yoin.spatial, value: PlaylistActions.shared.toast)
         .task {
             if selected == nil { selected = accounts.first?.id }
             if store.playlist(entryId) == nil {

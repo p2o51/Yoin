@@ -54,6 +54,7 @@ extension InboxBook {
         image.readAt = now
         image.songsState = .pending
         image.songs = []
+        image.names = nil
         image.checkedAt = nil
         image.namesBy = nil
         image.textSentToCloud = false
@@ -79,6 +80,32 @@ extension InboxBook {
         images[id] = image
     }
 
+    /// The names picked out of [id]'s text and who named them, before they are looked for.
+    mutating func setImageNames(_ id: String, _ names: [InboxImageCandidate], by: InboxNamesBy, textSent: Bool) {
+        guard var image = images[id] else { return }
+        image.names = names
+        image.namesBy = by
+        if textSent || by == .cloud { image.textSentToCloud = true }
+        images[id] = image
+    }
+
+    /// No account could be asked about [id]'s names: [songs] shown as not looked for, to be tried again.
+    mutating func setImageUnreached(_ id: String, _ songs: [ImageSong], now: Int64) {
+        guard var image = images[id] else { return }
+        image.songs = songs
+        image.songsState = .unreached
+        image.checkedAt = now
+        images[id] = image
+    }
+
+    /// The look-ups no account answered are tried again; [id] nil: every picture's.
+    @discardableResult
+    mutating func retryUnreached(_ id: String? = nil) -> Bool {
+        let waiting = images.values.filter { $0.songsState == .unreached && (id == nil || $0.entryId == id) }.map(\.entryId)
+        for entry in waiting { images[entry]?.songsState = .pending }
+        return !waiting.isEmpty
+    }
+
     /// Looks [id]'s names up again: back to pending, what the listener did by hand kept for the next look.
     mutating func recheckImage(_ id: String) {
         guard var image = images[id], image.textState == .read else { return }
@@ -95,6 +122,7 @@ extension InboxBook {
         image.readAt = nil
         image.songsState = .pending
         image.songs = []
+        image.names = nil
         image.checkedAt = nil
         image.namesBy = nil
         image.textSentToCloud = false
@@ -152,6 +180,22 @@ extension InboxStore {
     func setImageSongs(_ id: String, _ songs: [ImageSong], namesBy: InboxNamesBy?, textSent: Bool = false) {
         let now = clock()
         mutate { $0.setImageSongs(id, songs, namesBy: namesBy, textSent: textSent, now: now) }
+    }
+
+    func setImageNames(_ id: String, _ names: [InboxImageCandidate], by: InboxNamesBy, textSent: Bool) {
+        mutate { $0.setImageNames(id, names, by: by, textSent: textSent) }
+    }
+
+    func setImageUnreached(_ id: String, _ songs: [ImageSong]) {
+        let now = clock()
+        mutate { $0.setImageUnreached(id, songs, now: now) }
+    }
+
+    /// Nothing is written when none waits.
+    @discardableResult
+    func retryUnreached(_ id: String? = nil) -> Bool {
+        guard book.images.values.contains(where: { $0.songsState == .unreached && (id == nil || $0.entryId == id) }) else { return false }
+        return mutate { $0.retryUnreached(id) }
     }
 
     func recheckImage(_ id: String) { mutate { $0.recheckImage(id) } }
