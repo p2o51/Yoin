@@ -1,10 +1,13 @@
 package com.gpo.yoin.ui.settings
 
+import com.gpo.yoin.ui.component.FadeOver
 import com.gpo.yoin.ui.component.SystemBarIconsOverride
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -202,24 +205,9 @@ private enum class CornerExample(val label: Int) {
 private fun CornerExamples(radius: Float, playing: Boolean) {
     val haptics = rememberYoinHaptics()
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
-    var index by remember { mutableIntStateOf(0) }
     var turn by remember { mutableIntStateOf(0) }
-    val progress = remember { Animatable(0f) }
     val moveSpec = YoinMotion.slowSpatialSpec<Float>()
-    LaunchedEffect(index, turn, playing, reduced) {
-        if (reduced || !playing) {
-            progress.snapTo(if (reduced) 0.6f else 0f)
-            return@LaunchedEffect
-        }
-        progress.snapTo(0f)
-        delay(400)
-        progress.animateTo(1f, moveSpec)
-        delay(900)
-        progress.animateTo(0f, moveSpec)
-        delay(300)
-        index = (index + 1) % CornerExample.entries.size
-    }
-    val example = CornerExample.entries[index]
+    val example = CornerExample.entries[turn % CornerExample.entries.size]
     val window = currentWindowDpSize()
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         BoxWithConstraints(modifier = Modifier.weight(1f, fill = false)) {
@@ -238,19 +226,48 @@ private fun CornerExamples(radius: Float, playing: Boolean) {
                     .handPointer()
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                         haptics.performClick()
-                        index = (index + 1) % CornerExample.entries.size
                         turn++
                     },
             ) {
-                ExampleScene(example = example, progress = { progress.value }, corner = corner)
+                // The next example comes over the one before; each plays its own move, and one that is left stops
+                // where it is.
+                FadeOver(
+                    target = turn,
+                    animate = playing,
+                    modifier = Modifier.fillMaxSize(),
+                ) { shown ->
+                    val progress = remember { Animatable(if (reduced) 0.6f else 0f) }
+                    val current = shown == turn
+                    LaunchedEffect(current, playing, reduced) {
+                        if (!current) return@LaunchedEffect
+                        if (reduced || !playing) {
+                            progress.snapTo(if (reduced) 0.6f else 0f)
+                            return@LaunchedEffect
+                        }
+                        progress.snapTo(0f)
+                        delay(400)
+                        progress.animateTo(1f, moveSpec)
+                        delay(900)
+                        progress.animateTo(0f, moveSpec)
+                        delay(300)
+                        turn++
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        ExampleScene(
+                            example = CornerExample.entries[shown % CornerExample.entries.size],
+                            progress = { progress.value },
+                            corner = corner,
+                        )
+                    }
+                }
             }
         }
         AnimatedContent(
             targetState = example,
             transitionSpec = {
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                if (reduced) YoinMotion.fillInPlace(reduced = true) else YoinMotion.outThenIn(ExampleLabelMillis)
             },
+            contentAlignment = Alignment.Center,
             label = "cornerExample",
         ) { shown ->
             Text(
@@ -260,18 +277,31 @@ private fun CornerExamples(radius: Float, playing: Boolean) {
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CornerExample.entries.forEach { e ->
-                Box(
-                    modifier = Modifier
-                        .size(width = if (e == example) 16.dp else 6.dp, height = 6.dp)
-                        .clip(CircleShape)
-                        .background(
-                            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = if (e == example) 0.9f else 0.3f),
-                        ),
-                )
-            }
+            CornerExample.entries.forEach { e -> ExampleDot(current = e == example, reduced = reduced) }
         }
     }
+}
+
+private const val ExampleLabelMillis = 200
+
+@Composable
+private fun ExampleDot(current: Boolean, reduced: Boolean) {
+    val width by animateDpAsState(
+        targetValue = if (current) 16.dp else 6.dp,
+        animationSpec = if (reduced) snap() else YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
+        label = "exampleDotWidth",
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (current) 0.9f else 0.3f,
+        animationSpec = if (reduced) snap() else YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard),
+        label = "exampleDotAlpha",
+    )
+    Box(
+        modifier = Modifier
+            .size(width = width, height = 6.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = alpha)),
+    )
 }
 
 /** One example: a quiet page underneath, and the page that moves, wearing [corner]. */
