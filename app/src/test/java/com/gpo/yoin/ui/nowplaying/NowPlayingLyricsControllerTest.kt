@@ -20,6 +20,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -221,6 +222,101 @@ class NowPlayingLyricsControllerTest {
             cancelAndIgnoreRemainingEvents()
         }
         coVerify(exactly = 1) { repository.getLoadedLyrics(songB.id, any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun should_offerTheOriginal_when_theLoadedLyricsAreAPick() = runTest {
+        coEvery { repository.getLoadedLyrics(songA.id, any(), any(), any(), any(), any()) } returns
+            YoinRepository.LoadedLyrics(synced("picked"), "netease", "n1", userChosen = true)
+        coEvery { repository.getLoadedLyrics(songB.id, any(), any(), any(), any(), any()) } returns
+            YoinRepository.LoadedLyrics(synced("automatic"), "qq", "b")
+        coEvery { repository.searchLyricsProviderSections(any()) } returns Result.success(emptyList())
+        val controller = controller()
+
+        controller.onSongChanged(songA.id, songA)
+        controller.openLyricsSearch()
+        assertTrue(controller.lyricsSearchState.value.canRestoreOriginal)
+
+        playbackState.value = PlaybackState(currentTrack = songB)
+        currentSongId.value = songB.id
+        controller.onSongChanged(songB.id, songB)
+        controller.openLyricsSearch()
+        assertFalse(controller.lyricsSearchState.value.canRestoreOriginal)
+    }
+
+    @Test
+    fun should_goBackToTheOriginal_when_aPickIsRestored() = runTest {
+        coEvery { repository.getLoadedLyrics(songA.id, any(), any(), any(), any(), any()) } returns
+            YoinRepository.LoadedLyrics(synced("original"), "qq", "a")
+        coEvery { repository.searchLyricsProviderSections(any()) } returns Result.success(emptyList())
+        coEvery { repository.applyLyricsSearchResult(songA.id, "netease", "n1") } returns
+            Result.success(YoinRepository.LyricsApplyResult(synced("picked"), "netease", "n1"))
+        coEvery { repository.restoreOriginalLyrics(songA.id, any(), any(), any(), any()) } returns
+            Result.success(YoinRepository.LoadedLyrics(synced("original"), "qq", "a"))
+        val controller = controller()
+        controller.onSongChanged(songA.id, songA)
+        controller.openLyricsSearch()
+        assertFalse(controller.lyricsSearchState.value.canRestoreOriginal)
+        controller.applyLyricsSearchResult(LyricsSearchResultUi("netease", "n1", "Harbour Lights", "Night Band"))
+        advanceUntilIdle()
+
+        controller.openLyricsSearch()
+        advanceUntilIdle()
+        assertTrue(controller.lyricsSearchState.value.canRestoreOriginal)
+        controller.restoreOriginalLyrics()
+        assertTrue(controller.lyricsSearchState.value.restoringOriginal)
+        advanceUntilIdle()
+
+        assertEquals(listOf("original"), controller.uiState.first().lyrics.map { it.text })
+        assertNull(controller.uiState.first().actionInFlight)
+        assertFalse(controller.lyricsSearchState.value.isOpen)
+        controller.openLyricsSearch()
+        assertFalse(controller.lyricsSearchState.value.canRestoreOriginal)
+        assertEquals(UiText.Res(R.string.np_msg_lyrics_original_restored), messages.last())
+    }
+
+    @Test
+    fun should_keepThePickAndTheWayBack_when_theOriginalIsNotFound() = runTest {
+        coEvery { repository.getLoadedLyrics(songA.id, any(), any(), any(), any(), any()) } returns
+            YoinRepository.LoadedLyrics(synced("picked"), "manual", null, userChosen = true)
+        coEvery { repository.searchLyricsProviderSections(any()) } returns Result.success(emptyList())
+        coEvery { repository.restoreOriginalLyrics(songA.id, any(), any(), any(), any()) } returns
+            Result.failure(NoSuchElementException("No lyrics found"))
+        val controller = controller()
+        controller.onSongChanged(songA.id, songA)
+        controller.openLyricsSearch()
+        advanceUntilIdle()
+
+        controller.restoreOriginalLyrics()
+        advanceUntilIdle()
+
+        val state = controller.lyricsSearchState.value
+        assertTrue(state.isOpen)
+        assertTrue(state.canRestoreOriginal)
+        assertNull(state.applyingCandidateKey)
+        assertEquals(UiText.Res(R.string.np_lyrics_none_found), state.errorMessage)
+        assertEquals(listOf("picked"), controller.uiState.first().lyrics.map { it.text })
+        assertNull(controller.uiState.first().actionInFlight)
+    }
+
+    @Test
+    fun should_ignoreTheRestoredOriginal_when_theSongChangedMeanwhile() = runTest {
+        val gate = CompletableDeferred<Result<YoinRepository.LoadedLyrics>>()
+        coEvery { repository.restoreOriginalLyrics(songA.id, any(), any(), any(), any()) } coAnswers { gate.await() }
+        coEvery { repository.getLoadedLyrics(songB.id, any(), any(), any(), any(), any()) } returns
+            YoinRepository.LoadedLyrics(synced("song b line"), "qq", "b")
+        val controller = controller()
+        controller.restoreOriginalLyrics()
+        runCurrent()
+
+        playbackState.value = PlaybackState(currentTrack = songB)
+        currentSongId.value = songB.id
+        controller.onSongChanged(songB.id, songB)
+        gate.complete(Result.success(YoinRepository.LoadedLyrics(synced("song a line"), "qq", "a")))
+        advanceUntilIdle()
+
+        assertEquals(listOf("song b line"), controller.uiState.first().lyrics.map { it.text })
+        assertTrue(messages.isEmpty())
     }
 
     private fun controller() = NowPlayingLyricsController(

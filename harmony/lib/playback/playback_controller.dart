@@ -64,13 +64,38 @@ final class PlaybackFailed extends PlaybackNotice {
   final PlaybackErrorKind kind;
 }
 
+/// Optional leading score cookie badge for a [TextNotice] snackbar (D8:
+/// rating confirmation renders the score badge beside the track title, with
+/// [semanticsLabel] read aloud for accessibility).
+@immutable
+final class SnackbarScoreBadge {
+  const SnackbarScoreBadge({required this.score, required this.semanticsLabel});
+
+  final double score;
+  final String semanticsLabel;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SnackbarScoreBadge && other.score == score && other.semanticsLabel == semanticsLabel;
+
+  @override
+  int get hashCode => Object.hash(score, semanticsLabel);
+}
+
 /// Copy already written by the caller (the song sheet's confirmations and
 /// failures shown over Now Playing), routed to the shell's snackbar. With
 /// [actionLabel], the snackbar carries that text button (Android's
 /// showSnackbar actionLabel) and runs [onAction] when it is pressed; [long]
 /// keeps it up 10 s instead of 4 (SnackbarDuration.Long).
 final class TextNotice extends PlaybackNotice {
-  const TextNotice(this.text, {this.actionLabel, this.onAction, this.long = false, this.duration});
+  const TextNotice(
+    this.text, {
+    this.actionLabel,
+    this.onAction,
+    this.long = false,
+    this.duration,
+    this.scoreBadge,
+  });
   final String text;
   final String? actionLabel;
   final VoidCallback? onAction;
@@ -78,6 +103,9 @@ final class TextNotice extends PlaybackNotice {
 
   /// How long it stays, over [long] (the desktop bar's 5 s Undo).
   final Duration? duration;
+
+  /// Optional leading score cookie badge (D8 desktop rating snackbar).
+  final SnackbarScoreBadge? scoreBadge;
 }
 
 /// One queue entry on the Dart side, parallel to the native queue.
@@ -165,8 +193,23 @@ class PlaybackController extends Notifier<NowPlayingState> {
   Stream<PlaybackNotice> get notices => _notices.stream;
 
   /// Shows [text] on the shell's snackbar (above Now Playing too).
-  void showMessage(String text, {String? actionLabel, VoidCallback? onAction, bool long = false, Duration? duration}) =>
-      _notices.add(TextNotice(text, actionLabel: actionLabel, onAction: onAction, long: long, duration: duration));
+  void showMessage(
+    String text, {
+    String? actionLabel,
+    VoidCallback? onAction,
+    bool long = false,
+    Duration? duration,
+    SnackbarScoreBadge? scoreBadge,
+  }) => _notices.add(
+    TextNotice(
+      text,
+      actionLabel: actionLabel,
+      onAction: onAction,
+      long: long,
+      duration: duration,
+      scoreBadge: scoreBadge,
+    ),
+  );
 
   @override
   NowPlayingState build() {

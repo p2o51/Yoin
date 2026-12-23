@@ -64,7 +64,7 @@ class ComponentStrings {
 
   /// cmp_playlist_song_count (plurals).
   String playlistSongCount(int n) => zh ? '$n 首' : (n == 1 ? '$n song' : '$n songs');
-  String couldntCreate(String name) => zh ? '无法创建“$name”' : 'Couldn\'t create "$name"'; // np_msg_couldnt_create
+  String couldntCreate(String name) => zh ? '无法创建「$name」' : 'Couldn\'t create "$name"'; // np_msg_couldnt_create
 
   // Add to playlist's Saved in sheet (YOI-49; strings_component.xml, strings_nowplaying.xml).
   String get playlistSavedIn => zh ? '已收进' : 'Saved in'; // cmp_playlist_saved_in
@@ -81,7 +81,7 @@ class ComponentStrings {
   String get playlistNone => zh ? '还没有可以添加的播放列表' : 'No playlists you can add to yet'; // cmp_playlist_none
   String get playlistLoadFailed => zh ? '读取播放列表失败' : "Couldn't load playlists"; // cmp_playlist_load_failed
   String playlistNoMatch(String query) =>
-      zh ? '没有叫“$query”的播放列表。' : 'No playlist called “$query”.'; // cmp_playlist_no_match
+      zh ? '没有叫「$query」的播放列表。' : 'No playlist called “$query”.'; // cmp_playlist_no_match
   String get playlistNewPending => zh ? '新建，完成时创建' : 'New, made when you’re done'; // cmp_playlist_new_pending
   String get playlistPendingChange => zh ? '完成时生效' : 'Changes when you’re done'; // cmp_playlist_pending_change
   String get playlistUpdatedToday => zh ? '今天更新' : 'Updated today'; // cmp_playlist_updated_today
@@ -126,9 +126,9 @@ class ComponentStrings {
 
   // Library: New playlist (strings_library.xml).
   String get libraryPlaylistFab => zh ? '新建播放列表' : 'New playlist'; // library_playlist_fab
-  String libraryPlaylistCreated(String name) => zh ? '已创建“$name”' : 'Created "$name"'; // library_playlist_created
+  String libraryPlaylistCreated(String name) => zh ? '已创建「$name」' : 'Created "$name"'; // library_playlist_created
   String libraryPlaylistCreateFailed(String name) =>
-      zh ? '无法创建“$name”' : 'Couldn\'t create "$name"'; // library_playlist_create_failed
+      zh ? '无法创建「$name」' : 'Couldn\'t create "$name"'; // library_playlist_create_failed
 
   // Playlist page: rename and delete (strings_detail.xml).
   String get playlistRename => zh ? '重命名' : 'Rename'; // detail_playlist_rename
@@ -141,7 +141,7 @@ class ComponentStrings {
   String get playlistErrorRename => zh ? '无法重命名播放列表' : "Couldn't rename playlist"; // detail_playlist_error_rename
   String get playlistDeleteTitle => zh ? '删除播放列表？' : 'Delete playlist?'; // detail_playlist_delete_title
   String playlistDeleteBody(String name) =>
-      zh ? '“$name”将从你的资料库中移除。' : '"$name" will be removed from your library.'; // detail_playlist_delete_body
+      zh ? '「$name」将从你的资料库中移除。' : '"$name" will be removed from your library.'; // detail_playlist_delete_body
   String get playlistDelete => zh ? '删除' : 'Delete'; // detail_playlist_delete
   String get playlistCancelDelete => zh ? '取消' : 'Cancel'; // detail_playlist_cancel_delete
   String get playlistDeleted => zh ? '已删除播放列表' : 'Playlist deleted'; // detail_playlist_deleted

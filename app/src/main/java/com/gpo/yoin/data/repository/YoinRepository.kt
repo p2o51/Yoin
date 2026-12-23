@@ -260,7 +260,14 @@ class YoinRepository(
     )
 
     data class LyricsApplyResult(val lyrics: Lyrics, val providerName: String, val providerSongId: String?)
-    data class LoadedLyrics(val lyrics: Lyrics, val providerName: String?, val providerSongId: String?)
+
+    /** [userChosen]: the user's own pick for the track, not what it gets on its own. */
+    data class LoadedLyrics(
+        val lyrics: Lyrics,
+        val providerName: String?,
+        val providerSongId: String?,
+        val userChosen: Boolean = false,
+    )
 
     data class LyricsSearchCandidate(
         val providerName: String,
@@ -695,6 +702,14 @@ class YoinRepository(
 
     suspend fun applyLyrics(trackId: MediaId, rawLrc: String): Result<LyricsApplyResult> =
         lyricsRepository.applyLyrics(trackId, rawLrc)
+
+    suspend fun restoreOriginalLyrics(
+        trackId: MediaId,
+        title: String?,
+        artist: String?,
+        durationMs: Long? = null,
+        album: String? = null,
+    ): Result<LoadedLyrics> = lyricsRepository.restoreOriginalLyrics(trackId, title, artist, durationMs, album)
 
     suspend fun translateLyrics(
         trackId: MediaId,

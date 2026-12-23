@@ -737,6 +737,7 @@ fun NowPlayingOverlayHost(
                         onLyricsSearchQueryChange = viewModel::updateLyricsSearchQuery,
                         onSearchLyrics = viewModel::searchLyrics,
                         onApplyLyricsSearchResult = viewModel::applyLyricsSearchResult,
+                        onRestoreOriginalLyrics = viewModel::restoreOriginalLyrics,
                         onDismissLyricsSearch = viewModel::dismissLyricsSearch,
                         onTranslateLyrics = viewModel::translateLyrics,
                         onApplyLyrics = viewModel::applyLyrics,
