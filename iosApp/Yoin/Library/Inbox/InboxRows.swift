@@ -367,6 +367,13 @@ struct InboxRowUI: Hashable, Sendable, Identifiable {
 enum InboxCovers {
     static func palette(_ entry: InboxEntry, store: LibraryStore, activeId: String?) -> CoverPalette {
         if let demo = InboxDemo.palette(entry) { return demo }
+        var palette = cover(entry, store: store, activeId: activeId)
+        // A playlist with no artwork: its letter cover (Android's Inbox rows).
+        if entry.kind == .playlist { palette.letterName = InboxCopy.title(entry) }
+        return palette
+    }
+
+    private static func cover(_ entry: InboxEntry, store: LibraryStore, activeId: String?) -> CoverPalette {
         // A file shared in keeps its embedded cover beside its copy (`InboxAudioFiles.resolve`).
         if let url = InboxAudioFiles.resolve(entry.artworkUrl) { return AppleMusicMapping.palette(url, key: entry.id) }
         if let key = entry.coverKey, entry.coverProfileId == activeId, store.client != nil {

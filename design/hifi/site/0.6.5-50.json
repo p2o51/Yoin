@@ -1,0 +1,13 @@
+{
+  "about": "Changelog figure for Yoin 0.6.5 (Android 50) on yoin-site (public/changelog.html, section v0-6-5-android-50). '-was' = the same screen before it, for the figure's Before view.",
+  "out": "../../../../yoin-site/public/media/changelog/0.6.5-50",
+  "defaults": { "frame": "phone", "bezel": "none", "scale": 1.5, "format": "webp", "catalog": "real" },
+  "themes": ["light", "dark"],
+  "langs": ["en", "zh"],
+  "exports": [
+    { "name": "library-tabs", "page": "library", "state": "view=albums&ver=51" },
+    { "name": "library-tabs-was", "page": "library", "state": "view=albums&ver=49" },
+    { "name": "album-share", "page": "album", "state": "page=scrapbook" },
+    { "name": "album-share-was", "page": "album", "state": "page=scrapbook&share=none" }
+  ]
+}

@@ -187,6 +187,27 @@ class MemoriesDeckCoordinator(
         }
     }
 
+    /**
+     * [deck] as the account now in use reads it, right after a switch away from [leftProfileId]: the same cards,
+     * each saying whose it is from here. Nothing is re-read ([refreshDeck] does that next). Null when a card's
+     * account can't be named any more (removed, signed out), so the deck can't be kept.
+     */
+    internal suspend fun restampDeck(
+        deck: List<MemoryEntry>,
+        leftProfileId: String?,
+        activeProfileId: String?,
+    ): List<MemoryEntry>? {
+        val others = listOtherSources().associate { source -> source.profile.id to source.profile }
+        return deck.map { memory ->
+            val owner = memory.otherProfile?.id ?: leftProfileId
+            if (owner == activeProfileId) {
+                memory.copy(otherProfile = null)
+            } else {
+                memory.copy(otherProfile = others[owner] ?: return null)
+            }
+        }
+    }
+
     fun invalidate() {
         candidateAlbums = null
         candidatesFinal = false
@@ -206,15 +227,16 @@ class MemoriesDeckCoordinator(
         return loaded
     }
 
+    private suspend fun listOtherSources(): List<MemoryProfileSource> = try {
+        otherProfiles?.list().orEmpty()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        emptyList()
+    }
+
     private suspend fun otherProfileCandidates(): List<AlbumMemoryCandidate> {
-        val directory = otherProfiles ?: return emptyList()
-        val sources = try {
-            directory.list()
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (_: Exception) {
-            emptyList()
-        }
+        val sources = listOtherSources()
         otherSources = sources.associateBy { source -> source.profile.id }
         return coroutineScope {
             sources

@@ -14,6 +14,8 @@ interface CardItem {
   title: string;
   subtitle: string;
   image: string;
+  letter: string;
+  tone: number;
 }
 
 interface CardHero {
@@ -35,16 +37,20 @@ interface CardGlyphs {
   pauseDark: string;
   nextLight: string;
   nextDark: string;
+  playlistLight: string;
+  playlistDark: string;
 }
 
 const EMPTY_HERO: CardHero = {
   state: 'resume', title: '', subtitle: '', from: '', entity: '', id: '', canSkip: false, image: '', albumImage: ''
 };
-const EMPTY_GLYPHS: CardGlyphs = { playLight: '', playDark: '', pauseLight: '', pauseDark: '', nextLight: '', nextDark: '' };
+const EMPTY_GLYPHS: CardGlyphs = {
+  playLight: '', playDark: '', pauseLight: '', pauseDark: '', nextLight: '', nextDark: '', playlistLight: '', playlistDark: ''
+};
 
 /** The preview's recent strip: placeholder covers. */
 const SAMPLE_ITEMS: CardItem[] = [0, 1, 2, 3, 4].map((i: number): CardItem => {
-  const item: CardItem = { entity: 'album', id: `sample${i}`, title: '', subtitle: '', image: '' };
+  const item: CardItem = { entity: 'album', id: `sample${i}`, title: '', subtitle: '', image: '', letter: '', tone: -1 };
   return item;
 });
 
@@ -124,6 +130,44 @@ struct PlayCard {
         .borderRadius(radius)
         .backgroundColor($r('app.color.card_placeholder'))
     }
+  }
+
+  /**
+   * A recent item's cover, [size] vp: a playlist with no artwork wears its letter cover, as in the app (Dart
+   * LetterCover, Android WidgetCover): its letter at half the side on one of the theme's containers, or the
+   * playlist symbol when its name has none.
+   */
+  @Builder
+  ItemCover(item: CardItem, size: number) {
+    if (item.image.length > 0 || item.tone < 0) {
+      this.Cover(item.image, 4)
+    } else {
+      Stack() {
+        if (item.letter.length > 0) {
+          Text(item.letter)
+            .fontSize(`${size * 0.5}vp`)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.letterInk(item.tone))
+            .maxLines(1)
+        } else {
+          this.Glyph(this.glyphs.playlistLight, this.glyphs.playlistDark, '42%', '')
+        }
+      }
+      .width('100%')
+      .height('100%')
+      .borderRadius(4)
+      .backgroundColor(this.letterFace(item.tone))
+    }
+  }
+
+  /** LetterCoverColors' face: primaryContainer, tertiaryContainer, else secondaryContainer. */
+  private letterFace(tone: number): Resource {
+    return tone === 1 ? $r('app.color.card_backdrop_1') : (tone === 2 ? $r('app.color.card_pill') : $r('app.color.card_shelf'));
+  }
+
+  private letterInk(tone: number): Resource {
+    return tone === 1 ? $r('app.color.card_on_backdrop_1') :
+      (tone === 2 ? $r('app.color.card_on_pill') : $r('app.color.card_on_shelf'));
   }
 
   /** A theme's glyph pair, [pct] of the box; [fallback] (a plain symbol) before Yoin drew them (the preview). */
@@ -330,12 +374,12 @@ struct PlayCard {
       Row() {
         ForEach((this.sample ? SAMPLE_ITEMS : this.items).slice(0, 5), (item: CardItem) => {
           Stack() {
-            this.Cover(item.image, 4)
+            this.ItemCover(item, 48)
           }
           .width(48)
           .height(48)
           .onClick(() => this.open(item.entity, item.id))
-        }, (item: CardItem) => `${item.id}|${item.image}`)
+        }, (item: CardItem) => `${item.id}|${item.image}|${item.letter}`)
       }
       .width('100%')
       .layoutWeight(1)
@@ -351,7 +395,7 @@ struct PlayCard {
   Recent(item: CardItem) {
     Row() {
       Stack() {
-        this.Cover(item.image, 4)
+        this.ItemCover(item, 50)
       }
       .width(50)
       .height(50)
@@ -419,7 +463,7 @@ struct PlayCard {
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
           ForEach(this.items.slice(0, 4), (item: CardItem) => {
             this.Recent(item)
-          }, (item: CardItem) => `${item.id}|${item.image}`)
+          }, (item: CardItem) => `${item.id}|${item.image}|${item.letter}`)
         }
         .width('100%')
       }

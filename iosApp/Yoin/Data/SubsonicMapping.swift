@@ -54,10 +54,11 @@ struct SubsonicMapping {
                 Color(hue: h, saturation: 0.2, brightness: 0.3))
     }
 
-    func palette(coverId: String?) -> CoverPalette {
+    /// [letterName]: a playlist's name, for its letter cover (`LetterCover`).
+    func palette(coverId: String?, letterName: String? = nil) -> CoverPalette {
         let ref = coverId.flatMap(coverURL).map(CoverRef.init(url:))
         let (a, b, c) = Self.placeholder(ref?.key ?? coverId ?? "")
-        return CoverPalette(a: a, b: b, c: c, cover: ref)
+        return CoverPalette(a: a, b: b, c: c, cover: ref, letterName: letterName)
     }
 
     // MARK: Entities
@@ -148,7 +149,7 @@ struct SubsonicMapping {
     func playlistItem(_ p: PlaylistSummary) -> LibraryItem {
         let n = Self.int(p.songCount) ?? 0
         return LibraryItem(id: MediaId(provider: p.ref.provider, rawId: p.id), kind: .playlist, title: p.name,
-                           subtitle: String(localized: "Playlist · \(n) songs"), palette: palette(coverId: p.coverArtId), count: n,
+                           subtitle: String(localized: "Playlist · \(n) songs"), palette: palette(coverId: p.coverArtId, letterName: p.name), count: n,
                            owner: p.owner, ownedByMe: p.ownedByMe?.boolValue,
                            addedAt: p.created.flatMap { $0.isEmpty ? nil : $0 })
     }
@@ -160,7 +161,7 @@ struct SubsonicMapping {
                             owner: p.owner ?? "",
                             isPublic: p.isPublic?.boolValue,
                             description: comment?.isEmpty == false ? comment : nil,
-                            palette: palette(coverId: p.coverArtId),
+                            palette: palette(coverId: p.coverArtId, letterName: p.name),
                             entries: d.entries.enumerated().map { i, s in entry(s, index: i) },
                             ownedByMe: p.ownedByMe?.boolValue, canWrite: p.canWrite)
     }

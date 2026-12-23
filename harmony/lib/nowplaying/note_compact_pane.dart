@@ -40,7 +40,7 @@ class _NoteCompactPaneState extends State<NoteCompactPane> with TickerProviderSt
   void initState() {
     super.initState();
     _glide = AnimationController.unbounded(vsync: this)..addListener(_onGlide);
-    _lit = currentAnchoredNoteId(_sorted, widget.clock.positionMs());
+    _lit = currentAnchoredNoteId(_sorted, widget.clock.shownPositionMs());
     widget.clock.addListener(_onTick);
   }
 
@@ -53,7 +53,7 @@ class _NoteCompactPaneState extends State<NoteCompactPane> with TickerProviderSt
     }
     if (!identical(oldWidget.notes, widget.notes)) {
       _sorted = sortNotes(widget.notes, NoteSortMode.timeline);
-      _lit = currentAnchoredNoteId(_sorted, widget.clock.positionMs());
+      _lit = currentAnchoredNoteId(_sorted, widget.clock.shownPositionMs());
       WidgetsBinding.instance.addPostFrameCallback((_) => _seat(animate: true));
     }
   }
@@ -67,7 +67,7 @@ class _NoteCompactPaneState extends State<NoteCompactPane> with TickerProviderSt
   }
 
   void _onTick() {
-    final next = currentAnchoredNoteId(_sorted, widget.clock.positionMs());
+    final next = currentAnchoredNoteId(_sorted, widget.clock.shownPositionMs());
     if (next == _lit) return;
     setState(() => _lit = next);
     WidgetsBinding.instance.addPostFrameCallback((_) => _seat(animate: true));

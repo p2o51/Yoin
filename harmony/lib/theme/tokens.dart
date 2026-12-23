@@ -824,6 +824,13 @@ abstract final class MetaLineTokens {
 
   /// A Stat's unit (and a muted group) at this alpha of the ink.
   static const double mutedAlpha = 0.6;
+
+  /// Sharing a line (MetaOverflow.share), the narrowest a later group is drawn before it drops (MetaShareMinWidth).
+  static const double shareMinWidth = 40;
+
+  /// The first text group's part of a shared line, against each later one's (ShareLeadWeight / ShareTrailWeight).
+  static const int shareLeadWeight = 3;
+  static const int shareTrailWeight = 2;
 }
 
 /// An album's version tag after its name (component/AlbumVersionTitle.kt).
@@ -1874,11 +1881,6 @@ abstract final class NowPlayingFocusTokens {
 
   /// The held last line widens by this much at the outro's peak.
   static const double lastLineStretchMax = 0.08;
-
-  /// Next-song lyrics prefetch: wait, then retry this many times, backing off.
-  static const int upNextPrefetchDelayMs = 4000;
-  static const int upNextPrefetchRetries = 2;
-  static const int upNextPrefetchRetryMs = 15000;
 }
 
 /// Now Playing's focus effects (LyricHalftone.kt, NowPlayingSpine.kt,
@@ -3182,6 +3184,29 @@ abstract final class ArtworkTokens {
 
   /// The type icon a missing or failed cover shows.
   static const double fallbackIcon = 24;
+}
+
+/// The cover a playlist without artwork wears (YoinTokens.LetterCover; ui/component/letter_cover.dart): its name's
+/// first letter or digit on a face in one of the theme's container colours. Tone 0 is the empty name's face
+/// (secondaryContainer); tones 1–3 are primary / tertiary / secondary container faces, each with its own container
+/// under a playlist's Ghostish backdrop (LetterCoverColors).
+abstract final class LetterCoverTokens {
+  /// The letter's size, a share of the face's side.
+  static const double letterFraction = 0.5;
+
+  /// The kind glyph's size on a face with no letter (an empty name, or one of emoji only).
+  static const double glyphFraction = 0.42;
+
+  /// How many tones a letter picks from (tone 0, no letter, aside).
+  static const int tones = 3;
+
+  /// The tone of a cover whose letter is [letter] (the name's first letter or digit, title case): 0 for none, else
+  /// 1..[tones] by its lowercase first code unit, so every platform picks the same, and neighbouring letters
+  /// (a, b, c) take different tones.
+  static int tone(String letter) {
+    final lower = letter.toLowerCase();
+    return lower.isEmpty ? 0 : 1 + lower.codeUnitAt(0) % tones;
+  }
 }
 
 /// Home edit mode's press, lift and drag (Android ui/home/edit HomeEditTokens.kt

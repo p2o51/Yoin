@@ -321,8 +321,11 @@ data class PlaylistSummary(
     val owner: String?,
     val isPublic: Boolean?,
     val comment: String?,
-    /** `coverArt ?: id` (Navidrome serves playlist art by playlist id). */
-    val coverArtId: String,
+    /**
+     * `coverArt ?: id` (Navidrome serves playlist art by playlist id). Null for a playlist with no songs: its
+     * getCoverArt answers with a stock placeholder, so it wears its letter cover (Android SubsonicMappers.kt).
+     */
+    val coverArtId: String?,
     val songCount: Int?,
     val durationSec: Int?,
     val created: String?,

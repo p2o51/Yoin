@@ -84,8 +84,12 @@ enum HomeOtherAccounts {
                 ? profiles.signIn(p.id).map { SubsonicMapping(client: SubsonicClient(baseUrl: $0.baseUrl, username: $0.username, password: $0.password)) }
                 : nil
             let group = frequent(history.activities, scope: scope, provider: account.provider, since: since).map { r in
-                let palette = mapping?.palette(coverId: r.coverKey ?? r.entityId)
+                // A playlist with no cover key had none: not its id's (Subsonic answers with a stock picture for an
+                // empty one), its letter cover.
+                let isPlaylist = r.entity == .playlist
+                var palette = mapping?.palette(coverId: r.coverKey ?? (isPlaylist ? nil : r.entityId))
                     ?? AppleMusicMapping.palette(r.coverKey.flatMap(URL.init(string:)), key: r.entityId)
+                if isPlaylist { palette.letterName = r.title }
                 return OtherAccountItem(profileId: p.id, profileName: p.title, service: p.service, provider: account.provider,
                                         entity: r.entity, entityId: r.entityId, title: r.title, subtitle: r.subtitle,
                                         palette: palette)

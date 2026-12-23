@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart';
@@ -12,6 +13,13 @@ const int waveClockPeriodMs = 3000;
 
 /// The clock notifies at most this often (~30 Hz; spec item 16).
 const int playbackClockStepMs = 33;
+
+/// A released scrub's time is shown until the player is this close to it (ms)…
+/// (Android NowPlayingTransportSignal ScrubLandedMs)
+const int scrubLandedMs = 900;
+
+/// …or for at most this long (ms; a seek the player refused). Android ScrubHoldMaxMs.
+const int scrubHoldMaxMs = 2500;
 
 /// Where the drawn playhead is anchored: [positionMs] of song at [atMs] wall time.
 @immutable
@@ -81,6 +89,7 @@ class PlayheadClock extends ChangeNotifier {
   int _lastNotifyMs = 0;
   bool _foreground = true;
   int _listeners = 0;
+  bool _disposed = false;
   AppLifecycleListener? _lifecycle;
 
   Playhead get sample => _sample;
@@ -105,13 +114,72 @@ class PlayheadClock extends ChangeNotifier {
     return (positionMs(nowMs) / d).clamp(0.0, 1.0);
   }
 
+  // ── The wave bar's scrub (YOI-70) ──
+  int? _scrubMs;
+  bool _scrubReleased = false;
+  Timer? _scrubHold;
+
+  /// A finger drags the wave bar: Now Playing shows the song at [ms] before any seek (its lyrics,
+  /// notes and times read [shownPositionMs]). Null: the finger lifted without a seek, or is on the
+  /// return mark. The bar also clears its own preview a moment after a release; a seek still landing
+  /// keeps its hold then ([scrubReleased]).
+  void scrubPreview(int? ms) {
+    if (_disposed || (ms == null && (_scrubMs == null || _scrubReleased))) return;
+    _setScrub(ms);
+  }
+
+  /// Let go on the bar: the seek's time shows until the player gets there, so the lyrics don't flash
+  /// back to where the song was.
+  void scrubReleased(int ms) {
+    if (_disposed) return;
+    _setScrub(ms, released: true);
+  }
+
+  void _setScrub(int? ms, {bool released = false}) {
+    _scrubHold?.cancel();
+    _scrubHold = null;
+    _scrubMs = ms;
+    _scrubReleased = released;
+    if (released) {
+      if (_scrubLanded()) {
+        _scrubMs = null;
+        _scrubReleased = false;
+      } else {
+        // A paused song doesn't tick: the hold ends by itself.
+        _scrubHold = Timer(const Duration(milliseconds: scrubHoldMaxMs), () => _setScrub(null));
+      }
+    }
+    notifyListeners();
+  }
+
+  bool _scrubLanded() => (positionMs() - _scrubMs!).abs() < scrubLandedMs;
+
+  /// What Now Playing shows as the song's time: the finger's while it drags the wave bar, the seek's
+  /// until it lands, else [positionMs]. The pill and everything that acts on the song keep [positionMs].
+  int shownPositionMs([int? nowMs]) => _scrubMs ?? positionMs(nowMs);
+
+  /// [shownPositionMs] / duration, 0 when the duration is unknown.
+  double shownProgress([int? nowMs]) {
+    final d = _sample.durationMs;
+    if (d == null || d <= 0) return 0;
+    return (shownPositionMs(nowMs) / d).clamp(0.0, 1.0);
+  }
+
   /// The pill wave's phase, 2π per [waveClockPeriodMs], shared by every renderer.
   double wavePhase([int? nowMs]) => 2 * math.pi * ((nowMs ?? _now()) % waveClockPeriodMs) / waveClockPeriodMs;
 
   void update(Playhead sample) {
     final resumed = !_sample.isPlaying && sample.isPlaying;
+    final songChanged = _sample.entryId != sample.entryId;
     _sample = sample;
     _anchor = reanchor(resumed ? null : _anchor, sample, _now());
+    // The seek landed (for good: the song plays on from there), or it was another song's.
+    if (_scrubReleased && (songChanged || _scrubLanded())) {
+      _scrubHold?.cancel();
+      _scrubHold = null;
+      _scrubMs = null;
+      _scrubReleased = false;
+    }
     _syncTicker();
     notifyListeners();
   }
@@ -161,6 +229,8 @@ class PlayheadClock extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    _scrubHold?.cancel();
     _ticker?.dispose();
     _lifecycle?.dispose();
     super.dispose();

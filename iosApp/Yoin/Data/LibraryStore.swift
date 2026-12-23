@@ -1653,6 +1653,7 @@ final class LibraryStore {
         var info = PlaylistInfo(id: MediaId(provider: SpotifyMapping.provider, rawId: id),
                                 title: row?.title ?? "", owner: row?.owner ?? "Spotify", isPublic: nil,
                                 description: nil, palette: row?.palette ?? palette, entries: [])
+        info.palette.letterName = info.title
         info.tracksUnavailable = true
         info.songCount = row?.count
         info.ownedByMe = false

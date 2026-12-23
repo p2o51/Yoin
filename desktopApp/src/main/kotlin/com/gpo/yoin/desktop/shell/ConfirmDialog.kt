@@ -43,6 +43,7 @@ import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -133,7 +134,11 @@ fun ConfirmDialog(app: YoinApp, spec: ConfirmSpec, visible: Boolean, onGone: () 
                     Modifier.padding(top = 16.dp, bottom = 4.dp).fillMaxWidth().clip(YoinShapeTokens.Large).background(c.surfaceContainerHighest).padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CoverImage(spec.objectCover, Modifier.size(40.dp), YoinArtworkShapes.Thumb, requestSize = 80.dp)
+                    CoverImage(
+                        spec.objectCover, Modifier.size(40.dp), YoinArtworkShapes.Thumb, requestSize = 80.dp,
+                        fallbackIcon = if (spec.objectLetterName != null) YoinSymbols.Playlist else YoinSymbols.MusicNote,
+                        letterName = spec.objectLetterName,
+                    )
                     Column(Modifier.padding(start = 12.dp)) {
                         Text(spec.objectTitle, style = MaterialTheme.typography.titleSmall, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         spec.objectSubtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }

@@ -15,7 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/providers.dart';
 import '../data/about/album_about_repository.dart';
 import '../data/about/song_about_repository.dart';
-import '../data/lyrics/lyrics_repository.dart';
+import '../data/lyrics/lyrics_loader.dart';
 import '../data/memory/memory_store.dart';
 import '../data/model/model.dart';
 import '../playback/local_ratings.dart';
@@ -394,7 +394,7 @@ class AlbumScrapbookEditor extends Notifier<ScrapGemini> {
     try {
       final source = await ref.read(activeSourceProvider.future);
       if (source == null) return ScrapLyrics.none;
-      final loaded = await ref.read(lyricsRepositoryProvider).getLoadedLyrics(track, source);
+      final loaded = await ref.read(lyricsLoaderProvider).load(track, source);
       return _lyrics[trackId] = ScrapLyrics.of(loaded?.sheet);
     } catch (e) {
       debugPrint("YoinScrapbook: couldn't read lyrics: ${e.runtimeType}");

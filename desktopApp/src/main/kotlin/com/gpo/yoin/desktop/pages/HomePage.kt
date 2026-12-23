@@ -700,7 +700,7 @@ private fun ActivityHero(app: YoinApp, a: Activity, modifier: Modifier) {
         modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it, hover).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CellCover(it) { BackdropArtwork(it.coverUrl, it.kind, size = 92.dp) }
+        CellCover(it) { BackdropArtwork(it.coverUrl, it.kind, size = 92.dp, letterName = it.letterName) }
         Column(Modifier.padding(start = 14.dp)) {
             timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -722,7 +722,7 @@ private fun ActivityWide(app: YoinApp, a: Activity, modifier: Modifier) {
         modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it, hover).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CellCover(it) { BackdropArtwork(it.coverUrl, it.kind, size = 84.dp) }
+        CellCover(it) { BackdropArtwork(it.coverUrl, it.kind, size = 84.dp, letterName = it.letterName) }
         Column(Modifier.padding(start = 14.dp)) {
             timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -740,7 +740,7 @@ private fun ActivitySmall(app: YoinApp, a: Activity, modifier: Modifier) {
     val hover = remember { MutableInteractionSource() }
     Column(modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it, hover).padding(12.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            CellCover(it) { BackdropArtwork(it.coverUrl, it.kind, size = 48.dp) }
+            CellCover(it) { BackdropArtwork(it.coverUrl, it.kind, size = 48.dp, letterName = it.letterName) }
             Column(Modifier.padding(start = 8.dp)) {
                 Text(kindLabel(it.kind), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall)
                 timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -783,7 +783,10 @@ private fun JumpBackIn(app: YoinApp, cells: List<JumpCell>, width: Float, units:
                     Row(Modifier.width(wd).itemGestures(app, c.item, hover)) {
                         Column(Modifier.width(cell.dp)) {
                             CellCover(c.item) {
-                                BackdropArtwork(c.item.coverUrl, c.item.kind, size = px.dp, mark = if (c.score != null) MemoryMark.SOLID else null)
+                                BackdropArtwork(
+                                    c.item.coverUrl, c.item.kind, size = px.dp, mark = if (c.score != null) MemoryMark.SOLID else null,
+                                    letterName = c.item.letterName,
+                                )
                             }
                             Text(c.item.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                             Text(c.item.subtitle.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -880,7 +883,7 @@ fun Shelf(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier,
     ShelfRows(items, { it.key }, modifier, size, rows) { a ->
         val hover = remember { MutableInteractionSource() }
         Column(Modifier.width(size + 8.dp).itemGestures(app, a, hover)) {
-            CellCover(a) { BackdropArtwork(a.coverUrl, a.kind, size = size) }
+            CellCover(a) { BackdropArtwork(a.coverUrl, a.kind, size = size, letterName = a.letterName) }
             Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
             Text(
                 when {
@@ -931,7 +934,7 @@ private fun OtherAccountsShelf(app: YoinApp, picks: List<OtherAccountPick>, size
             Modifier.width(size + 8.dp).testTag(HomeTags.other(p.account.id, a.id))
                 .desktopClickable(onClickLabel = a.title) { app.launch { askToOpenOnOtherAccount(app, p) } },
         ) {
-            BackdropArtwork(a.coverUrl, a.kind, size = size)
+            BackdropArtwork(a.coverUrl, a.kind, size = size, letterName = a.letterName)
             Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
             Text(p.account.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

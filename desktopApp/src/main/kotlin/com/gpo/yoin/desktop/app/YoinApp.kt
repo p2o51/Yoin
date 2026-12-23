@@ -1328,6 +1328,7 @@ class YoinApp(
                 objectTitle = shown.title,
                 objectSubtitle = shown.songCount?.let { s(Res.string.playlist_song_count, it) },
                 objectCover = shown.coverUrl,
+                objectLetterName = shown.letterName,
                 onConfirm = { deletePlaylist(item) },
             )
         }

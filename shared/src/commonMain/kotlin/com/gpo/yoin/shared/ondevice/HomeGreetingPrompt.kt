@@ -51,12 +51,19 @@ object HomeGreetingPrompt {
         }
     }
 
-    /** Up to three distinct listening cues — one per time-of-day slot. */
+    /**
+     * Up to three distinct listening cues — one per time-of-day slot. With [nextDay] they are read the evening before
+     * the lines show: the words around them hold the next day too ("played lately", not "just played"), and a line
+     * that says "just now" or "last night" is dropped.
+     */
     data class SlotCues(
         val morning: RecentPlay? = null,
         val afternoon: RecentPlay? = null,
         val evening: RecentPlay? = null,
+        val nextDay: Boolean = false,
     ) {
+        fun forNextDay(): SlotCues = copy(nextDay = true)
+
         fun allPlays(): List<RecentPlay> = listOfNotNull(morning, afternoon, evening)
         fun hasAny(): Boolean = morning != null || afternoon != null || evening != null
 
@@ -97,10 +104,11 @@ object HomeGreetingPrompt {
     /**
      * System instruction paired with [userPrompt] for ML Kit GenAI Structured Output (`HomeGreetingSchema`).
      * Uses distinct per-slot listening cues when [hasAnyCue] is true, and everyday weekday music examples when
-     * the listener has no local listening history yet.
+     * the listener has no local listening history yet. [nextDay] as in [SlotCues].
      */
-    fun systemInstruction(hasAnyCue: Boolean, localeTag: String): String {
+    fun systemInstruction(hasAnyCue: Boolean, localeTag: String, nextDay: Boolean = false): String {
         val lang = normalizeLocale(localeTag)
+        val labels = labels(lang, nextDay)
         return if (lang == "zh") {
             if (hasAnyCue) {
                 """
@@ -111,12 +119,12 @@ object HomeGreetingPrompt {
                 2. 英文艺人名和专辑名必须保留原文，不要翻译成中文；绝对不要编造输入里没出现过的艺人或专辑。
                 示例：
                 输入：十一月 · 周五
-                早·刚听过：Perfume《LEVEL3》
-                午·这周常听：坂本龙一《Async》
-                晚·好久没放：Bill Evans《Waltz for Debby》
-                输出：{"morning":"昨晚的《LEVEL3》还没听完","afternoon":"这周一直在听坂本龙一","evening":"好久没放 Bill Evans 了"}
+                ${labels.morning}Perfume《LEVEL3》
+                ${labels.afternoon}坂本龙一《Async》
+                ${labels.evening}Bill Evans《Waltz for Debby》
+                输出：{"morning":"${if (nextDay) "早上接着听《LEVEL3》" else "昨晚的《LEVEL3》还没听完"}","afternoon":"${if (nextDay) "最近" else "这周"}一直在听坂本龙一","evening":"好久没放 Bill Evans 了"}
                 输入：十月 · 周日
-                早·刚听过：陈绮贞《华丽的冒险》
+                ${labels.morning}陈绮贞《华丽的冒险》
                 输出：{"morning":"周日早，继续听《华丽的冒险》","afternoon":"午间适合放一整张专辑","evening":"周日晚，留一首歌收尾"}
                 """.trimIndent()
             } else {
@@ -142,12 +150,12 @@ object HomeGreetingPrompt {
                 2. Keep artist and album names exact; never invent names not in the input.
                 Examples:
                 Input: November · Friday
-                Morning (just played): Perfume - LEVEL3
-                Afternoon (played often): Ryuichi Sakamoto - Async
-                Evening (a favorite from before): Bill Evans - Waltz for Debby
-                Output: {"morning":"Still spinning LEVEL3","afternoon":"Ryuichi Sakamoto all week","evening":"Been a while since Bill Evans"}
+                ${labels.morning}Perfume - LEVEL3
+                ${labels.afternoon}Ryuichi Sakamoto - Async
+                ${labels.evening}Bill Evans - Waltz for Debby
+                Output: {"morning":"${if (nextDay) "Back to" else "Still spinning"} LEVEL3","afternoon":"Ryuichi Sakamoto ${if (nextDay) "a lot lately" else "all week"}","evening":"Been a while since Bill Evans"}
                 Input: October · Sunday
-                Morning (just played): The Beatles - Abbey Road
+                ${labels.morning}The Beatles - Abbey Road
                 Output: {"morning":"Sunday starts with Abbey Road","afternoon":"Time for a full album","evening":"One last track tonight"}
                 """.trimIndent()
             } else {
@@ -166,6 +174,16 @@ object HomeGreetingPrompt {
         }
     }
 
+    /** What stands before each slot's cue, in the examples and in the input. */
+    private class CueLabels(val morning: String, val afternoon: String, val evening: String)
+
+    private fun labels(lang: String, nextDay: Boolean): CueLabels = when {
+        lang == "zh" && nextDay -> CueLabels("早·最近听过：", "午·最近常听：", "晚·好久没放：")
+        lang == "zh" -> CueLabels("早·刚听过：", "午·这周常听：", "晚·好久没放：")
+        nextDay -> CueLabels("Morning (played lately): ", "Afternoon (played often): ", "Evening (a favorite from before): ")
+        else -> CueLabels("Morning (just played): ", "Afternoon (played often): ", "Evening (a favorite from before): ")
+    }
+
     /** Compact user input paired with [systemInstruction], omitting any slot that has no cue. */
     fun userPrompt(
         cues: SlotCues,
@@ -175,6 +193,7 @@ object HomeGreetingPrompt {
         avoidRecent: Collection<String> = emptyList(),
     ): String {
         val lang = normalizeLocale(localeTag)
+        val labels = labels(lang, cues.nextDay)
         val avoid = avoidRecent.map(String::trim).filter(String::isNotEmpty).distinct().take(3)
         return if (lang == "zh") {
             buildString {
@@ -183,13 +202,13 @@ object HomeGreetingPrompt {
                 }
                 append(zhDayOfWeek(dayOfWeek))
                 cues.morning?.clean()?.let {
-                    append("\n早·刚听过：").append(formatZhPlay(it))
+                    append('\n').append(labels.morning).append(formatZhPlay(it))
                 }
                 cues.afternoon?.clean()?.let {
-                    append("\n午·这周常听：").append(formatZhPlay(it))
+                    append('\n').append(labels.afternoon).append(formatZhPlay(it))
                 }
                 cues.evening?.clean()?.let {
-                    append("\n晚·好久没放：").append(formatZhPlay(it))
+                    append('\n').append(labels.evening).append(formatZhPlay(it))
                 }
                 if (avoid.isNotEmpty()) {
                     append("\n最近用过（换种说法）：").append(avoid.joinToString(" / "))
@@ -202,13 +221,13 @@ object HomeGreetingPrompt {
                 }
                 append(enDayOfWeek(dayOfWeek))
                 cues.morning?.clean()?.let {
-                    append("\nMorning (just played): ").append(formatEnPlay(it))
+                    append('\n').append(labels.morning).append(formatEnPlay(it))
                 }
                 cues.afternoon?.clean()?.let {
-                    append("\nAfternoon (played often): ").append(formatEnPlay(it))
+                    append('\n').append(labels.afternoon).append(formatEnPlay(it))
                 }
                 cues.evening?.clean()?.let {
-                    append("\nEvening (a favorite from before): ").append(formatEnPlay(it))
+                    append('\n').append(labels.evening).append(formatEnPlay(it))
                 }
                 if (avoid.isNotEmpty()) {
                     append("\nUsed recently (vary phrasing): ").append(avoid.joinToString(" / "))
@@ -245,7 +264,7 @@ object HomeGreetingPrompt {
             "Answer with JSON only: {\"morning\":\"...\",\"afternoon\":\"...\",\"evening\":\"...\"}. No other text."
         }
         val inputLabel = if (lang == "zh") "输入：" else "Input: "
-        return systemInstruction(cues.hasAny(), lang) + "\n" + formatRule + "\n\n" +
+        return systemInstruction(cues.hasAny(), lang, cues.nextDay) + "\n" + formatRule + "\n\n" +
             inputLabel + userPrompt(cues, dayOfWeek, month, lang, avoidRecent) + "\n"
     }
 
@@ -296,6 +315,12 @@ object HomeGreetingPrompt {
         "is missing", "week top",
     )
 
+    /** True the evening a line is written, wrong the day it shows ([SlotCues.nextDay]). */
+    private val WRONG_NEXT_DAY = listOf(
+        "刚听", "刚放", "刚播", "刚刚", "刚才", "昨",
+        "just played", "just heard", "just finished", "just now", "last night", "yesterday",
+    )
+
     /** Few-shot example names that must never leak into real output unless actually in the listener's cues. */
     private val EXAMPLE_ENTITIES = listOf(
         "perfume", "level3", "坂本龙一", "ryuichi sakamoto", "async",
@@ -314,17 +339,11 @@ object HomeGreetingPrompt {
         avoidRecent: Collection<String> = emptyList(),
     ): DailyHomeGreetings? {
         if (answer.isNullOrBlank()) return null
-        val body = answer.trim()
-            .removePrefix("```json")
-            .removePrefix("```")
-            .removeSuffix("```")
-            .replace('“', '"')
-            .replace('”', '"')
-            .trim()
+        val (morning, afternoon, evening) = slotsIn(answer)
         return validateSlots(
-            morning = MORNING_RE.find(body)?.groupValues?.get(1),
-            afternoon = AFTERNOON_RE.find(body)?.groupValues?.get(1),
-            evening = EVENING_RE.find(body)?.groupValues?.get(1),
+            morning = morning,
+            afternoon = afternoon,
+            evening = evening,
             day = day,
             localeTag = localeTag,
             profileId = profileId,
@@ -333,10 +352,34 @@ object HomeGreetingPrompt {
         )
     }
 
+    /** The three raw lines (morning, afternoon, evening) in a plain-text answer; null where it has none. */
+    fun slotsIn(answer: String): List<String?> {
+        val body = answer.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .replace('“', '"')
+            .replace('”', '"')
+            .trim()
+        return listOf(MORNING_RE, AFTERNOON_RE, EVENING_RE).map { it.find(body)?.groupValues?.get(1) }
+    }
+
+    /**
+     * How many of the raw lines [slots] pass the checks of [validateSlots], kept or not (an answer with one good
+     * line can still be thrown away): for the diagnostics log.
+     */
+    fun passed(
+        slots: List<String?>,
+        localeTag: String,
+        cues: SlotCues = SlotCues(),
+        avoidRecent: Collection<String> = emptyList(),
+    ): Int = checkSlots(slots, normalizeLocale(localeTag), cues, avoidRecent).first.count { it != null }
+
     /**
      * Validates and trims three candidate slots (shared by structured output [HomeGreetingSchema] and raw-text
      * [parse]). Drops slots that fail length, script, tone, example-bleed, or 7-day repeat checks. Returns null
-     * only when fewer than two valid slots survive (or zero when 7-day dedup filtered repeats).
+     * only when fewer than two slots are fit to show, not counting repeats against the answer: a good line is kept
+     * when the others only repeat this week's (YOI-156), and nothing is left when all three do.
      */
     fun validateSlots(
         morning: String?,
@@ -349,34 +392,49 @@ object HomeGreetingPrompt {
         avoidRecent: Collection<String> = emptyList(),
     ): DailyHomeGreetings? {
         val lang = normalizeLocale(localeTag)
+        val (clean, repeats) = checkSlots(listOf(morning, afternoon, evening), lang, cues, avoidRecent)
+        val validCount = clean.count { it != null }
+        if (validCount == 0 || validCount + repeats < 2) return null
+        return DailyHomeGreetings(
+            day = day,
+            localeTag = lang,
+            profileId = profileId,
+            morning = clean[0],
+            afternoon = clean[1],
+            evening = clean[2],
+            cuesFingerprint = cues.fingerprint(),
+        )
+    }
+
+    /** Each of [slots] as it may be shown, or null; and how many were dropped only as this week's repeats. */
+    private fun checkSlots(
+        slots: List<String?>,
+        lang: String,
+        cues: SlotCues,
+        avoidRecent: Collection<String>,
+    ): Pair<List<String?>, Int> {
         val allowedNames = cues.allPlays()
             .flatMap { listOf(it.artist.lowercase(), it.album.lowercase()) }
             .filter(String::isNotEmpty)
             .toSet()
         val recentNorm = avoidRecent.mapTo(HashSet(), ::normalizePhrase)
 
+        var repeats = 0
+
         fun check(raw: String?): String? {
             val clean = sanitize(raw, lang) ?: return null
             if (leakedExampleEntity(clean, allowedNames)) return null
+            if (cues.nextDay && wrongNextDay(clean, allowedNames)) return null
             val norm = normalizePhrase(clean)
-            if (norm.isNotEmpty() && norm in recentNorm) return null
+            if (norm.isNotEmpty() && norm in recentNorm) {
+                repeats++
+                return null
+            }
             return clean
         }
 
-        val cleanMorning = check(morning)
-        val cleanAfternoon = check(afternoon)
-        val cleanEvening = check(evening)
-        val validCount = listOfNotNull(cleanMorning, cleanAfternoon, cleanEvening).size
-        if (validCount < 2) return null
-        return DailyHomeGreetings(
-            day = day,
-            localeTag = lang,
-            profileId = profileId,
-            morning = cleanMorning,
-            afternoon = cleanAfternoon,
-            evening = cleanEvening,
-            cuesFingerprint = cues.fingerprint(),
-        )
+        val clean = slots.map(::check)
+        return clean to repeats
     }
 
     /** True when [text] mentions a few-shot example artist/album that was NOT in the user's own cues. */
@@ -385,6 +443,12 @@ object HomeGreetingPrompt {
         return EXAMPLE_ENTITIES.any { entity ->
             entity in lower && allowedNamesLower.none { allowed -> entity in allowed || allowed in entity }
         }
+    }
+
+    /** True when [text] leans on tonight; a cue's own name ("Yesterday") may say what it likes. */
+    private fun wrongNextDay(text: String, allowedNamesLower: Set<String>): Boolean {
+        val lower = text.lowercase()
+        return WRONG_NEXT_DAY.any { phrase -> phrase in lower && allowedNamesLower.none { phrase in it } }
     }
 
     /** True when a middle-slot greeting says "下午"/"afternoon" and should not be shown at Noon (11:00–13:00). */

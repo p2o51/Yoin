@@ -189,9 +189,10 @@ private val YoinShareMarkPath: Path by lazy {
 }
 
 /**
- * Draws the line-drawing mark filling a square slot of [side] px at the scope's origin, in [tint], as the 22dp
- * themed icon enlarged [TideMark.GLYPH_SCALE]× filled it. The path is drawn at its final transform, so the export
- * rasterises it at its own resolution (painterResource drew it into a bitmap at the slot's size, then scaled that).
+ * Draws the line-drawing mark in a square box of [side] px at the scope's origin, in [tint]: the themed icon enlarged
+ * [TideMark.GLYPH_SCALE]× about the box's centre, so the drawing fills the box's width. The path is drawn at its final
+ * transform, so the export rasterises it at its own resolution (painterResource drew it into a bitmap at the slot's
+ * size, then scaled that).
  */
 fun DrawScope.drawYoinShareMark(side: Float, tint: Color) {
     val k = TideMark.scale(side.toDouble()).toFloat()

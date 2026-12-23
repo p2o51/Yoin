@@ -30,6 +30,7 @@ import '../platform/playback/playback_engine.dart' show PlaybackPhase;
 import '../playback/now_playing_state.dart';
 import '../playback/playback_context.dart';
 import '../playback/playback_controller.dart';
+import '../settings/account_identity.dart' show monogramOf;
 import '../shell/shell_state.dart';
 import '../theme/color_scheme.dart';
 import '../theme/theme.dart';
@@ -447,6 +448,7 @@ final class PlayCardPublisher {
               : chosen[i].title,
           subtitle: chosen[i].subtitle,
           cover: covers[i],
+          letter: chosen[i].entityType == ActivityEntityType.playlist ? monogramOf(chosen[i].title) : null,
         ),
     ];
     _coversMissing = [
@@ -649,7 +651,8 @@ final class PlayCardPublisher {
 }
 
 /// The card's keys as images, for each theme: play / pause in
-/// onTertiaryContainer (the pill, card_pill), next in onSurface (the quiet key).
+/// onTertiaryContainer (the pill, card_pill), next in onSurface (the quiet key);
+/// and the playlist symbol of a letter cover with no letter, in onSecondaryContainer (card_on_shelf).
 Future<Map<String, Uint8List>> renderCardGlyphs() async {
   final out = <String, Uint8List>{};
   for (final (theme, b) in [('Light', Brightness.light), ('Dark', Brightness.dark)]) {
@@ -657,6 +660,7 @@ Future<Map<String, Uint8List>> renderCardGlyphs() async {
     out['play$theme'] = await renderSymbolPng(YoinSymbols.playFilled, scheme.onTertiaryContainer);
     out['pause$theme'] = await renderSymbolPng(YoinSymbols.pauseFilled, scheme.onTertiaryContainer);
     out['next$theme'] = await renderSymbolPng(YoinSymbols.skipNextFilled, scheme.onSurface);
+    out['playlist$theme'] = await renderSymbolPng(YoinSymbols.playlist, scheme.onSecondaryContainer);
   }
   return out;
 }

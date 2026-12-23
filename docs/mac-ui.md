@@ -755,7 +755,8 @@ longer rows (`AppleMusicMapper.song`).
   (the projects' own license files). No Material Symbols / icons are bundled (every icon is Yoin Symbols). The Swift
   player is Yoin's own and links only Apple's frameworks. `OssCatalogTest` checks every module is named and every text
   is there.
-- **Reduce motion** (`theme/ReduceMotion.kt`, Swift `yoin_reduce_motion`): macOS's setting, read when a window comes
+- **Reduce motion** (`theme/ReduceMotion.kt`, Swift `yoin_reduce_motion`): macOS's setting (on Windows, Animation
+  effects turned off, `SPI_GETCLIENTAREAANIMATION`), read when a window comes
   forward and every 5 s, honoured where Android's reduced profile is: spatial springs settle as the effects springs of
   the same speed (no overshoot), pages, Focus, popovers, dialogs, tooltips and toasts fade without growing or rising,
   and Focus's aurora and dot waves stand still. `ReduceMotionTest`.

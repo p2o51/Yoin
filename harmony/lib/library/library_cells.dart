@@ -196,6 +196,7 @@ class _SquareCell extends StatelessWidget {
               explicit: explicit,
               kindTag: kindTag,
               pressMorph: false,
+              letterName: title,
             ),
             const SizedBox(height: LibraryTokens.coverToTitle),
             SeamFade(
@@ -288,6 +289,7 @@ class LibraryListRow extends StatelessWidget {
     super.key,
     required this.url,
     required this.fallbackIcon,
+    this.letterName,
     required this.title,
     required this.onTap,
     this.circle = false,
@@ -298,6 +300,9 @@ class LibraryListRow extends StatelessWidget {
 
   final String? url;
   final IconData fallbackIcon;
+
+  /// A playlist's name: its letter cover stands in for missing artwork ([MediaArtwork.letterName]).
+  final String? letterName;
   final bool circle;
   final String title;
   final String? version;
@@ -328,6 +333,7 @@ class LibraryListRow extends StatelessWidget {
                   child: MediaArtwork(
                     url: url,
                     fallbackIcon: fallbackIcon,
+                    letterName: letterName,
                     circle: circle,
                     radius: ShapeTokens.thumb,
                     decodeWidth: (LibraryTokens.rowThumb * dpr).round(),

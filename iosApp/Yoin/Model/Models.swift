@@ -23,17 +23,34 @@ struct CoverPalette: Hashable, Sendable {
     private var b0Argb: Int
     /// The server's cover image, when there is one.
     var cover: CoverRef?
+    /// A playlist's name: with no artwork, or when it fails to load, the cover is this name's letter cover
+    /// (`LetterCover`) and the colors are the app's own. nil for anything else (and for the demo's mesh covers).
+    var letterName: String?
 
-    init(a: Color, b: Color, c: Color, cover: CoverRef? = nil) {
+    init(a: Color, b: Color, c: Color, cover: CoverRef? = nil, letterName: String? = nil) {
         a0 = a
         b0 = b
         c0 = c
         a0Argb = CoverScheme.argb(of: a)
         b0Argb = CoverScheme.argb(of: b)
         self.cover = cover
+        self.letterName = letterName
     }
 
-    private var derived: CoverArtwork.Colors? { cover.flatMap { CoverArtwork.shared.colors($0) } }
+    private var derived: CoverArtwork.Colors? {
+        cover.flatMap { CoverArtwork.shared.colors($0) } ?? (showsLetter ? LetterTheme.shared.colors : nil)
+    }
+
+    /// The letter cover is what shows: a playlist with no artwork, or whose artwork failed to load.
+    var showsLetter: Bool {
+        guard letterName != nil else { return false }
+        return cover.map { CoverArtwork.shared.failed($0) } ?? true
+    }
+
+    /// Keeps the letter cover on the playlist's own name (a rename, a row's palette put on its page).
+    fileprivate mutating func follow(_ title: String) {
+        if let letterName, letterName != title { self.letterName = title }
+    }
     var a: Color { derived?.a ?? a0 }
     var b: Color { derived?.b ?? b0 }
     var c: Color { derived?.c ?? c0 }
@@ -277,9 +294,9 @@ struct LibraryItem: Identifiable, Hashable, Sendable {
     enum Kind: Hashable, Sendable { case album, artist, playlist }
     var id: MediaId
     var kind: Kind
-    var title: String
+    var title: String { didSet { palette.follow(title) } }
     var subtitle: String
-    var palette: CoverPalette
+    var palette: CoverPalette { didSet { palette.follow(title) } }
     var album: Album?
     /// Artists: album count; playlists: song count.
     var count: Int? = nil
@@ -369,11 +386,11 @@ struct PlaylistEntry: Hashable, Sendable {
 
 struct PlaylistInfo: Hashable, Sendable {
     var id: MediaId
-    var title: String
+    var title: String { didSet { palette.follow(title) } }
     var owner: String
     var isPublic: Bool?
     var description: String?
-    var palette: CoverPalette
+    var palette: CoverPalette { didSet { palette.follow(title) } }
     var entries: [PlaylistEntry]
     /// The service wouldn't hand over the songs (Spotify: someone else's playlist since 2026-02):
     /// the page says so instead of showing an empty playlist (Android tracksUnavailable).

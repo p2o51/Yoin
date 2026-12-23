@@ -177,7 +177,7 @@ class _LyricIdleHintState extends ConsumerState<LyricIdleHint> with SingleTicker
     final sheet = lyrics is LyricsReady ? lyrics.sheet : null;
     final synced = sheet?.isSynced ?? false;
     final playing = widget.clock.isPlaying;
-    final line = sheet == null ? -1 : activeLyricLine(sheet, widget.clock.positionMs());
+    final line = sheet == null ? -1 : activeLyricLine(sheet, widget.clock.shownPositionMs());
     return (widget.enabled, widget.songKey, line, playing, synced);
   }
 

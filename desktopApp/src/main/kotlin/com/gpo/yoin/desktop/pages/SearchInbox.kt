@@ -70,7 +70,7 @@ private fun InboxHitRow(app: YoinApp, e: InboxEntryRecord, query: String) {
         if (image != null) {
             InboxPicture(image.fileUrl, name, Modifier.size(44.dp).clip(YoinArtworkShapes.Thumb))
         } else {
-            CoverImage(inboxCover(app, e), Modifier.size(44.dp), YoinArtworkShapes.Thumb, requestSize = 88.dp, fallbackIcon = YoinSymbols.MusicNote)
+            CoverImage(inboxCover(app, e), Modifier.size(44.dp), YoinArtworkShapes.Thumb, requestSize = 88.dp, fallbackIcon = YoinSymbols.MusicNote, letterName = inboxLetterName(e))
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(

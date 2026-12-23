@@ -453,7 +453,12 @@ fun PlaylistPopoverContent(app: YoinApp, state: PlaylistPopoverState, maxList: D
                         val sub = listOfNotNull(p.songCount?.let { pluralStringResource(Res.plurals.playlist_songs, it, it) }, updatedLabel(p.updatedAt)).joinToString(" · ")
                         ToggleRow(
                             Modifier.testTag(PlaylistTags.row(p.id)), highlighted = i == state.highlight, on = state.isOn(p.id), pending = state.isPending(p.id),
-                            leading = { CoverImage(p.coverUrl, Modifier.size(44.dp), YoinArtworkShapes.Thumb, requestSize = 88.dp, fallbackIcon = YoinSymbols.Playlist) },
+                            leading = {
+                                CoverImage(
+                                    p.coverUrl, Modifier.size(44.dp), YoinArtworkShapes.Thumb, requestSize = 88.dp, fallbackIcon = YoinSymbols.Playlist,
+                                    letterName = p.title,
+                                )
+                            },
                             title = highlightMatch(p.title, q),
                             subtitle = { Text(sub, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         ) { state.highlight = i; state.activate(row) }

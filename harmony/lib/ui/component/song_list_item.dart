@@ -186,6 +186,7 @@ class SongListItem extends StatelessWidget {
                       ),
                       if ((artist?.isNotEmpty ?? false) || (album?.isNotEmpty ?? false))
                         MetaLine(
+                          overflow: MetaOverflow.share,
                           groups: [
                             if (artist?.isNotEmpty ?? false) MetaPlain(artist!),
                             if (album?.isNotEmpty ?? false) MetaMuted(album!),
