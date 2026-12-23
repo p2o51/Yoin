@@ -283,7 +283,8 @@ class _PageRowsState extends State<_PageRows> with SingleTickerProviderStateMixi
         KeyedSubtree(
           key: const ValueKey('page'),
           child: SpringPlacement(
-            orderKey: widget.page,
+            // Its pieces in order: the page built anew with the same ones moves nothing.
+            orderKey: widget.keys.join('\n'),
             acrossParents: true,
             child: widget.builder(
               widget.controller,
