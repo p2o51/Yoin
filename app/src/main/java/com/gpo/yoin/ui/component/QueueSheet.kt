@@ -694,7 +694,7 @@ private fun QueueTrackRow(
             .fillMaxWidth()
             .height(QueueRowHeight)
             .background(if (lifted) scheme.surfaceContainerHighest else scheme.surfaceContainer)
-            .then(if (onClick != null) Modifier.handPointer().clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.swipePillActions().handPointer().clickable(onClick = onClick) else Modifier)
             .padding(start = 24.dp, end = if (handle != null) 8.dp else 24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
