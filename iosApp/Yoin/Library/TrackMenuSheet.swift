@@ -444,7 +444,7 @@ struct TrackMenuSheet: View {
             let offline = OfflineDownloads.shared
             let key = OfflineDownloads.songKey(track.track.id.rawId)
             let status = offline.status(key)
-            queue.append(Row(label: OfflineDownloads.rowLabel(status), icon: OfflineDownloads.rowIcon(status)) {
+            queue.append(Row(label: OfflineDownloads.rowLabel(status, holdup: offline.holdup), icon: OfflineDownloads.rowIcon(status)) {
                 [model, track] in
                 offline.rowTapped(status, key: key) {
                     model.download(.init(kind: .song, id: track.track.id.rawId, title: track.track.title,
