@@ -162,6 +162,19 @@ void main() {
       expect(active, isEmpty);
     });
 
+    testWidgets('should_keepTheScore_when_aQuickSlantedSwipeArrivesAsOneStep', (tester) async {
+      final bar = await pumpBar(tester);
+      final finger = await tester.startGesture(bar.center);
+      // Past both touch slops at once, mostly upwards.
+      await finger.moveBy(const Offset(24, -90));
+      await finger.moveBy(const Offset(20, -90));
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(rated, isEmpty);
+      expect(shown, 7);
+      expect(tester.getTopLeft(find.byType(HorizontalRatingBar)).dy, lessThan(bar.top), reason: 'the list scrolled');
+    });
+
     testWidgets('should_rateOnce_when_tappedQuicklyOrSlowly', (tester) async {
       final bar = await pumpBar(tester);
       final at = Offset(bar.left + bar.width * 0.5, bar.center.dy);

@@ -9,6 +9,7 @@
 /// state is the sheet's quiet last line.
 library;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -405,24 +406,33 @@ class _HorizontalRatingBarState extends State<HorizontalRatingBar> {
           value: rating == null ? '' : MemoryScores.text(rating),
           child: Listener(
             onPointerCancel: _pointerCancel,
-            child: GestureDetector(
+            child: RawGestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTapUp: (d) {
-                final v = valueAt(d.localPosition.dx);
-                YoinHaptics.tick();
-                widget.onChanged(v);
-                widget.onRated(v);
+              gestures: {
+                TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+                  () => TapGestureRecognizer(debugOwner: this),
+                  (tap) => tap.onTapUp = (d) {
+                    final v = valueAt(d.localPosition.dx);
+                    YoinHaptics.tick();
+                    widget.onChanged(v);
+                    widget.onRated(v);
+                  },
+                ),
+                SidewaysDragGestureRecognizer: GestureRecognizerFactoryWithHandlers<SidewaysDragGestureRecognizer>(
+                  () => SidewaysDragGestureRecognizer(debugOwner: this),
+                  (drag) => drag
+                    ..onStart = (d) {
+                      widget.onActive(true);
+                      _drag(valueAt(d.localPosition.dx));
+                    }
+                    ..onUpdate = (d) {
+                      final v = valueAt(d.localPosition.dx);
+                      if (v != rating && v * 10 % 10 == 0) YoinHaptics.lightTick();
+                      _drag(v);
+                    }
+                    ..onEnd = (_) => _dragEnd(),
+                ),
               },
-              onHorizontalDragStart: (d) {
-                widget.onActive(true);
-                _drag(valueAt(d.localPosition.dx));
-              },
-              onHorizontalDragUpdate: (d) {
-                final v = valueAt(d.localPosition.dx);
-                if (v != rating && v * 10 % 10 == 0) YoinHaptics.lightTick();
-                _drag(v);
-              },
-              onHorizontalDragEnd: (_) => _dragEnd(),
               child: Container(
                 height: 48,
                 decoration: ShapeDecoration(shape: const StadiumBorder(), color: colors.surfaceContainerHighest),
@@ -466,6 +476,33 @@ class _HorizontalRatingBarState extends State<HorizontalRatingBar> {
       },
     );
   }
+}
+
+/// A horizontal drag that is more sideways than up or down. A quick swipe can arrive as one long step past both
+/// touch slops at once, and the innermost recognizer then wins it whichever way the finger went.
+class SidewaysDragGestureRecognizer extends HorizontalDragGestureRecognizer {
+  SidewaysDragGestureRecognizer({super.debugOwner});
+
+  Offset _down = Offset.zero;
+  Offset _moved = Offset.zero;
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    _down = event.position;
+    _moved = Offset.zero;
+    super.addAllowedPointer(event);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    _moved = event.position - _down;
+    super.handleEvent(event);
+  }
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(PointerDeviceKind pointerDeviceKind, double? deviceTouchSlop) =>
+      _moved.dx.abs() > _moved.dy.abs() &&
+      super.hasSufficientGlobalDistanceToAccept(pointerDeviceKind, deviceTouchSlop);
 }
 
 /// The album page's score emblem (64 dp), live, tappable: opens the sheet.
