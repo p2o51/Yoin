@@ -155,6 +155,54 @@ class FocusInkStageLayoutTest {
         }
     }
 
+    /** A phone turned to landscape and back while in Focus stays in Focus: with timed lyrics, untimed ones and none. */
+    @Test
+    @Config(qualifiers = "w914dp-h914dp")
+    fun should_stayInFocus_when_aPhoneTurnsAndTurnsBack() = turnAndBack(411, 914)
+
+    @Test
+    @Config(qualifiers = "w640dp-h640dp")
+    fun should_stayInFocus_when_aSmallPhoneTurnsAndTurnsBack() = turnAndBack(360, 640)
+
+    private fun turnAndBack(short: Int, long: Int) {
+        var turned by mutableStateOf(false)
+        var lyrics by mutableStateOf(playing().lyrics)
+        var mode by mutableStateOf(NowPlayingStageMode.Immersive)
+        val asked = mutableListOf<NowPlayingStageMode>()
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            Frame(if (turned) long else short, if (turned) short else long) {
+                Player(
+                    if (turned) NowPlayingPresentation.Landscape else NowPlayingPresentation.Phone,
+                    lyrics = lyrics,
+                    stageMode = mode,
+                    onStageModeChange = {
+                        asked += it
+                        mode = it
+                    },
+                )
+            }
+        }
+        for ((what, set) in listOf(
+            "timed lyrics" to playing().lyrics,
+            "untimed lyrics" to playing().lyrics.map { it.copy(startMs = null) },
+            "no lyrics" to emptyList(),
+        )) {
+            rule.runOnIdle { lyrics = set }
+            rule.mainClock.advanceTimeBy(3_000L)
+            for (landscape in listOf(true, false)) {
+                rule.runOnIdle { turned = landscape }
+                rule.mainClock.advanceTimeBy(3_000L)
+                rule.runOnIdle {
+                    assertEquals("$what, landscape=$landscape: Focus was left", emptyList<NowPlayingStageMode>(), asked)
+                    assertEquals(NowPlayingStageMode.Immersive, mode)
+                    assertTrue("$what, landscape=$landscape: no stage", host.eligible)
+                    assertEquals(landscape, host.twoColumn)
+                }
+            }
+        }
+    }
+
     /**
      * Tablet check at 640 x 360 dp: the swap's container shrank from the old window's height, so the player hung
      * centred out of the turned window, and a density change on the way left its reported places there. The
@@ -228,6 +276,8 @@ class FocusInkStageLayoutTest {
         presentation: NowPlayingPresentation,
         enlarged: NowPlayingEnlargedSpec? = null,
         lyrics: List<LyricLine> = playing().lyrics,
+        stageMode: NowPlayingStageMode = NowPlayingStageMode.Immersive,
+        onStageModeChange: (NowPlayingStageMode) -> Unit = {},
     ) {
         NowPlayingScreen(
             uiState = playing().copy(lyrics = lyrics),
@@ -243,7 +293,8 @@ class FocusInkStageLayoutTest {
             onAddCurrentToPlaylist = {},
             onSkipToQueueItem = {},
             aboutUiState = AboutUiState.Ready(emptyList()),
-            stageMode = NowPlayingStageMode.Immersive,
+            stageMode = stageMode,
+            onStageModeChange = onStageModeChange,
             detailPage = NowPlayingDetailPage.Lyrics,
             presentation = presentation,
             enlarged = enlarged,

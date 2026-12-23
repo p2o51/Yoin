@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /** The enter / exit choreography and the per-window layouts (docs/FOCUS-V15.md). */
 class FocusInkTransitionTest {
@@ -139,10 +140,32 @@ class FocusInkTransitionTest {
             // a short phone's lyrics keep their half: the current line must still clear the controls
             if (w < FocusSpineMinWindow && w > h / 2f) assertEquals("$w x $h", h / 2f, foot, 0.01f)
         }
-        // a near-square window: the two lines take the title's room, the cover's foot stays above them
-        val square = focusStageGeometry(701f, 841f, false, 24f, 653f, 610f, 750f, Float.NaN, Float.NaN, 0f, 0f, 42f)
-        assertEquals(600f, square.frame.winTop, 0.01f)
-        assertEquals(600f, square.coverFull[3] + 42f, 0.1f)
+    }
+
+    @Test
+    fun should_leaveAirBetweenTheCoverAndTheLyrics_when_theWindowIsNearSquare() {
+        // one column: the two lines keep their place, the cover gives them the air
+        val square = focusStageGeometry(701f, 841f, false, 24f, 653f, 593f, 737f, 412f, Float.NaN, 0f, 0f, 42.05f)
+        assertEquals(587f, square.frame.winTop, 0.01f)
+        assertEquals(520.95f, square.coverFull[2], 0.01f)
+        assertEquals(FocusCoverLyricGap, square.frame.winTop - square.coverFull[3] - 42.05f, 0.01f)
+        assertTrue("a leaving line is gone off the cover", square.frame.topGone >= square.coverFull[3] + 42.05f)
+        // two columns: the cover ends before them
+        for ((w, h, left, width) in listOf(
+            listOf(841f, 701f, 438f, 355f), listOf(800f, 840f, 480f, 272f), listOf(690f, 720f, 384f, 258f), listOf(1000f, 800f, 520f, 440f),
+        )) {
+            val g = focusStageGeometry(w, h, true, left, width, Float.NaN, Float.NaN, 40f, h - 90f, 300f, 300f)
+            assertTrue("$w x $h: ${g.coverFull[2]} to ${g.frame.lyricX}", g.coverFull[2] <= g.frame.lyricX - FocusCoverLyricGap + 0.01f)
+        }
+        // growing the window never makes the air, or the cover, jump
+        var last = focusStageGeometry(700f, 780f, false, 24f, 652f, 536f, 680f, Float.NaN, Float.NaN, 0f, 0f, 39f)
+        for (h in 781..1100) {
+            val g = focusStageGeometry(700f, h.toFloat(), false, 24f, 652f, h - 244f, h - 100f, Float.NaN, Float.NaN, 0f, 0f, h * 0.05f)
+            assertTrue("$h: cover ${last.coverFull[2]} to ${g.coverFull[2]}", abs(g.coverFull[2] - last.coverFull[2]) <= 2.01f)
+            val gap = g.frame.winTop - g.coverFull[3] - h * 0.05f
+            assertTrue("$h: $gap", gap in FocusBigCoverLyricGap - 0.01f..FocusCoverLyricGap + 0.01f)
+            last = g
+        }
     }
 
     @Test
@@ -165,9 +188,9 @@ class FocusInkTransitionTest {
         assertEquals(724f, g.frame.lyricX, 0f)
         assertEquals(-1f, g.layout.dir, 0f)
         assertTrue(g.layout.general)
-        // A narrower tablet limits the cover by the original column position.
+        // A narrower tablet ends the cover before the lyrics.
         val tight = focusStageGeometry(1000f, 800f, true, 520f, 440f, Float.NaN, Float.NaN, 150f, 716f, 700f, 700f)
-        assertEquals(520f * 1.16f, tight.coverFull[2], 0.01f)
+        assertEquals(530f - FocusCoverLyricGap, tight.coverFull[2], 0.01f)
         assertEquals(530f, tight.frame.lyricX, 0.01f)
         assertEquals(176f, tight.frame.winTop, 0.01f)
         assertEquals(716f, tight.frame.winBottom, 0.01f)

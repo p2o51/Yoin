@@ -352,6 +352,9 @@ uniform float uSideK;     // the side edges' dissolve depth, × the bottom's
 uniform vec4 uSung;       // px: the line being sung (left, top, right, bottom), its share (sungGround)
 uniform float uSungK;
 uniform vec3 uGround;
+uniform vec4 uText;
+uniform float uTextK;
+uniform vec4 uTextG;
 uniform vec4 uBed;        // px: the ink's bed under the lyrics (inkBed): starts, whole, how much, its edge's wander
 uniform vec2 uSubj;       // YOI-65: the right edge's place (share of the cover's width), its band's width ×
 uniform vec2 uScr;
@@ -425,6 +428,20 @@ vec3 sungGround(vec3 c, vec2 P) {
   float lg = groundLum(uGround);
   float t = uDark > .5 ? (lu - .125) / max(lu - lg, .001) : (.285 - lu) / max(lg - lu, .001);
   return sqrt(mix(c * c, uGround * uGround, w * clamp(t, 0., 1.)));
+}
+// The same under the title and what stands with it, where dark type would sink into a dark foot: the paper's ink
+// comes up through it to the luminance the type needs (uTextG.a) and no further. A light ground is untouched.
+vec3 textGround(vec3 c, vec2 P) {
+  if (uTextK <= .001) return c;
+  vec2 q = max(max(uText.xy - P, P - uText.zw), vec2(0.)) / uPx;
+  if (max(q.x, q.y) > 150.) return c;
+  float n = vn(P / uPx / 80. + vec2(23., 5.)) * .7 + vn(P / uPx / 31. + vec2(8., 17.)) * .3 - .5;
+  float w = uTextK * (1. - smoothstep(3., 62. + 84. * n, length(q * vec2(.7, 1.))));
+  if (w <= 0.) return c;
+  c = clamp(c, 0., 1.);
+  float lu = groundLum(c);
+  float t = (uTextG.a - lu) / max(groundLum(uTextG.rgb) - lu, .001);
+  return sqrt(mix(c * c, uTextG.rgb * uTextG.rgb, w * clamp(t, 0., 1.)));
 }
 """
 
@@ -536,7 +553,7 @@ vec4 coverPass(vec2 P, float gr) {
     // melted, the card's edge (widened toward a dissolving side) no longer cuts into the far sides
     float ta = mix(ra, 1., melt) * printAlpha * (1. - .14 * uEntC.y) * inkBed(P, covC(vec2(uv.x, clamp(uv.y, 0., 1.))));
     // the paper's grain comes onto the cover with the melt: at rest it is the app's own clean print
-    return vec4((sungGround(c0, P) + gr * uGrain * melt) * ta, ta);
+    return vec4((textGround(sungGround(c0, P), P) + gr * uGrain * melt) * ta, ta);
   }
   // ink in water: three octaves of warp, each riding the last, drifting on the pool's clock
   float et = uEdgeT.x * uEdgeT.y;
@@ -618,7 +635,7 @@ vec4 coverPass(vec2 P, float gr) {
   c = mix(c, fieldAt(P), wash);
   c *= 1. - .055 * tide * (1. - uSolid);
   a *= inkBed(P, c);
-  c = sungGround(c, P);
+  c = textGround(sungGround(c, P), P);
   // Keep pigment in the irregular front only. A second contour at a fixed depth
   // traced the printed rectangle through low-contrast skies.
   float sh = 1. - smoothstep(0., uScrim.z, L.y);
@@ -978,6 +995,9 @@ uniform vec4 uBed;
 uniform vec4 uSung;
 uniform float uSungK;
 uniform vec3 uGround;
+uniform vec4 uText;
+uniform float uTextK;
+uniform vec4 uTextG;
 uniform float uDark;
 """ + FN_GROUND + FN_ENTRY + FN_DENS + FN_LIKE + """
 half4 main(float2 fc) {
@@ -994,7 +1014,7 @@ half4 main(float2 fc) {
   vec2 dq = fc / uPx;
   float pm = vn(dq / 46.) * .55 + vn(dq / 17. + 5.) * .3 + vn(dq / 7. + 9.) * .15 - .5;
   col *= 1. + .045 * pm;
-  col = sungGround(col - gr * uGrain, fc) + gr * uGrain;
+  col = textGround(sungGround(col - gr * uGrain, fc), fc) + gr * uGrain;
   col = applyDens(col, fc);
   col = likeInk(col, fc);
   // entering: the room the app shows, wetted by a darker translucent front (and its faint tide-line), then
@@ -1039,6 +1059,9 @@ uniform vec4 uBed;
 uniform vec4 uSung;
 uniform float uSungK;
 uniform vec3 uGround;
+uniform vec4 uText;
+uniform float uTextK;
+uniform vec4 uTextG;
 uniform float uDark;
 uniform vec4 uCovX;
 uniform float uFlowK;
@@ -1137,7 +1160,7 @@ half4 main(float2 fc) {
   vec2 dq = P / uPx;
   float pm = vn(dq / 46.) * .55 + vn(dq / 17. + 5.) * .3 + vn(dq / 7. + 9.) * .15 - .5;
   col *= 1. + .045 * pm;
-  col = sungGround(col - gr * uGrain, fc) + gr * uGrain;
+  col = textGround(sungGround(col - gr * uGrain, fc), fc) + gr * uGrain;
   col = applyDens(col, P);
   vec3 em = entMask(P);
   float rev = em.x;

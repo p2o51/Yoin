@@ -157,6 +157,17 @@ class FocusInkHost {
     var controlsTop = Float.NaN
     var titleTop = Float.NaN
     var titleLeft = Float.NaN
+    var titleBottom = Float.NaN
+
+    /** The width of what the title's block has set in it (px), short of the block's own. */
+    var titleInkWidth = Float.NaN
+
+    /** The About facts' width and height as set (dp), and how much of them shows. */
+    var aboutInk: FloatArray? = null
+    var aboutInkShown = 0f
+
+    /** The size (dp) of the line being sung: the title of a short window keeps under it. */
+    var lyricTypeDp by mutableFloatStateOf(Float.NaN)
     var lyricsTop = Float.NaN
     var lyricsBottom = Float.NaN
     var lyricsLeft = Float.NaN
@@ -442,6 +453,7 @@ fun FocusInkStage(
     val typeColumnDp = host.lyricTypeColumn.takeIf { !host.twoColumn && it.isFinite() } ?: lyricWidthDp
     val twoColumnHeightDp = if (host.twoColumn) window.height / density.density else Float.NaN
     val activeSizeDp = (focusActiveSize(typeColumnDp, portraitPhone, twoColumnHeightDp) * density.fontScale).toFloat()
+    SideEffect { host.lyricTypeDp = activeSizeDp }
     val fonts = LocalFontFamilyResolver.current
     val currentFace = remember(fonts) {
         fonts.resolve(GoogleSansFlexRounded, FontWeight.SemiBold).value as? Typeface ?: Typeface.DEFAULT_BOLD
@@ -1902,10 +1914,11 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         // the lines under the controls dim while they show — where the controls sit over the lyrics (not in
         // two columns, where they sit beside them)
         val controlsShown = if (host.twoColumn) 0f else host.controlsShown
+        val text = host.textGround(target.dim, wDp, ::dp, origin.x, origin.y, densityPx)
         val sig = (
             (signature(ft, songAt, e, poolMix, poolIn, change, picture, lines.size, shownAtlas, a, dark, drawFrame.row1, drawFrame.winTop) * 31 + controlsShown.toBits()) * 31 +
                 likeT.hashCode()
-            ) * 31 + (coverCut.k.toBits() * 31 + coverCut.f.toBits())
+            ) * 31 + (coverCut.k.toBits() * 31 + coverCut.f.toBits()) * 31 + text.signature()
         if (sig == lastSig && !poolDue && !owed) return false
 
         val coverA = (if (change.on) oldArt else a) ?: a
@@ -1944,6 +1957,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             coverCut = coverCut,
             coverMapA = focusMatteSampling(coverA.matte, bars, barsOff),
             coverMapB = focusMatteSampling(coverB.matte, bars, barsOff),
+            textGround = text,
         )
         focusInkUniforms(input, uniforms)
         val old = oldArt ?: a

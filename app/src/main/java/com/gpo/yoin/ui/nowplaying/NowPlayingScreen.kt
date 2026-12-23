@@ -2602,11 +2602,9 @@ private fun CompactPlayingContent(
                         modifier = Modifier
                             .spreadSideways(heroSpread)
                             .padding(horizontal = horizontalPadding)
-                            .onGloballyPositioned { c ->
-                                val position = c.positionInRoot()
-                                focusInkHost?.titleTop = position.y
-                                focusInkHost?.titleLeft = position.x
-                            },
+                            .reportFocusTitle(
+                                focusInkHost, state, MaterialTheme.typography.displaySmall, MaterialTheme.typography.titleMedium,
+                            ),
                     )
 
                     StageHeightSlot(
@@ -3813,7 +3811,9 @@ private fun TwoColumnPlayingContent(
                                         albumRoute = albumRoute,
                                         artistRoute = artistRoute,
                                         // Focus v15 keeps the About facts above it (under the cover)
-                                        modifier = inColumn.reportFocusTitle(focusInkHost),
+                                        modifier = inColumn.reportFocusTitle(
+                                            focusInkHost, state, MaterialTheme.typography.headlineMedium, MaterialTheme.typography.titleMedium,
+                                        ),
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(focusLift))
@@ -3923,9 +3923,8 @@ private fun TwoColumnPlayingContent(
                     val endCutout = WindowInsets.displayCutout.only(WindowInsetsSides.End).asPaddingValues()
                         .calculateEndPadding(LocalLayoutDirection.current)
                     val typography = MaterialTheme.typography
-                    val titleRow = with(density) {
-                        typography.titleLarge.lineHeight.toDp() + typography.labelLarge.lineHeight.toDp()
-                    }
+                    val artistLine = typography.labelLarge.setLineDp(density)
+                    val titleRow = typography.titleLarge.setLineDp(density) + artistLine
                     val lyricsLaid = if (maxWidth > maxHeight) rememberFocusLyricsLaid(state.songId, hasSyncedLyrics, state.lyricsLoading) else 1f
                     val centred = (1f - lyricsLaid) * focus
                     val centredNow by rememberUpdatedState(centred)
@@ -3969,7 +3968,15 @@ private fun TwoColumnPlayingContent(
                     // Without lyrics the keys stand over the title, not under it: they never cross it, but go and
                     // come up in their other place.
                     val keysOver = centred >= 0.5f
-                    val keysLift = titleRow + FocusSoloAboutHeight.dp + DenseTitleToProgress + 8.dp
+                    // Focus sets a long artist whole, on two lines where they hold it: the title goes up by one.
+                    val twoLines = rememberArtistSecondLine(state.artist, typography.labelLarge, geometry.leftWidth) * lyricsLaid +
+                        rememberArtistSecondLine(state.artist, typography.labelLarge, solo.columnWidth) * (1f - lyricsLaid)
+                    val second = if (controls + artistLine <= maxHeight * DenseTitleShare) twoLines * focus else 0f
+                    val titleBlock = titleRow + artistLine * second
+                    val titleScale = focusShortTitleScale(
+                        typography.titleLarge, density, focusInkHost?.lyricTypeDp ?: Float.NaN, stageHeight, focus * lyricsLaid,
+                    )
+                    val keysLift = titleBlock + FocusSoloAboutHeight.dp + DenseTitleToProgress + 8.dp
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
@@ -3998,10 +4005,12 @@ private fun TwoColumnPlayingContent(
                                     .offset(x = columnX, y = -(controls - titleRow) * (1f - ease) * (1f - moved))
                                     .wrapContentWidth(Alignment.Start, unbounded = true)
                                     .width(columnWidth)
-                                    .height(titleRow)
+                                    .height(titleBlock)
                                     .graphicsLayer { alpha = solo.shown(centred) }
-                                    .reportFocusTitle(focusInkHost),
+                                    .reportFocusTitle(focusInkHost, state, typography.titleLarge, typography.labelLarge, titleScale),
                                 titleLast = moved,
+                                titleScale = titleScale,
+                                second = second,
                             )
                             transport(
                                 Modifier
@@ -4592,10 +4601,13 @@ private fun DenseTitleBlock(
     modifier: Modifier = Modifier,
     // Focus without lyrics sets the title lowest, as everywhere else in Focus: 0..1 on the way there.
     titleLast: Float = 0f,
+    // Focus: the title under the lyrics' size, and 0..1 the artist's second line.
+    titleScale: Float = 1f,
+    second: Float = 0f,
 ) {
-    val (titleHeight, artistHeight) = with(LocalDensity.current) {
-        MaterialTheme.typography.titleLarge.lineHeight.toDp() to MaterialTheme.typography.labelLarge.lineHeight.toDp()
-    }
+    val density = LocalDensity.current
+    val titleHeight = MaterialTheme.typography.titleLarge.setLineDp(density)
+    val artistHeight = MaterialTheme.typography.labelLarge.setLineDp(density) * (1f + second)
     Column(modifier = modifier) {
         NowPlayingMarqueeTitle(
             text = state.songTitle,
@@ -4605,26 +4617,35 @@ private fun DenseTitleBlock(
             stretchScale = 1f,
             modifier = Modifier
                 .offset(y = artistHeight * titleLast)
+                .setAtScale(titleScale)
                 .routeTap(albumRoute),
         )
         // (the artist doesn't cross the title: gone by half way, it comes up over it)
-        Row(
+        val artistStyle = MaterialTheme.typography.labelLarge
+        val artistColor = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true)
+        FocusArtistLines(
+            artist = state.artist,
+            style = artistStyle,
+            color = artistColor,
+            second = second,
             modifier = Modifier
                 .offset(y = if (titleLast < 0.5f) 0.dp else -titleHeight)
                 .graphicsLayer { alpha = abs(2f * titleLast - 1f) },
-            verticalAlignment = Alignment.CenterVertically,
+            linesModifier = Modifier.routeTap(artistRoute),
         ) {
-            MarqueeText(
-                text = state.artist,
-                style = MaterialTheme.typography.labelLarge,
-                color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true),
-                running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .routeTap(artistRoute)
-                    .width(IntrinsicSize.Max),
-            )
-            NowPlayingFormatTags(state)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MarqueeText(
+                    text = state.artist,
+                    style = artistStyle,
+                    color = artistColor,
+                    running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .routeTap(artistRoute)
+                        .width(IntrinsicSize.Max),
+                )
+                NowPlayingFormatTags(state)
+            }
         }
     }
 }
@@ -4797,14 +4818,23 @@ private fun Modifier.givesHeight(share: Float): Modifier = if (share <= 0f) {
     }
 }
 
-/** Where the title stands: the About facts over the pool keep to it. */
-private fun Modifier.reportFocusTitle(host: FocusInkHost?): Modifier = if (host == null) {
-    this
-} else {
-    onGloballyPositioned { c ->
+/** Where the title stands: the About facts over the pool keep to it, and the ink carries it. */
+@Composable
+private fun Modifier.reportFocusTitle(
+    host: FocusInkHost?,
+    state: NowPlayingUiState.Playing,
+    titleStyle: androidx.compose.ui.text.TextStyle,
+    artistStyle: androidx.compose.ui.text.TextStyle,
+    titleScale: Float = 1f,
+): Modifier {
+    if (host == null) return this
+    val ink = rememberFocusTitleInk(state.songTitle, titleStyle, state.artist, artistStyle, titleScale)
+    return onGloballyPositioned { c ->
         val at = c.positionInRoot()
         host.titleTop = at.y
         host.titleLeft = at.x
+        host.titleBottom = at.y + c.size.height
+        host.titleInkWidth = minOf(ink, c.size.width.toFloat())
     }
 }
 
@@ -4832,6 +4862,9 @@ private val DenseActionsHeight = 56.dp
 
 /** Dense: between the title row and the progress row. */
 private val DenseTitleToProgress = 4.dp
+
+/** Dense: the most of the height the title's block and the controls take together, for an artist on two lines. */
+private const val DenseTitleShare = 0.7f
 
 /** The hinge: the cover (with its rating column) takes up to this share of the width above the fold. */
 private const val HingeCoverShare = 0.42f
@@ -7185,6 +7218,9 @@ private fun FocusInkAbout(host: FocusInkHost, state: NowPlayingUiState.Playing, 
     // values in the title's ink, their labels in the artist's
     val ink = rememberFocusTextColor(MaterialTheme.colorScheme.onSurface, dim = false)
     val quiet = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true)
+    val density = LocalDensity.current
+    val setLine = style.setLineDp(density) + FocusWetPadV * 2
+    DisposableEffect(host) { onDispose { host.aboutInkShown = 0f } }
     Box(
         modifier = Modifier
             .offset { IntOffset((rect[0].dp - FocusWetPad).roundToPx(), (rect[1].dp - FocusWetPadV).roundToPx()) }
@@ -7196,15 +7232,19 @@ private fun FocusInkAbout(host: FocusInkHost, state: NowPlayingUiState.Playing, 
                 val solo = if (portrait) 0f else 1f - host.lyricsLaid
                 val shown = host.aboutShown * host.lyricsLaid + (1f - host.aboutShown * host.lyricsLaid) * solo * solo
                 alpha = p * p * (3f - 2f * p) * shown * host.columnShown
+                host.aboutInkShown = alpha
             },
     ) {
         Crossfade(targetState = page.coerceIn(0, pages - 1), animationSpec = tween(FocusAboutFadeMs), label = "focusAbout") { pg ->
             // Pin even a short last page to the artist, leaving the wash above uninterrupted.
+            val set = items.drop(pg * rows).take(rows)
             Column(
-                modifier = Modifier.height((rect[3] - rect[1]).dp),
+                modifier = Modifier
+                    .onSizeChanged { host.aboutInk = floatArrayOf(it.width / density.density, setLine.value * set.size) }
+                    .height((rect[3] - rect[1]).dp),
                 verticalArrangement = Arrangement.Bottom,
             ) {
-                items.drop(pg * rows).take(rows).forEach { item ->
+                set.forEach { item ->
                     FocusWetText(
                         text = buildAnnotatedString {
                             if (item.label.isNotEmpty()) {

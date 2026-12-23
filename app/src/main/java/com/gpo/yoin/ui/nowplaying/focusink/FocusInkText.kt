@@ -23,6 +23,18 @@ fun focusActiveSize(columnWidthDp: Float, portraitPhone: Boolean = false, twoCol
     return maxOf(short, up).coerceAtMost(usual)
 }
 
+/**
+ * The song title's size (dp) over the lyrics of a short window, where it is set at [usualDp]: a touch under
+ * [lyricDp], the line being sung, so the lyrics lead. Like them it is back to its usual size by [FocusShortWindowDp].
+ */
+fun focusShortTitleSize(usualDp: Float, lyricDp: Float, windowHeightDp: Float): Float {
+    if (lyricDp.isNaN() || windowHeightDp >= FocusShortWindowDp) return usualDp
+    val up = usualDp - (FocusShortWindowDp - windowHeightDp) * FocusShortTypeRise.toFloat()
+    return maxOf(lyricDp * FocusShortTitleShare, up).coerceAtMost(usualDp)
+}
+
+private const val FocusShortTitleShare = 0.95f
+
 /** Below this height (dp) a two-column window's lyrics are set smaller. */
 const val FocusShortWindowDp = 480f
 

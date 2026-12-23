@@ -45,6 +45,26 @@ class FocusInkTextTest {
     }
 
     @Test
+    fun should_keepTheTitleUnderTheSungLine_when_theWindowIsShort() {
+        fun title(h: Float, column: Float = 320f) = focusShortTitleSize(22f, focusActiveSize(column, twoColumnHeightDp = h).toFloat(), h)
+        assertEquals(17.1f, title(360f), 0.01f)
+        assertEquals(19.52f, title(411f), 0.01f)
+        for (column in listOf(320f, 520f)) {
+            var last = title(200f, column)
+            for (h in 201..520) {
+                val size = title(h.toFloat(), column)
+                val sung = focusActiveSize(column, twoColumnHeightDp = h.toFloat()).toFloat()
+                assertTrue("$h dp: $last to $size", size - last in -0.001f..0.0901f)
+                assertTrue("$h dp: the title at $size, the sung line at $sung", size <= sung && size >= sung * 0.85f)
+                last = size
+            }
+        }
+        // from there up, and where the stage sets no lyrics, it is the layout's own
+        for (h in listOf(480f, 528f, 701f, 800f)) assertEquals(22f, title(h), 0f)
+        assertEquals(22f, focusShortTitleSize(22f, Float.NaN, 360f), 0f)
+    }
+
+    @Test
     fun should_giveTheStackTheSmallerRow_when_theTwoColumnWindowIsShort() {
         fun row(height: Float, column: Float) = focusStageGeometry(
             widthDp = 914f, heightDp = height, twoColumn = true, lyricLeftDp = 330f, lyricWidthDp = column,

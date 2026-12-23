@@ -178,6 +178,8 @@ class FocusInkFrameInput(
     /** Where the two covers are sampled, inside their white or black bars ([focusMatteSampling]). */
     val coverMapA: FloatArray = focusMatteSampling(FocusCoverMatte.None, FloatArray(4), 0f),
     val coverMapB: FloatArray = coverMapA,
+    /** The title and what stands with it, over the ink; null: none to carry. */
+    val textGround: FocusTextGround? = null,
 )
 
 /**
@@ -354,6 +356,18 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     comp.f4("uSung", (sung?.get(0) ?: 0f) * dn, (sung?.get(1) ?: 0f) * dn, (sung?.get(2) ?: 0f) * dn, (sung?.get(3) ?: 0f) * dn)
     comp.f1("uSungK", (sung?.get(4) ?: 0f) * input.lyricsAlpha * input.melt)
     comp.d3("uGround", focusSungGround(shown.water, dark))
+    val text = input.textGround
+    if (text == null || dark) {
+        comp.f4("uText", 0f, 0f, 0f, 0f)
+        comp.f4("uTextG", 1f, 1f, 1f, 0f)
+        comp.f1("uTextK", 0f)
+    } else {
+        val need = focusTextNeed(text.ink)
+        val ground = focusPaperAt(shown.water, need * FocusTextGroundHead, dark = false)
+        comp.f4("uText", text.left * dn, text.top * dn, text.right * dn, text.bottom * dn)
+        comp.f4("uTextG", ground[0].toFloat(), ground[1].toFloat(), ground[2].toFloat(), focusGroundLum(need).toFloat())
+        comp.f1("uTextK", text.shown * input.melt)
+    }
     focusEntryUniforms(input, comp)
     comp.f2("uCovShape", input.coverCorner, input.melt)
     comp.f1("uLyrAlpha", input.lyricsAlpha)
@@ -518,10 +532,26 @@ internal fun focusSungBox(lines: List<FocusLineState>, metrics: List<FocusLineMe
     return floatArrayOf(left, top, 1e4f, bottom, sum.coerceAtMost(1f))
 }
 
+/** The luminance a ground needs for dark type of [ink] to read at 4.5:1, with a little to spare for the grain. */
+internal fun focusTextNeed(ink: Rgb): Double = (4.5 * (relativeLuminance(ink) + 0.05) - 0.05) * FocusTextNeedSpare
+
+/** A grey's relative luminance as the shader reckons it (groundLum: gamma 2). */
+internal fun focusGroundLum(luminance: Double): Double {
+    val l = luminance.coerceIn(0.0, 1.0)
+    val s = if (l <= 0.0031308) l * 12.92 else 1.055 * Math.pow(l, 1 / 2.4) - 0.055
+    return s * s
+}
+
+private const val FocusTextNeedSpare = 1.1
+private const val FocusTextGroundHead = 1.15
+
 /** The [paper] at a luminance that carries the current line's type: thinned under dark type, deepened under light. */
-internal fun focusSungGround(paper: Rgb, dark: Boolean): Rgb {
+internal fun focusSungGround(paper: Rgb, dark: Boolean): Rgb = focusPaperAt(paper, if (dark) 0.095 else 0.33, dark)
+
+/** The [paper] thinned ([dark]: deepened) as far as it takes to reach [luminance]. */
+internal fun focusPaperAt(paper: Rgb, luminance: Double, dark: Boolean): Rgb {
     val lum = relativeLuminance(paper)
-    if (if (dark) lum <= 0.095 else lum >= 0.33) return paper
+    if (if (dark) lum <= luminance else lum >= luminance) return paper
     val end = if (dark) 0.0 else 1.0
     var low = 0.0
     var high = 1.0
@@ -529,7 +559,7 @@ internal fun focusSungGround(paper: Rgb, dark: Boolean): Rgb {
     repeat(16) {
         val mid = (low + high) / 2
         val l = relativeLuminance(at(mid))
-        if (if (dark) l > 0.095 else l < 0.33) low = mid else high = mid
+        if (if (dark) l > luminance else l < luminance) low = mid else high = mid
     }
     return at(high)
 }
@@ -814,6 +844,9 @@ const val FocusTwoLinesDp = 150f
 /** From the big cover's foot to the window top (dp): the line just sung rests on the dissolve's tail. */
 const val FocusBigCoverLyricGap = 8f
 
+/** Between the cover and the lyrics (dp) where a near-square window holds the cover to the room they leave it. */
+const val FocusCoverLyricGap = 24f
+
 /** Match the single column hero's actual margins, including narrow and inset windows. */
 internal fun focusPortraitAbout(left: Float, top: Float, width: Float): FloatArray? {
     if (!left.isFinite() || !top.isFinite() || left < 0f || width <= 2f * left || top < 64f) return null
@@ -893,13 +926,14 @@ fun focusStageGeometry(
         // Keep the tablet print anchored at the top left. The regular lyric list
         // stays fixed. Short landscape phones keep their transport-driven artwork size.
         val compactSide = minOf(maxOf(appCoverRightDp, appCoverBottomDp), lyricLeftDp - 24f).coerceAtLeast(120f)
-        val tabletSide = minOf(heightDp * 0.76f, lyricLeftDp * 1.16f)
         val grow = sstep(480.0, 600.0, heightDp.toDouble()).toFloat()
+        val spare = (widthDp - lyricLeftDp - lyricWidthDp - TabletLyricMargin).coerceAtLeast(0f)
+        val lyricX = lyricLeftDp + minOf(spare, (widthDp * TabletLyricStart - lyricLeftDp).coerceAtLeast(0f)) * grow
+        // (a near-square window's cover ends before the lyrics: it never runs under them)
+        val tabletSide = minOf(heightDp * 0.76f, lyricLeftDp * 1.16f, lyricX - FocusCoverLyricGap)
         val side = compactSide + (tabletSide - compactSide).coerceAtLeast(0f) * grow
         val bottom = if (lyricsBottomDp.isNaN()) heightDp - 40f else lyricsBottomDp
         val top = (if (lyricsTopDp.isNaN()) 96f else lyricsTopDp + 14f) + 12f * grow
-        val spare = (widthDp - lyricLeftDp - lyricWidthDp - TabletLyricMargin).coerceAtLeast(0f)
-        val lyricX = lyricLeftDp + minOf(spare, (widthDp * TabletLyricStart - lyricLeftDp).coerceAtLeast(0f)) * grow
         val type = focusActiveSize(lyricWidthDp, twoColumnHeightDp = heightDp) / focusActiveSize(lyricWidthDp)
         return FocusStageGeometry(
             about = floatArrayOf(FocusAboutX, minOf(compactSide + 18f, heightDp * 0.68f), compactSide - FocusAboutX - 8f),
@@ -945,11 +979,15 @@ fun focusStageGeometry(
     val titleDp = if (titleTopDp.isNaN()) controlsTopDp + 120f else titleTopDp
     // the inset timed lyrics leave over the cover: its size counts only this much, so it keeps from song to song
     val held = minOf(coverInsetDp, heightDp * FocusTimedPortraitInsetFraction)
+    // the spine's cover as the width has it, what is left between it and the two lines, and the air kept there: on the
+    // dissolve's tail where there is plenty, clear of the lines where the window holds the cover to the room it leaves
+    val widest = minOf(widthDp - FocusSpineWidth - 2 * FocusSpineGap, widthDp * FocusBigCoverMaxShare)
+    val spare = titleDp - FocusTwoLinesDp - held - widest
+    val lyricGap = if (held > 0f) (FocusCoverLyricGap + 16f - spare).coerceIn(FocusBigCoverLyricGap, FocusCoverLyricGap) else FocusBigCoverLyricGap
     val side = if (withSpine) {
         // never so big that a short square window falls under two lines — set down, its foot stays above them
-        val lines = if (held > 0f) FocusTwoLinesDp + held else FocusMinLyricsRoom
-        val room = minOf(widthDp - FocusSpineWidth - 2 * FocusSpineGap, titleDp - lines)
-        kotlin.math.max(halfSide, kotlin.math.min(widthDp * FocusBigCoverMaxShare, room))
+        val room = if (held > 0f) FocusTwoLinesDp + held + lyricGap else FocusMinLyricsRoom
+        kotlin.math.max(halfSide, kotlin.math.min(widest, titleDp - room))
     } else if (capped) {
         // the cover and the lyrics' inset over it share the half: on a short phone the lyrics have none to spare
         halfSide - held
@@ -986,9 +1024,8 @@ fun focusStageGeometry(
     // the app list's top (the hand-off), but never inside the cover's dissolve (short and near-square windows)
     val foot = side + coverInsetDp
     val winTop = if (withSpine) {
-        // the big cover: the two lines sit just under it — or, where the title needs the room, on its
-        // dissolving foot (as in 51's sketch, the lines inside the cover's box)
-        kotlin.math.min(foot + FocusBigCoverLyricGap, titleDp - FocusTwoLinesDp)
+        // the big cover: the two lines sit just under it
+        kotlin.math.min(foot + lyricGap, titleDp - FocusTwoLinesDp)
     } else if (lyricsTopDp.isNaN()) {
         (controlsTopDp - 199f).coerceIn(foot + 40f, foot + 83f)
     } else {
@@ -1009,7 +1046,7 @@ fun focusStageGeometry(
             // (and where the window is too short for the long fade toward the title: there it sliced the next line)
             wholePhraseEntry = (widthDp < FocusSpineMinWindow && heightDp > widthDp) ||
                 (if (titleTopDp.isNaN()) controlsTopDp + 120f else titleTopDp) - winTop < FocusLongFadeMinWindow,
-            topGone = minOf(foot, winTop - FocusLeaveFade),
+            topGone = if (withSpine) winTop - FocusLeaveFade else minOf(foot, winTop - FocusLeaveFade),
             emergeAt = if (withSpine) titleDp - FocusTitleClearance else titleDp - FocusTitleRunOn,
         ),
     )
