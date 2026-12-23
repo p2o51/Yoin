@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
@@ -35,6 +37,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExpandedFullScreenSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +59,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
@@ -160,9 +165,12 @@ internal fun LyricsSearchSheet(
             LaunchedEffect(state.errorMessage) {
                 if (state.errorMessage != null) resultsState.animateScrollToItem(0)
             }
+            var touched by remember { mutableStateOf(false) }
+            val providers = heldWhile(touched, state.providers)
             LazyColumn(
                 state = resultsState,
                 modifier = Modifier
+                    .onTouchChange { touched = it }
                     .fillMaxWidth()
                     .weight(1f)
                     // Results sink under the tide line below the search field, as under any fixed chrome.
@@ -200,7 +208,7 @@ internal fun LyricsSearchSheet(
                 }
 
                 when {
-                    state.providers.isEmpty() && state.loading -> {
+                    providers.isEmpty() && state.loading -> {
                         item(key = "loading") {
                             LyricsProviderStatusRow(
                                 text = stringResource(R.string.np_lyrics_searching_providers),
@@ -208,7 +216,7 @@ internal fun LyricsSearchSheet(
                             )
                         }
                     }
-                    state.providers.isEmpty() &&
+                    providers.isEmpty() &&
                         !state.loading &&
                         state.query.isNotBlank() &&
                         state.errorMessage == null -> {
@@ -222,9 +230,9 @@ internal fun LyricsSearchSheet(
                         }
                     }
                     else -> {
-                        state.providers.forEachIndexed { providerIndex, provider ->
+                        providers.forEachIndexed { providerIndex, provider ->
                             item(key = "header:${provider.providerName}") {
-                                LyricsProviderHeader(providerName = provider.providerName)
+                                LyricsProviderHeader(provider.providerName, Modifier.animateLyricsRow(this))
                             }
                             when {
                                 provider.errorMessage != null -> {
@@ -232,6 +240,7 @@ internal fun LyricsSearchSheet(
                                         LyricsProviderStatusRow(
                                             text = provider.errorMessage,
                                             error = true,
+                                            modifier = Modifier.animateLyricsRow(this),
                                         )
                                     }
                                 }
@@ -240,12 +249,16 @@ internal fun LyricsSearchSheet(
                                         LyricsProviderStatusRow(
                                             text = stringResource(R.string.np_lyrics_searching),
                                             loading = true,
+                                            modifier = Modifier.animateLyricsRow(this),
                                         )
                                     }
                                 }
                                 provider.results.isEmpty() -> {
                                     item(key = "empty:${provider.providerName}") {
-                                        LyricsProviderStatusRow(text = stringResource(R.string.np_lyrics_no_results))
+                                        LyricsProviderStatusRow(
+                                            text = stringResource(R.string.np_lyrics_no_results),
+                                            modifier = Modifier.animateLyricsRow(this),
+                                        )
                                     }
                                 }
                                 else -> {
@@ -259,14 +272,16 @@ internal fun LyricsSearchSheet(
                                             applying = state.applyingCandidateKey == result.stableKey,
                                             enabled = state.applyingCandidateKey == null,
                                             onClick = { onSelect(result) },
+                                            modifier = Modifier.animateLyricsRow(this),
                                         )
                                     }
                                 }
                             }
-                            if (providerIndex != state.providers.lastIndex) {
+                            if (providerIndex != providers.lastIndex) {
                                 item(key = "divider:${provider.providerName}") {
                                     Box(
                                         modifier = Modifier
+                                            .animateLyricsRow(this)
                                             .fillMaxWidth()
                                             .height(1.dp)
                                             .background(
@@ -280,6 +295,32 @@ internal fun LyricsSearchSheet(
                 }
             }
         }
+    }
+}
+
+/** Rows found later push the others along instead of making them jump. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Modifier.animateLyricsRow(scope: LazyItemScope): Modifier = with(scope) {
+    animateItem(
+        fadeInSpec = YoinMotion.defaultEffectsSpec(),
+        placementSpec = YoinMotion.spatialSpring(),
+        fadeOutSpec = YoinMotion.defaultEffectsSpec(),
+    )
+}
+
+/** [value], standing still while [hold]: the row under a finger is the one that gets the tap. */
+@Composable
+private fun <T> heldWhile(hold: Boolean, value: T): T {
+    val held = remember { arrayOf<Any?>(value) }
+    if (!hold) held[0] = value
+    @Suppress("UNCHECKED_CAST")
+    return held[0] as T
+}
+
+private fun Modifier.onTouchChange(onChange: (Boolean) -> Unit): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) onChange(awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed })
     }
 }
 

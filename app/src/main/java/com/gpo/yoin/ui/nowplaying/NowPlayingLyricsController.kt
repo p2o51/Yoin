@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -234,10 +235,7 @@ internal class NowPlayingLyricsController(
 
     fun openLyricsSearch() {
         val song = playbackState.value.currentTrack ?: return
-        val query = listOf(song.title.orEmpty(), song.artist.orEmpty())
-            .map(String::trim)
-            .filter(String::isNotEmpty)
-            .joinToString(" ")
+        val query = song.lyricsQuery()
         if (query.isBlank()) {
             onMessage(UiText.Res(R.string.np_msg_need_title_artist))
             return
@@ -279,26 +277,21 @@ internal class NowPlayingLyricsController(
             errorMessage = null,
         )
         lyricsSearchJob = scope.launch {
-            repository.searchLyricsProviderSections(trimmed)
-                .onSuccess { sections ->
-                    if (!_lyricsSearchState.value.isOpen ||
-                        _lyricsSearchState.value.query != trimmed
-                    ) {
-                        return@onSuccess
-                    }
+            val song = playbackState.value.currentTrack?.takeIf { it.lyricsQuery() == trimmed }
+            repository.searchLyrics(trimmed, song?.toLyricsRequest())
+                .catch { error ->
                     _lyricsSearchState.value = _lyricsSearchState.value.copy(
-                        loading = false,
-                        providers = sections.map { it.toUi() },
-                        errorMessage = null,
-                    )
-                }
-                .onFailure { error ->
-                    _lyricsSearchState.value = _lyricsSearchState.value.copy(
-                        loading = false,
                         providers = emptyLyricsSearchProviders(),
                         errorMessage = userMessage(error.message, R.string.np_msg_couldnt_search),
                     )
                 }
+                .collect { sections ->
+                    val state = _lyricsSearchState.value
+                    if (state.isOpen && state.query == trimmed) {
+                        _lyricsSearchState.value = state.copy(providers = sections.map { it.toUi() })
+                    }
+                }
+            _lyricsSearchState.value = _lyricsSearchState.value.copy(loading = false)
         }
     }
 

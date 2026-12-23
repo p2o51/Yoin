@@ -15,6 +15,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +25,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -72,11 +75,9 @@ class NowPlayingLyricsControllerTest {
             title = "Harbour Lights",
             artist = "Night Band",
         )
-        val searchGate = CompletableDeferred<Result<List<YoinRepository.LyricsSearchProviderSection>>>()
+        val searchGate = CompletableDeferred<List<YoinRepository.LyricsSearchProviderSection>>()
         val applyGate = CompletableDeferred<Result<YoinRepository.LyricsApplyResult>>()
-        coEvery { repository.searchLyricsProviderSections("Harbour Lights Night Band") } coAnswers {
-            searchGate.await()
-        }
+        every { repository.searchLyrics("Harbour Lights Night Band", any()) } returns flow { emit(searchGate.await()) }
         coEvery { repository.applyLyricsSearchResult(songA.id, "qq", "qq-42") } coAnswers {
             applyGate.await()
         }
@@ -94,9 +95,9 @@ class NowPlayingLyricsControllerTest {
             assertEquals("Harbour Lights Night Band", loading.query)
 
             searchGate.complete(
-                Result.success(listOf(YoinRepository.LyricsSearchProviderSection("qq", listOf(candidate), null))),
+                listOf(YoinRepository.LyricsSearchProviderSection("qq", listOf(candidate), null)),
             )
-            val loaded = awaitItem()
+            val loaded = awaitItem().let { if (it.loading) awaitItem() else it }
             assertFalse(loaded.loading)
             val uiCandidate = loaded.providers.single().results.single()
             assertEquals("qq:qq-42", uiCandidate.stableKey)
@@ -121,6 +122,64 @@ class NowPlayingLyricsControllerTest {
         }
 
         assertEquals(listOf<UiText>(UiText.Res(R.string.np_msg_lyrics_applied_qq)), messages)
+    }
+
+    @Test
+    fun should_showTheFirstRowsWhileOthersAreStillComing_when_searchingLyrics() = runTest {
+        val more = CompletableDeferred<Unit>()
+        fun section(vararg ids: String) = listOf(
+            YoinRepository.LyricsSearchProviderSection(
+                "qq",
+                ids.map { YoinRepository.LyricsSearchCandidate("qq", it, "Harbour Lights", "Night Band") },
+                null,
+            ),
+        )
+        every { repository.searchLyrics(any(), any()) } returns flow {
+            emit(section("1"))
+            more.await()
+            emit(section("2", "1"))
+        }
+        val controller = controller()
+
+        controller.openLyricsSearch()
+        runCurrent()
+        val first = controller.lyricsSearchState.value
+        assertEquals(listOf("1"), first.providers.single().results.map { it.songId })
+        assertTrue(first.loading)
+
+        more.complete(Unit)
+        runCurrent()
+        val last = controller.lyricsSearchState.value
+        assertEquals(listOf("2", "1"), last.providers.single().results.map { it.songId })
+        assertFalse(last.loading)
+    }
+
+    @Test
+    fun should_nameTheSongOnlyForItsOwnQuery_when_searchingLyrics() = runTest {
+        every { repository.searchLyrics(any(), any()) } returns flowOf(emptyList())
+        val controller = controller()
+
+        controller.openLyricsSearch()
+        runCurrent()
+        controller.searchLyrics("Harbour Lights")
+        runCurrent()
+        controller.searchLyrics(" Harbour Lights Night Band ")
+        runCurrent()
+
+        verify(exactly = 1) { repository.searchLyrics("Harbour Lights", null) }
+        verify(exactly = 2) { repository.searchLyrics("Harbour Lights Night Band", songA.toLyricsRequest()) }
+    }
+
+    @Test
+    fun should_showTheError_when_theSearchFails() = runTest {
+        every { repository.searchLyrics(any(), any()) } returns flow { error("") }
+        val controller = controller()
+
+        controller.openLyricsSearch()
+        runCurrent()
+
+        assertFalse(controller.lyricsSearchState.value.loading)
+        assertEquals(UiText.Res(R.string.np_msg_couldnt_search), controller.lyricsSearchState.value.errorMessage)
     }
 
     @Test
@@ -235,7 +294,7 @@ class NowPlayingLyricsControllerTest {
             YoinRepository.LoadedLyrics(synced("picked"), "netease", "n1", userChosen = true)
         coEvery { repository.getLoadedLyrics(songB.id, any(), any(), any(), any(), any()) } returns
             YoinRepository.LoadedLyrics(synced("automatic"), "qq", "b")
-        coEvery { repository.searchLyricsProviderSections(any()) } returns Result.success(emptyList())
+        every { repository.searchLyrics(any(), any()) } returns flowOf(emptyList())
         val controller = controller()
 
         controller.onSongChanged(songA.id, songA)
@@ -253,7 +312,7 @@ class NowPlayingLyricsControllerTest {
     fun should_goBackToTheOriginal_when_aPickIsRestored() = runTest {
         coEvery { repository.getLoadedLyrics(songA.id, any(), any(), any(), any(), any()) } returns
             YoinRepository.LoadedLyrics(synced("original"), "qq", "a")
-        coEvery { repository.searchLyricsProviderSections(any()) } returns Result.success(emptyList())
+        every { repository.searchLyrics(any(), any()) } returns flowOf(emptyList())
         coEvery { repository.applyLyricsSearchResult(songA.id, "netease", "n1") } returns
             Result.success(YoinRepository.LyricsApplyResult(synced("picked"), "netease", "n1"))
         coEvery { repository.restoreOriginalLyrics(songA.id, any(), any(), any(), any()) } returns
@@ -284,7 +343,7 @@ class NowPlayingLyricsControllerTest {
     fun should_keepThePickAndTheWayBack_when_theOriginalIsNotFound() = runTest {
         coEvery { repository.getLoadedLyrics(songA.id, any(), any(), any(), any(), any()) } returns
             YoinRepository.LoadedLyrics(synced("picked"), "manual", null, userChosen = true)
-        coEvery { repository.searchLyricsProviderSections(any()) } returns Result.success(emptyList())
+        every { repository.searchLyrics(any(), any()) } returns flowOf(emptyList())
         coEvery { repository.restoreOriginalLyrics(songA.id, any(), any(), any(), any()) } returns
             Result.failure(NoSuchElementException("No lyrics found"))
         val controller = controller()

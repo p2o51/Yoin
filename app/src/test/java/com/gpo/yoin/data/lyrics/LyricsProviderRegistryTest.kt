@@ -1,5 +1,6 @@
 package com.gpo.yoin.data.lyrics
 
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -25,10 +26,10 @@ class LyricsProviderRegistryTest {
             ),
         )
 
-        val results = registry.search(title = "track", artist = "", limitPerProvider = 3)
+        val sections = registry.searchManually("track").last()
 
-        assertEquals(listOf("first", "first", "second"), results.map { it.providerName })
-        assertEquals(listOf("a", "b", "c"), results.map { it.match.songId })
+        assertEquals(listOf("first", "second"), sections.map { it.providerName })
+        assertEquals(listOf("a", "b", "c"), sections.flatMap { it.matches }.map { it.songId })
     }
 
     @Test
@@ -43,7 +44,7 @@ class LyricsProviderRegistryTest {
             ),
         )
 
-        val sections = registry.searchByProvider(title = "track", artist = "", limitPerProvider = 3)
+        val sections = registry.searchManually("track").last()
 
         assertEquals(listOf("first", "empty"), sections.map { it.providerName })
         assertEquals(listOf("a"), sections.first().matches.map { it.songId })
@@ -130,7 +131,7 @@ class LyricsProviderRegistryTest {
             ),
         )
 
-        val sections = registry.searchByProvider(title = "track", artist = "", limitPerProvider = 3)
+        val sections = registry.searchManually("track").last()
 
         assertEquals(listOf("first", "manual-only", "last"), registry.providerNames)
         assertEquals(listOf("first", "manual-only", "last"), sections.map { it.providerName })
