@@ -10,12 +10,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
@@ -25,8 +25,11 @@ import com.gpo.yoin.player.QueueEdit
 import com.gpo.yoin.ui.nowplaying.QueueItem
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.sign
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -111,7 +114,7 @@ class QueueSwipeTest {
     private fun pull(title: String, share: Float) = touch(title) {
         down(center)
         val px = share * 412.dpPx()
-        repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(px / 10f, 0f), delayMillis = 40) }
+        repeat(10) { moveBy(Offset(px / 10f, 0f), delayMillis = 40) }
         // Held still before it is let go: the distance decides, not a fling.
         repeat(5) { move(delayMillis = 40) }
     }
@@ -232,18 +235,47 @@ class QueueSwipeTest {
         assertEquals(listOf(2 to "Cove"), removed)
     }
 
+    /** Down on [title]'s handle (at the row's end: the row merges its label) and [rows] slots down, still held. */
+    private fun holdHandle(title: String, rows: Int) {
+        touch(title) { down(Offset(width - 32.dpPx(), centerY)) }
+        // One slot at a time, each with its frames: the drag has to survive the row lifting off.
+        touch(title) { moveBy(Offset(0f, rows.sign * (viewConfiguration.touchSlop + 1f))) }
+        repeat(abs(rows)) { touch(title) { moveBy(Offset(0f, rows.sign * 64.dpPx())) } }
+        run(300)
+    }
+
     @Test
     fun should_stillReorder_byTheHandle() {
         show()
-        rule.onNodeWithContentDescription("Move Bell").performTouchInput {
-            down(center)
-            repeat(16) { moveBy(androidx.compose.ui.geometry.Offset(0f, 9.4f), delayMillis = 16) }
-        }
-        run(200)
+        val place = top("Bell")
+        holdHandle("Bell", rows = 2)
+        assertTrue("the row is in the hand", top("Bell") > place + 120f)
         assertEquals(emptyList<Pair<Int, Int>>(), moved)
-        rule.onNodeWithContentDescription("Move Bell").performTouchInput { up() }
-        run(200)
-        assertEquals(listOf(1 to 2), moved)
+        // Another row doesn't pull while one is held.
+        touch("Ember") {
+            down(1, center)
+            repeat(10) { moveBy(1, Offset(-0.06f * 412.dpPx(), 0f), delayMillis = 40) }
+            up(1)
+        }
+        touch("Bell") { up() }
+        run(2_000)
+        assertEquals(listOf(1 to 3), moved)
+        assertEquals(emptyList<Pair<Int, String>>(), removed)
+    }
+
+    @Test
+    fun should_removeOnlyAfterTheDrop_when_aRowIsHeldDuringAFold() {
+        show()
+        pull("Cove", -0.6f)
+        touch("Cove") { up() }
+        holdHandle("Ember", rows = -1)
+        run(1_500)
+        assertEquals(emptyList<Pair<Int, String>>(), removed)
+        touch("Ember") { up() }
+        run(500)
+        // Up by the one row it could see, and then the folded one goes.
+        assertEquals(listOf(4 to 3), moved)
+        assertEquals(listOf("Cove"), removed.map { it.second })
     }
 
     @Test
@@ -255,13 +287,13 @@ class QueueSwipeTest {
 
     private fun renders(theme: String) {
         val dir = out
-        org.junit.Assume.assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
         show()
         shot(dir!!, "$theme-1-rest")
         pull("Cove", -0.25f)
         run(600)
         shot(dir, "$theme-2-half")
-        touch("Cove") { moveBy(androidx.compose.ui.geometry.Offset(-0.35f * 412.dpPx(), 0f)) }
+        touch("Cove") { moveBy(Offset(-0.35f * 412.dpPx(), 0f)) }
         run(600)
         shot(dir, "$theme-3-armed")
         repeat(5) { touch("Cove") { move(delayMillis = 40) } }
