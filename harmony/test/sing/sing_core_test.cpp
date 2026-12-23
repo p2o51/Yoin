@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "feed.h"
+#include "heard.h"
 #include "http_source.h"
 #include "lineup.h"
 #include "live_mix.h"
@@ -778,9 +779,8 @@ void OutputPausesAndSeeksWithoutClicks() {
     float worst = p.Play(9600);
     CHECK(p.output.SongFrameAt(9600) == kRate * 5 + 9600, "%lld", (long long)p.output.SongFrameAt(9600));
     p.output.SetPlaying(false);
-    CHECK(!p.output.quiet());
     worst = std::max(worst, p.Play(1920));
-    CHECK(p.output.quiet() && p.heard.back() == 0);
+    CHECK(p.heard.back() == 0);
     const int64_t held = p.output.SongFrameAt(p.output.written());
     p.Play(9600);
     CHECK(p.output.SongFrameAt(p.output.written()) == held, "paused, the song stays where it is");
@@ -863,6 +863,50 @@ void OutputRunsDryAndRecovers() {
     CHECK(p.output.SongFrameAt(p.output.written()) == kRate + sounded, "%lld", (long long)sounded);
 }
 
+void OutputStartsFromSilence() {
+    // Halted in the middle of the song, sought, and what the output still held thrown away.
+    const auto one = Flat(kRate, kRate * 5, 0.5f, false);
+    const auto two = Flat(kRate * 60, kRate * 5, -0.4f, false);
+    Player p;
+    p.output.SetFeed(one.get());
+    p.output.SetPlaying(true);
+    p.Play(9600);
+    p.output.SetFeed(two.get());
+    p.output.StartFromSilence();
+    const size_t before = p.heard.size();
+    p.Play(960);
+    for (size_t i = before; i < p.heard.size(); i++) CHECK(p.heard[i] <= 0, "the old place is heard again");
+    CHECK(std::abs(p.heard[before]) <= kEdgeStep && p.heard.back() == -0.4f);
+    CHECK(p.output.SongFrameAt(p.output.written()) == kRate * 60 + 960);
+    // Halted and started again without a seek, nothing is missing and nothing fades.
+    CHECK(p.Play(960) == 0);
+}
+
+void HeardClockCounts() {
+    HeardClock clock;
+    clock.Restart(0);
+    CHECK(clock.At(960, 0, 5000000) == 0, "nothing has left yet");
+    CHECK(clock.At(12000, 0, 0) == 0);
+    CHECK(clock.At(24000, 12000, 0) == 12000);
+    CHECK(clock.At(24000, 12000, 10000000) == 12480, "between two stamps");
+    CHECK(clock.At(24000, 12000, 900000000) == 16800, "a stamp that isn't renewed doesn't run on for ever");
+    CHECK(clock.At(16000, 12000, 900000000) == 16000, "never beyond what was written");
+    CHECK(clock.At(48000, 36000, 0) == 36000);
+    // The sound moves to another device: the stamps begin at zero again, the place in the song goes on.
+    CHECK(clock.At(48960, 0, 0) == 36960, "as far behind as before");
+    CHECK(clock.At(96960, 48000, 0) == 84960);
+    // Flushed: what was written and not heard is gone.
+    clock.Restart(96960);
+    CHECK(clock.At(97920, 48000, 0) == 96960, "a stamp from before the flush doesn't count");
+    CHECK(clock.At(98880, 0, 0) == 96960);
+    CHECK(clock.At(108960, 1000, 0) == 97960);
+    // An output that doesn't begin anew when flushed.
+    clock.Restart(108960);
+    CHECK(clock.At(109920, 49000, 0) == 108960);
+    CHECK(clock.At(108960 + kRate, 49000 + 40000, 0) == 108960 + kRate - 11000);
+    CHECK(clock.At(108960 + kRate * 2, 49000 + 40000 + kRate, 0) == 108960 + kRate * 2 - 11000);
+}
+
 void OutputVolume() {
     const auto feed = Flat(0, kRate * 5, 0.5f, false);
     Player p;
@@ -943,6 +987,8 @@ const std::map<std::string, std::function<void()>> kCases = {
     {"output keeps the old place until the new one is ready", OutputKeepsTheOldPlaceUntilTheNewOneIsReady},
     {"output runs dry and recovers", OutputRunsDryAndRecovers},
     {"output volume", OutputVolume},
+    {"output starts from silence", OutputStartsFromSilence},
+    {"heard clock", HeardClockCounts},
     {"threads together", ThreadsTogether},
 };
 

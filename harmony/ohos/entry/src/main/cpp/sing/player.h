@@ -17,6 +17,7 @@
 
 #include "decoder.h"
 #include "http_source.h"
+#include "heard.h"
 #include "output.h"
 #include "pump.h"
 #include "suite_separator.h"
@@ -90,6 +91,8 @@ private:
     void StopPlaying();
     bool OpenRenderer();
     void CloseRenderer();
+    // Stops the output where it is; what it still holds waits for the next start.
+    void HaltRenderer();
     int64_t HeardFrame();
     void UpdatePosition();
     void FreeOldFeeds();
@@ -133,7 +136,8 @@ private:
     bool wantPlay_ = false;
     OH_AudioRenderer *renderer_ = nullptr;
     bool rendererRuns_ = false;
-    int64_t rendererBase_ = 0; // Output::written() when it was made
+    HeardClock clock_;
+    int64_t heard_ = 0; // as last known
     int rendererFailures_ = 0;
     std::unique_ptr<Feed> feed_;
     std::vector<std::pair<std::unique_ptr<Feed>, uint32_t>> oldFeeds_;
@@ -143,8 +147,6 @@ private:
     int64_t lastMs_ = 0;
     bool buffering_ = false;
     int vocals_ = -1;
-    Clock::time_point fadeAt_;
-    bool fading_ = false; // pausing: silent, but the last of the sound isn't out yet
     Clock::time_point finishedAt_;
     bool finishing_ = false;
     int64_t finishedFrame_ = 0;

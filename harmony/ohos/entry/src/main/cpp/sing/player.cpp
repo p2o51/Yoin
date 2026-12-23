@@ -14,6 +14,8 @@ namespace {
 
 using std::chrono::milliseconds;
 
+// One callback: small, so that a new vocal level is heard soon.
+constexpr int kCallbackFrames = kRate / 50;
 // Prepared ahead of what is heard.
 constexpr double kAheadSeconds = 6;
 constexpr milliseconds kTick{20};
@@ -21,7 +23,6 @@ constexpr milliseconds kFullPause{100};
 // A seek plays the old place on for this long at most while the new one is prepared.
 constexpr milliseconds kSeekPatience{400};
 constexpr milliseconds kTimeEvery{100};
-constexpr milliseconds kFadeOutAtMost{600};
 constexpr int kMaxRendererFailures = 3;
 
 int64_t MsOf(int64_t frame) { return frame * 1000 / kRate; }
@@ -96,7 +97,7 @@ int64_t Player::DurationMs() {
 // ---- the player's thread ----
 
 bool Player::Busy() const {
-    return state_ == State::kPlaying || state_ == State::kOpening || fading_ || (seeking_ && state_ != State::kFailed) ||
+    return state_ == State::kPlaying || state_ == State::kOpening || (seeking_ && state_ != State::kFailed) ||
         oldFeeds_.size() > (rendererRuns_ ? 0 : 1); // stopped, the output holds on to one
 }
 
@@ -155,9 +156,7 @@ void Player::Do(const Command &command) {
                 (command.b == AUDIOSTREAM_INTERRUPT_HINT_PAUSE || command.b == AUDIOSTREAM_INTERRUPT_HINT_STOP)) {
                 // The system has stopped the stream already.
                 wantPlay_ = false;
-                rendererRuns_ = false;
-                fading_ = false;
-                output_.SetPlaying(false);
+                HaltRenderer();
                 if (state_ == State::kPlaying) {
                     state_ = State::kPaused;
                     Emit(PlayerEvent::kPaused);
@@ -195,6 +194,14 @@ void Player::GoTo(int64_t ms) {
     output_.SetFeed(feed.get());
     oldFeeds_.emplace_back(std::move(feed_), output_.epoch());
     feed_ = std::move(feed);
+    if (renderer_ != nullptr && !rendererRuns_ && output_.written() > 0) {
+        // The last bit of the old place is still in the output: nobody wants to hear it when it goes on.
+        if (OH_AudioRenderer_Flush(renderer_) == AUDIOSTREAM_SUCCESS) {
+            clock_.Restart(output_.written());
+            heard_ = output_.written();
+        }
+        output_.StartFromSilence();
+    }
     const std::lock_guard<std::mutex> lock(workMutex_);
     requested_ = feed_.get();
     failed_ = false;
@@ -210,7 +217,6 @@ void Player::StartPlaying() {
         Fail(-1, "output");
         return;
     }
-    fading_ = false;
     output_.SetPlaying(true);
     if (!rendererRuns_) {
         const OH_AudioStream_Result r = OH_AudioRenderer_Start(renderer_);
@@ -231,11 +237,19 @@ void Player::StartPlaying() {
 }
 
 void Player::StopPlaying() {
-    output_.SetPlaying(false);
+    UpdatePosition();
+    HaltRenderer();
     state_ = State::kPaused;
-    fading_ = true;
-    fadeAt_ = Clock::now();
     Emit(PlayerEvent::kPaused);
+}
+
+void Player::HaltRenderer() {
+    // Halted rather than faded out in the callback: what is written is heard a quarter of a second later, far too late
+    // for a pause. An interruption has halted it already: then this says so, and all is well.
+    if (rendererRuns_ && renderer_ != nullptr && OH_AudioRenderer_Pause(renderer_) != AUDIOSTREAM_SUCCESS) {
+        output_.SetPlaying(false);
+    }
+    rendererRuns_ = false;
 }
 
 void Player::Tick() {
@@ -307,14 +321,6 @@ void Player::Tick() {
     }
 
     UpdatePosition();
-    if (fading_) {
-        const bool heard = output_.quiet() && HeardFrame() >= output_.written() - kRate / 50;
-        if (heard || now - fadeAt_ > kFadeOutAtMost) {
-            fading_ = false;
-            OH_AudioRenderer_Pause(renderer_);
-            rendererRuns_ = false;
-        }
-    }
     if (playing && output_.finished() && output_.current() == feed_.get()) {
         if (!finishing_) {
             finishing_ = true;
@@ -324,11 +330,9 @@ void Player::Tick() {
         if (HeardFrame() >= finishedFrame_ || now - finishedAt_ > std::chrono::seconds(1)) {
             finishing_ = false;
             wantPlay_ = false;
-            output_.SetPlaying(false);
-            OH_AudioRenderer_Pause(renderer_);
-            rendererRuns_ = false;
-            state_ = State::kCompleted;
             UpdatePosition();
+            HaltRenderer();
+            state_ = State::kCompleted;
             Emit(PlayerEvent::kCompleted);
         }
     }
@@ -340,13 +344,14 @@ void Player::Tick() {
 
 // How much of what was written has left the speaker by now.
 int64_t Player::HeardFrame() {
+    // Only a running output says.
+    if (!rendererRuns_) return heard_;
     const int64_t written = output_.written();
-    if (renderer_ == nullptr) return written;
     int64_t frame = 0;
     int64_t at = 0;
-    if (OH_AudioRenderer_GetAudioTimestampInfo(renderer_, &frame, &at) != AUDIOSTREAM_SUCCESS) return rendererBase_;
-    if (rendererRuns_) frame += std::max<int64_t>(0, MonotonicNs() - at) * kRate / 1000000000;
-    return std::clamp(rendererBase_ + frame, rendererBase_, written);
+    if (OH_AudioRenderer_GetAudioTimestampInfo(renderer_, &frame, &at) != AUDIOSTREAM_SUCCESS) return heard_;
+    heard_ = clock_.At(written, frame, MonotonicNs() - at);
+    return heard_;
 }
 
 void Player::UpdatePosition() {
@@ -387,7 +392,6 @@ void Player::Emit(PlayerEvent event, int64_t a, int64_t b, const std::string &te
 
 void Player::Fail(int64_t code, const std::string &text) {
     state_ = State::kFailed;
-    fading_ = false;
     output_.SetPlaying(false);
     CloseRenderer();
     SING_LOGW("failed: %{public}s, %{public}lld", text.c_str(), static_cast<long long>(code));
@@ -404,12 +408,14 @@ bool Player::OpenRenderer() {
     OH_AudioStreamBuilder_SetSampleFormat(builder, AUDIOSTREAM_SAMPLE_F32LE);
     OH_AudioStreamBuilder_SetEncodingType(builder, AUDIOSTREAM_ENCODING_TYPE_RAW);
     OH_AudioStreamBuilder_SetLatencyMode(builder, AUDIOSTREAM_LATENCY_MODE_NORMAL);
+    OH_AudioStreamBuilder_SetFrameSizeInCallback(builder, kCallbackFrames);
     OH_AudioStreamBuilder_SetRendererInfo(builder, AUDIOSTREAM_USAGE_MUSIC);
     OH_AudioStreamBuilder_SetRendererWriteDataCallback(builder, OnWrite, this);
     OH_AudioStreamBuilder_SetRendererInterruptCallback(builder, OnInterrupt, this);
     OH_AudioStreamBuilder_SetRendererErrorCallback(builder, OnError, this);
     OH_AudioStreamBuilder_SetRendererOutputDeviceChangeCallback(builder, OnDeviceChange, this);
-    rendererBase_ = output_.written();
+    clock_.Restart(output_.written());
+    heard_ = output_.written();
     const OH_AudioStream_Result r = OH_AudioStreamBuilder_GenerateRenderer(builder, &renderer_);
     OH_AudioStreamBuilder_Destroy(builder);
     if (r == AUDIOSTREAM_SUCCESS && renderer_ != nullptr) return true;

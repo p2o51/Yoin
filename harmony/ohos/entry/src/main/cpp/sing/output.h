@@ -1,9 +1,9 @@
 // What the audio callback runs: takes frames from the feed in hand, takes the vocals out at the listener's level
 // (live_mix.h) and applies the volume. It never waits, locks or allocates; everything it is told comes through atomics.
 //
-// Sound starts and stops only along a 10 ms edge, so nothing clicks: a pause, a seek (the old place fades out, the new
-// one in, once it has enough prepared) and a feed that runs dry all go to silence that way. The start of a song and its
-// end are played as they are.
+// Sound starts and stops only along a 10 ms edge, so nothing clicks: a seek (the old place fades out, the new one in,
+// once it has enough prepared) and a feed that runs dry go to silence that way. The start of a song and its end are
+// played as they are; a pause halts the output itself (player.cpp).
 #pragma once
 
 #include <algorithm>
@@ -37,6 +37,8 @@ public:
     // The new feed takes long: the old place goes silent now.
     void CutOld() { cutOld_.store(true); }
     void SetPlaying(bool playing) { playing_.store(playing); }
+    // The output stands still and what it still held was thrown away: the next callback starts from silence.
+    void StartFromSilence() { fromSilence_.store(true); }
     void SetVolume(float volume) { volumeTarget_.store(volume, std::memory_order_relaxed); }
 
     // The vocal level heads for `gain` over `ms`; `cutIn` starts it from 1.0 (Sing coming on).
@@ -60,8 +62,6 @@ public:
     }
     uint32_t epoch() const { return epoch_.load(); }
     const Feed *current() const { return current_.load(); }
-    // Nothing sounds: paused and faded out.
-    bool quiet() const { return quiet_.load(std::memory_order_acquire); }
     // The feed in hand ran dry before the song's end and waits to be refilled.
     bool starving() const { return starving_.load(std::memory_order_acquire); }
     uint32_t starvations() const { return starvations_.load(std::memory_order_relaxed); }
@@ -102,6 +102,7 @@ public:
         epoch_.fetch_add(1);
         Feed *const pending = pending_.load();
         const bool playing = playing_.load();
+        if (fromSilence_.exchange(false)) edge_ = 0;
         TakeLevel();
         const float target = volumeTarget_.load(std::memory_order_relaxed);
         if (edge_ == 0) {
@@ -184,7 +185,6 @@ public:
             }
         }
         written_.store(base + frames, std::memory_order_release);
-        quiet_.store(edge_ == 0 || (done && left == 0), std::memory_order_release);
         starving_.store(starved_, std::memory_order_release);
         finished_.store(feed != nullptr && done && left == 0, std::memory_order_release);
         epoch_.fetch_add(1);
@@ -234,6 +234,7 @@ private:
     std::atomic<Feed *> pending_{nullptr};
     std::atomic<bool> cutOld_{false};
     std::atomic<bool> playing_{false};
+    std::atomic<bool> fromSilence_{false};
     std::atomic<float> volumeTarget_{1.0f};
     std::atomic<uint64_t> level_{0};
     uint32_t levelSerial_ = 0;
@@ -241,7 +242,6 @@ private:
     // Said.
     std::atomic<uint32_t> epoch_{0};
     std::atomic<Feed *> current_{nullptr};
-    std::atomic<bool> quiet_{true};
     std::atomic<bool> starving_{false};
     std::atomic<uint32_t> starvations_{0};
     std::atomic<bool> finished_{false};
