@@ -19,6 +19,7 @@
     <string name="home_edit_action_header">Edit Home</string>
     <string name="home_edit_action_section">Edit Home</string>
     <string name="home_edit_action_card">Edit Home</string>
+    <string name="home_card_action_menu">More options</string>
     <string name="home_edit_footer">Edit Home</string>
     <string name="home_cd_settings">Settings</string>
     <string name="home_error_settings">Settings</string>
@@ -163,6 +164,8 @@
     <string name="home_rediscover_cd_your_rating">Your rating %1$s</string>
     <string name="home_rediscover_cd_track_average">Track average %1$s</string>
     <string name="home_lyric_play_from_line">Play song</string>
+    <string name="home_lyric_menu_share">Share this line</string>
+    <string name="home_lyric_menu_another">Another line</string>
     <string name="home_lyric_kind_heavy">On repeat</string>
     <string name="home_lyric_kind_rediscover">Been a while</string>
     <string name="home_lyric_kind_user">Your pick</string>

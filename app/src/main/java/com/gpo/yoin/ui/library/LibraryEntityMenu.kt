@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +52,7 @@ import com.gpo.yoin.ui.blend.canAddToBlend
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
+import com.gpo.yoin.ui.component.sheetScrollEdge
 import com.gpo.yoin.ui.detail.TrackMenuGroup
 import com.gpo.yoin.ui.detail.TrackMenuRowItem
 import com.gpo.yoin.ui.detail.openInLabel
@@ -89,6 +92,9 @@ internal fun LibraryEntityMenuSheet(
     target: LibraryEntityMenuTarget,
     container: AppContainer,
     onDismissRequest: () -> Unit,
+    // A Home card's own rows (YOI-163): ahead of the item's in their group, and a group of their own at the end.
+    firstRows: List<EntityRow> = emptyList(),
+    lastRows: List<EntityRow> = emptyList(),
 ) {
     val haptics = rememberYoinHaptics()
     val scope = rememberCoroutineScope()
@@ -161,7 +167,8 @@ internal fun LibraryEntityMenuSheet(
             target = target,
             title = title,
             subtitle = subtitle,
-            rows = rows,
+            rows = firstRows + rows,
+            lastRows = lastRows,
             onRowClick = { row ->
                 haptics.performContextClick()
                 row.onClick()
@@ -181,9 +188,12 @@ internal fun LibraryEntityMenuBody(
     rows: List<EntityRow>,
     onRowClick: (EntityRow) -> Unit,
     modifier: Modifier = Modifier,
+    lastRows: List<EntityRow> = emptyList(),
 ) {
+    val scroll = rememberScrollState()
     Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        // A landscape phone is shorter than the rows.
+        modifier = Modifier.sheetScrollEdge(scroll).verticalScroll(scroll).then(modifier).fillMaxWidth().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(
@@ -222,9 +232,12 @@ internal fun LibraryEntityMenuBody(
                 }
             }
         }
-        TrackMenuGroup(count = rows.size) { index, shape ->
-            val row = rows[index]
-            TrackMenuRowItem(label = row.label, icon = row.icon, shape = shape, onClick = { onRowClick(row) })
+        for (group in listOf(rows, lastRows)) {
+            if (group.isEmpty()) continue
+            TrackMenuGroup(count = group.size) { index, shape ->
+                val row = group[index]
+                TrackMenuRowItem(label = row.label, icon = row.icon, shape = shape, onClick = { onRowClick(row) })
+            }
         }
     }
 }

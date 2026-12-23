@@ -376,7 +376,7 @@ private fun JbiUnitSection(
                 HomeGridCells(cells = cells, columns = columns, gap = HomeGridTokens.ColumnGap) { cell ->
                     val card = cards[cell.index]
                     val cardModifier = Modifier
-                        .homeEditCard(cell.index)
+                        .homeEditCard(cell.index, card.cardMenu())
                         .jbiCardPlace(places, cell.index, card.stableId)
                     if (card.expanded) {
                         WidgetCard12(
@@ -484,7 +484,7 @@ private fun JbiHideBubble(
     }
 }
 
-private val JbiHideSpan.labelRes: Int
+internal val JbiHideSpan.labelRes: Int
     get() = when (this) {
         JbiHideSpan.ThreeDays -> R.string.home_jbi_hide_three_days
         JbiHideSpan.OneWeek -> R.string.home_jbi_hide_week
@@ -519,7 +519,7 @@ private fun JbiTemplateGrid(
         val index = editIndex[card.stableId] ?: 0
         val editCard = Modifier
             .homeRowsCard(card.stableId, look)
-            .homeEditCard(index)
+            .homeEditCard(index, card.cardMenu())
             .jbiCardPlace(places, index, card.stableId)
         when (cell.piece.kind) {
             JbiPieceKind.WideSignal -> WidgetCard12(
@@ -566,7 +566,7 @@ private fun JbiPackedGrid(
         val index = rowEditIndex[card.stableId] ?: 0
         return this
             .homeRowsCard(card.stableId, if (card.expanded) JbiCardLook.Wide else JbiCardLook.Cover)
-            .homeEditCard(index)
+            .homeEditCard(index, card.cardMenu())
             .jbiCardPlace(places, index, card.stableId)
     }
     if (followColumn) {

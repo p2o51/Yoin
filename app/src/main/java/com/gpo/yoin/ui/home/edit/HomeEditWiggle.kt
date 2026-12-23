@@ -27,19 +27,25 @@ import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ObserverModifierNode
 import androidx.compose.ui.node.SemanticsModifierNode
+import androidx.compose.ui.node.TraversableNode
 import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.findNearestAncestor
 import androidx.compose.ui.node.invalidateSemantics
 import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
+import com.gpo.yoin.ui.home.HomeCardMenu
 import com.gpo.yoin.ui.home.HomeSection
+import com.gpo.yoin.ui.home.LocalHomeCardMenu
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -56,7 +62,7 @@ internal class HomeEditCardScope(
     val motion: HomeEditMotion,
     /** Cards take clicks: not editing (a snapshot read). */
     val interactive: () -> Boolean,
-    /** TalkBack's long-click: enter edit mode on this section, without a lift. */
+    /** TalkBack's way in from a card: enter edit mode on this section, without a lift. */
     val enterEdit: () -> Unit,
     /** The block's top in the page Box, from the list's layout info (draw-time read); null when not laid out. */
     val blockTopInBox: () -> Float?,
@@ -89,31 +95,78 @@ internal fun homeEditInteractive(): Boolean = LocalHomeEditCardScope.current?.in
 /**
  * Card [index] of its section (port sheet §3.1 parity order): rotates the
  * card about its centre in draw (card-level wiggle, §3.3), records its rect
- * in the block for edit-mode taps, and in normal mode adds TalkBack's
- * "Edit Home" long-click. Put it on the card's outermost modifier.
+ * in the block for edit-mode taps and its [menu]'s long press, and in normal
+ * mode gives TalkBack the same: a long-click that opens the menu, with
+ * "Edit Home" beside it as an action, or without a menu a long-click that
+ * edits Home. Put it on the card's outermost modifier, and
+ * [homeEditCardFace] on its clickable where that is another layout.
+ * [wiggles] false: a page inside a card that already does.
  */
-internal fun Modifier.homeEditCard(index: Int): Modifier = this then HomeEditCardElement(index)
+internal fun Modifier.homeEditCard(index: Int, menu: HomeCardMenu? = null, wiggles: Boolean = true): Modifier =
+    this then HomeEditCardElement(index, menu, wiggles)
 
-private data class HomeEditCardElement(val index: Int) : ModifierNodeElement<HomeEditCardNode>() {
-    override fun create() = HomeEditCardNode(index)
+/**
+ * The clickable inside a [homeEditCard], where TalkBack's focus lands: it
+ * carries the card's long-click and actions. For a card whose clickable is
+ * inside its Surface.
+ */
+internal fun Modifier.homeEditCardFace(): Modifier = this then HomeEditCardFaceElement
+
+private data class HomeEditCardElement(
+    val index: Int,
+    val menu: HomeCardMenu?,
+    val wiggles: Boolean,
+) : ModifierNodeElement<HomeEditCardNode>() {
+    override fun create() = HomeEditCardNode(index, menu, wiggles)
 
     override fun update(node: HomeEditCardNode) {
-        node.update(index)
+        node.update(index, menu, wiggles)
     }
 
     override fun InspectorInfo.inspectableProperties() {
         name = "homeEditCard"
         properties["index"] = index
+        properties["menu"] = menu
     }
 }
 
-private class HomeEditCardNode(private var index: Int) :
+private data object HomeEditCardFaceElement : ModifierNodeElement<HomeEditCardFaceNode>() {
+    override fun create() = HomeEditCardFaceNode()
+
+    override fun update(node: HomeEditCardFaceNode) = Unit
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "homeEditCardFace"
+    }
+}
+
+private class HomeEditCardFaceNode : Modifier.Node(), SemanticsModifierNode {
+    private var card: HomeEditCardNode? = null
+
+    override fun onAttach() {
+        card = (findNearestAncestor(HomeEditCardKey) as? HomeEditCardNode)?.also { it.showOn(this) }
+    }
+
+    override fun onDetach() {
+        card?.leave(this)
+        card = null
+    }
+
+    override fun SemanticsPropertyReceiver.applySemantics() {
+        with(card ?: return) { applyCardSemantics() }
+    }
+}
+
+private const val HomeEditCardKey = "com.gpo.yoin.homeEditCard"
+
+private class HomeEditCardNode(private var index: Int, private var menu: HomeCardMenu?, private var wiggles: Boolean) :
     Modifier.Node(),
     DrawModifierNode,
     LayoutAwareModifierNode,
     SemanticsModifierNode,
     ObserverModifierNode,
     CompositionLocalConsumerModifierNode,
+    TraversableNode,
     HomeEditCardSpot {
 
     // The card's top in its block at its last placement: the wiggle's edge
@@ -123,11 +176,44 @@ private class HomeEditCardNode(private var index: Int) :
     private var registeredIn: HomeEditCardScope? = null
     private var longClickScope: HomeEditCardScope? = null
 
+    // The clickable that carries the semantics, when it is not this layout.
+    private var face: SemanticsModifierNode? = null
+
+    override val traverseKey: Any get() = HomeEditCardKey
+
     override val cardIndex: Int get() = index
 
-    // The index is read at tap time, so a re-indexed card needs no re-registration.
-    fun update(index: Int) {
+    override val openMenu: (() -> Unit)?
+        get() {
+            val menu = menu ?: return null
+            if (!isAttached) return null
+            val open = currentValueOf(LocalHomeCardMenu) ?: return null
+            return { open(menu) }
+        }
+
+    // The index and the menu are read at press time, so a card that changed needs no re-registration.
+    fun update(index: Int, menu: HomeCardMenu?, wiggles: Boolean) {
+        val hadMenu = this.menu != null
         this.index = index
+        this.menu = menu
+        this.wiggles = wiggles
+        if (hadMenu != (menu != null)) invalidateCardSemantics()
+    }
+
+    fun showOn(node: SemanticsModifierNode) {
+        face = node
+        invalidateSemantics()
+    }
+
+    fun leave(node: SemanticsModifierNode) {
+        if (face !== node) return
+        face = null
+        if (isAttached) invalidateSemantics()
+    }
+
+    private fun invalidateCardSemantics() {
+        invalidateSemantics()
+        face?.invalidateSemantics()
     }
 
     override fun onAttach() {
@@ -145,7 +231,7 @@ private class HomeEditCardNode(private var index: Int) :
     // controller's editing flag without anything reading them per frame.
     override fun onObservedReadsChanged() {
         observeLongClick()
-        invalidateSemantics()
+        invalidateCardSemantics()
     }
 
     private fun observeLongClick() {
@@ -155,11 +241,30 @@ private class HomeEditCardNode(private var index: Int) :
     }
 
     override fun SemanticsPropertyReceiver.applySemantics() {
+        if (face == null) applyCardSemantics()
+    }
+
+    fun SemanticsPropertyReceiver.applyCardSemantics() {
         val scope = longClickScope ?: return
-        onLongClick(label = currentValueOf(LocalContext).getString(R.string.home_edit_action_card)) {
-            scope.enterEdit()
+        val context = currentValueOf(LocalContext)
+        val edit = context.getString(R.string.home_edit_action_card)
+        if (openMenu == null) {
+            onLongClick(label = edit) {
+                scope.enterEdit()
+                true
+            }
+            return
+        }
+        onLongClick(label = context.getString(R.string.home_card_action_menu)) {
+            openMenu?.invoke()
             true
         }
+        customActions = listOf(
+            CustomAccessibilityAction(edit) {
+                scope.enterEdit()
+                true
+            },
+        )
     }
 
     override fun onPlaced(coordinates: LayoutCoordinates) {
@@ -188,6 +293,7 @@ private class HomeEditCardNode(private var index: Int) :
 
     override fun ContentDrawScope.draw() {
         val angle = currentValueOf(LocalHomeEditCardScope)
+            ?.takeIf { wiggles }
             ?.cardWiggleDeg(index, size, topInBlock = placedRect?.top ?: 0f, density = this)
             ?: 0f
         if (angle == 0f) {

@@ -173,6 +173,7 @@ internal object HomeEditGesturesGolden {
             "local" to pointJson(a.local),
             "size" to JsonArray(listOf(num(a.size.width), num(a.size.height))),
         )
+        is HomeEditGestureAction.OpenCardMenu -> obj("a" to str("OpenCardMenu"), "section" to str(a.section.id), "local" to pointJson(a.local))
         is HomeEditGestureAction.Lift -> obj("a" to str("Lift"), "section" to str(a.section.id), "local" to pointJson(a.local))
         is HomeEditGestureAction.DropLift -> obj("a" to str("DropLift"), "kick" to num(a.kick))
         HomeEditGestureAction.OpenPlaceholders -> obj("a" to str("OpenPlaceholders"))
