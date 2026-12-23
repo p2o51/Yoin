@@ -177,6 +177,12 @@ internal class SettingsRowState(val key: Any, item: SettingsGroupScope.Row) {
 
     /** Nothing that stays is above it, or nothing below: [endFade]. */
     var atEnd = false
+        private set
+
+    /** In the middle of its [endFade] it keeps what it had, or its card would jump to or from opaque. */
+    fun stand(atEnd: Boolean) {
+        if (unfold.fraction == 0f || unfold.fraction >= EndFade) this.atEnd = atEnd
+    }
 
     fun set(item: SettingsGroupScope.Row, index: Int, count: Int) {
         this.item = item
@@ -248,7 +254,7 @@ internal class SettingsRowsState {
         }
         val first = result.indexOfFirst { it in asked }
         val last = result.indexOfLast { it in asked }
-        result.forEachIndexed { i, row -> row.atEnd = i <= first || i >= last }
+        result.forEachIndexed { i, row -> row.stand(atEnd = i <= first || i >= last) }
         rows = result
         return result
     }

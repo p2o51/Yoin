@@ -1,10 +1,17 @@
 package com.gpo.yoin.ui.settings.backup
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.R
 import com.gpo.yoin.data.backup.PlaylistBackupStore
@@ -19,9 +26,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 /** The restore is put away as its sheet closes; the sheet still shows how it ended until it is down. */
 @RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w400dp-h800dp-mdpi")
 class PlaylistRestoreSheetLeavingTest {
 
     @get:Rule
@@ -63,5 +73,65 @@ class PlaylistRestoreSheetLeavingTest {
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         rule.onAllNodesWithText(outcome, substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun a_song_picked_the_search_goes_down_while_the_keyboard_does() {
+        val fixtures = RestoreReviewFixtures
+        val song = fixtures.rows.first().candidates.first().copy(title = "Another take")
+        var search by mutableStateOf<RestoreSearchState?>(RestoreSearchState(position = 8, query = "color", results = listOf(song)))
+        rule.setContent {
+            YoinTheme {
+                PlaylistRestoreSheet(
+                    state = fixtures.review,
+                    backup = fixtures.backup,
+                    targets = listOf(fixtures.target),
+                    search = search,
+                    onChooseTarget = {},
+                    onCheck = { _, _ -> },
+                    onChoose = { _, _ -> },
+                    onOpenSearch = { _, _ -> },
+                    onSearchQuery = {},
+                    onPick = { search = null },
+                    onCloseSearch = {},
+                    onCreate = {},
+                    onChangeTarget = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+        fun top() = rule.onNodeWithText("Another take").getUnclippedBoundsInRoot().top
+        val without = top()
+        keyboard(KeyboardPx)
+        rule.waitForIdle()
+        val rest = top()
+        assertTrue("the sheet hears the keyboard: $without $rest", rest != without)
+
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Another take").performClick()
+        // The keyboard is gone after 15 frames; the sheet is well on its way by then.
+        val tops = List(12) { frame ->
+            keyboard(KeyboardPx - KeyboardPx / 15 * (frame + 1))
+            rule.mainClock.advanceTimeByFrame()
+            top()
+        }
+        assertEquals("only down: $rest $tops", tops.sorted(), tops)
+        assertTrue("with the keyboard, not after it: $rest $tops", (tops.last() - rest).value > 300f)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Another take").assertCountEquals(0)
+    }
+
+    /** The keyboard's height, px, as the front sheet's window hears it. */
+    private fun keyboard(px: Int) = rule.runOnUiThread {
+        ViewCompat.dispatchApplyWindowInsets(
+            ShadowDialog.getLatestDialog().window!!.decorView,
+            WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, px)).build(),
+        )
+    }
+
+    private companion object {
+        const val KeyboardPx = 300
     }
 }

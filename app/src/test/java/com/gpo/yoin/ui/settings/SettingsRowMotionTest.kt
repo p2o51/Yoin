@@ -10,8 +10,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
@@ -290,6 +293,42 @@ class SettingsRowMotionTest {
         rule.mainClock.advanceTimeBy(340L)
         assertEquals(202.dp, groupHeight())
         rule.onAllNodesWithText("a").assertCountEquals(0)
+    }
+
+    @Test
+    fun a_row_asked_for_again_in_the_last_of_its_way_keeps_its_fade() {
+        fun items() = SettingsGroupScope().apply { keys.forEach { item(key = it) { } } }.items
+        // Nothing here is laid out, so no read of a node lets a change through.
+        fun step(count: Int) = repeat(count) {
+            rule.waitForIdle()
+            rule.mainClock.advanceTimeByFrame()
+        }
+        val state = SettingsRowsState()
+        var shown = emptyList<SettingsRowState>()
+        rule.setContent {
+            YoinTheme {
+                val now = items()
+                shown = remember(now.map { it.key }) { Snapshot.withoutReadObservation { state.update(now, animate = true) } }
+                shown.forEach { row -> key(row.key) { UnfoldEffect(row.unfold) } }
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        val b = shown.single { it.key == "b" }
+        assertEquals("between two others", false, b.atEnd)
+        keys = listOf("c")
+        step(2)
+        assertEquals("nothing above it stays", true, b.atEnd)
+        repeat(40) { if (b.unfold.fraction > 0.15f) step(1) }
+        assertTrue("in the last of its way: ${b.unfold.fraction}", b.unfold.fraction > 0f && b.unfold.fraction <= 0.15f)
+        keys = listOf("a", "b", "c")
+        step(2)
+        assertEquals("turned round", true, b.unfold.shown)
+        assertEquals("no jump to opaque", true, b.atEnd)
+        finish()
+        keys = listOf("a", "b", "c", "d")
+        rule.waitForIdle()
+        assertEquals(false, b.atEnd)
     }
 
     @Test

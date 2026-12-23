@@ -404,13 +404,14 @@ internal fun SettingsItem(
 
 /** A line under a row's title; gone (null), it closes showing what it last said. */
 @Composable
-private fun SummaryLine(
+internal fun SummaryLine(
     text: String?,
     row: SettingsRowHeight,
     line: SettingsRowLine,
     spec: FiniteAnimationSpec<Float>,
     clip: Boolean,
     animates: () -> Boolean,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     val unfold = remember { Unfold(shown = text != null) }
     // Plain, not state: only the pass that writes it reads it.
@@ -426,7 +427,7 @@ private fun SummaryLine(
     Text(
         text = said,
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = color,
         modifier = Modifier
             .unfolding(unfold, clip, line)
             .padding(top = SettingsRowLineGap)
@@ -441,7 +442,7 @@ private val SettingsRowLineGap = 2.dp
 internal val SettingsRowMinHeight = 72.dp
 
 /** Above and under what a row holds. */
-private val SettingsRowPadding = 14.dp
+internal val SettingsRowPadding = 14.dp
 
 /** Icon column (40dp) to text, as in Pixel Settings and M3 list tokens. */
 internal val SettingsRowIconGap = 12.dp
