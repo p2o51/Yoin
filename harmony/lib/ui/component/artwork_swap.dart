@@ -210,10 +210,10 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
   @override
   void initState() {
     super.initState();
-    final standIn = ArtworkImages.standInFor(
-      widget.url,
-      artworkImageProvider(widget.url, cacheWidth: widget.decodeWidth),
-    );
+    // Over the fallback icon the first image reveals: a stand-in would take that from it.
+    final standIn = widget.revealFirstLoad
+        ? null
+        : ArtworkImages.standInFor(widget.url, artworkImageProvider(widget.url, cacheWidth: widget.decodeWidth));
     if (standIn != null) _push(standIn);
     _push();
   }
@@ -276,7 +276,14 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
       l.dispose();
     }
     _live.clear();
+    ArtworkRetrySignal.generation.removeListener(_askAgain);
     super.dispose();
+  }
+
+  /// The sharper copy failed: it is asked for again when the network or the app comes back.
+  void _askAgain() {
+    ArtworkRetrySignal.generation.removeListener(_askAgain);
+    if (mounted) setState(() => _push());
   }
 
   /// Puts the cover asked for on top, or first a [standIn] for it.
@@ -382,7 +389,7 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
   void _onError(int id, Object error) {
     final layers = _model.layers;
     if (layers.lastOrNull?.id != id) return;
-    // Only the sharper copy failed: the image in hand stays.
+    // Only the sharper copy failed: the image in hand stays until it can be asked for again.
     if (layers.length > 1) {
       final under = layers[layers.length - 2];
       if (_live[under.id] case final held? when held.info != null && held.cover == _live[id]?.cover) {
@@ -391,6 +398,9 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
           for (final l in _model.push(under.key).dropped) {
             _live.remove(l.id)?.dispose();
           }
+          ArtworkRetrySignal.generation
+            ..removeListener(_askAgain)
+            ..addListener(_askAgain);
         });
         return;
       }

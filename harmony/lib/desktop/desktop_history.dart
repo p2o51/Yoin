@@ -52,6 +52,13 @@ class DesktopHistory extends NavigatorObserver with ChangeNotifier {
   /// A sheet, dialog or picker is on top of the pages.
   bool get sheetOnTop => _stack.isNotEmpty && _stack.last is PopupRoute;
 
+  /// The route on top.
+  Route<dynamic>? get top => _stack.lastOrNull;
+
+  /// A page was opened over [route], a sheet or dialog.
+  bool coveredByPage(Route<dynamic> route) =>
+      _stack.skip(_stack.indexOf(route) + 1).any((over) => over is! PopupRoute);
+
   /// The top route is a detail page (album, artist, playlist).
   bool get detailOnTop => _stack.isNotEmpty && _stack.last.settings.name == detailRouteName;
 

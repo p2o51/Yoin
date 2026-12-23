@@ -66,7 +66,11 @@ class DesktopShellControls extends ChangeNotifier {
 
   /// The right panel (Lyrics / About / Note); closed by default.
   bool get panelOpen => _panelOpen;
-  set panelOpen(bool value) => _set(() => _panelOpen = value, _panelOpen != value);
+  set panelOpen(bool value) => _set(() {
+    _panelOpen = value;
+    // A Note press is answered once: the panel opened again later doesn't take the keyboard.
+    if (!value) _writeRequest = 0;
+  }, _panelOpen != value);
 
   /// Full-window Focus.
   bool get focusOpen => _focusOpen;
@@ -362,6 +366,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
       if (!open.isCurrent) navigator.popUntil((route) => route == open);
       return;
     }
+    _closeSheet();
     _controls.focusOpen = false;
     ref.read(homeEditProvider.notifier).exit();
     final reveal = ref.read(memoriesRevealHandleProvider).controller;
@@ -435,7 +440,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
   }
 
   /// The sheet or dialog one of the window's own keys (Queue, Devices, Keyboard shortcuts) has up over the stage.
-  String? _sheet;
+  ({String key, Route<dynamic> route})? _sheet;
 
   /// The keys stay in reach beside the stage's scrim: a key puts its own sheet away again, and takes the place of
   /// another's. Focus covers the stage, so it leaves first.
@@ -443,22 +448,28 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
     final navigator = _navigatorContext;
     if (navigator == null) return;
     _controls.focusOpen = false;
-    final open = _sheet;
-    _closeSheet();
-    if (open == key) return;
-    _sheet = key;
-    unawaited(
-      show(navigator).whenComplete(() {
-        if (_sheet == key) _sheet = null;
-      }),
-    );
+    final open = _sheet?.key;
+    if (_closeSheet() && open == key) return;
+    final below = _history.top;
+    unawaited(show(navigator));
+    final route = _history.top;
+    if (route != null && route != below) _sheet = (key: key, route: route);
   }
 
-  void _closeSheet() {
-    if (_sheet == null) return;
+  /// Puts the window's own sheet away, with what was opened from it (a song's sheet over the queue); whatever was up
+  /// before it stays. True when it was in sight.
+  bool _closeSheet() {
+    final route = _sheet?.route;
     _sheet = null;
-    // With what was opened from it (a song's sheet over the queue).
-    _navigator?.popUntil((route) => route is! PopupRoute);
+    final navigator = _navigator;
+    if (navigator == null || route == null || !route.isActive) return false;
+    if (_history.coveredByPage(route)) {
+      navigator.removeRoute(route);
+      return false;
+    }
+    navigator.popUntil((over) => identical(over, route));
+    navigator.pop();
+    return true;
   }
 
   void _queue() => _toggleSheet(
