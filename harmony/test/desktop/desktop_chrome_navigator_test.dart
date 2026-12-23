@@ -16,6 +16,7 @@ import 'package:yoin/home/home_account_switcher.dart';
 import 'package:yoin/notes/editor/mention_picker.dart';
 import 'package:yoin/notes/note_mentions.dart';
 import 'package:yoin/nowplaying/about_widgets.dart';
+import 'package:yoin/shell/desktop_shortcuts.dart';
 
 import 'desktop_harness.dart';
 
@@ -134,8 +135,10 @@ void main() {
 
   testWidgets('should_closeTheAccountCardFirst_when_escIsPressedOverTheOpenPanel', (tester) async {
     final app = await pumpDesktopApp(tester, size: const Size(1440, 900));
-    controls(tester).panelOpen = true;
+    // While a note is being written: the card takes the keys from it.
+    controls(tester).writeNote();
     await desktopFrames(tester, 40);
+    expect(isTypingIntoTextField(), isTrue);
     await tester.tap(find.byType(HomeAccountButton));
     await desktopFrames(tester, 40);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);

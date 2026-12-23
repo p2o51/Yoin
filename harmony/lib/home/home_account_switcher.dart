@@ -43,6 +43,7 @@ import '../settings/subsonic_setup_screen.dart';
 import '../settings/settings_view_model.dart';
 import '../shell/bar_suppression.dart';
 import '../shell/chrome_back.dart';
+import '../shell/desktop_shortcuts.dart' show isTypingIntoTextField;
 import '../shell/shell_state.dart' show appNavigatorKey, navigatorContextFrom;
 import '../theme/motion.dart';
 import '../ui/component/desktop_input.dart';
@@ -196,6 +197,8 @@ class _HomeAccountButtonState extends ConsumerState<HomeAccountButton> {
     // The desktop title row sits beside the app Navigator, not in it.
     final navigator = Navigator.maybeOf(context) ?? appNavigatorKey.currentState;
     if (rect == null || navigator == null || _card != null) return;
+    // The card is over the window: keys no longer go to a field under it (the desktop panel's note).
+    if (isTypingIntoTextField()) FocusManager.instance.primaryFocus?.unfocus();
     YoinHaptics.click();
     final overlay = Overlay.of(context, rootOverlay: true);
     _card = OverlayEntry(
