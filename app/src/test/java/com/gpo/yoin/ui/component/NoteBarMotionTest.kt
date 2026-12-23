@@ -1,0 +1,208 @@
+package com.gpo.yoin.ui.component
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import com.gpo.yoin.ui.assertGlides
+import com.gpo.yoin.ui.desktop.noteWriteBarSlot
+import com.gpo.yoin.ui.framesOf
+import com.gpo.yoin.ui.theme.YoinTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** The write bar opening and closing in a slot that follows its height, and the stamp's realign glyph. */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w400dp-h800dp-xhdpi")
+class NoteBarMotionTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val song = NoteTarget(songId = "subsonic:m1", title = "Harbour Lights", artist = "Night QA Band")
+    private lateinit var focus: FocusManager
+    private var playhead by mutableStateOf(30_000L)
+    private var compositions = 0
+
+    private fun setBar(bar: NoteWriteBarState) {
+        rule.setContent {
+            focus = LocalFocusManager.current
+            YoinTheme {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    Box(modifier = Modifier.fillMaxWidth().noteWriteBarSlot(bar).testTag("slot")) {
+                        SideEffect { compositions++ }
+                        NoteWriteBar(
+                            state = bar,
+                            current = song,
+                            positionMs = { playhead },
+                            onSave = {},
+                            filledAtRest = true,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    private fun slotHeight() = rule.onNodeWithTag("slot").getUnclippedBoundsInRoot().run { (bottom - top).value }
+
+    private fun stamp(text: String) = rule.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+    private fun open(bar: NoteWriteBarState) {
+        setBar(bar)
+        rule.onNode(hasSetTextAction()).performClick()
+        rule.waitForIdle()
+        assertTrue(bar.open)
+        rule.mainClock.autoAdvance = false
+    }
+
+    @Test
+    fun should_growTheSlotInLayoutOnly_when_theBarOpens() {
+        val bar = NoteWriteBarState(NoteDraftState())
+        setBar(bar)
+        rule.mainClock.autoAdvance = false
+        rule.onNode(hasSetTextAction()).performClick()
+        compositions = 0
+        val heights = rule.framesOf(frames = 60) { slotHeight() }
+        assertTrue("opens: $heights", heights.last() > 90f)
+        assertGlides(heights, travel = heights.last() - heights.first())
+        assertTrue("composed $compositions times", compositions <= 3)
+    }
+
+    @Test
+    fun should_simplyStandOpen_when_wordsWereWaiting() {
+        rule.mainClock.autoAdvance = false
+        val bar = NoteWriteBarState(NoteDraftState(NoteDraft(text = "half a thought", anchorMs = 1L, target = song)))
+        setBar(bar)
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        val heights = rule.framesOf(frames = 30) { slotHeight() }
+        assertTrue(heights.first() > 90f)
+        assertEquals(1, heights.distinct().size)
+    }
+
+    @Test
+    fun should_keepTheMomentInPlaceAndLetTheKeysFade_when_theBarCloses() {
+        val bar = NoteWriteBarState(NoteDraftState())
+        open(bar)
+        val restTop = stamp("0:30").top.value
+        val save = rule.onNodeWithText("Save").getUnclippedBoundsInRoot()
+
+        rule.runOnUiThread { focus.clearFocus() }
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeByFrame()
+        assertFalse(bar.open)
+        // Still drawn, out of TalkBack's reach, and a tap on it does nothing.
+        rule.onNodeWithTag(NoteWriteBarKeysLeavingTag, useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Save").assertDoesNotExist()
+        rule.onRoot().performTouchInput {
+            click(Offset(((save.left + save.right) / 2).toPx(), ((save.top + save.bottom) / 2).toPx() - 4.dp.toPx()))
+        }
+        rule.mainClock.advanceTimeByFrame()
+        assertFalse(bar.open)
+
+        val tops = rule.framesOf(frames = 60) { stamp("0:30").top.value }
+        tops.forEach { assertEquals("the moment stays: $tops", restTop, it, 1f) }
+        rule.onNodeWithTag(NoteWriteBarKeysLeavingTag, useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(56f, slotHeight(), 0.5f)
+    }
+
+    @Test
+    fun should_handTheKeysBack_when_reopenedOnTheWay() {
+        val bar = NoteWriteBarState(NoteDraftState())
+        open(bar)
+        rule.runOnUiThread { focus.clearFocus() }
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        rule.onNode(hasSetTextAction()).performClick()
+        rule.mainClock.advanceTimeBy(800L)
+        assertTrue(bar.open)
+        rule.onNodeWithText("Save").assertExists()
+        rule.onNodeWithTag(NoteWriteBarKeysLeavingTag, useUnmergedTree = true).assertDoesNotExist()
+        assertTrue(slotHeight() > 90f)
+    }
+
+    @Test
+    fun should_stayOpenAndFocused_when_saved() {
+        val bar = NoteWriteBarState(NoteDraftState())
+        open(bar)
+        rule.onNode(hasSetTextAction()).performTextInput("a line")
+        repeat(20) { rule.mainClock.advanceTimeByFrame() }
+        rule.onNodeWithText("Save").performClick()
+        repeat(20) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals("", bar.draftState.draft.text)
+        assertTrue(bar.open && bar.focused)
+        rule.onNodeWithText("Save").assertExists()
+    }
+
+    @Test
+    fun should_openTheGlyphsRoomOnce_when_theFirstLetterIsTypedAfterTheMomentWentBy() {
+        val bar = NoteWriteBarState(NoteDraftState())
+        open(bar)
+        playhead = 34_000L
+        repeat(5) { rule.mainClock.advanceTimeByFrame() }
+
+        rule.onNode(hasSetTextAction()).performTextInput("a")
+        var gap = Float.NaN
+        val lefts = rule.framesOf(frames = 60) {
+            val moment = stamp("0:30")
+            // The words follow the moment, a constant way behind.
+            val field = rule.onNode(hasSetTextAction()).getUnclippedBoundsInRoot().left.value
+            if (gap.isNaN()) gap = field - moment.right.value
+            assertEquals(gap, field - moment.right.value, 1f)
+            moment.left.value
+        }
+        assertGlides(lefts, travel = 22f)
+    }
+
+    @Test
+    fun should_growTheWordsInsteadOfJumping_when_aGlanceLineBecomesCurrent() {
+        var active by mutableStateOf(false)
+        rule.setContent {
+            YoinTheme {
+                NoteLine(
+                    stamp = "0:12",
+                    text = "Bass walks up",
+                    isActive = active,
+                    emphasis = NoteLineEmphasis.Glance,
+                    interactive = false,
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        fun height() = rule.onNodeWithText("Bass walks up").fetchSemanticsNode().boundsInRoot.height
+        val small = height()
+        active = true
+        val heights = rule.framesOf(frames = 60) { height() }
+        // The larger style lands in one frame; what is drawn may only have begun to grow.
+        assertTrue("jumps: $heights", heights.zipWithNext { a, b -> b - a }.max() <= small * 0.08f)
+        assertTrue("grows: $heights", heights.last() > small * 1.2f)
+    }
+}

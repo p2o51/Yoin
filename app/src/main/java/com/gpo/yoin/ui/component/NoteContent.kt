@@ -1,9 +1,12 @@
 package com.gpo.yoin.ui.component
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -54,11 +57,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -67,6 +77,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.gpo.yoin.R
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.shared.notes.NoteMention
@@ -152,6 +163,9 @@ internal fun noteLineAlpha(isActive: Boolean, distance: Int?, emphasis: NoteLine
     else -> 0.28f
 }
 
+/** How far a glance line away from the current one steps back. */
+private const val GlanceRestScale = 0.94f
+
 /** Fixed width of the time-stamp column, so every note's words start on one edge. */
 val NoteStampColumnWidth = 40.dp
 
@@ -208,7 +222,7 @@ fun NoteLine(
     val scale = animateFloatAsState(
         targetValue = when {
             isActive -> 1f
-            glance -> 0.94f
+            glance -> GlanceRestScale
             else -> 0.97f
         },
         animationSpec = YoinMotion.spatialSpring(),
@@ -218,6 +232,15 @@ fun NoteLine(
         glance && !isActive -> MaterialTheme.typography.bodyMedium
         else -> MaterialTheme.typography.bodyLarge
     }
+    // Glance: the current line's words are set a size larger. Their drawn size (in units of the small style)
+    // springs, and the layer below takes the style's own step back out, so they grow instead of jumping.
+    val currentSize = MaterialTheme.typography.bodyLarge.fontSize.value / MaterialTheme.typography.bodyMedium.fontSize.value
+    val wordSize = animateFloatAsState(
+        targetValue = if (glance && isActive) currentSize else GlanceRestScale,
+        animationSpec = YoinMotion.spatialSpring(),
+        label = "noteLineWords",
+    )
+    val styleSize = if (isActive) currentSize else 1f
     val stampStyle = if (glance) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
     val firstLineHeight = with(LocalDensity.current) { bodyStyle.lineHeight.toDp() }
     Row(
@@ -261,7 +284,30 @@ fun NoteLine(
                 )
             }
         }
-        Column(modifier = Modifier.weight(1f).alignByBaseline()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .alignByBaseline()
+                .then(
+                    if (glance) {
+                        Modifier.layout { measurable, constraints ->
+                            val words = measurable.measure(constraints)
+                            val baseline = words[FirstBaseline].takeIf { it != AlignmentLine.Unspecified } ?: 0
+                            layout(words.width, words.height) {
+                                words.placeWithLayer(0, 0) {
+                                    // From the first baseline, which the stamp shares; the row scales them both.
+                                    val s = wordSize.value / styleSize / scale.value
+                                    scaleX = s
+                                    scaleY = s
+                                    transformOrigin = TransformOrigin(0f, baseline / words.height.coerceAtLeast(1).toFloat())
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
             // The stored Markdown drawn: headings, lists, to-dos, bold / italic and mentions.
             NoteMarkupBody(
                 text = text,
@@ -599,6 +645,25 @@ fun NoteWriteBar(
         animationSpec = YoinMotion.effectsSpring(),
         label = "noteWriteBarContent",
     )
+    val hintStrength by animateFloatAsState(
+        targetValue = if (filled) 1f else NoteHintAlpha,
+        animationSpec = YoinMotion.effectsSpring(),
+        label = "noteWriteBarHint",
+    )
+
+    // How much of the open card's own keys shows. Closing, the footer stays until this is gone (the capsule's
+    // pencil comes in as it goes); opened again on the way, it turns round where it is.
+    val keys = animateFloatAsState(
+        targetValue = if (open) 1f else 0f,
+        animationSpec = YoinMotion.effectsSpring(),
+        label = "noteWriteBarKeys",
+    )
+    val keysShow by remember { derivedStateOf { keys.value > 0f } }
+    val pencilShows by remember { derivedStateOf { keys.value < 1f } }
+    // 记下 leaves as it was drawn.
+    val lastSavable = remember { booleanArrayOf(false) }
+    if (open) lastSavable[0] = draft.canSave
+    val savable = lastSavable[0]
 
     val stampSlot: @Composable () -> Unit = {
         NoteStampChip(
@@ -634,7 +699,7 @@ fun NoteWriteBar(
             colors = noteEditorColors(text = barContent),
             placeholder = stringResource(R.string.cmp_note_placeholder),
             // On the filled capsule "Write a note" is its label, read in full.
-            placeholderColor = if (filled) barContent else null,
+            placeholderColor = barContent.copy(alpha = barContent.alpha * hintStrength),
             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = minLines, maxHeightInLines = maxLines),
             onTextLayout = { layout ->
                 lineCount = layout.lineCount
@@ -644,20 +709,23 @@ fun NoteWriteBar(
     }
     val trailingSlot: @Composable () -> Unit = {
         when {
-            !open -> Icon(
+            open && inline -> NoteSavePill(enabled = draft.canSave, onClick = save)
+            !open || pencilShows -> Icon(
                 imageVector = YoinSymbols.Edit,
                 contentDescription = null,
                 tint = if (filledAtRest) barContent else scheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(20.dp).graphicsLayer { alpha = 1f - keys.value.coerceIn(0f, 1f) },
             )
-            inline -> NoteSavePill(enabled = draft.canSave, onClick = save)
             else -> Unit
         }
     }
     val footerSlot: @Composable () -> Unit = {
-        if (open && !inline) {
+        if ((open || keysShow) && !inline) {
             // The formatting row (@, B, I, H, list, to-do) beside 保存.
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = if (open) Modifier else Modifier.clearAndSetSemantics { testTag = NoteWriteBarKeysLeavingTag }.outOfReach(),
+            ) {
                 // The row takes what 保存 leaves and scrolls if even that is short (a phone).
                 NoteFormatToolbar(
                     state = editor,
@@ -666,7 +734,7 @@ fun NoteWriteBar(
                         .horizontalScroll(rememberScrollState()),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                NoteSavePill(enabled = draft.canSave, onClick = save)
+                NoteSavePill(enabled = savable, onClick = save)
             }
         }
     }
@@ -709,10 +777,13 @@ fun NoteWriteBar(
         )
         val stampW = stamp?.width ?: 0
         val stampH = stamp?.height ?: 0
+        // The pencil fading out over an opening card takes no room from the words.
+        val trailingRoom = trailing != null && (!open || inline)
         val trailingW = trailing?.width ?: 0
         val trailingH = trailing?.height ?: 0
-        val footerBlock = footer?.let { footerGap + it.height } ?: 0
-        val fieldW = (width - padStart - stampW - itemGap - padEnd - (if (trailing != null) trailingW + itemGap else 0))
+        // A footer on its way out takes no room either.
+        val footerBlock = footer?.takeIf { open }?.let { footerGap + it.height } ?: 0
+        val fieldW = (width - padStart - stampW - itemGap - padEnd - (if (trailingRoom) trailingW + itemGap else 0))
             .coerceAtLeast(0)
         // The first line sits centred on the stamp.
         val lineOffset = ((stampH - lineHeightPx) / 2).coerceAtLeast(0)
@@ -737,7 +808,8 @@ fun NoteWriteBar(
             constraints.constrainHeight(if (open) openNatural else idlePx)
         }
         val rowHeight = maxOf(stampH, lineOffset + field.height, if (inline && open) trailingH else 0)
-        val rowTop = if (open) padV else ((height - rowHeight) / 2).coerceAtLeast(0)
+        // Closing, the row stays at the top while the slot shrinks to it; at the capsule's height that is its middle.
+        val rowTop = if (open) padV else minOf(padV, ((height - rowHeight) / 2).coerceAtLeast(0))
         layout(width, height) {
             stamp?.placeRelative(padStart, rowTop)
             val fieldX = padStart + stampW + itemGap
@@ -759,14 +831,27 @@ fun NoteWriteBar(
                 // Revealed as the card grows: it fades in over the room that
                 // opens under the words, never on top of them.
                 val room = y - (rowTop + rowHeight + footerGap)
-                placeFooter(f, padStart + footerInset, y, (1f + room.toFloat() / f.height.coerceAtLeast(1)))
+                placeFooter(f, padStart + footerInset, y, 1f + room.toFloat() / f.height.coerceAtLeast(1)) { keys.value }
             }
         }
     }
 }
 
-private fun Placeable.PlacementScope.placeFooter(footer: Placeable, x: Int, y: Int, alpha: Float) {
-    footer.placeRelativeWithLayer(x, y) { this.alpha = alpha.coerceIn(0f, 1f) }
+private fun Placeable.PlacementScope.placeFooter(footer: Placeable, x: Int, y: Int, room: Float, shown: () -> Float) {
+    footer.placeRelativeWithLayer(x, y) { alpha = room.coerceIn(0f, 1f) * shown().coerceIn(0f, 1f) }
+}
+
+/** The empty field's hint on the open card: as faint as every note field's (NoteMarkupField's own default). */
+private const val NoteHintAlpha = 0.55f
+
+/** The footer on its way out (tests find it by this tag). */
+internal const val NoteWriteBarKeysLeavingTag = "noteWriteBarKeysLeaving"
+
+/** Takes every touch before anything inside sees it, and does nothing with it. */
+private fun Modifier.outOfReach(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+    }
 }
 
 /**
@@ -797,26 +882,68 @@ private fun NoteStampChip(
     val drifted by remember(anchorMs) {
         derivedStateOf { showNoteRealignHint(anchorMs?.let { it / 1_000L * 1_000L }, latest() / 1_000L * 1_000L) }
     }
+    // In step with the capsule's own colour, or the moment is unreadable on it for a few frames.
+    val chip by animateColorAsState(
+        targetValue = if (onFilled) scheme.onPrimary.copy(alpha = 0.16f) else scheme.primary.copy(alpha = 0.12f),
+        animationSpec = YoinMotion.effectsSpring(),
+        label = "noteStampChip",
+    )
+    val ink by animateColorAsState(
+        targetValue = if (onFilled) scheme.onPrimary else scheme.primary,
+        animationSpec = YoinMotion.effectsSpring(),
+        label = "noteStampInk",
+    )
+    val moment = anchorMs.takeIf { open }
+    val showCover = moment != null && carried
+    val showRealign = moment != null && !carried && drifted && hasWords
+    // The cover on show, or the one leaving.
+    val lastCover = remember { arrayOf<String?>(null) }
+    if (showCover) lastCover[0] = carriedCoverUrl
+    val cover = lastCover[0]
+    val reduced = rememberAboutReducedMotion()
+    val pieceIn = if (reduced) {
+        YoinMotion.fadeIn(YoinMotionRole.Standard)
+    } else {
+        YoinMotion.expandHorizontally(YoinMotionRole.Standard, expandFrom = Alignment.Start) +
+            YoinMotion.fadeIn(YoinMotionRole.Standard)
+    }
+    val pieceOut = if (reduced) {
+        ExitTransition.None
+    } else {
+        YoinMotion.shrinkHorizontally(YoinMotionRole.Standard, shrinkTowards = Alignment.Start) +
+            YoinMotion.fadeOut(YoinMotionRole.Standard)
+    }
+    // The cover sits nearer the chip's edge than the words do: the inset goes on the same spring as the cover.
+    val inset = animateDpAsState(
+        targetValue = if (showCover) 6.dp else 12.dp,
+        animationSpec = if (reduced) snap() else YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard),
+        label = "noteStampInset",
+    )
     Row(
         modifier = Modifier
             .height(36.dp)
             .clip(YoinShapeTokens.Full)
-            .background(if (onFilled) scheme.onPrimary.copy(alpha = 0.16f) else scheme.primary.copy(alpha = 0.12f))
+            .background(chip)
             .pointerPressPreview(interaction)
             .noRippleClickable(
                 interactionSource = interaction,
                 onClickLabel = if (open) realignLabel else writeLabel,
                 onClick = onClick,
             )
-            .padding(start = if (open && carried) 6.dp else 12.dp, end = 12.dp)
-            .animateContentSize(animationSpec = YoinMotion.defaultSpatialSpec()),
+            .padding(end = 12.dp)
+            .layout { measurable, constraints ->
+                val start = inset.value.roundToPx()
+                val placeable = measurable.measure(constraints.offset(horizontal = -start))
+                layout(placeable.width + start, placeable.height) { placeable.placeRelative(start, 0) }
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
-        if (open && anchorMs != null) {
-            if (carried) {
+        // Each opens its own room beside the moment, so the chip and the moment move as one.
+        AnimatedVisibility(visible = showCover, enter = pieceIn, exit = pieceOut) {
+            Row {
                 ExpressiveMediaArtwork(
-                    model = carriedCoverUrl,
+                    model = cover,
                     contentDescription = null,
                     shape = YoinArtworkShapes.Thumb,
                     fallbackIcon = YoinSymbols.MusicNote,
@@ -824,27 +951,31 @@ private fun NoteStampChip(
                     modifier = Modifier.size(24.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-            } else if (drifted && hasWords) {
+            }
+        }
+        AnimatedVisibility(visible = showRealign, enter = pieceIn, exit = pieceOut) {
+            Row {
                 Icon(
                     imageVector = YoinSymbols.Refresh,
                     contentDescription = null,
-                    tint = scheme.primary,
+                    tint = ink,
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
             }
-            Text(
-                text = formatNotePosition(anchorMs),
-                style = style,
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.primary,
-            )
-        } else {
-            LivePositionText(
-                positionMs = positionMs,
-                style = style,
-                color = if (onFilled) scheme.onPrimary else scheme.primary,
-            )
+        }
+        // A moment with more digits (9:59 → 10:00) widens on its own.
+        Box(modifier = Modifier.animateContentSize(animationSpec = YoinMotion.defaultSpatialSpec())) {
+            if (moment != null) {
+                Text(
+                    text = formatNotePosition(moment),
+                    style = style,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ink,
+                )
+            } else {
+                LivePositionText(positionMs = positionMs, style = style, color = ink)
+            }
         }
     }
 }
@@ -871,11 +1002,16 @@ private fun NoteSavePill(
         animationSpec = YoinMotion.effectsSpring(),
         label = "savePill",
     )
-    val content = if (enabled) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-    }
+    // With the capsule: the pill lights as one piece.
+    val content by animateColorAsState(
+        targetValue = if (enabled) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+        },
+        animationSpec = YoinMotion.effectsSpring(),
+        label = "savePillContent",
+    )
     JournalSavePill(
         label = stringResource(R.string.cmp_note_save),
         containerColor = container,
