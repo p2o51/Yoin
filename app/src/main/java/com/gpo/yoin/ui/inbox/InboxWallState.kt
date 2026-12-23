@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import com.gpo.yoin.ui.component.SwipePillState
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
+import com.gpo.yoin.ui.component.PagePieceSpot
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlin.math.abs
@@ -167,11 +168,11 @@ internal class InboxWallNode(row: InboxRowUi, slot: InboxSlot, arriving: Boolean
         big.snapTo(if (slot.hero) 1f else 0f)
     }
 
+    /** Its cover or print, for the page it opens to grow out of. */
+    val spot = PagePieceSpot()
+
     /** Its picture is somewhere else now (the opened card has it). */
     var away by mutableStateOf(false)
-
-    /** Opened, and the wall has closed up behind it: it has no place until it comes back. */
-    var held by mutableStateOf(false)
 }
 
 /**
@@ -219,7 +220,7 @@ internal class InboxWallState {
      * Takes [next] over in composition: nodes for what is new, already at their places (nothing is drawn a frame at a
      * wrong one). [still]: the first plan and a window that changed its width, where nothing should move.
      */
-    fun take(next: InboxWallPlan, rows: Map<String, InboxRowUi>, still: Boolean, held: Set<String> = emptySet()): Change {
+    fun take(next: InboxWallPlan, rows: Map<String, InboxRowUi>, still: Boolean): Change {
         val fresh = ArrayList<InboxWallNode>()
         for (slot in next.slots) {
             val row = rows[slot.id] ?: continue
@@ -233,10 +234,7 @@ internal class InboxWallState {
                 if (node.row != row) node.row = row
             }
         }
-        val left = ArrayList<InboxWallNode>()
-        nodes.keys.filterNot(next.byId::containsKey).forEach { id ->
-            if (id in held) nodes.getValue(id).held = true else left += nodes.remove(id)!!
-        }
+        val left = nodes.keys.filterNot(next.byId::containsKey).mapNotNull(nodes::remove)
         return Change(fresh, left)
     }
 
@@ -254,11 +252,6 @@ internal class InboxWallState {
             val was = node.slot
             node.slot = slot
             node.rtl = next.metrics.rtl
-            if (node.held) {
-                node.held = false
-                scope.launch { node.snap(slot) }
-                continue
-            }
             if (was == slot && node.x.targetValue == slot.x && node.y.targetValue == slot.y && node.k.targetValue == slot.k) continue
             val span = slot.k + next.metrics.words
             val visible = slot.y + span > seen.start && slot.y < seen.endInclusive ||

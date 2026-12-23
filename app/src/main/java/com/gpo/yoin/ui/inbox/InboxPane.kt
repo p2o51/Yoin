@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.inbox
 
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -14,7 +15,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -84,7 +84,6 @@ import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.component.handPointer
@@ -101,6 +100,7 @@ import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.tips.demoTarget
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -162,8 +162,8 @@ internal fun InboxPane(
     onUnarchive: (rowId: String) -> Unit = {},
     onArchiveNoteDismiss: () -> Unit = {},
     onOpen: (rowId: String) -> Unit = {},
-    onPlayPlaylist: (rowId: String, profileId: String) -> Unit = { _, _ -> },
-    onSavePlaylist: (rowId: String, profileId: String) -> Unit = { _, _ -> },
+    // A piece with a page of its own ([InboxRowUi.page]): a tap goes there.
+    onOpenPage: (rowId: String, page: InboxPage) -> Unit = { _, _ -> },
     actions: InboxOriginalActions = InboxOriginalActions(),
     now: Long = rememberInboxNow(),
     scrollState: ScrollState = rememberScrollState(),
@@ -181,11 +181,6 @@ internal fun InboxPane(
     kindFilter: InboxKind? = null,
     // The "+" shows (not while its sheet is up, which it opens).
     addVisible: Boolean = true,
-    // A picture opened: its own page (its songs, 选词搜索, Google Lens).
-    onOpenImage: (rowId: String) -> Unit = {},
-    // A song found in a picture, opened from it: played, or put in the library of the account that found it.
-    onPlayFound: (rowId: String, songKey: String) -> Unit = { _, _ -> },
-    onSaveFound: (rowId: String, songKey: String) -> Unit = { _, _ -> },
     // An entry Library search found (YOI-97: the Inbox is searched there, with everything else), opened here: a listed
     // one opens in place, an archived one opens the archive. [onRevealed] once taken.
     reveal: String? = null,
@@ -215,6 +210,28 @@ internal fun InboxPane(
     var openId by rememberSaveable { mutableStateOf(initiallyExpanded) }
     val currentRows by rememberUpdatedState(state.rows)
 
+    val picture = rememberGraphicsLayer()
+    val density = LocalDensity.current
+    var opening by remember { mutableStateOf<Job?>(null) }
+
+    /** Opens [node]: its page, grown out of its cover or its print, or a card where it has none. */
+    fun open(node: InboxWallNode) {
+        val row = node.row
+        val page = row.page
+        if (page == null) {
+            stage.open(InboxCard(row, node), springs)
+            return
+        }
+        if (opening?.isActive == true) return
+        opening = scope.launch {
+            val radius = if (row.image != null) PrintCorner else InboxCoverCorner
+            val corner = with(density) { radius.toPx() } / (node.k.value * inboxPictureShare(row)).coerceAtLeast(1f)
+            node.spot.growInto(node.id, picture, if (row.kind == InboxKind.Artist) 0.5f else corner, inboxPrintLean(row)) { onOpenPage(node.id, page) }
+            // A second tap before the page is there would open it twice.
+            delay(OpeningMs)
+        }
+    }
+
     suspend fun show(id: String, still: Boolean) {
         val row = currentRows.firstOrNull { it.id == id } ?: return
         // Its node is there a frame after its row.
@@ -224,7 +241,10 @@ internal fun InboxPane(
         if (!still && view > 0 && (node.slot.y < scrollState.value || node.slot.y + node.slot.k > scrollState.value + view)) {
             scrollState.animateScrollTo((node.slot.y - view / 4).roundToInt().coerceAtLeast(0), springs.place)
         }
-        if (stage.open?.id != id) stage.open(InboxCard(row, node), springs, still)
+        when {
+            row.page != null && !still -> open(node)
+            stage.open?.id != id -> stage.open(InboxCard(row, node), springs, still)
+        }
     }
     // An entry kept a moment ago (选音频文件's file) is revealed before the list has it: wait for its row to arrive.
     LaunchedEffect(reveal, state.loaded, state.rows, state.archived) {
@@ -247,11 +267,9 @@ internal fun InboxPane(
         LaunchedEffect(asked) { if (asked != null) show(asked, still = false) else stage.open?.let { stage.close(it, springs) } }
     }
     LaunchedEffect(stage) {
-        snapshotFlow { stage.open?.let { card -> card.song?.entryId ?: card.id } }.drop(1).collect { openId = it }
+        snapshotFlow { stage.open?.id }.drop(1).collect { openId = it }
     }
     val onLeft: (InboxWallNode, Int) -> Unit = { node, direction -> if (direction < 0) onAddToLibrary(node.id, null) else onArchive(node.id) }
-    val currentOnLeft by rememberUpdatedState(onLeft)
-    val currentSaveFound by rememberUpdatedState(onSaveFound)
     val byId = remember(state.rows) { state.rows.associateBy { it.id } }
     SideEffect {
         stage.host = InboxHost(
@@ -261,17 +279,6 @@ internal fun InboxPane(
             addToLibrary = onAddToLibrary,
             research = onResearch,
             open = onOpen,
-            openImage = onOpenImage,
-            playPlaylist = onPlayPlaylist,
-            savePlaylist = onSavePlaylist,
-            playFound = onPlayFound,
-            leave = { card, direction, from ->
-                haptics.performConfirm()
-                val song = card.song
-                if (song != null) currentSaveFound(song.entryId, song.key)
-                val gone = stage.leaveCard(card, direction, from, springs)
-                if (song == null && gone != null) currentOnLeft(gone, direction)
-            },
         )
     }
     DisposableEffect(stage) {
@@ -287,7 +294,6 @@ internal fun InboxPane(
     BoxWithConstraints(modifier.onGloballyPositioned { stage.pageAt = it }) {
         val width = maxWidth
         val height = maxHeight
-        SideEffect { stage.beside = width >= InboxBesideWidth }
         // Under the wall: the first piece that comes lands on it as it draws back.
         InboxEmptyArt(shown = empty, stage = stage, springs = springs, modifier = Modifier.fillMaxSize().padding(bottom = bottom / 2))
         if (state.loaded) {
@@ -343,6 +349,7 @@ internal fun InboxPane(
                     },
                 ),
                 onLeft = onLeft,
+                onOpen = ::open,
                 landing = landing,
                 landingTarget = landingTarget,
                 onLandingShown = onLandingShown,
@@ -359,23 +366,20 @@ internal fun InboxPane(
         )
         val addFocus = rememberFocusOnReturn(addVisible)
         AnimatedVisibility(
-            visible = addVisible,
+            visible = addVisible && stage.open == null,
             enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
-                YoinMotion.scaleIn(role = YoinMotionRole.Standard, initialScale = 0.8f),
+                YoinMotion.scaleIn(role = YoinMotionRole.Standard, initialScale = 0.4f),
             exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard) +
-                YoinMotion.scaleOut(role = YoinMotionRole.Standard, targetScale = 0.8f),
+                YoinMotion.scaleOut(role = YoinMotionRole.Standard, targetScale = 0.4f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = AddButtonEnd, bottom = bottom)
-                .onGloballyPositioned { stage.buttonAt = it },
+                .padding(end = AddButtonEnd, bottom = bottom),
         ) {
             InboxAddButton(
                 onClick = {
                     haptics.performTick()
                     onAddClick()
                 },
-                // An opened piece has it now, as its close key, on the very same spot.
-                hidden = { stage.cards.isNotEmpty() || stage.key.value > 0.001f },
                 modifier = Modifier
                     .focusRequester(addFocus)
                     .demoTarget("inboxAdd"),
@@ -385,24 +389,24 @@ internal fun InboxPane(
     }
 }
 
+private const val OpeningMs = 600L
+
 private val AddButtonSize = 64.dp
 private val AddButtonEnd = 16.dp
 
 /** The add button: a plus. */
 @Composable
-private fun InboxAddButton(onClick: () -> Unit, hidden: () -> Boolean, modifier: Modifier = Modifier) {
+private fun InboxAddButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val press = remember { MutableInteractionSource() }
-    val gone by remember { derivedStateOf(hidden) }
     val label = stringResource(R.string.inbox_add_fab)
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(AddButtonSize)
-            .graphicsLayer { alpha = if (gone) 0f else 1f }
             .elasticPress(press)
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.primaryContainer)
-            .clickable(press, ripple(), enabled = !gone, onClickLabel = null, role = Role.Button, onClick = onClick)
+            .clickable(press, ripple(), onClickLabel = null, role = Role.Button, onClick = onClick)
             .handPointer(),
     ) {
         Icon(YoinSymbols.Add, contentDescription = label, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(28.dp))
@@ -716,43 +720,27 @@ internal fun InboxMarkLine(row: InboxRowUi, now: Long, ink: Color = MaterialThem
             )
         }
         Spacer(Modifier.width(8.dp))
-        if (row.playlistAccounts.isNotEmpty()) {
-            row.playlistAccounts.forEach { account ->
-                val found = account.foundCount > 0
-                Icon(
-                    imageVector = providerGlyph(account.provider),
-                    contentDescription = null,
-                    tint = if (found) muted else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.padding(start = 3.dp).size(12.dp),
-                )
-            }
-        } else {
-            row.accounts.forEach { account ->
-                val found = account.state is InboxAccountState.Found
-                Icon(
-                    imageVector = providerGlyph(account.provider),
-                    contentDescription = null,
-                    tint = if (found) muted else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.padding(start = 3.dp).size(12.dp),
-                )
-            }
+        row.accounts.forEach { account ->
+            val found = account.state is InboxAccountState.Found
+            Icon(
+                imageVector = providerGlyph(account.provider),
+                contentDescription = null,
+                tint = if (found) muted else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                modifier = Modifier.padding(start = 3.dp).size(12.dp),
+            )
         }
     }
 }
 
 /**
  * Where it is, account by account: found (as that account has it, with its own Add), already in that
- * library, not found (tap: search again), or searching. For shared NetEase/QQ playlists, shows each
- * account's matched track count with direct Play and Save playlist actions.
+ * library, not found (tap: search again), or searching.
  */
 @Composable
 internal fun InboxMatchPanel(
     accounts: List<InboxAccountUi>,
-    playlistAccounts: List<InboxPlaylistAccountUi> = emptyList(),
     onAdd: (InboxAccountUi) -> Unit,
     onResearch: (InboxAccountUi) -> Unit,
-    onPlayPlaylist: (profileId: String) -> Unit = {},
-    onSavePlaylist: (profileId: String) -> Unit = {},
     onArchive: (() -> Unit)?,
     onOpen: (() -> Unit)? = null,
 ) {
@@ -762,7 +750,7 @@ internal fun InboxMatchPanel(
         modifier = Modifier.fillMaxWidth().padding(start = PanelInset, end = PanelInset, bottom = 8.dp),
     ) {
         Column(Modifier.padding(vertical = 6.dp)) {
-            if (accounts.isNotEmpty() || playlistAccounts.isNotEmpty()) {
+            if (accounts.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.inbox_matches_header),
                     style = MaterialTheme.typography.labelMedium,
@@ -773,13 +761,6 @@ internal fun InboxMatchPanel(
             accounts.forEach { account ->
                 InboxMatchRow(account, onAdd = { onAdd(account) }, onResearch = { onResearch(account) })
             }
-            playlistAccounts.forEach { account ->
-                InboxPlaylistAccountRow(
-                    account = account,
-                    onPlay = { onPlayPlaylist(account.profileId) },
-                    onSave = { onSavePlaylist(account.profileId) },
-                )
-            }
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 // A shared entry opens from its link (InboxViewModel.open): a song or album on its service's account, else
                 // searched in the one in use; a playlist or artist on its service's account, else its songs' page (a
@@ -787,16 +768,12 @@ internal fun InboxMatchPanel(
                 if (onOpen != null) {
                     TextButton(onClick = onOpen, modifier = Modifier.handPointer()) {
                         Icon(
-                            if (playlistAccounts.isNotEmpty()) YoinSymbols.Playlist else YoinSymbols.Launch,
+                            YoinSymbols.Launch,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(
-                            stringResource(
-                                if (playlistAccounts.isNotEmpty()) R.string.inbox_playlist_view else R.string.inbox_open_in_yoin,
-                            ),
-                        )
+                        Text(stringResource(R.string.inbox_open_in_yoin))
                     }
                 }
                 // 归档 as a button too, for those who don't pull.
@@ -806,89 +783,6 @@ internal fun InboxMatchPanel(
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.inbox_archive))
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InboxPlaylistAccountRow(
-    account: InboxPlaylistAccountUi,
-    onPlay: () -> Unit,
-    onSave: () -> Unit,
-) {
-    val haptics = rememberYoinHaptics()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .padding(start = 14.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = providerGlyph(account.provider),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = account.name,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val subtext = when {
-                account.isMatching -> stringResource(
-                    R.string.inbox_playlist_matching_count,
-                    account.checkedCount,
-                    account.totalCount,
-                )
-                account.isQueued -> stringResource(R.string.inbox_playlist_queued)
-                account.foundCount > 0 -> stringResource(
-                    R.string.inbox_playlist_found_count,
-                    account.foundCount,
-                    account.totalCount,
-                )
-                account.checkedCount > 0 -> stringResource(R.string.inbox_playlist_none_found)
-                else -> stringResource(R.string.inbox_playlist_queued)
-            }
-            Text(
-                text = subtext,
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (account.foundCount > 0) {
-            YoinFilledTonalButton(
-                onClick = {
-                    haptics.performConfirm()
-                    onPlay()
-                },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                modifier = Modifier.height(34.dp).handPointer(),
-            ) {
-                Icon(YoinSymbols.PlayFilled, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.inbox_playlist_play), style = MaterialTheme.typography.labelMedium)
-            }
-            if (account.canSavePlaylist) {
-                Spacer(Modifier.width(4.dp))
-                TextButton(
-                    onClick = {
-                        haptics.performConfirm()
-                        onSave()
-                    },
-                    enabled = !account.savingPlaylist,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                    modifier = Modifier.height(34.dp).handPointer(),
-                ) {
-                    Text(stringResource(R.string.inbox_playlist_save), style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

@@ -16,6 +16,8 @@ import androidx.compose.ui.test.performClick
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.ui.theme.YoinTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -35,6 +37,35 @@ class InboxCardSpokenTest {
         id = "e1", kind = InboxKind.Song, title = "Ajala", artist = "Ezra Collective", album = null, coverUrl = null,
         origin = InboxOrigin.Searched, originService = null, listedAt = 0L, accounts = emptyList(),
     )
+
+    @Test
+    fun should_openThePage_notACard_when_thePieceHasOne() {
+        val opened = mutableListOf<Pair<String, InboxPage>>()
+        val page = InboxPage.Detail(InboxKind.Album, "spotify:al1")
+        lateinit var stage: InboxStage
+        rule.setContent {
+            YoinTheme {
+                stage = rememberInboxStage()
+                CompositionLocalProvider(LocalInboxStage provides stage) {
+                    InboxPane(
+                        state = InboxUiState(rows = listOf(row.copy(kind = InboxKind.Album, page = page)), loaded = true),
+                        onAddToLibrary = { _, _ -> },
+                        onResearch = { _, _ -> },
+                        onAddClick = {},
+                        onCapacityClick = {},
+                        onOpenPage = { id, at -> opened += id to at },
+                        now = 0L,
+                    )
+                }
+            }
+        }
+        rule.onNodeWithContentDescription("Ajala", substring = true).performClick()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+
+        assertEquals(listOf("e1" to page), opened)
+        assertNull(stage.open)
+    }
 
     @Test
     fun should_readTheTitle_andNoNamelessButton_when_aPieceIsOpen() {

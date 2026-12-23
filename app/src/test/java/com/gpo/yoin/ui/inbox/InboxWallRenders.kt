@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
+import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.ui.component.YoinButtonGroup
@@ -134,7 +136,6 @@ class InboxWallRenders {
             settle()
             save("pill-$name-$frame")
         }
-        openOnce("img-weibo", "print-$frame")
         openOnce("e2", "card-$frame")
         openOnce("e6", "card-nothing-$frame")
         again(wall().take(2))
@@ -146,7 +147,7 @@ class InboxWallRenders {
     private fun openOnce(id: String, name: String) {
         again(wall())
         val stage = stage!!
-        rule.runOnIdle { stage.wall[id]!!.let { stage.open(InboxCard(it.row, it), calm(), still = false) } }
+        rule.runOnIdle { stage.wall[id]!!.let { stage.open(InboxCard(it.row, it), calm()) } }
         settle()
         save(name)
     }
@@ -156,18 +157,19 @@ class InboxWallRenders {
 
     private fun everything(frame: String, width: Int, height: Int, rtl: Boolean = false, reduced: Boolean = false) {
         stills(frame, width, height, rtl = rtl, reduced = reduced)
-        for (id in listOf("e2", "img-weibo")) {
-            val what = if (id == "e2") "card" else "print"
-            again(wall())
-            strip("$what-open-$frame", 700) { press(id) }
-            strip("$what-close-$frame", 800) { rule.runOnUiThread { stage!!.run { close(open!!, calm()) } } }
-        }
+        again(wall())
+        strip("card-open-$frame", 700) { press("e2") }
+        strip("card-close-$frame", 800) { rule.runOnUiThread { stage!!.run { close(open!!, calm()) } } }
+        again(wall())
+        press("e2")
+        settle()
+        strip("card-add-$frame", 1_600) { rule.runOnUiThread { stage!!.run { leaveCard(open!!, -1, calm()) } } }
         // Pulled by a finger to the start and let go: into the Library. Then to the end: archived.
         for (direction in listOf(-1, 1)) {
             val what = if (direction < 0) "add" else "archive"
             again(wall())
             pull("swipe-$what-$frame", if (direction < 0) "e1" else "img-weibo", if (rtl) -direction else direction)
-            strip("undo-$frame-$what", 900) { pressUndo(rtl) }
+            strip("undo-$frame-$what", 900) { pressUndo() }
         }
         again(wall().take(1))
         strip("last-$frame", 1_500) { rule.runOnUiThread { stage!!.leaveFromWall!!.invoke(rows[0].id, 1) } }
@@ -194,10 +196,9 @@ class InboxWallRenders {
     private fun press(id: String) = press(middle(id))
 
     /** The undo pill, beside the add button. */
-    private fun pressUndo(rtl: Boolean) {
-        val button = stage!!.button!!
-        val away = 66f * context.resources.displayMetrics.density
-        press(Offset(if (rtl) button.right + away else button.left - away, button.center.y))
+    private fun pressUndo() {
+        val undo = hasContentDescription(context.getString(R.string.inbox_card_undo), substring = true)
+        press(rule.onNode(undo).fetchSemanticsNode().boundsInRoot.center)
     }
 
     private fun press(at: Offset) {
@@ -216,7 +217,8 @@ class InboxWallRenders {
     private fun pull(name: String, id: String, way: Int) {
         rule.mainClock.autoAdvance = false
         val from = middle(id)
-        val step = 14f * way * context.resources.displayMetrics.density
+        // Past the line on a piece of any size.
+        val step = stage!!.place(stage!!.wall[id]!!).width * 0.07f * way
         val folder = File(out, name).apply { mkdirs() }
         rule.onRoot().performTouchInput { down(from) }
         repeat(12) { i ->
@@ -268,6 +270,7 @@ class InboxWallRenders {
     private fun print(id: String, minutes: Long, w: Int, h: Int, songs: List<Pair<String, String>>, screenshot: Boolean = true) = InboxRowUi(
         id = id, kind = InboxKind.Image, title = "", artist = "", album = null, coverUrl = null, origin = InboxOrigin.Shared,
         originService = "微博", listedAt = InboxRenders.NOW - minutes * InboxRenders.MIN, accounts = emptyList(),
+        page = InboxPage.Picture,
         image = InboxImageUi(
             picture(id, w, h), w, h, screenshot = screenshot, appName = if (screenshot) "微博" else null, reading = InboxImageReading.Done,
             stickers = songs.mapIndexed { i, (title, artist) -> InboxStickerUi("$id$i", title, artist, cover("$id$i", 5 + i * 9), saved = false) },

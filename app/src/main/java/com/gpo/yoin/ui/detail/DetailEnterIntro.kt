@@ -25,7 +25,9 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.perf.YoinPerf
+import com.gpo.yoin.ui.component.PagePiece
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
+import com.gpo.yoin.ui.component.growsFrom
 import com.gpo.yoin.ui.experience.CoveredWindowAnimationGate
 import com.gpo.yoin.ui.navigation.back.BackMotionTokens
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -46,6 +48,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - Until Content/Error is ready (or the 700ms slow-load fallback fires), the page subtree stays
  *   unmounted so the live source page remains visible instead of a blank loading scaffold.
  * - Shell recede is released only after the first mounted opaque buffer commits to the swap chain.
+ * - Opened from a piece of the page under it ([PagePiece]), it grows out of that instead: at once, with no hold, and
+ *   the shell stays where it is.
  * - Plays once per Activity (`rememberSaveable`); skipped entirely in [DetailHostMode.Pane], where
  *   the detail column and NavDisplay animate pushes themselves.
  */
@@ -54,6 +58,8 @@ class DetailEnterIntroState internal constructor(
     alreadyPlayed: Boolean,
     /** Composed in the detail column: mounted at once, so its spinner waits (see [DetailLoadingIndicator]). */
     internal val mountedEarly: Boolean = false,
+    /** The page's back, and with it the piece it grew out of ([DetailBackCollapseState.piece]). */
+    internal val back: DetailBackCollapseState? = null,
 ) {
     internal val slide = Animatable(if (alreadyPlayed) 0f else 1f)
     var pageVisible by mutableStateOf(alreadyPlayed)
@@ -142,7 +148,8 @@ fun rememberDetailEnterIntro(
     val inspectionMode = LocalInspectionMode.current
     val inlineHosted = LocalDetailHostMode.current != DetailHostMode.Window
     var played by rememberSaveable { mutableStateOf(inspectionMode || inlineHosted) }
-    val state = remember { DetailEnterIntroState(played, mountedEarly = inlineHosted && !inspectionMode) }
+    val state = remember { DetailEnterIntroState(played, mountedEarly = (inlineHosted || back.piece != null) && !inspectionMode, back) }
+    val piece = back.piece
     val context = LocalContext.current
     val store = remember(context) {
         (context.applicationContext as YoinApplication).container.experienceSessionStore
@@ -152,11 +159,11 @@ fun rememberDetailEnterIntro(
     LaunchedEffect(Unit) {
         if (!played) {
             val started = coordinateDetailEnter(
-                barHandoff = barHandoff,
+                barHandoff = barHandoff && piece == null,
                 nowMillis = SystemClock::uptimeMillis,
                 awaitInitialCommit = { awaitNextFrameCommit(view) },
                 awaitVisualReadyOrTimeout = {
-                    withTimeoutOrNull(VISUAL_READY_TIMEOUT_MS) {
+                    withTimeoutOrNull(if (piece == null) VISUAL_READY_TIMEOUT_MS else PIECE_READY_TIMEOUT_MS) {
                         snapshotFlow { currentVisualReady.value }.first { it }
                     } != null
                 },
@@ -187,9 +194,13 @@ fun rememberDetailEnterIntro(
                     // fallback; if a buffer later lands it covers the source
                     // opaquely instead of exposing a 96dp gap.
                     state.slide.snapTo(0f)
+                    piece?.lifted = true
                 },
                 noteSlideStarted = {
-                    if (barHandoff) {
+                    if (piece != null) {
+                        // The page's first frame lies on it, pixel for pixel: its place under it is empty from here.
+                        piece.lifted = true
+                    } else if (barHandoff) {
                         store.noteDetailEnterSlideStarted()
                     } else {
                         CoveredWindowAnimationGate.holdForEnterSlide()
@@ -314,13 +325,22 @@ internal suspend fun awaitNextFrameCommit(view: View): Boolean =
 
 private enum class EnterBackGate { Wait, Proceed, Abort }
 
-/** Slide only — apply to the page CONTENT container (never the bottom bar). */
-fun Modifier.detailEnterIntroTransform(state: DetailEnterIntroState): Modifier =
-    graphicsLayer {
+/** The slide, or growing out of its piece and back — apply to the page CONTENT container (never the bottom bar). */
+fun Modifier.detailEnterIntroTransform(state: DetailEnterIntroState): Modifier {
+    val back = state.back
+    val piece = back?.piece
+    if (piece != null) {
+        return growsFrom(piece) {
+            val ahead = state.slide.value
+            if (back.goesHome) ahead + (1f - ahead) * back.exit.value else ahead
+        }
+    }
+    return graphicsLayer {
         val s = state.slide.value
         if (s <= 0f) return@graphicsLayer
         translationX = ENTER_START_OFFSET_DP * density * s
     }
+}
 
 /** Mirror of the back gesture's entering start offset (AOSP 96dp). */
 private const val ENTER_START_OFFSET_DP = 96f
@@ -333,6 +353,9 @@ private const val BAR_HANDOFF_HOLD_MS = 200L
 
 /** Delay progress UI so ordinary launches reveal real detail content first. */
 internal const val VISUAL_READY_TIMEOUT_MS = 700L
+
+/** The same for a page growing out of its piece, whose picture covers it meanwhile: a tap answers sooner. */
+private const val PIECE_READY_TIMEOUT_MS = 150L
 
 /** Every render handshake is bounded so a detached/paused view cannot hang. */
 private const val FRAME_COMMIT_TIMEOUT_MS = 1_500L

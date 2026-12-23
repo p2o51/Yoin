@@ -11,8 +11,6 @@ import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxOriginal
-import com.gpo.yoin.data.inbox.InboxPlaylist
-import com.gpo.yoin.data.inbox.InboxPlaylistMatch
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
 import com.gpo.yoin.data.inbox.InboxSearchKey
 import com.gpo.yoin.data.inbox.ShareToInboxState
@@ -21,8 +19,9 @@ import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.recognition.RecognitionError
-import com.gpo.yoin.data.source.Capability
-import com.gpo.yoin.data.source.ServiceFeatureCatalog
+import com.gpo.yoin.data.openin.OpenInRouting
+import com.gpo.yoin.data.openin.OpenInTarget
+import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 
 /** One account's line under an entry. */
 sealed interface InboxAccountState {
@@ -55,22 +54,6 @@ data class InboxPlaylistProgressUi(
     val done: Int,
     val total: Int,
     val profileName: String,
-)
-
-/** One account's auto-match summary under an expanded shared playlist row ("Spotify · 找到 62/64"). */
-@Immutable
-data class InboxPlaylistAccountUi(
-    val profileId: String,
-    val name: String,
-    val provider: String,
-    val isActive: Boolean,
-    val foundCount: Int,
-    val totalCount: Int,
-    val checkedCount: Int,
-    val isMatching: Boolean,
-    val isQueued: Boolean,
-    val canSavePlaylist: Boolean,
-    val savingPlaylist: Boolean = false,
 )
 
 /**
@@ -241,14 +224,14 @@ data class InboxRowUi(
     val artistId: String? = null,
     /** Live auto-match progress when this row is a shared playlist currently matching. */
     val playlistProgress: InboxPlaylistProgressUi? = null,
-    /** Per-account auto-match rows when this entry is a shared NetEase / QQ Music playlist. */
-    val playlistAccounts: List<InboxPlaylistAccountUi> = emptyList(),
     /** Audio of its own (a Navidrome share, a file shared in): it plays before it is kept anywhere. */
     val original: InboxOriginalUi? = null,
     /** It is what plays now. */
     val playState: InboxPlayState = InboxPlayState.Idle,
     /** A screenshot or photo (YOI-97): the picture and the songs found in it. */
     val image: InboxImageUi? = null,
+    /** The page a tap opens; null where it has none it can open now: it opens as a card on the wall. */
+    val page: InboxPage? = null,
 ) {
     /** A tap on its cover plays it: its own audio, else the version the account in use has. */
     val canPlay: Boolean
@@ -257,11 +240,7 @@ data class InboxRowUi(
 
     /** One of the accounts found it: there is a library to keep it in (收到我的资料库 lists it). */
     val hasDestination: Boolean
-        get() = accounts.any { it.state is InboxAccountState.Found } || playlistAccounts.any { it.foundCount > 0 }
-
-    /** Its own audio is several songs (an album or a playlist shared): ▶ opens their list. */
-    val opensTrackList: Boolean
-        get() = (original?.trackCount ?: 0) > 1
+        get() = accounts.any { it.state is InboxAccountState.Found }
 
     /** The account in use has it: the row's 加入资料库 (button and pull) is on. */
     val canAddHere: Boolean
@@ -275,6 +254,46 @@ data class InboxRowUi(
     val opensInYoin: Boolean
         get() = opensFromLink || (artistId != null && accounts.isEmpty())
 }
+
+/** What a piece of the wall opens as a page. */
+sealed interface InboxPage {
+    /** The picture itself: the songs found in it, its words, Lens. */
+    data object Picture : InboxPage
+
+    /** The songs Yoin keeps beside the entry: a list from text, a NetEase / QQ Music playlist, a share of several. */
+    data object Songs : InboxPage
+
+    /** Yoin's own page of an album, a playlist or an artist, in the account in use ([id]: a MediaId as a string). */
+    data class Detail(val kind: InboxKind, val id: String) : InboxPage
+}
+
+/**
+ * The page [item] opens at a tap ([InboxViewModel.open]'s way), when that can be told now and nothing else happens on
+ * the way: no search, no other account taken into use, nothing outside Yoin. A song has none.
+ */
+private fun pageOf(item: InboxItem, active: Profile?, original: InboxOriginal?, picture: Boolean): InboxPage? {
+    val entry = item.entry
+    if (picture) return InboxPage.Picture
+    if (original != null) return InboxPage.Songs.takeIf { original.tracks.size > 1 }
+    if (entry.pending || entry.kind == InboxKind.Song || entry.kind == InboxKind.Image) return null
+    // A share that hasn't answered yet has no songs to list.
+    if (entry.fromNavidromeShare) return null
+    if (entry.keepsSongs) return InboxPage.Songs
+    val id = active?.let { foundIn(item, it) ?: linkedIn(entry, it) } ?: ownArtistId(entry)
+        // Found in another account only: that id opens nothing here.
+        ?.takeIf { item.matches.values.none { it.state is InboxMatch.State.Found } }
+        ?: return null
+    return InboxPage.Detail(entry.kind, id)
+}
+
+private fun foundIn(item: InboxItem, account: Profile): String? = item.matches[account.id]?.let { match ->
+    (match.state as? InboxMatch.State.Found)?.let { MediaId(match.provider, it.mediaId).toString() }
+}
+
+/** What [entry]'s link names, where it is a link of [account]'s own service. */
+private fun linkedIn(entry: InboxEntry, account: Profile): String? = entry.linkUrl?.let(YoinMusicLinkParser::parse)
+    ?.takeIf { OpenInRouting.routeToProfile(it, account) is OpenInTarget.Hit }
+    ?.let(OpenInRouting::hitAction)?.id?.toString()
 
 /** [entry]'s own artist page in Yoin: an artist from Yoin's menus with no link to open it by. */
 internal fun ownArtistId(entry: InboxEntry): String? {
@@ -507,10 +526,7 @@ internal fun inboxRows(
     profiles: List<Profile>,
     activeProfileId: String?,
     searching: Set<InboxSearchKey>,
-    playlistMatches: Map<String, Map<String, InboxPlaylistMatch>> = emptyMap(),
     activePlaylistMatch: InboxPlaylistMatchProgress? = null,
-    pendingPlaylistIds: Set<String> = emptySet(),
-    savingPlaylistKeys: Set<InboxSearchKey> = emptySet(),
     originals: Map<String, InboxOriginal> = emptyMap(),
     nowPlaying: InboxNowPlaying? = null,
     images: Map<String, InboxImageUi> = emptyMap(),
@@ -518,33 +534,8 @@ internal fun inboxRows(
 ): List<InboxRowUi> {
     val ordered = profiles.sortedByDescending { it.id == activeProfileId }
     return items.map { item ->
-        val isSharedPlaylist = item.entry.keepsSongs
-        val entryPlaylistMatches = playlistMatches[item.entry.id].orEmpty()
         val live = activePlaylistMatch?.takeIf { it.entryId == item.entry.id }
         val progressUi = live?.let { InboxPlaylistProgressUi(it.done, it.total, it.profileName) }
-        val playlistAccountRows = if (!isSharedPlaylist || ordered.isEmpty()) {
-            emptyList()
-        } else {
-            ordered.map { profile ->
-                val match = entryPlaylistMatches[profile.id]
-                val isMatching = live?.profileId == profile.id
-                val isQueued = !isMatching && match == null && item.entry.id in pendingPlaylistIds
-                val canSave = Capability.PLAYLIST_IMPORT in ServiceFeatureCatalog.forProvider(profile.provider).capabilities
-                InboxPlaylistAccountUi(
-                    profileId = profile.id,
-                    name = profile.displayName,
-                    provider = profile.provider,
-                    isActive = profile.id == activeProfileId,
-                    foundCount = match?.foundCount ?: 0,
-                    totalCount = if (isMatching) live.total else (match?.effectiveTotal ?: 0),
-                    checkedCount = if (isMatching) live.done else (match?.checkedCount ?: 0),
-                    isMatching = isMatching,
-                    isQueued = isQueued,
-                    canSavePlaylist = canSave,
-                    savingPlaylist = InboxSearchKey(item.entry.id, profile.id) in savingPlaylistKeys,
-                )
-            }
-        }
         InboxRowUi(
             id = item.entry.id,
             kind = item.entry.kind,
@@ -559,10 +550,10 @@ internal fun inboxRows(
             pending = item.entry.pending,
             artistId = ownArtistId(item.entry),
             playlistProgress = progressUi,
-            playlistAccounts = playlistAccountRows,
             original = originals[item.entry.id]?.let(::originalUi),
             playState = playStateOf(item, activeProfileId, nowPlaying),
             image = images[item.entry.id],
+            page = pageOf(item, profiles.firstOrNull { it.id == activeProfileId }, originals[item.entry.id], picture = item.entry.id in images),
             // A playlist, an artist or a link not read yet isn't looked for per account: no lines.
             accounts = if (!item.entry.matchable) emptyList() else ordered.map { profile ->
                 val match = item.matches[profile.id]

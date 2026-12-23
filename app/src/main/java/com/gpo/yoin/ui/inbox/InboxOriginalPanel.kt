@@ -116,10 +116,8 @@ internal fun InboxOriginalPanel(
     onDownload: () -> Unit,
     onPlayOn: (profileId: String) -> Unit,
     onAdd: (InboxAccountUi) -> Unit,
-    onPlayPlaylist: (profileId: String) -> Unit,
     onArchive: (() -> Unit)?,
     onOpenLink: (() -> Unit)?,
-    onOpenTracks: (() -> Unit)?,
     // 识别 (YOI-146): a file's audio matched to its song; null offers none.
     onRecognize: (() -> Unit)? = null,
     recognition: InboxFileRecognition? = null,
@@ -138,11 +136,10 @@ internal fun InboxOriginalPanel(
                 onPlay = onPlayOriginal,
                 onRename = { renaming = true },
                 onDownload = onDownload,
-                onOpenTracks = onOpenTracks,
                 onRecognize = onRecognize,
                 recognition = recognition,
             )
-            Destinations(row, onPlayOn = onPlayOn, onAdd = onAdd, onPlayPlaylist = onPlayPlaylist)
+            Destinations(row, onPlayOn = onPlayOn, onAdd = onAdd)
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onArchive != null) {
                     TextButton(onClick = onArchive, modifier = Modifier.handPointer()) {
@@ -183,7 +180,6 @@ private fun OriginalCapsule(
     onPlay: () -> Unit,
     onRename: () -> Unit,
     onDownload: () -> Unit,
-    onOpenTracks: (() -> Unit)?,
     onRecognize: (() -> Unit)?,
     recognition: InboxFileRecognition?,
 ) {
@@ -225,7 +221,7 @@ private fun OriginalCapsule(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            // Wraps on a narrow column: 播原件, 歌曲 and 下载到手机文件 side by side don't always fit.
+            // Wraps on a narrow column: 播原件, 下载到手机文件 side by side don't always fit.
             FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                 // Filled: the capsule is the tonal colour already.
                 YoinButton(
@@ -240,13 +236,6 @@ private fun OriginalCapsule(
                     Icon(YoinSymbols.PlayFilled, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.inbox_original_play), style = MaterialTheme.typography.labelLarge)
-                }
-                if (onOpenTracks != null) {
-                    TextButton(onClick = onOpenTracks, modifier = Modifier.handPointer()) {
-                        Icon(YoinSymbols.Playlist, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.inbox_open_tracks))
-                    }
                 }
                 if (!share) {
                     if (onRecognize != null) RecognizeFileButton(recognition, onRecognize)
@@ -324,10 +313,8 @@ private fun Destinations(
     row: InboxRowUi,
     onPlayOn: (profileId: String) -> Unit,
     onAdd: (InboxAccountUi) -> Unit,
-    onPlayPlaylist: (profileId: String) -> Unit,
 ) {
     val found = row.accounts.filter { it.state is InboxAccountState.Found }
-    val foundPlaylists = row.playlistAccounts.filter { it.foundCount > 0 }
     Text(
         text = stringResource(R.string.inbox_original_destinations),
         style = MaterialTheme.typography.labelMedium,
@@ -344,19 +331,8 @@ private fun Destinations(
             onAdd = { onAdd(account) },
         )
     }
-    foundPlaylists.forEach { account ->
-        DestinationRow(
-            name = account.name,
-            provider = account.provider,
-            detail = stringResource(R.string.inbox_playlist_found_count, account.foundCount, account.totalCount),
-            inLibrary = false,
-            onPlay = { onPlayPlaylist(account.profileId) },
-            onAdd = null,
-        )
-    }
-    if (found.isEmpty() && foundPlaylists.isEmpty()) {
-        val searching = row.accounts.any { it.state == InboxAccountState.Searching } ||
-            row.playlistAccounts.any { it.isMatching || it.isQueued }
+    if (found.isEmpty()) {
+        val searching = row.accounts.any { it.state == InboxAccountState.Searching }
         Text(
             text = stringResource(
                 if (searching) R.string.inbox_original_destinations_searching else R.string.inbox_original_destinations_none,

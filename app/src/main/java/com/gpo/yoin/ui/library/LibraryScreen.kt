@@ -117,14 +117,17 @@ import com.gpo.yoin.ui.blend.BlendListViewModel
 import com.gpo.yoin.ui.inbox.InboxAddSheet
 import com.gpo.yoin.ui.inbox.InboxCapacityActivity
 import com.gpo.yoin.ui.inbox.InboxFoundUi
+import com.gpo.yoin.ui.inbox.InboxPage
 import com.gpo.yoin.ui.inbox.InboxPane
 import com.gpo.yoin.ui.inbox.InboxStageLayer
 import com.gpo.yoin.ui.inbox.InboxRowUi
 import com.gpo.yoin.ui.inbox.InboxTextListActions
 import com.gpo.yoin.ui.inbox.InboxViewModel
 import com.gpo.yoin.ui.inbox.TakeInboxLaunch
+import com.gpo.yoin.ui.inbox.image.InboxImageActivity
 import com.gpo.yoin.ui.inbox.openKeptElsewhere
 import com.gpo.yoin.ui.inbox.unfocusableWhile
+import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.CoverRef
@@ -146,6 +149,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import com.gpo.yoin.ui.detail.AlbumTrackFocusRequest
 import com.gpo.yoin.ui.detail.ScrapbookFocusRequest
+import com.gpo.yoin.ui.detail.launchDetailFromDetail
+import com.gpo.yoin.ui.settings.backup.PlaylistBackupActivity
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.data.search.buildSearchPage
 import com.gpo.yoin.shared.search.SearchPageBest
@@ -284,7 +289,12 @@ private val LibraryCanvasGutter = 16.dp
  * the list, the "+" sheet, and the capacity page (its own Activity) behind the red mark and the footnote.
  */
 @Composable
-private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (String) -> Unit): LibraryInboxSlot {
+private fun rememberLibraryInboxSlot(
+    viewModel: InboxViewModel,
+    onOpenArtist: (String) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenPlaylist: (String) -> Unit,
+): LibraryInboxSlot {
     val context = LocalContext.current
     val state by viewModel.state.collectAsState()
     val sheet by viewModel.sheet.collectAsState()
@@ -298,7 +308,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
     val landingTarget = remember { com.gpo.yoin.ui.inbox.InboxLandingTarget() }
     var selected by rememberSaveable { mutableStateOf(false) }
     // The kind picked in the chip's split pill (YOI-92), kept for the session; one no longer held reads as All.
-    var kind by rememberSaveable { mutableStateOf<com.gpo.yoin.data.inbox.InboxKind?>(null) }
+    var kind by rememberSaveable { mutableStateOf<InboxKind?>(null) }
     val kinds = remember(state.rows, state.archived) {
         inboxKindsOffered(state.rows.mapTo(HashSet()) { it.kind } + state.archived.map { it.kind })
     }
@@ -339,7 +349,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
     // the Inbox (the search closes, the chip comes on, every kind shown, the entry opened where it is).
     val openFound: (com.gpo.yoin.ui.inbox.InboxRowUi, Boolean) -> Unit = { row, archived ->
         if (row.image != null && !archived) {
-            context.startActivity(com.gpo.yoin.ui.inbox.image.InboxImageActivity.intent(context, row.id))
+            context.startActivity(InboxImageActivity.intent(context, row.id))
         } else {
             selected = true
             kind = null
@@ -361,17 +371,23 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             // Open in Yoin's routing for kept links: a NetEase / QQ Music playlist no account opens comes back as its
             // page of songs (YOI-63), a playlist or artist nothing in Yoin opens as its link ([viewModel.elsewhere]).
             onOpen = viewModel::open,
-            onPlayPlaylist = viewModel::playPlaylist,
-            onSavePlaylist = viewModel::savePlaylist,
+            onOpenPage = { id, page ->
+                when (page) {
+                    InboxPage.Picture -> launchDetailFromDetail(context, InboxImageActivity.fromWall(context, id), fromNowPlaying = false)
+                    InboxPage.Songs -> launchDetailFromDetail(context, PlaylistBackupActivity.fromWall(context, id), fromNowPlaying = false)
+                    is InboxPage.Detail -> when (page.kind) {
+                        InboxKind.Artist -> onOpenArtist(page.id)
+                        InboxKind.Playlist -> onOpenPlaylist(page.id)
+                        else -> onOpenAlbum(page.id)
+                    }
+                }
+            },
             actions = com.gpo.yoin.ui.inbox.rememberInboxOriginalActions(viewModel),
             landing = landing,
             landingTarget = landingTarget,
             onLandingShown = viewModel::onLandingShown,
             kindFilter = shownKind,
             addVisible = !sheet.open,
-            onOpenImage = { id -> context.startActivity(com.gpo.yoin.ui.inbox.image.InboxImageActivity.intent(context, id)) },
-            onPlayFound = viewModel::playFound,
-            onSaveFound = viewModel::saveFound,
             reveal = reveal,
             onRevealed = viewModel::onRevealed,
             undo = undo,
@@ -483,7 +499,7 @@ fun LibraryScreen(
     onBlendMessage: (String) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val inbox = inboxViewModel?.let { rememberLibraryInboxSlot(it, onOpenArtist = onArtistClick) }
+    val inbox = inboxViewModel?.let { rememberLibraryInboxSlot(it, onOpenArtist = onArtistClick, onOpenAlbum = onAlbumClick, onOpenPlaylist = onPlaylistClick) }
     // One search (YOI-97): what is typed in Library search is looked for in the Inbox too, shown with the results.
     val typedQuery = (uiState as? LibraryUiState.Content)?.searchQuery.orEmpty()
     LaunchedEffect(inboxViewModel, typedQuery) { inboxViewModel?.search(typedQuery) }

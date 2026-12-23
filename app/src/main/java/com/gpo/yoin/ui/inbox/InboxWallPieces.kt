@@ -174,6 +174,7 @@ internal fun InboxCoverArt(
     seeking: Boolean = false,
     playing: Boolean = false,
     requestSizePx: Int = InboxCoverPx,
+    piece: Modifier = Modifier,
     over: @Composable BoxScope.() -> Unit = {},
 ) {
     val rounded = remember(corner) { LiveCorner(corner) }
@@ -187,7 +188,7 @@ internal fun InboxCoverArt(
                 fallbackIcon = kind.fallbackIcon(),
                 tonalElevation = 0.dp,
                 requestSizePx = requestSizePx,
-                modifier = Modifier.matchParentSize(),
+                modifier = Modifier.matchParentSize().then(piece),
             )
             Box(Modifier.matchParentSize(), content = over)
             return@Box
@@ -220,7 +221,8 @@ internal fun InboxCoverArt(
                     val s = found.value.coerceAtLeast(0f)
                     scaleX = s
                     scaleY = s
-                },
+                }
+                .then(piece),
         ) {
             ExpressiveMediaArtwork(
                 model = coverUrl,
@@ -310,7 +312,7 @@ internal fun InboxPrintArt(
     peek: (Int) -> Float,
     modifier: Modifier = Modifier,
     seeking: Boolean = false,
-    requestSizePx: Int = InboxCoverPx,
+    piece: Modifier = Modifier,
 ) {
     val stickers = image.stickers.take(PeekCount)
     Layout(
@@ -320,10 +322,9 @@ internal fun InboxPrintArt(
         },
         content = {
             InboxSeekingShape(shown = seeking)
-            Box(
-                Modifier.background(PrintPaper, RoundedCornerShape(PrintCorner)),
-            )
-            PrintPicture(image, requestSizePx)
+            Box(piece.background(PrintPaper, RoundedCornerShape(PrintCorner)), contentAlignment = Alignment.Center) {
+                PrintPicture(image, InboxCoverPx, Modifier.fillMaxSize(1f - 2 * PrintBorder / PrintShare))
+            }
             stickers.forEach { sticker ->
                 ExpressiveMediaArtwork(
                     model = sticker.coverUrl,
@@ -341,9 +342,8 @@ internal fun InboxPrintArt(
         // The turning shape is there or not (gone, it is nothing to lay out): counted from the end.
         val covers = measurables.takeLast(stickers.size).map { it.measure(square(PeekShare)) }
         val rest = measurables.dropLast(stickers.size)
-        val picture = rest.last().measure(square(PrintShare - 2 * PrintBorder))
-        val paper = rest[rest.size - 2].measure(square(PrintShare))
-        val shape = rest.getOrNull(rest.size - 3)?.measure(square(PeekShare))
+        val paper = rest.last().measure(square(PrintShare))
+        val shape = rest.getOrNull(rest.size - 2)?.measure(square(PeekShare))
         layout(side, side) {
             shape?.placeWithLayer((peekLeft(0) * side).roundToInt(), ((PeekTop - 0.06f) * side).roundToInt())
             covers.forEachIndexed { i, cover ->
@@ -355,7 +355,6 @@ internal fun InboxPrintArt(
                 }
             }
             paper.place((PrintInset * side).roundToInt(), 0)
-            picture.place(((PrintInset + PrintBorder) * side).roundToInt(), (PrintBorder * side).roundToInt())
         }
     }
 }
