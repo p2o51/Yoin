@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -82,6 +83,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.gpo.yoin.R
@@ -90,6 +92,7 @@ import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.shared.share.YoinShareCards
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.FadeOver
 import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.pointerPressPreview
@@ -762,7 +765,8 @@ private fun ShareLayoutThumbs(
         val perRow = ceil(offered.size / rows.toFloat()).toInt().coerceAtLeast(1)
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.selectableGroup(),
+            // The full width: AnimatedContent lines strips of different widths up on the left, also right to left.
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
         ) {
             offered.chunked(perRow).forEach { row ->
                 Row(
@@ -839,13 +843,19 @@ private fun LayoutThumb(
                 .clip(RoundedCornerShape(ThumbCorner))
                 .background(scheme.surfaceContainerHigh),
         ) {
-            ShareImage(
-                content = content,
-                layout = layout,
-                format = format,
-                tone = tone,
-                modifier = Modifier.thumbnail(width, height, story = format == LyricsShareFormat.Story),
-            )
+            // Another tone fades at the thumbnail's own size. Inside the image the fade's layer would have the full
+            // card's size, and its small words turn coarse when that is shrunk.
+            CompositionLocalProvider(LocalStoryZoom provides remember(content, layout, format) { StoryZoom() }) {
+                FadeOver(target = tone) { shownTone ->
+                    ShareImage(
+                        content = content,
+                        layout = layout,
+                        format = format,
+                        tone = shownTone,
+                        modifier = Modifier.thumbnail(width, height, story = format == LyricsShareFormat.Story),
+                    )
+                }
+            }
         }
         Text(
             text = name,
@@ -956,7 +966,8 @@ private fun SaveLabel(saveStatus: SaveStatus) {
                     YoinMotion.outThenIn(SaveLabelSwapMillis) using SizeTransform(clip = false) { _, _ -> widthSpec }
                 }
             },
-            contentAlignment = Alignment.CenterStart,
+            // Beside the icon; AnimatedContent takes "start" as the left in every direction.
+            contentAlignment = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Alignment.CenterEnd else Alignment.CenterStart,
             label = "shareSaveLabel",
         ) { status ->
             Text(

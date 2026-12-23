@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.nowplaying
 
 import androidx.compose.animation.Animatable
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector3D
 import androidx.compose.animation.core.TwoWayConverter
@@ -24,6 +25,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -60,8 +62,9 @@ internal const val ShareSwapMillis = 200
  * The share sheets' preview (the song's and the album's) in its fixed box: every tab, layout and format scales to
  * fit inside it, so the sheet never resizes (owner device check 2026-11-25). Another [target] reads as one card all
  * the way: a ground in the card's own colour takes the new size, corner and [ground] while the old words leave and
- * the new ones come on it. At rest there is no ground, only the image, drawn through its export layer in [layers]
- * and rounded only here (the PNG is a rectangle).
+ * the new ones come on it. Each card fades with its own colour spread over the whole ground, so that where the ground
+ * is larger than the card, the card's edge doesn't show in it. At rest there is no ground, only the image, drawn
+ * through its export layer in [layers] and rounded only here (the PNG is a rectangle).
  */
 @Composable
 internal fun <K : Any> SharePreviewSwap(
@@ -108,6 +111,8 @@ internal fun <K : Any> SharePreviewSwap(
         swap.land(target, ground, corner)
     }
     val path = remember { Path() }
+    // Read in draw only.
+    val swapping = { swap.moving || swap.landed != target || transition.currentState != transition.targetState }
     transition.AnimatedContent(
         transitionSpec = {
             if (reduced) YoinMotion.fillInPlace(reduced = true) else YoinMotion.outThenIn(ShareSwapMillis)
@@ -118,8 +123,7 @@ internal fun <K : Any> SharePreviewSwap(
             .height(maxHeight)
             .testTag(SharePreviewBoxTag)
             .drawWithContent {
-                val swapping = swap.moving || swap.landed != target || transition.currentState != transition.targetState
-                if (reduced || !swapping) drawContent() else drawOnGround(swap, path)
+                if (reduced || !swapping()) drawContent() else drawOnGround(swap, path)
             },
     ) { shown ->
         val layer = rememberGraphicsLayer()
@@ -131,9 +135,20 @@ internal fun <K : Any> SharePreviewSwap(
             }
         }
         // A tab picked without a tone of the listener's own brings its default: the card that leaves keeps the one it had.
-        val held = remember { HeldTone(tone) }
-        if (shown == target) held.tone = tone
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val held = remember { HeldLook(tone, ground) }
+        if (shown == target) {
+            held.tone = tone
+            held.ground = ground
+        }
+        // Another tone on the way fades in the image (ShareImage); its colour around the image goes with it.
+        val ownGround = animateColorAsState(held.ground, colorSpec, label = "shareCardGround")
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                // Clipped to the ground by the box around it.
+                .drawBehind { if (!reduced && swapping() && swap.shownPose() != null) drawRect(ownGround.value) },
+            contentAlignment = Alignment.Center,
+        ) {
             image(
                 shown,
                 held.tone,
@@ -148,11 +163,11 @@ internal fun <K : Any> SharePreviewSwap(
     }
 }
 
-private class HeldTone(var tone: ShareTone)
+private class HeldLook(var tone: ShareTone, var ground: Color)
 
 /** The ground, and both cards clipped to it: a tall card that leaves never sticks out of a short one. */
 private fun ContentDrawScope.drawOnGround(swap: SwapGround<*>, path: Path) {
-    val pose = if (swap.moving) swap.pose.value.stoppingAt(swap.to, from = swap.from) else swap.restPose()
+    val pose = swap.shownPose()
     if (pose == null) {
         drawContent()
         return
@@ -213,6 +228,9 @@ private class SwapGround<K : Any>(first: K, color: Color, corner: Float) {
     var to: GroundPose = pose.value
 
     fun restPose(): GroundPose? = sizes[landed]?.let { GroundPose(it.width.toFloat(), it.height.toFloat(), restCorner) }
+
+    /** Where the ground is drawn during a swap; null while no card has been measured. */
+    fun shownPose(): GroundPose? = if (moving) pose.value.stoppingAt(to, from = from) else restPose()
 
     fun land(target: K, color: Color, corner: Float) {
         restColor = color

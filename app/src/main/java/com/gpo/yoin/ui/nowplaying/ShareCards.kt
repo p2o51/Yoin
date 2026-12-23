@@ -111,11 +111,12 @@ internal fun ShareImage(
     exportLayer: GraphicsLayer? = null,
 ) {
     val density = LocalDensity.current
+    val ownZoom = remember(content, layout, format) { StoryZoom() }
     CompositionLocalProvider(
         LocalDensity provides Density(density.density, fontScale = 1f),
         // Covers (the song's, a mention's) must be software bitmaps: the image is read back from a layer.
         LocalSoftwareBitmaps provides true,
-        LocalStoryZoom provides remember(content, layout, format) { StoryZoom() },
+        LocalStoryZoom provides (LocalStoryZoom.current ?: ownZoom),
     ) {
         val logicalSize = when (format) {
             LyricsShareFormat.Card -> Modifier.width(LyricsCardDesignWidth)

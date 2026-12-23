@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -14,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
@@ -24,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.abs
@@ -94,6 +97,40 @@ class SharePreviewSwapTest {
         assertEquals(360, heights.last())
         // It moves from the first frames on.
         assertTrue("no dead frames: $heights", heights[4] > 125)
+    }
+
+    /** The ground's column through the middle, edge to edge without the two blended rows; empty before it is drawn. */
+    private fun PixelMap.groundColumn(): List<Color> =
+        (0 until 400).map { this[206, it] }.filter { it.blue < 0.5f }.drop(2).dropLast(2)
+
+    /** One colour from top to bottom: neither card's own edge shows inside the ground. */
+    private fun assertOneColour(seen: List<PixelMap>) = seen.forEachIndexed { frame, map ->
+        val column = map.groundColumn()
+        fun spread(of: (Color) -> Float) = column.maxOf(of) - column.minOf(of)
+        val spread = maxOf(spread { it.red }, spread { it.green }, spread { it.blue })
+        assertTrue("frame $frame: no edge inside the ground, but $spread", spread < 0.02f)
+    }
+
+    @Test
+    fun no_cards_own_edge_shows_inside_the_ground() {
+        openCards()
+        fun frames(count: Int) = List(count) {
+            rule.mainClock.advanceTimeByFrame()
+            shot().toPixelMap()
+        }
+        // The old card is smaller than the ground, then the new one is; then turned around half-way.
+        tall = true
+        val growing = frames(40)
+        assertTrue("it was seen on the way", growing.any { it.cardHeight() in 160..320 })
+        assertOneColour(growing)
+        tall = false
+        val shrinking = frames(40)
+        assertTrue("it was seen on the way", shrinking.any { it.cardHeight() in 160..320 })
+        assertOneColour(shrinking)
+        tall = true
+        assertOneColour(frames(6))
+        tall = false
+        assertOneColour(frames(40))
     }
 
     @Test
@@ -180,7 +217,7 @@ class SharePreviewSwapTest {
     }
 
     @Test
-    fun another_tabs_thumbnails_come_with_their_own_ring_and_the_old_ones_take_no_taps() {
+    fun another_tabs_thumbnails_come_with_their_own_ring() {
         val sheet = ShareSheetHarness(layout = ShareLayout.NoteClipping)
         rule.setContent { sheet.Content() }
         rule.waitForIdle()
@@ -193,13 +230,77 @@ class SharePreviewSwapTest {
         rule.onNodeWithTag("${ShareThumbTagPrefix}${ShareLayout.NoteClipping.name}").assertIsSelected()
         rule.onNodeWithTag("${ShareThumbTagPrefix}${ShareLayout.LyricsClassic.name}").assertIsSelected()
         assertEquals("nothing below moves", below, rule.onNodeWithTag(SharePreviewBoxTag).getBoundsInRoot())
-        rule.onNodeWithTag("${ShareThumbTagPrefix}${ShareLayout.NoteTimeline.name}").performClick()
-        repeat(2) { rule.mainClock.advanceTimeByFrame() }
-        assertTrue("a leaving thumbnail is not a pick: ${sheet.picked}", sheet.picked.none { it.tab == ShareTab.Note })
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         rule.onAllNodesWithTag("${ShareThumbTagPrefix}${ShareLayout.NoteClipping.name}").assertCountEquals(0)
         assertEquals(below, rule.onNodeWithTag(SharePreviewBoxTag).getBoundsInRoot())
         rule.onNodeWithText("Save", useUnmergedTree = true).assertExists()
     }
+
+    @Test
+    fun a_thumbnail_on_its_way_out_takes_no_tap() {
+        // Lyrics has four, a note three: over the fourth place there is only the one that leaves.
+        val sheet = ShareSheetHarness(tab = ShareTab.Lyrics, layout = ShareLayout.LyricsClassic)
+        rule.setContent { sheet.Content() }
+        rule.waitForIdle()
+        val last = sheet.lastThumb(ShareTab.Lyrics)
+        val fourth = rule.onNodeWithTag("${ShareThumbTagPrefix}${last.name}")
+        val bounds = fourth.getBoundsInRoot()
+        fourth.performClick()
+        rule.waitForIdle()
+        assertEquals("at rest a tap there is a pick", listOf(last), sheet.picked)
+        sheet.picked.clear()
+        rule.mainClock.autoAdvance = false
+        sheet.tab = ShareTab.Note
+        sheet.layout = ShareLayout.NoteBig
+        rule.waitForIdle()
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals("still there", bounds, fourth.getBoundsInRoot())
+        val newest = rule.onNodeWithTag("${ShareThumbTagPrefix}${sheet.lastThumb(ShareTab.Note).name}").getBoundsInRoot()
+        assertTrue("nothing over it: $newest", newest.right <= bounds.left)
+        fourth.performClick()
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals("on its way out it is none", emptyList<ShareLayout>(), sheet.picked)
+    }
+
+    @Test
+    fun right_to_left_both_strips_keep_to_the_right() {
+        val sheet = ShareSheetHarness(tab = ShareTab.Lyrics, layout = ShareLayout.LyricsClassic)
+        rule.setContent { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { sheet.Content() } }
+        rule.waitForIdle()
+        fun first(layout: ShareLayout) = rule.onNodeWithTag("${ShareThumbTagPrefix}${layout.name}").getBoundsInRoot()
+        rule.mainClock.autoAdvance = false
+        sheet.tab = ShareTab.Note
+        sheet.layout = ShareLayout.NoteBig
+        rule.waitForIdle()
+        repeat(9) { rule.mainClock.advanceTimeByFrame() }
+        val arriving = first(ShareLayout.NoteBig)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals("it arrives where it stays", first(ShareLayout.NoteBig), arriving)
+        assertTrue("at the right edge: $arriving", arriving.right > 380.dp)
+    }
+
+    @Test
+    fun another_tone_leaves_the_thumbnails_as_sharp_as_they_were() {
+        val sheet = ShareSheetHarness()
+        sheet.format = LyricsShareFormat.Story
+        rule.setContent { sheet.Content() }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        sheet.tone = ShareTone.Vivid
+        rule.waitForIdle()
+        val thumb = rule.onNodeWithTag("${ShareThumbTagPrefix}${ShareLayout.NoteBig.name}")
+        val seen = List(30) {
+            rule.mainClock.advanceTimeByFrame()
+            thumb.captureToImage().toPixelMap().buffer.copyOf()
+        }
+        // When the copies below go, at most a blended pixel at the image's edge changes; coarse words would by over 200.
+        val steps = seen.zipWithNext { a, b -> a.indices.maxOf { channelStep(a[it], b[it]) } }.filter { it > 0 }
+        assertTrue("it faded: $steps", steps.size > 5)
+        assertTrue("and did not snap at the end: $steps", steps.last() < 60)
+    }
+
+    private fun channelStep(a: Int, b: Int): Int =
+        listOf(0, 8, 16).maxOf { abs(((a shr it) and 0xff) - ((b shr it) and 0xff)) }
 }

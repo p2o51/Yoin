@@ -30,6 +30,9 @@ internal class ShareSheetHarness(
     val layers = mutableMapOf<Pair<ShareLayout, LyricsShareFormat>, GraphicsLayer>()
     val picked = mutableListOf<ShareLayout>()
 
+    /** The last small layout in [tab]'s row. */
+    fun lastThumb(tab: ShareTab): ShareLayout = content.layoutsFor(tab).last()
+
     @Composable
     fun Content() {
         YoinTheme {
