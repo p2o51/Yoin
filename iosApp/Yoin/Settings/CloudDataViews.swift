@@ -40,10 +40,15 @@ enum CloudDataCopy {
         return tag
     }
 
-    static func matches(_ query: String, _ fields: String?...) -> Bool {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return true }
-        return fields.contains { $0?.localizedCaseInsensitiveContains(q) == true }
+    /// A row's [names] together hold every word typed, or its [text] holds them as typed (Android
+    /// SearchQuery.finds, :shared's folding: accents, case, full-width letters). Blank finds everything.
+    static func matches(_ query: String, _ names: String?..., text: String? = nil) -> Bool {
+        let typed = SearchQuery(raw: query)
+        guard !typed.isBlank else { return true }
+        let filter = YoinRowFilter(query: query)
+        let joined = names.count > 3 ? names[2...].compactMap { $0 }.joined(separator: " ") : names.count > 2 ? names[2] : nil
+        return filter.holds(title: names.first ?? nil, artist: names.count > 1 ? names[1] : nil, album: joined)
+            || typed.match(text: text).strength != .none
     }
 }
 
@@ -284,8 +289,8 @@ struct CloudAccountDataView: View {
             CloudSearchField(text: $query, placeholder: SyncCopy.s("settings_sync_browser_search"), scheme: s)
                 .padding(.bottom, 12)
             if let content {
-                let notes = content.notes.filter { CloudDataCopy.matches(query, $0.title, $0.artist, $0.content) }
-                let albums = content.albums.filter { CloudDataCopy.matches(query, $0.name, $0.artist, $0.review) }
+                let notes = content.notes.filter { CloudDataCopy.matches(query, $0.title, $0.artist, text: $0.content) }
+                let albums = content.albums.filter { CloudDataCopy.matches(query, $0.name, $0.artist, text: $0.review) }
                 let songs = content.songRatings.filter { CloudDataCopy.matches(query, $0.title, $0.artist) }
                 let titles = content.titles.filter { CloudDataCopy.matches(query, $0.title, $0.subject) }
 
@@ -493,7 +498,7 @@ struct CloudGlobalDataView: View {
             if let content {
                 let backups = content.playlistBackups.filter { CloudDataCopy.matches(query, $0.name, $0.accountLabel) }
                 let translations = content.translations.filter { CloudDataCopy.matches(query, $0.title, $0.artist, $0.trackId, $0.language) }
-                let about = content.about.filter { CloudDataCopy.matches(query, $0.title, $0.artist, $0.question, $0.answer) }
+                let about = content.about.filter { CloudDataCopy.matches(query, $0.title, $0.artist, $0.question, text: $0.answer) }
 
                 tabBar(counts: [.backups: backups.count, .translations: translations.count, .about: about.count])
                     .padding(.bottom, 12)
@@ -604,13 +609,7 @@ private struct CloudSearchField: View {
                 .foregroundStyle(scheme.onSurface)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            if !text.isEmpty {
-                Button { text = "" } label: {
-                    YoinIcon("close", size: 16).foregroundStyle(scheme.onSurfaceVariant)
-                        .frame(width: 28, height: 28)
-                }
-                .buttonStyle(.plain)
-            }
+            ClearSearchButton(text: $text, color: scheme.onSurfaceVariant)
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 48)
