@@ -7,6 +7,7 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -244,6 +245,19 @@ object YoinMotion {
 
     @Composable
     fun <T> spatialSpring(): FiniteAnimationSpec<T> = defaultSpatialSpec()
+
+    /**
+     * The default spatial spring for a value whose unit isn't the pixel Compose assumes (its own threshold is 0.01):
+     * it ends once what is left of the move is under [visibilityThreshold], neither before nor long after.
+     */
+    @Composable
+    fun <T> spatialSpring(
+        visibilityThreshold: T,
+        role: YoinMotionRole = LocalYoinMotionRole.current,
+    ): FiniteAnimationSpec<T> {
+        val spec = defaultSpatialSpec<T>(role)
+        return if (spec is SpringSpec) spring(spec.dampingRatio, spec.stiffness, visibilityThreshold) else spec
+    }
 
     @Composable
     fun <T> effectsSpring(): FiniteAnimationSpec<T> = defaultEffectsSpec()

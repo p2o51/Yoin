@@ -3,7 +3,6 @@ package com.gpo.yoin.ui.memories.decks
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -23,11 +22,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -38,8 +39,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.navigation.back.MemoryDeckPredictiveBack
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -52,7 +57,8 @@ import kotlin.math.roundToInt
  * and letting go folds the cards back into the deck at its place in the list. Back, or the bar's back button,
  * folds too, carrying the finger's speed (the button uses a default). System back previews the fold: over the
  * first half of the gesture the cards around the one in view draw in toward it (MemoryDeckPredictiveBack); let go,
- * the fold leaves from there; called off, they spring back. A deck sinks under the finger while it is pressed;
+ * the fold leaves from there; called off, they spring back. Back while the deck is still opening runs the opening
+ * back from where it is. With reduced motion a deck is open or folded at once. A deck sinks under the finger while it is pressed;
  * the arm point gives the app's threshold haptic.
  */
 
@@ -65,14 +71,11 @@ private const val OpenMillis = 1150
  */
 private const val FoldMillis = 1100
 
+/** From here on the opening's clock has nothing left to move: back folds as from the open deck. */
+private const val OpenLandsAt = 0.85f
+
 /** A fold with no finger behind it (back, the bar's back button) still leaves moving up, at this speed (dp/s). */
 private const val FoldDefaultVelocity = 700f
-
-/** M3 expressive default spatial spring (YoinMotion's spatial spec). */
-private const val SpatialDamping = 0.8f
-private const val SpatialStiffness = 380f
-
-private fun spatial() = spring<Float>(SpatialDamping, SpatialStiffness)
 
 /**
  * The page. [onBack] leaves it (from the list; with a deck open, back folds the deck). [onOpenCard] opens what a
@@ -91,6 +94,9 @@ internal fun MemoryDecksPage(
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val spatial = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
+    // The profile flips at runtime, and the tap handlers below outlive a composition: they read it as it is then.
+    val reduced by rememberUpdatedState(LocalMotionProfile.current == MotionProfile.AdaptiveReduced)
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     BoxWithConstraints(Modifier.fillMaxSize().padding(top = topInset)) {
         val l = remember(maxWidth, maxHeight) { deckLayout(maxWidth, maxHeight) }
@@ -110,6 +116,8 @@ internal fun MemoryDecksPage(
         var position by rememberSaveable { mutableFloatStateOf(0f) }
         var pull by remember { mutableFloatStateOf(0f) } // dp
         var busy by remember { mutableStateOf(false) }
+        var opening by remember { mutableStateOf<Job?>(null) }
+        var folding by remember { mutableStateOf(false) }
         var settle by remember { mutableStateOf<Job?>(null) }
         var dragFrom by remember { mutableFloatStateOf(0f) }
         var pressed by remember { mutableStateOf<Int?>(null) }
@@ -118,7 +126,10 @@ internal fun MemoryDecksPage(
 
         // the cards changed under an open deck (a write elsewhere, an account gone): back to the list. (The snap's
         // spring overshoots the last card by a hair: that is not a card gone.)
-        if (open != null && (open!! >= all.size || position.roundToInt() > all[open!!].cards.lastIndex)) {
+        val cardGone by remember(all) {
+            derivedStateOf { open?.let { it >= all.size || position.roundToInt() > all[it].cards.lastIndex } == true }
+        }
+        if (cardGone) {
             open = null
             t = 0f
             position = 0f
@@ -140,6 +151,8 @@ internal fun MemoryDecksPage(
 
         val step = with(density) { (l.fh + l.gap).toPx() }
         val pxPerDp = density.density
+        // the position counts cards: half a pixel of one is where its snap has landed
+        val snap = YoinMotion.spatialSpring(visibilityThreshold = 0.5f / step, role = YoinMotionRole.Expressive)
 
         fun openMonth(index: Int) {
             if (busy || open != null) return
@@ -147,20 +160,43 @@ internal fun MemoryDecksPage(
             position = 0f
             pull = 0f
             closing = false
+            if (reduced) {
+                t = 1f
+                return
+            }
             busy = true
-            scope.launch {
+            opening = scope.launch {
                 backShrink.snapTo(0f)
                 animate(0f, 1f, animationSpec = tween(OpenMillis, easing = LinearEasing)) { v, _ -> t = v }
                 busy = false
             }
         }
 
+        fun folded() {
+            open = null
+            closing = false
+            folding = false
+            position = 0f
+            busy = false
+        }
+
         /** Folds; [upward] is the finger's speed up the screen as it let go, dp/s (the cards carry it). */
         fun fold(upward: Float = FoldDefaultVelocity) {
-            if (open == null || closing) return
+            if (open == null || folding) return
             settle?.cancel()
-            closing = true
+            opening?.cancel()
+            if (reduced) {
+                t = 0f
+                pull = 0f
+                folded()
+                scope.launch { backShrink.snapTo(0f) }
+                return
+            }
+            folding = true
             busy = true
+            // the fold's own two beats start from the open deck; an opening not there yet runs back the way it came
+            closing = t >= OpenLandsAt
+            if (closing) t = 1f
             scope.launch {
                 val from = t
                 val pulled = pull
@@ -171,16 +207,15 @@ internal fun MemoryDecksPage(
                     }
                     // the stretch past the end keeps the finger's momentum: the cards go on up a little on the
                     // spatial spring before it brings them back as they gather (no dead stop)
-                    launch {
-                        animate(pulled, 0f, initialVelocity = upward.coerceIn(0f, 4000f), animationSpec = spatial()) { v, _ ->
-                            pull = v
+                    if (closing) {
+                        launch {
+                            animate(pulled, 0f, initialVelocity = upward.coerceIn(0f, 4000f), animationSpec = spatial) { v, _ ->
+                                pull = v
+                            }
                         }
                     }
                 }
-                open = null
-                closing = false
-                position = 0f
-                busy = false
+                folded()
                 backShrink.snapTo(0f)
             }
         }
@@ -188,14 +223,19 @@ internal fun MemoryDecksPage(
         /** Snaps the stream to card [target] on the spatial spring, starting at [velocity] cards a second. */
         fun settleTo(target: Float, velocity: Float = 0f) {
             settle?.cancel()
+            if (reduced) {
+                position = target
+                pull = 0f
+                return
+            }
             settle = scope.launch {
                 coroutineScope {
                     launch {
-                        animate(position, target, initialVelocity = velocity, animationSpec = spatial()) { p, _ ->
+                        animate(position, target, initialVelocity = velocity, animationSpec = snap) { p, _ ->
                             position = p
                         }
                     }
-                    launch { animate(pull, 0f, animationSpec = spatial()) { p, _ -> pull = p } }
+                    launch { animate(pull, 0f, animationSpec = spatial) { p, _ -> pull = p } }
                 }
             }
         }
@@ -204,7 +244,7 @@ internal fun MemoryDecksPage(
         MemoryDeckPredictiveBack(
             enabled = open != null,
             shrink = backShrink,
-            canPreview = !closing,
+            canPreview = !folding,
         ) { gesture -> if (gesture) fold(upward = 0f) else fold() }
 
         val n = open?.let { all.getOrNull(it)?.cards?.size } ?: 0
@@ -257,7 +297,7 @@ internal fun MemoryDecksPage(
             .draggable(
                 state = streamDrag,
                 orientation = Orientation.Vertical,
-                enabled = open != null && !closing,
+                enabled = open != null && !folding,
                 onDragStarted = { startStreamDrag() },
                 onDragStopped = { velocity -> endStreamDrag(velocity) },
             )
@@ -321,7 +361,11 @@ internal fun MemoryDecksPage(
             }
         }
 
-        val motion = MemoryDeckMotion(t = t, position = position, pull = pull.dp, closing = closing, back = backShrink.value)
+        // read where it is used, in the layout and draw passes: a frame of the flight composes nothing
+        val motion = remember {
+            { MemoryDeckMotion(t = t, position = position, pull = pull.dp, closing = closing, back = backShrink.value) }
+        }
+        val lifted by remember { derivedStateOf { t > 0f } }
         val actions = remember(all, onBack, onOpenCard) {
             MemoryDecksActions(
                 back = onBack,
@@ -332,15 +376,14 @@ internal fun MemoryDecksPage(
         }
         Box(Modifier.fillMaxSize().then(if (open == null) listModifier else streamModifier)) {
             // the open deck's fill runs on up behind the status bar (the frame draws the rest of it)
-            open?.let(all::getOrNull)?.takeIf { t > 0f }?.let { m ->
+            open?.let(all::getOrNull)?.takeIf { lifted }?.let { m ->
                 val fill = stageColors(deck.art(m.cards.first()).palette, dark, MaterialTheme.colorScheme).page
-                val grow = fillGrow(motion, m.cards.size)
                 Box(
                     Modifier
                         .offset(y = -topInset)
                         .fillMaxWidth()
                         .height(topInset)
-                        .graphicsLayer { alpha = grow }
+                        .graphicsLayer { alpha = fillGrow(motion(), m.cards.size) }
                         .background(fill),
                 )
             }
