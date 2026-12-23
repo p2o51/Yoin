@@ -1,6 +1,8 @@
 package com.gpo.yoin.ui.memories.decks
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,7 +21,6 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,10 +33,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,12 +67,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.constrain
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.width
 import androidx.compose.ui.util.lerp
@@ -90,6 +99,7 @@ import com.gpo.yoin.ui.tips.demoTarget
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.launch
 
 /*
  * YOI-96: All Memories as month decks (owner, 2026-12-17). Collapsed, the page is a list of decks: each one a
@@ -345,13 +355,17 @@ private const val FaceSwapAt = 0.1f
 
 /**
  * How far the open deck's fill has grown, 0 (the deck's own bounds) to 1 (the whole page). Folding, it shrinks
- * into the deck's bounds and corners, done as the last card lands.
+ * into the deck's bounds and corners, done as the last card lands. Both ways it starts and ends slowly: it covers so
+ * much of the page that a steep start shows it already there (or already gone) in one frame.
  */
 internal fun fillGrow(motion: MemoryDeckMotion, n: Int): Float = if (motion.closing) {
-    1f - emphasized(phase(1f - motion.t, 0.08f, foldLandsAt(n, motion.position) - 0.08f))
+    1f - FastOutSlowInEasing.transform(phase(1f - motion.t, 0.08f, foldLandsAt(n, motion.position) - 0.08f))
 } else {
-    emphasized(phase(motion.t, 0.1f, 0.5f))
+    FillOpens.transform(phase(motion.t, 0.1f, 0.5f))
 }
+
+/** M3's standard curve: the fill is seen leaving the deck, and is ahead of the cards by the time they fan out. */
+private val FillOpens = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 /** A resting deck's cards are not quite square to each other: the k-th from the top turns this many degrees. */
 internal fun deckTilt(k: Int): Float = when (k) {
@@ -366,7 +380,7 @@ internal fun deckTilt(k: Int): Float = when (k) {
  * The page. [open] is the month being opened (index into the months, newest first); null draws the list alone.
  * [listScroll] is how far the list is scrolled, px (read in the draw layer, so scrolling never recomposes it).
  * [pressed] is the deck under a finger that has not let go yet. [actions] makes the controls work (and speak);
- * null draws them inert.
+ * null draws them inert. [topInset] is the status bar's height above the page: the open deck's fill grows up behind it.
  */
 @Composable
 internal fun MemoryDecksFrame(
@@ -390,6 +404,7 @@ internal fun MemoryDecksFrame(
     listScroll: () -> Float,
     pressed: Int?,
     actions: MemoryDecksActions?,
+    topInset: Dp = 0.dp,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
@@ -455,7 +470,7 @@ internal fun MemoryDecksFrame(
             // the deck where it sits on screen now (the list does not scroll while a month is open)
             val scrolled = with(LocalDensity.current) { listScroll().toDp() }
             val here = Month(opened.label, opened.cards, opened.x, opened.y - scrolled)
-            OpenDeck(here, deck, l, motion, dark, width, maxHeight, first!!, actions)
+            OpenDeck(here, deck, l, motion, dark, width, maxHeight, topInset, first!!, actions)
         }
     }
 }
@@ -668,15 +683,18 @@ private fun DeckVeil(depth: () -> Float, colors: CardColors, spec: CardSpec, w: 
     )
 }
 
-/** A frame's bounds, read in the layout pass: what is in it is measured again, never composed. */
-private fun Modifier.bounds(at: () -> DpRect): Modifier = layout { measurable, constraints ->
+/**
+ * A frame's bounds, read in the layout pass: what is in it is measured again, never composed. [above]: how much
+ * taller than the page it may be.
+ */
+private fun Modifier.bounds(above: Dp = 0.dp, at: () -> DpRect): Modifier = layout { measurable, constraints ->
     val to = at()
     val placeable = measurable.measure(
-        constraints.constrain(
+        constraints.offset(vertical = above.roundToPx()).constrain(
             Constraints.fixed(to.width.roundToPx().coerceAtLeast(0), to.height.roundToPx().coerceAtLeast(0)),
         ),
     )
-    layout(placeable.width, placeable.height) { placeable.placeRelative(to.left.roundToPx(), to.top.roundToPx()) }
+    layout(placeable.width, constraints.constrainHeight(placeable.height)) { placeable.placeRelative(to.left.roundToPx(), to.top.roundToPx()) }
 }
 
 private fun dpRect(x: Dp, y: Dp, w: Dp, h: Dp) = DpRect(x, y, x + w, y + h)
@@ -726,6 +744,7 @@ private fun OpenDeck(
     dark: Boolean,
     width: Dp,
     height: Dp,
+    topInset: Dp,
     tint: CardColors,
     actions: MemoryDecksActions?,
 ) {
@@ -740,20 +759,20 @@ private fun OpenDeck(
             Box(
                 Modifier
                     .zIndex(-100f)
-                    .bounds {
+                    .bounds(above = topInset) {
                         val grow = fillGrow(motion(), n)
                         val pad = 10.dp * grow
                         dpRect(
                             x = lerp(m.x - pad, 0.dp, grow),
-                            y = lerp(m.y - pad, 0.dp, grow),
+                            y = lerp(m.y - pad, -topInset, grow),
                             w = lerp(l.cw + pad * 2, width, grow),
-                            h = lerp(l.deckHeight(n) + pad * 2, height, grow),
+                            h = lerp(l.deckHeight(n) + pad * 2, height + topInset, grow),
                         )
                     }
                     .graphicsLayer {
                         val grow = fillGrow(motion(), n)
                         // it comes in (and goes) as a fade at the deck's size, never a pop
-                        alpha = clamp01(grow * 6f)
+                        alpha = clamp01(grow * 12f)
                         clip = true
                         shape = ContinuousRoundedCornerShape(lerp(l.compact.corner, 0.dp, grow))
                     }
@@ -785,10 +804,9 @@ private fun OpenDeck(
         val chrome by remember(motion) { derivedStateOf { chromeAlpha(motion()) > 0f } }
         if (chrome) {
             val alpha = { chromeAlpha(motion()) }
-            val position by remember(motion) { derivedStateOf { motion().position } }
             // folding, the bar fades under the cards (never over them: they would look cut at the top)
             OpenBar(m, l, tint, alpha, z = if (closing) -50f else 30f, onBack = actions?.fold?.takeIf { !closing })
-            PageRail(m, l, tint, { position }, alpha, z = if (closing) -50f else 30f, width = width)
+            PageRail(m, l, tint, { motion().position }, alpha, z = if (closing) -50f else 30f, width = width)
             // the hint is the gesture's; the fold is each card's action and the bar's back button
             Box(Modifier.clearAndSetSemantics {}) { EndHint(m, l, tint, motion, alpha, width) }
         }
@@ -1008,23 +1026,33 @@ private fun PageRail(m: Month, l: DeckLayout, tint: CardColors, position: () -> 
     val margin = width - (l.fx + l.fw)
     val x = width - min(margin / 2, RailInset) - dot / 2
     val y = l.top + l.fh / 2 - length / 2
-    Column(
+    val muted = tint.muted.copy(alpha = 0.55f)
+    // drawn, not composed: the stream's position moves with every frame of a drag. At rest each dot is whole pixels.
+    Box(
         Modifier
             .zIndex(z)
             .offset(x = x, y = y)
             .graphicsLayer { this.alpha = alpha() }
+            .size(width = dot, height = length)
+            .drawBehind {
+                val short = dot.roundToPx().toFloat()
+                val long = (dot + unit * 2).roundToPx().toFloat()
+                val at = position()
+                var top = 0f
+                for (i in 0 until n) {
+                    val near = clamp01(1f - kotlin.math.abs(i - at))
+                    val tall = lerp(short, long, near)
+                    drawRoundRect(
+                        color = lerp(muted, tint.ink, near),
+                        topLeft = Offset(0f, top),
+                        size = Size(short, tall),
+                        cornerRadius = CornerRadius(short / 2),
+                    )
+                    top += tall + short
+                }
+            }
             .clearAndSetSemantics {},
-        verticalArrangement = Arrangement.spacedBy(dot),
-    ) {
-        m.cards.indices.forEach { i ->
-            val near = clamp01(1f - kotlin.math.abs(i - position()))
-            Box(
-                Modifier
-                    .size(width = dot, height = dot + unit * 2 * near)
-                    .background(lerp(tint.muted.copy(alpha = 0.55f), tint.ink, near), CircleShape),
-            )
-        }
-    }
+    )
 }
 
 /** The rail's dot plus the gap after it, for a month that fits; a longer one packs them closer. */
@@ -1040,13 +1068,29 @@ private val RailInset = 24.dp
  */
 @Composable
 private fun EndHint(m: Month, l: DeckLayout, tint: CardColors, motion: () -> MemoryDeckMotion, alpha: () -> Float, width: Dp) {
-    val pull by remember(motion) { derivedStateOf { motion().pull } }
-    val position by remember(motion) { derivedStateOf { motion().position } }
-    val isArmed = pull >= CollapseAt
-    val armed by animateFloatAsState(if (isArmed) 1f else 0f, YoinMotion.fastEffectsSpec(), label = "fold hint")
+    val last = m.cards.lastIndex
+    // the stream and the pull move with every frame of a drag: only what turns on or off here is composed
+    val near by remember(motion, last) { derivedStateOf { endShare(motion(), last) > 0f } }
+    if (near) EndHintPill(last, l, tint, motion, alpha, width)
+}
+
+/** How near the month's [last] card is: 0 a card or more away, 1 in view. */
+private fun endShare(motion: MemoryDeckMotion, last: Int): Float = clamp01(1f - (last - motion.position))
+
+@Composable
+private fun EndHintPill(last: Int, l: DeckLayout, tint: CardColors, motion: () -> MemoryDeckMotion, alpha: () -> Float, width: Dp) {
+    val isArmed by remember(motion) { derivedStateOf { motion().pull >= CollapseAt } }
+    val armed = animateFloatAsState(if (isArmed) 1f else 0f, YoinMotion.fastEffectsSpec(), label = "fold hint")
     // it grows with the pull (1 → 1.12 by the arm point, a rubber band past it), smoothed on the fast spatial spring;
     // let go short of the arm point, the pull springs back and so does it
-    val grown by animateFloatAsState(hintScale(pull), YoinMotion.fastSpatialSpec(), label = "fold hint size")
+    val growSpec by rememberUpdatedState(YoinMotion.fastSpatialSpec<Float>())
+    val grown = remember { Animatable(hintScale(Snapshot.withoutReadObservation { motion().pull })) }
+    LaunchedEffect(motion) {
+        // launched, not cancelled first: each new size takes over at the speed of the one before
+        snapshotFlow { hintScale(motion().pull) }.collect { size ->
+            launch { if (size != grown.targetValue) grown.animateTo(size, growSpec) }
+        }
+    }
     // arming, a pop: a kick on a loose spatial spring (damping .6) that overshoots and settles
     val pop = remember { Animatable(0f) }
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
@@ -1056,38 +1100,42 @@ private fun EndHint(m: Month, l: DeckLayout, tint: CardColors, motion: () -> Mem
             pop.animateTo(0f, YoinMotion.memoryFoldHintPopSpring(), initialVelocity = 1.4f)
         }
     }
-    val last = m.cards.lastIndex
-    val at = clamp01(1f - (last - position))
-    if (at <= 0f) return
-    val y = l.top + (l.fh + l.gap) * (last - position) + l.fh + (if (l.wide) 28.dp else 22.dp) - pull * 0.6f
+    val turned by remember { derivedStateOf { armed.value >= 0.5f } }
+    val pulling = { clamp01(1f - 2f * armed.value) }
+    val letGo = { clamp01(2f * armed.value - 1f) }
     Box(
         Modifier
             .zIndex(5f)
-            .offset(y = y)
+            .offset {
+                val now = motion()
+                val under = l.fh + (if (l.wide) 28.dp else 22.dp)
+                val y = l.top + (l.fh + l.gap) * (last - now.position) + under - now.pull * 0.6f
+                IntOffset(0, y.roundToPx())
+            }
             .width(width),
         contentAlignment = Alignment.TopCenter,
     ) {
         Row(
             Modifier
                 .graphicsLayer {
-                    val s = grown * (1f + pop.value)
+                    val s = grown.value * (1f + pop.value)
                     scaleX = s
                     scaleY = s
                     // on the pill's own layer: a fading box around it would cut the grown pill at its edges
-                    this.alpha = alpha() * at
+                    this.alpha = alpha() * endShare(motion(), last)
                 }
-                .background(lerp(tint.card, tint.ink, armed), CircleShape)
+                .drawBehind {
+                    drawRoundRect(lerp(tint.card, tint.ink, armed.value), cornerRadius = CornerRadius(size.minDimension / 2))
+                }
                 .padding(start = 14.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val pulling = clamp01(1f - 2f * armed)
-            val letGo = clamp01(2f * armed - 1f)
             Icon(
                 YoinSymbols.UnfoldLess,
                 contentDescription = null,
-                tint = if (armed < 0.5f) tint.text else tint.card,
-                modifier = Modifier.size(22.dp).graphicsLayer { this.alpha = pulling + letGo },
+                tint = if (turned) tint.card else tint.text,
+                modifier = Modifier.size(22.dp).graphicsLayer { this.alpha = pulling() + letGo() },
             )
             val words = style(GoogleSansFlex, FontWeight.SemiBold, if (l.wide) 15f else 14f, 1.2f)
             // both lines are laid out, so the pill keeps the longer one's width while they change
@@ -1097,14 +1145,14 @@ private fun EndHint(m: Month, l: DeckLayout, tint: CardColors, motion: () -> Mem
                     style = words,
                     color = tint.text,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.graphicsLayer { this.alpha = pulling },
+                    modifier = Modifier.graphicsLayer { this.alpha = pulling() },
                 )
                 Text(
                     text = stringResource(R.string.memory_decks_let_go),
                     style = words,
                     color = tint.card,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.graphicsLayer { this.alpha = letGo },
+                    modifier = Modifier.graphicsLayer { this.alpha = letGo() },
                 )
             }
         }

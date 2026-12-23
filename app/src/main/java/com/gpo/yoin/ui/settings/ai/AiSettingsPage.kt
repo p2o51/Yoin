@@ -1,7 +1,10 @@
 package com.gpo.yoin.ui.settings.ai
 
 import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.endsSoftly
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.measuresRoom
+import com.gpo.yoin.ui.component.rememberOpeningRoom
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -177,16 +180,19 @@ internal fun AiSettingsPageBody(
                 // Everything here reads [provider], not the choice: on its way out for Custom this
                 // body still shows the service it was for.
                 Column {
+                    val room = rememberOpeningRoom()
                     AnimatedVisibility(
                         visible = provider.tiers.size > 1,
+                        modifier = Modifier.measuresRoom(room),
                         enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
                             YoinMotion.fadeIn(role = YoinMotionRole.Standard),
                         exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
                             YoinMotion.fadeOut(role = YoinMotionRole.Standard),
                     ) {
-                        // The gap to the key field folds away with the choice.
+                        // The gap to the key field folds away with the choice; the cards go out softly at the
+                        // closing edge, not cut straight above the key's label.
                         Column(
-                            modifier = Modifier.padding(bottom = 20.dp),
+                            modifier = Modifier.endsSoftly(room).padding(bottom = 20.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -315,7 +315,8 @@ internal fun CloudSyncOnContent(
         val notSyncing = notSyncingOf(state)
         // The group comes and goes whole: its label and the gap under it fold with its rows.
         Column {
-            SettingsFold(visible = notSyncing.isNotEmpty()) {
+            // Its words are gone before the rows below it reach them: a card must not cut through them.
+            SettingsFold(visible = notSyncing.isNotEmpty(), goneAt = 0.7f) {
                 SettingsGroupLabel(stringResource(R.string.settings_sync_section_not_syncing), Modifier.padding(bottom = 8.dp))
             }
             SettingsSegments {
