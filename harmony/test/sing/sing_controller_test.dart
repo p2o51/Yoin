@@ -19,11 +19,26 @@ import '../support/playback_fakes.dart';
 class _SingEngine extends PlaybackFakeQueueEngine implements SingPlayback {
   bool supported = true;
   final List<String> asked = [];
+
+  /// The host: what it was told last, and a word of what it did before that is still on its way at every call.
+  bool echoes = false;
+  bool on = false;
+  double level = 1;
+  void _say() => event(SingEvent(enabled: on, phase: on ? SingPhase.on : SingPhase.off, gain: level));
   @override
   Future<bool> singSupported() async => supported;
   @override
-  Future<void> setSing({required bool on, required double gain}) async =>
-      asked.add('${on ? 'on' : 'off'} ${gain.toStringAsFixed(3)}');
+  Future<void> setSing({required bool on, required double gain}) async {
+    asked.add('${on ? 'on' : 'off'} ${gain.toStringAsFixed(3)}');
+    if (!echoes) return;
+    _say();
+    await Future<void>.delayed(Duration.zero);
+    this.on = on;
+    level = on ? gain : 1;
+    _say();
+    await Future<void>.delayed(Duration.zero);
+  }
+
   @override
   Future<void> setSingGain(double gain) async => asked.add('gain ${gain.toStringAsFixed(3)}');
 }
@@ -147,6 +162,55 @@ void main() {
     await says(SingPhase.on, gain: 0.5);
     expect(sing().enabled, isTrue);
     expect(sing().gain, closeTo(0.5, 1e-6));
+  });
+
+  test('should_keepWhatWasAskedAndTheLevel_when_theHostStillSaysWhatWasBefore', () async {
+    await start();
+    player.load('subsonic');
+    await pumpEventQueue();
+    engine.echoes = true;
+    final seen = <(bool, SingPhase)>[];
+    c.listen(singControllerProvider, (was, now) {
+      if (was?.enabled != now.enabled) seen.add((now.enabled, now.phase));
+    });
+    await ctl().enter();
+    await pumpEventQueue();
+    await ctl().setPosition(0.6);
+    await ctl().exit();
+    await pumpEventQueue();
+    expect((sing().enabled, sing().phase), (false, SingPhase.off));
+    expect(sing().position, 0.6);
+    expect(seen, [(true, SingPhase.preparing), (false, SingPhase.off)], reason: 'it never comes back on by itself');
+    await ctl().enter();
+    await pumpEventQueue();
+    expect(sing().phase, SingPhase.on);
+    expect(engine.asked.last, 'on ${SingGainCurve.gainFor(0.6).toStringAsFixed(3)}');
+    // Off and on again before the host has answered: the last word counts.
+    ctl().exit();
+    ctl().enter();
+    await pumpEventQueue();
+    expect((sing().enabled, sing().phase, sing().position), (true, SingPhase.on, 0.6));
+    // A late word from before is no level to take over.
+    engine.event(const SingEvent(enabled: false, phase: SingPhase.off));
+    engine.event(const SingEvent(enabled: true, phase: SingPhase.on, gain: 1));
+    await pumpEventQueue();
+    expect(sing().position, 0.6);
+  });
+
+  test('should_stillBeTurnedOff_when_aSpeakerPlaysTheQueue', () async {
+    await start();
+    player.load('subsonic');
+    await pumpEventQueue();
+    await ctl().enter();
+    await says(SingPhase.on);
+    router.route.value = DlnaOutput(fakeSpeaker('uuid:a'));
+    expect((sing().available, sing().shown), (false, true));
+    await ctl().exit();
+    expect(engine.asked.last, startsWith('off'));
+    expect(sing().shown, isFalse, reason: 'there it cannot be turned on');
+    player.load('spotify');
+    await pumpEventQueue();
+    expect(sing().shown, isFalse);
   });
 
   group('channel', () {

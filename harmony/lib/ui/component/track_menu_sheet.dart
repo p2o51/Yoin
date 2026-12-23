@@ -530,8 +530,8 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
   /// Sing for the song this sheet is about, on or off; null: no row for it.
   bool? _sing() {
     if (widget.onSing == null) return null;
-    final (available, enabled) = ref.watch(singControllerProvider.select((s) => (s.available, s.enabled)));
-    return available ? enabled : null;
+    final (shown, enabled) = ref.watch(singControllerProvider.select((s) => (s.shown, s.enabled)));
+    return shown ? enabled : null;
   }
 
   /// On: the sheet goes down and the lyrics come up, with the vocal level. Off: the sheet stays.

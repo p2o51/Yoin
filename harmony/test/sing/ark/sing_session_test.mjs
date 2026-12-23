@@ -367,6 +367,7 @@ const cases = {
     const p = rig.player;
     from = system.clock();
     rig.engine.sing.set(false, LEVEL);
+    assert.equal(rig.sing.enabled, false, 'said before the call is answered: the interface counts on it');
     await until(() => p.closed, 40000);
     const off = system.clock() - from;
     rig.engine.release();

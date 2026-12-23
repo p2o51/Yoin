@@ -17,7 +17,6 @@ import 'sing_scope.dart';
 
 /// What the Sing key says it is, by what Sing is doing.
 String singKeyLabel(SingUi ui, SingStrings strings) => switch (ui.state) {
-  SingState(phase: SingPhase.failed, :final failure) => singFailureText(failure, strings),
   _ when ui.on => strings.vocalVolume,
   _ when ui.preparing => strings.preparing,
   SingState(enabled: true) => strings.exit,
@@ -94,6 +93,7 @@ class SingKey extends StatefulWidget {
     this.color,
     this.contentColor,
     this.trackColor,
+    this.flash = const Duration(milliseconds: 220),
   });
 
   final SingUi ui;
@@ -114,13 +114,18 @@ class SingKey extends StatefulWidget {
   final Color? contentColor;
   final Color? trackColor;
 
+  /// How long it stays red when Sing can't start.
+  final Duration flash;
+
   @override
   State<SingKey> createState() => _SingKeyState();
 }
 
 class _SingKeyState extends State<SingKey> with TickerProviderStateMixin {
-  static const Duration _flash = Duration(milliseconds: 220);
   static const double _shakeBy = 6;
+
+  /// How long a screen reader finds the reason on the key.
+  static const Duration _reasonStays = Duration(seconds: 5);
 
   late final SpringValue _level = SpringValue(
     vsync: this,
@@ -140,6 +145,10 @@ class _SingKeyState extends State<SingKey> with TickerProviderStateMixin {
   ]);
   bool _held = false;
   Timer? _calm;
+  Timer? _forget;
+
+  /// Why Sing just stopped.
+  String? _why;
 
   bool get _reduced => MediaQuery.disableAnimationsOf(context);
 
@@ -158,6 +167,9 @@ class _SingKeyState extends State<SingKey> with TickerProviderStateMixin {
     if (widget.ui.state.enabled || widget.open <= 0) {
       _held || _reduced || widget.open <= 0 ? _level.snapTo(now.position) : _level.animateTo(now.position);
     }
+    // Sing stopped under the finger.
+    if (!widget.ui.on && _held) _onDrag(null);
+    if (now.enabled) _why = null;
     if (now.failures > was.failures) _fail(now.failure);
   }
 
@@ -167,7 +179,10 @@ class _SingKeyState extends State<SingKey> with TickerProviderStateMixin {
     unawaited(SemanticsService.sendAnnouncement(View.of(context), text, Directionality.of(context)));
     _calm?.cancel();
     _reduced ? _error.snapTo(1) : _error.animateTo(1);
-    _calm = Timer(_flash, () => _reduced ? _error.snapTo(0) : _error.animateTo(0));
+    _why = text;
+    _forget?.cancel();
+    _forget = Timer(_reasonStays, () => setState(() => _why = null));
+    _calm = Timer(widget.flash, () => _reduced ? _error.snapTo(0) : _error.animateTo(0));
     if (_reduced) return;
     _shake
       ..snapTo(_shakeBy)
@@ -187,6 +202,7 @@ class _SingKeyState extends State<SingKey> with TickerProviderStateMixin {
   @override
   void dispose() {
     _calm?.cancel();
+    _forget?.cancel();
     _level.dispose();
     _pull.dispose();
     _error.dispose();
@@ -252,6 +268,7 @@ class _SingKeyState extends State<SingKey> with TickerProviderStateMixin {
             container: !on,
             button: on ? null : true,
             label: on ? null : singKeyLabel(ui, strings),
+            hint: on ? null : _why,
             onTap: on ? null : _tap,
             child: SingLevelInput(
               ui: ui,

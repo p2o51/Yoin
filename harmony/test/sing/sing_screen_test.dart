@@ -5,13 +5,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/nowplaying/haptics.dart';
 import 'package:yoin/nowplaying/lyric_tools.dart';
+import 'package:yoin/nowplaying/now_playing_presentation.dart';
 import 'package:yoin/nowplaying/rating_and_heart.dart';
 import 'package:yoin/nowplaying/sing_key.dart';
 import 'package:yoin/platform/haptics/haptics_host.dart';
 import 'package:yoin/platform/playback/playback_engine.dart';
+import 'package:yoin/playback/output/playback_router.dart';
 import 'package:yoin/sing/sing_controller.dart';
 import 'package:yoin/sing/sing_gain_curve.dart';
 
+import '../playback/output/output_fakes.dart';
 import 'sing_harness.dart';
 
 final _key = find.byKey(const ValueKey('sing-key'));
@@ -86,7 +89,7 @@ void main() {
       addTearDown(() => YoinHaptics.install(const NoHapticsHost()));
       final g = await tester.startGesture(tester.getCenter(_level));
       await g.moveBy(const Offset(6, 0));
-      await g.moveBy(const Offset(54, 0));
+      await g.moveBy(const Offset(48, 0));
       await tester.pump();
       // 54 of (124 - 16): half the way, from where it was.
       expect(singOf(app.container).position, closeTo(rest + 0.5, 0.01));
@@ -111,7 +114,7 @@ void main() {
       final g = await tester.startGesture(tester.getCenter(_level));
       await g.moveBy(const Offset(6, 0));
       // To the top and a little past it: it only stretches.
-      await g.moveBy(Offset((1 - rest) * 108 + 20, 0));
+      await g.moveBy(Offset((1 - rest) * 108 + 14, 0));
       await tester.pump();
       expect(singOf(app.container).position, 1);
       expect(singOf(app.container).enabled, isTrue);
@@ -124,6 +127,37 @@ void main() {
       await singFrames(tester);
       expect(singOf(app.container).position, rest);
       expect(tester.getSize(_capsule).width, closeTo(52, 0.5));
+    });
+
+    testWidgets('should_countFromWhereItWentDown_when_theFirstMoveIsLarge', (tester) async {
+      final app = await pumpSingPlayer(tester);
+      await singOn(tester, app.engine);
+      var g = await tester.startGesture(tester.getCenter(_level));
+      await g.moveBy(const Offset(40, 0));
+      await g.up();
+      await tester.pump();
+      expect(singOf(app.container).position, closeTo(rest + 40 / 108, 0.01));
+      g = await tester.startGesture(tester.getCenter(_level));
+      await g.moveBy(const Offset(200, 0));
+      await g.up();
+      await singFrames(tester);
+      expect(singOf(app.container).enabled, isFalse, reason: 'one flick past the top');
+    });
+
+    testWidgets('should_goBackToRest_when_singStopsUnderTheFinger', (tester) async {
+      final app = await pumpSingPlayer(tester);
+      await singOn(tester, app.engine);
+      final rested = _pulled(tester, _capsule);
+      final g = await tester.startGesture(tester.getCenter(_level));
+      await g.moveBy(Offset((1 - rest) * 108 + 20, 0));
+      await tester.pump();
+      expect(_pulled(tester, _capsule), greaterThan(rested + 2));
+      app.engine.says(SingPhase.preparing, gain: 1);
+      await singFrames(tester);
+      expect(_pulled(tester, _capsule), closeTo(rested, 0.01));
+      await g.up();
+      await singFrames(tester);
+      expect(_pulled(tester, _capsule), closeTo(rested, 0.01));
     });
 
     testWidgets('should_leaveSing_when_theMicrophoneIsTapped', (tester) async {
@@ -241,9 +275,14 @@ void main() {
       await singFrames(tester);
       expect(tester.getSize(_capsule).width, 52);
       expect(singOf(app.container).enabled, isFalse);
+      // Its name stays; why it stopped goes with it for a while.
+      expect(_hint(tester), "Couldn't prepare Sing for this song.");
+      await tester.pump(const Duration(seconds: 6));
+      expect(_hint(tester), isEmpty);
       app.engine.fails(SingReason.open);
       await tester.pump();
       expect(tester.takeAnnouncements().single.message, "This song can't be read for Sing right now.");
+      await tester.pump(const Duration(seconds: 6));
       await singFrames(tester);
     });
 
@@ -268,7 +307,27 @@ void main() {
       await tester.pump();
       expect(tester.getSize(_capsule).width, 52);
       expect(tester.binding.transientCallbackCount, 0, reason: 'no shake');
-      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('should_beTheWayOut_when_aSpeakerPlaysTheQueue', (tester) async {
+      final engine = SingFakeEngine();
+      final router = singRouter(engine);
+      addTearDown(router.dispose);
+      final app = await pumpSingPlayer(tester, router: router, native: engine);
+      await singOn(tester, engine);
+      router.route.value = DlnaOutput(fakeSpeaker('uuid:a'));
+      await singFrames(tester);
+      expect(tester.getSize(_capsule).width, closeTo(52, 0.5), reason: 'there is no level to set there');
+      expect(find.bySemanticsLabel('Exit Sing'), findsOneWidget);
+      await tester.tap(_key);
+      await singFrames(tester);
+      expect(engine.asked.last, startsWith('off'));
+      expect(singOf(app.container).enabled, isFalse);
+      expect(_capsule, findsNothing);
+      router.route.value = const LocalOutput();
+      await singFrames(tester);
+      expect(find.bySemanticsLabel('Sing'), findsOneWidget);
     });
 
     for (final width in [320.0, 360.0]) {
@@ -314,6 +373,24 @@ void main() {
       expect(singOf(app.container).position, rest);
     });
 
+    testWidgets('should_goBackToRest_when_singStopsUnderTheFinger', (tester) async {
+      final app = await pumpSingPlayer(tester);
+      await singOn(tester, app.engine);
+      await app.stepBack();
+      final bar = tester.getRect(_barLevel);
+      final g = await tester.startGesture(bar.center);
+      await g.moveTo(bar.topCenter - const Offset(0, 20));
+      await tester.pump();
+      app.engine.says(SingPhase.preparing, gain: 1);
+      await singFrames(tester);
+      await g.up();
+      await singFrames(tester);
+      app.engine.says(SingPhase.on, gain: 1);
+      await singFrames(tester);
+      final paint = find.descendant(of: _barLevel, matching: find.byType(CustomPaint)).first;
+      expect(tester.getRect(paint).top, closeTo(bar.top, 0.01));
+    });
+
     testWidgets('should_turnTheHeartIntoTheWayOut_when_singIsOnOrPreparing', (tester) async {
       final app = await pumpSingPlayer(tester, expand: false);
       app.container.read(singControllerProvider.notifier).enter();
@@ -347,6 +424,22 @@ void main() {
     expect(tester.getSize(_capsule).width, closeTo(124, 0.5));
   });
 
+  testWidgets('should_leaveTheNextBackToThePlayer_when_turnedOnFromTheMenuInLandscape', (tester) async {
+    final app = await pumpSingPlayer(tester, size: const Size(844, 390), expand: false);
+    expect(app.overlay.presentation, NowPlayingPresentation.landscape);
+    await tester.longPress(find.byKey(const ValueKey('np-stage-cover')));
+    await singFrames(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey('track-menu-sing')));
+    await singFrames(tester);
+    await tester.tap(find.byKey(const ValueKey('track-menu-sing')));
+    await singFrames(tester);
+    expect(app.engine.asked, ['on 0.120']);
+    expect(app.overlay.stage.name, 'compact', reason: 'the lyrics are beside the cover already');
+    app.overlay.handleBack();
+    await singFrames(tester);
+    expect(app.overlay.expanded, isFalse);
+  });
+
   testWidgets('should_fitTheKeyTheLevelAndTheMenuRow_when_textIsLarge', (tester) async {
     final app = await pumpSingPlayer(tester, textScale: 1.75, lang: 'zh');
     await singOn(tester, app.engine);
@@ -371,6 +464,13 @@ class _Haptics implements HapticsHost {
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
 }
+
+/// How far the capsule is drawn off its place.
+double _pulled(WidgetTester tester, Finder key) =>
+    tester.getTopLeft(find.descendant(of: key, matching: find.byType(CustomPaint)).first).dx - tester.getTopLeft(key).dx;
+
+/// What the key says beside its name.
+String _hint(WidgetTester tester) => tester.getSemantics(find.bySemanticsLabel('Sing')).hint;
 
 bool _focused(WidgetTester tester) {
   final focus = FocusManager.instance.primaryFocus?.context;

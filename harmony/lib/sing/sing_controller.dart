@@ -63,6 +63,9 @@ final class SingState {
   final double position;
 
   bool get available => supported && block == null;
+
+  /// Whether anything of Sing shows. It stays while a speaker plays the queue, to be turned off there.
+  bool get shown => available || (supported && enabled && block == SingBlock.onSpeaker);
   double get gain => SingGainCurve.gainFor(position);
 
   SingState copyWith({
@@ -108,6 +111,15 @@ const singLevelStep = 0.05;
 const singResetPosition = 0.995;
 
 class SingController extends Notifier<SingState> {
+  /// Calls to the player that it hasn't answered. What it says until then may be of the time before them: the last of
+  /// it waits in [_heard].
+  int _asking = 0;
+  SingEvent? _heard;
+
+  /// Neither heard nor asked anything yet: if Sing is on, it was before this isolate (the window was closed meanwhile),
+  /// and its level is the player's.
+  bool _fresh = true;
+
   SingPlayback? get _player => switch (ref.read(playbackEngineProvider)) {
     final SingPlayback sing => sing,
     _ => null,
@@ -151,17 +163,37 @@ class SingController extends Notifier<SingState> {
 
   void _onEvent(EngineEvent event) {
     if (event is! SingEvent || !ref.mounted) return;
+    if (_asking > 0) {
+      _heard = event;
+      return;
+    }
+    final fresh = _fresh;
+    _fresh = false;
     state = state.copyWith(
       enabled: event.enabled,
       phase: event.phase,
       progress: event.progress,
       failure: () => event.phase == SingPhase.failed ? event.reason : null,
       failures: event.failures,
-      // On since before this isolate (the window was closed meanwhile): its level.
-      position: event.enabled && !state.enabled && (event.gain - state.gain).abs() > 1e-6
+      position: fresh && event.enabled && (event.gain - state.gain).abs() > 1e-6
           ? SingGainCurve.positionFor(event.gain)
           : null,
     );
+  }
+
+  Future<void> _set(SingPlayback player, {required bool on}) async {
+    _fresh = false;
+    _asking++;
+    try {
+      await player.setSing(on: on, gain: state.gain);
+    } finally {
+      _asking--;
+      final heard = _heard;
+      if (_asking == 0 && heard != null) {
+        _heard = null;
+        _onEvent(heard);
+      }
+    }
   }
 
   /// Sing on for the song that plays. False when it can't be sung ([SingState.block] says why).
@@ -169,7 +201,7 @@ class SingController extends Notifier<SingState> {
     final player = _player;
     if (player == null || !state.available) return false;
     state = state.copyWith(enabled: true, phase: SingPhase.preparing, progress: 0, failure: () => null);
-    await player.setSing(on: true, gain: state.gain);
+    await _set(player, on: true);
     return true;
   }
 
@@ -182,7 +214,7 @@ class SingController extends Notifier<SingState> {
       progress: 0,
       position: state.position >= singResetPosition ? SingGainCurve.defaultPosition : null,
     );
-    await player.setSing(on: false, gain: state.gain);
+    await _set(player, on: false);
   }
 
   /// Moves the vocal slider ([position] 0–1); near the default it snaps to it.

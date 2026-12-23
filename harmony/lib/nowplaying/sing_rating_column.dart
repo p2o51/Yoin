@@ -62,6 +62,7 @@ class _SingRatingBarState extends State<SingRatingBar> with TickerProviderStateM
     }
     if (on == _on) return;
     _on = on;
+    if (!on && _held) _onDrag(null);
     _reduced ? _turn.snapTo(on ? 1 : 0) : _turn.animateTo(on ? 1 : 0);
   }
 

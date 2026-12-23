@@ -339,6 +339,8 @@ class DesktopLyricToolPill extends StatelessWidget {
           contentColor: enabled ? colors.onSecondaryContainer : colors.onSurface,
           // The pill itself is surfaceContainerHighest.
           trackColor: colors.surfaceContainerLow,
+          // As long as on the Mac.
+          flash: const Duration(milliseconds: 1200),
         ),
       ),
     );
@@ -567,7 +569,7 @@ class DesktopPanelLyricTools extends ConsumerWidget {
     listenable: session,
     builder: (context, _) {
       final noLyrics = session.noLyrics;
-      final sings = ref.watch(singControllerProvider.select((s) => s.available));
+      final sings = ref.watch(singControllerProvider.select((s) => s.shown));
       return DesktopFadeIn(
         visible: !noLyrics || sings,
         child: Padding(

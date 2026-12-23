@@ -18,11 +18,14 @@ import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/nowplaying/overlay_controller.dart';
 import 'package:yoin/nowplaying/sing_scope.dart';
 import 'package:yoin/platform/playback/playback_engine.dart';
+import 'package:yoin/playback/output/output_providers.dart';
+import 'package:yoin/playback/output/playback_router.dart';
 import 'package:yoin/sing/sing_controller.dart';
 import 'package:yoin/sing/sing_gain_curve.dart';
 import 'package:yoin/theme/theme.dart';
 import 'package:yoin/ui/adaptive/yoin_window_info.dart';
 
+import '../playback/output/output_fakes.dart';
 import '../support/nowplaying_fakes.dart';
 import '../support/playback_fakes.dart';
 
@@ -74,11 +77,13 @@ Future<SingApp> pumpSingPlayer(
   Brightness brightness = Brightness.light,
   String lang = 'en',
   double textScale = 1,
+  PlaybackRouter? router,
+  SingFakeEngine? native,
 }) async {
   tester.view.physicalSize = size * 2;
   tester.view.devicePixelRatio = 2;
   addTearDown(tester.view.reset);
-  final engine = SingFakeEngine(supported: supported);
+  final engine = native ?? SingFakeEngine(supported: supported);
   final tracks = [
     for (var i = 0; i < 2; i++)
       Track(id: MediaId(provider, 't$i'), title: 'Coastline $i', artist: 'The Meridians', album: 'Glass Orchard', durationSec: 200),
@@ -97,7 +102,8 @@ Future<SingApp> pumpSingPlayer(
   addTearDown(builds.dispose);
   final container = ProviderContainer(
     overrides: [
-      playbackEngineProvider.overrideWithValue(engine),
+      playbackEngineProvider.overrideWithValue(router ?? engine),
+      if (router != null) playbackRouterProvider.overrideWithValue(router),
       ...nowPlayingOverrides(
         controller: NowPlayingFakeController(playingState(tracks)),
         source: source,
@@ -156,6 +162,9 @@ Future<SingApp> pumpSingPlayer(
 
   return (engine: engine, overlay: overlay, container: container, boundary: boundary, stepBack: stepBack);
 }
+
+/// The output router over [engine], for [pumpSingPlayer].
+PlaybackRouter singRouter(SingFakeEngine engine) => testRouter(clock: FakeClock(), native: engine, speakers: {});
 
 /// Turns Sing on by its key, and lets it get ready.
 Future<void> singOn(WidgetTester tester, SingFakeEngine engine) async {

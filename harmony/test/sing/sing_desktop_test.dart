@@ -72,6 +72,24 @@ void main() {
     });
   }
 
+  testWidgets('should_stayRedForAMoment_when_itFails', (tester) async {
+    final (app, engine) = await pump(tester);
+    final key = _in(pill(focus: false), find.byType(SingKey));
+    double red() => tester
+        .widgetList<CustomPaint>(_in(key, find.byType(CustomPaint)))
+        .map((p) => p.painter)
+        .whereType<SingKeyPainter>()
+        .single
+        .error;
+    engine.fails();
+    await desktopFrames(tester, 30);
+    expect(red(), greaterThan(0.9), reason: 'a second later');
+    await desktopFrames(tester, 60);
+    expect(red(), lessThan(0.05));
+    await tester.pump(const Duration(seconds: 6));
+    await finishDesktopApp(tester, app);
+  });
+
   testWidgets('should_leaveThePillAsItWas_when_theDeviceCant', (tester) async {
     final (app, _) = await pump(tester, supported: false);
     final here = pill(focus: false);

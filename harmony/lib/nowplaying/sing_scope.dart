@@ -19,12 +19,13 @@ final class SingUi {
   /// One step of the level, up (1) or down (-1).
   final ValueChanged<int> onStep;
 
-  bool get on => state.enabled && state.phase == SingPhase.on;
-  bool get preparing => state.enabled && state.phase == SingPhase.preparing;
+  /// The vocal level can be set. Not while a speaker plays the queue: all there is then is the way out.
+  bool get on => state.enabled && state.block == null && state.phase == SingPhase.on;
+  bool get preparing => state.enabled && state.block == null && state.phase == SingPhase.preparing;
 }
 
-/// Hands Sing to the lyric keys and the rating column (Android LocalNowPlayingSing). Without one, or while the song
-/// can't be sung ([ui] is null), there is no trace of it.
+/// Hands Sing to the lyric keys and the rating column (Android LocalNowPlayingSing). Without one, or while [ui] is null
+/// ([SingState.shown]), there is no trace of it.
 class SingScope extends InheritedWidget {
   const SingScope({super.key, required this.ui, this.lyricKeys = true, this.openLyrics, required super.child});
 
@@ -58,7 +59,7 @@ class SingHost extends ConsumerWidget {
     final state = ref.watch(singControllerProvider);
     final sing = ref.read(singControllerProvider.notifier);
     return SingScope(
-      ui: state.available
+      ui: state.shown
           ? SingUi(
               state: state,
               onEnter: sing.enter,

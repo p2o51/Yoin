@@ -62,7 +62,8 @@ class SingLevelInput extends StatefulWidget {
   final bool active;
   final Axis axis;
 
-  /// While the level is held: how far it pulls past its top (0–1); null as it is let go.
+  /// While the level is held: how far it pulls past its top (0–1); null as it is let go. Not told when [active] ends
+  /// under the finger.
   final ValueChanged<double?> onDrag;
 
   /// A tap on this much of the bar's start (the microphone) turns Sing off.
@@ -133,7 +134,8 @@ class _SingLevelInputState extends State<SingLevelInput> {
 
   void _start(Offset at) {
     _moving = true;
-    _from = at;
+    // From where the finger went down: its first move can be a large one.
+    _from = _down!;
     _move(at);
   }
 

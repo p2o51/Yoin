@@ -441,7 +441,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
   /// Sing turned on from the cover's menu: its level is in the lyric keys.
   void _openLyrics() {
     _selectPage(NowPlayingDetailPage.lyrics);
-    widget.controller.expandStage();
+    // In landscape they are beside the cover already.
+    if (widget.controller.presentation != NowPlayingPresentation.landscape) widget.controller.expandStage();
   }
 
   /// The player's inner back levels the overlay controller asks first: the
@@ -729,7 +730,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     _syncNotes(state);
     _trackIdle(state);
     _syncSelection(state);
-    final singing = ref.watch(singControllerProvider.select((s) => s.available && s.enabled));
+    final singing = ref.watch(singControllerProvider.select((s) => s.shown && s.enabled));
     _trackToolsIdle(state, singEnabled: singing);
     _tools.actions = _lyricActions.actionsFor(state);
     ref.listen(memoryStoreProvider, (_, next) {
