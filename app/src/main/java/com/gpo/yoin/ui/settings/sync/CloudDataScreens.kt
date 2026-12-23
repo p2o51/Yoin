@@ -54,6 +54,9 @@ import com.gpo.yoin.data.sync.CloudFile
 import com.gpo.yoin.data.sync.CloudGlobalContent
 import com.gpo.yoin.data.sync.CloudScopeCounts
 import com.gpo.yoin.data.sync.SyncFileProps
+import com.gpo.yoin.shared.search.MatchStrength
+import com.gpo.yoin.shared.search.SearchQuery
+import com.gpo.yoin.shared.search.holds
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
@@ -433,10 +436,11 @@ internal fun CloudAccountPage(
             is CloudDataLoad.Ready -> {
                 val data = content.value
                 val q = query.trim()
-                val notes = data.notes.filter { matches(q, it.title, it.artist, it.content) }
-                val albums = data.albums.filter { matches(q, it.name, it.artist, it.review) }
-                val songs = data.songRatings.filter { matches(q, it.title, it.artist) }
-                val titles = data.titles.filter { matches(q, it.title, it.subject) }
+                val typed = remember(q) { SearchQuery(q) }
+                val notes = remember(data, typed) { data.notes.filter { typed.finds(it.title, it.artist, text = it.content) } }
+                val albums = remember(data, typed) { data.albums.filter { typed.finds(it.name, it.artist, text = it.review) } }
+                val songs = remember(data, typed) { data.songRatings.filter { typed.finds(it.title, it.artist) } }
+                val titles = remember(data, typed) { data.titles.filter { typed.finds(it.title, it.subject) } }
                 SyncTabs(
                     tabs = listOf(
                         Triple(AccountTab.Notes, stringResource(R.string.settings_sync_tab_notes), notes.size),
@@ -517,8 +521,9 @@ internal fun CloudAccountPage(
     }
 }
 
-private fun matches(query: String, vararg fields: String?): Boolean =
-    query.isEmpty() || fields.any { it?.contains(query, ignoreCase = true) == true }
+/** A record's [names] together hold every word typed, or its [text] holds them as typed. Blank finds everything. */
+private fun SearchQuery.finds(vararg names: String?, text: String? = null): Boolean =
+    isBlank || holds(*names) || match(text).strength != MatchStrength.None
 
 @Composable
 private fun ItemList(items: List<@Composable () -> Unit>, emptyText: String) {
@@ -620,9 +625,12 @@ internal fun CloudGlobalPage(
             is CloudDataLoad.Ready -> {
                 val data = content.value
                 val q = query.trim()
-                val backups = data.playlistBackups.filter { matches(q, it.name, it.accountLabel) }
-                val translations = data.translations.filter { matches(q, it.title, it.artist) }
-                val about = data.about.filter { matches(q, it.title, it.artist, it.question, it.answer) }
+                val typed = remember(q) { SearchQuery(q) }
+                val backups = remember(data, typed) { data.playlistBackups.filter { typed.finds(it.name, it.accountLabel) } }
+                val translations = remember(data, typed) { data.translations.filter { typed.finds(it.title, it.artist) } }
+                val about = remember(data, typed) {
+                    data.about.filter { typed.finds(it.title, it.artist, text = it.question) || typed.finds(text = it.answer) }
+                }
                 SyncTabs(
                     tabs = listOf(
                         Triple(GlobalTab.Backups, stringResource(R.string.settings_sync_tab_backups), backups.size),

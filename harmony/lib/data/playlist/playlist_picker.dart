@@ -9,6 +9,9 @@
 // app keeps the id → row mapping.
 import 'package:flutter/foundation.dart';
 
+import '../search/search_match.dart';
+import '../search/search_row_match.dart';
+
 /// The sheet's two orders. [recent] is the default (owner 2026-12-07, YOI-49).
 enum PlaylistPickerSort { recent, alphabetical }
 
@@ -71,11 +74,10 @@ abstract final class PlaylistPickerOrder {
   /// Whether Recent can mean anything: some playlist has a time. Otherwise it is library order.
   static bool hasTimes(List<PickerPlaylist> playlists) => playlists.any((p) => p.updatedAtMs != null);
 
-  /// Case-blind substring match, as the Mac's popover filters. A blank query matches everything.
-  static bool matches(String name, String query) {
-    final q = query.trim();
-    return q.isEmpty || name.toLowerCase().contains(q.toLowerCase());
-  }
+  /// Whether [name] holds every word of [query], as Library search reads a row. A blank query matches everything.
+  static bool matches(String name, String query) => holds(name, SearchQuery(query));
+
+  static bool holds(String name, SearchQuery typed) => typed.isBlank || typed.holds([name]);
 }
 
 /// The rows the sheet shows, in order: [savedIn] (the playlists that held the
@@ -208,9 +210,10 @@ class PlaylistPicks {
   /// The sheet's rows for [sorted] (already in the chosen order) and [query].
   PickerSections sections(List<PickerPlaylist> sorted, String query) {
     if (query.trim().isNotEmpty) {
+      final typed = SearchQuery(query);
       return PickerSections(const [], [
         for (final p in sorted)
-          if (PlaylistPickerOrder.matches(p.name, query)) p.id,
+          if (PlaylistPickerOrder.holds(p.name, typed)) p.id,
       ]);
     }
     return PickerSections(

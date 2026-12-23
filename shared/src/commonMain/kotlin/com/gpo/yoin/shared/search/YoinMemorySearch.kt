@@ -209,6 +209,16 @@ data class YoinNoteOpenTarget(
     val subject: String?,
 )
 
+/**
+ * [query] against a saved library's rows, read once for all of them: every word typed is somewhere in the names a row
+ * shows ([holds]; Android's saved-library scope). A blank query holds nothing.
+ */
+class YoinRowFilter(query: String) {
+    private val typed = SearchQuery(query)
+
+    fun holds(title: String?, artist: String?, album: String?): Boolean = typed.holds(title, artist, album)
+}
+
 class YoinMemorySearch(private val ledger: YoinMemorySearchLedger) {
 
     // ── reading the platform's ledger ────────────────────────────────

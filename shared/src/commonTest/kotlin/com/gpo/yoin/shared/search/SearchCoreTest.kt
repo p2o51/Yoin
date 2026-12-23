@@ -45,6 +45,47 @@ class SearchCoreTest {
     }
 
     @Test
+    fun should_equateChineseScriptsAndApostrophes_and_highlightTheOriginal() {
+        assertEquals(MatchStrength.Exact, strength("告白气球", "告白氣球"))
+        assertEquals(MatchStrength.Exact, strength("告白氣球", "告白气球"))
+        listOf("dont stop", "don't stop", "don’t stop").forEach { typed ->
+            listOf("Dont Stop", "Don't Stop", "Don’t Stop").forEach { assertEquals(MatchStrength.Exact, strength(typed, it)) }
+        }
+        val match = SearchQuery("dont stop").match("Please Don’t Stop!")
+        assertEquals(7..16, match.originalRange)
+        assertEquals(1..3, SearchQuery("周杰伦").match("《周杰倫》").originalRange)
+    }
+
+    @Test
+    fun should_meetARowByItsWordsAcrossItsNames_but_aNoteOnlyByTheWholeQuery() {
+        assertTrue(SearchQuery("weeknd blinding").holds("Blinding Lights", "The Weeknd", null))
+        assertFalse(SearchQuery("weeknd blinding").holds("Blinding Lights", "Teddy Swims", null))
+        assertFalse(SearchQuery("in the end").holds("Blinding", "The Bends", "Weekends"))
+        val note = MemoryLedgerEntry(
+            "s1", MemoryLedgerKind.SongNote, 1, me, null, text = "the lights went out, blinding", trackTitle = "x",
+            songId = "tr-1", songProvider = "subsonic",
+        )
+        assertTrue(searchMemoryLedger(listOf(note), SearchQuery("blinding lights"), me).isEmpty)
+    }
+
+    @Test
+    fun should_leadWithTheServicesOriginal_when_aCoverIsSpelledAsTyped() {
+        fun songs(vararg rows: Pair<String, String>) = SearchServiceRows(
+            songs = rows.mapIndexed { i, (title, artist) -> SearchSongRow(MediaRef("spotify", "$i"), title, artist, null) },
+        )
+        val cases = listOf(
+            "dont stop me now" to songs("Don't Stop Me Now (Remastered 2011)" to "Queen", "DONT STOP ME NOW" to "Boys"),
+            "告白气球" to songs("告白氣球" to "周杰倫", "告白气球" to "RosaXing"),
+            "blinding lights weeknd" to songs("Blinding Lights" to "The Weeknd", "Blinding Lights Weeknd" to "Covers"),
+        )
+        cases.forEach { (query, rows) ->
+            val page = layoutSearchPage(SearchQuery(query), rows, MemorySearchMatches.Empty, emptyMap(), me)
+            assertEquals(SearchPageBest(SearchTileKind.Song, 0), page.best, query)
+            assertEquals(0, page.sections.single().folded, query)
+        }
+    }
+
+    @Test
     fun should_mapAHitBackToTheOriginal_throughWidthFolding() {
         val match = SearchQuery("radio").match("Ｍｙ ＲＡＤＩＯ song")
         assertEquals(3..7, match.originalRange)

@@ -12,9 +12,11 @@ import 'package:yoin/data/search/note_open_target.dart';
 import 'package:yoin/data/search/search_filter.dart';
 import 'package:yoin/data/search/search_match.dart';
 import 'package:yoin/data/search/search_page.dart';
+import 'package:yoin/data/search/search_row_match.dart';
 import 'package:yoin/theme/tokens.dart';
 
 const _goldenPath = '../shared/src/commonTest/resources/golden/memory-search.json';
+const _storefrontPath = '../shared/src/commonTest/resources/golden/search-storefront.json';
 
 void main() {
   final golden = jsonDecode(File(_goldenPath).readAsStringSync()) as Map<String, dynamic>;
@@ -113,6 +115,72 @@ void main() {
         final m = q.match(v['text'] as String?);
         final fragment = m.strength == MatchStrength.none ? null : q.fragment(m, maxChars: v['maxChars'] as int);
         expect(fragment == null ? null : _fragment(fragment), v['fragment']);
+      });
+    }
+  });
+
+  group('rowScores', () {
+    for (final (i, v) in section('rowScores').indexed) {
+      test('should_meetARowAsKotlin_when_vector$i ${_short(v['query'])}', () {
+        final query = SearchQuery(v['query'] as String);
+        final names = (v['names'] as List).cast<String?>();
+        final score = query.scoreRow(names.first, names.sublist(1));
+        expect(
+          (_name(score.tier), _name(score.strength), query.holds(names)),
+          (v['tier'], v['strength'], v['holds']),
+        );
+      });
+    }
+  });
+
+  // Real storefront answers (search-storefront.json): the same best match, first songs and hidden rows as Kotlin.
+  group('storefront', () {
+    final file = jsonDecode(File(_storefrontPath).readAsStringSync()) as Map<String, dynamic>;
+    for (final v in (file['queries'] as List).cast<Map<String, dynamic>>()) {
+      final query = v['query'] as String;
+      test('should_layOutAsKotlin_when_searching $query (${v['store']})', () {
+        List<List<String?>> names(String key) => [for (final row in v[key] as List) (row as List).cast<String?>()];
+        final songs = names('songs');
+        final albums = names('albums');
+        final artists = names('artists');
+        final page = layoutSearchPage(
+          SearchQuery(query),
+          SearchServiceRows(
+            songs: [
+              for (final (i, s) in songs.indexed)
+                SearchSongRow(provider: 'itunes', rawId: 's$i', title: s[0], artist: s[1], album: s[2]),
+            ],
+            albums: [
+              for (final (i, a) in albums.indexed)
+                SearchAlbumRow(provider: 'itunes', rawId: 'a$i', name: a[0] ?? '', artist: a[1]),
+            ],
+            artists: [
+              for (final (i, a) in artists.indexed) SearchArtistRow(provider: 'itunes', rawId: 'r$i', name: a[0] ?? ''),
+            ],
+            playlists: const [],
+          ),
+          MemorySearchMatches.empty,
+          const {},
+          null,
+        );
+        int hidden(SearchSection s) => page.section(s)?.folded ?? 0;
+        final found = page.section(SearchSection.songs);
+        final best = page.best;
+        expect({
+          'best': switch (best?.kind) {
+            SearchTileKind.song => 'song: ${songs[best!.index][0]} / ${songs[best.index][1]}',
+            SearchTileKind.album => 'album: ${albums[best!.index][0]} / ${albums[best.index][1]}',
+            SearchTileKind.artist => 'artist: ${artists[best!.index][0]}',
+            _ => null,
+          },
+          'firstSongs': [
+            for (final t in (found?.tiles ?? const <SearchPageTile>[]).take((songs.length - hidden(SearchSection.songs)).clamp(0, 5)))
+              t.index,
+          ],
+          'hiddenSongs': hidden(SearchSection.songs),
+          'hiddenAlbums': hidden(SearchSection.albums),
+          'hiddenArtists': hidden(SearchSection.artists),
+        }, v['expected']);
       });
     }
   });

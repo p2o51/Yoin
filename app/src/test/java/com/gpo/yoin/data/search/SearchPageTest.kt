@@ -97,6 +97,24 @@ class SearchPageTest {
     }
 
     @Test
+    fun `an artist named in full leads, unless the service's first song has that name and is someone else's`() {
+        val artists = listOf(artist("r1", "Hello"))
+        val hers = page("hello", SearchResults(tracks = listOf(track("t1", "Hello", artist = "Adele")), artists = artists))
+        assertEquals("t1", (hers.bestMatch as SearchBestMatch.Song).track.id.rawId)
+        val theirs = page("hello", SearchResults(tracks = listOf(track("t1", "Hello", artist = "Hello & Friends")), artists = artists))
+        assertTrue(theirs.bestMatch is SearchBestMatch.ArtistMatch)
+        val lower = page("hello", SearchResults(tracks = listOf(track("t0", "Hi"), track("t1", "Hello", artist = "Adele")), artists = artists))
+        assertTrue(lower.bestMatch is SearchBestMatch.ArtistMatch)
+    }
+
+    @Test
+    fun `a song with one of your notes on it still earns the card by its own name`() {
+        val results = SearchResults(tracks = listOf(track("s1", "Don’t Stop", artist = "Queen"), track("s2", "DONT STOP", artist = "Cover")))
+        val memories = MemorySearchMatches(notes = listOf(note("n1", "s1", "dont stop")))
+        assertEquals("s1", (page("dont stop", results, memories).bestMatch as SearchBestMatch.Song).track.id.rawId)
+    }
+
+    @Test
     fun `this account's note joins its song's tile, another account's stands alone`() {
         val results = SearchResults(tracks = listOf(track("s1", "Ame"), track("s2", "Hare")))
         val memories = MemorySearchMatches(notes = listOf(note("n1", "s1", "雨"), note("n2", "s2", "雨", profile = "p-other")))
@@ -121,12 +139,22 @@ class SearchPageTest {
     }
 
     @Test
-    fun `rows the query doesn't appear in leave All when others match, and stay when none do`() {
-        val mixed = page("雨", SearchResults(tracks = listOf(track("t1", "雨上がり"), track("t2", "Rain On Me"), track("t3", "Purple Rain"))))
-        val songs = mixed.section(SearchSection.Songs)!!
-        assertEquals(2, songs.folded)
-        assertEquals(listOf("t1"), songs.allRows.flatMap { it.tiles }.map { (it as SearchTile.Song).track.id.rawId })
-        assertEquals(listOf("t1", "t2", "t3"), songs.tiles.map { (it as SearchTile.Song).track.id.rawId })
+    fun `rows without the query leave All below the service's first three, and only when its first row has it`() {
+        val rows = listOf(
+            track("t1", "雨上がり"), track("t2", "Rain On Me"), track("t3", "Purple Rain"), track("t4", "Set Fire to the Rain"),
+            track("t5", "雨とカプチーノ"),
+        )
+        val songs = page("雨", SearchResults(tracks = rows)).section(SearchSection.Songs)!!
+        assertEquals(1, songs.folded)
+        assertEquals(
+            listOf("t1", "t2", "t3", "t5"),
+            songs.allRows.flatMap { it.tiles }.map { (it as SearchTile.Song).track.id.rawId },
+        )
+        assertEquals(listOf("t1", "t2", "t3", "t5", "t4"), songs.tiles.map { (it as SearchTile.Song).track.id.rawId })
+
+        // The service's own first row lacks the word: it knows something the names don't say, so all of it stays.
+        val trusted = page("雨", SearchResults(tracks = listOf(rows[1], rows[2], rows[3], rows[0], rows[3].copy(id = MediaId("subsonic", "t6")))))
+        assertEquals(0, trusted.section(SearchSection.Songs)!!.folded)
 
         val romanised = page("hitsujibungaku", SearchResults(artists = listOf(artist("r1", "羊文学"))))
         assertEquals(0, romanised.section(SearchSection.Artists)!!.folded)

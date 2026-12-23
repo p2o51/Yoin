@@ -15,6 +15,7 @@ library;
 import '../../theme/tokens.dart' show SearchTokens;
 import 'memory_search.dart';
 import 'search_match.dart';
+import 'search_row_match.dart';
 
 /// The All page's sections, in their default order.
 enum SearchSection { songs, albums, artists, playlists }
@@ -167,20 +168,36 @@ final class SearchPageLayout {
   SearchPageSection? section(SearchSection section) => sections.where((s) => s.section == section).firstOrNull;
 }
 
+/// How many of a section's first rows are the service's own top rows: a phone's row of tiles.
+const _serviceTopRows = 3;
+
 extension SearchRowScores on SearchQuery {
-  /// How well this query met one song: its title, else its artist or album.
-  SearchScore scoreOfSong(SearchSongRow song) => SearchScore.max(
-    score(song.title, MatchTier.primary),
-    SearchScore.max(score(song.artist, MatchTier.secondary), score(song.album, MatchTier.secondary)),
-  );
+  /// How well this query met one song: its title, its artist or album, or the words of all three together ([scoreRow]).
+  SearchScore scoreOfSong(SearchSongRow song) => scoreRow(song.title, [song.artist, song.album]);
 
-  SearchScore scoreOfAlbum(SearchAlbumRow album) =>
-      SearchScore.max(score(album.name, MatchTier.primary), score(album.artist, MatchTier.secondary));
+  SearchScore scoreOfAlbum(SearchAlbumRow album) => scoreRow(album.name, [album.artist]);
 
-  SearchScore scoreOfArtist(SearchArtistRow artist) => score(artist.name, MatchTier.primary);
+  SearchScore scoreOfArtist(SearchArtistRow artist) => scoreRow(artist.name);
 
-  SearchScore scoreOfPlaylist(SearchPlaylistRow playlist) =>
-      SearchScore.max(score(playlist.name, MatchTier.primary), score(playlist.owner, MatchTier.secondary));
+  SearchScore scoreOfPlaylist(SearchPlaylistRow playlist) => scoreRow(playlist.name, [playlist.owner]);
+
+  /// The artist (an index into [SearchServiceRows.artists]) the query names in
+  /// full, who then leads the page over songs and albums of that name: "Taylor
+  /// Swift" is her, not the song called "Taylor Swift". Null when the service
+  /// itself put a song or album of exactly that name first and it is someone
+  /// else's: "hello" is Adele's song, though there is a band called Hello. The
+  /// service's order decides because its songs may credit the artist in
+  /// another script (Jay Chou).
+  int? leadingArtist(SearchServiceRows rows) {
+    final at = rows.artists.indexWhere((a) => isArtist(a.name));
+    if (at < 0) return null;
+    final song = rows.songs.firstOrNull;
+    final album = rows.albums.firstOrNull;
+    final someoneElses =
+        (song != null && isTitle(song.title) && !isCredited(song.artist)) ||
+        (album != null && isTitle(album.name) && !isCredited(album.artist));
+    return someoneElses ? null : at;
+  }
 }
 
 /// Lays out the All page for [query] from the service's [rows], the ledger's
@@ -189,11 +206,20 @@ extension SearchRowScores on SearchQuery {
 /// song joins that song's tile only when it's this account's. [columns] is
 /// the grid's width in cells (3 on a phone).
 ///
-/// Relevance: a service can answer with rows the query doesn't appear in at
-/// all (Spotify often does). When any of a section's service rows does meet
-/// the query, the ones that don't leave All (they still list under the
-/// section's own chip, after the rest). When none does — a romanised query,
-/// say — the service is trusted and its rows stay.
+/// The rule: the service ranks, this only tidies up after it.
+/// - Order: a section's rows stay in the service's order.
+/// - Hidden: a service can answer with rows that don't hold the words typed
+///   (Spotify often does). They leave All (they still list under the section's
+///   own chip, after the rest) when the service's first row does hold them, and
+///   never out of its first three rows. When its first row doesn't, the service
+///   knows the row by something not shown here ("周杰伦" answered with songs by
+///   "Jay Chou", a romanised query), and nothing is hidden.
+/// - Best match: the artist named in full ([SearchRowScores.leadingArtist]);
+///   else the thing the query names best ([SearchRowMatch.scoreRow]). Between
+///   equals, what the service had in its first three rows, then songs before
+///   albums before artists before playlists, then the service's order: for
+///   "dont stop me now" and "告白气球" the original it put first leads, not a
+///   cover further down that is spelled the same way as the query.
 SearchPageLayout layoutSearchPage(
   SearchQuery query,
   SearchServiceRows rows,
@@ -216,6 +242,9 @@ SearchPageLayout layoutSearchPage(
     final boosted = SearchScore(MatchTier.primary, isBest ? MatchStrength.exact : MatchStrength.prefix);
     return (SearchScore.max(base, boosted), true);
   }
+
+  // What each row is called earns the best-match card, never a note or memory on it.
+  final names = _BestName();
 
   // Songs: notes on returned songs (this account's) join their tile; the rest stand alone.
   final notesBySong = <String, List<NoteSearchHit>>{};
@@ -243,6 +272,7 @@ SearchPageLayout layoutSearchPage(
       key,
       SearchScore.max(own, note?.score ?? SearchScore.none),
     );
+    names.offer(SearchTileKind.song, index, pinnedScore(SearchTileKind.song, index, key, own).$1);
     songTiles.add(
       SearchPageTile(
         kind: SearchTileKind.song,
@@ -288,6 +318,7 @@ SearchPageLayout layoutSearchPage(
       key,
       SearchScore.max(own, hit?.score ?? SearchScore.none),
     );
+    names.offer(SearchTileKind.album, index, pinnedScore(SearchTileKind.album, index, key, own).$1);
     albumTiles.add(
       SearchPageTile(
         kind: SearchTileKind.album,
@@ -312,6 +343,7 @@ SearchPageLayout layoutSearchPage(
 
   SearchPageTile serviceTile(SearchTileKind kind, String key, int index, SearchScore base) {
     final (score, relevant) = pinnedScore(kind, index, key, base);
+    names.offer(kind, index, score);
     return SearchPageTile(kind: kind, key: key, index: index, score: score, relevant: relevant, wide: false);
   }
 
@@ -324,12 +356,29 @@ SearchPageLayout layoutSearchPage(
       serviceTile(SearchTileKind.playlist, 'playlist:${playlist.key}', index, query.scoreOfPlaylist(playlist)),
   ];
 
+  // Whether the service's first row holds the query itself (a note or memory on it may have met it instead).
+  bool firstHolds(List<SearchPageTile> tiles, [SearchScore Function()? own]) {
+    final first = tiles.firstOrNull;
+    if (first == null) return false;
+    return first.note == null && first.hit == null ? first.relevant : own!().isHit;
+  }
+
   final sections = stableSorted(
     [
-      ?_section(SearchSection.songs, songTiles, looseNotes, columns, maxRows, maxWide),
-      ?_section(SearchSection.albums, albumTiles, looseMemories, columns, maxRows, maxWide),
-      ?_section(SearchSection.artists, artistTiles, const [], columns, maxRows, maxWide),
-      ?_section(SearchSection.playlists, playlistTiles, const [], columns, maxRows, maxWide),
+      ?_section(
+        SearchSection.songs,
+        songTiles,
+        firstHolds(songTiles, () => query.scoreOfSong(rows.songs.first)),
+        looseNotes,
+        columns, maxRows, maxWide),
+      ?_section(
+        SearchSection.albums,
+        albumTiles,
+        firstHolds(albumTiles, () => query.scoreOfAlbum(rows.albums.first)),
+        looseMemories,
+        columns, maxRows, maxWide),
+      ?_section(SearchSection.artists, artistTiles, firstHolds(artistTiles), const [], columns, maxRows, maxWide),
+      ?_section(SearchSection.playlists, playlistTiles, firstHolds(playlistTiles), const [], columns, maxRows, maxWide),
     ],
     (a, b) {
       final s = b.score.compareTo(a.score);
@@ -355,7 +404,11 @@ SearchPageLayout layoutSearchPage(
 
   return SearchPageLayout(
     sections: sections,
-    best: _bestMatch(songTiles, albumTiles, artistTiles, playlistTiles, pinnedBest),
+    best: switch ((pinnedBest, query.leadingArtist(rows))) {
+      (final pinned?, _) when _isIn(pinned, rows) => pinned,
+      (_, final artist?) => SearchPageBest(SearchTileKind.artist, artist),
+      _ => names.best,
+    },
     memories: memoryTiles,
   );
 }
@@ -383,20 +436,18 @@ SearchPageTile _memoryTile(MemorySearchHit hit) => SearchPageTile(
 SearchPageSection? _section(
   SearchSection section,
   List<SearchPageTile> service,
+  bool firstHolds,
   List<SearchPageTile> ledger,
   int columns,
   int maxRows,
   int maxWide,
 ) {
   if (service.isEmpty && ledger.isEmpty) return null;
-  final fold = service.any((t) => t.relevant) && service.any((t) => !t.relevant);
-  final kept = [
-    for (final t in service)
-      if (!fold || t.relevant) t,
-  ];
+  bool stays(SearchPageTile t) => !firstHolds || t.relevant || t.index < _serviceTopRows;
+  final kept = service.where(stays);
   final folded = [
     for (final t in service)
-      if (fold && !t.relevant) t,
+      if (!stays(t)) t,
   ];
   // The service's order stands inside its rows (it ranks by more than names); the ledger's hits follow.
   final shown = [...kept, ...ledger];
@@ -415,42 +466,32 @@ SearchPageSection? _section(
   );
 }
 
-SearchPageBest? _bestMatch(
-  List<SearchPageTile> songs,
-  List<SearchPageTile> albums,
-  List<SearchPageTile> artists,
-  List<SearchPageTile> playlists, [
-  SearchPageBest? pinnedBest,
-]) {
-  if (pinnedBest != null) {
-    final valid = switch (pinnedBest.kind) {
-      SearchTileKind.song => pinnedBest.index >= 0 && pinnedBest.index < songs.length,
-      SearchTileKind.album => pinnedBest.index >= 0 && pinnedBest.index < albums.length,
-      SearchTileKind.artist => pinnedBest.index >= 0 && pinnedBest.index < artists.length,
-      SearchTileKind.playlist => pinnedBest.index >= 0 && pinnedBest.index < playlists.length,
-      SearchTileKind.note || SearchTileKind.memory => false,
-    };
-    if (valid) return pinnedBest;
-  }
-  (SearchScore, SearchPageBest)? best;
-  void offer(SearchScore score, SearchPageTile tile) {
-    if (score.isStrongName && (best == null || score > best!.$1)) best = (score, SearchPageBest(tile.kind, tile.index));
-  }
+bool _isIn(SearchPageBest best, SearchServiceRows rows) {
+  final count = switch (best.kind) {
+    SearchTileKind.song => rows.songs.length,
+    SearchTileKind.album => rows.albums.length,
+    SearchTileKind.artist => rows.artists.length,
+    SearchTileKind.playlist => rows.playlists.length,
+    SearchTileKind.note || SearchTileKind.memory => 0,
+  };
+  return best.index >= 0 && best.index < count;
+}
 
-  // Only the thing's own name earns the card, never a note or memory on it.
-  for (final t in songs) {
-    offer(t.note == null ? t.score : SearchScore.none, t);
+/// The row the query names best, offered in kind then service order: the first of equals stays.
+final class _BestName {
+  SearchScore _score = SearchScore.none;
+  bool _isTop = false;
+  SearchPageBest? best;
+
+  void offer(SearchTileKind kind, int index, SearchScore score) {
+    if (!score.isStrongName) return;
+    final top = index < _serviceTopRows;
+    final order = score.compareTo(_score);
+    if (best != null && (order < 0 || (order == 0 && (_isTop || !top)))) return;
+    _score = score;
+    _isTop = top;
+    best = SearchPageBest(kind, index);
   }
-  for (final t in albums) {
-    offer(t.hit == null ? t.score : SearchScore.none, t);
-  }
-  for (final t in artists) {
-    offer(t.score, t);
-  }
-  for (final t in playlists) {
-    offer(t.score, t);
-  }
-  return best?.$2;
 }
 
 /// Packs [tiles] (in rank order) into rows of [columns] cells, Home's Jump

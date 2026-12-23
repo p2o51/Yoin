@@ -140,8 +140,9 @@ void main() {
       final page = buildLibrarySearchPage('summer', results, _ledger.search('summer'), _ledger);
       final songs = page.sections.firstWhere((s) => s.section == SearchSection.songs);
       final tiles = [for (final r in songs.rows) ...r.tiles];
-      final joined = tiles.whereType<SearchSongTile>().single;
-      expect(joined.track.id, MediaId.subsonic('t1'));
+      // The service's own top rows stay, whether their names have the word or not.
+      expect(tiles.whereType<SearchSongTile>().map((t) => t.track.id), [MediaId.subsonic('t1'), MediaId.subsonic('t2')]);
+      final joined = tiles.whereType<SearchSongTile>().first;
       expect(joined.note!.entryId, 'song-note:1');
       expect(joined.wide, isTrue);
       // Another account's note stands alone, badged.
