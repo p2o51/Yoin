@@ -84,6 +84,20 @@ class MotionRendersFilmLibrary {
         shots.untilSettled()
     }
 
+    /** The finger takes the list all the way down to the cover, lets go there, and throws it up again. */
+    @Test
+    fun pullDownByHand() {
+        playlist(songs = 24)
+        drag(null, y = 700f, steps = List(8) { -40f })
+        frames(80)
+        val shots = Shots("pulldown-by-hand")
+        shots.save()
+        drag(shots, y = 300f, steps = List(20) { 40f })
+        shots.untilSettled()
+        drag(shots, y = 1_000f, steps = List(8) { -40f })
+        shots.untilSettled()
+    }
+
     /** Let go slowly before half way: it goes back to the cover. */
     @Test
     fun pullUpLetGo() {
