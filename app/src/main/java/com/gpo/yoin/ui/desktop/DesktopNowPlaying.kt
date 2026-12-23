@@ -3,6 +3,8 @@
 package com.gpo.yoin.ui.desktop
 
 import android.content.res.Configuration
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,10 +38,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import com.gpo.yoin.R
@@ -50,8 +55,11 @@ import com.gpo.yoin.ui.component.NoteSaveRequest
 import com.gpo.yoin.ui.component.NoteSortMode
 import com.gpo.yoin.ui.component.NoteWriteBar
 import com.gpo.yoin.ui.component.NoteWriteBarDefaults
+import com.gpo.yoin.ui.component.NoteWriteBarState
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.rememberNoteWriteBarState
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.topBars
 import com.gpo.yoin.ui.nowplaying.AboutFullscreenPane
 import com.gpo.yoin.ui.nowplaying.AboutUiState
@@ -67,6 +75,8 @@ import com.gpo.yoin.ui.nowplaying.lightRoomOf
 import com.gpo.yoin.ui.nowplaying.noteTarget
 import com.gpo.yoin.ui.nowplaying.nowPlayingAuroraBackground
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.delay
 
 /** What the Now Playing panel and Focus read about the song, and what they do with it. */
@@ -175,8 +185,31 @@ private fun NotePage(pages: DesktopNowPlayingPages, writeRequest: Int) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = NoteWriteBarDefaults.TopGap, bottom = 16.dp)
-                .height(noteBar.height(LocalDensity.current)),
+                .noteWriteBarSlot(noteBar),
         )
+    }
+}
+
+/**
+ * The write bar's slot: [bar]'s height, on the spatial spring as the capsule opens into the card and folds back,
+ * read in the layout phase. A card already open when the page comes up is simply there: its height is known only
+ * after the first measure. Reduced motion: the height changes at once.
+ */
+@Composable
+internal fun Modifier.noteWriteBarSlot(bar: NoteWriteBarState): Modifier {
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val known = remember(bar) { booleanArrayOf(false) }
+    val height = animateDpAsState(
+        targetValue = bar.height(LocalDensity.current),
+        animationSpec = if (reduced || !known[0]) snap() else YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard),
+        label = "desktopNoteBarHeight",
+    )
+    val measured = !bar.open || bar.openHeightPx > 0
+    SideEffect { if (measured) known[0] = true }
+    return layout { measurable, constraints ->
+        val px = constraints.constrainHeight(height.value.roundToPx())
+        val placeable = measurable.measure(constraints.copy(minHeight = px, maxHeight = px))
+        layout(placeable.width, px) { placeable.place(0, 0) }
     }
 }
 

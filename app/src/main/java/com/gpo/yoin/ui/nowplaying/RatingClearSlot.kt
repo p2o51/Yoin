@@ -187,10 +187,11 @@ private data class RatingClearFaces(val heart: Color, val armed: Color, val over
 
 /**
  * Circle (the heart) → rounded square (armed) → 9-sided cookie (finger over it), read from the two
- * springs when the outline resolves. [morphs] false (reduced motion): the rounded square throughout.
+ * springs when the outline resolves. The two are added into one path: on release the cookie's spring is home
+ * before the circle's, and taking them in turn would jump. [morphs] false (reduced motion): the rounded square throughout.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-private class RatingClearShape(
+internal class RatingClearShape(
     private val armed: State<Float>,
     private val over: State<Float>,
     private val morphs: Boolean,
@@ -199,12 +200,8 @@ private class RatingClearShape(
     private val toCookie = Morph(MaterialShapes.Square, MaterialShapes.Cookie9Sided)
 
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val o = if (morphs) over.value.coerceIn(0f, 1f) else 0f
-        val path = if (o > 0.001f) {
-            toCookie.toPath(o)
-        } else {
-            toSquare.toPath(if (morphs) armed.value.coerceIn(0f, 1f) else 1f)
-        }.asComposePath()
+        val along = if (morphs) armed.value.coerceIn(0f, 1f) + over.value.coerceIn(0f, 1f) else 1f
+        val path = (if (along <= 1f) toSquare.toPath(along) else toCookie.toPath(along - 1f)).asComposePath()
         path.transform(Matrix().apply { scale(size.width, size.height, 1f) })
         return Outline.Generic(path)
     }

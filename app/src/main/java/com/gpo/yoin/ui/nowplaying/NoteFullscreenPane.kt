@@ -1,8 +1,15 @@
 package com.gpo.yoin.ui.nowplaying
 
 import com.gpo.yoin.ui.component.pointerPressPreview
+import com.gpo.yoin.ui.component.endsSoftly
+import com.gpo.yoin.ui.component.measuresRoom
+import com.gpo.yoin.ui.component.rememberOpeningRoom
 import com.gpo.yoin.ui.component.handPointer
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -34,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,9 +81,12 @@ import com.gpo.yoin.ui.component.currentAnchoredNoteId
 import com.gpo.yoin.ui.component.formatNoteDate
 import com.gpo.yoin.ui.component.formatNotePosition
 import com.gpo.yoin.ui.component.verticalEdgeFadeOnScroll
+import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.LocalWindowCovered
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.abs
 
@@ -177,26 +188,45 @@ fun NoteFullscreenPane(
             // unseen line's seek or menu.
             .then(if (regionFits) Modifier else Modifier.swallowTouches()),
     ) {
-        if (empty) {
-            NoteEmptyState(songId = current.songId, modifier = Modifier.weight(1f))
-        } else {
-            NoteRowsList(
-                notes = notes,
-                rows = rows,
-                sortMode = sortMode,
-                onSortModeChange = onSortModeChange,
-                deleted = deleted,
-                notesListState = notesListState,
-                currentNoteId = currentNoteId,
-                currentIndex = currentIndex,
-                draftIndex = draftIndex,
-                writing = writing,
-                onSeekToMs = onSeekToMs,
-                onUndoDelete = onUndoDelete,
-                onListHeldChange = onListHeldChange,
-                onOpenMenu = { note -> menuNoteId = note.id },
-                menuNoteId = menuNoteId,
-            )
+        val latest = NoteListShown(
+            current.songId, notes, rows, sortMode, deleted, currentNoteId, currentIndex, draftIndex, writing,
+        )
+        // Doodle and lines hand over in one spot; the side that goes keeps what it showed and is out of reach.
+        AnimatedContent(
+            targetState = empty,
+            transitionSpec = {
+                YoinMotion.fadeIn(YoinMotionRole.Standard) togetherWith
+                    YoinMotion.fadeOut(YoinMotionRole.Standard) using null
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            label = "noteEmptyOrList",
+        ) { doodle ->
+            val leaving = doodle != empty
+            val shown = heldWhile(leaving, latest)
+            Column(modifier = Modifier.fillMaxSize().then(if (leaving) Modifier.swallowTouches() else Modifier)) {
+                if (doodle) {
+                    NoteEmptyState(songId = shown.songId, modifier = Modifier.weight(1f))
+                } else {
+                    NoteRowsList(
+                        songId = shown.songId,
+                        notes = shown.notes,
+                        rows = shown.rows,
+                        sortMode = shown.sortMode,
+                        onSortModeChange = onSortModeChange,
+                        deleted = shown.deleted,
+                        notesListState = notesListState,
+                        currentNoteId = shown.currentNoteId,
+                        currentIndex = shown.currentIndex,
+                        draftIndex = shown.draftIndex,
+                        writing = shown.writing,
+                        onSeekToMs = onSeekToMs,
+                        onUndoDelete = onUndoDelete,
+                        onListHeldChange = onListHeldChange,
+                        onOpenMenu = { note -> menuNoteId = note.id },
+                        menuNoteId = menuNoteId,
+                    )
+                }
+            }
         }
     }
     val menuNote = notes.firstOrNull { it.id == menuNoteId }
@@ -217,8 +247,31 @@ fun NoteFullscreenPane(
     }
 }
 
+/** What the page shows, as one value: the side on its way out keeps the last it had. */
+private data class NoteListShown(
+    val songId: String,
+    val notes: List<SongNote>,
+    val rows: List<NoteRow>,
+    val sortMode: NoteSortMode,
+    val deleted: SongNote?,
+    val currentNoteId: String?,
+    val currentIndex: Int,
+    val draftIndex: Int,
+    val writing: Boolean,
+)
+
+/** [value], or the last one it had before [leaving]. */
+@Composable
+private fun <T> heldWhile(leaving: Boolean, value: T): T {
+    val last = remember { arrayOf<Any?>(value) }
+    if (!leaving) last[0] = value
+    @Suppress("UNCHECKED_CAST")
+    return last[0] as T
+}
+
 @Composable
 private fun ColumnScope.NoteRowsList(
+    songId: String,
     notes: List<SongNote>,
     rows: List<NoteRow>,
     sortMode: NoteSortMode,
@@ -235,20 +288,41 @@ private fun ColumnScope.NoteRowsList(
     onOpenMenu: (SongNote) -> Unit,
     menuNoteId: String?,
 ) {
-    if (notes.isNotEmpty() || deleted != null) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+    val counted = notes.isNotEmpty() || deleted != null
+    val count = heldWhile(!counted, notes.size)
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    // The first note saved opens the row above it; another song's notes come with theirs.
+    key(songId) {
+        val room = rememberOpeningRoom()
+        AnimatedVisibility(
+            visible = counted,
+            modifier = Modifier.measuresRoom(room),
+            enter = if (reduced) {
+                YoinMotion.fadeIn(YoinMotionRole.Standard)
+            } else {
+                YoinMotion.expandVertically(YoinMotionRole.Standard) + YoinMotion.fadeIn(YoinMotionRole.Standard)
+            },
+            exit = if (reduced) {
+                ExitTransition.None
+            } else {
+                YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard)
+            },
         ) {
-            Text(
-                text = pluralStringResource(R.plurals.np_note_count, notes.size, notes.size),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            NoteSortToggle(mode = sortMode, onModeChange = onSortModeChange)
+            Row(
+                modifier = Modifier
+                    .endsSoftly(room)
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = pluralStringResource(R.plurals.np_note_count, count, count),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                NoteSortToggle(mode = sortMode, onModeChange = onSortModeChange)
+            }
         }
     }
 
