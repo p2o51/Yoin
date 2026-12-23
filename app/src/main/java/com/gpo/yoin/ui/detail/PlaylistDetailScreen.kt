@@ -4,11 +4,9 @@ import com.gpo.yoin.ui.component.ExplicitBadge
 import com.gpo.yoin.ui.component.ExplicitBadgeGap
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -41,7 +39,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -61,15 +58,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -81,8 +75,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -112,6 +104,7 @@ import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.ExpressivePageBackground
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.MetaGroup
+import com.gpo.yoin.ui.component.NoteMarker
 import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.StagedReveal
 import com.gpo.yoin.ui.component.formatTotalDuration
@@ -1504,7 +1497,11 @@ internal fun PlaylistTrackRow(
                         modifier = Modifier.padding(start = ExplicitBadgeGap),
                     )
                 }
-                PlaylistNoteMarker(visible = hasNote, accent = accent)
+                NoteMarker(
+                    visible = hasNote,
+                    description = stringResource(R.string.detail_album_cd_has_note),
+                    tint = { accent().copy(alpha = 0.8f) }
+                )
             }
             PlaylistTrackCredit(artist = song.artist, album = song.album)
         }
@@ -1516,47 +1513,6 @@ internal fun PlaylistTrackRow(
                 modifier = Modifier.seamFade(),
             )
         }
-    }
-}
-
-/**
- * The album row's note marker (12dp [YoinSymbols.Note], [accent] at 0.8, 6dp
- * after the title). The noted set is read once the rows are up, so a note can
- * land on a row already on screen: the marker then unfolds from the title's
- * end and fades in on the motion springs, and the title's ellipsis eases
- * over rather than jumping; a note deleted folds it away the same way. A row
- * that has never had a note composes nothing here.
- */
-@Suppress("ktlint:standard:function-naming") // Composables are PascalCase
-@Composable
-private fun PlaylistNoteMarker(visible: Boolean, accent: () -> Color) {
-    val shown = remember { MutableTransitionState(visible) }
-    shown.targetState = visible
-    if (!shown.currentState && !shown.targetState) return
-    AnimatedVisibility(
-        visibleState = shown,
-        enter = YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start) +
-            YoinMotion.fadeIn(role = YoinMotionRole.Standard),
-        exit = YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start) +
-            YoinMotion.fadeOut(role = YoinMotionRole.Standard),
-        label = "playlistNoteMarker"
-    ) {
-        val symbol = rememberVectorPainter(YoinSymbols.Note)
-        val description = stringResource(R.string.detail_album_cd_has_note)
-        Box(
-            modifier = Modifier
-                .padding(start = 6.dp)
-                .size(12.dp)
-                .semantics {
-                    contentDescription = description
-                    role = Role.Image
-                }
-                .drawBehind {
-                    with(symbol) {
-                        draw(size, colorFilter = ColorFilter.tint(accent().copy(alpha = 0.8f)))
-                    }
-                }
-        )
     }
 }
 

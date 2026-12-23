@@ -71,6 +71,7 @@ import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.MetaOverflow
+import com.gpo.yoin.ui.component.NoteMarker
 import com.gpo.yoin.ui.component.ReleaseKindFilter
 import com.gpo.yoin.ui.component.RowEndBadges
 import com.gpo.yoin.ui.component.UnavailableTrackAlpha
@@ -903,6 +904,7 @@ private fun SongCell(
     val haptics = rememberYoinHaptics()
     val unavailable = song.isUnplayableAppleImport
     var showReason by remember { mutableStateOf(false) }
+    val noteTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
     val titleColor by animateColorAsState(
         targetValue = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         animationSpec = YoinMotion.effectsSpring(),
@@ -967,14 +969,11 @@ private fun SongCell(
                         modifier = Modifier.padding(start = ExplicitBadgeGap),
                     )
                 }
-                if (hasNote) {
-                    Icon(
-                        imageVector = YoinSymbols.Note,
-                        contentDescription = stringResource(R.string.cmp_song_cd_has_note),
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
-                        modifier = Modifier.padding(start = 6.dp).size(12.dp),
-                    )
-                }
+                NoteMarker(
+                    visible = hasNote,
+                    description = stringResource(R.string.cmp_song_cd_has_note),
+                    tint = { noteTint },
+                )
             }
         },
         gridSubtitle = { CellSubtitle(if (showReason) reason else artist) },

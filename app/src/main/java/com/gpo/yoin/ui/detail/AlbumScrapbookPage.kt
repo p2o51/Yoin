@@ -6,6 +6,9 @@ import com.gpo.yoin.ui.component.searchHighlighterInk
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -58,6 +61,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,6 +73,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,6 +115,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
@@ -139,6 +145,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
@@ -146,6 +153,7 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.gpo.yoin.R
 import com.gpo.yoin.data.album.AlbumScrapbookAbout
 import com.gpo.yoin.data.album.AlbumScrapbookAboutRef
@@ -161,6 +169,16 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.shared.notes.NoteMarkup
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
+import com.gpo.yoin.ui.component.FoldColumn
+import com.gpo.yoin.ui.component.FoldPresence
+import com.gpo.yoin.ui.component.FoldSwap
+import com.gpo.yoin.ui.component.SheetPresence
+import com.gpo.yoin.ui.component.foldGap
+import com.gpo.yoin.ui.component.foldPresence
+import com.gpo.yoin.ui.component.heldOnceLeaving
+import com.gpo.yoin.ui.component.rememberAboutReducedMotion
+import com.gpo.yoin.ui.component.rememberFoldPresence
+import com.gpo.yoin.ui.component.rememberHeldItems
 import com.gpo.yoin.ui.component.MetaGroup
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -182,6 +200,8 @@ import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.seamRemainingPx
 import com.gpo.yoin.ui.component.showYoinSnackbar
+import com.gpo.yoin.ui.component.unroll
+import com.gpo.yoin.ui.component.unrollWords
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
@@ -197,9 +217,12 @@ import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinSerifTitle
 import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.theme.withTabularFigures
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.max
@@ -244,6 +267,7 @@ private object ScrapbookLayout {
     const val EmblemOverhangX = 0.3f
     const val EmblemOverhangY = 0.24f
     val PieceOverlap = 12.dp
+    val ClusterTop = 6.dp
     val TagOverlap = 6.dp
     val DotPitch = 16.dp
     val DotRadius = 1.2.dp
@@ -361,9 +385,13 @@ private val LocalScrapMotion = staticCompositionLocalOf { ScrapMotion({ 0f }, 0f
  * 3° further while away, settling to its own angle. Read in the layer only.
  */
 @Composable
-internal fun Modifier.scrapLayer(tilt: Float, depth: Float): Modifier {
+internal fun Modifier.scrapLayer(tilt: Float, depth: Float): Modifier = scrapLayer({ tilt }, depth)
+
+@Composable
+internal fun Modifier.scrapLayer(leaning: () -> Float, depth: Float): Modifier {
     val motion = LocalScrapMotion.current
     return graphicsLayer {
+        val tilt = leaning()
         val off = motion.offset()
         rotationZ = tilt + sign(tilt) * ScrapbookLayout.ParallaxLeanDegrees * off
         translationX = off * motion.widthPx * depth * ScrapbookLayout.ParallaxShare
@@ -476,12 +504,23 @@ private fun ScrapbookPaper(
     // Once the pager rests here, the album's About is written if it never was (cached after that).
     val latestEnsure by rememberUpdatedState(onEdit)
     LaunchedEffect(settled) { if (settled) latestEnsure(ScrapEdit.EnsureAlbumAbout) }
-    // The About card stays on the paper while it folds away after a failed first try (ScrapAboutExit).
-    val aboutExit = remember { ScrapAboutExit() }
-    var aboutExitTick by remember { mutableIntStateOf(0) }
-    val pieces = remember(book.pieces, aboutExitTick) { aboutExit.step(book.pieces) }
+    // What leaves the page (a cleared score, the About card after a failed first try) folds away where it was,
+    // and what joins it opens there. Out of sight, both just happen.
+    val motionKeys = remember { ScrapMotionKeys() }
+    val paperCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val travels = remember { TicketTravels(paperScope) { paperCoordinates[0] } }
+    travels.on = !rememberAboutReducedMotion()
+    travels.spec = YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard)
+    // The other copy asked about and the answer given: the hint folds away as any piece does, then the answer goes.
+    var linkAnswer by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    val keyed = remember(book.pieces, linkAnswer) {
+        val stay = book.pieces.filterNot { it is ScrapPiece.LinkHint && it.hint.albumId == linkAnswer?.first }
+        motionKeys.of(stay).also { travels.hand(it, animate = settled) }
+    }
+    LaunchedEffect(keyed) { travels.fly() }
+    val (pieces, dropPiece) = rememberHeldItems(keyed, itemKey = { it.first }, animate = settled)
     // Where each piece sits in the scrolling column, for "View in Scrapbook".
-    val pieceTops = remember { mutableStateMapOf<String, Int>() }
+    val pieceTops = remember { mutableStateMapOf<String, LayoutCoordinates>() }
     var masonryTop by remember { mutableIntStateOf(0) }
     // The piece being pointed out: it swells a touch and settles back once it is in view.
     val pulse = remember { Animatable(0f) }
@@ -492,7 +531,8 @@ private fun ScrapbookPaper(
         val songId = focusSongId ?: return@LaunchedEffect
         val key = book.pieces.firstOrNull { it.holds(songId) }?.key
         // Placed once the page has laid out; the paper may still be coming in.
-        val top = key?.let { k -> snapshotFlow { pieceTops[k] }.first { it != null } }
+        val top = key?.let { k -> snapshotFlow { pieceTops[k] }.first { it?.isAttached == true } }
+            ?.positionInParent()?.y?.roundToInt()
         if (top != null) {
             scrollState.animateScrollTo((masonryTop + top - focusMarginPx).coerceAtLeast(0), focusSpatial)
             pulsedKey = key
@@ -544,7 +584,6 @@ private fun ScrapbookPaper(
 
     // The hero's cover in flight over this page (AlbumPageFlight.coverInFlight), in the paper's own space.
     val flight = LocalAlbumPageFlight.current
-    val paperCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val coverHole: (() -> Pair<Rect, Float>?)? = remember(flight) {
         flight?.let { f ->
             hole@{
@@ -603,10 +642,29 @@ private fun ScrapbookPaper(
                         .width(contentWidth)
                         .onPlaced { masonryTop = it.positionInParent().y.roundToInt() },
                 ) {
-                    pieces.forEach { piece ->
+                    pieces.forEach { held -> key(held.key) {
+                        val piece = held.value.second
+                        val presence = rememberFoldPresence(held.leaving, held.arriving) {
+                            dropPiece(held.key)
+                            val (albumId, linked) = linkAnswer ?: return@rememberFoldPresence
+                            if (piece is ScrapPiece.LinkHint && piece.hint.albumId == albumId) {
+                                onEdit(if (linked) ScrapEdit.LinkAlbum(albumId) else ScrapEdit.DismissLinkHint(albumId))
+                            }
+                        }
+                        val travel = rememberScrapTravel()
+                        travels.ahead[held.value.first] = travel::ahead
+                        // A cluster whose ticket goes on without it: its papers close over that ticket, as they lay.
+                        val over = held.leaving && piece is ScrapPiece.TrackCluster && travels.has(piece.track.key)
+                        // Sent off with its tickets it fades as one, and so it does when asked back half-way.
+                        val whole = remember { booleanArrayOf(false) }
+                        if (held.leaving && !over) whole[0] = true else if (presence.open) whole[0] = false
+                        // Else its tickets come from elsewhere on the page or fade in by themselves.
+                        val bare = travels.on && !whole[0] &&
+                            (piece is ScrapPiece.TrackCluster || piece is ScrapPiece.ContactSheet)
                         val slot = Modifier
-                            .scrapSpan(piece.fullLine)
-                            .onPlaced { pieceTops[piece.key] = it.positionInParent().y.roundToInt() }
+                            .zIndex(if (over) 1f else 0f)
+                            .scrapSpan(piece.fullLine, presence, travel)
+                            .onPlaced { pieceTops[piece.key] = it }
                             .graphicsLayer {
                                 if (pulsedKey == piece.key) {
                                     val swell = 1f + ScrapbookFocusSwell * pulse.value
@@ -614,6 +672,7 @@ private fun ScrapbookPaper(
                                     scaleY = swell
                                 }
                             }
+                            .foldPresence(presence, bare)
                         when (piece) {
                             is ScrapPiece.Opening -> Opening(
                                 piece = piece,
@@ -647,7 +706,7 @@ private fun ScrapbookPaper(
                                                     )
                                                 }
                                             }
-                                            stickyEditing.close()
+                                            stickyEditing.saved(open, text, piece.stickies)
                                         },
                                         modifier = m,
                                     )
@@ -665,6 +724,10 @@ private fun ScrapbookPaper(
                                 },
                                 onMoreNotes = { trackSheet = ScrapSheetOpen(piece.track.songId, ScrapSheetTab.Notes) },
                                 onManage = { trackSheet = ScrapSheetOpen(piece.track.songId) },
+                                travels = travels,
+                                leaving = held.leaving,
+                                presence = presence,
+                                bare = bare,
                                 modifier = slot,
                             )
                             is ScrapPiece.ContactSheet -> ContactSheet(
@@ -673,6 +736,8 @@ private fun ScrapbookPaper(
                                 currentTrackId = currentTrackId,
                                 onPlay = onSongClick,
                                 onManage = { songId -> trackSheet = ScrapSheetOpen(songId) },
+                                travels = travels,
+                                leaving = held.leaving,
                                 modifier = slot,
                             )
                             is ScrapPiece.AlbumAbout -> AlbumAboutCard(
@@ -682,11 +747,6 @@ private fun ScrapbookPaper(
                                 onClick = { aboutSheetOpen = true },
                                 onShare = openShare?.let { open -> { open(AlbumShareTab.About) } },
                                 onLongClick = if (shareable) ({ heldPaper = AlbumShareTab.About }) else null,
-                                leaving = piece === aboutExit.leaving,
-                                onLeft = {
-                                    aboutExit.finish()
-                                    aboutExitTick++
-                                },
                                 modifier = slot,
                             )
                             is ScrapPiece.NotYet -> NotYet(colors, slot)
@@ -694,13 +754,13 @@ private fun ScrapbookPaper(
                             is ScrapPiece.LinkHint -> ScrapLinkHint(
                                 piece = piece,
                                 colors = colors,
-                                onLink = { id -> onEdit(ScrapEdit.LinkAlbum(id)) },
-                                onDismiss = { id -> onEdit(ScrapEdit.DismissLinkHint(id)) },
+                                onLink = { id -> linkAnswer = id to true },
+                                onDismiss = { id -> linkAnswer = id to false },
                                 modifier = slot,
                             )
                             is ScrapPiece.Linked -> ScrapLinkedLine(piece, colors, slot)
                         }
-                    }
+                    } }
                 }
                 // 被提及: the writings elsewhere that mention this album or its songs (the page's last block).
                 val backlinkTarget = remember(content.albumId, content.albumName, content.artistName, content.songs) {
@@ -765,30 +825,28 @@ private fun ScrapbookPaper(
         }
     }
 
-    if (aboutSheetOpen) {
-        val about = remember(book) { book.pieces.firstNotNullOfOrNull { it as? ScrapPiece.AlbumAbout } }
+    // The paragraph can go while the sheet is up (or on its way down): it keeps the last one.
+    val aboutPiece = remember(book) { book.pieces.firstNotNullOfOrNull { it as? ScrapPiece.AlbumAbout } }
+    if (aboutSheetOpen && aboutPiece == null) SideEffect { aboutSheetOpen = false }
+    SheetPresence(target = aboutPiece?.takeIf { aboutSheetOpen }) { about ->
         val credits = remember(book) { book.pieces.firstNotNullOfOrNull { it as? ScrapPiece.Opening }?.credits.orEmpty() }
-        if (about == null) {
-            SideEffect { aboutSheetOpen = false }
-        } else {
-            AlbumAboutSheet(
-                albumName = content.albumName,
-                about = about,
-                credits = credits,
-                colors = colors,
-                onEdit = onEdit,
-                onDismiss = { aboutSheetOpen = false },
-                feeds = feeds,
-                snackbar = removedSnackbar,
-                onShare = openShare?.let { open ->
-                    {
-                        // The share sheet takes the About sheet's place.
-                        aboutSheetOpen = false
-                        open(AlbumShareTab.About)
-                    }
-                },
-            )
-        }
+        AlbumAboutSheet(
+            albumName = content.albumName,
+            about = about,
+            credits = credits,
+            colors = colors,
+            onEdit = onEdit,
+            onDismiss = { aboutSheetOpen = false },
+            feeds = feeds,
+            snackbar = removedSnackbar,
+            onShare = openShare?.let { open ->
+                {
+                    // The share sheet takes the About sheet's place: one goes down as the other comes up.
+                    aboutSheetOpen = false
+                    open(AlbumShareTab.About)
+                }
+            },
+        )
     }
 
     heldPaper?.let { held ->
@@ -844,9 +902,10 @@ internal fun scrapLanes(contentWidth: Dp): Int =
         .toInt()
         .coerceIn(1, 3)
 
-private object ScrapFullLine
+/** A masonry piece: whether it spans every lane, how much of it is there, and how it gets to another lane. */
+private data class ScrapPiecePlace(val fullLine: Boolean, val presence: FoldPresence, val travel: ScrapTravel)
 
-private data class ScrapSlot(val cross: Boolean, val overlap: Dp)
+private data class ScrapSlot(val cross: Boolean, val overlap: () -> Dp, val presence: FoldPresence? = null)
 
 private class ScrapParentDataNode(var data: Any) : Modifier.Node(), ParentDataModifierNode {
     override fun Density.modifyParentData(parentData: Any?): Any = data
@@ -861,12 +920,77 @@ private data class ScrapParentDataElement(val data: Any) : ModifierNodeElement<S
 }
 
 /** Masonry span: full-line items cross every lane. */
-private fun Modifier.scrapSpan(fullLine: Boolean): Modifier =
-    if (fullLine) this then ScrapParentDataElement(ScrapFullLine) else this
+private fun Modifier.scrapSpan(fullLine: Boolean, presence: FoldPresence, travel: ScrapTravel): Modifier =
+    this then ScrapParentDataElement(ScrapPiecePlace(fullLine, presence, travel))
 
-/** A piece's side in a [ScrapStack] (the cluster's main side, or the other) and how far it rides up the one above. */
-private fun Modifier.scrapSlot(cross: Boolean, overlap: Dp = ScrapbookLayout.PieceOverlap): Modifier =
-    this then ScrapParentDataElement(ScrapSlot(cross, overlap))
+/**
+ * A piece's side in a [ScrapStack] (the cluster's main side, or the other) and how far it rides up the one above;
+ * with [presence] both that and its height fold.
+ */
+private fun Modifier.scrapSlot(
+    cross: Boolean,
+    overlap: Dp = ScrapbookLayout.PieceOverlap,
+    presence: FoldPresence? = null,
+): Modifier = this then ScrapParentDataElement(ScrapSlot(cross, { overlap }, presence))
+
+/** [overlap] is read while laying out: one on its way recomposes nothing. */
+private fun Modifier.scrapSlot(cross: Boolean, presence: FoldPresence, overlap: () -> Dp): Modifier =
+    this then ScrapParentDataElement(ScrapSlot(cross, overlap, presence))
+
+/**
+ * Carries a piece over when the masonry gives it another lane: it is placed from where it stood and let go to the
+ * new place on the spatial spring. A move inside its lane needs none of it (it follows the heights above, which
+ * have their own), and neither does a new layout (the window resized, more or fewer lanes): pieces are then there.
+ */
+private class ScrapTravel(private val scope: CoroutineScope, private val spec: () -> FiniteAnimationSpec<Float>?) {
+    private var last: IntOffset? = null
+    private var lanes = 0
+    private var width = 0
+    private var offset by mutableStateOf(Offset.Zero)
+    private var speed = Offset.Zero
+    private var slide: Job? = null
+    private var toFold = 0f
+
+    /** How far the piece still goes: its own way to another lane, and what folds above it. */
+    fun ahead(): Offset = Snapshot.withoutReadObservation { Offset(0f, toFold) - offset }
+
+    /** Where to draw a piece laid out at [x], [y], [toFold] px from where it ends up. Called while placing. */
+    fun place(x: Int, y: Int, toFold: Float, lanes: Int, width: Int): IntOffset {
+        this.toFold = toFold
+        val before = last
+        val sameLayout = this.lanes == lanes && this.width == width
+        last = IntOffset(x, y)
+        this.lanes = lanes
+        this.width = width
+        val spec = spec()
+        if (!sameLayout || spec == null) {
+            slide?.cancel()
+            if (offset != Offset.Zero) offset = Offset.Zero
+        } else if (before != null && before.x != x) {
+            slide?.cancel()
+            val from = offset + Offset((before.x - x).toFloat(), (before.y - y).toFloat())
+            offset = from
+            slide = scope.launch {
+                animate(WholeWay, 0f, carriedVelocity(speed, from), spec) { left, velocity ->
+                    offset = from * (left / WholeWay)
+                    speed = from * (velocity / WholeWay)
+                }
+                speed = Offset.Zero
+            }
+        }
+        return IntOffset(x + offset.x.roundToInt(), y + offset.y.roundToInt())
+    }
+}
+
+/** Null spec: reduced motion, the piece is just in its new lane. */
+@Composable
+private fun rememberScrapTravel(): ScrapTravel {
+    val scope = rememberCoroutineScope()
+    val reduced = rememberAboutReducedMotion()
+    val spring = YoinMotion.defaultSpatialSpec<Float>(YoinMotionRole.Standard)
+    val spec by rememberUpdatedState(spring.takeUnless { reduced })
+    return remember { ScrapTravel(scope) { spec } }
+}
 
 /** Full-line pieces span all lanes at the lowest lane's bottom; the rest go to the shortest lane (ties: leftmost). */
 @Composable
@@ -881,28 +1005,42 @@ private fun ScrapMasonry(
         val laneGap = ScrapbookLayout.LaneGap.roundToPx()
         val row = rowGap.roundToPx()
         val laneWidth = ((width - laneGap * (lanes - 1)) / lanes).coerceAtLeast(0)
-        val bottoms = IntArray(lanes)
+        // Each lane twice: as tall as it is on this frame (where things go), and as tall as it will be once what
+        // is folding has folded (which lane things go to, so a piece changes lane once and not mid-fold).
+        val bottoms = FloatArray(lanes)
+        val settled = FloatArray(lanes)
+        val above = FloatArray(lanes)
+        val settledAbove = FloatArray(lanes)
         val placed = measurables.map { measurable ->
-            if (lanes == 1 || measurable.parentData === ScrapFullLine) {
-                val placeable = measurable.measure(Constraints(minWidth = width, maxWidth = width))
-                val y = bottoms.max()
-                bottoms.fill(y + placeable.height + row)
-                Triple(placeable, 0, y)
-            } else {
-                var lane = 0
-                for (i in 1 until lanes) if (bottoms[i] < bottoms[lane]) lane = i
-                val placeable = measurable.measure(Constraints(minWidth = laneWidth, maxWidth = laneWidth))
-                val y = bottoms[lane]
-                bottoms[lane] = y + placeable.height + row
-                Triple(placeable, lane * (laneWidth + laneGap), y)
+            val place = measurable.parentData as ScrapPiecePlace
+            val spans = lanes == 1 || place.fullLine
+            var lane = 0
+            if (!spans) for (i in 1 until lanes) if (settled[i] < settled[lane]) lane = i
+            val w = if (spans) width else laneWidth
+            val placeable = measurable.measure(Constraints(minWidth = w, maxWidth = w))
+            val fraction = place.presence.fraction
+            val full = if (place.presence.leaving) 0f else 1f
+            val on = if (spans) 0 until lanes else lane..lane
+            val y = on.maxOf { bottoms[it] + foldGap(above[it], fraction) * row }
+            val settledY = on.maxOf { settled[it] + foldGap(settledAbove[it], full) * row }
+            val count = on.maxOf { above[it] }
+            val settledCount = on.maxOf { settledAbove[it] }
+            for (i in on) {
+                bottoms[i] = y + placeable.height
+                above[i] = count + fraction
+                settled[i] = settledY + place.presence.fullHeight * full
+                settledAbove[i] = settledCount + full
             }
+            ScrapPlaced(placeable, place.travel, IntOffset(lane * (laneWidth + laneGap), y.roundToInt()), settledY - y)
         }
-        val height = if (placed.isEmpty()) 0 else max(0, bottoms.max() - row)
+        val height = bottoms.max().roundToInt()
         layout(width, height) {
-            placed.forEach { (placeable, x, y) -> placeable.place(x, y) }
+            placed.forEach { it.placeable.place(it.travel.place(it.at.x, it.at.y, it.toFold, lanes, width)) }
         }
     }
 }
+
+private class ScrapPlaced(val placeable: Placeable, val travel: ScrapTravel, val at: IntOffset, val toFold: Float)
 
 /**
  * A cluster: pieces top to bottom, each riding up the one above by its slot's overlap (later pieces draw
@@ -914,27 +1052,41 @@ private fun ScrapStack(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    // A piece above joining or leaving hands every cluster after it the other side: its papers cross over.
+    val side = remember { Animatable(if (mirror) SideWhole else 0f) }
+    val spatial = YoinMotion.defaultSpatialSpec<Float>(YoinMotionRole.Standard)
+    val reduced = rememberAboutReducedMotion()
+    // Kept here on every frame: an Animatable stopped half-way forgets its own.
+    val speed = remember { floatArrayOf(0f) }
+    LaunchedEffect(mirror, reduced) {
+        val target = if (mirror) SideWhole else 0f
+        if (reduced) side.snapTo(target) else side.animateTo(target, spatial, speed[0]) { speed[0] = velocity }
+        speed[0] = 0f
+    }
     Layout(content = content, modifier = modifier) { measurables, constraints ->
         val width = constraints.maxWidth
         val loose = Constraints(maxWidth = width)
         val placeables = measurables.map { it.measure(loose) }
-        val slots = measurables.map { it.parentData as? ScrapSlot ?: ScrapSlot(cross = false, overlap = 0.dp) }
+        val slots = measurables.map { it.parentData as? ScrapSlot ?: ScrapSlot(cross = false, overlap = { 0.dp }) }
         var y = 0
         val ys = IntArray(placeables.size)
         placeables.forEachIndexed { i, placeable ->
-            if (i > 0) y -= slots[i].overlap.roundToPx()
+            if (i > 0) y -= (slots[i].overlap().toPx() * (slots[i].presence?.fraction ?: 1f)).roundToInt()
             ys[i] = max(0, y)
             y = ys[i] + placeable.height
         }
         layout(width, max(0, y)) {
             placeables.forEachIndexed { i, placeable ->
-                val end = slots[i].cross != mirror
-                val x = if (end) width - placeable.width else 0
-                placeable.place(x, ys[i])
+                val across = (side.value / SideWhole).coerceIn(0f, 1f)
+                val end = if (slots[i].cross) 1f - across else across
+                placeable.place(((width - placeable.width) * end).roundToInt(), ys[i])
             }
         }
     }
 }
+
+/** The far side, in tenths of the way (a spring stops a hundredth of its unit short: too far on a wide lane). */
+private const val SideWhole = WholeWay
 
 /**
  * The album's Memory title beside the cover. Tap to rename in place — the serif line becomes the
@@ -1070,24 +1222,26 @@ private fun Opening(
     val reviewWords = piece.review?.let(NoteMarkup::plainText)
     val reviewBeside = (wide || reviewWords == null || weightedLength(reviewWords) <= OpeningBesideBudget) &&
         (wide || title == null)
-    val review: @Composable (Modifier) -> Unit = { m ->
-        if (piece.review != null) {
+    // Written or deleted, the clipping and the blank's pen trade places in one spot.
+    val review: @Composable (Modifier) -> Unit = { m -> FoldSwap(piece.review, m, contentKey = { it != null }) { words ->
+        if (words != null) {
             ReviewClipping(
-                piece.review,
+                words,
                 piece.reviewTilt,
                 colors,
                 onEditReview,
-                m,
-                writtenAt = content.userReviewAt?.let { at ->
+                // On a row of its own it is as wide as the row; beside the cover, as wide as its words.
+                if (reviewBeside) Modifier else Modifier.fillMaxWidth(),
+                writtenAt = heldOnceLeaving(leaving = piece.review == null, content.userReviewAt)?.let { at ->
                     albumLastPlayLabels(at, LocalContext.current.resources).first
                 },
                 onShare = onShareReview,
                 onLongClick = onHoldReview,
             )
         } else {
-            BlankReview(piece.reviewTilt, colors, onEditReview, m)
+            BlankReview(piece.reviewTilt, colors, onEditReview)
         }
-    }
+    } }
     val albumNote: (@Composable (Modifier) -> Unit)? = stickyPile ?: piece.albumNote?.let { text ->
         { m -> AlbumNoteSticky(text, piece.albumNoteTilt, colors, m) }
     }
@@ -1454,13 +1608,22 @@ private fun TrackCluster(
     onNote: (ScrapNoteLine) -> Unit,
     onMoreNotes: () -> Unit,
     onManage: () -> Unit,
+    travels: TicketTravels,
+    leaving: Boolean,
+    // How much of the cluster is there. [bare]: its ticket has its own way ([ticketTravel]) and its papers unroll
+    // over it, down to the cluster's foot.
+    presence: FoldPresence,
+    bare: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    ScrapStack(mirror = piece.mirror, modifier = modifier.padding(top = 6.dp)) {
+    val cluster = presence
+    ScrapStack(mirror = piece.mirror, modifier = modifier.padding(top = ScrapbookLayout.ClusterTop)) {
         // The album's top-rated track stands out via its ink-filled large-score ticket alone.
+        val flight = travels.flight(piece.track.key, current = !leaving)
         Ticket(
             track = piece.track,
             colors = colors,
+            flight = flight,
             best = piece.best,
             playing = playing,
             mini = false,
@@ -1470,64 +1633,171 @@ private fun TrackCluster(
             modifier = Modifier
                 .scrapSlot(cross = false, overlap = 0.dp)
                 .fillMaxWidth(0.66f)
-                .widthIn(min = 200.dp, max = 280.dp),
+                .widthIn(min = 200.dp, max = 280.dp)
+                .ticketTravel(travels, piece.track.key, flight),
         )
-        if (piece.notes.isNotEmpty()) {
-            NotesClipping(
-                lines = piece.notes.take(ScrapbookRules.NotesShown),
-                hidden = piece.hiddenNotes,
-                tilt = piece.notesTilt,
-                colors = colors,
-                onNote = onNote,
-                onMore = onMoreNotes,
-                modifier = Modifier
-                    .scrapSlot(cross = true)
-                    .fillMaxWidth(0.78f)
-                    .widthIn(max = 330.dp),
-            )
-        }
-        if (piece.ask != null) {
-            AskCard(
-                ask = piece.ask,
-                moreAsks = piece.moreAsks,
-                budget = answerBudget,
-                tilt = piece.cardTilt,
-                colors = colors,
-                trackTitle = piece.track.title,
-                onClick = onManage,
-                modifier = Modifier
-                    .scrapSlot(cross = false)
-                    .fillMaxWidth(0.92f)
-                    .widthIn(max = 380.dp),
-            )
-        } else if (piece.aboutLine != null) {
-            AboutCard(
-                line = piece.aboutLine,
-                tilt = piece.cardTilt,
-                colors = colors,
-                trackTitle = piece.track.title,
-                onClick = onManage,
-                modifier = Modifier
-                    .scrapSlot(cross = false)
-                    .fillMaxWidth(0.92f)
-                    .widthIn(max = 380.dp),
-            )
-        }
-        piece.tags.forEachIndexed { i, tag ->
-            FactTag(
-                tag = tag,
-                colors = colors,
-                extra = if (i == piece.tags.lastIndex) piece.hiddenTags else 0,
-                onClick = onManage,
-                modifier = Modifier
-                    .scrapSlot(cross = true, overlap = if (i == 0) ScrapbookLayout.TagOverlap else (-6).dp)
-                    .padding(horizontal = 12.dp)
-                    .widthIn(max = 340.dp),
-            )
-        }
+        // The first note, the last one gone, an answer coming in: each paper folds in or out under the ticket.
+        val (papers, dropPaper) = rememberHeldItems(remember(piece) { piece.papers() }, itemKey = { it.key })
+        papers.forEach { held -> key(held.key) {
+            val presence = rememberFoldPresence(held.leaving, held.arriving) { dropPaper(held.key) }
+            val opening = Modifier.paperUnroll(presence, cluster.takeIf { bare }, opaque = travels.on)
+            when (val paper = held.value) {
+                is ClusterPaper.Notes -> NotesClipping(
+                    lines = paper.lines,
+                    hidden = paper.hidden,
+                    tilt = paper.tilt,
+                    colors = colors,
+                    onNote = onNote,
+                    onMore = onMoreNotes,
+                    modifier = Modifier
+                        .scrapSlot(cross = true, presence = presence)
+                        .then(opening)
+                        .fillMaxWidth(0.78f)
+                        .widthIn(max = 330.dp),
+                )
+                is ClusterPaper.Ask -> AskCard(
+                    ask = paper.ask,
+                    moreAsks = paper.more,
+                    budget = answerBudget,
+                    tilt = paper.tilt,
+                    colors = colors,
+                    trackTitle = piece.track.title,
+                    onClick = onManage,
+                    modifier = Modifier
+                        .scrapSlot(cross = false, presence = presence)
+                        .then(opening)
+                        .fillMaxWidth(0.92f)
+                        .widthIn(max = 380.dp),
+                )
+                is ClusterPaper.About -> AboutCard(
+                    line = paper.line,
+                    tilt = paper.tilt,
+                    colors = colors,
+                    trackTitle = piece.track.title,
+                    onClick = onManage,
+                    modifier = Modifier
+                        .scrapSlot(cross = false, presence = presence)
+                        .then(opening)
+                        .fillMaxWidth(0.92f)
+                        .widthIn(max = 380.dp),
+                )
+                is ClusterPaper.Tag -> {
+                    // The first tag tucks under the paper above; the next one takes its place when it goes.
+                    val overlap = animateDpAsState(
+                        targetValue = if (paper.first) ScrapbookLayout.TagOverlap else (-6).dp,
+                        animationSpec = YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard),
+                        label = "scrapTagOverlap",
+                    )
+                    FactTag(
+                        tag = paper.tag,
+                        colors = colors,
+                        extra = paper.extra,
+                        onClick = onManage,
+                        modifier = Modifier
+                            .scrapSlot(cross = true, presence = presence, overlap = { overlap.value })
+                            .then(opening)
+                            .padding(horizontal = 12.dp)
+                            .widthIn(max = 340.dp),
+                    )
+                }
+            }
+        } }
     }
 }
 
+/**
+ * A paper under a cluster's ticket comes out from under what is above it and goes back there, down to the foot of the
+ * [cluster] while that opens or closes too. Not [opaque] (reduced motion): it fades.
+ */
+@Composable
+private fun Modifier.paperUnroll(presence: FoldPresence, cluster: FoldPresence?, opaque: Boolean): Modifier {
+    val top = remember { floatArrayOf(0f) }
+    if (!opaque) return this.foldPresence(presence)
+    return this
+        .foldPresence(presence, bare = true)
+        .onPlaced { top[0] = it.positionInParent().y }
+        .unroll(PaperCorner) { height ->
+            val own = height * presence.fraction
+            if (cluster == null || cluster.fraction >= 1f) {
+                own
+            } else {
+                // The stack starts under the cluster's own top padding.
+                minOf(own, cluster.fullHeight * cluster.fraction - ScrapbookLayout.ClusterTop.toPx() - top[0])
+            }
+        }
+}
+
+/** The foot of a paper on its way out from under a ticket. */
+private val PaperCorner = 16.dp
+
+/**
+ * The key each piece moves by: its own, but a sheet of score-only tickets goes by who is on it. A score cleared (or
+ * a first note) shifts every ticket after it one along, and a sheet that keeps one of its tickets is the same sheet.
+ */
+private class ScrapMotionKeys {
+    private var sheetOf = emptyMap<String, String>()
+    private var made = 0
+
+    fun of(pieces: List<ScrapPiece>): List<Pair<String, ScrapPiece>> {
+        val taken = HashSet<String>()
+        val next = HashMap<String, String>()
+        val keyed = pieces.map { piece ->
+            if (piece !is ScrapPiece.ContactSheet) return@map piece.key to piece
+            val key = piece.tracks.firstNotNullOfOrNull { track -> sheetOf[track.key]?.takeIf { it !in taken } }
+                ?: "sheet:${made++}"
+            taken += key
+            piece.tracks.forEach { next[it.key] = key }
+            key to piece
+        }
+        sheetOf = next
+        return keyed
+    }
+}
+
+/** What lies under a cluster's ticket, top to bottom. */
+private sealed interface ClusterPaper {
+    val key: String
+
+    data class Notes(val lines: List<ScrapNoteLine>, val hidden: Int, val tilt: Float) : ClusterPaper {
+        override val key: String get() = "notes"
+    }
+
+    data class Ask(val ask: AlbumScrapbookAsk, val more: Int, val tilt: Float) : ClusterPaper {
+        override val key: String get() = "ask"
+    }
+
+    data class About(val line: String, val tilt: Float) : ClusterPaper {
+        override val key: String get() = "about"
+    }
+
+    data class Tag(val tag: ScrapTag, val extra: Int, val first: Boolean, override val key: String) : ClusterPaper
+}
+
+private fun ScrapPiece.TrackCluster.papers(): List<ClusterPaper> = buildList {
+    if (notes.isNotEmpty()) add(ClusterPaper.Notes(notes.take(ScrapbookRules.NotesShown), hiddenNotes, notesTilt))
+    if (ask != null) {
+        add(ClusterPaper.Ask(ask, moreAsks, cardTilt))
+    } else if (aboutLine != null) {
+        add(ClusterPaper.About(aboutLine, cardTilt))
+    }
+    tags.forEachIndexed { i, tag ->
+        // A track can hold two facts under one label.
+        val nth = tags.take(i).count { it.label == tag.label }
+        add(
+            ClusterPaper.Tag(
+                tag = tag,
+                extra = if (i == tags.lastIndex) hiddenTags else 0,
+                first = i == 0,
+                key = "tag:${tag.label}#$nth",
+            ),
+        )
+    }
+}
+
+/**
+ * One or two score-only tickets. The tracks on a sheet change as the scores around them do: the tickets then go to
+ * their new places ([ticketTravel]), and one that is off the page fades where it was.
+ */
 @Composable
 private fun ContactSheet(
     piece: ScrapPiece.ContactSheet,
@@ -1535,14 +1805,36 @@ private fun ContactSheet(
     currentTrackId: String?,
     onPlay: (String) -> Unit,
     onManage: (String) -> Unit,
+    travels: TicketTravels,
+    leaving: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    fun tracksOf(sheet: ScrapPiece.ContactSheet) = sheet.tracks.map { it.key }
+    FoldSwap(target = piece, modifier = modifier, contentKey = ::tracksOf, bare = travels.on) { shown ->
+        val current = !leaving && tracksOf(shown) == tracksOf(piece)
+        ContactSheetTickets(shown, colors, currentTrackId, onPlay, onManage, travels, current)
+    }
+}
+
+@Composable
+private fun ContactSheetTickets(
+    piece: ScrapPiece.ContactSheet,
+    colors: ScrapbookColors,
+    currentTrackId: String?,
+    onPlay: (String) -> Unit,
+    onManage: (String) -> Unit,
+    travels: TicketTravels,
+    current: Boolean,
     modifier: Modifier = Modifier,
 ) {
     if (piece.tracks.size == 1) {
         val track = piece.tracks.single()
-        ScrapStack(mirror = piece.mirror, modifier = modifier.padding(top = 6.dp)) {
+        ScrapStack(mirror = piece.mirror, modifier = modifier.padding(top = ScrapbookLayout.ClusterTop)) {
+            val flight = travels.flight(track.key, current)
             Ticket(
                 track = track,
                 colors = colors,
+                flight = flight,
                 best = false,
                 playing = track.songId == currentTrackId,
                 mini = true,
@@ -1551,7 +1843,8 @@ private fun ContactSheet(
                 onLongClick = { onManage(track.songId) },
                 modifier = Modifier
                     .fillMaxWidth(0.52f)
-                    .widthIn(min = 168.dp, max = 220.dp),
+                    .widthIn(min = 168.dp, max = 220.dp)
+                    .ticketTravel(travels, track.key, flight),
             )
         }
     } else {
@@ -1562,9 +1855,11 @@ private fun ContactSheet(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             piece.tracks.forEachIndexed { i, track ->
+                val flight = travels.flight(track.key, current)
                 Ticket(
                     track = track,
                     colors = colors,
+                    flight = flight,
                     best = false,
                     playing = track.songId == currentTrackId,
                     mini = true,
@@ -1573,7 +1868,8 @@ private fun ContactSheet(
                     onLongClick = { onManage(track.songId) },
                     modifier = Modifier
                         .weight(1f)
-                        .padding(top = if (i % 2 == 1) 12.dp else 0.dp),
+                        .padding(top = if (i % 2 == 1) 12.dp else 0.dp)
+                        .ticketTravel(travels, track.key, flight),
                 )
             }
         }
@@ -1588,6 +1884,7 @@ private fun ContactSheet(
 private fun Ticket(
     track: ScrapTrack,
     colors: ScrapbookColors,
+    flight: TicketTravels.Flight?,
     best: Boolean,
     playing: Boolean,
     mini: Boolean,
@@ -1643,7 +1940,6 @@ private fun Ticket(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = if (mini) 56.dp else 64.dp)
                 .clip(TicketShape)
                 .background(container)
                 .handPointer()
@@ -1664,29 +1960,38 @@ private fun Ticket(
                         strokeWidth = 1.5.dp.toPx(),
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
                     )
-                },
+                }
+                .ticketBody(flight)
+                .heightIn(min = if (mini) 56.dp else 64.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val numberSize = if (mini) 16f else 18f
             Text(
                 text = track.number.toString().padStart(2, '0'),
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontFeatureSettings = "tnum",
                     fontWeight = FontWeight.Medium,
-                    fontSize = if (mini) 16.sp else 18.sp,
+                    fontSize = numberSize.sp,
                     letterSpacing = 0.sp,
                 ),
                 color = ink.copy(alpha = 0.72f),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.width(stub),
+                modifier = Modifier
+                    .ticketPart(flight, TicketPart.Number, numberSize, centred = true)
+                    .width(stub),
             )
-            val scoreText: (@Composable () -> Unit)? = track.score?.let { score ->
+            // The score it had stays on it while it goes.
+            val shownScore = heldOnceLeaving(leaving = track.score == null, track.score)
+            val scoreSize = if (best) 22f else 16f
+            val scoreText: (@Composable () -> Unit)? = shownScore?.let { score ->
                 {
                     Text(
                         text = scrapScoreText(score),
                         style = MaterialTheme.typography.titleMedium
-                            .copy(fontWeight = FontWeight.SemiBold, fontSize = if (best) 22.sp else 16.sp)
+                            .copy(fontWeight = FontWeight.SemiBold, fontSize = scoreSize.sp)
                             .withTabularFigures(),
                         color = scoreInk,
+                        modifier = Modifier.ticketPart(flight, TicketPart.Score, scoreSize, centred = !mini),
                     )
                 }
             }
@@ -1695,18 +2000,20 @@ private fun Ticket(
                     .weight(1f)
                     .padding(start = 13.dp, top = 10.dp, bottom = 10.dp, end = if (mini) 12.dp else 8.dp),
             ) {
+                val titleSize = if (mini) 15f else 16f
                 Text(
                     text = track.title,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = if (mini) 15.sp else 16.sp,
+                        fontSize = titleSize.sp,
                         fontWeight = FontWeight.SemiBold,
                         lineHeight = 1.25.em,
                     ),
                     color = ink,
+                    modifier = Modifier.ticketPart(flight, TicketPart.Title, titleSize),
                 )
                 // A small ticket gives the title the body's whole width: its score
                 // trails the meta line instead of taking a column of its own.
-                if (meta != null || (mini && scoreText != null)) {
+                if (meta != null || (mini && track.score != null)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1721,17 +2028,30 @@ private fun Ticket(
                                     letterSpacing = 0.sp,
                                 ),
                                 color = ink.copy(alpha = 0.72f),
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .ticketPart(flight, TicketPart.Meta, size = 12f),
                             )
                         } else {
                             Spacer(Modifier.weight(1f))
                         }
-                        if (mini) scoreText?.invoke()
+                        if (mini && track.score != null) scoreText?.invoke()
                     }
                 }
             }
-            if (!mini && scoreText != null) {
-                Box(Modifier.padding(end = 14.dp)) { scoreText() }
+            // Given, its room is there at once and it fades in; cleared, it is gone first and then the title has its
+            // room, once: opening bit by bit it would set the title anew on every frame.
+            val scored by rememberUpdatedState(!mini && track.score != null)
+            val scoreFade = remember { Animatable(if (scored) 1f else 0f) }
+            val scoreEffects = YoinMotion.defaultEffectsSpec<Float>(YoinMotionRole.Standard)
+            LaunchedEffect(scored) { scoreFade.animateTo(if (scored) 1f else 0f, scoreEffects) }
+            val scoreRoom by remember { derivedStateOf { scored || scoreFade.value > ScoreGone } }
+            if (scoreRoom) {
+                Box(
+                    Modifier
+                        .graphicsLayer { alpha = ((scoreFade.value - ScoreGone) / (1f - ScoreGone)).coerceIn(0f, 1f) }
+                        .padding(end = 14.dp),
+                ) { scoreText?.invoke() }
             }
         }
         if (track.starred) {
@@ -1750,6 +2070,9 @@ private fun Ticket(
 
 /** Room under a page-level snackbar for the window's floating bar (the page's own foot padding, less a gap). */
 private val ScrapSnackbarAboveBar = 96.dp
+
+/** A score cleared is off its ticket when its fade is this far. */
+private const val ScoreGone = 0.5f
 
 /** The stub's width (the number column) and where the perforation and notches sit. */
 private val TicketStub = 48.dp
@@ -1919,12 +2242,13 @@ private fun NotesClipping(
             .clip(YoinContainerShapes.Card)
             .background(colors.note)
             .journalRail(colors.noteMark)
-            .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
+            .unrollWords(),
     ) {
-        lines.forEach { line -> NoteLine(line, colors, onClick = { onNote(line) }) }
-        if (hidden > 0) {
+        FoldColumn(items = lines, itemKey = { it.noteId }) { line, _ -> NoteLine(line, colors, onClick = { onNote(line) }) }
+        FoldColumn(items = listOfNotNull(hidden.takeIf { it > 0 }), itemKey = { "more" }) { more, _ ->
             Text(
-                text = pluralStringResource(R.plurals.detail_scrap_hidden_notes, hidden, hidden),
+                text = pluralStringResource(R.plurals.detail_scrap_hidden_notes, more, more),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
                 color = colors.noteMark,
                 modifier = Modifier
@@ -2029,7 +2353,8 @@ internal fun AskCard(
                 }
                 .handPointer()
                 .clickable(role = Role.Button, onClickLabel = readAll, onClick = onClick)
-                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
+                .unrollWords(),
         ) {
             Text(
                 text = ask.question,
@@ -2118,7 +2443,8 @@ private fun AboutCard(
             .semantics(mergeDescendants = true) { contentDescription = description }
             .handPointer()
             .clickable(role = Role.Button, onClickLabel = readAll, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .unrollWords(),
     ) {
         AlbumSectionLabel(text = stringResource(R.string.detail_scrap_about), color = colors.onAsk)
         Text(
@@ -2148,7 +2474,8 @@ private fun FactTag(
             .background(colors.tag)
             .handPointer()
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .unrollWords(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
@@ -2542,39 +2869,3 @@ private fun ScrapPiece.holds(songId: String): Boolean = when (this) {
 /** "View in Scrapbook" leaves this much above the song's piece, and swells it by this much. */
 private val ScrapbookFocusMargin = 24.dp
 private const val ScrapbookFocusSwell = 0.04f
-
-/**
- * Keeps the album About card on the paper while it folds away. The piece leaves the book outright when the
- * AI's first try fails (nothing was stored, so there is no dashed circle to turn into): without this the card
- * would vanish in one frame and the tracks under it jump up. [step] runs once per new list of pieces and
- * hands back the list with the leaving card still at its place; [finish] drops it once it has folded.
- */
-internal class ScrapAboutExit {
-    private var lastPending: IndexedValue<ScrapPiece.AlbumAbout>? = null
-    private var leavingAt = 0
-
-    /** The card folding away, if any (the same instance [step] put back in the list). */
-    var leaving: ScrapPiece.AlbumAbout? = null
-        private set
-
-    fun step(pieces: List<ScrapPiece>): List<ScrapPiece> {
-        val index = pieces.indexOfFirst { it is ScrapPiece.AlbumAbout }
-        if (index >= 0) {
-            val about = pieces[index] as ScrapPiece.AlbumAbout
-            lastPending = if (about.pending) IndexedValue(index, about) else null
-            leaving = null
-            return pieces
-        }
-        lastPending?.let { gone ->
-            leaving = gone.value
-            leavingAt = gone.index
-            lastPending = null
-        }
-        val gone = leaving ?: return pieces
-        return pieces.toMutableList().apply { add(leavingAt.coerceAtMost(size), gone) }
-    }
-
-    fun finish() {
-        leaving = null
-    }
-}
