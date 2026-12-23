@@ -181,6 +181,8 @@ internal fun LibraryEntityMenuBody(
     rows: List<EntityRow>,
     onRowClick: (EntityRow) -> Unit,
     modifier: Modifier = Modifier,
+    // The Tips demo's: names a row for its touch.
+    rowModifier: (EntityRow) -> Modifier = { Modifier },
 ) {
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -224,7 +226,13 @@ internal fun LibraryEntityMenuBody(
         }
         TrackMenuGroup(count = rows.size) { index, shape ->
             val row = rows[index]
-            TrackMenuRowItem(label = row.label, icon = row.icon, shape = shape, onClick = { onRowClick(row) })
+            TrackMenuRowItem(
+                label = row.label,
+                icon = row.icon,
+                shape = shape,
+                onClick = { onRowClick(row) },
+                modifier = rowModifier(row),
+            )
         }
     }
 }
