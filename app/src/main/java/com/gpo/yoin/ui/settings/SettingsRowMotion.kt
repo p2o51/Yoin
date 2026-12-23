@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -33,6 +34,9 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.invalidateMeasurement
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -45,8 +49,23 @@ import kotlinx.coroutines.launch
 // How Settings rows come, go and change height (SettingsSegments, SettingsItem). One spring per thing that
 // changes: a row's height, its gap and its text's fade are one fraction, so the rows below move once.
 
-/** What a page still loads as it opens is simply there: rows only animate once their group has been up this long. */
+/**
+ * What a page still loads as it opens, or changed while it was out of sight, is simply there: rows only animate
+ * once their group has been in sight this long.
+ */
 internal const val SettingsRowsSettleMs = 400L
+
+/** About a screen of rows. */
+internal const val SettingsRowsMoved = 12
+
+/**
+ * What a whole way is to its spring, which ends a hundredth of a unit short: under half a pixel on a row. As 1 the
+ * end is a visible step, as 100 the spring runs on for frames nobody sees.
+ */
+private const val UnfoldUnits = 10f
+
+/** The same for a height, which travels in px. */
+private const val HeightUnitPx = 20f
 
 /**
  * Something that opens to its full height and closes to nothing, pinned to its top, fading as it goes. Turned
@@ -76,9 +95,8 @@ internal class Unfold(shown: Boolean) {
     }
 
     suspend fun run(spec: FiniteAnimationSpec<Float>) {
-        // In hundredths: the spring's own threshold is a hundredth of a unit, which on a whole row is a visible step.
-        animate(raw * 100f, if (shown) 100f else 0f, velocity, spec) { value, speed ->
-            raw = value / 100f
+        animate(raw * UnfoldUnits, if (shown) UnfoldUnits else 0f, velocity, spec) { value, speed ->
+            raw = value / UnfoldUnits
             velocity = speed
         }
         velocity = 0f
@@ -97,8 +115,11 @@ internal fun UnfoldEffect(unfold: Unfold, onGone: () -> Unit = {}) {
     }
 }
 
-/** Draws as much of this as [unfold] has open; on its way out it takes no taps and TalkBack no longer finds it. */
-internal fun Modifier.unfolding(unfold: Unfold): Modifier {
+/**
+ * Draws as much of this as [unfold] has open; on its way out it takes no taps and TalkBack no longer finds it.
+ * [clip] false, for a text with nothing under it: it runs on to the edge of the row, not cut in the open.
+ */
+internal fun Modifier.unfolding(unfold: Unfold, clip: Boolean = true): Modifier {
     if (!unfold.moving) return this
     val leaving = if (unfold.shown) {
         Modifier
@@ -113,8 +134,12 @@ internal fun Modifier.unfolding(unfold: Unfold): Modifier {
     }
     return this
         .then(leaving)
-        .clipToBounds()
-        .graphicsLayer { alpha = unfold.fraction }
+        .then(if (clip) Modifier.clipToBounds() else Modifier)
+        .graphicsLayer {
+            alpha = unfold.fraction
+            // The layer a plain alpha draws into ends at these bounds.
+            if (!clip) compositingStrategy = CompositingStrategy.ModulateAlpha
+        }
         .layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
             layout(placeable.width, (placeable.height * unfold.fraction).roundToInt()) { placeable.place(0, 0) }
@@ -124,8 +149,9 @@ internal fun Modifier.unfolding(unfold: Unfold): Modifier {
 /** A part of a Settings page that comes and goes whole, its gap to what is above included. */
 @Composable
 internal fun SettingsFold(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val rows = rememberSettingsRows()
     val unfold = remember { Unfold(visible) }
-    unfold.turn(visible, animate = LocalMotionProfile.current != MotionProfile.AdaptiveReduced)
+    unfold.turn(visible, animate = rows.animates)
     UnfoldEffect(unfold)
     if (unfold.shown || unfold.moving) Box(modifier = modifier.unfolding(unfold)) { content() }
 }
@@ -164,7 +190,7 @@ internal class SettingsRowState(val key: Any, item: SettingsGroupScope.Row) {
     }
 
     suspend fun runGlide(spec: FiniteAnimationSpec<Float>) =
-        animate(glide * 100f, 0f, animationSpec = spec) { value, _ -> glide = value / 100f }
+        animate(glide * UnfoldUnits, 0f, animationSpec = spec) { value, _ -> glide = value / UnfoldUnits }
 
     fun placeAt(place: Float): Float = (place + (glideFrom - place) * glide).also { top = it }
 }
@@ -174,14 +200,21 @@ internal class SettingsRowState(val key: Any, item: SettingsGroupScope.Row) {
 internal class SettingsRowsState {
     var reduced = false
     var settled = false
-    val animates: Boolean get() = settled && !reduced
+
+    /** False for a list that is another list each time (a search field's matches): nothing in it travels. */
+    var move = true
+    val animates: Boolean get() = settled && move && !reduced
 
     private var rows: List<SettingsRowState> = emptyList()
 
     /** Counts the rows that have finished leaving, so the group drops them. */
     var gone by mutableIntStateOf(0)
 
-    /** The rows to show for [items], in order: one no longer asked for stays where it was until it has closed. */
+    /**
+     * The rows to show for [items], in order: one no longer asked for stays where it was until it has closed. More
+     * than [SettingsRowsMoved] at once (Downloads' Remove all) are not a move to follow, mostly off screen and all
+     * composed: they are swapped.
+     */
     fun update(items: List<SettingsGroupScope.Row>, animate: Boolean): List<SettingsRowState> {
         val old = rows.associateBy { it.key }
         val seen = HashMap<Any, Int>()
@@ -189,21 +222,20 @@ internal class SettingsRowsState {
             val copies = seen[item.key] ?: 0
             seen[item.key] = copies + 1
             val key = if (copies == 0) item.key else item.key to copies
-            val row = old[key] ?: SettingsRowState(key, item)
-            row.set(item, index, items.size)
-            row.unfold.turn(true, animate)
-            row
+            (old[key] ?: SettingsRowState(key, item)).also { it.set(item, index, items.size) }
         }
         val asked = next.toHashSet()
-        if (animate && rows.filter { it in asked } != next.filter { it.key in old }) {
+        val moves = animate && next.count { it.key !in old } + rows.count { it !in asked } <= SettingsRowsMoved
+        next.forEach { it.unfold.turn(true, moves) }
+        if (moves && next.size <= SettingsRowsMoved && rows.filter { it in asked } != next.filter { it.key in old }) {
             next.forEach { if (it.key in old) it.startGlide() }
         }
         val result = next.toMutableList()
         var above: SettingsRowState? = null
         rows.forEach { row ->
             if (row !in asked) {
-                row.unfold.turn(false, animate)
-                if (!animate || !row.unfold.moving) return@forEach
+                row.unfold.turn(false, moves)
+                if (!moves || !row.unfold.moving) return@forEach
                 result.add(above?.let { result.indexOf(it) + 1 } ?: 0, row)
             }
             above = row
@@ -220,11 +252,23 @@ internal val LocalSettingsRows = staticCompositionLocalOf<SettingsRowsState?> { 
 internal fun rememberSettingsRows(): SettingsRowsState {
     val rows = remember { SettingsRowsState() }
     rows.reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
-    LaunchedEffect(rows) {
-        delay(SettingsRowsSettleMs)
-        rows.settled = true
-    }
+    SettleEffect(rows)
     return rows
+}
+
+/** Its own composable, so counting a start does not recompose the rows. */
+@Composable
+private fun SettleEffect(rows: SettingsRowsState) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var starts by remember { mutableIntStateOf(0) }
+    LifecycleStartEffect(rows) {
+        starts++
+        onStopOrDispose { rows.settled = false }
+    }
+    LaunchedEffect(rows, starts) {
+        delay(SettingsRowsSettleMs)
+        rows.settled = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    }
 }
 
 /** The width a row was last laid out at, so its texts can tell a changed text from a changed window. */
@@ -241,24 +285,28 @@ internal fun Modifier.reportRowWidth(width: SettingsRowWidth): Modifier = layout
 
 /**
  * A text's height, travelling on [spec] when the text takes more or fewer lines. Not when the row itself got
- * wider or narrower (a rotation, a pane being dragged): the lines follow the window at once.
+ * wider or narrower (a rotation, a pane being dragged): the lines follow the window at once. [clip] as in
+ * [unfolding].
  */
 internal fun Modifier.glideHeight(
     row: SettingsRowWidth,
     spec: FiniteAnimationSpec<Float>,
+    clip: Boolean,
     animates: () -> Boolean,
-): Modifier = this then GlideHeightElement(row, spec, animates)
+): Modifier = this then GlideHeightElement(row, spec, clip, animates)
 
 private data class GlideHeightElement(
     private val row: SettingsRowWidth,
     private val spec: FiniteAnimationSpec<Float>,
+    private val clip: Boolean,
     private val animates: () -> Boolean,
 ) : ModifierNodeElement<GlideHeightNode>() {
-    override fun create() = GlideHeightNode(row, spec, animates)
+    override fun create() = GlideHeightNode(row, spec, clip, animates)
 
     override fun update(node: GlideHeightNode) {
         node.row = row
         node.spec = spec
+        node.clip = clip
         node.animates = animates
     }
 }
@@ -266,6 +314,7 @@ private data class GlideHeightElement(
 private class GlideHeightNode(
     var row: SettingsRowWidth,
     var spec: FiniteAnimationSpec<Float>,
+    var clip: Boolean,
     var animates: () -> Boolean,
 ) : Modifier.Node(), LayoutModifierNode, DrawModifierNode {
     private var rowPx = -1
@@ -296,8 +345,8 @@ private class GlideHeightNode(
         gliding = true
         height = from
         job = coroutineScope.launch {
-            animate(from, to, velocity, spec) { value, speed ->
-                height = value.coerceIn(range)
+            animate(from / HeightUnitPx, to / HeightUnitPx, velocity, spec) { value, speed ->
+                height = (value * HeightUnitPx).coerceIn(range)
                 velocity = speed
             }
             stop()
@@ -312,7 +361,7 @@ private class GlideHeightNode(
     }
 
     override fun ContentDrawScope.draw() {
-        if (!gliding) {
+        if (!gliding || !clip) {
             drawContent()
         } else {
             clipRect(bottom = height) { this@draw.drawContent() }

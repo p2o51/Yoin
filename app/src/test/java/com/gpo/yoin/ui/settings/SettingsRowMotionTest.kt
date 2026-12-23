@@ -8,20 +8,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.click
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
@@ -33,9 +39,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** Settings rows come, go and change height in one move, and a page that is still loading just shows them. */
 @RunWith(RobolectricTestRunner::class)
+// Native: the summaries have to wrap as real text does.
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w400dp-h800dp-mdpi")
 class SettingsRowMotionTest {
 
@@ -159,7 +168,7 @@ class SettingsRowMotionTest {
         rows()
         keys = listOf("b", "c")
         frames(3) { top("b") }
-        rule.onNodeWithTag("group").performTouchInput { click(androidx.compose.ui.geometry.Offset(200f, 10f)) }
+        rule.onNodeWithTag("group").performTouchInput { click(Offset(200f, 10f)) }
         finish()
         assertEquals(emptyList<String>(), taps)
     }
@@ -180,6 +189,91 @@ class SettingsRowMotionTest {
         rows(settle = false)
         keys = listOf("x", "a", "b", "c")
         assertEquals(listOf(406.dp), frames(2) { top("below") }.takeLast(1))
+    }
+
+    @Test
+    fun what_changed_out_of_sight_is_simply_there_on_the_way_back() {
+        val page = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry.createUnsafe(this)
+        }
+        page.lifecycle.currentState = Lifecycle.State.RESUMED
+        rule.setContent {
+            YoinTheme {
+                CompositionLocalProvider(LocalLifecycleOwner provides page) {
+                    Column {
+                        SettingsSegments {
+                            keys.forEach { item(key = it) { Box(Modifier.testTag(it).fillMaxWidth().height(100.dp)) } }
+                        }
+                    }
+                }
+            }
+        }
+        ready(settle = true)
+        page.lifecycle.currentState = Lifecycle.State.CREATED
+        keys = listOf("b", "c")
+        page.lifecycle.currentState = Lifecycle.State.RESUMED
+        assertEquals(listOf(0.dp), frames(2) { top("b") }.takeLast(1))
+        // In sight again for a while, it moves as ever.
+        rule.mainClock.advanceTimeBy(SettingsRowsSettleMs + 32)
+        keys = listOf("c")
+        val tops = frames(6) { top("c") }
+        assertTrue("on its way: $tops", tops.last() < 102.dp && tops.last() > 0.dp)
+    }
+
+    @Test
+    fun a_row_that_goes_costs_the_others_one_recomposition_and_leaves_no_tail() {
+        var composed = 0
+        rule.setContent {
+            YoinTheme {
+                Column {
+                    SettingsSegments(modifier = Modifier.testTag("group")) {
+                        keys.forEach {
+                            item(key = it) {
+                                if (it == "b") SideEffect { composed++ }
+                                Box(Modifier.testTag(it).fillMaxWidth().height(100.dp)) { Text(it) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ready(settle = true)
+        composed = 0
+        keys = listOf("b", "c")
+        frames(4) { top("b") }
+        val asItStarts = composed
+        assertTrue("$asItStarts", asItStarts <= 1)
+        frames(6) { top("b") }
+        assertEquals("the move and the corners recompose nothing", asItStarts, composed)
+        // Half a second and it is over: the row is gone, and with it what ran.
+        rule.mainClock.advanceTimeBy(340L)
+        assertEquals(202.dp, groupHeight())
+        rule.onAllNodesWithText("a").assertCountEquals(0)
+    }
+
+    @Test
+    fun a_whole_long_list_going_at_once_is_swapped() {
+        keys = List(SettingsRowsMoved + 2) { "row $it" }
+        rows()
+        keys = listOf("row 0")
+        assertEquals(listOf(100.dp), frames(2) { top("below") }.takeLast(1))
+        rule.onAllNodesWithText("row 1").assertCountEquals(0)
+    }
+
+    @Test
+    fun a_searched_list_just_shows_what_matches() {
+        rule.setContent {
+            YoinTheme {
+                Column {
+                    SettingsSegments(rowsMove = false) {
+                        keys.forEach { item(key = it) { Box(Modifier.testTag(it).fillMaxWidth().height(100.dp)) } }
+                    }
+                }
+            }
+        }
+        ready(settle = true)
+        keys = listOf("c")
+        assertEquals(listOf(0.dp), frames(2) { top("c") }.takeLast(1))
     }
 
     @Test

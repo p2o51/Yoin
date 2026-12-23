@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.settings
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -80,14 +81,15 @@ internal fun TipsPageContent(modifier: Modifier = Modifier) {
         SettingsSegments {
             tips.forEach { tip ->
                 item(key = tip) {
-                    // The tick only fades: its place opens before it shows and closes once it is gone, so the text
-                    // rewraps at most once.
+                    // The tick only fades: its place opens before it shows and closes as soon as it can't be seen, so
+                    // the text rewraps at most once, while the rows are still moving. A tip read on its own page is ticked by the time this one is back.
+                    val moves = LocalSettingsRows.current?.animates == true
                     val tick by animateFloatAsState(
                         targetValue = if (tip in read) 1f else 0f,
-                        animationSpec = YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard),
+                        animationSpec = if (moves) YoinMotion.fastEffectsSpec(role = YoinMotionRole.Standard) else snap(),
                         label = "tipRead",
                     )
-                    val ticked by remember { derivedStateOf { tick > 0f } }
+                    val ticked by remember { derivedStateOf { tick > 0.05f } }
                     SettingsItem(
                         icon = tip.icon,
                         title = stringResource(tip.title),

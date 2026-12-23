@@ -3,6 +3,7 @@ package com.gpo.yoin.ui.settings
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -28,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -162,15 +164,16 @@ internal fun SettingsSegments(
     val items = SettingsGroupScope().apply(content).items
     val rowColor = settingsSurfaces().row
     val state = rememberSettingsRows()
+    state.move = rowsMove
     // Read here: a row that has closed is dropped on the next pass.
-    val rows = key(state.gone) { state.update(items, animate = rowsMove && state.animates) }
+    val rows = key(state.gone) { state.update(items, animate = state.animates) }
     CompositionLocalProvider(LocalSettingsRows provides state) {
         Layout(
             modifier = modifier.fillMaxWidth(),
             content = {
                 rows.forEach { row ->
                     key(row.key) {
-                        SettingsSegment(row, row.item, row.index, row.count, rowColor, onGone = { state.gone++ })
+                        SettingsSegment(row, row.item, row.index, row.count, rowColor, state.animates, onGone = { state.gone++ })
                     }
                 }
             },
@@ -209,6 +212,7 @@ private fun SettingsSegment(
     index: Int,
     count: Int,
     rowColor: Color,
+    animates: Boolean,
     onGone: () -> Unit,
 ) {
     UnfoldEffect(row.unfold, onGone)
@@ -216,7 +220,7 @@ private fun SettingsSegment(
         val spec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
         LaunchedEffect(row.glides) { row.runGlide(spec) }
     }
-    val shape = animateShapeAsState(remember(index, count) { settingsSegmentShape(index, count) })
+    val shape = animateShapeAsState(remember(index, count) { settingsSegmentShape(index, count) }, animates)
     Surface(
         // Under the bar a segment breaks up (dots, the tide or the cookie lip); its text fades.
         modifier = Modifier.fillMaxWidth().seamDissolve(),
@@ -323,7 +327,14 @@ internal fun SettingsItem(
     val rows = LocalSettingsRows.current ?: rememberSettingsRows()
     val rowWidth = remember { SettingsRowWidth() }
     val heightSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
-    val glide = Modifier.glideHeight(rowWidth, heightSpec, remember(rows) { { rows.animates } })
+    val animates = remember(rows) { { rows.animates } }
+    val glide = Modifier.glideHeight(rowWidth, heightSpec, clip = false, animates)
+    // A line with another under it ends at its own bottom while it moves; one that had it still does.
+    val glideOver = Modifier.glideHeight(rowWidth, heightSpec, clip = true, animates)
+    val hadSummary = remember { booleanArrayOf(false) }
+    val hadDetail = remember { booleanArrayOf(false) }
+    if (summary != null || summaryContent != null) hadSummary[0] = true
+    if (summaryDetail != null) hadDetail[0] = true
     val row: @Composable () -> Unit = {
         Row(
             modifier = Modifier
@@ -344,15 +355,15 @@ internal fun SettingsItem(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = glide,
+                    modifier = if (hadSummary[0] || hadDetail[0]) glideOver else glide,
                 )
                 if (summaryContent != null) {
                     summaryContent()
                 } else {
                     // Summaries wrap in full: no mid-page truncation (docs/design.md), and on a narrow phone
                     // in English two lines cut the Labs descriptions short.
-                    SummaryLine(summary, animate = rows.animates, modifier = glide)
-                    SummaryLine(summaryDetail, animate = rows.animates, modifier = glide)
+                    SummaryLine(summary, rows.animates, clip = hadDetail[0], modifier = if (hadDetail[0]) glideOver else glide)
+                    SummaryLine(summaryDetail, rows.animates, clip = false, modifier = glide)
                 }
             }
             if (trailing != null) {
@@ -389,7 +400,7 @@ internal fun SettingsItem(
 
 /** A line under a row's title; gone (null), it closes showing what it last said. */
 @Composable
-private fun SummaryLine(text: String?, animate: Boolean, modifier: Modifier = Modifier) {
+private fun SummaryLine(text: String?, animate: Boolean, clip: Boolean, modifier: Modifier = Modifier) {
     val unfold = remember { Unfold(shown = text != null) }
     // Plain, not state: only the pass that writes it reads it.
     val last = remember { arrayOf(text) }
@@ -402,7 +413,7 @@ private fun SummaryLine(text: String?, animate: Boolean, modifier: Modifier = Mo
         text = said,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.unfolding(unfold).padding(top = SettingsRowLineGap).then(modifier),
+        modifier = Modifier.unfolding(unfold, clip).padding(top = SettingsRowLineGap).then(modifier),
     )
 }
 
@@ -547,23 +558,47 @@ internal fun SecretTextField(
  * [target], but when it changes the corners travel there on the spatial
  * spring (segments whose position changes, a row turning selected). Rounded
  * outlines lerp corner by corner; anything else swaps at the midpoint.
+ * [animate] false: they are simply there.
  */
 @Composable
-internal fun animateShapeAsState(target: Shape): Shape {
-    var from by remember { mutableStateOf(target) }
-    var to by remember { mutableStateOf(target) }
-    val progress = remember { Animatable(1f) }
+internal fun animateShapeAsState(target: Shape, animate: Boolean = true): Shape {
+    val shape = remember { MovingShape(target) }
     val spec = YoinMotion.spatialSpring<Float>()
-    LaunchedEffect(target) {
-        if (target == to) return@LaunchedEffect
+    if (!animate) shape.jumpTo(target)
+    LaunchedEffect(target) { shape.moveTo(target, spec) }
+    return shape
+}
+
+/** One shape for good: the outline reads how far it is as it is drawn, so its corners move without recomposing the row. */
+@Stable
+private class MovingShape(target: Shape) : Shape {
+    private var from by mutableStateOf(target)
+    private var to by mutableStateOf(target)
+    private val progress = Animatable(1f)
+
+    fun jumpTo(target: Shape) {
+        if (target == to) return
+        from = target
+        to = target
+    }
+
+    suspend fun moveTo(target: Shape, spec: FiniteAnimationSpec<Float>) {
+        if (target == to) {
+            progress.snapTo(1f)
+            return
+        }
         // Start from wherever the corners are right now.
         from = if (progress.value >= 1f) to else LerpShape(from, to, progress.value)
         to = target
         progress.snapTo(0f)
         progress.animateTo(1f, spec)
     }
-    val value = progress.value
-    return if (value >= 1f) to else LerpShape(from, to, value)
+
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val value = progress.value
+        val shape = if (value >= 1f) to else LerpShape(from, to, value)
+        return shape.createOutline(size, layoutDirection, density)
+    }
 }
 
 private class LerpShape(
