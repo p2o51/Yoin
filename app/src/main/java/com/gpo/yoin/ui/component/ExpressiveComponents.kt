@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.component
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -435,9 +436,9 @@ internal fun <T> ExpressiveSegmentedTabs(
 internal fun ExpressiveSegmentRow(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    scrollState: ScrollState = rememberScrollState(),
     content: @Composable RowScope.() -> Unit
 ) {
-    val scrollState = rememberScrollState()
     Row(
         modifier = modifier
             .fillMaxWidth()

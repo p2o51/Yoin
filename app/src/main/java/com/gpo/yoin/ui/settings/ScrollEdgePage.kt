@@ -62,7 +62,11 @@ internal fun ScrollEdgePageContent(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun ScrollEdgeCardsSection(modifier: Modifier = Modifier) {
+internal fun ScrollEdgeCardsSection(
+    modifier: Modifier = Modifier,
+    // The Tips demo shows the cards without choosing for the app.
+    onSelect: ((SeamTopStyle) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val haptics = rememberYoinHaptics()
     val selected = currentSeamTopStyle()
@@ -75,7 +79,7 @@ internal fun ScrollEdgeCardsSection(modifier: Modifier = Modifier) {
                     onClick = {
                         if (style != selected) {
                             haptics.performContextClick()
-                            SeamTopPreference.select(context, style)
+                            if (onSelect != null) onSelect(style) else SeamTopPreference.select(context, style)
                         }
                     },
                 )

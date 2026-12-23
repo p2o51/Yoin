@@ -19,9 +19,9 @@ class TipReadStoreTest {
         // Neither the bubble nor "Next" on the tip's page comes to it.
         assertFalse(HomeBubbleTip.ContinueOn in emptySet<HomeBubbleTip>().unreadTips(android16))
         assertTrue(HomeBubbleTip.ContinueOn in emptySet<HomeBubbleTip>().unreadTips(android17))
-        // ContinueOn sits by its day (11-08), after SettingsRegrouped; the tip after that is LyricHighlight.
-        assertEquals(HomeBubbleTip.LyricHighlight, nextUnreadTip(HomeBubbleTip.SettingsRegrouped, emptySet(), android16))
-        assertEquals(HomeBubbleTip.ContinueOn, nextUnreadTip(HomeBubbleTip.SettingsRegrouped, emptySet(), android17))
+        // ContinueOn sits by its day (11-08), after SpotifyElsewhere; the tip after that is LyricHighlight.
+        assertEquals(HomeBubbleTip.LyricHighlight, nextUnreadTip(HomeBubbleTip.SpotifyElsewhere, emptySet(), android16))
+        assertEquals(HomeBubbleTip.ContinueOn, nextUnreadTip(HomeBubbleTip.SpotifyElsewhere, emptySet(), android17))
     }
 
     @Test

@@ -14,8 +14,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The home-screen widgets tip's demo: a home screen that answers a long-press with the widget list, Yoin's two
- * widgets in it under the names the system's own list reads from the app, and a pick sends the list away.
+ * The home-screen widgets tip's demo: a home screen that answers a long-press with the widget list, Yoin's
+ * three widgets in it under the names the system's own list reads from the app, and a pick sends the list away.
  * Native graphics, so the widgets' own art code really draws.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -31,9 +31,11 @@ class TipWidgetsSceneTest {
         rule.waitForIdle()
     }
 
-    /** Holds the home screen, on its one icon's label: the long-press is the screen's, wherever it lands. */
-    private fun holdHomeScreen() {
+    /** Holds the home screen, on its one icon's label (the long-press is the screen's, wherever it lands), then Widgets. */
+    private fun holdHomeScreen(widgets: String = "Widgets") {
         rule.onNodeWithText("Yoin").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithText(widgets).performClick()
         rule.waitForIdle()
     }
 
@@ -47,7 +49,7 @@ class TipWidgetsSceneTest {
     }
 
     @Test
-    fun should_listContinuePlayingAndMemories_when_theHomeScreenIsHeld() {
+    fun should_listContinuePlayingMemoriesAndInbox_when_theHomeScreenIsHeld() {
         show()
 
         holdHomeScreen()
@@ -56,6 +58,8 @@ class TipWidgetsSceneTest {
         rule.onNodeWithText("Play on from where you stopped; pause and skip while it plays").assertExists()
         rule.onNodeWithText("Memories").assertExists()
         rule.onNodeWithText("One of your album Memories a day; shuffle for another").assertExists()
+        rule.onNodeWithText("Inbox").assertExists()
+        rule.onNodeWithText("Pictures, songs playing nearby, links and text into your Inbox").assertExists()
     }
 
     @Test
@@ -75,9 +79,10 @@ class TipWidgetsSceneTest {
     fun should_nameTheWidgetsAsTheChineseListDoes_when_theAppUsesSimplifiedChinese() {
         show()
 
-        holdHomeScreen()
+        holdHomeScreen(widgets = "微件")
 
         rule.onNodeWithText("继续播放").assertExists()
         rule.onNodeWithText("Memories").assertExists()
+        rule.onNodeWithText("收件箱").assertExists()
     }
 }
