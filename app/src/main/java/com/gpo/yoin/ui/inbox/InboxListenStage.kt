@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -60,6 +61,11 @@ import com.gpo.yoin.ui.addpanel.StageWords
 import com.gpo.yoin.ui.addpanel.addPanelColors
 import com.gpo.yoin.ui.addpanel.mix
 import com.gpo.yoin.ui.addpanel.ramp
+import kotlin.math.max
+import kotlin.math.min
+
+private const val TitleContrast = 6f
+private const val LineContrast = 4.5f
 
 /*
  * 听歌识曲 in the "+" panel (Inbox v3): the key grows into the listening field; its icon goes to the middle and a slowly
@@ -75,13 +81,33 @@ internal fun listenColors(cover: Color, coverMix: Float): RecognizeColors {
     val dark = addPanelColors().dark
     val ink = if (dark) scheme.onPrimaryContainer else scheme.primary
     return RecognizeColors(
-        page = lerp(scheme.primaryContainer, cover, (if (dark) .4f else .36f) * coverMix),
+        page = listenPage(scheme.primaryContainer, cover, dark, coverMix),
         ink = lerp(ink, cover, (if (dark) .5f else .6f) * coverMix),
         cover = cover,
         mark = ink,
         halo = scheme.primaryContainer,
         glyph = if (dark) scheme.primaryContainer else scheme.onPrimary,
     )
+}
+
+private fun listenPage(ground: Color, cover: Color, dark: Boolean, coverMix: Float): Color = lerp(ground, cover, (if (dark) .4f else .36f) * coverMix)
+
+/** [this], as far towards black or white as it takes to be read on [ground] at [contrast]. */
+internal fun Color.readableOn(ground: Color, contrast: Float): Color {
+    val end = if (ground.contrastWith(Color.Black) >= ground.contrastWith(Color.White)) Color.Black else Color.White
+    var share = 0f
+    var ink = this
+    while (ink.contrastWith(ground) < contrast && share < 1f) {
+        share += .05f
+        ink = lerp(this, end, share.coerceAtMost(1f))
+    }
+    return ink
+}
+
+internal fun Color.contrastWith(other: Color): Float {
+    val a = luminance()
+    val b = other.luminance()
+    return (max(a, b) + .05f) / (min(a, b) + .05f)
 }
 
 /** The panel around the stage, a little of the found cover's colour in it. */
@@ -169,8 +195,9 @@ internal fun BoxScope.InboxListenStage(state: AddPanelState, recognize: InboxRec
                     title = hit.title,
                     visuals = visuals,
                     colors = colors,
-                    // Adding: the flight carries it from here.
-                    hidden = recognize is InboxRecognizeState.Adding,
+                    // The flight carries it from here; with none (no cover) it leaves with the panel.
+                    hidden = state.taken == hit.key,
+                    modifier = Modifier.graphicsLayer { alpha = ramp(.15f, .6f, grow.value) },
                     box = box,
                     fallback = {
                         Canvas(Modifier.fillMaxSize()) { drawCookie(cookie, this.size.minDimension * .29f, 0f, colors().mark) }
@@ -180,6 +207,14 @@ internal fun BoxScope.InboxListenStage(state: AddPanelState, recognize: InboxRec
             }
         }
         var last by remember { mutableStateOf("" to "") }
+        // The found cover's colour is in the ground, a dark one's too: the words are read on what it will be.
+        val scheme = MaterialTheme.colorScheme
+        val dark = addPanelColors().dark
+        val cover = colors().cover
+        val song = last.second.isNotEmpty()
+        val under = remember(scheme, dark, cover, song) { listenPage(scheme.primaryContainer, cover, dark, if (song) 1f else 0f) }
+        val ink = remember(scheme, under) { scheme.onPrimaryContainer.readableOn(under, TitleContrast) }
+        val quieter = remember(ink, under) { lerp(ink, under, .22f).readableOn(under, LineContrast) }
         if (hit != null) last = hit.title to hit.line else if (problem != null) last = problem to ""
         Column(
             Modifier
@@ -198,7 +233,7 @@ internal fun BoxScope.InboxListenStage(state: AddPanelState, recognize: InboxRec
                 Text(
                     last.first,
                     style = type.titleMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = ink,
                     textAlign = TextAlign.Center,
                     maxLines = if (last.second.isEmpty()) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
@@ -207,7 +242,7 @@ internal fun BoxScope.InboxListenStage(state: AddPanelState, recognize: InboxRec
                     Text(
                         last.second,
                         style = type.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .78f),
+                        color = quieter,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

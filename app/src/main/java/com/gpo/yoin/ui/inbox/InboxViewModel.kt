@@ -572,7 +572,7 @@ class InboxViewModel internal constructor(
         sightJob?.cancel()
         stopListening()
         // Dismissed mid-flight: the row shows its cover at once rather than waiting for a flight that won't come.
-        _landing.update { if (it != null && !it.landed) it.copy(landed = true) else it }
+        letLand()
         _sheet.value.shot?.takeUnless { it.image === saving }?.discard()
         _sheet.update {
             it.copy(open = false, leaving = false, recognize = InboxRecognizeState.Idle, quietHint = false, sight = InboxSight.None, shot = null)
@@ -593,6 +593,9 @@ class InboxViewModel internal constructor(
         if (_undo.value?.id == entryId) settleUndo()
         _landing.value = InboxLanding(entryId, hit)
     }
+
+    /** What was to fly in doesn't after all: its piece is simply there. */
+    private fun letLand() = _landing.update { if (it != null && !it.landed) it.copy(landed = true) else it }
 
     /** The sheet's work is done (a picture kept, a file in): it sinks, then [closeSheet] once it has gone. */
     private fun leaveSheet() = _sheet.update { if (it.open) it.copy(leaving = true) else it }
@@ -620,6 +623,7 @@ class InboxViewModel internal constructor(
      */
     fun pasteLink(text: String?, fromField: Boolean = false) {
         pasteJob?.cancel()
+        letLandLink()
         val pasted = text?.trim().orEmpty()
         if (pasted.isEmpty()) {
             _sheet.update { it.copy(pasteField = true, pasteProblem = InboxPasteProblem.ClipboardEmpty.takeUnless { fromField }) }
@@ -644,8 +648,10 @@ class InboxViewModel internal constructor(
                                 readText(shared.text)
                             }
                         }
-                        is ShareToInboxState.Kept -> _sheet.update {
-                            it.copy(mode = InboxSheetMode.Link, shared = shared, pasteField = false, pasteProblem = null)
+                        is ShareToInboxState.Kept -> {
+                            // New: its place on the wall is kept free from now on, and it comes there once, out of the panel.
+                            if (!shared.alreadyListed && _sheet.value.open) land(shared.entryId, shared.asHit())
+                            _sheet.update { it.copy(mode = InboxSheetMode.Link, shared = shared, pasteField = false, pasteProblem = null) }
                         }
                         is ShareToInboxState.Refused -> _sheet.update {
                             it.copy(pasteField = true, pasteProblem = pasteProblemOf(shared.reason))
@@ -754,9 +760,15 @@ class InboxViewModel internal constructor(
         searchInYoin(words.trim())
     }
 
+    /** The panel turns from a link it was showing to something else. */
+    private fun letLandLink() {
+        if (_sheet.value.mode == InboxSheetMode.Link && !_sheet.value.leaving) letLand()
+    }
+
     /** Back from the words' songs to the ways in, the words still in the field. */
     fun backToPick() {
         textJob?.cancel()
+        letLandLink()
         _sheet.update { it.copy(mode = InboxSheetMode.Pick, text = InboxTextState.Idle) }
     }
 

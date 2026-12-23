@@ -373,6 +373,37 @@ class InboxViewModelPasteTest {
     // ── text split into a song list (#yoin:#120) ──────────────────────────────────────────────────────────
 
     @Test
+    fun should_keepANewLinksPlaceFree_untilItFliesThere() = runTest {
+        val pipeline = MutableStateFlow<ShareToInboxState>(ShareToInboxState.Saving)
+        answer = { pipeline }
+        val vm = viewModel(backgroundScope)
+        vm.openSheet()
+        vm.pasteLink("https://open.spotify.com/playlist/x")
+        pipeline.value = kept(resolving = true)
+        advanceUntilIdle()
+        assertEquals("e1", vm.landing.value?.entryId)
+        assertFalse("nothing flies yet", vm.landing.value!!.landed || vm.sheet.value.leaving)
+
+        pipeline.value = kept(resolving = false)
+        advanceUntilIdle()
+        assertEquals("City Pop Essentials", vm.landing.value?.hit?.title)
+        vm.leaveWithLink()
+        assertTrue(vm.sheet.value.leaving)
+        assertFalse(vm.landing.value!!.landed)
+    }
+
+    @Test
+    fun should_leaveNoPlaceWaiting_when_somethingElseIsAskedAfterALink() = runTest {
+        answer = { MutableStateFlow(kept(resolving = false)) }
+        val vm = viewModel(backgroundScope)
+        vm.openSheet()
+        vm.pasteLink("https://open.spotify.com/playlist/x")
+        advanceUntilIdle()
+        vm.backToPick()
+        assertTrue(vm.landing.value!!.landed)
+    }
+
+    @Test
     fun should_showTheConfirmPage_when_thePastedTextIsASongList() = runTest {
         val vm = viewModel(backgroundScope)
         backgroundScope.launch { vm.sheet.collect {} }
