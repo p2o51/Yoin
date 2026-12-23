@@ -1,13 +1,11 @@
 package com.gpo.yoin.data.source.spotify
 
 import android.content.Intent
-import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import com.gpo.yoin.YoinApplication
 import java.util.concurrent.TimeUnit
@@ -18,24 +16,24 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 /**
- * Drives the Spotify PKCE OAuth flow.
+ * Drives the Spotify PKCE OAuth flow. Not exported: only Yoin starts a sign-in, and only Yoin gets its tokens. The
+ * browser lands on [SpotifyOAuthCallbackActivity], which passes the redirect of the sign-in in progress on to here.
  *
  * Lifecycle quirks to defend against:
  * - Redirect can arrive via [onNewIntent] (existing task) OR [onCreate] with
  *   a new `Intent` (fresh process after background kill, some OEMs). Both
  *   paths funnel through [handleIntent].
- * - Initiator state (PKCE verifier, state nonce) is persisted to
- *   [SharedPreferences] keyed on the `state` nonce. Intent extras are lost
- *   on process death; a file is the only reliable survivor.
+ * - Initiator state (PKCE verifier, state nonce) is persisted by
+ *   [SpotifyPendingSignIn]. Intent extras are lost on process death; a file
+ *   is the only reliable survivor.
  */
 class SpotifyOAuthActivity : ComponentActivity() {
     private val tag = "SpotifyOAuthActivity"
 
-    private val prefs: SharedPreferences by lazy {
-        applicationContext.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-    }
+    private val pending by lazy { SpotifyPendingSignIn(this) }
     private var launchedAuthorization = false
     private var leftForBrowser = false
+    private var exchangingCode = false
     private var terminalResultSent = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,7 +49,7 @@ class SpotifyOAuthActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (launchedAuthorization && leftForBrowser && !terminalResultSent && !isSpotifyCallback(intent?.data)) {
+        if (launchedAuthorization && leftForBrowser && !terminalResultSent && !SpotifyPendingSignIn.isCallback(intent?.data)) {
             finishCancelled()
         }
     }
@@ -66,7 +64,7 @@ class SpotifyOAuthActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?, isFreshLaunch: Boolean) {
         val data = intent?.data
         when {
-            isSpotifyCallback(data) -> processRedirect(data!!)
+            SpotifyPendingSignIn.isCallback(data) -> processRedirect(data!!)
             isFreshLaunch -> startAuthorization()
             // Config change / activity recreate: initiator state is in prefs,
             // nothing to do.
@@ -89,12 +87,7 @@ class SpotifyOAuthActivity : ComponentActivity() {
         }
         val pkce = SpotifyAuthService.generatePkce()
         val state = SpotifyAuthService.generateState()
-        prefs.edit {
-            putString(KEY_VERIFIER, pkce.verifier)
-            putString(KEY_STATE, state)
-            putString(KEY_CLIENT_ID, clientId)
-            putString(KEY_TARGET_PROFILE_ID, targetProfileId)
-        }
+        pending.start(SpotifyPendingSignIn.Request(pkce.verifier, clientId, targetProfileId), state)
         launchedAuthorization = true
         val authUrl = SpotifyAuthService(OkHttpClient())
             .buildAuthUrl(
@@ -114,39 +107,32 @@ class SpotifyOAuthActivity : ComponentActivity() {
         val hasCode = !data.getQueryParameter("code").isNullOrBlank()
         val hasError = data.getQueryParameter("error") != null
         Log.d(tag, "processRedirect: hasCode=$hasCode hasError=$hasError")
+        if (exchangingCode || terminalResultSent) return
+        // The callback activity checked this already; nothing is exchanged, and no error believed, without it.
+        val signIn = pending.request(data) ?: run {
+            finishWithFailure("Spotify redirect doesn't match this sign-in")
+            return
+        }
         val error = data.getQueryParameter("error")
         if (error != null) {
             finishWithFailure("Spotify auth error: $error")
             return
         }
         val code = data.getQueryParameter("code")
-        val returnedState = data.getQueryParameter("state")
-        val storedState = prefs.getString(KEY_STATE, null)
-        val storedVerifier = prefs.getString(KEY_VERIFIER, null)
-        val storedClientId = prefs.getString(KEY_CLIENT_ID, null)
-
-        if (code.isNullOrBlank() ||
-            returnedState == null ||
-            storedState == null ||
-            storedVerifier == null ||
-            storedClientId.isNullOrBlank()
-        ) {
+        if (code.isNullOrBlank()) {
             finishWithFailure("Spotify redirect missing required parameters")
             return
         }
-        if (returnedState != storedState) {
-            finishWithFailure("Spotify state nonce mismatch — possible replay")
-            return
-        }
 
+        exchangingCode = true
         lifecycleScope.launch {
             try {
                 val authService = SpotifyAuthService(buildHttpClient())
                 val token = withContext(Dispatchers.IO) {
                     authService.exchangeCode(
                         code = code,
-                        verifier = storedVerifier,
-                        clientId = storedClientId,
+                        verifier = signIn.verifier,
+                        clientId = signIn.clientId,
                     )
                 }
                 val me = withContext(Dispatchers.IO) {
@@ -168,7 +154,7 @@ class SpotifyOAuthActivity : ComponentActivity() {
                     displayName = me.displayName.orEmpty(),
                     userId = me.id,
                     avatarUrl = me.avatarUrl,
-                    clientId = storedClientId,
+                    clientId = signIn.clientId,
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -179,22 +165,9 @@ class SpotifyOAuthActivity : ComponentActivity() {
         }
     }
 
-    private fun clearStoredInitiatorState() {
-        prefs.edit {
-            remove(KEY_VERIFIER)
-            remove(KEY_STATE)
-            remove(KEY_CLIENT_ID)
-            remove(KEY_TARGET_PROFILE_ID)
-        }
-    }
-
     private fun currentTargetProfileId(): String? =
-        prefs.getString(KEY_TARGET_PROFILE_ID, null)
+        pending.targetProfileId
             ?: intent?.getStringExtra(SpotifyOAuthContract.EXTRA_TARGET_PROFILE_ID)
-
-    private fun isSpotifyCallback(data: Uri?): Boolean =
-        data?.scheme == SpotifyAuthConfig.REDIRECT_SCHEME &&
-            data.host == SpotifyAuthConfig.REDIRECT_HOST
 
     private fun finishWithSuccess(
         accessToken: String,
@@ -222,7 +195,7 @@ class SpotifyOAuthActivity : ComponentActivity() {
             tag,
             "finishWithSuccess: targetProfileId=$targetProfileId scopes=${scopes.joinToString(",")}",
         )
-        clearStoredInitiatorState()
+        pending.clear()
         terminalResultSent = true
         setResult(RESULT_OK, result)
         finish()
@@ -238,7 +211,7 @@ class SpotifyOAuthActivity : ComponentActivity() {
             tag,
             "finishWithFailure: targetProfileId=$targetProfileId message=$message",
         )
-        clearStoredInitiatorState()
+        pending.clear()
         terminalResultSent = true
         setResult(RESULT_OK, result)
         finish()
@@ -250,7 +223,7 @@ class SpotifyOAuthActivity : ComponentActivity() {
             tag,
             "finishCancelled: targetProfileId=$targetProfileId",
         )
-        clearStoredInitiatorState()
+        pending.clear()
         terminalResultSent = true
         setResult(RESULT_CANCELED)
         finish()
@@ -260,12 +233,4 @@ class SpotifyOAuthActivity : ComponentActivity() {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
-
-    companion object {
-        private const val PREFS_NAME = "yoin_spotify_oauth"
-        private const val KEY_VERIFIER = "pkce_verifier"
-        private const val KEY_STATE = "state_nonce"
-        private const val KEY_CLIENT_ID = "client_id_snapshot"
-        private const val KEY_TARGET_PROFILE_ID = "target_profile_id"
-    }
 }

@@ -30,6 +30,40 @@ private class RowName(raw: String?) {
 fun SearchQuery.holds(vararg fields: String?): Boolean =
     !isBlank && names(fields).let { names -> names.any { locate(it.value.text, words) >= 0 } || holdsWords(names) }
 
+/**
+ * What to light of this in a row showing [fields], for each of them: the whole query where one of them has it as typed,
+ * else every word typed where it is met ("blinding lights weeknd": two in the title, one in the artist).
+ */
+fun SearchQuery.marks(vararg fields: String?): List<List<IntRange>> {
+    if (isBlank) return fields.map { emptyList() }
+    val whole = fields.map { match(it).originalRange }
+    if (whole.any { !it.isEmpty() }) return whole.map { range -> listOf(range).filterNot(IntRange::isEmpty) }
+    val names = names(fields)
+    val pieces = wordList.flatMap { word ->
+        val cut = if (names.any { holdsWord(it.value.text, word) }) -1 else twoNamesCut(word, names)
+        if (cut < 0) listOf(word) else listOf(word.substring(0, cut), word.substring(cut))
+    }
+    return fields.map { field -> if (field.isNullOrBlank()) emptyList() else wordMarks(FoldedText.of(field), pieces) }
+}
+
+/** Where [words] are in [field], best place each; words with nothing but spaces or marks between them are one. */
+private fun wordMarks(field: FoldedText, words: List<String>): List<IntRange> {
+    val text = field.text
+    val met = words.filter { holdsWord(text, it) }
+        .map { word -> locate(text, word).let { it to it + word.length } }
+        .sortedBy { it.first }
+    val joined = mutableListOf<Pair<Int, Int>>()
+    met.forEach { (start, end) ->
+        val last = joined.lastOrNull()
+        if (last != null && (start <= last.second || (last.second until start).none { isWordChar(text[it]) })) {
+            joined[joined.lastIndex] = last.first to maxOf(last.second, end)
+        } else {
+            joined += start to end
+        }
+    }
+    return joined.map { (start, end) -> field.originalRange(start, end) }
+}
+
 /** How well this met a row called [name], with [context] (its artist, album, owner) around it. */
 fun SearchQuery.scoreRow(name: String?, vararg context: String?): SearchScore {
     if (isBlank) return SearchScore.None
@@ -87,25 +121,28 @@ private fun canPart(left: String, right: String): Boolean =
     left.length >= 2 && right.length >= 2 && (isUnspaced(left.last()) || isUnspaced(right.first()))
 
 private fun SearchQuery.holdsWords(names: List<Lazy<RowName>>): Boolean = wordList.all { word ->
-    names.any { holdsWord(it.value.text, word) } || isTwoNames(word, names)
+    names.any { holdsWord(it.value.text, word) } || twoNamesCut(word, names) >= 0
 }
 
-/** An unspaced word that is two names run together ("周杰伦七里香"): two characters or more of each, in different fields. */
-private fun isTwoNames(word: String, names: List<Lazy<RowName>>): Boolean {
-    if (names.size < 2 || word.length < 4 || word.none(::isUnspaced)) return false
-    return (2..word.length - 2).any { cut ->
-        if (word[cut].category == CharCategory.NON_SPACING_MARK) return@any false
+/**
+ * Where an unspaced word that is two names run together ("周杰伦七里香") parts: two characters or more of each, in
+ * different fields; -1 when it isn't.
+ */
+private fun twoNamesCut(word: String, names: List<Lazy<RowName>>): Int {
+    if (names.size < 2 || word.length < 4 || word.none(::isUnspaced)) return -1
+    return (2..word.length - 2).firstOrNull { cut ->
+        if (word[cut].category == CharCategory.NON_SPACING_MARK) return@firstOrNull false
         val head = word.substring(0, cut)
         val tail = word.substring(cut)
         names.any { a -> holdsWord(a.value.text, head) && names.any { b -> b !== a && holdsWord(b.value.text, tail) } }
-    }
+    } ?: -1
 }
 
 /** Whether [word] is in [text]: where a word starts, or anywhere for a longer word or an unspaced script. */
 private fun holdsWord(text: String, word: String): Boolean {
     if (word.isEmpty()) return false
     val at = locate(text, word)
-    return at >= 0 && (at == 0 || word.length > SHORT_WORD || isUnspaced(word[0]) || isUnspaced(text[at - 1]) || text[at - 1] == ' ')
+    return at >= 0 && (at == 0 || word.length > SHORT_WORD || isUnspaced(word[0]) || isUnspaced(text[at - 1]) || !isWordChar(text[at - 1]))
 }
 
 /** Scripts written without spaces between words: Thai and Lao, and everything from the CJK blocks up. */
