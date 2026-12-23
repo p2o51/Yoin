@@ -95,7 +95,7 @@ class StageBackArrowTest {
                     StageTopBar(
                         state = playing(),
                         stageMode = NowPlayingStageMode.Expanded,
-                        detailProgress = 1f,
+                        detailProgress = { 1f },
                         dismissFraction = { 0f },
                         onBack = { backs.intValue++ },
                         onAlbumClick = {},
@@ -137,7 +137,7 @@ class StageBackArrowTest {
                     StageTopBar(
                         state = playing(),
                         stageMode = NowPlayingStageMode.Compact,
-                        detailProgress = 0f,
+                        detailProgress = { 0f },
                         dismissFraction = { 0f },
                         onBack = {},
                         onAlbumClick = {},

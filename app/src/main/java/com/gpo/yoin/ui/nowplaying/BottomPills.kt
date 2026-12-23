@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -90,7 +91,9 @@ internal fun BottomPills(
         val queueLabel = stringResource(R.string.np_pill_queue)
         val devicesLabel = playingOn ?: stringResource(R.string.np_pill_devices)
         val writeLabel = stringResource(R.string.np_pill_write)
-        BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        // Only the width decides here. The height is capped so that a slot changing its height around the pills
+        // (every frame of the stage reshape) doesn't compose them again.
+        BoxWithConstraints(modifier = modifier.fillMaxWidth().heightIn(max = BottomPillsMaxHeight)) {
             val layout = rememberBottomPillsLayout(
                 maxWidth = maxWidth,
                 pillHeight = pillHeight,
@@ -276,6 +279,9 @@ private val TopBarDeviceNameMax = 96.dp
 
 /** The pills' height. */
 private val BottomPillHeight = 44.dp
+
+/** The pills with their 48dp touch targets. */
+private val BottomPillsMaxHeight = 48.dp
 
 @Composable
 private fun rememberBottomPillsLayout(
