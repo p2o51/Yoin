@@ -221,9 +221,9 @@ struct PlaylistRestoreSheet: View {
                 }
                 SummaryBar(summary: summary, scheme: s)
                 HStack(spacing: 8) {
-                    filterChip(.all, "All", rows.count)
-                    filterChip(.toCheck, "To check", Int(summary.toCheck))
-                    filterChip(.notFound, "Not found", Int(summary.notFound))
+                    filterChip(.all, String(localized: "All"), rows.count)
+                    filterChip(.toCheck, String(localized: "To check"), Int(summary.toCheck))
+                    filterChip(.notFound, String(localized: "Not found"), Int(summary.notFound))
                 }
             }
             .padding(.horizontal, 24)
@@ -330,8 +330,8 @@ struct PlaylistRestoreSheet: View {
                 .opacity(notFound ? 0.6 : 1)
                 Spacer(minLength: 8)
                 switch row.status {
-                case .uncertain: pill("To check", s.tertiaryContainer, s.onTertiaryContainer)
-                case .picked: pill("Picked", s.secondaryContainer, s.onSecondaryContainer)
+                case .uncertain: pill(String(localized: "To check"), s.tertiaryContainer, s.onTertiaryContainer)
+                case .picked: pill(String(localized: "Picked"), s.secondaryContainer, s.onSecondaryContainer)
                 case .notfound:
                     Button { model.openSearch(row.position, query: Self.query(track)) } label: {
                         HStack(spacing: 6) {
@@ -464,9 +464,9 @@ struct PlaylistRestoreSheet: View {
                     .multilineTextAlignment(.center)
             }
             HStack(spacing: 10) {
-                countTile(Int(record.added), "Added", s.primaryContainer, s.onPrimaryContainer)
-                countTile(Int(record.skipped), "Skipped", s.surfaceContainerHigh, s.onSurface)
-                countTile(Int(record.notFound), "Not found", s.surfaceContainerHigh, s.onSurface)
+                countTile(Int(record.added), String(localized: "Added"), s.primaryContainer, s.onPrimaryContainer)
+                countTile(Int(record.skipped), String(localized: "Skipped"), s.surfaceContainerHigh, s.onSurface)
+                countTile(Int(record.notFound), String(localized: "Not found"), s.surfaceContainerHigh, s.onSurface)
             }
             Button {
                 model.sheetClosed()
@@ -562,10 +562,10 @@ private struct SummaryBar: View {
 
     var body: some View {
         let parts: [(Int, Color, String)] = [
-            (Int(summary.matched), scheme.primary, "Matched"),
-            (Int(summary.picked), scheme.secondary, "Picked"),
-            (Int(summary.toCheck), scheme.tertiary, "To check"),
-            (Int(summary.notFound), scheme.outlineVariant, "Not found"),
+            (Int(summary.matched), scheme.primary, String(localized: "Matched")),
+            (Int(summary.picked), scheme.secondary, String(localized: "Picked")),
+            (Int(summary.toCheck), scheme.tertiary, String(localized: "To check")),
+            (Int(summary.notFound), scheme.outlineVariant, String(localized: "Not found")),
         ]
         let total = max(1, parts.map(\.0).reduce(0, +))
         VStack(alignment: .leading, spacing: 8) {

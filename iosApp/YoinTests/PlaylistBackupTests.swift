@@ -654,6 +654,27 @@ final class PlaylistBackupTests: XCTestCase {
         XCTAssertEqual(BackupTexts.serviceDate("2024-03-01T10:00:00.500Z"), 1_709_287_200_500)
         XCTAssertEqual(BackupTexts.serviceDate("2024-03-01"), 1_709_251_200_000)
         XCTAssertNil(BackupTexts.serviceDate("soon"))
+    }
+
+    /// The words of a backup, a restore, cloud sync and a refused sign-in come from the string table: in a Chinese
+    /// interface (`-testLanguage zh-Hans`) none is left in English.
+    @MainActor
+    func test_should_sayItInTheAppsLanguage_not_inEnglish() {
+        XCTAssertEqual(BackupTexts.songs(1), loc("1 song"))
+        XCTAssertEqual(BackupTexts.songs(12), loc("\(12) songs"))
+        XCTAssertEqual(PlaylistBackups.backedUp(12, of: 12), loc("Backed up \(12) songs"))
+        XCTAssertEqual(PlaylistBackups.backedUp(10, of: 12), loc("Backed up \(10) of \(12) songs"))
+        let lines = [BackupTexts.songs(1), BackupTexts.songs(12), BackupTexts.reason(.localfile), BackupTexts.reason(.episode),
+                     BackupTexts.reason(.video), BackupTexts.reason(.unavailable), PlaylistBackups.backedUp(1, of: 1),
+                     PlaylistBackups.backedUp(12, of: 12), PlaylistBackups.backedUp(10, of: 12), PlaylistBackups.backedUp(0, of: 1),
+                     CloudSyncTexts.relative(Int64(Date().timeIntervalSince1970 * 1000)), CloudSyncTexts.synced(0),
+                     CloudSyncTexts.lastSynced(0), CloudSyncTexts.notesRemoved(1), CloudSyncTexts.notesRemoved(5)]
+        guard Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true else { return }
+        for line in lines { XCTAssertNil(line.range(of: "[a-z]{3,}", options: .regularExpression), line) }
+        for key in ["Playlist created", "Backed up since", "Last backup", "Last change", "To check", "Picked", "Not found",
+                    "Skipped", "Matched", "All", "Added", "Wrong username or password", "Server error"] {
+            XCTAssertNotEqual(Bundle.main.localizedString(forKey: key, value: nil, table: nil), key)
+        }
         let a = BackupTrack(title: "A", artists: [], album: nil, durationSec: nil, isrc: nil, sourceTrackId: "x:1")
         let b = BackupTrack(title: "B", artists: [], album: nil, durationSec: nil, isrc: nil, sourceTrackId: "x:2")
         let c = BackupTrack(title: "C", artists: [], album: nil, durationSec: nil, isrc: nil, sourceTrackId: "x:3")
