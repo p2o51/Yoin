@@ -253,7 +253,7 @@ internal class LibrarySearchCoordinator(
             searchError = null,
             searchUnresolvedUrl = null,
         ).withSearchFilters(searchCapabilities())
-        searchRequestFlow.value = searchRequest(current.searchQuery, effectiveScope)
+        searchRequestFlow.value = searchRequest(current.searchQuery, effectiveScope, attempt = nextSearchAttempt())
     }
 
     /** Narrows displayed search results to [filter] when offered in the active scope. */
@@ -269,6 +269,10 @@ internal class LibrarySearchCoordinator(
             ?.let(::normaliseSearchScope)
             ?: LibrarySearchScope.CurrentLibrary
         if (activeSearchMatchHint?.query != query) activeSearchMatchHint = null
+        val before = uiState.value as? LibraryUiState.Content
+        val typed = before != null && before.searchQuery != query
+        // Typed back to the words the rows on show answer: nothing to wait for.
+        val answered = before?.searchResults != null && before.searchResultsQuery == query
         updateContent {
             if (searchQuery == query) {
                 this
@@ -278,18 +282,18 @@ internal class LibrarySearchCoordinator(
                     searchResults = searchResults.takeIf { query.isNotBlank() },
                     // A new search starts from an empty page, not from the last one's notes.
                     searchMemories = if (query.isBlank()) MemorySearchMatches.Empty else searchMemories,
-                    isSearching = if (query.isBlank()) false else isSearching,
+                    isSearching = query.isNotBlank() && !answered,
                     searchError = null,
                     searchLinkRewrite = null,
-                    searchPinnedBest = null,
-                    searchPinnedRelevantKeys = emptySet(),
                     searchUnresolvedUrl = if (query.isNotBlank()) null else searchUnresolvedUrl,
                 )
             }
         }
         val currentRequest = searchRequestFlow.value
-        if (currentRequest.query == query && currentRequest.scope == scope) return
-        searchRequestFlow.value = searchRequest(query, scope)
+        if (!typed && currentRequest.query == query && currentRequest.scope == scope) return
+        // Unanswered words are asked again even if they were the last ones asked: cleared and retyped, or edited
+        // and restored after a failure, before the typing pause is over.
+        searchRequestFlow.value = searchRequest(query, scope, attempt = if (answered) 0 else nextSearchAttempt())
     }
 
     /**
@@ -887,11 +891,12 @@ internal class LibrarySearchCoordinator(
                         canSearchAppleMusicCatalog = canSearchAppleMusicCatalog,
                         searchScope = nextScope,
                         searchResults = current.searchResults.takeUnless { scopeChanged },
-                        isSearching = if (scopeChanged) false else current.isSearching,
+                        isSearching = if (scopeChanged) current.searchQuery.isNotBlank() else current.isSearching,
                         searchError = current.searchError.takeUnless { scopeChanged },
                     ).withSearchFilters(capabilities)
                     if (current.searchQuery.isNotBlank() && scopeChanged) {
-                        searchRequestFlow.value = searchRequest(current.searchQuery, nextScope)
+                        searchRequestFlow.value =
+                            searchRequest(current.searchQuery, nextScope, attempt = nextSearchAttempt())
                     }
                 }
         }
@@ -917,6 +922,12 @@ internal class LibrarySearchCoordinator(
                 }
             }
         }
+    }
+
+    /** A number no request had: the same words and scope are searched again. */
+    private fun nextSearchAttempt(): Int {
+        searchAttemptCounter += 1
+        return searchAttemptCounter
     }
 
     private fun nextSearchFocusRequestId(): Long {
