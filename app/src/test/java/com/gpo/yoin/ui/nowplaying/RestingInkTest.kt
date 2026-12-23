@@ -1,20 +1,29 @@
+@file:OptIn(InternalComposeTracingApi::class)
+
 package com.gpo.yoin.ui.nowplaying
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ColorScheme
+import androidx.compose.runtime.Composer
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.CompositionTracer
+import androidx.compose.runtime.InternalComposeTracingApi
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.nowplaying.focusink.Rgb
@@ -22,6 +31,7 @@ import com.gpo.yoin.ui.nowplaying.focusink.argbToRgb
 import com.gpo.yoin.ui.theme.ExpressiveColorSchemeFactory
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.abs
+import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -131,15 +141,147 @@ class RestingInkTest {
             assertEquals("${w}x$h", -1, side)
             val row = room.behind(IntRect(20, 20, 32, 22))
             val middle = listOf(DoubleArray(3) { c -> row.sumOf { it[c] } / row.size })
-            fun shown(fade: Float) = restingFadedLine(quiet, row, side, fade).let {
+            fun shown(fade: Float) = restingFadedLine(quiet, room.behind(lyricCells), row, side, fade).let {
                 worstContrast(argbToRgb(it.color.toArgb()), middle, it.alpha.toDouble())
             }
-            assertEquals(3.2, shown(0.62f), 0.05)
-            assertEquals(2.55, shown(0.5f), 0.05)
-            assertEquals(2.0, shown(0.4f), 0.05)
+            // (never under a dark cover's, and over it by no more than a step of the ink)
+            assertTrue("${shown(0.62f)}", shown(0.62f) in 3.15..3.6)
+            assertTrue("${shown(0.5f)}", shown(0.5f) in 2.5..2.85)
+            assertTrue("${shown(0.4f)}", shown(0.4f) in 1.95..2.35)
             val sung = worstContrast(argbToRgb(restingCurrentLine(current, row, side).toArgb()), row)
             assertTrue("${w}x$h: $sung", sung >= 4.45)
         }
+    }
+
+    /** The top row's place: over the lyrics' column alone in the dense form (with the tabs in it), else the whole width. */
+    private fun RestingRoom.bar() = if (height < 480) IntRect(19, 1, 48, 6) else IntRect(1, 1, 47, 4)
+
+    private fun barShift(room: RestingRoom, side: Int) =
+        restingRoomShift(title, quiet, current, room.behind(room.bar()), side, RestingLargeContrast)
+
+    @Test
+    fun should_leaveTheTopRowAlone_when_theCoverIsDark() {
+        for ((w, h) in wide) for (cover in listOf(0xFF000000.toInt(), 0xFF1B1F2A.toInt(), 0xFF3A2430.toInt())) {
+            assertEquals("${w}x$h", RoomShift(), barShift(room(cover, w, h), side = 0))
+        }
+    }
+
+    @Test
+    fun should_takeTheWholeTopRowToTheLyricsSide_when_theRoomIsPale() {
+        for ((w, h) in wide) {
+            val room = room(0xFFFFFFFF.toInt(), w, h)
+            val ground = room.behind(room.bar())
+            val shift = barShift(room, side = -1)
+            assertTrue("$shift", shift.strong < 0f && shift.quiet < 0f && shift.accent < 0f)
+            val chosen = shifted(title, shift.strong)
+            assertTrue("name", worstContrast(chosen, ground) >= RestingTextContrast)
+            assertTrue("label", worstContrast(shifted(quiet, shift.quiet), ground) >= RestingTextContrast - 0.02)
+            if (h < 480) assertTrue("tabs", worstContrast(chosen, ground, shift.rest.toDouble()) >= RestingTextContrast - 0.02)
+        }
+    }
+
+    @Test
+    fun should_keepTheChosenTabAheadOfTheOthers_when_theRowTurns() {
+        for ((w, h) in wide) for (cover in Covers) {
+            val room = room(cover, w, h)
+            val ground = room.behind(room.bar())
+            val shift = barShift(room, restingLyricSide(quiet, room.behind(lyricCells), room.behind(leadCells)))
+            if (shift.turned == 0f) continue
+            val chosen = shifted(title, shift.strong)
+            val lead = worstContrast(chosen, ground) / worstContrast(chosen, ground, shift.rest.toDouble())
+            assertTrue("${w}x$h ${cover.toUInt().toString(16)}: $lead", lead >= 1.45)
+        }
+    }
+
+    @Test
+    fun should_turnAwayFromTheLyricsSide_when_itCannotBeReadThere() {
+        val shift = restingRoomShift(title, quiet, current, grey(0.30), lyricSide = -1, quietReads = RestingTextContrast)
+        assertTrue("$shift", shift.strong >= 0f && shift.quiet >= 0f)
+    }
+
+    /** A list slowly scrolled by a finger: rows composed again on the way (YOI-160's tracer). */
+    private fun rowsRecomposedWhileScrolling(cover: Int): Pair<Int, Int> {
+        var rows = 0
+        var tracing = false
+        Composer.setTracer(
+            object : CompositionTracer {
+                override fun isTraceInProgress() = tracing
+
+                override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) {
+                    if (".LyricRow " in info) rows++
+                }
+
+                override fun traceEventEnd() = Unit
+            },
+        )
+        val host = RestingInkHost()
+        host.room = room(cover, 1280, 800)
+        var placed: InkSpot? = null
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            YoinTheme {
+                CompositionLocalProvider(LocalRestingInk provides host) {
+                    val column = rememberInkSpot()
+                    placed = column
+                    Box(Modifier.fillMaxSize().restingInkBox(host).inkSpot(column, host)) {
+                        RestingInkRegion(column = column, spot = column) {
+                            LyricsFullscreenPane(
+                                lyrics = List(60) { LyricLine(startMs = it * 4_000L, text = "Line number $it") },
+                                positionMs = { 9_000L },
+                                loading = false,
+                                showTranslation = false,
+                                autoScrollEnabled = false,
+                                recenterRequestKey = 0,
+                                onUserScroll = {},
+                                onSeekToMs = {},
+                                modifier = Modifier.testTag("lyrics"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        fun frame() {
+            rule.waitForIdle()
+            rule.mainClock.advanceTimeByFrame()
+        }
+        repeat(180) { frame() }
+        assertTrue("the list has its place", placed?.cells != null)
+        // Half a row a second or so: every line crosses cell after cell, no new one comes near the current.
+        val lyrics = rule.onNodeWithTag("lyrics")
+        lyrics.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -viewConfiguration.touchSlop - 1f))
+        }
+        repeat(60) { frame() }
+        rows = 0
+        tracing = true
+        val frames = 60
+        repeat(frames) {
+            lyrics.performTouchInput { moveBy(Offset(0f, -2f)) }
+            frame()
+        }
+        tracing = false
+        lyrics.performTouchInput { up() }
+        return rows to frames
+    }
+
+    @After
+    fun stopTracing() = Composer.setTracer(null)
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-night-mdpi")
+    fun should_composeNoRowForItsInk_when_scrolledOverAnOrdinaryRoom() {
+        val (rows, _) = rowsRecomposedWhileScrolling(0xFF1B1F2A.toInt())
+        assertTrue("$rows rows", rows <= NewRows)
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-night-mdpi")
+    fun should_composeARowOnlyWhenItsInkChanges_when_scrolledOverAPaleRoom() {
+        val (rows, frames) = rowsRecomposedWhileScrolling(0xFFFFFFFF.toInt())
+        // (each of the 14 rows on screen takes a step or two, and the current line glides through its own)
+        assertTrue("$rows rows in $frames frames", rows <= NewRows + 30)
     }
 
     @Test
@@ -214,6 +356,9 @@ class RestingInkTest {
     }
 
     private companion object {
+        /** Rows entering the list on that way, composed once each. */
+        const val NewRows = 6
+
         val Covers = intArrayOf(
             0xFFFFFFFF.toInt(), 0xFFF3E3CF.toInt(), 0xFFC9DCE8.toInt(), 0xFF808080.toInt(), 0xFF1B1F2A.toInt(),
             0xFFFF7A00.toInt(), 0xFFFFEB3B.toInt(), 0xFF00E676.toInt(), 0xFF2979FF.toInt(), 0xFFE0115F.toInt(),

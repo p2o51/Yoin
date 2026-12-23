@@ -3,6 +3,7 @@ package com.gpo.yoin.ui.nowplaying
 import androidx.compose.animation.core.Animatable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -16,6 +17,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -46,7 +48,9 @@ import kotlin.math.min
  *  - text that doesn't is taken toward white, or where white can't reach it either toward black, by the least that
  *    reads ([restingShift]), keeping its hue on the way;
  *  - the lyric list turns as one ([restingLyricSide]), and only in a pale room: there each line gets the contrast
- *    its place in the distance fade has on a dark cover, and the current line stays well above it.
+ *    its place in the distance fade has on a dark cover, and the current line stays well above it;
+ *  - the top row, and the About / Note pages that share the lyrics' column, turn as one too, to the lyrics' side
+ *    ([restingRoomShift]).
  *
  * Light theme needs none of it: its room never leaves the scheme's own light tones.
  */
@@ -57,8 +61,11 @@ internal const val RestingTextContrast = 4.5
 /** The title and the current line's neighbours: large type. */
 internal const val RestingLargeContrast = 3.0
 
-/** The current lyric line, over what its neighbours have. */
+/** The current lyric line, over what its neighbours have; the chosen tab, over what the others have. */
 private const val CurrentLineLead = 1.5
+
+/** A lyric line's ink moves in steps of this much: scrolling over the room it changes a few times on its way, not at every cell. */
+private const val InkStep = 1f / 16f
 
 /** Under this, a neighbour of the current line has lost its fade's own contrast (2.5 and up on a dark cover): a pale room. */
 private const val PaleRoomContrast = 2.2
@@ -192,24 +199,89 @@ private fun strengthFor(ink: Rgb, ground: List<Rgb>, target: Double): Double {
     return hi
 }
 
-internal fun restingFadedLine(line: Rgb, ground: List<Rgb>, side: Int, fade: Float): FadedInk {
-    // One ink for every line (the neighbours' own reach), the fade in its strength, as ever.
-    val shift = if (side > 0 && worstContrast(line, ground) >= RestingLargeContrast) {
+/** A line over [ground] in the list over [list]; [held] is the strength it is set at now, kept while it still does. */
+internal fun restingFadedLine(
+    line: Rgb,
+    list: List<Rgb>,
+    ground: List<Rgb>,
+    side: Int,
+    fade: Float,
+    held: Float = 0f,
+): FadedInk {
+    // One ink for the whole list (what its neighbours need), the fade in its strength, as ever: a line scrolling
+    // over the room is only set stronger or weaker.
+    val shift = if (side > 0 && worstContrast(line, list) >= RestingLargeContrast) {
         0f
     } else {
-        shiftToward(line, ground, RestingLargeContrast, side)
+        shiftToward(line, list, RestingLargeContrast, side)
     }
     val ink = shifted(line, shift)
-    val target = fadeContrast(fade)
     // (over the line as a whole, as a fade is seen; not its poorest corner)
-    return FadedInk(Color(ink.toArgb()), strengthFor(ink, listOf(meanOf(ground)), target).toFloat())
+    val strength = strengthFor(ink, listOf(meanOf(ground)), fadeContrast(fade)).toFloat()
+    return FadedInk(Color(ink.toArgb()), if (strength in held - 1.5f * InkStep..held) held else stepped(strength))
+}
+
+/** [amount] in whole [InkStep]s, never less of it. */
+private fun stepped(amount: Float): Float {
+    val steps = ceil(abs(amount) / InkStep - 0.001f) * InkStep
+    return min(1f, steps) * if (amount < 0f) -1 else 1
 }
 
 /** The line being sung, in a pale room. */
 internal fun restingCurrentLine(line: Rgb, ground: List<Rgb>, side: Int): Color {
     val target = RestingLargeContrast * CurrentLineLead
     if (side > 0 && worstContrast(line, ground) >= target) return Color(line.toArgb())
-    return Color(shifted(line, shiftToward(line, ground, target, side)).toArgb())
+    return Color(shifted(line, stepped(shiftToward(line, ground, target, side))).toArgb())
+}
+
+/**
+ * How far a region's inks go together (a [shifted] each; all 0: they stay as they are). [rest] is how strong what
+ * isn't chosen has to be set in the strong ink; [turned] is 1 where the region has turned at all.
+ */
+internal data class RoomShift(
+    val strong: Float = 0f,
+    val quiet: Float = 0f,
+    val accent: Float = 0f,
+    val rest: Float = 0f,
+    val turned: Float = 0f,
+)
+
+/**
+ * The top row's or a page's inks over [ground], all taken to one side: the lyrics' ([lyricSide]) where their room
+ * is pale, unless that side can't be read here and the other can. Where the lyrics stay as they are, so do these,
+ * as long as [strong] reads as text and [quiet] at [quietReads] (the top row's quiet ink is an arrow, not text).
+ */
+internal fun restingRoomShift(
+    strong: Rgb,
+    quiet: Rgb,
+    accent: Rgb,
+    ground: List<Rgb>,
+    lyricSide: Int,
+    quietReads: Double,
+): RoomShift {
+    val reads = worstContrast(strong, ground) >= RestingTextContrast && worstContrast(quiet, ground) >= quietReads
+    if (lyricSide == 0 && reads) return RoomShift()
+    val white = worstContrast(White, ground)
+    val black = worstContrast(Black, ground)
+    val best = if (white >= RestingTextContrast || white >= black) 1 else -1
+    val side = when {
+        lyricSide == 0 -> best
+        (if (lyricSide > 0) white else black) >= RestingTextContrast -> lyricSide
+        else -> best
+    }
+    fun toward(ink: Rgb, target: Double) =
+        if (side > 0 && worstContrast(ink, ground) >= target) 0f else shiftToward(ink, ground, target, side)
+    val strongShift = toward(strong, RestingTextContrast * CurrentLineLead)
+    val chosen = shifted(strong, strongShift)
+    // The chosen tab keeps its lead even where the room leaves little to share.
+    val others = min(RestingTextContrast, worstContrast(chosen, ground) / CurrentLineLead)
+    return RoomShift(
+        strong = strongShift,
+        quiet = toward(quiet, RestingTextContrast),
+        accent = toward(accent, RestingTextContrast),
+        rest = strengthFor(chosen, ground, others).toFloat(),
+        turned = 1f,
+    )
 }
 
 private val White: Rgb = doubleArrayOf(1.0, 1.0, 1.0)
@@ -332,45 +404,112 @@ internal fun rememberRestingTitle(artistSpot: InkSpot, title: Color, artist: Col
 
 /** The shift alone rides the effects spring: unshifted text is [base] itself, changing as it always did. */
 @Composable
-private fun rememberShifted(base: Color, shift: Float?): Color {
-    val shown = remember { Animatable(shift ?: 0f) }
-    val placed = remember { booleanArrayOf(shift != null) }
+private fun rememberShifted(base: Color, shift: Float?): Color = base.shiftedBy(rememberSettled(shift))
+
+private fun Color.shiftedBy(shift: Float): Color =
+    if (shift == 0f) this else Color(shifted(argbToRgb(toArgb()), shift).toArgb())
+
+/** [target] on the effects spring; 0 while it isn't known. */
+@Composable
+private fun rememberSettled(target: Float?): Float {
+    val shown = remember { Animatable(target ?: 0f) }
+    val placed = remember { booleanArrayOf(target != null) }
     val spec = YoinMotion.defaultEffectsSpec<Float>()
-    LaunchedEffect(shift) {
-        val to = shift ?: 0f
+    LaunchedEffect(target) {
+        val to = target ?: 0f
         // The first place it is given is where it starts, not a change to show.
-        if (!placed[0] && shift != null) shown.snapTo(to) else if (shown.value != to) shown.animateTo(to, spec)
-        if (shift != null) placed[0] = true
+        if (!placed[0] && target != null) shown.snapTo(to) else if (shown.value != to) shown.animateTo(to, spec)
+        if (target != null) placed[0] = true
     }
-    val s = shown.value
-    return if (s == 0f) base else Color(shifted(argbToRgb(base.toArgb()), s).toArgb())
+    return shown.value
 }
 
-/** The lyric list over the room: the side its lines are taken to (0: as they always were) and what lies behind it. */
-internal class LyricRoom(val side: Int, val ground: List<Rgb>)
+/** The lyrics' column over the room: where it is, and the side its lines are taken to (0: as they always were). */
+internal data class LyricRoom(val side: Int, val column: InkSpot)
 
-/** The [LyricRoom] of the list around these rows; null where the lines aren't the resting player's. */
+/** The [LyricRoom] these rows stand in; null where the lines aren't the resting two-column player's. */
 internal val LocalLyricRoom = compositionLocalOf<LyricRoom?> { null }
 
-/** A list that stays as it always was. */
-private val PlainLyrics = LyricRoom(side = 0, ground = emptyList())
-
 @Composable
-internal fun rememberLyricRoom(list: InkSpot, line: Color): LyricRoom {
+private fun rememberLyricRoom(column: InkSpot, line: Color): LyricRoom {
     val host = LocalRestingInk.current
-    val lyrics by remember(host, list, line) {
+    val side by remember(host, column, line) {
         val ink = argbToRgb(line.toArgb())
         derivedStateOf {
-            val room = host?.room ?: return@derivedStateOf PlainLyrics
-            val cells = list.cells ?: return@derivedStateOf PlainLyrics
-            val ground = room.behind(cells)
+            val room = host?.room ?: return@derivedStateOf 0
+            val cells = column.cells ?: return@derivedStateOf 0
             val lead = room.behind(cells.copy(bottom = cells.top + (cells.bottom - cells.top + 1) / 2))
-            val side = restingLyricSide(ink, ground, lead)
-            if (side == 0) PlainLyrics else LyricRoom(side, ground)
+            restingLyricSide(ink, room.behind(cells), lead)
         }
     }
-    return lyrics
+    return remember(side, column) { LyricRoom(side, column) }
 }
+
+/** A region's inks: the scheme's own, or as far from them as the room asks ([restingRoomShift]). */
+internal class RoomInk(
+    /** onSurface: names, the chosen tab, icons, a page's words. */
+    val strong: Color,
+    /** onSurfaceVariant: the back arrow, small labels. */
+    val quiet: Color,
+    /** primary: headings, links, the note being played. */
+    val accent: Color,
+    private val rest: Float = 0f,
+    private val turned: Float = 0f,
+) {
+    /** [quiet] for a small label inside something faded to [restAlpha]: as dark as its neighbour where that fade is all the room allows. */
+    val quietInFade: Color = if (turned == 0f) quiet else lerp(quiet, strong, turned.coerceIn(0f, 1f))
+
+    /** The strength of something set in [strong] that isn't the chosen one: [own], or more where that wouldn't read. */
+    fun restAlpha(own: Float): Float = max(own, rest)
+
+    /** The strength of a small label in [quiet]: [own], or all of it where the region has turned. */
+    fun labelAlpha(own: Float): Float = max(own, turned)
+}
+
+private val LocalRoomInk = compositionLocalOf<RoomInk?> { null }
+
+/** The inks to write with here; the scheme's own outside a [RestingInkRegion]. */
+@Composable
+internal fun roomInk(): RoomInk = LocalRoomInk.current ?: MaterialTheme.colorScheme.let { scheme ->
+    RoomInk(strong = scheme.onSurface, quiet = scheme.onSurfaceVariant, accent = scheme.primary)
+}
+
+/**
+ * A part of the two-column player that turns as one ([roomInk]), standing at [spot]: the top row, the tabs, or the
+ * lyrics' [column] itself (whose rows also get their [LocalLyricRoom]). All of them follow the lyrics' side.
+ */
+@Composable
+internal fun RestingInkRegion(
+    column: InkSpot,
+    spot: InkSpot,
+    quietReads: Double = RestingTextContrast,
+    content: @Composable () -> Unit,
+) {
+    val host = LocalRestingInk.current
+    val scheme = MaterialTheme.colorScheme
+    val lyrics = rememberLyricRoom(column, scheme.onSurfaceVariant)
+    val shift by remember(host, spot, scheme, lyrics.side, quietReads) {
+        val strong = argbToRgb(scheme.onSurface.toArgb())
+        val quiet = argbToRgb(scheme.onSurfaceVariant.toArgb())
+        val accent = argbToRgb(scheme.primary.toArgb())
+        derivedStateOf {
+            host.groundAt(spot)?.let { restingRoomShift(strong, quiet, accent, it, lyrics.side, quietReads) }
+        }
+    }
+    val ink = RoomInk(
+        strong = rememberShifted(scheme.onSurface, shift?.strong),
+        quiet = rememberShifted(scheme.onSurfaceVariant, shift?.quiet),
+        accent = rememberShifted(scheme.primary, shift?.accent),
+        rest = rememberSettled(shift?.rest),
+        turned = rememberSettled(shift?.turned),
+    )
+    CompositionLocalProvider(LocalRoomInk provides ink, LocalLyricRoom provides lyrics, content = content)
+}
+
+/** The host a lyric row reports its place to: none unless its list has turned, so ordinary scrolling costs nothing. */
+@Composable
+internal fun lyricRowHost(): RestingInkHost? =
+    LocalRestingInk.current.takeIf { (LocalLyricRoom.current?.side ?: 0) != 0 }
 
 /** A line of the list, in a pale room: null anywhere else. [fade] is its strength in the distance fade. */
 @Composable
@@ -379,7 +518,12 @@ internal fun rememberFadedLine(row: InkSpot, line: Color, fade: Float): FadedInk
     val list = LocalLyricRoom.current?.takeIf { it.side != 0 } ?: return null
     val faded by remember(host, list, row, line, fade) {
         val ink = argbToRgb(line.toArgb())
-        derivedStateOf { restingFadedLine(ink, host.groundAt(row) ?: list.ground, list.side, fade) }
+        var held = 0f
+        derivedStateOf {
+            val all = host.groundAt(list.column) ?: return@derivedStateOf null
+            val own = host.groundAt(row) ?: return@derivedStateOf restingFadedLine(ink, all, all, list.side, fade)
+            restingFadedLine(ink, all, own, list.side, fade, held).also { held = it.alpha }
+        }
     }
     return faded
 }
@@ -391,7 +535,9 @@ internal fun rememberCurrentLine(row: InkSpot, line: Color): Color {
     val list = LocalLyricRoom.current?.takeIf { it.side != 0 } ?: return line
     val sung by remember(host, list, row, line) {
         val ink = argbToRgb(line.toArgb())
-        derivedStateOf { restingCurrentLine(ink, host.groundAt(row) ?: list.ground, list.side) }
+        derivedStateOf {
+            (host.groundAt(row) ?: host.groundAt(list.column))?.let { restingCurrentLine(ink, it, list.side) } ?: line
+        }
     }
     return sung
 }

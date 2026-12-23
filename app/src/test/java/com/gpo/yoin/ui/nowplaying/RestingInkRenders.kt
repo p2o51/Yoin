@@ -26,6 +26,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.local.SongAboutEntry
+import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
@@ -86,6 +87,17 @@ class RestingInkRenders {
     @Config(qualifiers = "w832dp-h750dp-night-xhdpi")
     @Test fun squareDark() = render(832, 750, NowPlayingPresentation.DualPane, dark = true)
 
+    /** The other pages of the lyrics' column: About, and Note with notes and without. */
+    @Config(qualifiers = "w914dp-h411dp-land-night-xhdpi")
+    @Test fun landDarkAbout() = render(914, 411, NowPlayingPresentation.Landscape, dark = true, NowPlayingDetailPage.About)
+
+    @Config(qualifiers = "w914dp-h411dp-land-night-xhdpi")
+    @Test fun landDarkNote() = render(914, 411, NowPlayingPresentation.Landscape, dark = true, NowPlayingDetailPage.Note)
+
+    @Config(qualifiers = "w914dp-h411dp-land-night-xhdpi")
+    @Test fun landDarkNoNotes() =
+        render(914, 411, NowPlayingPresentation.Landscape, dark = true, NowPlayingDetailPage.Note, notes = emptyList())
+
     /** A cover's two colours, top-left to bottom-right. */
     private enum class Cover(val from: Int, val to: Int) {
         White(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt()),
@@ -118,7 +130,14 @@ class RestingInkRenders {
         )
     }
 
-    private fun render(width: Int, height: Int, presentation: NowPlayingPresentation, dark: Boolean) {
+    private fun render(
+        width: Int,
+        height: Int,
+        presentation: NowPlayingPresentation,
+        dark: Boolean,
+        page: NowPlayingDetailPage = NowPlayingDetailPage.Lyrics,
+        notes: List<SongNote> = someNotes(),
+    ) {
         val out = System.getenv("YOIN_RENDER_OUT")?.let(::File)
         assumeTrue("YOIN_RENDER_OUT not set", out != null)
         out!!.mkdirs()
@@ -136,7 +155,7 @@ class RestingInkRenders {
                                 LocalCoverField provides room.field,
                             ) {
                                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                                    Player(width, presentation)
+                                    Player(width, presentation, page, notes)
                                 }
                             }
                         }
@@ -147,12 +166,17 @@ class RestingInkRenders {
         for (c in Cover.entries) {
             rule.runOnIdle { cover = c }
             rule.mainClock.advanceTimeBy(3_000L)
-            save(out, "${width}x$height-${if (dark) "dark" else "light"}-${c.name.lowercase()}")
+            val of = when {
+                page == NowPlayingDetailPage.Lyrics -> ""
+                notes.isEmpty() -> "-empty"
+                else -> "-${page.name.lowercase()}"
+            }
+            save(out, "${width}x$height$of-${if (dark) "dark" else "light"}-${c.name.lowercase()}")
         }
     }
 
     @androidx.compose.runtime.Composable
-    private fun Player(width: Int, presentation: NowPlayingPresentation) {
+    private fun Player(width: Int, presentation: NowPlayingPresentation, page: NowPlayingDetailPage, notes: List<SongNote>) {
         NowPlayingScreen(
             uiState = playing(),
             positionMs = { 66_000L },
@@ -166,9 +190,10 @@ class RestingInkRenders {
             onToggleFavorite = {},
             onAddCurrentToPlaylist = {},
             onSkipToQueueItem = {},
-            aboutUiState = AboutUiState.Ready(about()),
+            aboutUiState = AboutUiState.Ready(if (page == NowPlayingDetailPage.About) listOf(review()) else about()),
             stageMode = NowPlayingStageMode.Compact,
-            detailPage = NowPlayingDetailPage.Lyrics,
+            detailPage = page,
+            notesState = if (page == NowPlayingDetailPage.Note) notes else emptyList(),
             presentation = presentation,
             enlarged = if (presentation == NowPlayingPresentation.Enlarged) nowPlayingEnlargedSpec(width.dp) else null,
             modifier = Modifier.fillMaxSize().padding(0.dp),
@@ -179,13 +204,17 @@ class RestingInkRenders {
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val texts = rule.onAllNodes(
-            SemanticsMatcher("has text") { it.config.getOrNull(SemanticsProperties.Text) != null },
+            SemanticsMatcher("has text or a name") {
+                it.config.getOrNull(SemanticsProperties.Text) != null ||
+                    it.config.getOrNull(SemanticsProperties.ContentDescription) != null
+            },
             useUnmergedTree = true,
         ).fetchSemanticsNodes()
         File(dir, "$name.tsv").writeText(
             texts.joinToString("\n") { node ->
                 val b = node.boundsInRoot
-                val text = node.config[SemanticsProperties.Text].joinToString(" ") { it.text }
+                val text = node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }
+                    ?: "[${node.config[SemanticsProperties.ContentDescription].joinToString(" ")}]"
                 "${b.left.toInt()}\t${b.top.toInt()}\t${b.width.toInt()}\t${b.height.toInt()}\t$text"
             },
         )
@@ -217,11 +246,36 @@ class RestingInkRenders {
         activityContext = ActivityContext.Album(albumId = "a1", albumName = "Glass Orchard"),
     )
 
+    private fun someNotes() = listOf(
+        12_000L to "Bass walks up the stairs in the intro",
+        48_000L to "Everyone shouts here",
+        83_000L to "Chorus comes in, that last summer bus",
+        null to "An old note with no moment",
+    ).mapIndexed { i, (at, text) ->
+        SongNote(
+            id = "n$i",
+            trackId = "1",
+            content = text,
+            createdAt = 1_700_000_000_000L + i,
+            updatedAt = 1_700_000_000_000L + i,
+            title = "Goodnight, Tokyo",
+            artist = "The Meridians",
+            positionMs = at,
+        )
+    }
+
     private fun about() = listOf(
         SongAboutEntry.CANON_LYRICIST to "Mara Quinn",
         SongAboutEntry.CANON_COMPOSER to "Ivo Brandt",
         SongAboutEntry.CANON_CREATION_TIME to "Spring 2019",
-    ).map { (key, answer) ->
+    ).map { (key, answer) -> entry(key, answer) }
+
+    private fun review() = entry(
+        SongAboutEntry.CANON_REVIEW,
+        "A slow walk home through a harbour town, sung close to the microphone over brushed drums and a tape-worn piano.",
+    )
+
+    private fun entry(key: String, answer: String) =
         SongAboutEntry(
             titleKey = "goodnight tokyo",
             artistKey = "the meridians",
@@ -237,5 +291,4 @@ class RestingInkRenders {
             createdAt = 1L,
             updatedAt = 1L,
         )
-    }
 }
