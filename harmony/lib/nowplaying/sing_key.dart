@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
 import '../sing/sing_controller.dart';
-import '../platform/playback/playback_engine.dart' show SingPhase, SingReason;
+import '../platform/playback/playback_engine.dart' show SingReason;
 import '../sing/sing_gain_curve.dart';
 import '../sing/sing_strings.dart';
 import '../theme/motion.dart';
