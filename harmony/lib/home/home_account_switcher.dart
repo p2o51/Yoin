@@ -43,6 +43,7 @@ import '../settings/subsonic_setup_screen.dart';
 import '../settings/settings_view_model.dart';
 import '../shell/bar_suppression.dart';
 import '../shell/chrome_back.dart';
+import '../shell/shell_state.dart' show appNavigatorKey, navigatorContextFrom;
 import '../theme/motion.dart';
 import '../ui/component/desktop_input.dart';
 import '../ui/component/yoin_loading_indicator.dart';
@@ -189,9 +190,10 @@ class _HomeAccountButtonState extends ConsumerState<HomeAccountButton> {
 
   void _openCard(List<AccountCard> accounts) {
     final rect = _anchorRect();
-    if (rect == null || _card != null) return;
+    // The desktop title row sits beside the app Navigator, not in it.
+    final navigator = Navigator.maybeOf(context) ?? appNavigatorKey.currentState;
+    if (rect == null || navigator == null || _card != null) return;
     YoinHaptics.click();
-    final navigator = Navigator.of(context);
     final overlay = Overlay.of(context, rootOverlay: true);
     _card = OverlayEntry(
       builder: (_) => _AccountCardOverlay(
@@ -270,7 +272,8 @@ class _HomeAccountButtonState extends ConsumerState<HomeAccountButton> {
   void _quickPick(AccountCard card) {
     if (card.credentialsMissing) {
       // As on the card: an account that can't be used now is recovered in Settings.
-      openSettings(context);
+      final navigator = navigatorContextFrom(context);
+      if (navigator != null) openSettings(navigator);
     } else {
       switchHomeAccount(ref, card.id);
     }

@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/notes/note_markup.dart';
 import '../../nowplaying/haptics.dart';
+import '../../shell/shell_state.dart' show navigatorContextFrom;
 import 'mention_picker.dart';
 import 'note_editor_controller.dart';
 import 'note_editor_display.dart';
@@ -127,12 +128,15 @@ class _NoteMarkupFieldState extends ConsumerState<NoteMarkupField> {
   Future<void> _openPicker() async {
     final trigger = _controller.trigger;
     if (!mounted || _pickerOpen || trigger == null) return;
+    // Written in the desktop panel, the note is beside the app Navigator, not in it.
+    final navigator = navigatorContextFrom(context);
+    if (navigator == null) return;
     YoinHaptics.tick();
     _pickerOpen = true;
     NoteMention? picked;
     try {
       picked = await showMentionPicker(
-        context,
+        navigator,
         initialQuery: trigger.query,
         source: widget.picker ?? ref.read(mentionPickerSourceProvider),
       );
