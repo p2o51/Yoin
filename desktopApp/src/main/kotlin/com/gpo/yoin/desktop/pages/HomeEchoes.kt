@@ -76,6 +76,7 @@ import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.echoes_also_today
 import com.gpo.yoin.desktop.res.echoes_name
 import com.gpo.yoin.desktop.res.echoes_open_album
+import com.gpo.yoin.desktop.res.mem_card_excerpt_quote
 import com.gpo.yoin.desktop.res.bar_next
 import com.gpo.yoin.desktop.res.bar_previous
 import com.gpo.yoin.desktop.shell.RoundKey
@@ -303,8 +304,6 @@ private object EchoCardTokens {
 @Composable
 private fun quoteStyle(): TextStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 19.sp, lineHeight = 28.sp)
 
-private fun quoteText(words: String): String = "“$words”"
-
 @Composable
 private fun EchoesPager(app: YoinApp, echoes: HomeEchoes, state: PagerState, width: Float) {
     val cards = requireNotNull(echoes.copy).cards
@@ -313,19 +312,20 @@ private fun EchoesPager(app: YoinApp, echoes: HomeEchoes, state: PagerState, wid
     val measurer = rememberTextMeasurer()
     val style = quoteStyle()
     val density = LocalDensity.current
+    val quoteFmt = stringResource(Res.string.mem_card_excerpt_quote, "%s")
     val quoteWidth = if (side) {
         width.dp - EchoCardTokens.SidePadding * 2 - EchoCardTokens.SideTile - EchoCardTokens.Gap
     } else {
         width.dp - EchoCardTokens.StackedPadding * 2
     }
-    val lines = remember(cards, quoteWidth, style, density) {
+    val lines = remember(cards, quoteWidth, style, density, quoteFmt) {
         if (cards.none { !it.words.isNullOrBlank() }) {
             0
         } else {
             val px = with(density) { quoteWidth.roundToPx() }.coerceAtLeast(1)
             cards.maxOf { card ->
                 val words = card.words ?: return@maxOf 1
-                measurer.measure(quoteText(words), style, maxLines = EchoCardTokens.QUOTE_MAX_LINES, constraints = Constraints(maxWidth = px)).lineCount
+                measurer.measure(quoteFmt.replace("%s", words), style, maxLines = EchoCardTokens.QUOTE_MAX_LINES, constraints = Constraints(maxWidth = px)).lineCount
             }.coerceIn(1, EchoCardTokens.QUOTE_MAX_LINES)
         }
     }
@@ -445,7 +445,7 @@ private fun EchoCardHeading(card: MacEchoes.Card, ink: Color, content: Color, mu
 /** The words as a pull quote: every page takes [lines] lines. */
 @Composable
 private fun EchoQuote(words: String, lines: Int, color: Color) {
-    Text(quoteText(words), style = quoteStyle(), color = color, minLines = lines, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
+    Text(stringResource(Res.string.mem_card_excerpt_quote, words), style = quoteStyle(), color = color, minLines = lines, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
 }
 
 /** "Note · 2025" and Open album, a tonal pill in the cover's own tone with an arrow after its label. */

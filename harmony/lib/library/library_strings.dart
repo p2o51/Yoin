@@ -50,7 +50,7 @@ class LibraryStrings {
   String get searchAdded => zh ? '已加入资料库' : 'Added to library'; // library_search_added
   String get feedbackApplePending =>
       zh ? '等待 Apple Music 确认' : 'Waiting for Apple Music'; // library_feedback_apple_music_pending
-  String get errorAddSong => zh ? '无法将此歌曲加入资料库。' : "Couldn't add this song to the library."; // library_error_add_song
+  String get errorAddSong => zh ? '无法把这首歌加入资料库。' : "Couldn't add this song to the library."; // library_error_add_song
   String get cdSettings => zh ? '设置' : 'Settings'; // library_cd_settings
 
   String get tabPlaylists => zh ? '播放列表' : 'Playlists'; // library_tab_playlists

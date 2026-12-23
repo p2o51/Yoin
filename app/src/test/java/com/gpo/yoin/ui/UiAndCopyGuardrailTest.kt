@@ -325,11 +325,21 @@ class UiAndCopyGuardrailTest {
             violations += "Orphan keys in values-zh-rCN missing from values: ${extraInZh.sorted()}"
         }
 
+        val requiredIosCatalogs = listOf(
+            root.resolve("iosApp/Yoin/Localizable.xcstrings"),
+            root.resolve("iosApp/YoinShare/Share.xcstrings"),
+        )
+        requiredIosCatalogs.forEach { iosCatalog ->
+            assertTrue(
+                "Expected iOS string catalog to exist: ${iosCatalog.rel(root)}",
+                Files.isRegularFile(iosCatalog),
+            )
+        }
+
         val resourceFiles = buildList {
             Files.list(enDir).use { s -> addAll(s.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" }) }
             Files.list(zhDir).use { s -> addAll(s.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" }) }
-            val iosCatalog = root.resolve("iosApp/Yoin/Resources/Localizable.xcstrings")
-            if (Files.exists(iosCatalog)) add(iosCatalog)
+            addAll(requiredIosCatalogs)
         }
 
         resourceFiles.forEach { file ->

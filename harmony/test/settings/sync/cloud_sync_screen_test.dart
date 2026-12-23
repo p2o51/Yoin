@@ -432,7 +432,7 @@ void main() {
       expect(countsSentence(en, null), 'all its data');
       expect(countsSentence(en, const CloudScopeCounts(notes: 1)), '1 note');
       expect(countsSentence(en, const CloudScopeCounts(notes: 2, memoryTitles: 1)), '2 notes and 1 Memories title');
-      expect(countsSentence(zh, counts), '128 条笔记、43 条专辑评分与乐评和89 条单曲评分');
+      expect(countsSentence(zh, counts), '128 条笔记、43 条专辑评分与评论和89 条单曲评分');
       expect(countsSentence(zh, const CloudScopeCounts()), '全部数据');
     });
   });

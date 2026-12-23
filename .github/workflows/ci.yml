@@ -69,6 +69,10 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.4.0
       - name: Check hardcoded UI strings
         run: ./scripts/check-hardcoded-strings.sh
+      - name: Check cross-platform Simplified Chinese copy
+        run: |
+          python3 ./scripts/check-zh-copy.py
+          python3 -m unittest discover -s scripts -p 'test_check_zh_copy.py'
       - name: ktlint
         run: ./gradlew ktlintCheck -PyoinSymbolsDir=yoin-symbols -Pyoin.desktop=false
       - name: Upload ktlint reports

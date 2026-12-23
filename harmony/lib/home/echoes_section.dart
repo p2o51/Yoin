@@ -369,7 +369,8 @@ TextStyle _quoteStyle(BuildContext context, EchoCardForm form) {
       : text.bodyLarge!.copyWith(fontSize: 19, height: 28 / 19);
 }
 
-String _quoted(String words) => '“$words”';
+String _quoted(BuildContext context, String words) =>
+    Localizations.maybeLocaleOf(context)?.languageCode == 'zh' ? '「$words」' : '“$words”';
 
 /// The big cards, a page each, snapping on the spatial spring (Lyric Cards' shelf); [page] follows the swipe.
 class EchoesCardShelf extends StatefulWidget {
@@ -425,7 +426,7 @@ class _EchoesCardShelfState extends State<EchoesCardShelf> {
     var lines = 1;
     for (final w in words) {
       final painter = TextPainter(
-        text: TextSpan(text: _quoted(w), style: style),
+        text: TextSpan(text: _quoted(context, w), style: style),
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context),
         maxLines: EchoesTokens.quoteMaxLines,
@@ -725,7 +726,7 @@ class _EchoQuote extends StatelessWidget {
     final quote = SeamFade(
       fontSize: style.fontSize!,
       child: Text(
-        words == null ? '' : _quoted(words!),
+        words == null ? '' : _quoted(context, words!),
         style: style.copyWith(color: colors.onSurface),
         strutStyle: StrutStyle.fromTextStyle(style, forceStrutHeight: true),
         maxLines: shown,

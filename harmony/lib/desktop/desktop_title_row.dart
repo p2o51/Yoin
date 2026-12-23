@@ -5,6 +5,7 @@ import '../theme/tokens.dart';
 import '../ui/component/desktop_input.dart';
 import 'desktop_layout.dart';
 import 'desktop_strings.dart';
+import 'desktop_tip.dart';
 
 /// What the title row shows.
 @immutable
@@ -198,7 +199,7 @@ class DesktopRoundKey extends StatelessWidget {
   final bool enabled;
   final bool selected;
 
-  /// The key's chord, after the label in its tooltip ("Focus  ·  Ctrl L").
+  /// The key's chord, shown as light keycaps beside [label] in [DesktopTip].
   final String? shortcut;
 
   /// onSurfaceVariant glyphs (the bar's tools) instead of onSurface (the title row).
@@ -211,9 +212,9 @@ class DesktopRoundKey extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final ink = selected ? colors.onSecondaryContainer : (quiet ? colors.onSurfaceVariant : colors.onSurface);
-    return IconButton(
+    final button = IconButton(
       onPressed: enabled ? onTap : null,
-      tooltip: shortcut == null ? label : '$label  ·  $shortcut',
+      tooltip: shortcut == null ? label : null,
       isSelected: selected,
       iconSize: iconSize,
       constraints: BoxConstraints.tightFor(width: size, height: size),
@@ -225,6 +226,20 @@ class DesktopRoundKey extends StatelessWidget {
         tapTargetSize: dense ? MaterialTapTargetSize.shrinkWrap : null,
       ),
       icon: Icon(icon, color: enabled ? ink : null),
+    );
+    if (shortcut == null) return button;
+    return DesktopTip(
+      label: label,
+      shortcut: shortcut,
+      child: Semantics(
+        container: true,
+        button: true,
+        enabled: enabled,
+        selected: selected,
+        label: label,
+        excludeSemantics: true,
+        child: button,
+      ),
     );
   }
 }

@@ -44,7 +44,7 @@ class EchoesCopyTest {
 
         assertEquals("1 年前的今天 · 你写下", copy.cards[0].eyebrow)
         assertEquals("笔记 · 2025 年", copy.cards[0].footer)
-        assertEquals("乐评 · Weyes Blood", copy.cards[1].subtitle)
+        assertEquals("评论 · Weyes Blood", copy.cards[1].subtitle)
         assertEquals("2 周年", copy.row[3].band)
         assertEquals("那天听了 12 次", copy.row.last().subtitle)
     }
