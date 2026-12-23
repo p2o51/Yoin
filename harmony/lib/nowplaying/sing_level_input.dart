@@ -89,6 +89,7 @@ class _SingLevelInputState extends State<SingLevelInput> {
 
   late final SingSlide _slide = SingSlide();
   final SingWheel _wheel = SingWheel();
+  final FocusNode _focus = FocusNode();
   Offset? _down;
   Offset _from = Offset.zero;
   bool _moving = false;
@@ -111,7 +112,15 @@ class _SingLevelInputState extends State<SingLevelInput> {
     if (old.active && !widget.active && _down != null) _down = null;
   }
 
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
   void _onDown(PointerDownEvent e) {
+    // The level a mouse has pressed is the one ↑ and ↓ then step.
+    if (e.kind == PointerDeviceKind.mouse) _focus.requestFocus();
     _down = e.localPosition;
     _absolute = !widget.relative || e.kind == PointerDeviceKind.mouse;
     _moving = false;
@@ -192,6 +201,7 @@ class _SingLevelInputState extends State<SingLevelInput> {
     return YoinFocusRing(
       radius: widget.radius,
       child: FocusableActionDetector(
+        focusNode: _focus,
         includeFocusSemantics: false,
         mouseCursor: SystemMouseCursors.click,
         shortcuts: active

@@ -146,6 +146,13 @@ void main() {
       await tester.tapAt(box.centerLeft + Offset(box.width * 0.75, 0), kind: PointerDeviceKind.mouse);
       await tester.pump();
       expect(at(), closeTo(0.75, 0.01));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      expect(at(), closeTo(0.8, 0.01), reason: 'the keys go where the mouse pressed');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pump();
       // A right click is not a drag.
       await tester.tapAt(box.center, kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
       await tester.pump();
