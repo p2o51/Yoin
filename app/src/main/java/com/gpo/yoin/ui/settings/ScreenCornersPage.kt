@@ -107,6 +107,7 @@ internal fun ScreenCornersPageContent(
     modifier: Modifier = Modifier,
     examplesPlaying: Boolean = true,
     barModifier: Modifier = Modifier,
+    glide: ScreenCornerGlide = rememberScreenCornerGlide(value),
 ) {
     val scheme = screenCornersPageScheme(MaterialTheme.colorScheme)
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
@@ -114,7 +115,11 @@ internal fun ScreenCornersPageContent(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(value.dp))
+                    // The page's corners and the bar's fill are one movement.
+                    .graphicsLayer {
+                        shape = RoundedCornerShape(glide.dp.dp)
+                        clip = true
+                    }
                     .background(scheme.primaryContainer),
             ) {
                 Column(modifier = Modifier.fillMaxSize().topBarsPadding().navigationBarsPadding()) {
@@ -151,6 +156,7 @@ internal fun ScreenCornersPageContent(
                             onValueChange = onValueChange,
                             onInteractionChange = onInteractionChange,
                             modifier = barModifier,
+                            glide = glide,
                         )
                     }
                 }
