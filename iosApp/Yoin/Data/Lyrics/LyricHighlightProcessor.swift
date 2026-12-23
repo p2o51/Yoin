@@ -111,8 +111,8 @@ final class LyricHighlightProcessor {
         self.trace = trace
     }
 
-    /// Why Home has a line or not, once a visit: in the exported log (PlayTrace) and the system log (no names, no
-    /// account id, no text), so a phone can tell (Android noteGreetings).
+    /// Why Home has a line or not, once a visit (in the evening once more for the next day): in the exported log
+    /// (PlayTrace) and the system log (no names, no account id, no text), so a phone can tell (Android noteGreetings).
     private func noteGreetings(_ outcome: String, provider: String?, passed: Int? = nil) {
         let line = YoinOnDeviceAi.shared.greetingTraceLine(outcome: outcome, slot: greetings.slotNow(), provider: provider,
                                                            passed: passed.map { KotlinInt(int: Int32($0)) })
@@ -238,6 +238,10 @@ final class LyricHighlightProcessor {
         // Today's 3-slot Home greetings once a day, before the lyric queue, so the next launch opens with them.
         if store.greetingsEnabled {
             guard await runDailyGreetings(profileId: now.profileId, account: account) else { return }
+            // In the evening the next day's too: its first opening is over before a visit could write a line.
+            if greetings.writesNextDay(), store.greetingsEnabled {
+                guard await runNextDayGreetings(profileId: now.profileId, account: account) else { return }
+            }
         } else {
             noteGreetings("skipped: switch off", provider: account.provider)
         }
@@ -268,27 +272,56 @@ final class LyricHighlightProcessor {
             noteGreetings(greetings.idleReason(profileId: profileId), provider: provider)
             return true
         }
+        return await askForGreetings(provider: provider, allowed: store.budget.allows,
+                                     idle: { self.greetings.idleReason(profileId: profileId) }) { now in
+            let cues = HomeGreetingCues.load(account: account, now: now)
+            return await self.greetings.generateIfNeeded(profileId: profileId, cues: cues, model: self.textModel)
+        }
+    }
+
+    /// The next day's lines, once today's own are settled (shared nextDaySkip; Android runNextDayGreetings); a log
+    /// line of its own.
+    func runNextDayGreetings(profileId: String, account: LedgerAccount) async -> Bool {
+        let provider = account.provider
+        if let reason = greetings.nextDaySkip(profileId: profileId) {
+            noteGreetings(Self.nextDay + reason, provider: provider)
+            return true
+        }
+        return await askForGreetings(provider: provider, allowed: store.budget.allowsNextDay,
+                                     idle: { self.greetings.nextDaySkip(profileId: profileId) ?? "skipped: past midnight" },
+                                     about: Self.nextDay) { now in
+            // Read as they will stand a day later: "not heard for two weeks" counts to then.
+            let cues = HomeGreetingCues.load(account: account, now: now + LyricHighlightSelector.dayMs)
+            return await self.greetings.generateNextDay(profileId: profileId, cues: cues, model: self.textModel)
+        }
+    }
+
+    /// Before what came of the next day's greetings, in the log.
+    private static let nextDay = "next day "
+
+    /// One [ask] under the visit's guards, its log line (after [about]) and its cost; false ends the visit.
+    private func askForGreetings(provider: String, allowed: (Int64, Int64) -> Bool, idle: () -> String,
+                                 about: String = "", ask: (Int64) async -> HomeGreetingStore.Outcome) async -> Bool {
         guard textModel.supportsLanguage(OnDeviceLanguage.app) else {
-            noteGreetings("skipped: the model doesn't write this language", provider: provider)
+            noteGreetings(about + "skipped: the model doesn't write this language", provider: provider)
             return true
         }
         guard deviceIsRelaxed() else {
-            noteGreetings("skipped: phone warm, Low Power Mode or low battery", provider: provider)
+            noteGreetings(about + "skipped: phone warm, Low Power Mode or low battery", provider: provider)
             return false
         }
         let now = Self.nowMs
-        guard store.budget.allows(now: now, today: Self.today(now)) else {
-            noteGreetings("skipped: today's budget is spent or the model asked to wait", provider: provider)
+        guard allowed(now, Self.today(now)) else {
+            noteGreetings(about + "skipped: today's budget is spent or the model asked to wait", provider: provider)
             return false
         }
-        let cues = HomeGreetingCues.load(account: account, now: now)
-        let outcome = await greetings.generateIfNeeded(profileId: profileId, cues: cues, model: textModel)
+        let outcome = await ask(now)
         let said = switch outcome {
-        case .alreadyReady: greetings.idleReason(profileId: profileId)
+        case .alreadyReady: idle()
         case .failed where Task.isCancelled: "stopped while the model wrote"
         default: String(describing: outcome)
         }
-        noteGreetings(said, provider: provider, passed: greetings.lastPassed)
+        noteGreetings(about + said, provider: provider, passed: greetings.lastPassed)
         switch outcome {
         case .generated, .unusable:
             store.budget = store.budget.afterSuccess(today: Self.today(Self.nowMs))

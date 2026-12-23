@@ -15,8 +15,8 @@ import java.util.concurrent.Executors
 /**
  * The playback diagnostics log (Settings › Help and about › Export log), iOS's PlayTrace: the last
  * [CAPACITY] lines of playback commands, starts per provider, Spotify start failures, player errors
- * and the local decoder's formats, plus one line per on-device AI visit saying what came of Home's
- * greeting (outcome or skip reason, time of day, service, how many of 3 lines passed; never the text,
+ * and the local decoder's formats, plus one line per on-device AI visit (two in the evening) saying what
+ * came of Home's greeting (outcome or skip reason, time of day, service, how many of 3 lines passed; never the text,
  * a name or an account id: HomeGreetingSchedule.traceLine), kept in memory and in cacheDir/playtrace.log so a log survives
  * a relaunch. Nothing leaves the phone unless the user shares the export. Callers log paths,
  * statuses and ids only; [redact] cuts anything shaped like a token or a Subsonic credential,
