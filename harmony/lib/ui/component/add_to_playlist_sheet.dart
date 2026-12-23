@@ -488,9 +488,12 @@ class _PlaylistCover extends StatelessWidget {
   final PlaylistPickerRow row;
 
   @override
-  Widget build(BuildContext context) => row.cover == null
-      ? const _IconCover(icon: YoinSymbols.playlist)
-      : CoverArt(cover: row.cover, size: SheetTokens.playlistThumb, radius: ShapeTokens.thumb);
+  Widget build(BuildContext context) => CoverArt(
+    cover: row.cover,
+    size: SheetTokens.playlistThumb,
+    radius: ShapeTokens.thumb,
+    letterName: row.name,
+  );
 }
 
 class _IconCover extends StatelessWidget {

@@ -1164,6 +1164,7 @@ class _PlaylistCell extends ConsumerWidget {
       artwork: BackdropCover(
         cover: playlistHeroCover(playlist),
         kind: HomeCardKind.playlist,
+        letterName: playlist.name,
         size: env.gridWidth,
         requestSize: libraryCoverRequestSize,
         pressMorph: false,

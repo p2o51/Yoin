@@ -334,6 +334,7 @@ class OtherProfileCard extends StatelessWidget {
                 cover: item.cover,
                 kind: item.kind == OtherProfileItemKind.playlist ? HomeCardKind.playlist : HomeCardKind.album,
                 size: size,
+                letterName: item.title,
               ),
               const SizedBox(height: HomeShelfMetrics.albumCardCaptionGap),
               ShelfCardTitle(item.title),

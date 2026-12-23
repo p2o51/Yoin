@@ -25,8 +25,16 @@
       "value": "#FFE0F9CB"
     },
     {
+      "name": "card_on_shelf",
+      "value": "#FF4B603D"
+    },
+    {
       "name": "card_backdrop_1",
       "value": "#FFCEB5FF"
+    },
+    {
+      "name": "card_on_backdrop_1",
+      "value": "#FF482B7E"
     },
     {
       "name": "card_backdrop_2",

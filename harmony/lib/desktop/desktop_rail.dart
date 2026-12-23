@@ -589,7 +589,7 @@ class _RailCoverState extends State<_RailCover> with TickerProviderStateMixin {
             borderRadius: BorderRadius.circular(
               artist ? DesktopShellTokens.railCover / 2 : DesktopShellTokens.railCoverRadius,
             ),
-            child: item.cover == null
+            child: item.cover == null && item.kind != DesktopRailKind.playlist
                 ? ColoredBox(
                     color: colors.surfaceContainerHighest,
                     child: Center(
@@ -605,6 +605,7 @@ class _RailCoverState extends State<_RailCover> with TickerProviderStateMixin {
                     size: DesktopShellTokens.railCover,
                     radius: 0,
                     requestSize: DesktopShellTokens.railCoverRequest,
+                    letterName: item.kind == DesktopRailKind.playlist ? item.title : null,
                   ),
           ),
           if (widget.playing)

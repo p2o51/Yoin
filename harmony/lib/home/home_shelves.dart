@@ -303,6 +303,7 @@ class _ShelfCard extends StatelessWidget {
                 version: card.version,
                 explicit: card.explicit,
                 kindTag: releaseKindTag(DetailStrings.of(context), card.releaseType),
+                letterName: card.title,
               ),
               const SizedBox(height: HomeShelfMetrics.albumCardCaptionGap),
               Semantics(
