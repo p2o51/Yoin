@@ -112,7 +112,9 @@ class DesktopShellFrame extends StatefulWidget {
   final Widget libraryPanel;
   final Widget Function(BuildContext context, Size restingSize) stage;
   final Widget panel;
-  final Widget focus;
+
+  /// Full-window Focus, given how far in it is (0 to 1): it brings itself in and out ([DesktopFocus.enter]).
+  final Widget Function(BuildContext context, Animation<double> enter) focus;
   final Widget bar;
 
   /// The window's caption strip (HarmonyOS 2-in-1 / free window: `yoin/window`), 0 without one.
@@ -369,7 +371,7 @@ class _DesktopShellFrameState extends State<DesktopShellFrame> with TickerProvid
                       ),
                   ],
                 ),
-                // Full-window Focus over the rooms (fade + scale from 0.96 on the standard spring).
+                // Full-window Focus over the rooms, on the standard spring.
                 AnimatedBuilder(
                   animation: _focus.animation,
                   builder: (context, child) {
@@ -377,16 +379,10 @@ class _DesktopShellFrameState extends State<DesktopShellFrame> with TickerProvid
                     if (f <= 0.001 && !widget.focusOpen) return const SizedBox.shrink();
                     return IgnorePointer(
                       ignoring: !widget.focusOpen,
-                      child: Opacity(
-                        opacity: f,
-                        child: Transform.scale(
-                          scale: DesktopShellTokens.focusEnterScale + (1 - DesktopShellTokens.focusEnterScale) * f,
-                          child: child,
-                        ),
-                      ),
+                      child: child,
                     );
                   },
-                  child: widget.focus,
+                  child: widget.focus(context, _focus.animation),
                 ),
                 Positioned(
                   left: DesktopShellTokens.gap,
@@ -405,10 +401,14 @@ class _DesktopShellFrameState extends State<DesktopShellFrame> with TickerProvid
                     },
                     child: ClipRRect(
                       borderRadius: roomRadius,
-                      child: ColoredBox(
-                        color: widget.focusOpen
-                            ? colors.room.withValues(alpha: DesktopShellTokens.focusBarScrimAlpha)
-                            : colors.room,
+                      child: AnimatedBuilder(
+                        animation: _focus.animation,
+                        builder: (context, child) => ColoredBox(
+                          color: colors.room.withValues(
+                            alpha: 1 - (1 - DesktopShellTokens.focusBarScrimAlpha) * _focus.value.clamp(0.0, 1.0),
+                          ),
+                          child: child,
+                        ),
                         child: widget.bar,
                       ),
                     ),

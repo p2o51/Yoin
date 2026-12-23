@@ -34,11 +34,13 @@ import '../shell/chrome_back.dart';
 import '../shell/shell_library.dart';
 import '../shell/shell_state.dart';
 import '../shell/yoin_section.dart';
+import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/adaptive/yoin_window_info.dart';
 import '../ui/component/desktop_context_menu.dart' show ContextMenuOrigin;
 import '../ui/component/spring_cross_fade.dart';
 import '../ui/component/yoin_dialog.dart';
+import '../ui/navigation/yoin_push_route.dart';
 import 'desktop_history.dart';
 import 'desktop_item_menu.dart';
 import 'desktop_layout.dart';
@@ -515,7 +517,8 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
               onClose: () => _controls.panelOpen = false,
               writeRequest: _controls.writeRequest,
             ),
-            focus: DesktopFocus(
+            focus: (context, enter) => DesktopFocus(
+              enter: enter,
               onExit: () => _controls.focusOpen = false,
               captionEndInset: captionEnd,
               topInset: topInset,
@@ -688,16 +691,19 @@ class _Stage extends StatelessWidget {
             children: [
               child,
               if (onExitFullScreen case final exit?)
+                // It stands where a page's Shuffle stood: in once that page has gone.
                 PositionedDirectional(
                   top: (DesktopShellTokens.libraryPageHead - DesktopShellTokens.toolSize) / 2,
                   end: DesktopShellTokens.pageActionsEnd,
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: DesktopRoundKey(
-                      key: const ValueKey('desktop-library-exit-full-screen'),
-                      icon: YoinSymbols.closeFullscreen,
-                      label: DesktopStrings.of(context).libraryExitFullScreen,
-                      onTap: exit,
+                  child: _ComesInLate(
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: DesktopRoundKey(
+                        key: const ValueKey('desktop-library-exit-full-screen'),
+                        icon: YoinSymbols.closeFullscreen,
+                        label: DesktopStrings.of(context).libraryExitFullScreen,
+                        onTap: exit,
+                      ),
                     ),
                   ),
                 ),
@@ -806,5 +812,39 @@ Future<void> showDesktopShortcuts(BuildContext navigator) {
         actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(strings.close))],
       );
     },
+  );
+}
+
+/// Fades [child] in when it appears, over the part of the spring a pushed page fades in on ([YoinPushRoute.alphaOf]).
+class _ComesInLate extends StatefulWidget {
+  const _ComesInLate({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ComesInLate> createState() => _ComesInLateState();
+}
+
+class _ComesInLateState extends State<_ComesInLate> with SingleTickerProviderStateMixin {
+  late final SpringValue _in = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_in.value > 0) return;
+    MediaQuery.disableAnimationsOf(context) ? _in.snapTo(1) : _in.animateTo(1);
+  }
+
+  @override
+  void dispose() {
+    _in.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _in.animation,
+    child: widget.child,
+    builder: (context, child) => Opacity(opacity: YoinPushRoute.alphaOf(enter: _in.value, cover: 0), child: child),
   );
 }

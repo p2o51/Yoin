@@ -723,7 +723,7 @@ class _SpringSizeRevealState extends State<SpringSizeReveal> with TickerProvider
       final vertical = widget.axis == Axis.vertical;
       return ClipRect(
         child: Align(
-          alignment: vertical ? Alignment.topCenter : AlignmentDirectional.centerStart,
+          alignment: vertical ? AlignmentDirectional.topStart : AlignmentDirectional.centerStart,
           heightFactor: vertical ? f : null,
           widthFactor: vertical ? null : f,
           child: Opacity(opacity: _alpha.value.clamp(0.0, 1.0), child: child),

@@ -57,6 +57,28 @@ void main() {
     await finishDesktopApp(tester, app);
   });
 
+  testWidgets('should_coverThePageBeforeItsOwnCoverShows_when_focusOpensAndCloses', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    final focus = find.byType(DesktopFocus);
+    double cover() => _alpha(tester, find.descendant(of: focus, matching: find.byType(CoverArt)));
+    double room() => _alpha(tester, find.descendant(of: focus, matching: find.byType(Material)));
+    Future<void> watch() async {
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(_frame);
+        // The page shows through whatever the room leaves: never together with the room's own cover.
+        if (cover() > 0) expect(room(), 1, reason: 'frame $i');
+      }
+    }
+
+    _controls(tester).focusOpen = true;
+    await watch();
+    expect(cover(), 1);
+    _controls(tester).focusOpen = false;
+    await watch();
+    expect(focus, findsNothing);
+    await finishDesktopApp(tester, app);
+  });
+
   testWidgets('should_carryPlayAndShuffleWithThePage_when_anAlbumOpens', (tester) async {
     final app = await pumpDesktopApp(tester);
     fire(DetailRoutes.openAlbum(desktopNavigatorContext(), desktopAlbum().id));

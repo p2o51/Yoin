@@ -376,9 +376,22 @@ class _AboutPage extends ConsumerWidget {
 /// The two layouts are one, on the spatial spring (0 = the cover alone, 1 = beside its lyrics). While a song's lyrics
 /// are still being read the layout stays as it is: a song without any never flashed two columns on its way in.
 class DesktopFocus extends ConsumerStatefulWidget {
-  const DesktopFocus({super.key, required this.onExit, this.captionEndInset = 0, this.topInset = 0});
+  const DesktopFocus({
+    super.key,
+    required this.onExit,
+    this.enter = kAlwaysCompleteAnimation,
+    this.captionEndInset = 0,
+    this.topInset = 0,
+  });
 
   final VoidCallback onExit;
+
+  /// How far in it is. The room covers the page before the cover and the lyrics show ([roomAlpha], [contentAlpha]), and
+  /// they are gone before it lets the page through again: two covers are never on screen at once.
+  final Animation<double> enter;
+
+  static double roomAlpha(double enter) => (enter / 0.4).clamp(0.0, 1.0);
+  static double contentAlpha(double enter) => ((enter - 0.4) / 0.5).clamp(0.0, 1.0);
 
   /// The window's own buttons at the top end, and the status bar / caption strip on top.
   final double captionEndInset;
@@ -424,7 +437,19 @@ class _DesktopFocusState extends ConsumerState<DesktopFocus> with SingleTickerPr
     final field = ref.watch(playbackThemeProvider.select((t) => t.field));
     final colors = Theme.of(context).colorScheme;
     final strings = DesktopStrings.of(context);
-    return Material(
+    // The room comes over the page as it is; what is in it fades in on top, growing from 0.96.
+    Widget staged(double Function(double enter) alpha, Widget child, {bool grow = false}) => AnimatedBuilder(
+      animation: widget.enter,
+      child: child,
+      builder: (context, child) {
+        final e = widget.enter.value;
+        final content = Opacity(opacity: alpha(e), child: child);
+        if (!grow) return content;
+        const from = DesktopShellTokens.focusEnterScale;
+        return Transform.scale(scale: from + (1 - from) * e.clamp(0.0, 1.0), child: content);
+      },
+    );
+    final room = Material(
       color: colors.surface,
       child: Stack(
         fit: StackFit.expand,
@@ -436,24 +461,32 @@ class _DesktopFocusState extends ConsumerState<DesktopFocus> with SingleTickerPr
             songProgress: () => ref.read(playheadClockProvider).progress(),
             lyricColor: colors.primary,
           ),
-          LayoutBuilder(
-            builder: (context, constraints) => AnimatedBuilder(
-              animation: _lyrics.animation,
-              builder: (context, _) => _room(context, constraints.biggest, content, _lyrics.value.clamp(0.0, 1.0)),
+          staged(
+            DesktopFocus.contentAlpha,
+            grow: true,
+            LayoutBuilder(
+              builder: (context, constraints) => AnimatedBuilder(
+                animation: _lyrics.animation,
+                builder: (context, _) => _room(context, constraints.biggest, content, _lyrics.value.clamp(0.0, 1.0)),
+              ),
             ),
           ),
           PositionedDirectional(
             top: topInset + DesktopShellTokens.focusExitTop,
             end: captionEndInset + DesktopShellTokens.focusExitEnd,
-            child: IconButton(
-              tooltip: strings.exitFocus,
-              onPressed: onExit,
-              icon: Icon(YoinSymbols.fullscreenExit, color: colors.onSurface),
+            child: staged(
+              DesktopFocus.contentAlpha,
+              IconButton(
+                tooltip: strings.exitFocus,
+                onPressed: onExit,
+                icon: Icon(YoinSymbols.fullscreenExit, color: colors.onSurface),
+              ),
             ),
           ),
         ],
       ),
     );
+    return staged(DesktopFocus.roomAlpha, room);
   }
 
   /// The cover with its names, and the lyrics beside it, [p] of the way from alone to beside.
