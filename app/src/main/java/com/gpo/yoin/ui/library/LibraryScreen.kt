@@ -1285,21 +1285,11 @@ private fun LibraryContentBody(
                     }
                 },
                 trailingIcon = {
-                    if (state.isSearching) {
-                        YoinLoadingIndicator(modifier = Modifier.size(18.dp), size = 18.dp)
-                    } else if (textFieldState.text.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                haptics.performTick()
-                                textFieldState.setTextAndPlaceCursorAtEnd("")
-                            },
-                            modifier = Modifier.handPointer(),
-                        ) {
-                            Icon(
-                                imageVector = YoinSymbols.Close,
-                                contentDescription = stringResource(R.string.library_cd_clear_search),
-                            )
-                        }
+                    if (textFieldState.text.isNotEmpty()) {
+                        SearchFieldEnd(
+                            searching = state.isSearching,
+                            onClear = { textFieldState.setTextAndPlaceCursorAtEnd("") },
+                        )
                     }
                 },
             )
@@ -1310,7 +1300,10 @@ private fun LibraryContentBody(
                     progress = rewriteProgress.value,
                     modifier = Modifier
                         .matchParentSize()
-                        .padding(start = 52.dp, end = 48.dp + if (avatarInCorner) SearchAvatarReserve else 0.dp),
+                        .padding(
+                            start = 52.dp,
+                            end = 48.dp + SearchFieldLoaderSize + if (avatarInCorner) SearchAvatarReserve else 0.dp,
+                        ),
                 )
             }
             if (avatarInCorner) {
@@ -1612,7 +1605,12 @@ private fun LibraryContentBody(
                         isSearching = state.isSearching,
                         searchError = state.searchError,
                         onRetrySearch = onRetrySearch,
-                        more = searchMoreFor(state.searchResults, state.searchFilter, state.searchPaging),
+                        // Rows waiting to be replaced read no further.
+                        more = if (state.isSearching) {
+                            LibrarySongsMore.None
+                        } else {
+                            searchMoreFor(state.searchResults, state.searchFilter, state.searchPaging)
+                        },
                         onLoadMore = onLoadMoreSearch,
                         filter = state.searchFilter,
                         resultsQuery = searchRows.query,
@@ -2127,16 +2125,6 @@ internal fun SearchResultsContent(
 ) {
     val inboxHits = inboxFound?.takeUnless { it.isEmpty }
     val blendHits = blendFound?.takeUnless { it.rows.isEmpty() }
-    if (isSearching && memories.isEmpty && inboxHits == null && blendHits == null) {
-        Box(
-            modifier = modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            YoinLoadingIndicator()
-        }
-        return
-    }
-
     if (searchError != null) {
         SearchFailedPage(error = searchError, onRetry = onRetrySearch, modifier = modifier)
         return

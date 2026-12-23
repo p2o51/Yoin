@@ -3,6 +3,7 @@ package com.gpo.yoin.ui.library
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.MediaId
@@ -199,6 +200,52 @@ class LibrarySearchStatesUiTest {
         assertNotShown(NO_RESULTS)
     }
 
+    // ── From one query to the next ─────────────────────────────────────
+
+    @Test
+    fun should_keepTheOldRowsAndTheClearButton_untilTheNewAnswer() {
+        notes["some"] = listOf(note("Some old thought"))
+        typeAndPause("some")
+        answer("some").complete(SearchResults(tracks = listOf(track("t1", "Some Song"))))
+        settle()
+        assertShown("Some Song")
+
+        typeAndPause("someone")
+        assertShown("Some Song")
+        assertShown("Some old thought")
+        assertClearShown()
+
+        answer("someone").complete(SearchResults(tracks = listOf(track("t2", "Someone Else"))))
+        settle()
+        assertShown("Someone Else")
+        assertNotShown("Some Song")
+        assertNotShown("Some old thought")
+        assertClearShown()
+    }
+
+    @Test
+    fun should_dropTheOldRows_when_theNewQueryFindsNothing_orFails() {
+        typeAndPause("some")
+        answer("some").complete(SearchResults(tracks = listOf(track("t1", "Some Song"))))
+        settle()
+
+        typeAndPause("somex")
+        assertShown("Some Song")
+        answer("somex").complete(SearchResults())
+        settle()
+        assertNotShown("Some Song")
+        assertShown(NO_RESULTS)
+
+        typeAndPause("some")
+        settle()
+        assertShown("Some Song")
+        typeAndPause("somey")
+        answer("somey").completeExceptionally(IllegalStateException("Server timeout"))
+        settle()
+        assertNotShown("Some Song")
+        assertShown(FAILED)
+    }
+
     private fun answer(query: String) = answers.getOrPut(query) { CompletableDeferred() }
 
     /** Types [query] and waits past the typing pause: the notes have answered, the service is asked. */
@@ -227,6 +274,11 @@ class LibrarySearchStatesUiTest {
     private fun assertShown(text: String) = assertTrue("\"$text\" should be shown", shown(text) > 0)
 
     private fun assertNotShown(text: String) = assertEquals("\"$text\" shown", 0, shown(text))
+
+    private fun assertClearShown() = assertTrue(
+        "the clear button should be there while there is text",
+        rule.onAllNodesWithContentDescription("Clear search").fetchSemanticsNodes().isNotEmpty(),
+    )
 
     private fun note(text: String) = NoteSearchHit(
         entryId = text,
@@ -261,5 +313,6 @@ class LibrarySearchStatesUiTest {
         const val PAUSE_MS = LibrarySearchCoordinator.SEARCH_DEBOUNCE_MS + 1
         const val NO_RESULTS = "No results found"
         const val NO_MEMORIES = "Nothing you've written matches."
+        const val FAILED = "Search failed."
     }
 }

@@ -364,6 +364,8 @@ internal class LibrarySearchCoordinator(
      */
     fun loadMoreSearchResults() {
         val current = uiState.value as? LibraryUiState.Content ?: return
+        // The rows on show are another query's, or being read again: their next page would join the wrong ones.
+        if (current.isSearching || current.searchResultsQuery != current.searchQuery) return
         val filter = current.searchFilter
         val type = filter.resultType ?: return
         val results = current.searchResults ?: return

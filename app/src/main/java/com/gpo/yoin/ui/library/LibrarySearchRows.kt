@@ -3,10 +3,16 @@
 package com.gpo.yoin.ui.library
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,12 +27,16 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.shared.search.MemorySearchMatches
+import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.common.asString
+import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.doodle.EmptyDoodle
 import com.gpo.yoin.ui.component.doodle.EmptyDoodleColumn
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 
 /** What a search chip lists, and the [query] it answers. [results] null: the service hasn't answered it (or failed). */
 @Immutable
@@ -116,3 +126,37 @@ private fun SearchRetryButton(onRetry: () -> Unit) {
         Text(stringResource(R.string.library_search_retry))
     }
 }
+
+/**
+ * The end of a search field with text in it: ✕, and before it the small loader while the search runs. The loader's
+ * place is kept, so the words don't move as it comes and goes.
+ */
+@Composable
+internal fun SearchFieldEnd(searching: Boolean, onClear: () -> Unit) {
+    val haptics = rememberYoinHaptics()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(SearchFieldLoaderSize)) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = searching,
+                enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+                exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+            ) {
+                YoinLoadingIndicator(size = SearchFieldLoaderSize)
+            }
+        }
+        IconButton(
+            onClick = {
+                haptics.performTick()
+                onClear()
+            },
+            modifier = Modifier.handPointer(),
+        ) {
+            Icon(
+                imageVector = YoinSymbols.Close,
+                contentDescription = stringResource(R.string.library_cd_clear_search),
+            )
+        }
+    }
+}
+
+internal val SearchFieldLoaderSize = 18.dp

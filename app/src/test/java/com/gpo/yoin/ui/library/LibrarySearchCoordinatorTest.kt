@@ -266,6 +266,7 @@ class LibrarySearchCoordinatorTest {
             contentState().copy(
                 searchQuery = "jazz",
                 searchResults = initial,
+                searchResultsQuery = "jazz",
                 searchFilter = LibrarySearchFilter.Songs,
             ),
         )
@@ -354,6 +355,30 @@ class LibrarySearchCoordinatorTest {
         val state = uiState.value as LibraryUiState.Content
         assertEquals(expected, state.searchResults)
         assertFalse(state.isSearching)
+    }
+
+    @Test
+    fun should_notReadMoreOfTheOldRows_when_theNewQueryHasNotAnswered() = runTest {
+        val repository = mockRepository()
+        coEvery { repository.searchCurrentLibrary("jazz") } returns
+            SearchResults(tracks = listOf(track("t1", "Jazz")), more = setOf(SearchResultType.Tracks))
+        coEvery { repository.searchCurrentLibrary("jazz trio") } coAnswers { CompletableDeferred<SearchResults>().await() }
+        val uiState = MutableStateFlow<LibraryUiState>(contentState())
+        val coordinator = coordinator(repository = repository, uiState = uiState)
+        coordinator.start()
+        advanceUntilIdle()
+        coordinator.search("jazz")
+        advanceUntilIdle()
+        coordinator.selectSearchFilter(LibrarySearchFilter.Songs)
+
+        // Just typed, then asked: the rows on show are still the old query's.
+        coordinator.search("jazz trio")
+        coordinator.loadMoreSearchResults()
+        advanceUntilIdle()
+        coordinator.loadMoreSearchResults()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { repository.searchMore(any(), any(), any()) }
     }
 
     private fun coordinator(
