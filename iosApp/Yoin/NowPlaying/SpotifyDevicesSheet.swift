@@ -17,15 +17,12 @@ struct SpotifyDevicesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
-    @State private var devices: [SpotifySource.Device]?
-    @State private var failure: String?
+    @State private var reads = SpotifyDeviceReads()
     @State private var moving: String?
-    /// A read is under way: the header's refresh turns to a spinner (Android DevicesSheet loading).
-    @State private var loading = false
 
     var body: some View {
         ScrollView {
-            SpotifyDevicesList(devices: devices, failure: failure, moving: moving, loading: loading, scheme: scheme,
+            SpotifyDevicesList(devices: reads.devices, failure: reads.failure, moving: moving, loading: reads.loading, scheme: scheme,
                                onRefresh: { Task { await load() } },
                                // Sonos and the like take no Web API transfer: the Spotify app does it.
                                onRow: { d in if d.spotifyOnly { openSpotify() } else { Task { await move(to: d) } } },
@@ -39,8 +36,8 @@ struct SpotifyDevicesSheet: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await load() } }
         }
-        .animation(Yoin.effects, value: devices)
-        .animation(Yoin.effects, value: failure)
+        .animation(Yoin.effects, value: reads.devices)
+        .animation(Yoin.effects, value: reads.failure)
     }
 
     /// The line where the list would be: looking (not loaded yet), none found, or nothing when a
@@ -91,36 +88,21 @@ struct SpotifyDevicesSheet: View {
     private func openSpotify() {
         guard let url = URL(string: "spotify:") else { return }
         openURL(url) { opened in
-            if !opened { failure = String(localized: "Couldn't open Spotify.") }
+            if !opened { reads.failure = String(localized: "Couldn't open Spotify.") }
         }
-    }
-
-    /// What stands above the list after a read: its own failure, or none once it went through. [moveFailed]: the
-    /// read right after a move that failed, whose line stays (the read isn't the listener's).
-    static func failure(after readFailure: String?, showing current: String?, moveFailed: Bool) -> String? {
-        moveFailed ? (current ?? readFailure) : readFailure
     }
 
     /// [moveFailed]: the reload behind a move that failed.
     private func load(moveFailed: Bool = false) async {
-        loading = true
-        defer { loading = false }
-        do {
+        await reads.load(moveFailed: moveFailed) {
             let listed = try await spotify.sheetDevices()
             let now = Int64(Date().timeIntervalSince1970 * 1000)
-            devices = scope.map { memory.rows(listed, scope: $0, nowMs: now) } ?? listed
-            failure = Self.failure(after: nil, showing: failure, moveFailed: moveFailed)
-        } catch is CancellationError {
-            return
-        } catch {
-            // The devices read before stay under the line.
-            if devices == nil { devices = [] }
-            failure = Self.failure(after: SpotifySource.message(for: error), showing: failure, moveFailed: moveFailed)
+            return scope.map { memory.rows(listed, scope: $0, nowMs: now) } ?? listed
         }
     }
 
     private func move(to d: SpotifySource.Device) async {
-        failure = nil
+        reads.failure = nil
         moving = d.id
         defer { moving = nil }
         do {
@@ -131,13 +113,79 @@ struct SpotifyDevicesSheet: View {
         } catch {
             if d.remembered {
                 // Asleep: Spotify only wakes a local speaker from its own picker.
-                failure = String(localized: "That speaker is asleep. Pick it once in Spotify (More devices), then Yoin can control it.")
+                reads.failure = String(localized: "That speaker is asleep. Pick it once in Spotify (More devices), then Yoin can control it.")
                 openSpotify()
             } else {
-                failure = SpotifySource.message(for: error)
+                reads.failure = SpotifySource.message(for: error)
             }
             await load(moveFailed: true)
         }
+    }
+}
+
+/// What the Devices sheet has read. Opening it, its refresh, a pull and coming back to Yoin each start a read, so two
+/// can be under way: the later one counts, and an earlier one that ends after it changes nothing.
+@MainActor
+@Observable
+final class SpotifyDeviceReads {
+    private(set) var devices: [SpotifySource.Device]?
+    /// The line above the list: a read's failure, or what the sheet says of a move.
+    var failure: String?
+    private var last = 0
+    private var running: Set<Int> = []
+    private var ended = 0
+    /// The latest read that ended while a later one was still under way.
+    private var waiting: Read?
+
+    private struct Read {
+        var number: Int
+        var result: Result<[SpotifySource.Device], any Error>
+        var moveFailed: Bool
+    }
+
+    /// A read that still counts is under way: the header's refresh turns to a spinner (Android DevicesSheet loading).
+    var loading: Bool { running.contains { $0 > ended } }
+
+    /// [moveFailed]: the reload behind a move that failed.
+    func load(moveFailed: Bool = false, _ read: () async throws -> [SpotifySource.Device]) async {
+        last += 1
+        let number = last
+        running.insert(number)
+        let result: Result<[SpotifySource.Device], any Error>
+        do { result = .success(try await read()) } catch { result = .failure(error) }
+        running.remove(number)
+        if case .failure(let error) = result, error is CancellationError {
+            // Called off (a pull let go of): it says nothing, and what the read before it brought counts after all.
+            if let waiting, !running.contains(where: { $0 > waiting.number }) { take(waiting) }
+            return
+        }
+        let read = Read(number: number, result: result, moveFailed: moveFailed)
+        if running.contains(where: { $0 > number }) {
+            if number > (waiting?.number ?? ended) { waiting = read }
+        } else if number > ended {
+            take(read)
+        }
+    }
+
+    private func take(_ read: Read) {
+        ended = read.number
+        waiting = nil
+        let moveFailed = read.moveFailed
+        switch read.result {
+        case .success(let listed):
+            devices = listed
+            failure = Self.failure(after: nil, showing: failure, moveFailed: moveFailed)
+        case .failure(let error):
+            // The devices read before stay under the line.
+            if devices == nil { devices = [] }
+            failure = Self.failure(after: SpotifySource.message(for: error), showing: failure, moveFailed: moveFailed)
+        }
+    }
+
+    /// What stands above the list after a read: its own failure, or none once it went through. [moveFailed]: the
+    /// read right after a move that failed, whose line stays (the read isn't the listener's).
+    static func failure(after readFailure: String?, showing current: String?, moveFailed: Bool) -> String? {
+        moveFailed ? (current ?? readFailure) : readFailure
     }
 }
 
