@@ -18,6 +18,9 @@ Future<void> keep(ui.Image image, String name) async {
   File('$folder/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
 }
 
+/// (Small unless the pictures are to be looked at: the host draws the shaders in software.)
+bool get _keeping => Platform.environment['INK_RENDERS'] != null;
+
 /// The app's own type, and the host's CJK, Arabic and emoji fonts where it has them (macOS).
 Future<bool> loadInkFonts() async {
   Future<bool> load(String family, String path) async {
@@ -97,7 +100,7 @@ ui.Image _cover(bool dark) => picture(600, 600, (c) {
     });
 
 class InkScene {
-  InkScene({this.wide = true, this.light = false, this.dpr = 1.5}) {
+  InkScene({this.wide = true, this.light = false, double? dpr}) : dpr = dpr ?? (_keeping ? 1.5 : .5) {
     cover = _cover(!light);
     ui.Image small(ui.Image from, int side, [double blur = 0]) => picture(side, side, (c) {
           c.drawImageRect(

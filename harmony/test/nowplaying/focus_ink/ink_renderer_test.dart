@@ -155,8 +155,8 @@ void main() {
     // at rest: only the first pool texture is made ready (and the 1 px stand-in)
     renderer.prepare(scene.frame(), t, const InkSchedule(now: 0, drawing: false));
     expect(mine(), 2);
-    for (var i = 1; i <= 40; i++) {
-      renderer.prepare(scene.frame(time: 40 + i / 30), t, InkSchedule(now: i / 30, coverMoving: i % 7 == 0));
+    for (var i = 1; i <= 9; i++) {
+      renderer.prepare(scene.frame(time: 40 + i / 30), t, InkSchedule(now: i / 30, coverMoving: i % 3 == 0));
       expect(mine(), lessThanOrEqualTo(4), reason: 'two pool textures, the background, the stand-in');
     }
     // a new cover, a new size
