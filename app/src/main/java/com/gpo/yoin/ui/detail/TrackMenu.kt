@@ -138,6 +138,17 @@ class TrackMenuHost(
         onGoToArtist = onGoToArtist,
         onViewInScrapbook = view,
     )
+
+    /** This host for [track] alone: a card that has the song itself (Home's). */
+    fun withTrack(track: Track): TrackMenuHost = TrackMenuHost(
+        container = container,
+        trackFor = { id -> track.takeIf { it.id.toString() == id } },
+        onMessage = onMessage,
+        onAddToPlaylist = onAddToPlaylist,
+        onGoToAlbum = onGoToAlbum,
+        onGoToArtist = onGoToArtist,
+        onViewInScrapbook = onViewInScrapbook,
+    )
 }
 
 /** One row of the sheet: a symbol and a label; [onClick] runs as the sheet goes down. */
@@ -205,6 +216,9 @@ internal fun TrackMenuSheet(
     // The playlist page's own: takes this row's entry out of its playlist. Null leaves the row out.
     onRemoveFromPlaylist: (() -> Unit)? = null,
     playerSection: (@Composable () -> Unit)? = null,
+    // A Home card's own rows (YOI-163): a group right under the song, and one at the end.
+    firstRows: List<TrackMenuRow> = emptyList(),
+    lastRows: List<TrackMenuRow> = emptyList(),
 ) {
     val haptics = rememberYoinHaptics()
     val scope = rememberCoroutineScope()
@@ -462,7 +476,8 @@ internal fun TrackMenuSheet(
                     close()
                 }
             },
-            groups = listOf(folded + playlistRows, goRows, editRows),
+            firstRows = firstRows,
+            groups = listOf(folded + playlistRows, goRows, editRows, lastRows),
             onRowClick = { row ->
                 haptics.performContextClick()
                 row.onClick()
@@ -495,23 +510,11 @@ internal fun TrackMenuSheetBody(
     rowModifier: (TrackMenuRow) -> Modifier = { Modifier },
     record: TrackMenuRecord? = null,
     playing: PlayingFormat? = null,
+    // Above the record and the quick row: what the sheet was opened for (a lyric card's line).
+    firstRows: List<TrackMenuRow> = emptyList(),
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            // The sheets' one top edge (SheetScrollEdge.kt): rows sink under the tide line, never cut flat.
-            .sheetScrollEdge(scrollState)
-            .verticalScroll(scrollState)
-            .padding(start = 16.dp, end = 16.dp, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(TrackMenuGroupGap),
-    ) {
-        TrackMenuHeader(track = track, coverUrl = coverUrl, playing = playing)
-        record?.let { TrackMenuRecordRow(it) }
-        if (quickActions.isNotEmpty()) {
-            TrackMenuQuickRow(actions = quickActions, onClick = onQuickActionClick)
-        }
-        for (rows in groups) {
-            if (rows.isEmpty()) continue
+    val group: @Composable (List<TrackMenuRow>) -> Unit = { rows ->
+        if (rows.isNotEmpty()) {
             TrackMenuGroup(count = rows.size) { index, shape ->
                 val row = rows[index]
                 TrackMenuRowItem(
@@ -523,6 +526,23 @@ internal fun TrackMenuSheetBody(
                 )
             }
         }
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            // The sheets' one top edge (SheetScrollEdge.kt): rows sink under the tide line, never cut flat.
+            .sheetScrollEdge(scrollState)
+            .verticalScroll(scrollState)
+            .padding(start = 16.dp, end = 16.dp, bottom = bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(TrackMenuGroupGap),
+    ) {
+        TrackMenuHeader(track = track, coverUrl = coverUrl, playing = playing)
+        group(firstRows)
+        record?.let { TrackMenuRecordRow(it) }
+        if (quickActions.isNotEmpty()) {
+            TrackMenuQuickRow(actions = quickActions, onClick = onQuickActionClick)
+        }
+        groups.forEach { rows -> group(rows) }
         playerSection?.invoke()
     }
 }

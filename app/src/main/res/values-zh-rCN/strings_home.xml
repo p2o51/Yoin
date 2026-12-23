@@ -19,6 +19,7 @@
     <string name="home_edit_action_header">编辑首页</string>
     <string name="home_edit_action_section">编辑首页</string>
     <string name="home_edit_action_card">编辑首页</string>
+    <string name="home_card_action_menu">更多选项</string>
     <string name="home_edit_footer">编辑首页</string>
     <string name="home_cd_settings">设置</string>
     <string name="home_error_settings">设置</string>
@@ -146,6 +147,8 @@
     <string name="home_rediscover_cd_your_rating">你的评分 %1$s</string>
     <string name="home_rediscover_cd_track_average">曲目均分 %1$s</string>
     <string name="home_lyric_play_from_line">播放歌曲</string>
+    <string name="home_lyric_menu_share">分享这句</string>
+    <string name="home_lyric_menu_another">换一句</string>
     <string name="home_lyric_kind_heavy">常听</string>
     <string name="home_lyric_kind_rediscover">久违</string>
     <string name="home_lyric_kind_user">你选的</string>
