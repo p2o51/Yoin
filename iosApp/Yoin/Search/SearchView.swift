@@ -93,6 +93,8 @@ struct SearchView: View {
     @State private var libraryAdder = SongLibraryAdder()
     /// The listener's notes and memories the query met, every account's (the ledger, local: before the service).
     @State private var memories = SearchMemories()
+    /// The ones that went with the service's rows still on screen, once a newer query's have been read.
+    @State private var keptMemories: SearchMemories?
     /// Another account's note or memory asks before it switches, once (Home's and All Memories' notice).
     @State private var switchGate = AccountSwitchGate()
     /// The result songs (by position and id) whose "Apple Music doesn't stream" reason is open.
@@ -171,9 +173,11 @@ struct SearchView: View {
         .onChange(of: query) { _, newValue in
             if !savedOffsets.isEmpty { savedOffsets = [:] }
             if !newValue.isEmpty, model.searchUnresolvedURL != nil { model.searchUnresolvedURL = nil }
-            if newValue.trimmingCharacters(in: .whitespacesAndNewlines) != activeLinkMatch?.query {
-                activeLinkMatch = nil
-            }
+        }
+        // Another query's rows start from their best (the ones before stayed where they were scrolled to).
+        .onChange(of: rows.query) { _, _ in
+            guard offsetBox.value > 1, !trimmedQuery.isEmpty else { return }
+            withAnimation(rowsMotion) { scrollPosition.scrollTo(edge: .top) }
         }
         .opacity(staged ? 1 : 0)
         .animation(Self.fadeThrough, value: staged)
@@ -199,6 +203,11 @@ struct SearchView: View {
             if model.store.isReal, !searchesCatalog, scope == .catalog {
                 scope = .library
             }
+        }
+        // The chip that was on may go with the account (Playlists, on a server): back to All.
+        .onChange(of: availableFilters) { _, available in
+            let kept = Self.keptFilter(filter, among: available)
+            if kept != filter { filter = kept }
         }
         // However Search closes, the field folds back into the circle as it fades.
         .onChange(of: model.searchActive) { _, active in
@@ -261,7 +270,8 @@ struct SearchView: View {
                 immediateSearchQuery = nil
                 linkResolveTask?.cancel()
                 resolvingQuery = nil
-                memories.clear()
+                memories = SearchMemories()
+                keptMemories = nil
                 if model.store.isReal { await model.store.runSearch("", scope: scope.store) }
                 return
             }
@@ -275,7 +285,11 @@ struct SearchView: View {
                 let task = startLinkResolve(currentQuery, allowEmbedded: false)
                 if let handled = await task?.value, handled { return }
             }
-            memories.run(trimmed, ledger: MemorySearchLedger.current(model: model), activeProfileId: model.searchProfileId)
+            let read = SearchMemories()
+            read.run(trimmed, ledger: MemorySearchLedger.current(model: model), activeProfileId: model.searchProfileId)
+            // The rows on screen keep the notes they came with until the service answers.
+            if memories.query == model.store.search?.query { keptMemories = memories }
+            withAnimation(rowsMotion) { memories = read }
             guard model.store.isReal else { return }
             let hint = activeLinkMatch?.query == trimmed ? activeLinkMatch?.metadata : nil
             await model.store.runSearch(currentQuery, scope: scope.store, matchMetadata: hint)
@@ -374,34 +388,61 @@ struct SearchView: View {
     // MARK: No results
 
     private var showsNoResults: Bool {
-        guard !query.isEmpty, filter != .memories else { return false }
-        let r = results
-        let shownEmpty = switch filter {
-        case .all: r.isEmpty && !hasMemories
+        guard !trimmedQuery.isEmpty, filter != .memories, answersTyped else { return false }
+        return Self.isEmpty(filter, results: results, memories: rows.memories)
+    }
+
+    /// The chip lists nothing.
+    static func isEmpty(_ filter: Filter, results r: SearchResultSet, memories: SearchMemories) -> Bool {
+        switch filter {
+        case .all: r.isEmpty && memories.isEmpty
         case .memories: false
         case .artists: r.artists.isEmpty
         case .albums: r.albums.isEmpty
         case .songs: r.tracks.isEmpty
         case .playlists: r.playlists.isEmpty
         }
-        guard shownEmpty else { return false }
-        // All waits for the ledger too: it may answer what the service doesn't.
+    }
+
+    /// The type chip after the account changes: the one that was on, or All when the new account has no such chip.
+    static func keptFilter(_ filter: Filter, among available: [Filter]) -> Filter {
+        available.contains(filter) ? filter : .all
+    }
+
+    /// The rows on screen answer the words typed: finding nothing is then an answer. All waits for the ledger
+    /// too: it may answer what the service doesn't.
+    private var answersTyped: Bool {
+        guard rows.query == trimmedQuery || !model.store.isReal else { return false }
         if filter == .all, !memoriesAnswered { return false }
         return !model.store.isReal || realState == .loaded
     }
+
+    /// What the chip lists, and the query it answers: the last query's rows until this one's come.
+    private var rows: SearchRows {
+        let store = model.store
+        let typed = trimmedQuery
+        guard store.isReal else { return SearchRows(query: typed, hits: nil, memories: memories) }
+        let wanted = store.searchesCatalog ? scope.store : .library
+        return filter == .memories
+            ? .memories(typed: typed, scope: wanted, hits: store.search, memories: memories, kept: keptMemories)
+            : .service(typed: typed, scope: wanted, hits: store.search, memories: memories, kept: keptMemories)
+    }
+
+    /// How rows go to their places when the next answer lands.
+    private var rowsMotion: Animation { reduceMotion ? Yoin.effects : Yoin.spatial }
+
+    /// The service is asked for the words typed (the pause before it too).
+    private var isSearching: Bool { model.store.isReal && !trimmedQuery.isEmpty && realState == .loading }
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// The ledger has answered the query on screen.
     private var memoriesAnswered: Bool { !trimmedQuery.isEmpty && memories.query == trimmedQuery }
 
-    /// The ledger met the query on screen.
-    private var hasMemories: Bool { memoriesAnswered && !memories.isEmpty }
-
     /// What the source says about this query and scope (Android
     /// SearchResultsContent): loading while it is asked (or the 300 ms pause
-    /// before), the failure with its Retry, else its results. Results and a
-    /// failure for another query or scope are never shown under this one.
+    /// before), the failure with its Retry, else its results. A failure for
+    /// another query or scope is never shown under this one.
     private var realState: LibraryStore.Phase {
         let store = model.store
         let request = LibraryStore.SearchRequest(query: query.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -445,7 +486,7 @@ struct SearchView: View {
                 SearchFieldPill(placeholder: scope == .library ? String(localized: "Search library")
                                     : String(localized: "Search \(catalogName)"),
                                 text: $query, focus: $focused, scheme: scheme, textHidden: activeRewrite != nil,
-                                onSubmit: { _ = startLinkResolve(query, allowEmbedded: true) }) {
+                                searching: isSearching, onSubmit: { _ = startLinkResolve(query, allowEmbedded: true) }) {
                     if let active = activeRewrite {
                         // The field's whole height (Android matchParentSize): the sweep is a band 8 in from the
                         // 56 pt field's top and bottom.
@@ -559,7 +600,7 @@ struct SearchView: View {
 
     @ViewBuilder
     private var content: some View {
-        if query.isEmpty {
+        if trimmedQuery.isEmpty {
             if let unresolvedURL = model.searchUnresolvedURL {
                 HStack(spacing: 10) {
                     Text(String(localized: "Couldn't read details from this link"))
@@ -580,19 +621,14 @@ struct SearchView: View {
         } else {
             let ranking = ranked
             let r = ranking.results
-            let shownEmpty = switch filter {
-            case .all: r.isEmpty && !hasMemories
-            case .memories: false
-            case .artists: r.artists.isEmpty
-            case .albums: r.albums.isEmpty
-            case .songs: r.tracks.isEmpty
-            case .playlists: r.playlists.isEmpty
-            }
-            // The ledger answers on its own: All shows its hits while the service is still asked, Memories never waits.
-            let waitsForService = filter != .memories && !(filter == .all && hasMemories)
+            let shownEmpty = Self.isEmpty(filter, results: r, memories: rows.memories)
+            let failed = model.store.isReal && realState == .failed
             if filter == .memories {
-                memoriesList(r)
-            } else if model.store.isReal && realState == .failed {
+                VStack(alignment: .leading, spacing: 0) {
+                    if failed { failureLine }
+                    memoriesList(r)
+                }
+            } else if failed && shownEmpty {
                 RetryRow(
                     scheme: scheme,
                     message: model.store.searchFailure,
@@ -602,7 +638,7 @@ struct SearchView: View {
                     Task { await model.store.runSearch(query, scope: scope.store) }
                 }
                     .transition(.opacity.animation(Yoin.effects))
-            } else if model.store.isReal && realState != .loaded && waitsForService {
+            } else if shownEmpty && !answersTyped {
                 RowSkeleton(scheme: scheme, rows: 5)
                     .transition(.opacity.animation(Yoin.effects))
             } else if shownEmpty {
@@ -611,6 +647,8 @@ struct SearchView: View {
                 Color.clear.frame(height: 1)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
+                    // What this device found stays under the service's failure.
+                    if failed { failureLine }
                     switch filter {
                     case .all: allResults(ranking)
                     case .memories: EmptyView()
@@ -619,10 +657,19 @@ struct SearchView: View {
                     case .songs: songList(r.tracks)
                     case .playlists: playlistList(r.playlists)
                     }
-                    if let kind = filter.kind { searchFoot(kind) }
+                    // No page more of the query before while this one is asked.
+                    if let kind = filter.kind, answersTyped { searchFoot(kind) }
                 }
             }
         }
+    }
+
+    private var failureLine: some View {
+        SearchFailureLine(message: model.store.searchFailure ?? String(localized: "Couldn't reach the server"),
+                          scheme: scheme) {
+            Task { await model.store.runSearch(query, scope: scope.store) }
+        }
+        .transition(.opacity.animation(Yoin.effects))
     }
 
     /// Android LibrarySongsFoot under a type's own list: a loading indicator while Spotify
@@ -663,13 +710,7 @@ struct SearchView: View {
     /// the whole service, so it searches everything with artist names too.
     private var results: SearchResultSet {
         if model.store.isReal {
-            guard realState == .loaded, let hits = model.store.search else { return SearchResultSet() }
-            return SearchResultSet(artists: hits.artists.map {
-                               ArtistHit(id: $0.id, name: $0.title, serverId: $0.id.rawId, palette: $0.palette,
-                                         seed: 0, albumCount: $0.count)
-                           },
-                           albums: hits.albums, playlists: hits.playlists,
-                           tracks: hits.songs.map { ($0.album, $0.track) })
+            return rows.hits?.resultSet ?? SearchResultSet()
         }
         // No source and no demo arguments: nothing to search.
         guard LaunchConfig.demoContent else { return SearchResultSet() }
@@ -693,7 +734,7 @@ struct SearchView: View {
     }
 
     private var ranked: OpenInSearchRanking {
-        let hint = activeLinkMatch?.query == trimmedQuery ? activeLinkMatch?.metadata : nil
+        let hint = activeLinkMatch?.query == rows.query ? activeLinkMatch?.metadata : nil
         return OpenInMatcher.rankResults(metadata: hint, results: results)
     }
 
@@ -701,20 +742,24 @@ struct SearchView: View {
     /// listener's notes and memories merged into Songs and Albums; Show all opens a section's own chip.
     private func allResults(_ ranking: OpenInSearchRanking) -> some View {
         let r = ranking.results
-        let page = memories.page(r.names, query: trimmedQuery, columns: tileColumns,
-                                 pinnedBest: ranking.pinnedBest, pinnedRelevantKeys: ranking.relevantKeys)
-        return SearchAllTiles(page: page, query: trimmedQuery, results: r, memories: memories,
+        let rows = rows
+        let page = rows.memories.page(r.names, query: rows.query, columns: tileColumns,
+                                      pinnedBest: ranking.pinnedBest, pinnedRelevantKeys: ranking.relevantKeys)
+        return SearchAllTiles(page: page, query: rows.query, results: r, memories: rows.memories,
                               width: width, columns: tileColumns,
                               scheme: scheme, actions: tileActions(r), gate: switchGate)
+            .animation(rowsMotion, value: page.rowKeys)
     }
 
     /// The Memories chip: every note and memory the query met, or the line that says none did.
     @ViewBuilder
     private func memoriesList(_ r: SearchResultSet) -> some View {
-        let page = memories.page(r.names, query: trimmedQuery, columns: tileColumns)
+        let rows = rows
+        let page = rows.memories.page(r.names, query: rows.query, columns: tileColumns)
         if !page.memories.isEmpty {
-            SearchMemoriesList(page: page, query: trimmedQuery, results: r, memories: memories, width: width,
+            SearchMemoriesList(page: page, query: rows.query, results: r, memories: rows.memories, width: width,
                                columns: tileColumns, scheme: scheme, actions: tileActions(r), gate: switchGate)
+                .animation(rowsMotion, value: page.memories.map(\.key))
         } else if memoriesAnswered {
             SearchNoMemories(scheme: scheme)
                 .frame(minHeight: 240)
@@ -817,6 +862,7 @@ struct SearchView: View {
                 .buttonStyle(PressScale())
             }
         }
+        .animation(rowsMotion, value: artists.map(\.id))
     }
 
     /// Android SearchResultsGrid: the Library grid (LibraryGrid columns, 12 / 16).
@@ -825,6 +871,7 @@ struct SearchView: View {
                   alignment: .leading, spacing: Tokens.library.GRID_GUTTER_V.cg) {
             ForEach(items, id: \.0.id) { a, isArtist in gridCell(a, isArtist: isArtist) }
         }
+        .animation(rowsMotion, value: items.map(\.0.id))
     }
 
     /// AlbumCard / ArtistGridItem: cover, 5, titleSmall, bodySmall (12). An album drags out onto the queue
@@ -876,9 +923,10 @@ struct SearchView: View {
     /// Android SearchSongRow = SongListItem (Library's song row).
     private func songList(_ tracks: [(Album, Track)]) -> some View {
         let ids = tracks.filter { $0.1.id.provider == AppleMusicMapping.provider }.map(\.1.id.rawId)
+        let keys = searchRowKeys(tracks.map(\.1.id))
         return VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(tracks.enumerated()), id: \.offset) { i, item in
-                let key = "\(i)|\(item.1.id)"
+            ForEach(Array(zip(tracks.indices, keys)), id: \.1) { i, key in
+                let item = tracks[i]
                 let explain = { withAnimation(Yoin.spatial) { NotStreamedRow.toggle(key, in: &notStreamedReasons) } }
                 LibrarySongRow(album: item.0, track: item.1, current: model.playback.track.id == item.1.id,
                                scheme: scheme, horizontalPadding: 0, libraryAdd: libraryAdd(item.1),
@@ -892,6 +940,7 @@ struct SearchView: View {
                     }
             }
         }
+        .animation(rowsMotion, value: keys)
         .task(id: "\(model.store.generation)|\(ids.joined(separator: ","))") {
             libraryAdder.use(model.store.apple)
             await libraryAdder.refresh(ids)
@@ -940,6 +989,7 @@ struct SearchView: View {
                 }
             }
         }
+        .animation(rowsMotion, value: items.map(\.id))
     }
 
     /// MetaLine Stat: the number in Medium, tabular; the unit Regular at 60 %.

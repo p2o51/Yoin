@@ -25,9 +25,10 @@ struct MentionPickerSheet: View {
     @State private var account: MentionPickerAccount?
     /// Before anything is typed: the account's playing song and recent plays.
     @State private var recent = SearchResultSet()
-    /// The search's rows, for [resultsKey] (the account and the words they answer).
+    /// The search's rows, and the account and words they answer.
     @State private var results = SearchResultSet()
-    @State private var resultsKey = ""
+    @State private var resultsAccount = ""
+    @State private var resultsQuery = ""
     @State private var phase = Phase.loaded
     @State private var started = false
     /// The results column's width (inside the 16 margins).
@@ -38,9 +39,12 @@ struct MentionPickerSheet: View {
     @FocusState private var focused: Bool
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var searchKey: String { "\(account?.id ?? "")|\(trimmed)" }
+    /// The rows are [account]'s, for the words typed now or the ones before: those stay until the new ones come.
+    private var hasRows: Bool { resultsAccount == (account?.id ?? "") && !resultsQuery.isEmpty }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -70,7 +74,8 @@ struct MentionPickerSheet: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: Tokens.search.FILTER_ROW_PADDING_V.cg) {
             HStack(spacing: 8) {
-                SearchFieldPill(placeholder: placeholder, text: $query, focus: $focused, scheme: scheme)
+                SearchFieldPill(placeholder: placeholder, text: $query, focus: $focused, scheme: scheme,
+                                searching: !trimmed.isEmpty && phase == .loading)
                 Button { model.dismissPicker() } label: {
                     YoinIcon("close", size: 20)
                         .foregroundStyle(Yoin.ink)
@@ -117,9 +122,9 @@ struct MentionPickerSheet: View {
             default: songList(recent.tracks, source: .recent)
             }
         } else if phase == .failed {
-            RetryRow(scheme: scheme, doodle: true) { resultsKey = ""; Task { await load(now: true) } }
+            RetryRow(scheme: scheme, message: failure, doodle: true) { Task { await load(now: true) } }
                 .transition(.opacity.animation(Yoin.effects))
-        } else if phase == .loading || resultsKey != searchKey {
+        } else if !hasRows || (shownEmpty && (phase == .loading || resultsQuery != trimmed)) {
             RowSkeleton(scheme: scheme, rows: 5)
                 .transition(.opacity.animation(Yoin.effects))
         } else if shownEmpty {
@@ -134,6 +139,12 @@ struct MentionPickerSheet: View {
             default: allResults
             }
         }
+    }
+
+    /// Why there are no rows, by the service's name.
+    private var failure: String {
+        guard let name = account?.service.name else { return String(localized: "Couldn't reach the server") }
+        return String(localized: "Couldn't search \(name)")
     }
 
     private var shownEmpty: Bool {
@@ -151,7 +162,7 @@ struct MentionPickerSheet: View {
         let columns = SearchMemories.columns(width: width + 32, regularWidth: hSize == .regular,
                                              compactHeight: vSize == .compact)
         let r = results
-        let page = memories.page(r.names, query: trimmed, columns: columns)
+        let page = memories.page(r.names, query: resultsQuery, columns: columns)
         let key = account?.key
         let actions = SearchTileActions(
             onSong: { i in if r.tracks.indices.contains(i) { pick(.song(r.tracks[i].0, r.tracks[i].1, account: key)) } },
@@ -162,16 +173,19 @@ struct MentionPickerSheet: View {
             onPlaylist: { _ in },
             onShowAll: { section in withAnimation(Yoin.spatial) { filter = SearchView.Filter(section) } },
             picks: true)
-        return SearchAllTiles(page: page, query: trimmed, results: r, memories: memories,
+        return SearchAllTiles(page: page, query: resultsQuery, results: r, memories: memories,
                               width: width, columns: columns, scheme: scheme, actions: actions, gate: gate)
+            .animation(rowsMotion, value: page.rowKeys)
     }
 
     /// Library search's song list (LibrarySongRow); a row picks its song.
     private func songList(_ tracks: [(Album, Track)], source: YoinMentionSource) -> some View {
         let key = account?.key
         let playing = AppModel.shared.playback.track.id
+        let keys = searchRowKeys(tracks.map(\.1.id))
         return VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(tracks.enumerated()), id: \.offset) { i, item in
+            ForEach(Array(zip(tracks.indices, keys)), id: \.1) { i, _ in
+                let item = tracks[i]
                 Button {
                     pick(.song(item.0, item.1, account: key, source: i == 0 && item.1.id == playing ? .current : source))
                 } label: {
@@ -182,7 +196,11 @@ struct MentionPickerSheet: View {
                 .buttonStyle(.plain).pointerHighlight()
             }
         }
+        .animation(rowsMotion, value: keys)
     }
+
+    /// How rows go to their places when the next answer lands (Library search's).
+    private var rowsMotion: Animation { reduceMotion ? Yoin.effects : Yoin.spatial }
 
     private var gridColumns: Int {
         LibraryGrid.columns(width: width + 32, regularWidth: hSize == .regular, compactHeight: vSize == .compact)
@@ -203,6 +221,7 @@ struct MentionPickerSheet: View {
                 .buttonStyle(PressScale())
             }
         }
+        .animation(rowsMotion, value: albums.map(\.id))
     }
 
     /// Library search's Artists grid; a cell picks its artist.
@@ -219,6 +238,7 @@ struct MentionPickerSheet: View {
                 .buttonStyle(PressScale())
             }
         }
+        .animation(rowsMotion, value: artists.map(\.id))
     }
 
     // MARK: Actions
@@ -248,6 +268,8 @@ struct MentionPickerSheet: View {
         let q = trimmed
         if q.isEmpty {
             recent = model.source.recent(account)
+            results = SearchResultSet()
+            resultsQuery = ""
             phase = .loaded
             return
         }
@@ -260,10 +282,13 @@ struct MentionPickerSheet: View {
             let found = try await model.source.search(q, in: account)
             guard !Task.isCancelled, key == searchKey else { return }
             results = found
-            resultsKey = key
+            resultsAccount = account?.id ?? ""
+            resultsQuery = q
             phase = .loaded
         } catch {
             guard !Task.isCancelled, key == searchKey else { return }
+            results = SearchResultSet()
+            resultsQuery = ""
             phase = .failed
         }
     }
