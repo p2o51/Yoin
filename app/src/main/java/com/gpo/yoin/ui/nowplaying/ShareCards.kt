@@ -1,8 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
 import android.content.res.Configuration
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -69,6 +68,7 @@ import coil3.request.allowHardware
 import com.gpo.yoin.R
 import com.gpo.yoin.shared.share.YoinShareCards
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.FadeOver
 import com.gpo.yoin.ui.component.LocalSoftwareBitmaps
 import com.gpo.yoin.ui.component.NoteMarkupText
 import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
@@ -78,8 +78,6 @@ import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
 import com.gpo.yoin.ui.theme.GoogleSansFlexRoundedDisplay
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
-import com.gpo.yoin.ui.theme.YoinMotion
-import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.theme.yoinFont
 import java.util.Locale
@@ -117,6 +115,7 @@ internal fun ShareImage(
         LocalDensity provides Density(density.density, fontScale = 1f),
         // Covers (the song's, a mention's) must be software bitmaps: the image is read back from a layer.
         LocalSoftwareBitmaps provides true,
+        LocalStoryZoom provides remember(content, layout, format) { StoryZoom() },
     ) {
         val logicalSize = when (format) {
             LyricsShareFormat.Card -> Modifier.width(LyricsCardDesignWidth)
@@ -128,15 +127,8 @@ internal fun ShareImage(
                 .testTag(ShareImageTag)
                 .then(if (exportLayer != null) Modifier.recordForExport(exportLayer, format) else Modifier),
         ) {
-            // A tone change cross-fades the whole image (colour is an effect).
-            AnimatedContent(
-                targetState = tone,
-                transitionSpec = {
-                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                },
-                label = "shareTone",
-            ) { shownTone ->
+            // A tone change is a fade of the whole image (colour is an effect), the card opaque throughout.
+            FadeOver(target = tone) { shownTone ->
                 val colors = shownTone.colors(MaterialTheme.colorScheme, layout.tab.role)
                 when (format) {
                     LyricsShareFormat.Card -> ShareBody(content, layout, colors, ShareFrame.Card, Modifier.fillMaxWidth())
@@ -144,6 +136,22 @@ internal fun ShareImage(
                 }
             }
         }
+    }
+}
+
+/** The colour [ShareImage] lies on, edge to edge: the card's own, a poster's, or a Story's backdrop. */
+internal fun shareImageGround(
+    scheme: ColorScheme,
+    layout: ShareLayout,
+    format: LyricsShareFormat,
+    tone: ShareTone,
+): Color {
+    val colors = tone.colors(scheme, layout.tab.role)
+    return when {
+        format == LyricsShareFormat.Story && !layout.storyIsPoster -> colors.backdrop
+        // The clipping lies on paper; the tone colours only the note.
+        layout == ShareLayout.NoteClipping -> scheme.surface
+        else -> colors.card
     }
 }
 

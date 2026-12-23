@@ -64,6 +64,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -657,7 +658,8 @@ internal fun ZoomToFit(
     fillHeight: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val search = remember(maxZoom) { ZoomSearch(maxZoom) }
+    val own = remember(maxZoom) { ZoomSearch(maxZoom) }
+    val search = LocalStoryZoom.current?.search(maxZoom) ?: own
     // A static preview renders one frame: show the zoom being tried (scaled to fit) rather than nothing.
     val gate = !LocalInspectionMode.current
     Layout(content = content, modifier = modifier) { measurables, constraints ->
@@ -691,6 +693,21 @@ internal fun ZoomToFit(
         }
     }
 }
+
+/**
+ * One image's story zoom, shared by its copies in another tone: they lay out alike, so the new one is there at the
+ * zoom already found instead of searching (invisibly) while it fades in.
+ */
+@Stable
+internal class StoryZoom {
+    private var found: Pair<Float, ZoomSearch>? = null
+
+    fun search(maxZoom: Float): ZoomSearch =
+        found?.takeIf { it.first == maxZoom }?.second ?: ZoomSearch(maxZoom).also { found = maxZoom to it }
+}
+
+/** Null outside a share image: the content searches for itself. */
+internal val LocalStoryZoom = staticCompositionLocalOf<StoryZoom?> { null }
 
 /**
  * The zoom search ([ShareZoomSearch]: [maxZoom] first, then 1, then halvings of the bracket that fits), one

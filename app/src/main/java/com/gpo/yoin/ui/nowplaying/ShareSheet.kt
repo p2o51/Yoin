@@ -10,7 +10,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -48,10 +46,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,7 +65,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -74,6 +72,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -95,14 +94,16 @@ import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.component.sheetScrollEdge
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
-import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
@@ -346,7 +347,7 @@ internal fun ShareSheet(
     val tone = YoinShareCards.resolveTone(tab, ui.tone)
     var sharing by remember { mutableStateOf(false) }
     var saveStatus by remember { mutableStateOf(SaveStatus.Idle) }
-    // One layer per shown image: during a cross-fade both draw, and neither may overwrite the other's recording.
+    // One layer per shown image: while one gives way to the next both draw, and neither may overwrite the other's recording.
     val layers = remember { mutableMapOf<Pair<ShareLayout, LyricsShareFormat>, GraphicsLayer>() }
     val couldntShare = stringResource(R.string.np_share_failed)
     val canSave = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
@@ -611,7 +612,7 @@ internal fun ShareSheetFrame(
     }
 }
 
-/** The preview: the image itself, drawn through its export layer, rounded only here (the PNG is a rectangle). */
+/** The preview: the image itself, one card from one layout, tab or format to the next ([SharePreviewSwap]). */
 @Composable
 private fun SharePreview(
     content: ShareContent,
@@ -622,43 +623,25 @@ private fun SharePreview(
     maxHeight: Dp,
     maxScale: Float,
 ) {
-    val sizeSpec = YoinMotion.defaultSpatialSpec<IntSize>(role = YoinMotionRole.Expressive)
-    AnimatedContent(
-        targetState = layout to format,
-        transitionSpec = {
-            (
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                ) using SizeTransform(clip = false) { _, _ -> sizeSpec }
-        },
-        contentAlignment = Alignment.Center,
+    val scheme = MaterialTheme.colorScheme
+    SharePreviewSwap(
+        target = layout to format,
+        tone = tone,
+        ground = remember(scheme, layout, format, tone) { shareImageGround(scheme, layout, format, tone) },
+        format = { it.second },
+        layers = layers,
+        maxHeight = maxHeight,
+        maxScale = maxScale,
         label = "sharePreview",
-        // A fixed box for every tab, layout and format (owner device check 2026-11-25: the sheet's height
-        // jumped on each switch): the image scales to fit inside it, the sheet never resizes.
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(maxHeight)
-            .testTag(SharePreviewBoxTag),
-    ) { (shownLayout, shownFormat) ->
-        val key = shownLayout to shownFormat
-        val layer = rememberGraphicsLayer()
-        DisposableEffect(key, layer) {
-            layers[key] = layer
-            onDispose { if (layers[key] === layer) layers.remove(key) }
-        }
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            ShareImage(
-                content = content,
-                layout = shownLayout,
-                format = shownFormat,
-                tone = tone,
-                exportLayer = layer,
-                modifier = Modifier
-                    .clip(if (shownFormat == LyricsShareFormat.Story) YoinContainerShapes.Card else YoinContainerShapes.Panel)
-                    .scaleDownToFit(maxHeight = maxHeight, maxScale = maxScale)
-                    .testTag(SharePreviewTag),
-            )
-        }
+    ) { (shownLayout, shownFormat), shownTone, layer, modifier ->
+        ShareImage(
+            content = content,
+            layout = shownLayout,
+            format = shownFormat,
+            tone = shownTone,
+            exportLayer = layer,
+            modifier = modifier,
+        )
     }
 }
 
@@ -759,32 +742,53 @@ private fun ShareLayoutThumbs(
     thumbWidth: Dp,
     rows: Int,
 ) {
-    val offered = content.layoutsFor(tab)
-    val perRow = ceil(offered.size / rows.toFloat()).toInt().coerceAtLeast(1)
-    Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.selectableGroup(),
-    ) {
-        offered.chunked(perRow).forEach { row ->
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = if (rows == 1) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
-            ) {
-                row.forEach { layout ->
-                    LayoutThumb(
-                        content = content,
-                        layout = layout,
-                        format = format,
-                        tone = tone,
-                        selected = layout == selected,
-                        width = thumbWidth,
-                        onClick = { onSelect(layout) },
-                    )
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    // Another tab's strip comes in as one piece, once the old one is gone.
+    AnimatedContent(
+        targetState = tab,
+        transitionSpec = {
+            if (reduced) YoinMotion.fillInPlace(reduced = true) else YoinMotion.outThenIn(ShareSwapMillis)
+        },
+        label = "shareThumbs",
+    ) { shownTab ->
+        val current = shownTab == tab
+        // The strip that leaves keeps its own ring and tone, and takes no taps.
+        val held = remember { HeldThumbs(selected, tone) }
+        if (current) {
+            held.selected = selected
+            held.tone = tone
+        }
+        val offered = content.layoutsFor(shownTab)
+        val perRow = ceil(offered.size / rows.toFloat()).toInt().coerceAtLeast(1)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.selectableGroup(),
+        ) {
+            offered.chunked(perRow).forEach { row ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = if (rows == 1) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
+                ) {
+                    row.forEach { layout ->
+                        key(layout) {
+                            LayoutThumb(
+                                content = content,
+                                layout = layout,
+                                format = format,
+                                tone = held.tone,
+                                selected = layout == held.selected,
+                                width = thumbWidth,
+                                onClick = { if (current) onSelect(layout) },
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
+
+private class HeldThumbs(var selected: ShareLayout, var tone: ShareTone)
 
 @Composable
 private fun LayoutThumb(
@@ -871,6 +875,10 @@ private fun Modifier.thumbnail(width: Dp, height: Dp, story: Boolean): Modifier 
     }
 }
 
+/**
+ * Save and Share. Both keep their colour while they work (the callers ignore a second tap, TalkBack hears them as
+ * disabled); Save only says it is saving once that takes [SavingShownAfterMillis].
+ */
 @Composable
 internal fun ShareActions(
     canSave: Boolean,
@@ -879,57 +887,26 @@ internal fun ShareActions(
     onSave: () -> Unit,
     onShare: () -> Unit,
 ) {
-    val labelSizeSpec = YoinMotion.fastSpatialSpec<IntSize>(role = YoinMotionRole.Standard)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (canSave) {
+            val saving = saveStatus == SaveStatus.Saving
             YoinFilledTonalButton(
                 onClick = onSave,
-                enabled = saveStatus != SaveStatus.Saving,
                 modifier = Modifier
                     .weight(1f)
                     .height(56.dp)
-                    .handPointer(enabled = saveStatus != SaveStatus.Saving),
+                    .semantics { if (saving) disabled() }
+                    .handPointer(enabled = !saving),
             ) {
-                AnimatedContent(
-                    targetState = saveStatus,
-                    transitionSpec = {
-                        (
-                            YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                                YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                            ) using SizeTransform(clip = false) { _, _ -> labelSizeSpec }
-                    },
-                    contentAlignment = Alignment.Center,
-                    label = "shareSave",
-                ) { status ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = when (status) {
-                                SaveStatus.Saved -> YoinSymbols.DownloadDone
-                                SaveStatus.Failed -> YoinRetrySymbol
-                                else -> YoinSymbols.Download
-                            },
-                            contentDescription = null,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = when (status) {
-                                SaveStatus.Idle -> stringResource(R.string.np_share_save)
-                                SaveStatus.Saving -> stringResource(R.string.np_share_saving)
-                                SaveStatus.Saved -> stringResource(R.string.np_share_saved)
-                                SaveStatus.Failed -> stringResource(R.string.np_share_try_again)
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                }
+                SaveLabel(saveStatus)
             }
         }
         YoinButton(
             onClick = onShare,
-            enabled = !sharing,
             modifier = Modifier
                 .weight(1f)
                 .height(56.dp)
+                .semantics { if (sharing) disabled() }
                 .handPointer(enabled = !sharing),
         ) {
             Icon(imageVector = YoinSymbols.Share, contentDescription = null)
@@ -938,6 +915,67 @@ internal fun ShareActions(
         }
     }
 }
+
+/**
+ * The Save button's icon and word. Each gives way to the next one by itself, so an icon that stays the same stays
+ * put; it glides as the word's width changes.
+ */
+@Composable
+private fun SaveLabel(saveStatus: SaveStatus) {
+    var slow by remember(saveStatus) { mutableStateOf(false) }
+    LaunchedEffect(saveStatus) {
+        if (saveStatus == SaveStatus.Saving) {
+            delay(SavingShownAfterMillis)
+            slow = true
+        }
+    }
+    val before = remember { HeldStatus(SaveStatus.Idle) }
+    if (saveStatus != SaveStatus.Saving) before.status = saveStatus
+    val shown = if (saveStatus == SaveStatus.Saving && !slow) before.status else saveStatus
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val widthSpec = YoinMotion.fastSpatialSpec<IntSize>(role = YoinMotionRole.Standard)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AnimatedContent(
+            targetState = when (shown) {
+                SaveStatus.Saved -> YoinSymbols.DownloadDone
+                SaveStatus.Failed -> YoinRetrySymbol
+                else -> YoinSymbols.Download
+            },
+            transitionSpec = {
+                if (reduced) YoinMotion.fillInPlace(reduced = true) else YoinMotion.outThenIn(SaveLabelSwapMillis)
+            },
+            label = "shareSaveIcon",
+        ) { icon -> Icon(imageVector = icon, contentDescription = null) }
+        Spacer(Modifier.width(8.dp))
+        AnimatedContent(
+            targetState = shown,
+            transitionSpec = {
+                if (reduced) {
+                    YoinMotion.fillInPlace(reduced = true)
+                } else {
+                    YoinMotion.outThenIn(SaveLabelSwapMillis) using SizeTransform(clip = false) { _, _ -> widthSpec }
+                }
+            },
+            contentAlignment = Alignment.CenterStart,
+            label = "shareSaveLabel",
+        ) { status ->
+            Text(
+                text = when (status) {
+                    SaveStatus.Idle -> stringResource(R.string.np_share_save)
+                    SaveStatus.Saving -> stringResource(R.string.np_share_saving)
+                    SaveStatus.Saved -> stringResource(R.string.np_share_saved)
+                    SaveStatus.Failed -> stringResource(R.string.np_share_try_again)
+                },
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+    }
+}
+
+private class HeldStatus(var status: SaveStatus)
+
+private const val SavingShownAfterMillis = 300L
+private const val SaveLabelSwapMillis = 160
 
 internal const val SharePreviewTag = "sharePreview"
 internal const val SharePreviewBoxTag = "sharePreviewBox"
