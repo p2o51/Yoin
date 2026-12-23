@@ -226,7 +226,13 @@ internal fun InboxPane(
         opening = scope.launch {
             val radius = if (row.image != null) PrintCorner else InboxCoverCorner
             val corner = with(density) { radius.toPx() } / (node.k.value * inboxPictureShare(row)).coerceAtLeast(1f)
-            node.spot.growInto(node.id, picture, if (row.kind == InboxKind.Artist) 0.5f else corner, inboxPrintLean(row)) { onOpenPage(node.id, page) }
+            node.spot.growInto(
+                key = node.id,
+                layer = picture,
+                corner = if (row.kind == InboxKind.Artist) 0.5f else corner,
+                lean = inboxPrintLean(row),
+                rim = if (row.image != null) PrintBorder / PrintShare else 0f,
+            ) { onOpenPage(node.id, page) }
             // A second tap before the page is there would open it twice.
             delay(OpeningMs)
         }

@@ -161,6 +161,9 @@ internal class InboxWallNode(row: InboxRowUi, slot: InboxSlot, arriving: Boolean
         shape.snapTo(1f)
     }
 
+    /** On its way to its place. */
+    val moving: Boolean get() = x.isRunning || y.isRunning || k.isRunning
+
     suspend fun snap(slot: InboxSlot) {
         x.snapTo(slot.x)
         y.snapTo(slot.y)
@@ -244,9 +247,20 @@ internal class InboxWallState {
 
     /**
      * Sends the kept pieces to their places in [next]. [delayMs] before the wall closes up; the pieces further down
-     * follow a beat later. Pieces that are neither seen now nor there go at once.
+     * follow a beat later. Pieces that are neither seen now nor there go at once. [still] sets all of them there, but
+     * for those [regrouped] into other columns while a pane slides in beside the wall: they go there, and it goes on
+     * under them.
      */
-    fun follow(scope: CoroutineScope, next: InboxWallPlan, springs: InboxSprings, still: Boolean, delayMs: Long, seen: ClosedFloatingPointRange<Float>) {
+    fun follow(
+        scope: CoroutineScope,
+        next: InboxWallPlan,
+        springs: InboxSprings,
+        still: Boolean,
+        delayMs: Long,
+        seen: ClosedFloatingPointRange<Float>,
+        regrouped: Boolean = false,
+        sliding: Boolean = false,
+    ) {
         for (slot in next.slots) {
             val node = nodes[slot.id] ?: continue
             val was = node.slot
@@ -257,11 +271,11 @@ internal class InboxWallState {
             val visible = slot.y + span > seen.start && slot.y < seen.endInclusive ||
                 node.y.value + span > seen.start && node.y.value < seen.endInclusive
             val big = if (slot.hero) 1f else 0f
-            if (still || !visible) {
+            if (!visible || still && !regrouped && !(sliding && node.moving)) {
                 scope.launch { node.snap(slot) }
                 continue
             }
-            val wait = delayMs + if (slot.y < was.y && !springs.reduced) slot.row.coerceAtMost(MaxStagger) * StaggerMs else 0L
+            val wait = delayMs + if (!still && slot.y < was.y && !springs.reduced) slot.row.coerceAtMost(MaxStagger) * StaggerMs else 0L
             scope.launch {
                 if (wait > 0) delay(wait)
                 // A newer plan took over while this one waited.

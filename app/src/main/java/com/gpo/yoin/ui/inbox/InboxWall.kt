@@ -506,7 +506,10 @@ internal fun InboxWall(
     val seen = { scroll.value - ReachPx..scroll.value + with(density) { height.toPx() } + ReachPx }
     LaunchedEffect(plan) {
         val leavingNow = wall.pulled?.leaving == true
-        wall.follow(scope, plan, springs, still, if (leavingNow && !springs.reduced) CloseUpMs else 0L, seen())
+        // A pane sliding in takes the width a bit at a time; a turned window is another one at once.
+        val sliding = still && before.plan != null && abs(width.value - before.width.value) < before.width.value * SlidePart
+        val regrouped = sliding && before.plan?.metrics?.columns != columns
+        wall.follow(scope, plan, springs, still, if (leavingNow && !springs.reduced) CloseUpMs else 0L, seen(), regrouped, sliding)
         wall.settle(plan)
         before.plan = plan
         before.width = width
@@ -686,6 +689,9 @@ internal fun InboxWall(
 
 /** This far past the view, pieces are kept ready (px). */
 private const val ReachPx = 600f
+
+/** The largest part of its width a wall changes by in one frame while something slides in beside it. */
+private const val SlidePart = 0.2f
 
 private class WallBefore {
     var plan: InboxWallPlan? = null

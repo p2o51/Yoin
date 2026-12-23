@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.detail
 
 import com.gpo.yoin.ui.theme.YoinContainerShapes
+import com.gpo.yoin.ui.component.pagePieceFace
 import com.gpo.yoin.ui.component.pointerPressPreview
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.gpo.yoin.ui.component.NoteMarkupText
@@ -744,6 +745,7 @@ private fun AlbumDetailContent(
                     contentDescription = content.albumName,
                     modifier = Modifier
                         .fillMaxSize()
+                        .pagePieceFace()
                         .then(
                             if (barLayout == AlbumBarLayout.Compact || barLayout == AlbumBarLayout.Short) {
                                 // Opaque: it lies on the butterfly blocks, which a fade shows through it.
@@ -1962,7 +1964,7 @@ private fun AlbumWideOverview(
                 ExpressiveMediaArtwork(
                     model = content.coverArtUrl,
                     contentDescription = content.albumName,
-                    modifier = Modifier.size(AlbumWideCoverSide),
+                    modifier = Modifier.size(AlbumWideCoverSide).pagePieceFace(),
                     shape = YoinArtworkShapes.Hero,
                     fallbackIcon = YoinSymbols.Album,
                     border = null,

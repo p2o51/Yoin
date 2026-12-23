@@ -1,10 +1,12 @@
 package com.gpo.yoin.ui.component
 
 import android.content.Intent
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -25,12 +27,19 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.util.lerp
+import com.gpo.yoin.ui.detail.DetailHostMode
+import com.gpo.yoin.ui.detail.LocalDetailHostMode
+import com.gpo.yoin.ui.detail.findActivityOrNull
 import com.gpo.yoin.util.runSuspendCatching
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -64,13 +73,14 @@ class PagePieceSpot {
     }
 
     /**
-     * Opens a page with [launch], which grows out of this piece: [corner] a share of its width, [lean] its degrees.
+     * Opens a page with [launch], which grows out of this piece: [corner] a share of its width, [lean] its degrees,
+     * [rim] the share of it that is the paper round a print.
      * [layer] takes its picture. Without one the page opens as any other.
      */
-    suspend fun growInto(key: String, layer: GraphicsLayer, corner: Float, lean: Float, launch: () -> Unit) {
+    suspend fun growInto(key: String, layer: GraphicsLayer, corner: Float, lean: Float, rim: Float = 0f, launch: () -> Unit) {
         val picture = withTimeoutOrNull(PictureWaitMs) { runSuspendCatching { picture(layer) }.getOrNull() }
         taking = null
-        if (picture == null) launch() else PagePieces.offering(PagePiece(key, picture, corner, lean, this), launch)
+        if (picture == null) launch() else PagePieces.offering(PagePiece(key, picture, corner, lean, rim, this), launch)
     }
 
     private companion object {
@@ -103,28 +113,59 @@ class PagePiece internal constructor(
     internal val picture: ImageBitmap,
     private val corner: Float,
     private val lean: Float,
+    /** The paper round it, a share of its side: the page shows only what is printed on it. */
+    private val rim: Float,
     internal var spot: PagePieceSpot,
 ) {
+    /** Down to here on the way out the picture is on its way to the page's own, and then it lets go over that. */
+    internal val landed: Float get() = if (rim > 0f) PrintLanded else Landed
+
+    /** How much of each side is off, a share of it, once the picture is seen at [alpha]: the paper goes before the print. */
+    internal fun cut(alpha: Float): Float = rim * ((1f - alpha) / PaperGone).coerceIn(0f, 1f)
+
     /** The page has it now: its place under the page is empty. */
     var lifted by mutableStateOf(false)
         internal set
 
     private var last: Rect? = null
 
+    /** The page, and where it shows the same picture itself ([pagePieceFace]). */
+    internal var page: LayoutCoordinates? = null
+    internal var face: LayoutCoordinates? = null
+
+    /**
+     * Where the whole piece lies when its picture is on the largest square of [face] from the top, in the page's px;
+     * null while that isn't on the page's screen.
+     */
+    internal fun faceOnPage(): Rect? {
+        val page = page?.takeIf { it.isAttached } ?: return null
+        val at = page.localBoundingBoxOf(face?.takeIf { it.isAttached } ?: return null, clipBounds = false)
+        val side = minOf(at.width, at.height)
+        val square = Rect(Offset(at.center.x - side / 2, at.top), Size(side, side))
+        if (side <= 0f || !Rect(Offset.Zero, page.size.toSize()).contains(square.center)) return null
+        return square.inflate(side * rim / (1f - 2 * rim))
+    }
+
     /** Still there to go back to. */
     internal val there: Boolean get() = spot.place() != null
 
-    /** How a page of [size] is seen [left] of the way back in its piece (0 the whole window, 1 the piece). */
-    internal fun frame(size: Size, left: Float): Frame? {
+    /**
+     * How a page of [size] is seen [left] of the way back in its piece (0 the whole window, 1 the piece). It is as
+     * square as that before it gets there, so nothing of the page is left under the picture on the last of the way.
+     * What it has no room for goes at the sides, round [face] where the page shows the picture itself.
+     */
+    internal fun frame(size: Size, left: Float, face: Rect?): Frame? {
         val place = (spot.place() ?: last ?: return null).also { last = it }
-        val at = lerp(Rect(Offset.Zero, size), place, left)
+        val square = squareAt(left)
+        val width = lerp(size.width, place.width, left)
+        val at = Rect(Offset(place.left * left, place.top * left), Size(width, width * lerp(size.height / size.width, 1f, square)))
         val scale = maxOf(at.width / size.width, at.height / size.height, 0.001f)
         val part = Size(at.width / scale, at.height / scale)
         return Frame(
             center = at.center,
             scale = scale,
-            part = Rect(Offset((size.width - part.width) / 2, 0f), part),
-            corner = corner * place.width * left.coerceIn(0f, 1f) / scale,
+            part = Rect(Offset(((face?.center?.x ?: (size.width / 2)) - part.width / 2).coerceIn(0f, max(0f, size.width - part.width)), 0f), part),
+            corner = corner * at.width * square / scale,
             lean = lean * left,
         )
     }
@@ -169,38 +210,85 @@ object PagePieces {
     private const val EXTRA_PIECE = "pagePiece"
 }
 
+/** Where a page shows the picture of the piece it grew out of: that lands here, and leaves from here. */
+@Composable
+fun Modifier.pagePieceFace(): Modifier {
+    if (LocalDetailHostMode.current != DetailHostMode.Window) return this
+    val context = LocalContext.current
+    val piece = remember { PagePieces.of(context.findActivityOrNull()?.intent) } ?: return this
+    return onPlaced { piece.face = it }
+}
+
 /**
  * A page growing out of [piece] and back into it; [left] is how much of that way lies ahead of the open page (1: the
- * piece). It fills the frame it grows in, from the page's top, with the piece's picture over it at the small end.
+ * piece). It fills the frame it grows in, from the page's top; the piece's picture lies over it, from the whole
+ * piece to where the page shows it itself. A page that doesn't show it now has it fade over its top.
  */
-internal fun Modifier.growsFrom(piece: PagePiece, left: () -> Float): Modifier = this
-    .graphicsLayer {
-        val t = left()
-        if (t <= 0f || size.minDimension <= 0f) return@graphicsLayer
-        val frame = piece.frame(size, t) ?: return@graphicsLayer
-        val middle = frame.part.center
-        transformOrigin = TransformOrigin(middle.x / size.width, middle.y / size.height)
-        scaleX = frame.scale
-        scaleY = frame.scale
-        rotationZ = frame.lean
-        translationX = frame.center.x - middle.x
-        translationY = frame.center.y - middle.y
-        shape = PartShape(frame.part, frame.corner)
-        clip = true
+@Composable
+internal fun Modifier.growsFrom(piece: PagePiece, left: () -> Float): Modifier {
+    val look = remember(piece) { PieceLook() }
+    return this
+        .graphicsLayer {
+            val t = left()
+            if (t <= 0f || size.minDimension <= 0f) return@graphicsLayer
+            look.take(piece.faceOnPage(), t)
+            val frame = piece.frame(size, t, look.face) ?: return@graphicsLayer
+            val middle = frame.part.center
+            transformOrigin = TransformOrigin(middle.x / size.width, middle.y / size.height)
+            scaleX = frame.scale
+            scaleY = frame.scale
+            rotationZ = frame.lean
+            translationX = frame.center.x - middle.x
+            translationY = frame.center.y - middle.y
+            shape = PartShape(frame.part, frame.corner)
+            clip = true
+        }
+        .onPlaced { piece.page = it }
+        .drawWithContent {
+            drawContent()
+            val t = left()
+            if (t <= 0f) {
+                look.open()
+                return@drawWithContent
+            }
+            val face = look.face
+            val alpha = if (face != null) t / piece.landed else (t - PictureGone) / (PictureWhole - PictureGone)
+            if (alpha <= 0f) return@drawWithContent
+            val part = piece.frame(size, t, face)?.part ?: return@drawWithContent
+            val whole = Rect(part.topLeft, Size(part.width, part.width))
+            val at = if (face != null) lerp(face, whole, ((t - piece.landed) / (Square - piece.landed)).coerceIn(0f, 1f)) else whole
+            val cut = if (face != null) piece.cut(alpha) else 0f
+            val from = (cut * piece.picture.width).roundToInt()
+            val seen = at.deflate(cut * at.width)
+            drawImage(
+                image = piece.picture,
+                srcOffset = IntOffset(from, from),
+                srcSize = IntSize(piece.picture.width - 2 * from, piece.picture.height - 2 * from),
+                dstOffset = IntOffset(seen.left.roundToInt(), seen.top.roundToInt()),
+                dstSize = IntSize(seen.width.roundToInt(), seen.height.roundToInt()),
+                alpha = alpha.coerceAtMost(1f),
+                filterQuality = FilterQuality.Medium,
+            )
+        }
+}
+
+/** Where the page shows the piece's picture on this way, the same for the frame it is seen in and what is drawn there. */
+private class PieceLook {
+    var face: Rect? = null
+        private set
+    private var faced: Boolean? = null
+
+    /** Told once for each way: a cover that comes on the way in doesn't make the picture jump. */
+    fun take(now: Rect?, left: Float) {
+        // At the piece the two look the same: a page still laying itself out has until it leaves that.
+        val faced = faced ?: (now != null).also { if (left < Leaving) faced = it }
+        face = now.takeIf { faced }
     }
-    .drawWithContent {
-        drawContent()
-        val t = left()
-        val alpha = ((t - PictureGone) / (PictureWhole - PictureGone)).coerceIn(0f, 1f)
-        val part = (if (alpha > 0f) piece.frame(size, t) else null)?.part ?: return@drawWithContent
-        drawImage(
-            image = piece.picture,
-            dstOffset = IntOffset(part.left.roundToInt(), 0),
-            dstSize = IntSize(part.width.roundToInt(), part.width.roundToInt()),
-            alpha = alpha,
-            filterQuality = FilterQuality.Medium,
-        )
+
+    fun open() {
+        faced = null
     }
+}
 
 private class PartShape(private val part: Rect, private val corner: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
@@ -209,6 +297,22 @@ private class PartShape(private val part: Rect, private val corner: Float) : Sha
     }
 }
 
-/** The piece's picture is whole down to here on the way out, and gone from there on. */
+/** How much of a square the frame is [left] of the way back. */
+private fun squareAt(left: Float) = (left / Square).coerceIn(0f, 1f)
+
+/** From here on the frame is a square, and the picture fills it. */
+private const val Square = 0.8f
+
+/** On its way out from here on. */
+private const val Leaving = 0.98f
+
+/** The picture lies on the page's own from here to the open page, and lets it through; a print, not all of it, sooner. */
+private const val Landed = 0.2f
+private const val PrintLanded = 0.45f
+
+/** A print's paper is off by the time it has let this much of the page through. */
+private const val PaperGone = 0.3f
+
+/** Without one it is whole down to here on the way out, and gone from there on. */
 private const val PictureWhole = 0.75f
 private const val PictureGone = 0.25f

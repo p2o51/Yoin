@@ -300,8 +300,9 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
         return Rect(Offset(square.left + square.width * middle.x, square.top + square.height * middle.y), side / 2)
     }
 
-    val dropped = { card.pull.value }
     val slack = { card.slack.value * card.more.value }
+    // On a tablet the other side's height is taken off both ends: the card stays in the middle.
+    val dropped = { card.pull.value - if (room.middle == null) 0f else slack() / 2 }
     val groundRest = { places.ground.copy(top = places.ground.top + slack()).translate(0f, dropped()) }
     val groundNow = { lerp(fromGround(), groundRest(), card.openness) }
     val smallNow = { places.small.translate(0f, card.slack.value) }
@@ -337,13 +338,7 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
         contentAlignment = AbsoluteAlignment.TopLeft,
         modifier = Modifier
             .fillMaxSize()
-            .semantics {
-                paneTitle = title
-                dismiss {
-                    if (!card.closing) stage.close(card, springs)
-                    true
-                }
-            }
+            .semantics { paneTitle = title }
             .drawWithContent {
                 val at = groundNow()
                 if (at.width < 1f || at.height < 1f) return@drawWithContent
@@ -455,7 +450,14 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
         val g = groundNow()
         return step(at.top + 2.dp.value * density.density, at.top + 22.dp.value * density.density, g.bottom)
     }
-    CardLine(title, titleStyle, { lerp(scheme.onSurface, ink, inked(0)) }, Modifier.semantics { heading() }) { wordsNow(0) }
+    val spoken = Modifier.semantics {
+        heading()
+        dismiss {
+            if (!card.closing) stage.close(card, springs)
+            true
+        }
+    }
+    CardLine(title, titleStyle, { lerp(scheme.onSurface, ink, inked(0)) }, spoken) { wordsNow(0) }
     CardLine(byline, bylineStyle, { lerp(scheme.onSurfaceVariant, lerp(ink, color, 0.2f), inked(1)) }) { wordsNow(1) }
     if (hasMore) {
         InboxCardMoreKey(
@@ -682,7 +684,9 @@ private fun InboxCardMore(
     val rise = gap * 3
     // The card is as tall as this side needs, up to what the window has.
     var tall by remember(card) { mutableIntStateOf(0) }
-    val most = with(LocalDensity.current) { room.top + 16.dp.toPx() } - places.ground.top
+    val air = with(LocalDensity.current) { 16.dp.toPx() }
+    val over = room.top + air - places.ground.top
+    val most = if (room.middle == null) over else 2 * max(over, places.ground.bottom - room.bottom + air)
     LaunchedEffect(tall, places, most) {
         if (tall == 0) return@LaunchedEffect
         val slack = (places.keysTop - gap - (places.small.bottom + gap) - tall).coerceAtLeast(min(most, 0f))

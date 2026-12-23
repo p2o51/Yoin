@@ -156,6 +156,7 @@ fun rememberDetailEnterIntro(
     }
     val view = LocalView.current
     val currentVisualReady = rememberUpdatedState(visualReady)
+    val outOfPiece = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
     LaunchedEffect(Unit) {
         if (!played) {
             val started = coordinateDetailEnter(
@@ -218,10 +219,12 @@ fun rememberDetailEnterIntro(
         if (state.slideReleased && !back.gestureActive && !back.committed && !played) {
             state.slide.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(
-                    durationMillis = ENTER_DURATION_MS,
-                    easing = BackMotionTokens.EmphasizedEasing,
-                ),
+                // Out of its piece on the spring it goes back into it on.
+                animationSpec = if (piece != null) {
+                    outOfPiece
+                } else {
+                    tween(durationMillis = ENTER_DURATION_MS, easing = BackMotionTokens.EmphasizedEasing)
+                },
             )
             played = true
         }
@@ -326,6 +329,7 @@ internal suspend fun awaitNextFrameCommit(view: View): Boolean =
 private enum class EnterBackGate { Wait, Proceed, Abort }
 
 /** The slide, or growing out of its piece and back — apply to the page CONTENT container (never the bottom bar). */
+@Composable
 fun Modifier.detailEnterIntroTransform(state: DetailEnterIntroState): Modifier {
     val back = state.back
     val piece = back?.piece
