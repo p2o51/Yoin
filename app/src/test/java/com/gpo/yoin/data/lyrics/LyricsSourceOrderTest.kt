@@ -2,6 +2,7 @@ package com.gpo.yoin.data.lyrics
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,7 +85,7 @@ class LyricsSourceOrderTest {
         registry.reorder(listOf("lrclib", "netease", "qq"))
 
         assertEquals(listOf("lrclib", "netease", "huawei", "qq"), registry.providerNames)
-        assertEquals(registry.providerNames, registry.searchByProvider("Track", "").map { it.providerName })
+        assertEquals(registry.providerNames, registry.searchManually("Track").last().map { it.providerName })
         assertEquals("what Settings lists", listOf("lrclib", "netease", "qq"), registry.automaticNames)
     }
 

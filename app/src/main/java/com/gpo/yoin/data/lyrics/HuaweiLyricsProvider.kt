@@ -50,6 +50,9 @@ class HuaweiLyricsProvider(
 
     override val automatic: Boolean = false
 
+    /** 华为按字面匹配：「愛人錯過 告五人」的原唱排不进前三，写成简体就是第一条。 */
+    override val tellsSpellingsApart: Boolean = true
+
     override val nativeTranslation: NativeTranslation = NativeTranslation.SimplifiedChinese
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -62,9 +65,7 @@ class HuaweiLyricsProvider(
                 ?.filter(HuaweiSong::hasUsableLyric)
                 ?: return@withContext null
             val picked = matcher.pick(
-                candidates = songs.map {
-                    LyricCandidateMatcher.Candidate(it.matcherTitle(), it.matcherArtists(), it.album)
-                },
+                candidates = songs.map(HuaweiSong::toCandidate),
                 title = title,
                 artist = artist,
             ) ?: return@withContext null
@@ -79,12 +80,15 @@ class HuaweiLyricsProvider(
         title: String,
         artist: String,
         limit: Int,
-    ): List<SongMatch> = withContext(Dispatchers.IO) {
-        if (limit <= 0) return@withContext emptyList()
-        val pageSize = minOf(limit * 2, maxOf(limit, MAX_PAGE_SIZE))
-        val songs = findSongs(queryOf(title, artist), pageSize) ?: throw IOException(UNAVAILABLE_MESSAGE)
-        songs.filter(HuaweiSong::hasUsableLyric).take(limit).map(HuaweiSong::toMatch)
-    }
+    ): List<SongMatch> = searchSongs(title, artist, limit).map(FoundSong::match)
+
+    override suspend fun searchSongs(title: String, artist: String, limit: Int): List<FoundSong> =
+        withContext(Dispatchers.IO) {
+            if (limit <= 0) return@withContext emptyList()
+            val pageSize = minOf(limit * 2, maxOf(limit, MAX_PAGE_SIZE))
+            val songs = findSongs(queryOf(title, artist), pageSize) ?: throw IOException(UNAVAILABLE_MESSAGE)
+            songs.filter(HuaweiSong::hasUsableLyric).take(limit).map { FoundSong(it.toMatch(), it.toCandidate()) }
+        }
 
     override fun canFetch(songId: String): Boolean = HuaweiSongRef.parse(songId) != null
 
@@ -291,6 +295,8 @@ class HuaweiLyricsProvider(
             title = title,
             artist = artistLine,
         )
+
+        fun toCandidate() = LyricCandidateMatcher.Candidate(matcherTitle(), matcherArtists(), album)
 
         /** 外文歌名后面附的中文译名不算版本注记，比对前去掉（见 [withoutTranslatedTitle]）。 */
         fun matcherTitle(): String = withoutTranslatedTitle(title)
