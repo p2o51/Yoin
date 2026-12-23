@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalIconButton
@@ -32,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +58,26 @@ import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import kotlinx.coroutines.delay
+
+/**
+ * The Tips demo's hand on the desktop album page: it selects songs and closes the scrapbook from outside
+ * ([ask], as a click would), scrolls the list, and answers a song's menu itself (the real one is a window over the
+ * app). While one is provided the page's one-time hint stays unused, and 被提及 reads no database. Null in the app.
+ */
+internal class AlbumDesktopDemo(val onSongMenu: (songId: String) -> Unit) {
+    class Ask(val songId: String?)
+
+    /** The last click: a song (its scrapbook opens), or null for the scrapbook's close button. */
+    var ask by mutableStateOf<Ask?>(null)
+        private set
+    val listState = LazyListState()
+
+    fun select(songId: String?) {
+        ask = Ask(songId)
+    }
+}
+
+internal val LocalAlbumDesktopDemo = staticCompositionLocalOf<AlbumDesktopDemo?> { null }
 
 /**
  * The album page in the desktop shell (owner 2026-12-03): the track list
@@ -83,7 +105,8 @@ internal fun AlbumDesktopOverview(
     scrapbook: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val listState = rememberLazyListState()
+    val demo = LocalAlbumDesktopDemo.current
+    val listState = demo?.listState ?: rememberLazyListState()
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val scrapbookWidth = desktopScrapbookWidth(maxWidth)
         Row(modifier = Modifier.fillMaxSize()) {
@@ -143,8 +166,8 @@ internal fun AlbumDesktopOverview(
             }
         }
         // How the list works, once (D8, owner 2026-12-16: it was a permanent line under the songs): the first album
-        // page in the desktop layout says it for 3 s; Tips keeps it (HomeBubbleTip.DesktopAlbumClicks).
-        AlbumDesktopHint(modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+        // page in the desktop layout says it for 3 s; Tips shows it (HomeBubbleTip.DesktopLayout).
+        if (demo == null) AlbumDesktopHint(modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
     }
 }
 

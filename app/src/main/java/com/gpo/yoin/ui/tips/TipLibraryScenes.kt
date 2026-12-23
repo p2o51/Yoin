@@ -3,12 +3,9 @@ package com.gpo.yoin.ui.tips
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.text.style.TextOverflow
-import com.gpo.yoin.ui.component.ReleaseKindFilter
 import com.gpo.yoin.ui.detail.AlbumDetailScreen
 import com.gpo.yoin.ui.experience.LocalShellChromeInsets
-import com.gpo.yoin.ui.library.LocalLibraryKindFilter
 
 import com.gpo.yoin.ui.experience.topBarsPadding
 import com.gpo.yoin.ui.library.SearchTileActions
@@ -40,9 +37,9 @@ import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
-import com.gpo.yoin.shared.release.ReleaseType
 import com.gpo.yoin.ui.library.SearchLinkRewriteText
 import com.gpo.yoin.ui.openin.OpenInCard
+import com.gpo.yoin.ui.openin.OpenInCardInbox
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -88,6 +85,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -110,13 +108,12 @@ import com.gpo.yoin.ui.detail.AlbumBarTitleLift
 import com.gpo.yoin.ui.detail.AlbumTrackCountLabel
 import com.gpo.yoin.ui.detail.AlbumTrackRow
 import com.gpo.yoin.ui.detail.TrackMenuRow
+import com.gpo.yoin.ui.home.HomeAccountButton
 import com.gpo.yoin.ui.library.LibraryContent
-import com.gpo.yoin.ui.library.LibraryItem
 import com.gpo.yoin.ui.library.LibrarySearchFilter
 import com.gpo.yoin.ui.library.LibrarySearchChipRow
 import com.gpo.yoin.ui.library.LibrarySearchScope
 import com.gpo.yoin.ui.library.LibraryTab
-import com.gpo.yoin.ui.library.LibraryUiState
 import com.gpo.yoin.ui.navigation.YoinSection
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -148,7 +145,8 @@ internal fun SongMenuDemo(playing: Boolean) {
         }
         lift()
         delay(1_800)
-        moveTo("row0", fx = 0.5f)
+        // On the scrim above the sheet.
+        moveTo(0.5f, 0.12f)
         tap { open = false }
         delay(500)
     }) {
@@ -160,55 +158,6 @@ internal fun SongMenuDemo(playing: Boolean) {
             open = open,
             onDismiss = { open = false },
             track = demoTrack(openRow, album, cover),
-            coverUrl = cover,
-            groups = demoSongSheetRows(withGoToAlbum = false),
-            quickActions = demoSongSheetQuickActions(nowPlaying = false),
-        )
-    }
-}
-
-/**
- * The desktop layout's album page (D8): a click selects a song (its scrapbook opens beside the list on the real
- * page), a double click plays it, a right click — a hold here — opens its menu.
- */
-@Composable
-internal fun DesktopAlbumClicksDemo(playing: Boolean) {
-    var open by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<Int?>(null) }
-    var nowPlaying by remember { mutableStateOf<Int?>(null) }
-    val album = DemoAlbums[1]
-    val cover = demoCoverUrl(album)
-    DemoPhone(playing = playing, script = {
-        open = false
-        selected = null
-        nowPlaying = null
-        delay(300)
-        moveTo("row1", fx = 0.45f)
-        tap { selected = 1 }
-        delay(900)
-        moveTo("row3", fx = 0.45f)
-        tap { selected = 3 }
-        tap { nowPlaying = 3 }
-        delay(1_100)
-        moveTo("row5", fx = 0.45f)
-        hold { open = true }
-        lift()
-        delay(1_800)
-        moveTo("row0", fx = 0.5f)
-        tap { open = false }
-        delay(500)
-    }) {
-        DemoAlbumPage(
-            album = album,
-            cover = cover,
-            onLongPressRow = { open = true },
-            selectedRow = selected,
-            playingRow = nowPlaying,
-        )
-        DemoSongSheet(
-            open = open,
-            onDismiss = { open = false },
-            track = demoTrack(5, album, cover),
             coverUrl = cover,
             groups = demoSongSheetRows(withGoToAlbum = false),
             quickActions = demoSongSheetQuickActions(nowPlaying = false),
@@ -267,17 +216,16 @@ internal fun DownloadsDemo(playing: Boolean) {
     var downloaded by remember { mutableStateOf(false) }
     val album = DemoAlbums[1]
     val cover = demoCoverUrl(album)
-    val addToPlaylist = stringResource(R.string.detail_menu_add_to_playlist)
     val download = stringResource(R.string.offline_download)
     val remove = stringResource(R.string.offline_remove_download)
     val baseRows = demoSongSheetRows(withGoToAlbum = false)
-    val groups = remember(baseRows, downloaded, download, remove, addToPlaylist) {
+    val groups = remember(baseRows, downloaded, download, remove) {
         val offline = if (downloaded) {
             TrackMenuRow(remove, YoinSymbols.DownloadDone) { downloaded = false }
         } else {
             TrackMenuRow(download, YoinSymbols.Download) { downloaded = true }
         }
-        listOf(listOf(TrackMenuRow(addToPlaylist, YoinSymbols.Playlist) {}, offline)) + baseRows.drop(1)
+        baseRows.map { group -> group.map { row -> if (row.label == download) offline else row } }
     }
     DemoPhone(playing = playing, script = {
         open = false
@@ -604,8 +552,9 @@ internal fun ScrollEdgeDemo(playing: Boolean) {
     }
 }
 
+/** Library as an account has it (the demo collection, [DemoLibraryAccount]'s avatar, the Inbox's chip), under the bar. */
 @Composable
-private fun BoxScope.DemoLibraryPage(
+internal fun BoxScope.DemoLibraryPage(
     gridState: LazyGridState,
     onSearch: () -> Unit,
     nowPlaying: Track? = null,
@@ -614,47 +563,12 @@ private fun BoxScope.DemoLibraryPage(
     underBar: @Composable BoxScope.() -> Unit = {},
     isRefreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
-    initialTab: LibraryTab = LibraryTab.All,
-    withReleaseKinds: Boolean = false,
+    // False for a scene that lays out the bar itself.
+    withBar: Boolean = true,
 ) {
-    val baseAlbums = demoLibraryAlbums()
-    val albums = remember(baseAlbums, withReleaseKinds) {
-        if (!withReleaseKinds) {
-            baseAlbums
-        } else {
-            val kinds = listOf(
-                ReleaseType.Album,
-                ReleaseType.EP,
-                ReleaseType.Single,
-                ReleaseType.Compilation,
-                ReleaseType.Album,
-                ReleaseType.EP,
-            )
-            baseAlbums.mapIndexed { i, album -> album.copy(releaseType = kinds[i % kinds.size]) }
-        }
-    }
-    var tab by remember(initialTab) { mutableStateOf(initialTab) }
-    val state = remember(albums, tab, isRefreshing) {
-        val items = buildList<LibraryItem> {
-            albums.forEachIndexed { i, album ->
-                add(LibraryItem.AlbumItem(album))
-                if (i % 3 == 1) DemoLibraryArtists.getOrNull(i / 3)?.let { add(LibraryItem.ArtistItem(it)) }
-            }
-        }
-        LibraryUiState.Content(
-            selectedTab = tab,
-            artists = DemoLibraryArtists,
-            albums = albums,
-            songs = emptyList(),
-            playlists = emptyList(),
-            favorites = null,
-            searchQuery = "",
-            searchResults = null,
-            isSearching = false,
-            allItems = items,
-            isRefreshing = isRefreshing,
-        )
-    }
+    val library = rememberDemoCollection()
+    var tab by remember { mutableStateOf(LibraryTab.All) }
+    val state = remember(library, tab, isRefreshing) { library.copy(selectedTab = tab, isRefreshing = isRefreshing) }
     LibraryContent(
         uiState = state,
         onTabSelected = { tab = if (tab == it) LibraryTab.All else it },
@@ -668,6 +582,8 @@ private fun BoxScope.DemoLibraryPage(
         onRetry = {},
         onRefresh = onRefresh,
         coverArtUrlBuilder = null,
+        headerAction = { HomeAccountButton(card = DemoLibraryAccount, onClick = {}, modifier = it) },
+        inbox = DemoInboxSlot,
         allGridState = gridState,
         modifier = Modifier.matchParentSize().demoTarget("libraryBody"),
     )
@@ -677,6 +593,7 @@ private fun BoxScope.DemoLibraryPage(
         modifier = Modifier
             .fillMaxWidth()
             .topBarsPadding()
+            .padding(end = PillEndReserve)
             .height(SearchPillBand)
             .pointerInput(onSearch) {
                 awaitEachGesture {
@@ -688,7 +605,7 @@ private fun BoxScope.DemoLibraryPage(
             },
     )
     underBar()
-    YoinButtonGroup(
+    if (withBar) YoinButtonGroup(
         selectedSection = YoinSection.LIBRARY,
         currentTrackId = nowPlaying?.id?.toString(),
         currentTrackTitle = nowPlaying?.title,
@@ -769,8 +686,6 @@ internal fun BoxScope.DemoAlbumPage(
     album: DemoAlbum,
     cover: String,
     onLongPressRow: (Int) -> Unit,
-    selectedRow: Int? = null,
-    playingRow: Int? = null,
 ) {
     val accent = DemoAlbumAccent
     val songs = remember(album) {
@@ -787,7 +702,7 @@ internal fun BoxScope.DemoAlbumPage(
     }
     ExpressivePageBackground(modifier = Modifier.matchParentSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.fillMaxWidth().background(accent)) {
+            Box(modifier = Modifier.fillMaxWidth().background(accent).padding(top = DemoStatusStrip)) {
                 AlbumBarHeaderTwin(
                     albumName = album.name,
                     artistName = album.artist,
@@ -824,14 +739,12 @@ internal fun BoxScope.DemoAlbumPage(
                         index = index,
                         song = song,
                         hasNote = index == 3,
-                        isNowPlaying = index == playingRow,
+                        isNowPlaying = false,
                         accent = accent,
                         onClick = {},
                         onLongClick = { onLongPressRow(index) },
                         onToggleStar = {},
                         showArtist = false,
-                        isPlaying = index == playingRow,
-                        isHighlighted = index == selectedRow,
                         modifier = Modifier.demoTarget("row$index"),
                     )
                 }
@@ -867,10 +780,10 @@ internal fun BoxScope.DemoAlbumPage(
 private val DemoAlbumAccent = Color(0xFF9C3826)
 
 /** Where the mini player sits across the bar (Home | mini player | Library). */
-private const val MiniPlayerFx = 0.5f
+internal const val MiniPlayerFx = 0.5f
 
 /** How far into its song the mini player's ring stands. */
-private const val MiniPlayerProgress = 0.35f
+internal const val MiniPlayerProgress = 0.35f
 
 /** The collapsed search pill's band under the status bar. */
 private val SearchPillBand = 64.dp
@@ -1164,14 +1077,21 @@ internal fun SearchByLinkDemo(playing: Boolean) {
 }
 
 /**
- * The system keyboard under Library's search, as a phone shows it: the clipboard chip in its top strip (a
- * link just copied), three rows of letters and the bottom row whose action key is Search.
+ * The system keyboard under Library's search (or the Ask card), as a phone shows it: the clipboard chip in its
+ * top strip (a link just copied), three rows of letters and the bottom row whose action key is [action].
  */
 @Composable
-private fun DemoKeyboard(clip: String, clipShown: Boolean, onClip: () -> Unit, onSearch: () -> Unit) {
+internal fun DemoKeyboard(
+    clip: String,
+    clipShown: Boolean,
+    onClip: () -> Unit,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+    action: ImageVector = YoinSymbols.Search,
+) {
     val scheme = MaterialTheme.colorScheme
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .background(scheme.surfaceContainerHigh)
             .navigationBarsPadding()
@@ -1223,7 +1143,7 @@ private fun DemoKeyboard(clip: String, clipShown: Boolean, onClip: () -> Unit, o
                 modifier = Modifier.weight(1.6f).height(DemoKeyHeight).demoTarget("searchKey").handPointer(),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(imageVector = YoinSymbols.Search, contentDescription = null, modifier = Modifier.size(22.dp))
+                    Icon(imageVector = action, contentDescription = null, modifier = Modifier.size(22.dp))
                 }
             }
         }
@@ -1281,44 +1201,6 @@ private fun linkSearchDemoPage(keyword: String, covers: List<String>): SearchPag
 }
 
 /**
- * Open in Yoin: a music link copied in another app (or shared to Yoin) comes up over Library as the Open in
- * Yoin card — the album's cover, title and artist, the account it opens on. A tap on Open in Yoin and the
- * album's own page comes in.
- */
-@Composable
-internal fun OpenInYoinDemo(playing: Boolean) {
-    var card by remember { mutableStateOf(false) }
-    var opened by remember { mutableStateOf(false) }
-    DemoPhone(playing = playing, script = {
-        card = false
-        opened = false
-        delay(900)
-        // The link was just copied: the card comes up.
-        card = true
-        delay(1_300)
-        moveTo("openInCard", fx = OpenButtonFx, fy = OpenButtonFy)
-        delay(300)
-        tap {
-            card = false
-            opened = true
-        }
-        lift()
-        delay(3_200)
-    }) {
-        DemoOpenInScene(
-            card = card,
-            opened = opened,
-            onOpen = {
-                card = false
-                opened = true
-            },
-            onDismiss = { card = false },
-            onBack = { opened = false },
-        )
-    }
-}
-
-/**
  * A music link just copied, over Library: the Open in Yoin card while [card] (the album's cover, title and
  * artist, the account it opens on), and the album's own page once [opened]. Open in Yoin's tap calls [onOpen].
  */
@@ -1359,17 +1241,24 @@ internal fun BoxScope.DemoOpenInScene(
             fromShare = false,
         )
     }
-    val page = remember(covers) { demoAlbumPageContent(0, covers[0], review = "") }
     DemoLibraryPage(gridState = rememberLazyGridState(), onSearch = {})
     OpenInCard(
         prompt = prompt.takeIf { card },
         onAccept = onOpen,
         onDismiss = onDismiss,
         currentProvider = MediaId.PROVIDER_SPOTIFY,
-        modifier = Modifier
-            .padding(LocalShellChromeInsets.current)
-            .demoTarget("openInCard"),
+        // Its Save to Inbox shows and does nothing here.
+        inbox = remember { OpenInCardInbox(added = null, canAdd = { true }, onAdd = { _, _ -> }, onUndo = {}) },
+        modifier = Modifier.padding(LocalShellChromeInsets.current),
     )
+    DemoOpenedAlbum(opened = opened, onBack = onBack)
+}
+
+/** The album a link names, on its own page as it comes in over what was there. */
+@Composable
+internal fun BoxScope.DemoOpenedAlbum(opened: Boolean, onBack: () -> Unit) {
+    val covers = demoCoverUrls()
+    val page = remember(covers) { demoAlbumPageContent(0, covers[0], review = "") }
     AnimatedVisibility(
         visible = opened,
         enter = YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { it / 3 } + YoinMotion.fadeIn(YoinMotionRole.Standard),
@@ -1377,7 +1266,7 @@ internal fun BoxScope.DemoOpenInScene(
         modifier = Modifier.matchParentSize(),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            DemoDetailHost {
+            DemoDetailHost(statusStrip = DemoStatusStrip) {
                 AlbumDetailScreen(
                     uiState = page,
                     onBackClick = onBack,
@@ -1392,46 +1281,4 @@ internal fun BoxScope.DemoOpenInScene(
     }
 }
 
-private const val DemoOpenInLink = "https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj"
-
-/** Open in Yoin on the card (the split button's wide half), as fractions of the card's box. */
-internal const val OpenButtonFx = 0.63f
-internal const val OpenButtonFy = 0.9f
-
-/**
- * Filter by release type: Library › Albums carries the kinds its albums are (All, Albums, Singles & EPs,
- * Compilations). A tap on Singles & EPs leaves only those in the grid; another on Albums swaps them for the
- * albums; All brings the shelf back.
- */
-@Composable
-internal fun LibraryKindFilterDemo(playing: Boolean) {
-    val gridState = rememberLazyGridState()
-    val filter = remember { mutableStateOf(ReleaseKindFilter.All) }
-    DemoPhone(playing = playing, script = {
-        filter.value = ReleaseKindFilter.All
-        delay(1_000)
-        moveTo("libraryTabPart-Albums-2")
-        delay(250)
-        tap { filter.value = ReleaseKindFilter.SinglesAndEps }
-        delay(1_900)
-        moveTo("libraryTabPart-Albums-1")
-        delay(250)
-        tap { filter.value = ReleaseKindFilter.Albums }
-        delay(1_900)
-        moveTo("libraryTabPart-Albums-0")
-        delay(250)
-        tap { filter.value = ReleaseKindFilter.All }
-        lift()
-        delay(1_200)
-    }) {
-        CompositionLocalProvider(LocalLibraryKindFilter provides filter) {
-            DemoLibraryPage(
-                gridState = gridState,
-                onSearch = {},
-                initialTab = LibraryTab.Albums,
-                withReleaseKinds = true,
-            )
-        }
-    }
-}
-
+internal const val DemoOpenInLink = "https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj"
