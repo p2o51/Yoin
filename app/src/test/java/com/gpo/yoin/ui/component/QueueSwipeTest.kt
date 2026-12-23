@@ -12,7 +12,10 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -276,6 +279,34 @@ class QueueSwipeTest {
         // Up by the one row it could see, and then the folded one goes.
         assertEquals(listOf(4 to 3), moved)
         assertEquals(listOf("Cove"), removed.map { it.second })
+    }
+
+    /** What TalkBack offers on [title]'s row: the actions of the node its focus lands on (the merged tree's). */
+    private fun rowActions(title: String): List<CustomAccessibilityAction> {
+        val row = rule.onNodeWithText(title).assertHasClickAction().fetchSemanticsNode()
+        assertTrue("the row takes the focus", row.config.isMergingSemanticsOfDescendants)
+        return row.config.getOrElse(SemanticsActions.CustomActions) { emptyList() }
+    }
+
+    @Test
+    fun should_offerTheRemovalWhereTalkBackLands() {
+        show()
+        val action = rowActions("Cove").single()
+        assertEquals("Remove from queue", action.label)
+        rule.runOnIdle { assertTrue(action.action()) }
+        run(1_500)
+        assertEquals(listOf(2 to "Cove"), removed)
+        // The song playing isn't removed.
+        assertEquals(
+            emptyList<CustomAccessibilityAction>(),
+            rule.onNodeWithText("Now").fetchSemanticsNode().config.getOrElse(SemanticsActions.CustomActions) { emptyList() },
+        )
+    }
+
+    @Test
+    fun should_offerNoRemoval_when_theQueueIsReadOnly() {
+        show(edit = QueueEdit.None)
+        assertEquals(emptyList<CustomAccessibilityAction>(), rowActions("Cove"))
     }
 
     @Test
