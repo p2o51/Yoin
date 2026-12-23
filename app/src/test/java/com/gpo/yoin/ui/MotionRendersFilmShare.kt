@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -14,11 +15,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.highlight.LyricHighlightSelector
 import com.gpo.yoin.data.model.MediaId
@@ -88,6 +91,16 @@ class MotionRendersFilmShare {
         layout = ShareLayout.AboutReceipt
     }
 
+    @Test fun tabLyricsToNoteRtl() =
+        song("tab-lyrics-note-rtl", { tab = ShareTab.Lyrics; layout = ShareLayout.LyricsClassic }, rtl = true) {
+            tab = ShareTab.Note
+            layout = ShareLayout.NoteBig
+        }
+
+    @Test fun saveQuickRtl() = song("save-quick-rtl", then = { status = SaveStatus.Saved }, thenAtFrame = 6, rtl = true) {
+        status = SaveStatus.Saving
+    }
+
     @Test fun cardToStoryTurnedBack() = song(
         "card-to-story-turned-back",
         then = { format = LyricsShareFormat.Card },
@@ -118,11 +131,13 @@ class MotionRendersFilmShare {
         then: (ShareSheetHarness.() -> Unit)? = null,
         thenAtFrame: Int = 0,
         frames: Int = 18,
+        rtl: Boolean = false,
         change: ShareSheetHarness.() -> Unit,
     ) {
         val dir = outDir(spot)
         val sheet = ShareSheetHarness().apply(before)
-        rule.setContent { sheet.Content() }
+        val direction = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+        rule.setContent { CompositionLocalProvider(LocalLayoutDirection provides direction) { sheet.Content() } }
         shoot(dir, spot, frames, then?.let { { sheet.it() } }, thenAtFrame) { sheet.change() }
     }
 
