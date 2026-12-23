@@ -351,6 +351,17 @@ class _ReplaceSheetState extends ConsumerState<_ReplaceSheet> {
     super.dispose();
   }
 
+  /// An emptied field is the sheet before a search: no songs of the last one, and none still on their way.
+  void _onText(String text) {
+    if (text.trim().isNotEmpty) return;
+    setState(() {
+      _serial++;
+      _results = null;
+      _error = null;
+      _searching = false;
+    });
+  }
+
   Future<void> _search() async {
     final q = _query.text.trim();
     if (q.isEmpty) return;
@@ -401,10 +412,11 @@ class _ReplaceSheetState extends ConsumerState<_ReplaceSheet> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       LibrarySearchFieldLoader(searching: _searching && !waiting),
-                      SearchClearButton(controller: _query),
+                      SearchClearButton(controller: _query, onCleared: () => _onText('')),
                     ],
                   ),
                 ),
+                onChanged: _onText,
                 onSubmitted: (_) => unawaited(_search()),
               ),
             ),

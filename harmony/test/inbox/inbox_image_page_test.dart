@@ -318,6 +318,9 @@ void main() {
     await tester.tap(find.byTooltip('Clear search'));
     await settle(tester, 5);
     expect(find.byTooltip('Clear search'), findsNothing);
+    // And the sheet is as it was before a search: none of the last one's songs to pick.
+    await settle(tester);
+    expect(find.text('Right one'), findsNothing);
   });
 
   group("Yoin's one search", () {

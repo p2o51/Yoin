@@ -1485,6 +1485,15 @@ class _FixSheetState extends State<_FixSheet> {
     super.dispose();
   }
 
+  /// An emptied field is the sheet before a search: no songs of the last one, and none still on their way.
+  void _onText(String text) {
+    if (text.trim().isNotEmpty) return;
+    setState(() {
+      _run++;
+      _search = const _Search();
+    });
+  }
+
   Future<void> _go() async {
     final query = _field.text.trim();
     if (query.isEmpty) return;
@@ -1505,7 +1514,14 @@ class _FixSheetState extends State<_FixSheet> {
         children: [
           Text(s.fixTitle, style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
-          _LightField(controller: _field, hint: s.searchHint, onSearch: () => unawaited(_go()), send: true, sendLabel: s.search),
+          _LightField(
+            controller: _field,
+            hint: s.searchHint,
+            onSearch: () => unawaited(_go()),
+            onChanged: _onText,
+            send: true,
+            sendLabel: s.search,
+          ),
           const SizedBox(height: 8),
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 420),

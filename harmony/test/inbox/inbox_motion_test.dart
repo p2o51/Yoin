@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +16,7 @@ import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/shell/shell_state.dart';
 import 'package:yoin/shell/yoin_section.dart';
 import 'package:yoin/theme/theme.dart';
+import 'package:yoin/ui/component/yoin_loading_indicator.dart';
 
 import '../support/fake_playback_engine.dart';
 import '../support/inbox_fakes.dart';
@@ -285,6 +288,26 @@ void main() {
     expect(find.byTooltip('Clear search'), findsNothing);
   });
 
+  testWidgets('should_goBackToBeforeASearch_when_theReplaceFieldIsEmptied', (tester) async {
+    final source = _GatedSource(SearchResults(tracks: [song('a', 'Old hit', 'X')]));
+    await openReplaceSheet(tester, source);
+    expect(find.text('Old hit'), findsOneWidget);
+    await tester.tap(find.byTooltip('Clear search'));
+    await _settle(tester);
+    expect(find.text('Old hit'), findsNothing);
+
+    // An answer still on its way is no answer to an empty field.
+    source.gate = Completer();
+    await tester.enterText(find.byType(TextField), 'Again');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await _midway(tester, 30);
+    await tester.enterText(find.byType(TextField), '');
+    source.gate!.complete();
+    await _settle(tester);
+    expect(find.text('Old hit'), findsNothing);
+    expect(find.byType(YoinLoadingIndicator), findsNothing);
+  });
+
   testWidgets('should_crossFadeTheReplaceSheetsResults_when_searched', (tester) async {
     final source = InboxFakeSource(
       byQuery: {
@@ -302,4 +325,16 @@ void main() {
     await _settle(tester);
     expect(find.text('Old hit'), findsNothing);
   });
+}
+
+/// Answers once [gate] (if any) opens.
+class _GatedSource extends InboxFakeSource {
+  _GatedSource(SearchResults results) : super(results: results);
+  Completer<void>? gate;
+
+  @override
+  Future<SearchResults> search(String query, {int trackCount = 20, int albumCount = 20, int artistCount = 20}) async {
+    await gate?.future;
+    return super.search(query, trackCount: trackCount, albumCount: albumCount, artistCount: artistCount);
+  }
 }
