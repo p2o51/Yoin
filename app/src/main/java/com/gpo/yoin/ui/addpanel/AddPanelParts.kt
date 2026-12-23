@@ -499,10 +499,14 @@ internal fun SplitBar(state: AddPanelState, first: AddAction, second: AddAction?
         val height = constraints.maxHeight
         val part = state.split.value
         if (part < .01f || width == 0) return@Layout layout(width, height) {}
-        val round = 64.dp.roundToPx()
-        val gap = 8.dp.roundToPx()
         val full = state.places?.bar?.let { (it.w * density.density).roundToInt() } ?: width
-        val word = measurables[0].maxIntrinsicWidth(height).coerceIn(128.dp.roundToPx(), max(full - if (second != null) round + gap else 0, 128.dp.roundToPx()))
+        // Both draw in with the bar (back's preview), and neither leaves it.
+        val share = (width / full.coerceAtLeast(1).toFloat()).coerceAtMost(1f)
+        val whole = 64.dp.roundToPx()
+        val round = (whole * share).roundToInt()
+        val gap = (8.dp.roundToPx() * share).roundToInt()
+        val room = full - if (second != null) whole + 8.dp.roundToPx() else 0
+        val word = (measurables[0].maxIntrinsicWidth(64.dp.roundToPx()).coerceIn(128.dp.roundToPx(), max(room, 128.dp.roundToPx())) * share).roundToInt()
         val half = if (second == null) width else width / 2
         val one = mix(half.toFloat(), word.toFloat(), part).roundToInt().coerceAtLeast(0)
         val left = measurables[0].measure(Constraints.fixed(one, height))
@@ -539,7 +543,7 @@ private fun Half(state: AddPanelState, action: AddAction, enabled: Boolean, wide
         val large = LocalDensity.current.fontScale >= 1.6f
         val word = MaterialTheme.typography.titleMedium
         Row(
-            Modifier.graphicsLayer { alpha = ramp(.45f, .95f, state.split.value) }.wordAtRest(state, beside).padding(horizontal = if (!wide) 0.dp else if (large) 14.dp else 24.dp),
+            Modifier.graphicsLayer { alpha = ramp(.45f, .95f, state.split.value) * ramp(.35f, .85f, state.open.value) }.wordAtRest(state, beside).padding(horizontal = if (!wide) 0.dp else if (large) 14.dp else 24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(action.icon, contentDescription = action.label.takeUnless { wide }, tint = tint, modifier = Modifier.size(24.dp))

@@ -364,8 +364,9 @@ internal fun AddPlaces.frame(resting: AddRect, m: AddMoment, keys: List<AddRect?
     var barNow = mix(inButton(bar), bar.moved(m.drag), m.open)
     val out = barNow
     if (m.hush > .001f) barNow = mix(barNow, round, m.hush)
-    if (m.shutter > .001f) barNow = mix(barNow, shutter.moved(m.drag), m.shutter)
-    if (m.act > .001f) barNow = mix(barNow, bar.moved(m.drag), m.act)
+    // Whatever the bar has become, it draws in with the panel (back's preview): never cut by its edge.
+    if (m.shutter > .001f) barNow = mix(barNow, mix(inButton(shutter), shutter.moved(m.drag), m.open), m.shutter)
+    if (m.act > .001f) barNow = mix(barNow, out, m.act)
     val squeeze = 3f * m.shutterPressed * m.shutter * (1f - m.act)
     barNow = barNow.copy(x = barNow.x + squeeze, y = barNow.y + squeeze, w = barNow.w - 2 * squeeze, h = barNow.h - 2 * squeeze)
 

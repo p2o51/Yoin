@@ -100,6 +100,20 @@ class AddPanelGeometryTest {
     }
 
     @Test
+    fun should_drawTheBarInWithThePanel_whateverItHasBecome() {
+        val window = windows.first { it.name == "tablet" }
+        val at = window.place(AddLayout(AddStage.Camera))
+        for ((shutter, act) in listOf(0f to 0f, 1f to 0f, 1f to 1f)) for (open in listOf(1f, .8f, .55f, .2f)) {
+            val moment = AddMoment(
+                open = open, height = at.panel.h, stageY = at.stage.y, stageH = at.stage.h, menu = 0f, grow = listOf(1f, 0f, 0f, 0f), pressed = List(4) { 0f },
+                buttonPressed = 0f, hush = 0f, shutter = shutter, act = act, shutterPressed = 0f, naming = 0f, page = 0f, shrunk = 0f, drag = 0f,
+            )
+            val frame = at.frame(window.button(), moment)
+            assertTrue("open $open, shutter $shutter, act $act: ${frame.bar} in ${frame.ground}", frame.ground.holds(frame.bar))
+        }
+    }
+
+    @Test
     fun should_mirror_forARightToLeftWindow() {
         val rect = AddRect(300f, 10f, 100f, 50f, 1f, 2f, 3f, 4f)
         assertEquals(AddRect(12f, 10f, 100f, 50f, 2f, 1f, 4f, 3f), rect.mirrored(412f))
