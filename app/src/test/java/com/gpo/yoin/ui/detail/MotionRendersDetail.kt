@@ -176,6 +176,20 @@ class MotionRendersDetail {
         page("scrap-score-cleared") { data = notes(1).copy(ratings = scores(1, 3, 4, 5, 6)) }
     }
 
+    /** The second of a sheet: the ticket that takes its place comes from the sheet under it. */
+    @Test
+    fun scrapSecondCleared() {
+        data = notes(1).copy(ratings = scores(1, 2, 3, 4, 5, 6))
+        page("scrap-second-cleared") { data = notes(1).copy(ratings = scores(1, 2, 4, 5, 6)) }
+    }
+
+    /** One more at the front: all go on by one, over the ends of those that fade. */
+    @Test
+    fun scrapScoreGiven() {
+        data = notes(1).copy(ratings = scores(1, 3, 4, 5, 6))
+        page("scrap-score-given") { data = notes(1).copy(ratings = scores(1, 2, 3, 4, 5, 6)) }
+    }
+
     @Test
     fun scrapTicketScoreCleared() {
         data = notes(1, 2).copy(ratings = scores(1, 2))

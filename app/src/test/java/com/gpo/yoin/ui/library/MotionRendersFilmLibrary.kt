@@ -28,6 +28,9 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.golden.rootBitmap
+import com.gpo.yoin.ui.detail.AlbumDetailScreen
+import com.gpo.yoin.ui.detail.AlbumDetailUiState
+import com.gpo.yoin.ui.detail.AlbumSong
 import com.gpo.yoin.ui.detail.PlaylistDetailScreen
 import com.gpo.yoin.ui.detail.PlaylistDetailUiState
 import com.gpo.yoin.ui.detail.PlaylistSong
@@ -103,6 +106,31 @@ class MotionRendersFilmLibrary {
     fun pullUpLetGo() {
         playlist(songs = 24)
         val shots = Shots("pullup-let-go")
+        shots.save()
+        drag(shots, y = 700f, steps = List(8) { -26f } + List(6) { -1f })
+        shots.untilSettled()
+    }
+
+    /** The album page: the same bands behind its cover, between the two blocks. */
+    @Test
+    fun albumPullUpLetGo() {
+        covers()
+        val content = AlbumDetailUiState.Content(
+            albumId = "subsonic:al",
+            albumName = "Bright Future",
+            artistName = "Artist",
+            artistId = null,
+            coverArtId = null,
+            coverArtUrl = cover(3, round = false),
+            year = 2024,
+            songCount = 14,
+            totalDuration = 2_800,
+            songs = List(14) { i -> AlbumSong("subsonic:t$i", SongTitles[i % SongTitles.size], "Artist", i + 1, 200, isStarred = false) },
+        )
+        show(393, 852) {
+            AlbumDetailScreen(uiState = content, onBackClick = {}, onSongClick = {}, onToggleStar = {}, onRetry = {})
+        }
+        val shots = Shots("album-pullup-let-go")
         shots.save()
         drag(shots, y = 700f, steps = List(8) { -26f } + List(6) { -1f })
         shots.untilSettled()

@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -242,6 +244,16 @@ internal fun LibraryTabChip(
     }
 }
 
+private val PartLabelGap = 6.dp
+private val PartPadding = 10.dp
+
+/** The check of a part takes 4dp less than it is wide, the blank of its glyph either side ([PartLabelGap]). */
+private fun Modifier.partCheckRoom(): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val room = 14.dp.roundToPx()
+    layout(room, placeable.height) { placeable.place((room - placeable.width) / 2, 0) }
+}
+
 /** The pill's parts after a ›: M3 Expressive filter chips, the one in use in the ink. */
 @Composable
 private fun LibraryTabPartsRow(parts: LibraryTabParts, modifier: Modifier = Modifier) {
@@ -314,13 +326,18 @@ private fun LibraryTabPartsRow(parts: LibraryTabParts, modifier: Modifier = Modi
                             Icon(
                                 YoinSymbols.Check,
                                 contentDescription = null,
-                                modifier = Modifier.size(FilterChipDefaults.IconSize),
+                                modifier = Modifier.partCheckRoom().size(FilterChipDefaults.IconSize),
                             )
                         }
                     } else {
                         null
                     },
                     colors = colors,
+                    // The chip's own gap before the label is 8dp without a check and 4dp with one, and changes at
+                    // once while the check's room opens: the label hopped. One gap for both; the check's room and
+                    // the start padding make up for it, so both come to rest where M3 puts them.
+                    horizontalArrangement = FilterChipDefaults.horizontalArrangement(PartLabelGap),
+                    contentPadding = PaddingValues(horizontal = PartPadding),
                     // Flat on the pill: no lift on hover or press.
                     elevation = null,
                     border = null,

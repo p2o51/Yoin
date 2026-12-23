@@ -140,4 +140,30 @@ class LibraryTabChipFoldTest {
         }
         assertTrue("the parts leave at once ($frames)", frames.count { it.first > 0 } <= 2)
     }
+
+    @Test
+    fun should_slideThePartsOneWay_when_anotherIsPicked() {
+        var picked by mutableStateOf(0)
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            YoinTheme {
+                LibraryTabChip("Albums", selected = true, onClick = {}, parts = LibraryTabParts(listOf("All", "EPs"), picked, {}, "test"))
+            }
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        fun left() = rule.onNodeWithText("All", useUnmergedTree = true).getUnclippedBoundsInRoot().left.value
+        fun chip() = rule.onNodeWithText("All").getUnclippedBoundsInRoot()
+        // Where M3 has them: 8 + 18 + 4 dp with the check, 16 dp without.
+        assertEquals(30f, left() - chip().left.value, 0.01f)
+        val from = left()
+        picked = 1
+        Snapshot.sendApplyNotifications()
+        val lefts = listOf(from) + List(60) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+            left()
+        }
+        assertEquals("only to the left: $lefts", lefts.sortedDescending(), lefts)
+        assertEquals(16f, left() - chip().left.value, 0.01f)
+    }
 }

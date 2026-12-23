@@ -3,6 +3,8 @@ package com.gpo.yoin.ui.detail
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,6 +26,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gpo.yoin.data.album.AlbumScrapbookAlbumNote
 import com.gpo.yoin.data.album.AlbumScrapbookData
 import com.gpo.yoin.data.album.AlbumScrapbookNote
@@ -75,7 +81,19 @@ class AlbumScrapbookMotionTest {
 
     private var card by mutableStateOf<ScrapPiece?>(null)
 
+    private var open by mutableStateOf(true)
+    private var settled by mutableStateOf(true)
+    private val owner = object : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry(this)
+    }
+
     private fun show() = rule.setContent {
+        owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        if (open) CompositionLocalProvider(LocalLifecycleOwner provides owner) { Page() }
+    }
+
+    @Composable
+    private fun Page() {
         YoinTheme(darkTheme = false) {
             Box(Modifier.requiredWidth(width)) {
                 val book = buildAlbumScrapbook(content, data, nowMillis = 0L)
@@ -89,6 +107,7 @@ class AlbumScrapbookMotionTest {
                     onNoteMomentClick = { _, _ -> },
                     onEditReview = {},
                     onEdit = { edits += it },
+                    settled = settled,
                     backlinks = emptyList(),
                 )
             }
@@ -272,6 +291,62 @@ class AlbumScrapbookMotionTest {
         val peak = steps.indexOf(steps.max())
         assertTrue("one landing: $steps", steps.drop(peak).zipWithNext { a, b -> b - a }.max() < 1.5f)
         assertEquals(listOf<ScrapEdit>(ScrapEdit.LinkAlbum("subsonic:al-2")), edits)
+    }
+
+    /** The hint is answered and three frames into its fold when [cut] happens; the answer goes out once. */
+    private fun answered(cut: () -> Unit) {
+        card = ScrapPiece.LinkHint(AlbumLinkHint("subsonic:al-2", "Album", "Artist", 2021, notes = 3, ratings = 1, plays = 0))
+        show()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        edits.clear()
+        rule.onNodeWithText("Link them").performClick()
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals("not while it folds", emptyList<ScrapEdit>(), edits)
+        rule.runOnUiThread(cut)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        val answer = listOf<ScrapEdit>(ScrapEdit.LinkAlbum("subsonic:al-2"))
+        assertEquals(answer, edits)
+        repeat(60) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals("once", answer, edits)
+    }
+
+    @Test
+    fun an_answer_is_kept_when_the_page_goes_before_the_hint_has_folded() = answered { open = false }
+
+    @Test
+    fun an_answer_is_kept_when_the_app_is_left_before_the_hint_has_folded() =
+        answered { owner.lifecycle.currentState = Lifecycle.State.CREATED }
+
+    @Test
+    fun an_answer_is_kept_when_the_hint_goes_without_a_fold() {
+        card = ScrapPiece.LinkHint(AlbumLinkHint("subsonic:al-2", "Album", "Artist", 2021, notes = 3, ratings = 1, plays = 0))
+        settled = false
+        show()
+        rule.waitForIdle()
+        edits.clear()
+        rule.onNodeWithText("Link them").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf<ScrapEdit>(ScrapEdit.LinkAlbum("subsonic:al-2")), edits)
+    }
+
+    @Test
+    fun a_ticket_that_fades_is_gone_before_another_comes_and_back_once_its_score_is_clear() {
+        fun at(column: Int, row: Int) = Rect(Offset(column * 190f, row * 84f), Size(176f, 56f))
+        val still = at(1, 1) to at(1, 1)
+        val up = at(0, 1) to at(1, 0)
+        assertEquals("nobody in its way", 0.5f to 0.5f, fadeWindow(up, emptyList(), listOf(still), rtl = false))
+        val comes = at(1, 1) to at(0, 1)
+        val leaves = at(1, 0) to at(0, 0)
+        assertEquals("gone at once, back under the one that leaves", 0.8f to 0.5f, fadeWindow(up, listOf(leaves), listOf(comes), rtl = false))
+        val (_, back) = fadeWindow(up, emptyList(), listOf(leaves), rtl = false)
+        assertEquals("not under it on another sheet", 0.1f, back, 0.03f)
+        val down = at(1, 0) to at(0, 1)
+        val across = at(0, 1) to at(1, 1)
+        assertEquals("nor while it lies on the score", 0.1f, fadeWindow(down, listOf(across), emptyList(), rtl = false).second, 0.03f)
+        assertEquals("which is at the other end from right to left", 0.5f, fadeWindow(down, listOf(across), emptyList(), rtl = true).second)
     }
 
     @Test

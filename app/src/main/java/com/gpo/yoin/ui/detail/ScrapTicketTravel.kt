@@ -44,9 +44,20 @@ internal fun carriedVelocity(velocity: Offset, from: Offset): Float {
     return if (length < 1f) 0f else (velocity.x * from.x + velocity.y * from.y) / length * WholeWay
 }
 
-/** A ticket that fades from one place to another is gone by [GoneBy] of the way left, and comes from [BackFrom] on. */
+/**
+ * A ticket that fades from one place to another changes places half-way. It is gone by then, or by up to [GoneBy] of
+ * the way left where another comes over its old place; and it comes from then on, or from down to [BackFrom] where
+ * another still stands on its new one ([fadeWindow]).
+ */
 private const val GoneBy = 0.8f
 private const val BackFrom = 0.1f
+private const val ChangesPlace = 0.5f
+
+/** It is all there by this share of what is left when it starts to come. */
+private const val BackBy = 0.2f
+
+/** The end of a ticket its score is on: a ticket that leaves may still lie on the rest of one that comes under it. */
+private const val ScoreShare = 0.45f
 
 /** The frames of a move looked at for two tickets meeting. */
 private const val MeetSteps = 16
@@ -66,7 +77,7 @@ private data class TicketSlot(val piece: String, val index: Int, val of: Int, va
  * A track has one ticket on the paper, on a sheet with others or at the head of its own cluster. When a score or a
  * note gives it another place, that ticket goes there from where it is, on one spring, and takes the form it has there
  * on the way; the paper it left no longer draws it. One whose way would run through another ticket fades there instead
- * ([Flight.wraps]): it is gone before the others arrive and back once they have. [on] is false with reduced motion:
+ * ([Flight.wraps]): it is gone before another comes over it, and comes in under those that leave its place. [on] is false with reduced motion:
  * tickets then only fade.
  */
 internal class TicketTravels(private val scope: CoroutineScope, private val paper: () -> LayoutCoordinates?) {
@@ -80,6 +91,8 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
         var share by mutableFloatStateOf(0f)
         var moving by mutableStateOf(false)
         var wraps by mutableStateOf(false)
+        var goneBy = GoneBy
+        var backFrom = BackFrom
         var from = Offset.Zero
         var fromWidth = 0
         var rank = 0
@@ -99,7 +112,7 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
         val way: Float
             get() {
                 val left = share / WholeWay
-                return if (!wraps) left else if (left > 0.5f) 1f else 0f
+                return if (!wraps) left else if (left > ChangesPlace) 1f else 0f
             }
 
         val lean: Float get() = (fromTilt - tilt) * way
@@ -107,11 +120,12 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
         val alpha: Float
             get() {
                 val left = share / WholeWay
-                val out = ((left - GoneBy) / (1f - GoneBy)).coerceIn(0f, 1f)
+                val by = if (wraps) goneBy else GoneBy
+                val out = ((left - by) / (1f - by)).coerceIn(0f, 1f)
                 return when {
                     !wraps -> lerp(1f, fromAlpha, out)
-                    left > GoneBy -> fromAlpha * out
-                    else -> ((BackFrom - left) / BackFrom).coerceIn(0f, 1f)
+                    left > by -> fromAlpha * out
+                    else -> ((backFrom - left) / (backFrom * (1f - BackBy))).coerceIn(0f, 1f)
                 }
             }
 
@@ -241,6 +255,7 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
     }
 
     var on = true
+    var rtl = false
     var spec: FiniteAnimationSpec<Float>? = null
 
     /** How far each piece of the page still goes on its own, by its key (what folds above it takes it along). */
@@ -326,11 +341,19 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
         val moves = slots.entries
             .mapNotNull { (track, slot) ->
                 val flight = flights[track] ?: return@mapNotNull null
-                flight.path(ahead[slot.piece]?.invoke() ?: Offset.Zero)?.let { flight to it }
+                flight.path(ahead[slot.piece]?.invoke() ?: Offset.Zero)?.let { Triple(flight, it, slot.piece) }
             }
-            .sortedBy { (flight, _) -> if (flight in leaving) flight.rank else 0 }
+            .sortedBy { (flight) -> if (flight in leaving) flight.rank else 0 }
         val meets = meeting(moves.map { it.second })
-        moves.forEachIndexed { i, (flight, _) -> flight.wraps = meets[i] && flight in leaving }
+        moves.forEachIndexed { i, (flight) -> flight.wraps = meets[i] && flight in leaving }
+        val (fading, going) = moves.partition { (flight) -> flight.wraps }
+        fading.forEach { (flight, path, piece) ->
+            // Only those on its own sheet are drawn over it.
+            val (over, beside) = going.partition { it.third == piece }
+            val (goneBy, backFrom) = fadeWindow(path, over.map { it.second }, beside.map { it.second }, rtl)
+            flight.goneBy = goneBy
+            flight.backFrom = backFrom
+        }
     }
 }
 
@@ -350,6 +373,28 @@ internal fun meeting(paths: List<Pair<Rect, Rect>>): List<Boolean> {
         if (!meets) clear += path
         meets
     }
+}
+
+/**
+ * How much of the way is left when a ticket that fades along [path] is gone, and when it starts to come: before any
+ * other is over its old place, and once none is on its new one. Those drawn [over] it may still be there, clear of its
+ * score.
+ */
+internal fun fadeWindow(
+    path: Pair<Rect, Rect>,
+    over: List<Pair<Rect, Rect>>,
+    beside: List<Pair<Rect, Rect>>,
+    rtl: Boolean,
+): Pair<Float, Float> {
+    fun List<Pair<Rect, Rect>>.on(place: Rect, step: Int) =
+        any { lerp(it.first, it.second, step / MeetSteps.toFloat()).overlaps(place) }
+    val (old, new) = path
+    val score = new.width * ScoreShare
+    val end = if (rtl) new.copy(right = new.left + score) else new.copy(left = new.right - score)
+    val covered = (0..MeetSteps).firstOrNull { over.on(old, it) || beside.on(old, it) } ?: MeetSteps
+    val taken = (0..MeetSteps).lastOrNull { over.on(end, it) || beside.on(new, it) } ?: -1
+    return (1f - (covered - 1) / MeetSteps.toFloat()).coerceIn(ChangesPlace, GoneBy) to
+        (1f - (taken + 1) / MeetSteps.toFloat()).coerceIn(BackFrom, ChangesPlace)
 }
 
 /**
@@ -374,7 +419,8 @@ internal fun Modifier.ticketTravel(travels: TicketTravels, track: String, flight
             val placeable = measurable.measure(Constraints(minWidth = width, maxWidth = width))
             layout(full, placeable.height) {
                 flight.land(coordinates)
-                placeable.placeWithLayer(0, 0) {
+                // Under those that travel: they are paper, and it is half there.
+                placeable.placeWithLayer(0, 0, zIndex = if (flight.wraps) -1f else 0f) {
                     translationX = flight.from.x * flight.way
                     translationY = flight.from.y * flight.way
                     rotationZ = flight.lean

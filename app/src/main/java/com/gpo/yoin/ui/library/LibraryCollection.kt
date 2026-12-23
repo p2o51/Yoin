@@ -118,6 +118,9 @@ private val LibraryListMinWidth = 320.dp
 private val LibraryListRowGap = 12.dp
 private val LibraryGridRowGap = 16.dp
 
+/** Around the button that makes a playlist or a Blend: its page margin, and enough for its shadow. */
+private val FabShadowRoom = 16.dp
+
 /**
  * Library's collection: every view in ONE grid, the chips filtering it
  * (Spotify's Your Library, owner 2026-12-02). A filter switch is a change of
@@ -498,6 +501,9 @@ internal fun LibraryCollection(
         }
         val canCreate = newKinds.isNotEmpty() &&
             ((tab == LibraryTab.Playlists && state.playlists != null) || (tab == LibraryTab.Blends && state.blends != null))
+        // The page margin beside the button and as much on its other sides are inside what fades: the fade's layer
+        // would cut the button's shadow at its own edge.
+        val fabShadowBelow = minOf(FabShadowRoom, bottomPadding)
         AnimatedVisibility(
             visible = canCreate,
             enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
@@ -506,7 +512,7 @@ internal fun LibraryCollection(
                 YoinMotion.scaleOut(role = YoinMotionRole.Standard, targetScale = 0.8f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = bottomPadding),
+                .padding(bottom = bottomPadding - fabShadowBelow),
         ) {
             YoinExtendedFloatingActionButton(
                 onClick = {
@@ -522,7 +528,10 @@ internal fun LibraryCollection(
                 text = { Text(newLabel) },
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.handPointer().focusRequester(newPlaylistFocus),
+                modifier = Modifier
+                    .padding(start = FabShadowRoom, top = FabShadowRoom, end = FabShadowRoom, bottom = fabShadowBelow)
+                    .handPointer()
+                    .focusRequester(newPlaylistFocus),
             )
         }
     }

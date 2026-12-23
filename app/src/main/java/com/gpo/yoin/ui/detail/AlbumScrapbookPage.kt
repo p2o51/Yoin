@@ -2,6 +2,8 @@
 
 package com.gpo.yoin.ui.detail
 
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.gpo.yoin.ui.component.searchHighlighterInk
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.animateColorAsState
@@ -511,8 +513,14 @@ private fun ScrapbookPaper(
     val travels = remember { TicketTravels(paperScope) { paperCoordinates[0] } }
     travels.on = !rememberAboutReducedMotion()
     travels.spec = YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard)
+    travels.rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // The other copy asked about and the answer given: the hint folds away as any piece does, then the answer goes.
     var linkAnswer by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    val linkUnsent = remember { arrayOfNulls<Pair<String, Boolean>>(1) }
+    val answerLink: (String, Boolean) -> Unit = { id, linked ->
+        linkAnswer = id to linked
+        linkUnsent[0] = linkAnswer
+    }
     val keyed = remember(book.pieces, linkAnswer) {
         val stay = book.pieces.filterNot { it is ScrapPiece.LinkHint && it.hint.albumId == linkAnswer?.first }
         motionKeys.of(stay).also { travels.hand(it, animate = settled) }
@@ -644,11 +652,17 @@ private fun ScrapbookPaper(
                 ) {
                     pieces.forEach { held -> key(held.key) {
                         val piece = held.value.second
-                        val presence = rememberFoldPresence(held.leaving, held.arriving) {
-                            dropPiece(held.key)
-                            val (albumId, linked) = linkAnswer ?: return@rememberFoldPresence
-                            if (piece is ScrapPiece.LinkHint && piece.hint.albumId == albumId) {
-                                onEdit(if (linked) ScrapEdit.LinkAlbum(albumId) else ScrapEdit.DismissLinkHint(albumId))
+                        val presence = rememberFoldPresence(held.leaving, held.arriving) { dropPiece(held.key) }
+                        if (piece is ScrapPiece.LinkHint) {
+                            // Once the hint has folded, or before that if the page goes first (closed, or left for
+                            // another app that may be the end of this one).
+                            LifecycleStartEffect(piece.hint.albumId) {
+                                onStopOrDispose {
+                                    val (albumId, linked) = linkUnsent[0] ?: return@onStopOrDispose
+                                    if (albumId != piece.hint.albumId) return@onStopOrDispose
+                                    linkUnsent[0] = null
+                                    latestEdit(if (linked) ScrapEdit.LinkAlbum(albumId) else ScrapEdit.DismissLinkHint(albumId))
+                                }
                             }
                         }
                         val travel = rememberScrapTravel()
@@ -754,8 +768,8 @@ private fun ScrapbookPaper(
                             is ScrapPiece.LinkHint -> ScrapLinkHint(
                                 piece = piece,
                                 colors = colors,
-                                onLink = { id -> linkAnswer = id to true },
-                                onDismiss = { id -> linkAnswer = id to false },
+                                onLink = { id -> answerLink(id, true) },
+                                onDismiss = { id -> answerLink(id, false) },
                                 modifier = slot,
                             )
                             is ScrapPiece.Linked -> ScrapLinkedLine(piece, colors, slot)
@@ -880,7 +894,7 @@ private fun ScrapbookPaper(
         )
     }
 
-    shareTab?.let { tab ->
+    SheetPresence(target = shareTab) { tab ->
         val resources = LocalResources.current
         val aiProvider = LocalAiProvider.current
         // Read when the sheet opens: what it shares stays put while it is open.
