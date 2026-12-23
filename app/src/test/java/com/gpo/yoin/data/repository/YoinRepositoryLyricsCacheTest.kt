@@ -55,6 +55,7 @@ class YoinRepositoryLyricsCacheTest {
 
     private val qq = StubProvider("qq")
     private val netease = StubProvider("netease")
+    private val registry = LyricsProviderRegistry(providers = listOf(qq, netease), clock = { now })
     private val serverMetadata = mockk<MusicMetadata>()
     private val geminiConfigDao = mockk<GeminiConfigDao>(relaxed = true)
 
@@ -467,6 +468,179 @@ class YoinRepositoryLyricsCacheTest {
         assertEquals("qq", loader.load(request, askAi = true).loaded?.providerName)
     }
 
+    // ── Source order ─────────────────────────────────────────────────────────
+
+    @Test
+    fun should_lookUpAgainInTheNewOrder_when_automaticLyricsWereCachedBefore() = runTest {
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        assertEquals("qq", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+
+        reorder("netease", "qq")
+
+        assertEquals("what is shown meanwhile", "qq", repository.lyricsFromOlderOrder(spotifyTrack)?.providerName)
+        assertEquals("netease", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+        assertEquals("netease", stored(spotifyTrack).lyricsProvider)
+        // Once: the row is this order's now.
+        assertEquals(null, repository.lyricsFromOlderOrder(spotifyTrack))
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+        assertEquals(1, netease.searches)
+    }
+
+    @Test
+    fun should_keepTheCachedLyricsAndTryAgain_when_theNewLookupFindsNothing() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+        reorder("netease", "qq")
+        qq.searchHit = null
+        val before = stored(spotifyTrack)
+
+        assertEquals("qq", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+        assertEquals("the row is left as it was", before, stored(spotifyTrack))
+
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        assertEquals("netease", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+    }
+
+    @Test
+    fun should_notLookUpAgain_when_theLyricsAreFromTheSourceNowFirst() = runTest {
+        qq.searchHit = null
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+
+        reorder("netease", "qq")
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+
+        assertEquals(1, netease.searches)
+    }
+
+    @Test
+    fun should_keepPickedAndTypedLyrics_when_theOrderChanges() = runTest {
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        qq.payloads["q2"] = LyricPayload("[00:01.00]picked from qq")
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        val typedTrack = MediaId.spotify("track-2")
+        repository.applyLyricsSearchResult(spotifyTrack, providerName = "qq", songId = "q2").getOrThrow()
+        repository.applyLyrics(typedTrack, "[00:01.00]typed placeholder").getOrThrow()
+
+        reorder("netease", "qq")
+
+        assertEquals("q2", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerSongId)
+        assertEquals("manual", repository.getLoadedLyrics(typedTrack, "Track", "Artist")?.providerName)
+        assertEquals(null, repository.lyricsFromOlderOrder(spotifyTrack))
+        assertEquals(0, qq.searches + netease.searches)
+    }
+
+    @Test
+    fun should_keepServerLyricsFirst_when_theOrderChanges() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_SUBSONIC)
+        repository.getLoadedLyrics(subsonicTrack, "Track", "Artist")
+
+        reorder("netease", "qq")
+
+        assertEquals(Lyrics.Unsynced("server placeholder"), repository.getLoadedLyrics(subsonicTrack, "Track", "Artist")?.lyrics)
+        assertEquals(null, repository.lyricsFromOlderOrder(subsonicTrack))
+        assertEquals(0, qq.searches + netease.searches)
+    }
+
+    @Test
+    fun should_keepTheCachedLyrics_when_aBackgroundReaderTakesAnyOrder() = runTest {
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+        reorder("netease", "qq")
+
+        assertEquals("qq", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist", anyOrder = true)?.providerName)
+        assertEquals(0, netease.searches)
+    }
+
+    @Test
+    fun should_restoreTheOriginalInTheNewOrder_when_theOrderChangedAfterThePick() = runTest {
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        val repository = repository(sourceId = MediaId.PROVIDER_APPLE_MUSIC)
+        repository.applyLyrics(appleTrack, "[00:01.00]typed placeholder").getOrThrow()
+        reorder("netease", "qq")
+
+        val restored = repository.restoreOriginalLyrics(appleTrack, "Track", "Artist").getOrThrow()
+
+        assertEquals("netease", restored.providerName)
+        assertFalse(restored.userChosen)
+    }
+
+    @Test
+    fun should_countAsTheOlderOrders_when_theOrderChangesDuringTheLookup() = runTest {
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        qq.onSearch = {
+            qq.onSearch = {}
+            reorder("netease", "qq")
+        }
+        assertEquals("qq", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+
+        assertEquals("netease", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+    }
+
+    @Test
+    fun should_keepThePick_when_itIsMadeWhileAnAutomaticLookupRuns() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        qq.onSearch = { repository.applyLyrics(spotifyTrack, "[00:01.00]typed placeholder").getOrThrow() }
+
+        assertEquals("manual", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+        assertEquals("manual", stored(spotifyTrack).lyricsProvider)
+    }
+
+    @Test
+    fun should_offerASourceNowAhead_when_translatingLyricsOfAnOlderOrder() = runTest {
+        // Offline for the lookup in the new order, so QQ's old lyrics stay: NetEase never answered ahead of them.
+        netease.payloads["n1"] = LyricPayload("[00:01.00]One\n[00:02.00]Two", "[00:01.00]一\n[00:02.00]二")
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+        reorder("netease", "qq")
+        qq.searchHit = null
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+
+        assertEquals("netease", offeredFor(repository, "qq", "q1"))
+    }
+
+    @Test
+    fun should_notOfferASourceAhead_when_itWasTriedInThisOrder() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        reorder("netease", "qq")
+        assertEquals("qq", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+        val searches = netease.searches
+
+        assertEquals(null, offeredFor(repository, "qq", "q1"))
+        assertEquals("NetEase already missed", searches, netease.searches)
+    }
+
+    @Test
+    fun should_offerASourceNowAhead_when_translatingAPickFromBeforeTheChange() = runTest {
+        netease.payloads["n1"] = LyricPayload("[00:01.00]One\n[00:02.00]Two", "[00:01.00]一\n[00:02.00]二")
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        repository.applyLyricsSearchResult(spotifyTrack, providerName = "qq", songId = "q1").getOrThrow()
+        reorder("netease", "qq")
+        // Read days later: the row's time moves on, and must not pass for a pick made in this order.
+        now += 3L * DAY
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+
+        assertEquals("netease", offeredFor(repository, "qq", "q1"))
+    }
+
+    private suspend fun offeredFor(repository: YoinRepository, provider: String, songId: String): String? {
+        val result = repository.translateLyrics(
+            trackId = spotifyTrack,
+            title = "Track",
+            artist = "Artist",
+            lines = listOf("auto one", "auto two"),
+            currentLyricsProviderName = provider,
+            currentLyricsProviderSongId = songId,
+        )
+        return (result as? LyricsTranslationResult.ProviderSwitchAvailable)?.offer?.providerName
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private fun TestScope.repository(sourceId: String): YoinRepository {
@@ -481,9 +655,16 @@ class YoinRepositoryLyricsCacheTest {
             geminiConfigDao = geminiConfigDao,
             lyricsCacheDao = database.lyricsCacheDao(),
             lyricsTranslationCacheDao = database.lyricsTranslationCacheDao(),
-            lyricsProviderRegistry = LyricsProviderRegistry(providers = listOf(qq, netease)),
+            lyricsProviderRegistry = registry,
             clock = { now },
         )
+    }
+
+    /** The user drags [names] into order an hour from now; the next read comes a minute later. */
+    private fun reorder(vararg names: String) {
+        now += 60L * 60L * 1000L
+        registry.reorder(names.toList())
+        now += 60L * 1000L
     }
 
     private suspend fun stored(trackId: MediaId): LyricsCache =
@@ -505,11 +686,13 @@ class YoinRepositoryLyricsCacheTest {
         var searchHit: SongMatch? = null
         val hitsByTitle = mutableMapOf<String, SongMatch>()
         val fetchedIds = mutableListOf<String>()
+        var onSearch: suspend () -> Unit = {}
         var searches = 0
             private set
 
         override suspend fun search(title: String, artist: String, durationMs: Long?): SongMatch? {
             searches += 1
+            onSearch()
             return hitsByTitle[title] ?: searchHit
         }
 

@@ -21,6 +21,8 @@ import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.local.YoinDatabaseMigrations
 import com.gpo.yoin.data.local.adoptMovedGeminiKey
 import com.gpo.yoin.data.local.geminiKeyOutMigration
+import com.gpo.yoin.data.lyrics.LyricsSourceOrderStore
+import com.gpo.yoin.data.lyrics.SharedPrefsLyricsSourceOrderStore
 import com.gpo.yoin.data.memory.AlbumMemoryTitleStore
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.MediaId
@@ -197,6 +199,9 @@ internal class StorageGraph(
     val echoesSnapshots: EchoesSnapshotStore by lazy {
         EchoesSnapshotStore(File(context.noBackupFilesDir, "echoes_snapshot.json"), echoesRepository())
     }
+
+    /** Device-local order of the lyrics sources (Settings › Smart assist › Lyrics). */
+    val lyricsSourceOrderStore: LyricsSourceOrderStore by lazy { SharedPrefsLyricsSourceOrderStore(context) }
 
     /** Once-a-day Now Playing lyric expansion hints. */
     val lyricHintStore: LyricHintStore by lazy { SharedPrefsLyricHintStore(context) }

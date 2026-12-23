@@ -40,6 +40,8 @@ class LrclibLyricsProvider(
 
     override val name: String = "lrclib"
 
+    override val searchesByField: Boolean = true
+
     private val matcher = LyricCandidateMatcher()
 
     override suspend fun search(title: String, artist: String, durationMs: Long?): SongMatch? {
@@ -50,20 +52,20 @@ class LrclibLyricsProvider(
             limit = SEARCH_PAGE_SIZE,
         ).filterNot(LrclibTrack::instrumental)
         val picked = matcher.pick(
-            candidates = tracks.map { track ->
-                LyricCandidateMatcher.Candidate(
-                    title = track.match.title,
-                    artists = artistsOf(track.match.artist),
-                    album = track.album,
-                    durationMs = track.durationMs,
-                )
-            },
+            candidates = tracks.map(::candidateOf),
             title = title,
             artist = artist,
             durationMs = durationMs,
         )
         return (picked?.let(tracks::get) ?: tracks.firstOrNull())?.match
     }
+
+    private fun candidateOf(track: LrclibTrack) = LyricCandidateMatcher.Candidate(
+        title = track.match.title,
+        artists = artistsOf(track.match.artist),
+        album = track.album,
+        durationMs = track.durationMs,
+    )
 
     /** LRCLIB 的艺人是一整串（`Sam Smith, Kim Petras`）：整串和拆开的每一位都交给匹配器。 */
     private fun artistsOf(credit: String): List<String> =
@@ -72,17 +74,22 @@ class LrclibLyricsProvider(
             .filter(String::isNotEmpty)
             .distinct()
 
-    /** 没给艺人时，[title] 就是手动搜索的整句话：交给 LRCLIB 的通用参数 `q`，不当歌名去比。 */
     override suspend fun searchMultiple(
         title: String,
         artist: String,
         limit: Int,
-    ): List<SongMatch> = findTracks(
+    ): List<SongMatch> = findByHand(title, artist, limit).map(LrclibTrack::match)
+
+    override suspend fun searchSongs(title: String, artist: String, limit: Int): List<FoundSong> =
+        findByHand(title, artist, limit).map { FoundSong(it.match, candidateOf(it)) }
+
+    /** 没给艺人时，[title] 就是手动搜索的整句话：交给 LRCLIB 的通用参数 `q`，不当歌名去比。 */
+    private suspend fun findByHand(title: String, artist: String, limit: Int): List<LrclibTrack> = findTracks(
         query = if (artist.isBlank()) mapOf("q" to title) else mapOf("track_name" to title, "artist_name" to artist),
         title = title,
         artist = artist,
         limit = limit,
-    ).map(LrclibTrack::match)
+    )
 
     private suspend fun findTracks(
         query: Map<String, String>,
