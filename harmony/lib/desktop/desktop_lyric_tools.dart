@@ -14,6 +14,7 @@ import '../nowplaying/nowplaying_strings.dart';
 import '../settings/settings_components.dart' show SpringReveal;
 import '../theme/motion.dart';
 import '../ui/component/desktop_context_menu.dart';
+import '../ui/component/translate_symbol.dart';
 import 'desktop_player_sheets.dart';
 import 'desktop_strings.dart';
 import 'desktop_tip.dart';
@@ -313,7 +314,7 @@ class DesktopLyricToolPill extends StatelessWidget {
     VoidCallback onTap, {
     bool enabled = true,
     bool selected = false,
-    bool? busy,
+    Widget Function(Color? color, double size)? symbol,
     String? shortcut,
   }) => DesktopRoundKey(
     key: ValueKey(key),
@@ -322,7 +323,7 @@ class DesktopLyricToolPill extends StatelessWidget {
     onTap: onTap,
     enabled: enabled,
     selected: selected,
-    busy: busy,
+    symbol: symbol,
     shortcut: shortcut,
     tipAbove: tipAbove,
     dense: true,
@@ -356,7 +357,7 @@ class DesktopLyricToolPill extends StatelessWidget {
           },
           enabled: actions.hasLyrics && (!actions.busy || actions.translating),
           selected: actions.showTranslation,
-          busy: actions.translating,
+          symbol: (color, size) => TranslateSymbol(translating: actions.translating, color: color, size: size),
           shortcut: 'Ctrl T',
         ),
         SpringReveal(

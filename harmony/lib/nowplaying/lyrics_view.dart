@@ -58,6 +58,19 @@ abstract final class LyricsPaneMetrics {
 
   /// Under the title card, the spinner's or the empty sheet's share of the list's room (LyricsStatusRowFraction).
   static const double statusShare = 0.75;
+
+  /// The translation wave: each row starts this long after its neighbour nearer the origin; rows farther than
+  /// [waveMaxRows] start together (TranslationWaveStepMs / TranslationWaveMaxRows).
+  static const int waveStepMs = 32;
+  static const int waveMaxRows = 18;
+
+  /// How long the page holds its line for the wave: the last row's start, and its spring at rest.
+  static const Duration waveSpan = Duration(milliseconds: waveStepMs * waveMaxRows + 1200);
+
+  /// A translation unrolling out of its line and folding back, and its fade in (YoinMotion.translationUnrollSpring /
+  /// translationFadeSpring).
+  static final SpringDescription unroll = SpringDescription.withDampingRatio(mass: 1, stiffness: 170, ratio: 0.92);
+  static final SpringDescription unrollFade = SpringDescription.withDampingRatio(mass: 1, stiffness: 120, ratio: 1);
 }
 
 /// The largest scroll offset that still leaves the song's last row ending
@@ -126,6 +139,71 @@ double focusSeatOffset({
   final roomAbove = math.max(0.0, viewport - pad - currentHeight - bottomBand);
   final wanted = math.max(0.0, currentTop - aboveTop);
   return currentTop - pad - math.min(wanted, roomAbove);
+}
+
+/// How long row [index] waits before its translation follows a toggle that starts at row [origin]
+/// (translationWaveDelayMs).
+Duration translationWaveDelay(int index, int origin) => Duration(
+  milliseconds: math.min((index - origin).abs(), LyricsPaneMetrics.waveMaxRows) * LyricsPaneMetrics.waveStepMs,
+);
+
+/// A list that can hold one of its rows still while rows above it change height: [growth] says how far that row
+/// moved in the content since the last layout, and the offset follows in the same layout, never a frame late.
+class _HoldingScrollController extends ScrollController {
+  _HoldingScrollController(this.growth);
+
+  final double Function() growth;
+
+  @override
+  ScrollPosition createScrollPosition(ScrollPhysics physics, ScrollContext context, ScrollPosition? oldPosition) =>
+      _HoldingScrollPosition(
+        growth: growth,
+        physics: physics,
+        context: context,
+        initialPixels: initialScrollOffset,
+        keepScrollOffset: keepScrollOffset,
+        oldPosition: oldPosition,
+        debugLabel: debugLabel,
+      );
+}
+
+class _HoldingScrollPosition extends ScrollPositionWithSingleContext {
+  _HoldingScrollPosition({
+    required this.growth,
+    required super.physics,
+    required super.context,
+    super.initialPixels,
+    super.keepScrollOffset,
+    super.oldPosition,
+    super.debugLabel,
+  }) {
+    addListener(_remember);
+  }
+
+  final double Function() growth;
+
+  /// The offset last shown: the viewport cuts the live one to the new content before it asks here.
+  double? _shown;
+
+  void _remember() => _shown = pixels;
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    final moved = growth();
+    final shown = _shown;
+    if (moved != 0 && shown != null) {
+      correctPixels((shown + moved).clamp(minScrollExtent, maxScrollExtent));
+    }
+    final settled = super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+    _remember();
+    return settled;
+  }
+
+  @override
+  void dispose() {
+    removeListener(_remember);
+    super.dispose();
+  }
 }
 
 /// Which list: the Compact window (read-only, anchored at 22 %), the
@@ -375,11 +453,75 @@ class _LyricsList extends StatefulWidget {
 }
 
 class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin {
-  final ScrollController _scroll = ScrollController();
+  late final ScrollController _scroll = _HoldingScrollController(_heldGrowth);
   late final AnimationController _glide = AnimationController.unbounded(vsync: this)
     ..addListener(_onGlide)
     ..addStatusListener(_onGlideStatus);
   bool _pendingReseat = false;
+
+  // ── Translation wave (LyricsFullscreenPane) ─────────────────────────────
+  /// Runs while a show / hide of the translations travels down the page.
+  late final AnimationController _wave = AnimationController(vsync: this, duration: LyricsPaneMetrics.waveSpan)
+    ..addStatusListener(_onWaveStatus);
+
+  /// The row the wave starts from; the rows open one after another away from it.
+  int _waveOrigin = _header;
+
+  /// The row that keeps its place on screen meanwhile, and its top in the content at the last layout.
+  int? _held;
+  double _heldTop = 0;
+
+  /// How far the held row moved during the glide under way (its target is from before).
+  double _glideShift = 0;
+
+  /// A line was seated during the wave, on heights still changing.
+  bool _waveSeatOwed = false;
+
+  double _heldGrowth() {
+    final row = _held;
+    final top = row == null ? null : _rowTop(row);
+    if (top == null) return 0;
+    final moved = top - _heldTop;
+    _heldTop = top;
+    if (_glide.isAnimating) _glideShift += moved;
+    return moved;
+  }
+
+  void _hold(int row) {
+    final top = _rowTop(row);
+    _held = top == null ? null : row;
+    _heldTop = top ?? 0;
+  }
+
+  /// The first row still on screen: what a page that doesn't follow the song holds on to.
+  int _firstVisibleRow() {
+    final offset = _scroll.hasClients ? _scroll.offset - LyricsPaneMetrics.contentPad : 0.0;
+    final last = widget.sheet.rows.length - 1;
+    for (var i = _hasHeader ? _header : 0; i < last; i++) {
+      if ((_rowTop(i + 1) ?? 0) > offset) return i;
+    }
+    return math.max(0, last);
+  }
+
+  /// The translations were shown or hidden: a ripple outward from the current line (the top of the page while the
+  /// reader is elsewhere), which keeps its place.
+  void _startWave() {
+    if (widget.sheet.rows.isEmpty) return;
+    final following = _following && widget.sheet.isSynced && !_handingOver && _rowTop(_focus) != null;
+    _waveOrigin = following ? _focus : _firstVisibleRow();
+    _hold(_waveOrigin);
+    _waveSeatOwed = _glide.isAnimating || _pendingReseat;
+    _pendingReseat = false;
+    _wave.forward(from: 0);
+  }
+
+  void _onWaveStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    _held = null;
+    // The rows have their new heights: a line seated on the way glides the rest.
+    if (_waveSeatOwed) _seat(animate: true);
+    _waveSeatOwed = false;
+  }
 
   /// Entrance: slides in from height / 12 and fades (song change, loaded).
   late final SpringValue _enter = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial);
@@ -558,11 +700,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
         if (mounted) _onTick();
       });
     }
-    if (oldWidget.showTranslation != widget.showTranslation && _full && _following) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _seat(animate: true);
-      });
-    }
+    if (oldWidget.showTranslation != widget.showTranslation && _full) _startWave();
   }
 
   /// Other lines for the same song: read, found by a search, or edited.
@@ -604,6 +742,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
     _arriveRise.dispose();
     _selection?.removeListener(_onSelection);
     _captionBand.dispose();
+    _wave.dispose();
     widget.clock.removeListener(_onTick);
     widget.autoFollow?.removeListener(_onAutoFollow);
     _glide.dispose();
@@ -718,7 +857,13 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
   }
 
   void _onGlide() {
-    if (_scroll.hasClients) _scroll.jumpTo(_glide.value);
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    final to = _glide.value + _glideShift;
+    // Rows folding under the glide can leave less list than it set out for.
+    _scroll.jumpTo(
+      _wave.isAnimating ? to.clamp(position.minScrollExtent, position.maxScrollExtent) : to,
+    );
   }
 
   /// One-line window over synced lyrics: one line, seated in the middle.
@@ -827,6 +972,11 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
     if (_full && !(widget.autoFollow?.value ?? true)) return;
     // Select mode: the page holds still under the reader's taps.
     if (_selecting) return;
+    if (_wave.isAnimating) {
+      // Another line took over on the way: it is the one that holds now.
+      if (!_handingOver && _focus != -2) _hold(_focus);
+      _waveSeatOwed = true;
+    }
     final position = _scroll.position;
     final target = _targetOffset().clamp(position.minScrollExtent, position.maxScrollExtent);
     if (!animate || !_seated || MediaQuery.disableAnimationsOf(context)) {
@@ -835,6 +985,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
       _seated = true;
       return;
     }
+    _glideShift = 0;
     _glide.value = _scroll.offset;
     _glide.animateWith(SpringSimulation(YoinSprings.standardDefaultSpatial, _scroll.offset, target, 0));
   }
@@ -852,6 +1003,8 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
   /// stepped, or translations expanded/collapsed): re-seat at once, or retarget
   /// an active glide so line changes colliding with translation springs never stall off-target.
   bool _onContentResized(SizeChangedLayoutNotification n) {
+    // The wave: the held row keeps its place in the layout itself.
+    if (_wave.isAnimating) return true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (_glide.isAnimating) {
@@ -957,6 +1110,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
         playingInSelect: selecting && active,
         secondary: full ? line.translation : null,
         showSecondary: widget.showTranslation,
+        secondaryDelay: translationWaveDelay(index, _waveOrigin),
         textLocale: textLocale,
         secondaryLocale: secondaryLocale,
       );
@@ -1361,6 +1515,7 @@ class _LyricLineView extends StatefulWidget {
     this.linesAbove = NowPlayingFocusTokens.linesAbove,
     this.secondary,
     this.showSecondary = true,
+    this.secondaryDelay = Duration.zero,
     this.titleCard = false,
     this.selectMode = false,
     this.role = LyricSelectionRole.idle,
@@ -1394,9 +1549,12 @@ class _LyricLineView extends StatefulWidget {
   /// Full list: a second line (the title card's artist, a lyric's translation).
   final String? secondary;
 
-  /// The second line shows; it opens from the line's lower edge on the
-  /// spatial spring and fades in (Android's translation expandVertically).
+  /// The second line shows; it unrolls from the line's lower edge on a slow spring, easing down out of it, and
+  /// fades in (Android's translationEnter / translationExit).
   final bool showSecondary;
+
+  /// This row's place in the wave: how long it waits before it follows [showSecondary].
+  final Duration secondaryDelay;
 
   /// A song's title card: one faint strength, never lit, never picked.
   final bool titleCard;
@@ -1437,13 +1595,24 @@ class _LyricLineViewState extends State<_LyricLineView> with TickerProviderState
   late final SpringValue _secondaryOpen = SpringValue(
     vsync: this,
     initial: widget.showSecondary ? 1 : 0,
-    spring: YoinSprings.defaultSpatial,
+    spring: LyricsPaneMetrics.unroll,
   );
   late final SpringValue _secondaryAlpha = SpringValue(
     vsync: this,
     initial: widget.showSecondary ? 1 : 0,
-    spring: YoinSprings.defaultEffects,
+    spring: LyricsPaneMetrics.unrollFade,
   );
+  Timer? _secondaryWait;
+
+  void _followSecondary() {
+    _secondaryWait = null;
+    if (!mounted) return;
+    final target = widget.showSecondary ? 1.0 : 0.0;
+    _secondaryOpen.animateTo(target);
+    _secondaryAlpha
+      ..spring = widget.showSecondary ? LyricsPaneMetrics.unrollFade : LyricsPaneMetrics.unroll
+      ..animateTo(target);
+  }
 
   bool get _full => widget.mode == LyricsListMode.full;
 
@@ -1558,11 +1727,16 @@ class _LyricLineViewState extends State<_LyricLineView> with TickerProviderState
     _topCorner.animateTo(_targetTopCorner);
     _bottomCorner.animateTo(_targetBottomCorner);
     if (MediaQuery.disableAnimationsOf(context)) {
+      _secondaryWait?.cancel();
       _secondaryOpen.snapTo(widget.showSecondary ? 1 : 0);
       _secondaryAlpha.snapTo(widget.showSecondary ? 1 : 0);
-    } else {
-      _secondaryOpen.animateTo(widget.showSecondary ? 1 : 0);
-      _secondaryAlpha.animateTo(widget.showSecondary ? 1 : 0);
+    } else if (widget.showSecondary != oldWidget.showSecondary) {
+      _secondaryWait?.cancel();
+      if (widget.secondaryDelay == Duration.zero) {
+        _followSecondary();
+      } else {
+        _secondaryWait = Timer(widget.secondaryDelay, _followSecondary);
+      }
     }
     if (widget.active != oldWidget.active || widget.readable != oldWidget.readable) {
       _restDots = _restDotsNow;
@@ -1580,6 +1754,7 @@ class _LyricLineViewState extends State<_LyricLineView> with TickerProviderState
 
   @override
   void dispose() {
+    _secondaryWait?.cancel();
     _dots.dispose();
     _scale.dispose();
     _alpha.dispose();
@@ -1662,18 +1837,21 @@ class _LyricLineViewState extends State<_LyricLineView> with TickerProviderState
                         opacity: _secondaryAlpha.value.clamp(0.0, 1.0),
                         child: Padding(
                           padding: const EdgeInsets.only(top: LyricsPaneMetrics.secondaryGap),
-                          child: Text(
-                            secondary,
-                            locale: widget.secondaryLocale,
-                            style: secondaryBase
-                                .merge(
-                                  gsf(
-                                    secondaryBase.fontSize!,
-                                    weight: emphasized ? 500 : 400,
-                                    height: secondaryBase.height,
-                                  ),
-                                )
-                                .copyWith(color: color.withValues(alpha: emphasized ? 0.82 : 0.7)),
+                          child: FractionalTranslation(
+                            translation: Offset(0, (open - 1) / 2),
+                            child: Text(
+                              secondary,
+                              locale: widget.secondaryLocale,
+                              style: secondaryBase
+                                  .merge(
+                                    gsf(
+                                      secondaryBase.fontSize!,
+                                      weight: emphasized ? 500 : 400,
+                                      height: secondaryBase.height,
+                                    ),
+                                  )
+                                  .copyWith(color: color.withValues(alpha: emphasized ? 0.82 : 0.7)),
+                            ),
                           ),
                         ),
                       ),

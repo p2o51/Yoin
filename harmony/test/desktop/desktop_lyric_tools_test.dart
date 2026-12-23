@@ -16,12 +16,14 @@ import 'package:yoin/data/ai/ai_settings.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/desktop/desktop_now_playing.dart';
 import 'package:yoin/desktop/desktop_shell_host.dart';
+import 'package:yoin/nowplaying/haptics.dart';
 import 'package:yoin/nowplaying/lyrics_logic.dart';
 import 'package:yoin/nowplaying/lyrics_sheets.dart';
 import 'package:yoin/nowplaying/lyrics_view.dart';
 import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/nowplaying/note_logic.dart';
 import 'package:yoin/nowplaying/share_sheet.dart';
+import 'package:yoin/platform/haptics/haptics_host.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../support/nowplaying_fakes.dart';
@@ -35,6 +37,11 @@ const _done = ValueKey('lyrics-select-close');
 const _copy = ValueKey('lyrics-select-copy');
 const _share = ValueKey('lyrics-select-share');
 const _edit = ValueKey('lyrics-select-edit');
+/// The Translate symbol while it moves.
+final _moving = find.descendant(
+  of: find.byKey(_translate),
+  matching: find.byKey(const ValueKey('translate-symbol-moving')),
+);
 const _count = ValueKey('lyrics-select-count');
 
 /// Answers Translate with [next], when [gate] opens.
@@ -254,24 +261,26 @@ void main() {
         final app = await _pump(tester, focus: focus);
         _Translations.next = const LyricsTranslated({0: '雾从海上升起', 1: '灯塔数着每一艘船'});
         final gate = _Translations.gate = Completer<void>();
+        final motor = RecordingHapticsHost(supportsPatterns: true);
+        final before = YoinHaptics.host;
+        addTearDown(() => YoinHaptics.host = before);
+        YoinHaptics.host = motor;
         await _tap(tester, find.byKey(_translate));
-        expect(
-          find.descendant(of: find.byKey(_translate), matching: find.byType(CircularProgressIndicator)),
-          findsOneWidget,
-        );
+        expect(_moving, findsOneWidget);
+        expect(motor.performed, isEmpty);
         gate.complete();
         await desktopFrames(tester, 30);
         expect(find.text('Lyrics translated'), findsOneWidget);
         expect(find.text('雾从海上升起'), findsWidgets);
-        expect(
-          find.descendant(of: find.byKey(_translate), matching: find.byType(CircularProgressIndicator)),
-          findsNothing,
-        );
+        await desktopFrames(tester, 40);
+        expect(_moving, findsNothing);
+        expect(motor.patterns, [pluckPulses(opening: true)]);
         await captureDesktop(tester, app.boundary, 'lyric_tools_translated_$where');
         // Again: the layer is hidden, nothing is fetched.
         await _tap(tester, find.byKey(_translate));
         final now = app.container.read(nowPlayingViewModelProvider) as NowPlayingContent;
         expect(now.showTranslation, isFalse);
+        expect(motor.patterns, [pluckPulses(opening: true), pluckPulses(opening: false)]);
         expect(_Translations.asked, 1);
         await finishDesktopApp(tester, app);
       });

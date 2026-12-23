@@ -68,6 +68,7 @@ class LyricActions extends ChangeNotifier {
   /// the song (Android: both states are the song's), so what they apply is never the next one's.
   final ValueNotifier<String?> _song = ValueNotifier(null);
   LyricsState? _lyrics;
+  bool _translated = false;
 
   BuildContext? get _sheets => sheetContext == null ? context() : sheetContext!();
 
@@ -90,6 +91,10 @@ class LyricActions extends ChangeNotifier {
     final song = state is NowPlayingContent ? state.songKey : null;
     final lyrics = state is NowPlayingContent ? state.lyrics : null;
     final stale = song != _song.value || lyrics != _lyrics || !onScreen;
+    // The translations shown or hidden, by a tap or because one arrived; a song change clears them silently.
+    final translated = state is NowPlayingContent && state.showTranslation;
+    if (translated != _translated && song == _song.value) YoinHaptics.pluck(opening: translated);
+    _translated = translated;
     _song.value = song;
     _lyrics = lyrics;
     if (stale && tools.selection.active) {
