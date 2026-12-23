@@ -20,7 +20,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -58,19 +57,12 @@ internal class InboxStage(
     /** The page's rows and what can be done with them, as it last had them. */
     var host by mutableStateOf<InboxHost?>(null)
 
-    /** The page is wide enough for the wall to lie beside an opened piece. */
-    var beside by mutableStateOf(false)
-
-    /** The add button has turned into the opened piece's close key (0 → 1). */
-    val key = Animatable(0f)
-
-    /** The layer's own place, the wall's (its content's top left) and the add button's. */
+    /** The layer's own place, and the wall's (its content's top left). */
     var overlay by mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy())
     var wallAt by mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy())
-    var buttonAt by mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy())
     var scroll: ScrollState? = null
 
-    /** The page under the search field and the chips: what opens beside the wall stays below them. */
+    /** The page under the search field and the chips. */
     var pageAt by mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy())
 
     /** Opened pieces: the one open and any still on its way back. */
@@ -99,15 +91,6 @@ internal class InboxStage(
         scroll?.value
         return convert(wallAt, point) ?: point
     }
-
-    /** The add button's place in the layer's space. */
-    val button: Rect?
-        get() {
-            val at = buttonAt?.takeIf { it.isAttached } ?: return buttonWas
-            val from = convert(at, Offset.Zero) ?: return buttonWas
-            return Rect(from.x, from.y, from.x + at.size.width, from.y + at.size.height).also { buttonWas = it }
-        }
-    private var buttonWas: Rect? = null
 
     /** The middle of [name]'s chip in the layer's space; null when the row has none. */
     fun shelfCenter(name: String): Offset? {
@@ -162,12 +145,20 @@ internal class InboxStage(
                 delay(WordsAfterMs)
                 node.words.animateTo(1f, springs.place)
             }
-            moves.forEach { it.join() }
+            // Over to the wall as soon as nobody can tell, or as it goes under the bars with the wall it is all but on.
+            snapshotFlow { flight.settled || flight.close && underTheBars(node) }.first { it }
+            moves.forEach { it.cancel() }
             if (node.flight === flight) {
                 node.flight = null
                 flying.remove(node)
             }
         }
+    }
+
+    private fun underTheBars(node: InboxWallNode): Boolean {
+        val top = convert(pageAt, Offset.Zero)?.y ?: return false
+        val at = place(node)
+        return at.center.y - at.width / 2 < top
     }
 
     /**
@@ -229,74 +220,23 @@ internal class InboxStage(
         land(node)
     }
 
-    /** [node] archived from its opened card, where there is no pill: it goes off to the side. */
-    suspend fun aside(node: InboxWallNode, departure: InboxDeparture, springs: InboxSprings) = coroutineScope {
-        launch { departure.straight.animateTo(1f, springs.slow) }
-        launch { departure.down.animateTo(1f, springs.slow) }
-        launch { departure.across.animateTo(1f, springs.slow) }
-        snapshotFlow { departure.across.value > 0.98f }.first { it }
-        land(node)
-    }
-
-    /**
-     * The piece [card] shows leaves from it, [from] being its cover now: to its shelf ([direction] -1), or off to the
-     * side. Null for a song found in a picture, whose picture stays.
-     */
-    fun leaveCard(card: InboxCard, direction: Int, from: InboxSeen, springs: InboxSprings): InboxWallNode? {
-        val own = card.node.takeIf { card.song == null }
-        val node = own ?: InboxWallNode(card.row, InboxSlot(card.id, 0f, 0f, from.width, false, 0L, 0, 0), arriving = false)
-        close(card, springs, away = true)
-        val far = overlay?.takeIf { it.isAttached }?.size
-        val departure = if (direction < 0) {
-            val shelf = node.row.kind.shelfName()
-            InboxDeparture(shelf, from, turn = 0f, small = from.width * 0.1f) { it.shelfOr(shelf) }
-        } else {
-            val off = (far?.width ?: 0) + from.width
-            InboxDeparture(null, from, turn = 0f, small = from.width, end = if (node.rtl) -16f else 16f) {
-                Offset(if (node.rtl) -from.width else off, from.center.y + from.width * 0.06f)
-            }
-        }
-        scope.launch { departure.shape.snapTo(0f) }
-        node.away = false
-        depart(node, departure, { if (direction < 0) shelve(node, departure, springs, 0f) else aside(node, departure, springs) }, springs.close)
-        if (own == null) return null
-        wall.gone[node.id] = true
-        return node
-    }
-
     // ── Opened pieces ───────────────────────────────────────────────────────────────────────────────
 
     /** Opens [card]; the one open now goes back meanwhile. [still]: it was open before the page was made again. */
     fun open(card: InboxCard, springs: InboxSprings, still: Boolean = false) {
         cards.filterNot { it.closing }.forEach { close(it, springs) }
         cards += card
-        card.node?.away = true
+        card.node.away = true
         if (still) {
-            scope.launch {
-                key.snapTo(1f)
-                (listOf(card.open, card.cover, card.text) + card.songs + card.words + card.keys).forEach { it.snapTo(1f) }
-            }
+            scope.launch { (listOf(card.open, card.cover, card.text) + card.keys).forEach { it.snapTo(1f) } }
             return
         }
-        scope.launch { key.animateTo(1f, springs.place) }
         card.motion = scope.launch {
             launch { card.open.animateTo(1f, springs.place) }
             launch { card.cover.animateTo(1f, springs.place) }
             launch {
                 delay(if (springs.reduced) 0 else 24)
                 card.text.animateTo(1f, springs.place)
-            }
-            card.songs.forEachIndexed { i, song ->
-                launch {
-                    delay(90L + 40L * i)
-                    song.animateTo(1f, springs.place)
-                }
-            }
-            card.words.forEachIndexed { i, words ->
-                launch {
-                    delay(170L + 40L * i)
-                    words.animateTo(1f, springs.place)
-                }
             }
             card.keys.forEachIndexed { i, one ->
                 launch {
@@ -307,23 +247,19 @@ internal class InboxStage(
         }
     }
 
-    /** [card] back to where it came from; [away]: its cover has gone another way, so it folds into the button. */
-    fun close(card: InboxCard, springs: InboxSprings, away: Boolean = false) {
+    /** [card] back to its place on the wall, and [then]; [away]: that place is gone, it fades where it is. */
+    fun close(card: InboxCard, springs: InboxSprings, away: Boolean = false, then: () -> Unit = {}) {
         if (card.closing) return
         card.motion?.cancel()
-        card.away = away
-        // A back gesture held it part of the way already: it goes on from there.
-        val held = card.back.value
         card.closing = true
-        if (open == null) scope.launch { key.animateTo(0f, springs.place) }
         scope.launch {
-            if (held > 0f) {
-                card.open.snapTo(card.openness)
-                card.cover.snapTo(card.coverness)
-                card.back.snapTo(0f)
+            if (away) {
+                card.gone.animateTo(1f, springs.close)
+                return@launch
             }
-            (card.keys + card.words).forEach { launch { it.animateTo(0f, springs.close) } }
-            card.songs.forEach { launch { it.animateTo(0f, springs.place) } }
+            // A back gesture held it smaller already: it goes on from there.
+            launch { card.back.animateTo(0f, springs.place) }
+            card.keys.forEach { launch { it.animateTo(0f, springs.close) } }
             launch { card.more.animateTo(0f, springs.place) }
             launch { card.text.animateTo(0f, springs.place) }
             launch { card.pull.animateTo(0f, springs.place) }
@@ -331,9 +267,14 @@ internal class InboxStage(
             card.open.animateTo(0f, springs.place)
         }.invokeOnCompletion {
             cards.remove(card)
-            if (!away) card.node?.away = false
+            card.node.away = false
+            then()
         }
     }
+
+    /** What [card] shows leaves: back to its place first, then from there as a pull past the line lets it go. */
+    fun leaveCard(card: InboxCard, direction: Int, springs: InboxSprings) =
+        close(card, springs) { leaveFromWall?.invoke(card.id, direction) }
 
     companion object {
         /** The Inbox's own chip among the shelves: what the row scrolls back to. */

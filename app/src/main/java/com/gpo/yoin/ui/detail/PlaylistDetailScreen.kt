@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.component.pagePieceFace
 import com.gpo.yoin.ui.component.ExplicitBadge
 import com.gpo.yoin.ui.component.ExplicitBadgeGap
 import com.gpo.yoin.ui.component.handPointer
@@ -461,6 +462,7 @@ fun PlaylistDetailScreen(
                                     contentDescription = content.playlistName,
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .pagePieceFace()
                                         .stagedBeat(
                                             progress = { stagedReveal.hero },
                                             rise = PlaylistHeroRise,
@@ -964,7 +966,7 @@ private fun PlaylistWideOverview(
                 ExpressiveMediaArtwork(
                     model = content.coverArtUrl,
                     contentDescription = content.playlistName,
-                    modifier = Modifier.size(PlaylistWideCoverSide),
+                    modifier = Modifier.size(PlaylistWideCoverSide).pagePieceFace(),
                     shape = YoinArtworkShapes.Hero,
                     fallbackIcon = YoinSymbols.Playlist,
                     fallbackName = content.playlistName,
@@ -1201,7 +1203,7 @@ private fun PlaylistLandscapeLayers(
                     ExpressiveMediaArtwork(
                         model = content.coverArtUrl,
                         contentDescription = content.playlistName,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().pagePieceFace(),
                         shape = YoinArtworkShapes.Hero,
                         fallbackIcon = YoinSymbols.Playlist,
                         fallbackName = content.playlistName,

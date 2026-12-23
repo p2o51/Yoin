@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import com.gpo.yoin.ui.component.SwipePillState
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
+import com.gpo.yoin.ui.component.PagePieceSpot
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlin.math.abs
@@ -79,6 +80,14 @@ internal class InboxFlight(from: InboxSeen, to: InboxSeen) {
     val left: Float get() = hypot(dx.value, dy.value) / far
 
     val scale: Float get() = exp(zoom.value)
+
+    /** Within a few px of its place. */
+    val close: Boolean get() = hypot(dx.value, dy.value) < 8f && abs(zoom.value) < 0.03f
+
+    /** At its place and at rest to the eye, well before its springs are done. */
+    val settled: Boolean
+        get() = hypot(dx.value, dy.value) < 0.75f && hypot(dx.velocity, dy.velocity) < 40f &&
+            abs(zoom.value) < 0.003f && abs(zoom.velocity) < 0.1f && abs(lean.value) < 0.1f
 
     /** The corner on the way: the one it set out with, turning into the place's own ([own]). */
     fun cornerPx(own: Float): Float {
@@ -166,6 +175,9 @@ internal class InboxWallNode(row: InboxRowUi, slot: InboxSlot, arriving: Boolean
         words.animateTo(1f, springs.place)
     }
 
+    /** On its way to its place. */
+    val moving: Boolean get() = x.isRunning || y.isRunning || k.isRunning
+
     suspend fun snap(slot: InboxSlot) {
         x.snapTo(slot.x)
         y.snapTo(slot.y)
@@ -173,11 +185,11 @@ internal class InboxWallNode(row: InboxRowUi, slot: InboxSlot, arriving: Boolean
         big.snapTo(if (slot.hero) 1f else 0f)
     }
 
+    /** Its cover or print, for the page it opens to grow out of. */
+    val spot = PagePieceSpot()
+
     /** Its picture is somewhere else now (the opened card has it). */
     var away by mutableStateOf(false)
-
-    /** Opened, and the wall has closed up behind it: it has no place until it comes back. */
-    var held by mutableStateOf(false)
 }
 
 /**
@@ -225,7 +237,7 @@ internal class InboxWallState {
      * Takes [next] over in composition: nodes for what is new, already at their places (nothing is drawn a frame at a
      * wrong one). [still]: the first plan and a window that changed its width, where nothing should move.
      */
-    fun take(next: InboxWallPlan, rows: Map<String, InboxRowUi>, still: Boolean, held: Set<String> = emptySet()): Change {
+    fun take(next: InboxWallPlan, rows: Map<String, InboxRowUi>, still: Boolean): Change {
         val fresh = ArrayList<InboxWallNode>()
         for (slot in next.slots) {
             val row = rows[slot.id] ?: continue
@@ -239,10 +251,7 @@ internal class InboxWallState {
                 if (node.row != row) node.row = row
             }
         }
-        val left = ArrayList<InboxWallNode>()
-        nodes.keys.filterNot(next.byId::containsKey).forEach { id ->
-            if (id in held) nodes.getValue(id).held = true else left += nodes.remove(id)!!
-        }
+        val left = nodes.keys.filterNot(next.byId::containsKey).mapNotNull(nodes::remove)
         return Change(fresh, left)
     }
 
@@ -252,29 +261,35 @@ internal class InboxWallState {
 
     /**
      * Sends the kept pieces to their places in [next]. [delayMs] before the wall closes up; the pieces further down
-     * follow a beat later. Pieces that are neither seen now nor there go at once.
+     * follow a beat later. Pieces that are neither seen now nor there go at once. [still] sets all of them there, but
+     * for those [regrouped] into other columns while a pane slides in beside the wall: they go there, and it goes on
+     * under them.
      */
-    fun follow(scope: CoroutineScope, next: InboxWallPlan, springs: InboxSprings, still: Boolean, delayMs: Long, seen: ClosedFloatingPointRange<Float>) {
+    fun follow(
+        scope: CoroutineScope,
+        next: InboxWallPlan,
+        springs: InboxSprings,
+        still: Boolean,
+        delayMs: Long,
+        seen: ClosedFloatingPointRange<Float>,
+        regrouped: Boolean = false,
+        sliding: Boolean = false,
+    ) {
         for (slot in next.slots) {
             val node = nodes[slot.id] ?: continue
             val was = node.slot
             node.slot = slot
             node.rtl = next.metrics.rtl
-            if (node.held) {
-                node.held = false
-                scope.launch { node.snap(slot) }
-                continue
-            }
             if (was == slot && node.x.targetValue == slot.x && node.y.targetValue == slot.y && node.k.targetValue == slot.k) continue
             val span = slot.k + next.metrics.words
             val visible = slot.y + span > seen.start && slot.y < seen.endInclusive ||
                 node.y.value + span > seen.start && node.y.value < seen.endInclusive
             val big = if (slot.hero) 1f else 0f
-            if (still || !visible) {
+            if (!visible || still && !regrouped && !(sliding && node.moving)) {
                 scope.launch { node.snap(slot) }
                 continue
             }
-            val wait = delayMs + if (slot.y < was.y && !springs.reduced) slot.row.coerceAtMost(MaxStagger) * StaggerMs else 0L
+            val wait = delayMs + if (!still && slot.y < was.y && !springs.reduced) slot.row.coerceAtMost(MaxStagger) * StaggerMs else 0L
             scope.launch {
                 if (wait > 0) delay(wait)
                 // A newer plan took over while this one waited.

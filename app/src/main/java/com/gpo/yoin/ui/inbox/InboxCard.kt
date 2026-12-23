@@ -56,12 +56,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -92,29 +93,15 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/**
- * A piece opened, or on its way back: where each part of it is between its place on the wall (0) and the card (1).
- * [node]: the piece it grew out of, or for a song found in a picture ([song]) the print it was peeking out of.
- */
+/** A piece opened, or on its way back: where each part of it is between [node]'s place on the wall (0) and the card (1). */
 @Stable
-internal class InboxCard(
-    val row: InboxRowUi,
-    val node: InboxWallNode?,
-    val song: InboxFoundSong? = null,
-    /** The entry the wall may close up behind while it is open. */
-    val holds: Boolean = song == null,
-) {
+internal class InboxCard(val row: InboxRowUi, val node: InboxWallNode) {
     val id: String get() = row.id
-    val picture: Boolean get() = row.image != null
 
     val open = Animatable(0f)
     val cover = Animatable(0f)
     val text = Animatable(0f)
     val keys = List(MaxKeys) { Animatable(0f) }
-
-    /** An opened print's songs: their covers, and the words under them. */
-    val songs = List(MaxSongs) { Animatable(0f) }
-    val words = List(MaxSongs) { Animatable(0f) }
 
     /** Turned over to where it is and what else can be done with it. */
     val more = Animatable(0f)
@@ -126,23 +113,26 @@ internal class InboxCard(
     val pull = Animatable(0f)
     val back = Animatable(0f)
 
+    /** Its place on the wall is gone (another device let it go, another chip): it fades where it is (0 → 1). */
+    val gone = Animatable(0f)
+
     var closing by mutableStateOf(false)
-    var away by mutableStateOf(false)
     var motion: Job? = null
 
-    /** What is drawn: the springs, drawn back a little toward the wall by a back gesture. */
-    val openness: Float get() = open.value * (1f - BackShare * back.value)
-    val coverness: Float get() = cover.value * (1f - BackShare * back.value)
+    val openness: Float get() = open.value
+    val coverness: Float get() = cover.value
+
+    /** How far the wash behind it has come. */
+    val shade: Float get() = openness.coerceIn(0f, 1f) * (1f - 0.2f * back.value) * (1f - gone.value)
+
+    /** A back gesture makes all of it smaller, and so does going where it is. */
+    val held: Float get() = 1f - HeldShare * maxOf(back.value, gone.value)
 
     companion object {
         const val MaxKeys = 3
-        const val MaxSongs = 6
-        private const val BackShare = 0.14f
+        private const val HeldShare = 0.1f
     }
 }
-
-/** A song found in the picture [entryId], opened: its [key] there, its place among the found ([index]). */
-internal class InboxFoundSong(val entryId: String, val key: String, val index: Int, val from: Rect)
 
 /** The page's rows and everything an opened piece can do, for the layer over the page. */
 @Stable
@@ -153,26 +143,23 @@ internal class InboxHost(
     val addToLibrary: (rowId: String, profileId: String?) -> Unit,
     val research: (rowId: String, profileId: String) -> Unit,
     val open: (rowId: String) -> Unit,
-    val openImage: (rowId: String) -> Unit,
-    val playPlaylist: (rowId: String, profileId: String) -> Unit,
-    val savePlaylist: (rowId: String, profileId: String) -> Unit,
-    val playFound: (entryId: String, key: String) -> Unit,
-    /** The piece [card] shows leaves from it: -1 to the Library, +1 archived. */
-    val leave: (card: InboxCard, direction: Int, from: InboxSeen) -> Unit,
 )
 
-/** The layer the card lies on: its size, what the top bars take, and whether the wall lies beside it. */
-internal data class InboxCardRoom(val size: Size, val top: Float, val beside: Boolean)
+/**
+ * The layer the card lies on: its [size], what the top bars take ([top]) and where the page's own bar begins
+ * ([bottom]). [middle] is where the card's own middle rests; null on a phone, where it lies at the bottom.
+ */
+internal data class InboxCardRoom(val size: Size, val top: Float, val bottom: Float, val middle: Offset?)
 
-/** The card is as wide as a phone, and never wider: on a tablet it rests in the lower corner. */
-internal val InboxCardWidth = 404.dp
+/** The card is as wide as a phone, and never wider. */
+private val InboxCardWidth = 404.dp
 private val CardInset = 8.dp
 private val CardCorner = 40.dp
 private val CoverCorner = 32.dp
 private val KeyHeight = 64.dp
 private val SmallCover = 72.dp
 
-/** Where the card's parts rest, px in the layer. [end] is the button's side: the left in a right-to-left layout. */
+/** Where the card's parts rest, px in the layer. */
 private class CardPlaces(
     val ground: Rect,
     val cover: Rect,
@@ -184,19 +171,18 @@ private class CardPlaces(
     val rtl: Boolean,
 )
 
-private fun Density.cardPlaces(button: Rect, room: InboxCardRoom, textHeight: Float, rtl: Boolean): CardPlaces {
+private fun Density.cardPlaces(room: InboxCardRoom, textHeight: Float, rtl: Boolean): CardPlaces {
     val inset = CardInset.toPx()
+    val air = 16.dp.toPx()
     val width = min(room.size.width - 2 * inset, InboxCardWidth.toPx())
-    val bottom = button.bottom + inset
-    val left = if (rtl) button.left - inset else button.right + inset - width
     val inner = width - 2 * inset
     val keys = KeyHeight.toPx() + inset
-    val cover = max(
-        min(140.dp.toPx(), inner),
-        min(inner, bottom - room.top - 16.dp.toPx() - keys - inset - textHeight),
-    )
+    val most = if (room.middle == null) room.bottom - room.top - air else 2 * (min(room.middle.y - room.top, room.bottom - room.middle.y) - air)
+    val cover = max(min(140.dp.toPx(), inner), min(inner, most - keys - inset - textHeight))
     val height = inset + cover + textHeight + keys
-    val top = bottom - height
+    val left = ((room.middle?.x ?: (room.size.width / 2)) - width / 2).coerceIn(inset, room.size.width - inset - width)
+    val top = if (room.middle == null) room.bottom - height else room.middle.y - height / 2
+    val bottom = top + height
     val small = SmallCover.toPx()
     val pad = 16.dp.toPx()
     val smallLeft = if (rtl) left + width - inset - inset - small else left + inset + inset
@@ -278,13 +264,12 @@ internal fun Modifier.laidAt(rect: () -> Rect): Modifier = layout { measurable, 
 private fun TextUnit.px(): Float = with(LocalDensity.current) { toPx() }
 
 /**
- * An opened piece: the shape behind its cover grows into the card, the cover grows on it, and its words go along. It
- * rests in the lower corner over the add button, which has become its close key. Dragged down it closes.
+ * An opened piece: the shape behind its cover grows into the card, the cover grows on it, and its words go along; it
+ * goes back the same way. A pull down closes it, a tap beside it and back too.
  */
 @Composable
 internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRoom, springs: InboxSprings) {
     val host = stage.host ?: return
-    val button = stage.button ?: return
     val row = host.rows[card.id] ?: card.row
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberYoinHaptics()
@@ -297,7 +282,7 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
     val titleLine = titleStyle.lineHeight.px()
     val bylineLine = bylineStyle.lineHeight.px()
     val textHeight = with(density) { max(88.dp.toPx(), titleLine + bylineLine + 32.dp.toPx()) }
-    val places = remember(button, room, textHeight, rtl, density) { density.cardPlaces(button, room, textHeight, rtl) }
+    val places = remember(room, textHeight, rtl, density) { density.cardPlaces(room, textHeight, rtl) }
     val color = rememberInboxColor(row.coverUrl, row.kind, row.title)
     val ink = inboxInkOn(color)
     val ground = remember(row.kind, places.ground.size, density) {
@@ -305,36 +290,19 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
     }
     val node = card.node
 
-    // Where it grows out of, as that is now: its place on the wall, the found cover, or (gone) the button.
-    fun fromSquare(): Rect? {
-        if (card.away || node == null || card.song != null || node.held && card.closing) return null
-        val at = stage.fromWall(Offset(node.x.value + node.push.value, node.y.value))
-        return Rect(at, Size(node.k.value, node.k.value))
-    }
-
-    fun peek(): Rect? {
-        val song = card.song ?: return null
-        if (card.away) return null
-        if (!card.closing) return song.from
-        val print = node?.takeUnless { it.held } ?: return null
-        val k = print.k.value
-        val at = stage.fromWall(Offset(print.x.value + peekLeft(song.index % PeekCount) * k, print.y.value + PeekTop * k))
-        return Rect(at, Size(PeekShare * k, PeekShare * k))
-    }
-
-    fun fromGround(): Rect = fromSquare() ?: peek() ?: button
+    // Where it grows out of, as that is now: its square on the wall, and the cover in it.
+    fun fromGround(): Rect = Rect(stage.fromWall(Offset(node.x.value + node.push.value, node.y.value)), Size(node.k.value, node.k.value))
 
     fun fromCover(): Rect {
-        fromSquare()?.let { square ->
-            val side = square.width * inboxPictureShare(row)
-            val middle = inboxPictureMiddle(row, rtl)
-            return Rect(Offset(square.left + square.width * middle.x, square.top + square.height * middle.y), side / 2)
-        }
-        return peek() ?: Rect(button.center, button.width / 4)
+        val square = fromGround()
+        val middle = inboxPictureMiddle(row, rtl)
+        val side = square.width * inboxPictureShare(row)
+        return Rect(Offset(square.left + square.width * middle.x, square.top + square.height * middle.y), side / 2)
     }
 
-    val dropped = { card.pull.value }
     val slack = { card.slack.value * card.more.value }
+    // On a tablet the other side's height is taken off both ends: the card stays in the middle.
+    val dropped = { card.pull.value - if (room.middle == null) 0f else slack() / 2 }
     val groundRest = { places.ground.copy(top = places.ground.top + slack()).translate(0f, dropped()) }
     val groundNow = { lerp(fromGround(), groundRest(), card.openness) }
     val smallNow = { places.small.translate(0f, card.slack.value) }
@@ -346,16 +314,12 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
 
     LaunchedEffect(host.rows[card.id] == null) {
         // Gone from the list while it was open (another device, the oldest rolled off): so does the card.
-        if (host.rows[card.id] == null && card.song == null && !card.closing) stage.close(card, springs, away = true)
+        if (host.rows[card.id] == null && !card.closing) stage.close(card, springs, away = true)
     }
-
-    val pictureNow = {
-        val at = coverNow()
-        InboxSeen(at.center, at.width, corner = with(density) { mix(CoverCorner.toPx(), 16.dp.toPx(), card.more.value) })
-    }
-    val primary = primaryKey(row, card, host)
-    val addKey = addKey(row, card, host) { host.leave(card, -1, pictureNow()) }
-    val hasMore = card.song == null && (row.accounts.isNotEmpty() || row.playlistAccounts.isNotEmpty() || row.original != null)
+    val leave = { direction: Int -> stage.leaveCard(card, direction, springs) }
+    val primary = primaryKey(row, host)
+    val addKey = if (row.canAddHere) CardKey(YoinSymbols.LibraryAdd, stringResource(R.string.inbox_add_to_library)) { leave(-1) } else null
+    val hasMore = row.accounts.isNotEmpty() || row.original != null
     LaunchedEffect(card) {
         // Nothing to play and nowhere to put it: what there is to do is on the other side.
         if (hasMore && !primary.plays && addKey == null) card.more.animateTo(1f, springs.place)
@@ -376,19 +340,15 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
             .fillMaxSize()
             .semantics { paneTitle = title }
             .drawWithContent {
-                if (card.away && card.openness < 0.05f) return@drawWithContent
                 val at = groundNow()
                 if (at.width < 1f || at.height < 1f) return@drawWithContent
-                val onWall = fromSquare() != null
-                val path = if (onWall && card.openness * 1.7f < 1f) {
+                val path = if (card.openness * 1.7f < 1f) {
                     ground.path(card.openness * 1.7f, at)
                 } else {
-                    val from = if (card.song != null && !card.away) InboxCoverCorner.toPx() else 20.dp.toPx()
-                    val r = (if (onWall) CardCorner.toPx() else mix(from, CardCorner.toPx(), card.openness)).coerceIn(0f, at.minDimension / 2)
+                    val r = CardCorner.toPx().coerceIn(0f, at.minDimension / 2)
                     Path().apply { addRoundRect(RoundRect(at, CornerRadius(r, r))) }
                 }
-                val base = if (onWall || card.song != null && !card.away) color else scheme.primaryContainer
-                drawPath(path, lerp(base, color, (card.openness * 1.6f).coerceIn(0f, 1f)))
+                drawPath(path, color)
                 clipPath(path) { this@drawWithContent.drawContent() }
             },
     ) {
@@ -396,6 +356,8 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
         Box(
             Modifier
                 .laidAt(groundRest)
+                // Not a button to TalkBack (cleared ahead of the click, or its click would still be read).
+                .clearAndSetSemantics { }
                 .draggable(
                     state = drag,
                     orientation = Orientation.Vertical,
@@ -410,18 +372,17 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
                         }
                     },
                 )
-                .noRippleClickable(remember { MutableInteractionSource() }, enabled = !card.closing) {}
-                .clearAndSetSemantics { },
+                .noRippleClickable(remember { MutableInteractionSource() }, enabled = !card.closing) {},
         )
         if (hasMore) {
             InboxCardMore(row, card, host, places, room, springs, { groundNow().top - groundRest().top + dropped() }) { account ->
-                if (account.isActive) host.leave(card, -1, pictureNow()) else host.addToLibrary(row.id, account.profileId)
+                if (account.isActive) leave(-1) else host.addToLibrary(row.id, account.profileId)
             }
         }
         val spots = listOfNotNull(
             primary,
             addKey,
-            CardKey(YoinSymbols.Folder, stringResource(R.string.inbox_archive)) { host.leave(card, 1, pictureNow()) }.takeIf { card.song == null },
+            CardKey(YoinSymbols.Folder, stringResource(R.string.inbox_archive)) { leave(1) },
         )
         InboxCardKeys(spots, card, places, ink, color, groundNow)
     }
@@ -436,15 +397,7 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
         }
     }
     Box(
-        Modifier
-            .drawnAt(coverSide, coverNow)
-            .graphicsLayer {
-                alpha = when {
-                    card.away -> 0f
-                    fromSquare() == null && peek() == null -> step(0.04f, 0.3f, card.openness)
-                    else -> 1f
-                }
-            },
+        Modifier.drawnAt(coverSide, coverNow),
     ) {
         listOf(InboxCoverPx, CardCoverPx).forEachIndexed { i, px ->
             if (i == 0 || row.coverUrl != null) {
@@ -475,16 +428,12 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
     }
 
     fun wordsNow(line: Int): WordsAt {
-        val t = card.text.value * (1f - 0.14f * card.back.value)
+        val t = card.text.value
         val rest = wordsRest()
         val top = rest.top + dropped() + (rest.height - block) / 2 + if (line == 0) 0f else titleLine + with(density) { 4.dp.toPx() }
-        val square = fromSquare()
-        val size = wordsScale(node?.big?.value ?: 0f)
+        val square = fromGround()
+        val size = wordsScale(node.big.value)
         val ratio = if (line == 0) titleRatio else bylineRatio
-        if (square == null) {
-            val at = coverNow()
-            return WordsAt(mix(at.left, rest.left, t), mix(at.bottom, top, t), mix(ratio, 1f, t), rest.width, step(0.4f, 1f, t))
-        }
         val own = if (line == 0) wallTitleLine else wallBylineLine
         val above = if (line == 0) 0f else wallTitleLine * size
         val from = square.bottom + with(density) { WordsGap.toPx() } + above + (own * size - (if (line == 0) titleLine else bylineLine) * ratio * size) / 2
@@ -493,18 +442,23 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
             top = mix(from, top, t),
             scale = mix(ratio * size, 1f, t),
             width = mix(square.width / (ratio * size), rest.width, t.coerceIn(0f, 1f)),
-            alpha = 1f,
         )
     }
 
     fun inked(line: Int): Float {
-        if (fromSquare() == null) return 1f
         val at = wordsNow(line)
         val g = groundNow()
         return step(at.top + 2.dp.value * density.density, at.top + 22.dp.value * density.density, g.bottom)
     }
-    CardLine(title, titleStyle, { lerp(scheme.onSurface, ink, inked(0)) }, rtl, Modifier.semantics { heading() }) { wordsNow(0).away(card) }
-    CardLine(byline, bylineStyle, { lerp(scheme.onSurfaceVariant, lerp(ink, color, 0.2f), inked(1)) }, rtl) { wordsNow(1).away(card) }
+    val spoken = Modifier.semantics {
+        heading()
+        dismiss {
+            if (!card.closing) stage.close(card, springs)
+            true
+        }
+    }
+    CardLine(title, titleStyle, { lerp(scheme.onSurface, ink, inked(0)) }, spoken) { wordsNow(0) }
+    CardLine(byline, bylineStyle, { lerp(scheme.onSurfaceVariant, lerp(ink, color, 0.2f), inked(1)) }) { wordsNow(1) }
     if (hasMore) {
         InboxCardMoreKey(
             row = row,
@@ -518,7 +472,7 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
                         val t = card.text.value
                         translationX = if (rtl) rest.left - 12.dp.toPx() else rest.right - placeable.width + 12.dp.toPx()
                         translationY = rest.top + dropped() + (rest.height - placeable.height) / 2 + (1f - t) * 16.dp.toPx()
-                        alpha = if (card.away) 0f else step(0.5f, 1f, minOf(t, card.openness))
+                        alpha = step(0.5f, 1f, minOf(t, card.openness))
                     }
                 }
             },
@@ -531,20 +485,17 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
 
 private const val CardCoverPx = 1024
 
-private class WordsAt(val left: Float, val top: Float, val scale: Float, val width: Float, val alpha: Float) {
-    /** Words of a card whose piece has gone another way are gone before it is. */
-    fun away(card: InboxCard) = if (card.away) WordsAt(left, top, scale, width, step(0.5f, 1f, card.text.value)) else this
-}
+private class WordsAt(val left: Float, val top: Float, val scale: Float, val width: Float)
 
 @Composable
-private fun CardLine(text: String, style: TextStyle, color: () -> Color, rtl: Boolean, modifier: Modifier = Modifier, at: () -> WordsAt) {
+private fun CardLine(text: String, style: TextStyle, color: () -> Color, modifier: Modifier = Modifier, at: () -> WordsAt) {
     BasicText(
         text = text,
         style = style,
         color = { color() },
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.layout { measurable, _ ->
+        modifier = Modifier.layout { measurable, _ ->
             val width = at().width.roundToInt().coerceAtLeast(1)
             val placeable = measurable.measure(Constraints(minWidth = width, maxWidth = width))
             layout(0, 0) {
@@ -553,12 +504,11 @@ private fun CardLine(text: String, style: TextStyle, color: () -> Color, rtl: Bo
                     transformOrigin = TransformOrigin(0f, 0f)
                     scaleX = now.scale
                     scaleY = now.scale
-                    translationX = if (rtl) now.left else now.left
+                    translationX = now.left
                     translationY = now.top
-                    alpha = now.alpha
                 }
             }
-        },
+        }.then(modifier), // Inside: what is outside the layout has no size, and TalkBack would pass it over.
     )
 }
 
@@ -573,55 +523,23 @@ private class CardKey(
 
 /** What the wide key does: play it, or the nearest thing to that there is. */
 @Composable
-private fun primaryKey(row: InboxRowUi, card: InboxCard, host: InboxHost): CardKey {
-    val song = card.song
-    val matched = row.playlistAccounts.filter { it.foundCount > 0 }.let { found -> found.firstOrNull { it.isActive } ?: found.firstOrNull() }
-    return when {
-        song != null -> CardKey(YoinSymbols.PlayFilled, stringResource(R.string.inbox_play), plays = true) { host.playFound(song.entryId, song.key) }
-        row.playState == InboxPlayState.Playing ->
-            CardKey(YoinSymbols.PauseFilled, stringResource(R.string.inbox_pause), plays = true) { host.actions.play(row.id) }
-        row.opensTrackList -> CardKey(YoinSymbols.Playlist, stringResource(R.string.inbox_open_tracks), plays = true) { host.open(row.id) }
-        row.canPlay -> CardKey(YoinSymbols.PlayFilled, stringResource(R.string.inbox_play), plays = true) { host.actions.play(row.id) }
-        matched != null ->
-            CardKey(YoinSymbols.PlayFilled, stringResource(R.string.inbox_playlist_play), plays = true) { host.playPlaylist(row.id, matched.profileId) }
-        row.opensInYoin || row.linkUrl != null || row.playlistAccounts.isNotEmpty() ->
-            CardKey(
-                if (row.playlistAccounts.isNotEmpty()) YoinSymbols.Playlist else YoinSymbols.Launch,
-                stringResource(if (row.playlistAccounts.isNotEmpty()) R.string.inbox_playlist_view else R.string.inbox_open_in_yoin),
-                plays = row.accounts.isEmpty(),
-            ) { host.open(row.id) }
-        else -> {
-            val account = row.accounts.firstOrNull { it.isActive } ?: row.accounts.firstOrNull()
-            CardKey(
-                YoinSymbols.Refresh,
-                stringResource(R.string.inbox_match_not_found),
-                enabled = account != null && account.state !is InboxAccountState.Searching,
-            ) { account?.let { host.research(row.id, it.profileId) } }
-        }
+private fun primaryKey(row: InboxRowUi, host: InboxHost): CardKey = when {
+    row.playState == InboxPlayState.Playing ->
+        CardKey(YoinSymbols.PauseFilled, stringResource(R.string.inbox_pause), plays = true) { host.actions.play(row.id) }
+    row.canPlay -> CardKey(YoinSymbols.PlayFilled, stringResource(R.string.inbox_play), plays = true) { host.actions.play(row.id) }
+    row.opensInYoin || row.linkUrl != null ->
+        CardKey(YoinSymbols.Launch, stringResource(R.string.inbox_open_in_yoin), plays = row.accounts.isEmpty()) { host.open(row.id) }
+    else -> {
+        val account = row.accounts.firstOrNull { it.isActive } ?: row.accounts.firstOrNull()
+        CardKey(
+            YoinSymbols.Refresh,
+            stringResource(R.string.inbox_match_not_found),
+            enabled = account != null && account.state !is InboxAccountState.Searching,
+        ) { account?.let { host.research(row.id, it.profileId) } }
     }
 }
 
-/** 加入资料库, where there is a library to add it to; a shared playlist is saved as one. */
-@Composable
-private fun addKey(row: InboxRowUi, card: InboxCard, host: InboxHost, leave: () -> Unit): CardKey? {
-    val song = card.song
-    if (song != null) {
-        val saved = host.rows[song.entryId]?.image?.stickers?.firstOrNull { it.key == song.key }?.saved == true
-        return if (saved) {
-            CardKey(YoinSymbols.LibraryAdded, stringResource(R.string.inbox_image_saved), enabled = false) {}
-        } else {
-            CardKey(YoinSymbols.LibraryAdd, stringResource(R.string.inbox_add_to_library)) { leave() }
-        }
-    }
-    if (row.canAddHere) return CardKey(YoinSymbols.LibraryAdd, stringResource(R.string.inbox_add_to_library)) { leave() }
-    val account = row.playlistAccounts.filter { it.canSavePlaylist && it.foundCount > 0 }.let { can -> can.firstOrNull { it.isActive } ?: can.firstOrNull() }
-        ?: return null
-    return CardKey(YoinSymbols.LibraryAdd, stringResource(R.string.inbox_playlist_save), enabled = !account.savingPlaylist) {
-        host.savePlaylist(row.id, account.profileId)
-    }
-}
-
-/** The keys along the card's lower edge: the first as wide as is left, the others square, the button's place free. */
+/** The keys along the card's lower edge: the first as wide as is left, the others square. */
 @Composable
 private fun InboxCardKeys(keys: List<CardKey>, card: InboxCard, places: CardPlaces, ink: Color, color: Color, ground: () -> Rect) {
     val haptics = rememberYoinHaptics()
@@ -629,7 +547,7 @@ private fun InboxCardKeys(keys: List<CardKey>, card: InboxCard, places: CardPlac
     val height = with(density) { KeyHeight.toPx() }
     val gap = with(density) { 4.dp.toPx() }
     val inset = with(density) { CardInset.toPx() }
-    val first = places.keysWidth - inset - height - (keys.size - 1) * (height + gap)
+    val first = places.keysWidth - (keys.size - 1) * (height + gap)
     val stage = rememberInboxSprings()
     // A key that comes or goes while the card is open (an account found it): the wide one makes room.
     val wide = remember { Animatable(first) }
@@ -720,6 +638,11 @@ private class KeyShape(private val first: Boolean, private val last: Boolean, pr
 @Composable
 private fun InboxCardMoreKey(row: InboxRowUi, card: InboxCard, ink: Color, modifier: Modifier, onClick: () -> Unit) {
     val label = stringResource(R.string.inbox_matches_header)
+    val turned = card.more.targetValue > 0.5f
+    val turn = {
+        onClick()
+        true
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -730,6 +653,7 @@ private fun InboxCardMoreKey(row: InboxRowUi, card: InboxCard, ink: Color, modif
             .semantics {
                 role = Role.Button
                 contentDescription = label
+                if (turned) collapse(action = turn) else expand(action = turn)
             }
             .padding(12.dp),
     ) {
@@ -760,7 +684,9 @@ private fun InboxCardMore(
     val rise = gap * 3
     // The card is as tall as this side needs, up to what the window has.
     var tall by remember(card) { mutableIntStateOf(0) }
-    val most = with(LocalDensity.current) { room.top + 16.dp.toPx() } - places.ground.top
+    val air = with(LocalDensity.current) { 16.dp.toPx() }
+    val over = room.top + air - places.ground.top
+    val most = if (room.middle == null) over else 2 * max(over, places.ground.bottom - room.bottom + air)
     LaunchedEffect(tall, places, most) {
         if (tall == 0) return@LaunchedEffect
         val slack = (places.keysTop - gap - (places.small.bottom + gap) - tall).coerceAtLeast(min(most, 0f))
@@ -773,7 +699,10 @@ private fun InboxCardMore(
                 Rect(places.ground.left, top, places.ground.right, places.keysTop - gap)
                     .translate(0f, lifted() + (1f - card.more.value) * rise)
             }
-            .graphicsLayer { alpha = step(0.25f, 0.9f, card.more.value) }
+            .graphicsLayer {
+                // Closing, it goes first: the cover and the words come back over where it was.
+                alpha = step(0.25f, 0.9f, card.more.value) * if (card.closing) step(0.8f, 1f, card.openness) else 1f
+            }
             .verticalScroll(rememberScrollState()),
     ) {
         Column(Modifier.onSizeChanged { tall = it.height }) {
@@ -791,46 +720,20 @@ private fun InboxCardMore(
                     onDownload = { host.actions.download(row.id) },
                     onPlayOn = { profileId -> host.actions.playOn(row.id, profileId) },
                     onAdd = onAdd,
-                    onPlayPlaylist = { profileId -> host.playPlaylist(row.id, profileId) },
                     onArchive = null,
                     onOpenLink = { host.actions.openLink(row.id) }.takeIf { original.type == InboxOriginal.Type.NavidromeShare },
-                    onOpenTracks = { host.open(row.id) }.takeIf { row.opensTrackList },
                     onRecognize = host.actions.recognize?.takeIf { original.type == InboxOriginal.Type.File }?.let { recognize -> { recognize(row.id) } },
                     recognition = host.actions.recognition(row.id),
                 )
             } else {
                 InboxMatchPanel(
                     accounts = row.accounts,
-                    playlistAccounts = row.playlistAccounts,
                     onAdd = onAdd,
                     onResearch = { account -> host.research(row.id, account.profileId) },
-                    onPlayPlaylist = { profileId -> host.playPlaylist(row.id, profileId) },
-                    onSavePlaylist = { profileId -> host.savePlaylist(row.id, profileId) },
                     onArchive = null,
-                    onOpen = { host.open(row.id) }.takeIf { row.linkUrl != null || row.artistId != null || row.playlistAccounts.isNotEmpty() },
+                    onOpen = { host.open(row.id) }.takeIf { row.linkUrl != null || row.artistId != null },
                 )
             }
         }
     }
-}
-
-/** What an opened print says when no song lies under it: only what needs saying. */
-@Composable
-internal fun InboxPrintState(image: InboxImageUi, modifier: Modifier = Modifier) {
-    val line = when {
-        image.reading.working || image.stickers.isNotEmpty() -> null
-        image.reading == InboxImageReading.Downloading -> stringResource(R.string.inbox_image_downloading)
-        image.reading == InboxImageReading.NoText -> stringResource(R.string.inbox_image_no_text)
-        image.reading == InboxImageReading.NotRead -> stringResource(R.string.inbox_image_not_read)
-        image.reviewCount > 0 ->
-            androidx.compose.ui.res.pluralStringResource(R.plurals.inbox_image_review_count, image.reviewCount, image.reviewCount)
-        image.reading == InboxImageReading.Unreached -> stringResource(R.string.inbox_image_not_read)
-        else -> stringResource(R.string.inbox_image_no_song)
-    } ?: return
-    BasicText(
-        line,
-        style = MaterialTheme.typography.titleMedium.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-        color = MaterialTheme.colorScheme.onSurfaceVariant.let { { it } },
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
 }

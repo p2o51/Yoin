@@ -73,6 +73,7 @@ import com.gpo.yoin.R
 import com.gpo.yoin.ui.component.SeamTop
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.noRippleClickable
+import com.gpo.yoin.ui.component.pagePieceSpot
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
@@ -226,6 +227,7 @@ internal fun InboxWallPiece(
                 shape = { node.shape.value },
                 corner = with(density) { InboxCoverCorner.toPx() }.let { px -> remember(px) { { px } } },
                 peek = peeks,
+                piece = Modifier.pagePieceSpot(node.id, node.spot),
                 modifier = Modifier.matchParentSize().seamDissolve(),
                 landed = !node.awaited,
             )
@@ -263,12 +265,14 @@ internal fun InboxPicture(
     peek: (Int) -> Float,
     modifier: Modifier = Modifier,
     lean: () -> Float = { inboxPrintLean(row) },
+    /** On the cover or the print alone, without the shape or the found covers behind it. */
+    piece: Modifier = Modifier,
     /** False while it is on its way: what looks for a print's songs peeks out once it is here. */
     landed: Boolean = true,
 ) {
     val image = row.image
     if (image != null) {
-        InboxPrintArt(image = image, lean = lean, peek = peek, seeking = image.reading.working && landed, modifier = modifier)
+        InboxPrintArt(image = image, lean = lean, peek = peek, seeking = image.reading.working && landed, piece = piece, modifier = modifier)
     } else {
         InboxCoverArt(
             coverUrl = row.coverUrl,
@@ -278,6 +282,7 @@ internal fun InboxPicture(
             corner = corner,
             seeking = row.pending && row.coverUrl == null,
             playing = row.playState != InboxPlayState.Idle,
+            piece = piece,
             modifier = modifier,
         ) { InboxCoverPlayMark(row.playState, Modifier.matchParentSize()) }
     }
@@ -419,9 +424,6 @@ private val WallRowGap = 28.dp
 private val WallDayGap = 40.dp
 private val WallTop = 28.dp
 
-/** From here on the wall lies beside an opened piece; narrower, the piece lies over it. */
-internal val InboxBesideWidth = 960.dp
-
 /** The wall closes up a beat after a piece has been let go. */
 private const val CloseUpMs = 110L
 
@@ -453,6 +455,7 @@ internal fun InboxWall(
     bottom: Dp,
     extras: InboxWallExtras,
     onLeft: (node: InboxWallNode, direction: Int) -> Unit,
+    onOpen: (InboxWallNode) -> Unit,
     landing: InboxLanding?,
     landingTarget: InboxLandingTarget?,
     onLandingShown: () -> Unit,
@@ -465,36 +468,31 @@ internal fun InboxWall(
     val type = MaterialTheme.typography
     val scope = stage.scope
     val wall = stage.wall
-    val beside = width >= InboxBesideWidth
     val open = stage.open
     val roomy = window.layoutMode != LayoutMode.Compact && !window.isCompactHeight && width >= 560.dp
     val words = with(density) { WordsGap + type.titleSmall.lineHeight.toDp() + type.bodySmall.lineHeight.toDp() }
-    val used = if (beside && open != null) width - InboxCardWidth - 8.dp else width
     val lane = if (roomy) WallLaneWide else WallLane
-    val columns = inboxWallColumns((used - WallEdge * 2).value, lane.value, height.value, words.value, window.isCompactHeight)
+    val columns = inboxWallColumns((width - WallEdge * 2).value, lane.value, height.value, words.value, window.isCompactHeight)
     val metrics = with(density) {
         val heading = max(44f, type.titleLarge.lineHeight.toDp().value + 16f).dp
         InboxWallMetrics(
-            width = used.toPx(),
+            width = width.toPx(),
             edge = WallEdge.toPx(),
             lane = lane.toPx(),
             columns = columns,
-            cell = (used - WallEdge * 2 - lane * (columns - 1)).toPx() / columns,
+            cell = (width - WallEdge * 2 - lane * (columns - 1)).toPx() / columns,
             words = words.toPx(),
             rowGap = WallRowGap.toPx(),
             dayGap = WallDayGap.toPx(),
             dayHeading = heading.toPx(),
             top = WallTop.toPx(),
-            hero = roomy && open == null,
+            hero = roomy,
             rtl = rtl,
-            shift = if (rtl) (width - used).toPx() else 0f,
         )
     }
-    // Opened with room beside or behind it, a piece leaves no hole: the wall closes up and opens again for it.
-    val held = open?.takeIf { it.holds && roomy }?.id
     val gone = wall.gone.keys.toSet()
     val today = inboxDayOf(now)
-    val shown = remember(rows, gone, held) { rows.filter { it.id !in gone && it.id != held } }
+    val shown = remember(rows, gone) { rows.filter { it.id !in gone } }
     val days = remember(shown) { inboxDays(shown).map { day -> day.key to day.rows.map { it.id } } }
     val counts = remember(shown) { inboxDays(shown).associate { it.key to it.rows.size } }
     val plan = remember(metrics, days, today) { inboxWallPlan(metrics, days, today, wall.shelves) }
@@ -505,12 +503,15 @@ internal fun InboxWall(
     val still = before.plan == null || before.width != width
     val coming = landing?.takeUnless { it.landed }?.entryId
     val change = remember(plan) {
-        wall.take(plan, byId, still, held = setOfNotNull(held)).also { new -> new.fresh.firstOrNull { it.id == coming }?.awaited = true }
+        wall.take(plan, byId, still).also { new -> new.fresh.firstOrNull { it.id == coming }?.awaited = true }
     }
     val seen = { scroll.value - ReachPx..scroll.value + with(density) { height.toPx() } + ReachPx }
     LaunchedEffect(plan) {
         val leavingNow = wall.pulled?.leaving == true
-        wall.follow(scope, plan, springs, still, if (leavingNow && !springs.reduced) CloseUpMs else 0L, seen())
+        // A pane sliding in takes the width a bit at a time; a turned window is another one at once.
+        val sliding = still && before.plan != null && abs(width.value - before.width.value) < before.width.value * SlidePart
+        val regrouped = sliding && before.plan?.metrics?.columns != columns
+        wall.follow(scope, plan, springs, still, if (leavingNow && !springs.reduced) CloseUpMs else 0L, seen(), regrouped, sliding)
         wall.settle(plan)
         before.plan = plan
         before.width = width
@@ -616,7 +617,7 @@ internal fun InboxWall(
     val actions = InboxPieceActions(
         open = { node ->
             haptics.performTick()
-            stage.open(InboxCard(node.row, node), springs)
+            onOpen(node)
         },
         leave = ::leave,
     )
@@ -669,7 +670,7 @@ internal fun InboxWall(
             .fillMaxSize()
             .seamDissolveViewport(top = SeamTop.Chrome, remainingPx = scroll::seamRemainingPx) { scroll.value.toFloat() }
             .verticalScroll(scroll)
-            .then(if (open != null && !beside) Modifier.clearAndSetSemantics { } else Modifier),
+            .then(if (open != null) Modifier.clearAndSetSemantics { } else Modifier),
     ) {
         extras.note?.invoke()
         Box(
@@ -724,6 +725,9 @@ internal fun InboxWall(
 
 /** This far past the view, pieces are kept ready (px). */
 private const val ReachPx = 600f
+
+/** The largest part of its width a wall changes by in one frame while something slides in beside it. */
+private const val SlidePart = 0.2f
 
 private class WallBefore {
     var plan: InboxWallPlan? = null

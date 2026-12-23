@@ -147,39 +147,43 @@ internal fun AddPanelButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    // Something else stands in its place for now (an opened piece's own close key).
-    hidden: () -> Boolean = { false },
+    // Away for now (an opened song's card). Asked to open meanwhile, it comes back first.
+    hidden: Boolean = false,
     panel: @Composable (AddPanelState) -> Unit,
 ) {
     val host = LocalAddPanelHost.current
     val scope = rememberCoroutineScope()
-    val state = remember { AddPanelState(scope) }
+    val state = remember { AddPanelState(scope, hidden) }
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     // Open before the window was made anew (a rotation): it is simply there, not opened again.
     var wasOpen by rememberSaveable { mutableStateOf(false) }
     val content by rememberUpdatedState(panel)
+    val back by remember { derivedStateOf { state.away.value < .02f } }
     SideEffect {
         state.reduced = reduced
         state.ground = host?.coords
         state.content = { content(it) }
-        if (open && !state.shown && host != null) {
+        if (open && !state.shown && !hidden && back && host != null) {
             if (wasOpen) state.restore()
             host.show(state)
         }
-        wasOpen = open
+        wasOpen = open && state.shown
     }
     DisposableEffect(host, state) { onDispose { host?.hide(state) } }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     LaunchedEffect(pressed) { state.to(state.buttonPressed, if (pressed) 1f else 0f, AddSprings.fast()) }
+    LaunchedEffect(hidden) {
+        state.fade(state.away, if (hidden) 1f else 0f, if (state.reduced) AddSprings.fade() else AddSprings.move())
+    }
     val colors = addPanelColors()
-    val away by remember { derivedStateOf { state.shown || hidden() } }
+    val away = state.shown || hidden
     Box(
         modifier
             // The panel gone, a keyboard's focus is back on what opened it.
-            .focusRequester(rememberFocusOnReturn(!state.shown))
+            .focusRequester(rememberFocusOnReturn(!away))
             .size(ButtonSize.dp)
             .onGloballyPositioned { coords ->
                 val root = host?.coords?.takeIf { it.isAttached } ?: return@onGloballyPositioned
@@ -190,8 +194,9 @@ internal fun AddPanelButton(
             }
             .graphicsLayer {
                 // Under reduced motion the panel fades where the button is: they cross, so the corner is never empty.
-                alpha = if (hidden() || (state.shown && !state.reduced)) 0f else if (state.shown) 1f - state.veil.value.coerceIn(0f, 1f) else 1f
-                val scale = 1f - .07f * state.buttonPressed.value
+                val gone = state.away.value.coerceIn(0f, 1f)
+                alpha = if (!state.shown) 1f - gone else if (state.reduced) 1f - state.veil.value.coerceIn(0f, 1f) else 0f
+                val scale = (1f - .07f * state.buttonPressed.value) * (1f - (if (state.reduced) 0f else .6f) * gone)
                 scaleX = scale
                 scaleY = scale
                 shape = CornersShape(ButtonCorner + 8f * state.buttonPressed.value)

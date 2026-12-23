@@ -137,9 +137,13 @@ internal fun InboxDemo(playing: Boolean) {
             delay(200)
             tap { stage.open?.let { card -> scope.launch { card.more.animateTo(1f, springs.place) } } }
             delay(1_700)
-            // The close key stands where the add button did.
-            moveTo("inboxAdd")
-            tap { expanded = null }
+            // Pulled down, it goes back to its place.
+            val from = at("inboxCardMore")
+            drag(from.x, from.y + PullDownShare, PullDownMs) { p ->
+                val far = p * PullDownShare * (stage.overlay?.size?.height ?: 0)
+                scope.launch { stage.open?.pull?.snapTo(far) }
+            }
+            expanded = null
             delay(700)
             // 4. Pull to the start: 加入资料库.
             step = 3
@@ -220,6 +224,8 @@ private const val MinuteMs = 60_000L
 /** How far across the screen a pull goes, and over how long. */
 private const val PullShare = 0.42f
 private const val PullMs = 650
+private const val PullDownShare = 0.14f
+private const val PullDownMs = 360
 
 private fun demoAccounts(found: Boolean, title: String, detail: String) = listOf(
     InboxAccountUi(

@@ -73,6 +73,7 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.pagePieceFace
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
@@ -319,7 +320,7 @@ private fun PictureWithLines(state: InboxImageScreenState, maxHeight: Dp?, modif
         val ratio = if (state.width > 0 && state.height > 0) state.height.toFloat() / state.width else 1f
         val full = maxWidth * ratio
         val shown = if (maxHeight != null) min(full, maxHeight) else full
-        Box(Modifier.fillMaxWidth().height(shown).clip(RoundedCornerShape(16.dp)).background(scheme.surfaceContainerHigh)) {
+        Box(Modifier.fillMaxWidth().height(shown).pagePieceFace().clip(RoundedCornerShape(16.dp)).background(scheme.surfaceContainerHigh)) {
             AsyncImage(
                 model = File(path),
                 contentDescription = imageName(state.asImageUi()),

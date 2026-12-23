@@ -64,12 +64,13 @@ private val PillUnder = 44.dp
 
 /**
  * The words come in as soon as what is uncovered holds the mark and all of them: with this much air at the outer edge,
- * and none on the piece's side (the pill goes on under it).
+ * and next to none on the piece's side (the pill goes on under it), but for its lean.
  */
 private val PillAir = 8.dp
+private val PillLean = 4.dp
 
-/** Between the mark and the words. */
-private val PillGap = 6.dp
+/** Between the mark and the words: 6 dp to the eye, with the air the mark has of its own. */
+private val PillGap = 4.dp
 
 /** What a pull to one side means: its mark and colours before the line and past it, its words before and after letting go. */
 @Immutable
@@ -165,7 +166,7 @@ private fun PillBody(node: InboxWallNode, look: InboxPillLook, opensRight: Boole
     val ground = animateColorAsState(if (armed) look.armedContainer else look.container, YoinMotion.effectsSpring(), label = "inboxPill")
     val ink by animateColorAsState(if (armed) look.onArmedContainer else look.onContainer, YoinMotion.effectsSpring(), label = "inboxPillInk")
     var wordsWide by remember { mutableIntStateOf(0) }
-    val around = with(density) { (PillIcon + PillAir).toPx() }
+    val around = with(density) { (PillIcon + PillAir + PillLean).toPx() }
     val speaks by remember(node, around) { derivedStateOf { swipe.armed && wordsWide > 0 && abs(swipe.offset.value) >= wordsWide + around } }
     val words = remember { Animatable(0f) }
     LaunchedEffect(speaks) { words.to(if (speaks) 1f else 0f, springs.quick) }
@@ -199,7 +200,8 @@ private fun PillBody(node: InboxWallNode, look: InboxPillLook, opensRight: Boole
                 },
                 label = "inboxPillIcon",
                 modifier = Modifier.graphicsLayer {
-                    val s = (0.6f + 0.4f * swipe.pull).coerceAtMost(1.15f)
+                    // Its own size again beside the words.
+                    val s = (0.6f + 0.4f * swipe.pull).coerceAtMost(1.15f - 0.15f * words.value.coerceIn(0f, 1f))
                     scaleX = s
                     scaleY = s
                 },

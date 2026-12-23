@@ -6,6 +6,8 @@ import com.gpo.yoin.data.inbox.InboxItem
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.InboxOriginal
+import com.gpo.yoin.data.inbox.InboxOriginalTrack
 import com.gpo.yoin.data.inbox.InboxSearchKey
 import com.gpo.yoin.data.inbox.OpenInInbox
 import com.gpo.yoin.data.model.MediaId
@@ -88,6 +90,61 @@ class InboxRowsTest {
         assertFalse(InboxUiState(List(9) { row.copy(id = "$it") }, limit = 10).full)
         assertTrue(InboxUiState(List(10) { row.copy(id = "$it") }, limit = 10).full)
         assertFalse(InboxUiState(List(30) { row.copy(id = "$it") }, limit = null).full)
+    }
+
+    private fun pageOf(entry: InboxEntry, active: String? = "sp", vararg found: Pair<String, String>, original: InboxOriginal? = null) = inboxRows(
+        listOf(
+            InboxItem(
+                entry,
+                found.associate { (profile, id) ->
+                    val provider = profiles.first { it.id == profile }.provider
+                    profile to InboxMatch(provider, InboxMatch.State.Found(id, entry.title, null))
+                },
+            ),
+        ),
+        profiles,
+        active,
+        emptySet(),
+        originals = original?.let { mapOf(entry.id to it) }.orEmpty(),
+    ) { null }.single().page
+
+    @Test
+    fun should_openAnAlbumsPage_only_when_theAccountInUseHasIt() {
+        val album = entry.copy(kind = InboxKind.Album)
+        assertEquals(InboxPage.Detail(InboxKind.Album, "spotify:al1"), pageOf(album, "sp", "sp" to "al1", "nav" to "al2"))
+        // In another account only, or in none yet: its card says what can be done.
+        assertNull(pageOf(album, "sp", "nav" to "al2"))
+        assertNull(pageOf(album, "sp"))
+    }
+
+    @Test
+    fun should_openAPlaylistsPage_when_itsLinkIsOfTheAccountInUse() {
+        val url = "https://open.spotify.com/playlist/37i9dQZF1DXdbXrPNafg9d"
+        val playlist = entry.copy(kind = InboxKind.Playlist, origin = InboxOrigin.Shared, linkUrl = url)
+        assertEquals(InboxPage.Detail(InboxKind.Playlist, "spotify:37i9dQZF1DXdbXrPNafg9d"), pageOf(playlist, "sp"))
+        assertNull(pageOf(playlist, "nav"))
+        // Yoin reads this one's songs itself, whatever account is in use.
+        val netease = playlist.copy(linkUrl = "https://music.163.com/playlist?id=19723756")
+        assertEquals(InboxPage.Songs, pageOf(netease, "nav"))
+    }
+
+    @Test
+    fun should_keepTheCard_when_itIsASong_orItsLinkIsNotReadYet() {
+        assertNull(pageOf(entry, "sp", "sp" to "t1"))
+        val url = "https://open.spotify.com/album/x"
+        assertNull(pageOf(entry.copy(kind = InboxKind.Album, title = "", artist = "", origin = InboxOrigin.Shared, linkUrl = url), "sp"))
+    }
+
+    @Test
+    fun should_openTheSongs_when_aShareHasSeveral() {
+        val share = entry.copy(kind = InboxKind.Album, origin = InboxOrigin.Shared, linkUrl = "https://music.friend.example/share/AbC123xyz0")
+        fun original(tracks: Int) = InboxOriginal(
+            entryId = entry.id, type = InboxOriginal.Type.NavidromeShare, pageUrl = share.linkUrl,
+            tracks = List(tracks) { InboxOriginalTrack(title = "$it", source = "$it") },
+            coverUrl = null, downloadable = false, format = null, appName = null, filePath = null, sizeBytes = null, expired = false, readAt = 0,
+        )
+        assertEquals(InboxPage.Songs, pageOf(share, original = original(3)))
+        assertNull(pageOf(share.copy(kind = InboxKind.Song), original = original(1)))
     }
 
     private fun prompt(kind: YoinMusicLinkKind, title: String?, fromShare: Boolean) = OpenInPrompt(

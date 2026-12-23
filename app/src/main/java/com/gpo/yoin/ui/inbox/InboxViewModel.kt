@@ -17,7 +17,6 @@ import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxPlaylistTrack
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
-import com.gpo.yoin.data.inbox.InboxSearchKey
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.inbox.inboxSongDraft
 import com.gpo.yoin.data.inbox.resolveRecognized
@@ -105,10 +104,6 @@ class InboxViewModel internal constructor(
     pendingPlaylistIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
     /** Enqueues a shared playlist for background per-account auto-matching. */
     private val enqueuePlaylistMatch: (entryId: String) -> Unit = {},
-    /** Plays all matched tracks of a shared playlist on [profileId] in playlist order. */
-    private val playMatchedPlaylist: suspend (entryId: String, profileId: String) -> Boolean = { _, _ -> false },
-    /** Creates a same-named playlist on [profileId] holding all matched tracks of [entryId]. */
-    private val saveMatchedPlaylist: suspend (entryId: String, profileId: String) -> Boolean = { _, _ -> false },
     /** Plays an entry's own audio or an account's version (Inbox phase 2). */
     private val player: InboxRowPlayer = InboxRowPlayer.None,
     /** What plays now: the playing row's mark. */
@@ -139,8 +134,6 @@ class InboxViewModel internal constructor(
     private val readLink: suspend (String) -> MusicLinkMetadata? = { null },
     /** How long what left the wall can be called back (longer where the listener asked for more time). */
     private val undoMs: () -> Long = { UNDO_MS },
-    /** A song found in a picture: played, and put in its account's library (as on the picture's own page). */
-    private val foundSongs: InboxFoundSongs? = null,
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -159,8 +152,6 @@ class InboxViewModel internal constructor(
         activePlaylistMatch = container.inboxPlaylistMatcher.active,
         pendingPlaylistIds = container.inboxPlaylistMatcher.pendingEntryIds,
         enqueuePlaylistMatch = container.inboxPlaylistMatcher::enqueue,
-        playMatchedPlaylist = { entryId, profileId -> InboxPlaylistActions.play(container, entryId, profileId) },
-        saveMatchedPlaylist = { entryId, profileId -> InboxPlaylistActions.saveAsPlaylist(container, entryId, profileId) },
         player = InboxPlayback.of(container, container.appContext),
         nowPlaying = inboxNowPlaying(container.playbackManager.playbackState),
         keepImages = { images, origin ->
@@ -180,7 +171,6 @@ class InboxViewModel internal constructor(
                 ?.let { container.musicLinkLookup.metadata(it) }
         },
         undoMs = { inboxUndoMillis(container.appContext, UNDO_MS) },
-        foundSongs = InboxFoundSongs(container),
         sweepFiles = { delayMs ->
             container.backgroundScope.launch {
                 delay(delayMs)
@@ -197,25 +187,19 @@ class InboxViewModel internal constructor(
 
     private val listedKeys = MutableStateFlow<Set<String>>(emptySet())
 
-    private val savingPlaylists = MutableStateFlow<Set<InboxSearchKey>>(emptySet())
-
     private val playlistAutoMatched = HashSet<String>()
 
     private data class PlaylistOverlay(
         val matches: Map<String, Map<String, com.gpo.yoin.data.inbox.InboxPlaylistMatch>>,
         val active: InboxPlaylistMatchProgress?,
         val pending: Set<String>,
-        val saving: Set<InboxSearchKey>,
     )
 
     private val playlistOverlay: Flow<PlaylistOverlay> = combine(
         coordinator.repository.listedPlaylistMatches,
         activePlaylistMatch,
         pendingPlaylistIds,
-        savingPlaylists,
-    ) { matches, active, pending, saving ->
-        PlaylistOverlay(matches, active, pending, saving)
-    }
+    ) { matches, active, pending -> PlaylistOverlay(matches, active, pending) }
 
     private val temporaryOverlay: Flow<Triple<Map<String, com.gpo.yoin.data.inbox.InboxOriginal>, InboxNowPlaying?, Map<String, InboxImageRow>>> =
         combine(coordinator.repository.originals, nowPlaying, coordinator.repository.images) { originals, playing, images ->
@@ -254,10 +238,7 @@ class InboxViewModel internal constructor(
                 profiles = accounts,
                 activeProfileId = active,
                 searching = searching,
-                playlistMatches = overlay.matches,
                 activePlaylistMatch = overlay.active,
-                pendingPlaylistIds = overlay.pending,
-                savingPlaylistKeys = overlay.saving,
                 originals = originals,
                 nowPlaying = playing,
                 images = images.mapValues { (_, row) -> imageUi(row) { songCover(it, active, source) } },
@@ -398,20 +379,6 @@ class InboxViewModel internal constructor(
 
     override fun onCleared() = settleUndo()
 
-    /** A song found in picture [id] plays, in the account that found it. */
-    fun playFound(id: String, key: String) {
-        viewModelScope.launch {
-            if (foundSongs?.play(id, key) == false) notices.post(AppNotice(UiText.Res(R.string.inbox_original_play_failed)))
-        }
-    }
-
-    /** A song found in picture [id] into its account's library; the picture stays (it may hold more). */
-    fun saveFound(id: String, key: String) {
-        viewModelScope.launch {
-            if (foundSongs?.save(id, key) == false) notices.post(AppNotice(UiText.Res(R.string.inbox_image_save_failed)))
-        }
-    }
-
     /**
      * 加入资料库 in [profileId] (the account in use when null); a failure brings the entry back and says so. In the
      * account in use the entry leaves the wall, and can be called back for a few seconds ([undo]).
@@ -551,25 +518,6 @@ class InboxViewModel internal constructor(
 
     fun research(id: String, profileId: String) {
         coordinator.research(id, profileId)
-    }
-
-    /** Plays the matched songs of shared playlist [entryId] on [profileId] in playlist order. */
-    fun playPlaylist(entryId: String, profileId: String) {
-        viewModelScope.launch { playMatchedPlaylist(entryId, profileId) }
-    }
-
-    /** Creates a same-named playlist on [profileId] with the matched songs of [entryId]. */
-    fun savePlaylist(entryId: String, profileId: String) {
-        val key = InboxSearchKey(entryId, profileId)
-        if (key in savingPlaylists.value) return
-        savingPlaylists.update { it + key }
-        viewModelScope.launch {
-            try {
-                saveMatchedPlaylist(entryId, profileId)
-            } finally {
-                savingPlaylists.update { it - key }
-            }
-        }
     }
 
     /**

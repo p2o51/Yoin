@@ -342,6 +342,19 @@
             android:name=".ui.inbox.image.InboxImageActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <!-- The same page and an Inbox playlist's songs, opened from the Inbox's wall: over it, translucent as the
+             detail pages are, so each grows out of its piece and goes back into it. -->
+        <activity
+            android:name=".ui.inbox.image.InboxImageActivity$FromWall"
+            android:theme="@style/Theme.Yoin.DetailTranslucent"
+            android:exported="false"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.settings.backup.PlaylistBackupActivity$FromWall"
+            android:theme="@style/Theme.Yoin.DetailTranslucent"
+            android:exported="false"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density" />
         <!-- The Spotoolfy recap (docs/spotoolfy-migration.md §6). Plain Activity: native cross-Activity
              predictive back to the landing or to Settings. -->
         <activity

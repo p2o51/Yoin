@@ -48,7 +48,7 @@ internal object AddSprings {
  * piece ([frame]). The page's button ([AddPanelButton]) holds it; [AddPanelHost] draws it over the page once it opens.
  */
 @Stable
-internal class AddPanelState(private val scope: CoroutineScope) {
+internal class AddPanelState(private val scope: CoroutineScope, away: Boolean = false) {
     /** Reduced motion: places change at once, the whole panel fades. */
     var reduced by mutableStateOf(false)
 
@@ -74,6 +74,9 @@ internal class AddPanelState(private val scope: CoroutineScope) {
     val grow = List(AddKey.entries.size) { Animatable(0f) }
     val pressed = List(AddKey.entries.size) { Animatable(0f) }
     val buttonPressed = Animatable(0f)
+
+    /** The button itself gone from its corner (1), while something else is open there. */
+    val away = Animatable(if (away) 1f else 0f)
     val hush = Animatable(0f)
     val shutter = Animatable(0f)
     val shutterPressed = Animatable(0f)
