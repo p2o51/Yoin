@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -86,11 +87,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.util.lerp
 import com.gpo.yoin.R
 import com.gpo.yoin.ui.component.doodle.DoodleViewBoxHeight
 import com.gpo.yoin.ui.component.doodle.DoodleViewBoxWidth
@@ -233,7 +235,7 @@ fun PlaylistDetailScreen(
 
     // The pull-up lives here, not in the overview: the header's spectrum bar
     // follows it too. fraction 1 = hero, 0 = track list; `expanded` is the
-    // durable truth and DetailPullUpReconcile its only settle driver (see
+    // durable truth, and one spring at a time settles to it (see
     // DetailPullUpReshape).
     val revealState = rememberRevealState(initialFraction = 1f)
     var expanded by rememberSaveable(content?.playlistId) { mutableStateOf(false) }
@@ -994,7 +996,7 @@ private val PlaylistWideMargin = 40.dp
 private val PlaylistWideListMaxWidth = 800.dp
 
 @Composable
-private fun PlaylistPullUpOverview(
+internal fun PlaylistPullUpOverview(
     content: PlaylistDetailUiState.Content,
     sleeveReveal: PlaylistSleeveReveal,
     rowMarks: PlaylistRowMarks,
@@ -1022,14 +1024,13 @@ private fun PlaylistPullUpOverview(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         travelPx.floatValue = with(density) { maxHeight.toPx() } * DetailPullUpTravelFraction
         val maxW = maxWidth
-        // Read HERE so only this page recomposes per reshape frame.
-        val expand = 1f - revealState.fraction
+        // Never read in composition: a pull-up frame places and draws the page, it doesn't recompose it.
+        val expandNow: () -> Float = remember(revealState) { { 1f - revealState.fraction } }
         if (landscape) {
             PlaylistLandscapeLayers(
                 content = content,
                 sleeveReveal = sleeveReveal,
-                expand = expand,
-                expandNow = { 1f - revealState.fraction },
+                expandNow = expandNow,
                 expanded = expanded,
                 coverSide = minOf(PlaylistLandscapeCoverSide, maxHeight - 36.dp),
                 gestures = gestures,
@@ -1042,30 +1043,20 @@ private fun PlaylistPullUpOverview(
 
         // Pane-relative: the Album hero's cover footprint (0.74 × width, ≤ 300dp).
         val heroCoverSide = minOf(maxW * 0.74f, 300.dp)
-        // The hero slot: the cover's square plus its band. The cover and its
-        // sleeves are drawn by the screen's bar layer behind this page
-        // (AlbumFlyingCover, as on the Album); here the slot only makes room for
-        // them, and closes as the cover flies into the bar, so the list docks
-        // straight under the header.
-        val slotHeight = lerp(heroCoverSide + PlaylistHeroBand, 0.dp, expand.coerceIn(0f, 1f))
-
-        Column(
+        val shown = rememberPlaylistPullUpShown(expandNow)
+        PlaylistPullUpLayers(
+            // The hero slot: the cover's square plus its band. The cover and its
+            // sleeves are drawn by the screen's bar layer behind this page
+            // (AlbumFlyingCover, as on the Album); here the slot only makes room for
+            // them, and closes as the cover flies into the bar, so the list docks
+            // straight under the header.
+            restingSlot = heroCoverSide + PlaylistHeroBand,
+            expand = expandNow,
             modifier = Modifier
                 .fillMaxSize()
                 .then(gestures.heroDrag(enabled = !expanded)),
-        ) {
-            Spacer(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(slotHeight),
-            )
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 16.dp),
-            ) {
-                if (expand > 0.001f) {
+            list = {
+                if (shown.list.value) {
                     PlaylistTrackList(
                         content = content,
                         listState = listState,
@@ -1073,7 +1064,7 @@ private fun PlaylistPullUpOverview(
                         onSongClick = onSongClick,
                         modifier = Modifier
                             .fillMaxSize()
-                            .pullUpListLayer { expand }
+                            .pullUpListLayer(expandNow)
                             .nestedScroll(gestures.listConnection),
                         footer = {
                             // The hero's meta block again at the end of the
@@ -1085,33 +1076,79 @@ private fun PlaylistPullUpOverview(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(start = 8.dp, end = 8.dp, top = 28.dp)
-                                    .graphicsLayer {
-                                        val listExpand = 1f - revealState.fraction
-                                        alpha = ((listExpand - 0.6f) / 0.4f).coerceIn(0f, 1f)
-                                    },
+                                    .playlistLinerNotesFade(expandNow),
                             )
                         },
                     )
                 }
-                if (expand < 0.999f) {
+            },
+            hero = {
+                if (shown.hero.value) {
                     PlaylistHeroDetails(
                         content = content,
                         contentWidth = heroCoverSide,
                         // Stop interacting with the fading-out hero once the
                         // list is the dominant layer, so its (still-composed,
                         // alpha≈0) title links can't intercept taps over the list.
-                        interactive = expand < 0.5f,
+                        interactive = shown.heroInteractive.value,
                         onSongClick = onSongClick,
                         modifier = Modifier
                             .fillMaxSize()
-                            .pullUpHeroLayer(expand = { expand })
+                            .pullUpHeroLayer(expand = expandNow)
                             .stagedBeat(
                                 progress = { stagedReveal.meta },
                                 rise = 14.dp,
                             ),
                     )
                 }
-            }
+            },
+        )
+    }
+}
+
+/** What the pull-up has on the page, each flipping once on the way: read by the layer it concerns. */
+private class PlaylistPullUpShown(expand: () -> Float) {
+    val list = derivedStateOf { expand() > 0.001f }
+    val hero = derivedStateOf { expand() < 0.999f }
+    val heroInteractive = derivedStateOf { expand() < 0.5f }
+}
+
+@Composable
+private fun rememberPlaylistPullUpShown(expand: () -> Float): PlaylistPullUpShown =
+    remember(expand) { PlaylistPullUpShown(expand) }
+
+/** The liner notes come in over the last 40% of the pull-up: never beside the hero's own copy. Draw only. */
+private fun Modifier.playlistLinerNotesFade(expand: () -> Float): Modifier = graphicsLayer {
+    alpha = ((expand() - 0.6f) / 0.4f).coerceIn(0f, 1f)
+}
+
+/**
+ * The track list and the hero under the cover's slot: [restingSlot] tall with the
+ * hero ([expand] 0), closed with the list (1). Both are measured once, at the
+ * page's full height, and only placed as the slot closes: laid out at the height
+ * left over, the list measured its rows again on every frame. What hangs below
+ * the page meanwhile lies past its edge; the hero runs down there too, so its
+ * flowing titles never show their layer's lower edge as they come up.
+ */
+@Composable
+internal fun PlaylistPullUpLayers(
+    restingSlot: Dp,
+    expand: () -> Float,
+    modifier: Modifier = Modifier,
+    list: @Composable () -> Unit,
+    hero: @Composable () -> Unit,
+) {
+    Layout(contents = listOf(list, hero), modifier = modifier) { (lists, heroes), constraints ->
+        val margin = 16.dp.roundToPx()
+        val width = constraints.maxWidth
+        val layer = Constraints.fixed((width - margin * 2).coerceAtLeast(0), constraints.maxHeight)
+        val listLayers = lists.map { it.measure(layer) }
+        val heroLayers = heroes.map { it.measure(layer) }
+        val slot = restingSlot.roundToPx()
+        layout(width, constraints.maxHeight) {
+            val y = lerp(slot, 0, expand().coerceIn(0f, 1f))
+            listLayers.forEach { it.placeRelative(margin, y) }
+            heroLayers.forEach { it.placeRelative(margin, y) }
         }
     }
 }
@@ -1134,8 +1171,7 @@ private val PlaylistLandscapeGutter = 40.dp
 private fun PlaylistLandscapeLayers(
     content: PlaylistDetailUiState.Content,
     sleeveReveal: PlaylistSleeveReveal,
-    expand: Float,
-    // The same pull-up, read lazily: the sleeves fold in their layer.
+    // The pull-up, read while drawing only.
     expandNow: () -> Float,
     expanded: Boolean,
     coverSide: Dp,
@@ -1144,8 +1180,9 @@ private fun PlaylistLandscapeLayers(
     rowMarks: PlaylistRowMarks,
     onSongClick: (songId: String) -> Unit,
 ) {
+    val shown = rememberPlaylistPullUpShown(expandNow)
     Box(modifier = Modifier.fillMaxSize()) {
-        if (expand > 0.001f) {
+        if (shown.list.value) {
             PlaylistTrackList(
                 content = content,
                 listState = listState,
@@ -1154,24 +1191,25 @@ private fun PlaylistLandscapeLayers(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp)
-                    .pullUpListLayer { expand }
+                    .pullUpListLayer(expandNow)
                     .nestedScroll(gestures.listConnection),
                 footer = {
                     PlaylistHeroMeta(
                         content = content,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 8.dp, end = 8.dp, top = 28.dp),
+                            .padding(start = 8.dp, end = 8.dp, top = 28.dp)
+                            .playlistLinerNotesFade(expandNow),
                     )
                 },
             )
         }
-        if (expand < 0.999f) {
+        if (shown.hero.value) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(gestures.heroDrag(enabled = !expanded))
-                    .pullUpHeroLayer(expand = { expand })
+                    .pullUpHeroLayer(expand = expandNow)
                     .padding(start = PlaylistLandscapeCoverStart, top = 24.dp, end = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(PlaylistLandscapeGutter),
             ) {
@@ -1211,7 +1249,7 @@ private fun PlaylistLandscapeLayers(
                         Text(
                             text = buildPlaylistTrackTitles(
                                 songs = content.songs,
-                                onSongClick = if (expand < 0.5f) onSongClick else null,
+                                onSongClick = if (shown.heroInteractive.value) onSongClick else null,
                             ),
                             style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.onSurface,

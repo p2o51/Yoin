@@ -51,6 +51,12 @@ class RevealState internal constructor(
     // release and landing only, never per frame.
     private var _settleTarget by mutableStateOf<Float?>(null)
 
+    /**
+     * The scope of the screen that owns this reveal, for a release whose gesture may leave composition before the
+     * spring lands (another window form lays the page out anew). Null when the screen sets none.
+     */
+    internal var ownerScope: CoroutineScope? = null
+
     val fraction: Float get() = _fraction
 
     /** The endpoint a settle in flight is heading for (0f open, 1f closed), or null. */
@@ -177,12 +183,14 @@ class RevealState internal constructor(
     /**
      * Schedule a settle animation on [scope]. Use when the caller needs to
      * fire-and-forget from a non-suspend context (e.g. a side effect bound
-     * to a state change).
+     * to a state change). [initialVelocity] is in fractions per second
+     * (negative = opening), for a release that carries the finger's speed on.
      */
     internal fun launchAnimateTo(
         scope: CoroutineScope,
         target: Float,
         spec: AnimationSpec<Float> = settleSpec,
+        initialVelocity: Float = 0f,
     ) {
         settleJob?.cancel()
         val clamped = target.coerceIn(0f, 1f)
@@ -193,7 +201,7 @@ class RevealState internal constructor(
                 animate(
                     initialValue = _fraction,
                     targetValue = clamped,
-                    initialVelocity = 0f,
+                    initialVelocity = initialVelocity,
                     animationSpec = spec,
                 ) { value, _ -> _fraction = value }
             } catch (_: CancellationException) {
