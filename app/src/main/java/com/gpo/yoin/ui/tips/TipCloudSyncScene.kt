@@ -71,9 +71,17 @@ internal fun CloudExportTransferDemo(playing: Boolean) {
         val end = snapshotFlow { scroll.maxValue }.first { it in 1 until Int.MAX_VALUE }
         scroll.scrollTo((end - travel).toInt())
     }
+    // The system's sheet is gone before Yoin's page comes in.
+    var saved by remember { mutableStateOf(false) }
     fun save() {
         saving = false
+        saved = true
+    }
+    LaunchedEffect(saved) {
+        if (!saved) return@LaunchedEffect
+        delay(SheetGoneMs)
         page = CloudDemoPage.Exported
+        saved = false
     }
     fun openTransfer() {
         step = TransferStep.Source
@@ -91,6 +99,7 @@ internal fun CloudExportTransferDemo(playing: Boolean) {
     DemoPhone(playing = playing, script = {
         page = CloudDemoPage.Sync
         saving = false
+        saved = false
         scroll.scrollTo((scroll.maxValue - travel).toInt())
         delay(700)
         moveTo(0.5f, ScrollFromFy)
@@ -104,10 +113,11 @@ internal fun CloudExportTransferDemo(playing: Boolean) {
         moveTo("saveFile")
         delay(250)
         tap { save() }
-        delay(900)
+        delay(SheetGoneMs + 900)
         moveTo("syncPrimary")
         delay(150)
         tap { page = CloudDemoPage.Sync }
+        lift()
         delay(300)
         // Transfer Memories: from this account, to that one.
         moveTo("sync-transfer", fx = 0.5f)
@@ -258,7 +268,8 @@ private fun demoCloudSync() = CloudSyncSamples.proto(DemoNow).copy(
 /** Transfer Memories on [step], between the same three accounts. */
 private fun demoTransfer(step: TransferStep, source: String?, target: String?) =
     SyncRedoSamples.transfer(step, sourceKey = source, targetKey = target).let { state ->
-        state.copy(accounts = state.accounts.filterNot { it.cloudOnly }, draft = null)
+        // Gone back a step, the flow keeps the account picked.
+        state.copy(accounts = state.accounts.filterNot { it.cloudOnly }, targetKey = target, draft = null)
     }
 
 /** What the download holds: the same three accounts again (the previews' has two that are only in the cloud). */
@@ -289,6 +300,9 @@ private val ScrollTravel = 270.dp
 private const val ScrollShare = 0.42f
 private const val ScrollFromFy = 0.78f
 private const val ScrollMs = 700
+
+/** How long the save sheet takes to go down. */
+private const val SheetGoneMs = 300L
 
 @Preview(showBackground = true, widthDp = 360)
 @Composable

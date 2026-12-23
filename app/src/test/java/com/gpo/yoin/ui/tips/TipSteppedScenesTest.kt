@@ -148,7 +148,7 @@ class TipSteppedScenesTest {
         assertTrue(shown(context.getString(R.string.friends_apps_settings_label)))
 
         // 6. A friend's link: the card, then the album in Yoin.
-        advanceTo(24_000)
+        advanceTo(24_800)
         caption(R.string.tip_magic_sharing_step_6)
         assertTrue(shown("Harbour Lights"))
     }

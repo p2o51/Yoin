@@ -214,7 +214,7 @@ internal fun DesktopLayoutDemo(playing: Boolean) {
     }
 }
 
-/** The four steps' captions (draft copy, pending review). */
+/** The four steps' captions. */
 internal val DesktopLayoutSteps = listOf(
     R.string.tip_desktop_layout_step_1,
     R.string.tip_desktop_layout_step_2,

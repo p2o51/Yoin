@@ -1760,6 +1760,7 @@ internal fun SettingsFeaturePageFrame(
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     scrollState: ScrollState = rememberScrollState(),
+    backModifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val viewportTop = remember { mutableFloatStateOf(0f) }
@@ -1783,7 +1784,7 @@ internal fun SettingsFeaturePageFrame(
                                 },
                             )
                         },
-                        navigationIcon = { SettingsBackButton(onClick = onBackClick) },
+                        navigationIcon = { SettingsBackButton(onClick = onBackClick, modifier = backModifier) },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = Color.Transparent,
                             navigationIconContentColor = MaterialTheme.colorScheme.onSurface,

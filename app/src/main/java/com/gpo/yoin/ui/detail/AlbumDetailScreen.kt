@@ -1135,6 +1135,7 @@ private fun AlbumTopHeader(
                 DetailBackButtonFace(
                     containerColor = Color.White.copy(alpha = 0.18f),
                     contentColor = Color.White,
+                    modifier = Modifier.demoTarget("albumBack"),
                 )
             } else {
                 DetailBackButton(onClick = onBackClick)

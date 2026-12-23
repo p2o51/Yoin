@@ -1,7 +1,10 @@
 package com.gpo.yoin.ui.tips
 
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -9,6 +12,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.gpo.yoin.R
@@ -49,6 +53,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun LibraryCollectionDemo(playing: Boolean) {
     val gridState = rememberLazyGridState()
+    val chipRow = rememberScrollState()
     var step by remember { mutableIntStateOf(0) }
     var tab by remember { mutableStateOf(LibraryTab.All) }
     var layout by remember { mutableStateOf(LibraryLayout.Grid) }
@@ -62,7 +67,8 @@ internal fun LibraryCollectionDemo(playing: Boolean) {
             layout = LibraryLayout.Grid
             kindFilter.value = ReleaseKindFilter.All
             gridState.scrollToItem(0)
-            delay(1_800)
+            chipRow.animateScrollTo(0, tween(300))
+            delay(1_500)
             // 2. A chip is a filter over the one collection.
             step = 1
             moveTo("libraryChip-Albums", fx = 0.4f)
@@ -93,7 +99,7 @@ internal fun LibraryCollectionDemo(playing: Boolean) {
             lift()
             delay(1_800)
         }) {
-            CompositionLocalProvider(LocalLibraryKindFilter provides kindFilter) {
+            CompositionLocalProvider(LocalLibraryKindFilter provides kindFilter, LocalDemoChipRow provides chipRow) {
                 LibraryContent(
                     uiState = state,
                     onTabSelected = { tab = it },
@@ -131,6 +137,9 @@ internal fun LibraryCollectionDemo(playing: Boolean) {
     }
 }
 
+/** The chip row's scroll on a demo phone, for a script that puts it back. Null, always so in the app: the row's own. */
+internal val LocalDemoChipRow = staticCompositionLocalOf<ScrollState?> { null }
+
 /** The account the demo library is in: the header's avatar, and the owner of its playlists. */
 internal val DemoLibraryAccount: ProfileCard = DemoAccounts.first { it.provider == ProviderKind.SPOTIFY }
 
@@ -140,7 +149,7 @@ internal val DemoInboxSlot = LibraryInboxSlot(
     content = {},
 )
 
-/** The five steps' captions (draft copy, pending review). */
+/** The five steps' captions. */
 internal val LibraryCollectionSteps = listOf(
     R.string.tip_library_collection_step_1,
     R.string.tip_library_collection_step_2,
