@@ -4,7 +4,10 @@ import com.gpo.yoin.ui.theme.YoinContainerShapes
 import androidx.compose.ui.draw.clip
 import com.gpo.yoin.ui.component.handPointer
 import android.content.res.Resources
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import com.gpo.yoin.ui.theme.YoinShapeTokens
@@ -58,9 +61,11 @@ import com.gpo.yoin.data.model.LyricCredits
 import com.gpo.yoin.ui.component.AboutPlaceholderLines
 import com.gpo.yoin.ui.component.AboutReveal
 import com.gpo.yoin.ui.component.ProvideAboutShimmer
+import com.gpo.yoin.ui.component.rememberAboutReducedMotion
 import androidx.compose.ui.platform.LocalResources
 import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
 import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 
 /*
  * Now Playing's About, reorganised (owner 2026-11-05): the short facts read like a receipt, one line each
@@ -226,6 +231,8 @@ internal fun AboutReceipt(
     val notices = credits?.notices.orEmpty()
     if (rows.isEmpty() && others.isEmpty() && notices.isEmpty()) return
     var expanded by rememberSaveable(credits) { mutableStateOf(false) }
+    val more = remember(credits) { MutableTransitionState(expanded) }
+    more.targetState = expanded
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -234,7 +241,8 @@ internal fun AboutReceipt(
         Column(
             modifier = Modifier
                 .padding(horizontal = 16.dp, vertical = 6.dp)
-                .animateContentSize(YoinMotion.defaultSpatialSpec()),
+                // For lines that come in later. While "more" opens or folds, that is the only spring.
+                .then(if (more.isIdle) Modifier.animateContentSize(YoinMotion.defaultSpatialSpec()) else Modifier),
         ) {
             rows.forEachIndexed { i, row ->
                 if (i > 0) DashedRule()
@@ -247,10 +255,25 @@ internal fun AboutReceipt(
             }
             if (others.isNotEmpty()) {
                 if (rows.isNotEmpty()) DashedRule()
-                if (expanded) {
-                    others.forEach { credit ->
-                        OtherCreditLine(credit)
-                        DashedRule()
+                val reduced = rememberAboutReducedMotion()
+                AnimatedVisibility(
+                    visibleState = more,
+                    enter = if (reduced) {
+                        YoinMotion.fadeIn(YoinMotionRole.Standard)
+                    } else {
+                        YoinMotion.expandVertically(YoinMotionRole.Standard) + YoinMotion.fadeIn(YoinMotionRole.Standard)
+                    },
+                    exit = if (reduced) {
+                        ExitTransition.None
+                    } else {
+                        YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard)
+                    },
+                ) {
+                    Column {
+                        others.forEach { credit ->
+                            OtherCreditLine(credit)
+                            DashedRule()
+                        }
                     }
                 }
                 val noteLabel = stringResource(R.string.cmp_lyric_credits_note)
@@ -258,6 +281,8 @@ internal fun AboutReceipt(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        // The two labels are not quite as tall: the difference goes with the rows.
+                        .then(if (reduced) Modifier else Modifier.animateContentSize(YoinMotion.defaultSpatialSpec()))
                         .handPointer()
                         // The press keeps a row's corners inside the card, never a square band.
                         .clip(YoinContainerShapes.ListRow)
