@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.nowplaying
 
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
@@ -190,7 +191,7 @@ internal fun lyricsSettledSeat(actual: Float?, next: Float, bandPx: Int, slopPx:
  * [LyricsFocusFraction] at any window height.
  */
 internal fun Modifier.lyricsViewport(
-    growthPx: Int,
+    growthPx: () -> Int,
     focusFraction: Float = LyricsFocusFraction,
 ): Modifier =
     clipToBounds().layout { measurable, constraints ->
@@ -199,7 +200,7 @@ internal fun Modifier.lyricsViewport(
             layout(placeable.width, placeable.height) { placeable.place(0, 0) }
         } else {
             val height = constraints.maxHeight
-            val expandedHeight = (height + growthPx).coerceAtLeast(height)
+            val expandedHeight = (height + growthPx()).coerceAtLeast(height)
             val placeable = measurable.measure(
                 constraints.copy(minHeight = expandedHeight, maxHeight = expandedHeight),
             )
@@ -211,6 +212,51 @@ internal fun Modifier.lyricsViewport(
             }
         }
     }
+
+/**
+ * The stage reshape around the small lyric list (the resting page's, fading as the page expands). While
+ * [active], the list is laid out ONCE at the height its window ends at ([growthPx] more than now) and only moves
+ * in the live window: laid out at every height in between, it composed rows, measured twice (lookahead) and was
+ * scrolled to its anchor again on every frame (YOI-160).
+ */
+@Stable
+internal class LyricsWindowReshape(
+    val active: () -> Boolean,
+    val growthPx: () -> Int,
+)
+
+/** Where the small list anchors the line being sung: its row's top at this share of the window. */
+internal const val LyricsListAnchorFraction = 0.22f
+
+/**
+ * Where a [viewportPx]-tall lyric list puts its anchored row's top (from the viewport's top): on [anchorPx],
+ * unless the list ends first. It never scrolls past its start ([startPx], the row's top with the list at rest)
+ * nor leaves a gap under its end ([tailPx], the row's top → the list's end, padding included).
+ */
+internal fun lyricsAnchoredRowTopPx(viewportPx: Int, anchorPx: Int, startPx: Int?, tailPx: Int?): Int {
+    val aboveEnd = if (tailPx == null) anchorPx else maxOf(anchorPx, viewportPx - tailPx)
+    return if (startPx == null) aboveEnd else minOf(aboveEnd, startPx)
+}
+
+/**
+ * How far the small list laid out for a [laidPx] window moves to show in a [windowPx] one exactly what a list
+ * laid out at [windowPx] would: the anchored row [target] on the same place, list ends included.
+ */
+internal fun LazyListLayoutInfo.lyricsReshapeShiftPx(target: Int, windowPx: Int, laidPx: Int): Int {
+    if (target < 0 || windowPx == laidPx) return 0
+    val row = visibleItemsInfo.firstOrNull { it.index == target }
+    val first = visibleItemsInfo.firstOrNull()?.takeIf { it.index == 0 }
+    val last = visibleItemsInfo.lastOrNull()?.takeIf { it.index == totalItemsCount - 1 }
+    val start = if (row != null && first != null) row.offset - first.offset + beforeContentPadding else null
+    val tail = if (row != null && last != null) last.offset + last.size - row.offset + afterContentPadding else null
+    fun top(viewport: Int) = lyricsAnchoredRowTopPx(
+        viewportPx = viewport,
+        anchorPx = (viewport * LyricsListAnchorFraction).toInt() + beforeContentPadding,
+        startPx = start,
+        tailPx = tail,
+    )
+    return top(windowPx) - top(laidPx)
+}
 
 /**
  * Opens a band of [bandPx] at the top of the lyrics window WITHOUT moving a

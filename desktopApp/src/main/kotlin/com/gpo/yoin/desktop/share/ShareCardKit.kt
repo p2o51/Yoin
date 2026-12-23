@@ -306,7 +306,7 @@ private val ShareMarkPath: Path by lazy {
     PathParser().parsePathString(TideMark.PATH).toPath().apply { fillType = PathFillType.EvenOdd }
 }
 
-/** Draws the mark filling a square slot of [side] px at the scope's origin, at its final transform (Android `drawYoinShareMark`). */
+/** Draws the mark in a square box of [side] px at the scope's origin, at its final transform (Android `drawYoinShareMark`). */
 private fun DrawScope.drawMark(side: Float, tint: Color) {
     val k = TideMark.scale(side.toDouble()).toFloat()
     withTransform({
@@ -316,13 +316,16 @@ private fun DrawScope.drawMark(side: Float, tint: Color) {
 }
 
 /**
- * The Yoin mark: the line drawing, filling a [size] slot as Android's 22dp themed icon enlarged 1.7× does (Android
- * `ShareMark`). Drawn as a path ([TideMark.PATH], the one the code reader looks for) at its final transform, so it
- * stays sharp when the export scales the image up.
+ * The Yoin mark alone, exactly as a [height]-tall 潮汐码 draws it (Android `ShareMark`). Drawn as a path
+ * ([TideMark.PATH], the one the code reader looks for) at its final transform, so it stays sharp when the export
+ * scales the image up.
  */
 @Composable
-fun ShareMark(tint: Color, size: Dp = FootCodeHeight) {
-    Canvas(Modifier.size(size)) { drawMark(this.size.width, tint) }
+fun ShareMark(tint: Color, height: Dp = FootCodeHeight) {
+    Canvas(Modifier.size(width = height * (TideCode.MARK_SIZE / TideCode.HEIGHT).toFloat(), height = height)) {
+        val s = size.height / TideCode.HEIGHT.toFloat()
+        translate(top = TideCode.MARK_TOP.toFloat() * s) { drawMark(TideCode.MARK_SIZE.toFloat() * s, tint) }
+    }
 }
 
 /** The share's code ID, when the image has one; none: the mark alone (Android `LocalShareTideCode`). */
@@ -509,7 +512,7 @@ private fun PosterFoot(sign: (@Composable () -> Unit)?, ink: Color, brand: Story
 /** At least this between the brand and the sign (or "From Yoin"). */
 private val SignGap = 16.dp
 
-/** The mark's slot (and the 潮汐码's height): the foot row's 22dp (Android `FootCodeHeight`). */
+/** The mark's (and the 潮汐码's) height: the foot row's 22dp (Android `FootCodeHeight`). */
 private val FootCodeHeight = 22.dp
 
 /** The 潮汐码's height on a Story's backdrop (Android `StoryCodeHeight`). */

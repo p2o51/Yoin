@@ -570,7 +570,12 @@ class _Tile extends StatelessWidget {
         return _TileFrame(
           width: width,
           cell: cell,
-          art: BackdropCover(cover: playlist.coverArt, kind: HomeCardKind.playlist, size: cell),
+          art: BackdropCover(
+            cover: playlist.coverArt,
+            kind: HomeCardKind.playlist,
+            size: cell,
+            letterName: playlist.name,
+          ),
           title: playlist.name,
           subtitle: playlist.owner,
           query: query,
@@ -861,7 +866,12 @@ class _BestMatchCard extends StatelessWidget {
         playlist.name,
         playlist.owner ?? '',
         strings.searchSectionPlaylists,
-        BackdropCover(cover: playlist.coverArt, kind: HomeCardKind.playlist, size: SearchTokens.bestArt),
+        BackdropCover(
+          cover: playlist.coverArt,
+          kind: HomeCardKind.playlist,
+          size: SearchTokens.bestArt,
+          letterName: playlist.name,
+        ),
         () => actions.onPlaylist(playlist),
       ),
       // Never the card: a note or a memory alone.

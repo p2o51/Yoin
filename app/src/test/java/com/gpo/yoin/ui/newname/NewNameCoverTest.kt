@@ -25,6 +25,29 @@ class NewNameCoverTest {
         assertEquals(tone, YoinTokens.LetterCover.tone("l"))
     }
 
+    /** The names :shared's LetterCoverTest, iOS's and the desktop's LetterCover tests assert too. */
+    @Test
+    fun should_readTheSameLetterAndTone_asTheOtherPlatforms() {
+        listOf(
+            Triple("late drives", "L", 1),
+            Triple("Mornings", "M", 2),
+            Triple("night", "N", 3),
+            Triple("陈的歌单", "陈", 1),
+            Triple("  「夜」", "夜", 1),
+            Triple("...And Justice", "A", 2),
+            Triple("ßeta", "ß", 2),
+            Triple("🎧 Chen", "C", 1),
+            Triple("½ price", "P", 2),
+            Triple("𠮷野家", "𠮷", 1),
+            Triple("𝓁𝑜𝓋𝑒", "𝓁", 3),
+            Triple("🎧🎶", "", 0),
+            Triple("", "", 0),
+        ).forEach { (name, letter, tone) ->
+            assertEquals(name, letter, monogramOf(name))
+            assertEquals(name, tone, YoinTokens.LetterCover.tone(letter))
+        }
+    }
+
     @Test
     fun should_giveNeighbouringLettersDifferentTones() {
         val a = YoinTokens.LetterCover.tone("A")

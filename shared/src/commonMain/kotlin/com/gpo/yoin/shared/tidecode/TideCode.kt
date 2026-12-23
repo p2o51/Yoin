@@ -18,7 +18,7 @@ package com.gpo.yoin.shared.tidecode
  *  - v1 is located by the two concentric rings on the right plus a lead dot on the left, never by the wordmark;
  *    v2 by the mark.
  *
- * All coordinates are design units: a v1 code is [WIDTH] × [HEIGHT] (44 = the mark's 22dp), a v2 code [V2_WIDTH] ×
+ * All coordinates are design units: a v1 code is [WIDTH] × [HEIGHT] (44 = the foot row's 22dp), a v2 code [V2_WIDTH] ×
  * [HEIGHT]. The card scales them. v2's slots are v1's shifted right by [V2_SHIFT], so the slots' own geometry (and
  * the reader's sampling) is the same in both.
  */
@@ -65,14 +65,21 @@ object TideCode {
 
     const val SLOT_COUNT = 75
 
-    /** v2: the mark's box (the 22dp mark slot), first in the code; its top-left is the code's (0, 0). */
-    const val MARK_SIZE = 44.0
+    /**
+     * v2: the mark's box, first in the code, centred on its height. 1.2 × [HEIGHT] (51, 2026-12-22: the mark slightly
+     * larger), so the drawing, 0.79 of its box tall, is as tall as the dots beside it (y 1.3–42.8 against 1–43); only
+     * the box's paper reaches past the code's top and bottom.
+     */
+    const val MARK_SIZE = 52.8
+
+    /** v2: the mark's box's top: [MARK_SIZE] centred on [HEIGHT]. */
+    const val MARK_TOP = (HEIGHT - MARK_SIZE) / 2
 
     /** v2: a slot's x is v1's plus this (the mark's box, then ~2dp to the first dots). */
-    const val V2_SHIFT = 29.5
+    const val V2_SHIFT = 38.2
 
     /** v2: the code's width, the mark's box to the last slot's edge. */
-    const val V2_WIDTH = 203.0
+    const val V2_WIDTH = 211.7
 
     /** v1: XORed over the slot bits so any ID prints about half its slots (2–3 per symbol for the all-zero ID). */
     private const val MASK = "010100101110110001110010111000110001000101100110101110010011110010001110011"
@@ -101,7 +108,7 @@ object TideCode {
         val dots = ArrayList<TideDot>()
         if (format == TideFormat.V2) {
             for (i in 0 until SLOT_COUNT) if (bits[i]) dots += TideDot(slotX(i) + V2_SHIFT, slotY(i), DOT_DIAMETER)
-            return TideCodeLayout(V2_WIDTH, HEIGHT, dots, emptyList(), TideMarkBox(0.0, 0.0, MARK_SIZE))
+            return TideCodeLayout(V2_WIDTH, HEIGHT, dots, emptyList(), TideMarkBox(0.0, MARK_TOP, MARK_SIZE))
         }
         dots += TideDot(ANCHOR_X, ANCHOR_Y, ANCHOR_DIAMETER)
         for (i in 0 until SLOT_COUNT) if (bits[i]) dots += TideDot(slotX(i), slotY(i), DOT_DIAMETER)

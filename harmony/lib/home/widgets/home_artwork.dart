@@ -5,6 +5,7 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../../app/providers.dart';
 import '../../data/model/model.dart';
+import '../../detail/playback_projection.dart' show trackPlayStateProvider;
 import '../../theme/motion.dart';
 import '../../theme/tokens.dart';
 import '../../ui/component/seam/seam_dissolve.dart' show SeamDissolve, SeamPrint;
@@ -12,7 +13,9 @@ import '../home_album_memory_mark.dart';
 import '../home_metrics.dart';
 import '../../ui/component/artwork_image.dart';
 import '../../ui/component/artwork_swap.dart';
+import '../../settings/account_identity.dart' show monogramOf;
 import '../../ui/component/cover_band_badges.dart';
+import '../../ui/component/letter_cover.dart';
 import '../home_ui_state.dart';
 import 'backdrop_shapes.dart';
 import 'cover_palette.dart';
@@ -56,9 +59,10 @@ IconData homeFallbackIcon(HomeCardKind kind) => switch (kind) {
 
 /// ExpressiveMediaArtwork: the type icon on surfaceContainerHighest (tonal
 /// elevation 1), the image coming in over it on the effects spring. A failed
-/// cover shows the icon while it retries ([ArtworkContent]). No border.
+/// cover shows the icon while it retries ([ArtworkContent]). A playlist shows its
+/// letter cover ([LetterCover] of [letterName]) in the icon's place. No border.
 class HomeArtwork extends StatelessWidget {
-  const HomeArtwork({super.key, required this.image, required this.kind, required this.size, this.radius = ShapeTokens.thumb, this.circle = false});
+  const HomeArtwork({super.key, required this.image, required this.kind, required this.size, this.radius = ShapeTokens.thumb, this.circle = false, this.letterName});
 
   final HomeCoverImage? image;
   final HomeCardKind kind;
@@ -66,16 +70,22 @@ class HomeArtwork extends StatelessWidget {
   final double radius;
   final bool circle;
 
+  /// The item's name, read for a playlist only (its letter cover).
+  final String? letterName;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final surface = ElevationOverlay.applySurfaceTint(colors.surfaceContainerHighest, colors.surfaceTint, HomeBackdropMetrics.tonalElevation);
+    final name = kind == HomeCardKind.playlist ? letterName : null;
     final content = ColoredBox(
       color: surface,
       child: ArtworkContent(
         url: image?.url,
         decodeWidth: image?.decodeWidth,
-        fallback: ArtworkFallbackIcon(homeFallbackIcon(kind), size: HomeBackdropMetrics.fallbackIcon),
+        fallback: name != null
+            ? LetterCover(name, glyph: homeFallbackIcon(kind))
+            : ArtworkFallbackIcon(homeFallbackIcon(kind), size: HomeBackdropMetrics.fallbackIcon),
       ),
     );
     return SizedBox.square(
@@ -95,7 +105,8 @@ class HomeArtwork extends StatelessWidget {
 /// base (fallback secondaryContainer), the cover at 72 % bottom-end on top.
 /// Pressing (an enclosing [ElasticPress]) morphs the shape toward the rounded
 /// Triangle on the Expressive fast spatial spring and presses the cover 0.97.
-/// Artists draw a bare full-size circle cover.
+/// Artists draw a bare full-size circle cover. A playlist with no artwork wears
+/// its letter cover, the shape behind it in that cover's backdrop colour.
 ///
 /// An album's kind ([kindTag], "EP" / "Single"), its [version] and its Explicit "E" ([explicit]) sit on the
 /// shape's band above the cover, never on the art ([CoverBandBadges], PR #343): the kind and the version as
@@ -114,7 +125,17 @@ class BackdropCover extends ConsumerWidget {
     this.kindTag,
     this.pressMorph = true,
     this.bandOpacity,
-  });
+    this.songId,
+    this.letterName,
+  }) : assert(kind != HomeCardKind.playlist || letterName != null, 'a playlist cover needs its name');
+
+  /// The item's name. Required for a playlist, whose letter cover it makes ([LetterCover]); unread otherwise.
+  final String? letterName;
+
+  /// The song behind the cover: while it is the current one, the backdrop holds the rounded Triangle a press
+  /// morphs to (YOI-72), so the playing cell stands out at a glance. Null: an album, a playlist, or a place
+  /// that doesn't say what is playing.
+  final MediaId? songId;
 
   /// The band's marks fade with this (Library's grid ↔ list switch: gone in a list row); null = shown.
   final Animation<double>? bandOpacity;
@@ -128,8 +149,8 @@ class BackdropCover extends ConsumerWidget {
   /// The release's kind worth a label ("EP", "Single"; [coverKindTag]), first on the band.
   final String? kindTag;
 
-  /// The shape morphs toward the Triangle while pressed. Off for Library's grid: one static shape per
-  /// cover (Android pressMorph = false), a grid holds dozens of them.
+  /// The shape morphs toward the Triangle while pressed. Off for Library's grid: a static shape per
+  /// cover (Android pressMorph = false; only the playing song's moves), a grid holds dozens of them.
   final bool pressMorph;
 
   final CoverRef? cover;
@@ -151,9 +172,15 @@ class BackdropCover extends ConsumerWidget {
       final image = resolveHomeCover(ref, context, cover, requestSize: requestSize, side: size);
       return HomeArtwork(image: image, kind: kind, size: size, circle: true);
     }
+    final song = songId;
+    final playing = song != null && ref.watch(trackPlayStateProvider(song).select((s) => s.current));
     final artworkSide = size * HomeBackdropMetrics.artworkFraction;
     final image = resolveHomeCover(ref, context, cover, requestSize: requestSize, side: artworkSide);
-    final fallback = Theme.of(context).colorScheme.secondaryContainer;
+    final scheme = Theme.of(context).colorScheme;
+    // No artwork at all: the shape is the letter cover's own colour, not the palette's fallback.
+    final fallback = kind == HomeCardKind.playlist && image == null
+        ? LetterCoverColors.of(monogramOf(letterName ?? ''), scheme).backdrop
+        : scheme.secondaryContainer;
     // The shape and its cover break up as one print (a card around it takes them into its own).
     return SeamPrint(
       child: SizedBox.square(
@@ -170,9 +197,7 @@ class BackdropCover extends ConsumerWidget {
                   fit: StackFit.expand,
                   children: [
                     SeamDissolve(
-                      child: pressMorph
-                          ? _MorphingShape(kind: kind, color: base)
-                          : CustomPaint(painter: BackdropShapePainter(kind, base, kAlwaysDismissedAnimation)),
+                      child: _BackdropShape(kind: kind, color: base, held: playing, pressMorph: pressMorph),
                     ),
                     if (version != null || explicit || kindTag != null)
                       _fadedBy(
@@ -194,7 +219,7 @@ class BackdropCover extends ConsumerWidget {
               alignment: AlignmentDirectional.bottomEnd,
               child: _PressedArtwork(
                 child: markAlbum == null && mark == null
-                    ? HomeArtwork(image: image, kind: kind, size: artworkSide)
+                    ? HomeArtwork(image: image, kind: kind, size: artworkSide, letterName: letterName)
                     : Stack(
                         clipBehavior: Clip.none,
                         children: [
@@ -225,52 +250,81 @@ class BackdropCover extends ConsumerWidget {
 Widget _fadedBy(Animation<double>? opacity, Widget child) =>
     opacity == null ? child : FadeTransition(opacity: opacity, child: child);
 
-class _MorphingShape extends StatefulWidget {
-  const _MorphingShape({required this.kind, required this.color});
+/// The backdrop's shape: [kind]'s own, or the rounded Triangle while [held] (the song playing now, YOI-72)
+/// or pressed (with [pressMorph]), sprung there and back. A shape that is neither stays a plain static
+/// outline with no spring behind it: Library's grid holds dozens of cells that never play.
+class _BackdropShape extends StatefulWidget {
+  const _BackdropShape({required this.kind, required this.color, required this.held, required this.pressMorph});
   final HomeCardKind kind;
   final Color color;
+  final bool held;
+  final bool pressMorph;
 
   @override
-  State<_MorphingShape> createState() => _MorphingShapeState();
+  State<_BackdropShape> createState() => _BackdropShapeState();
 }
 
-class _MorphingShapeState extends State<_MorphingShape> with SingleTickerProviderStateMixin {
-  late final SpringValue _morph = SpringValue(vsync: this, initial: 0, spring: YoinSprings.fastSpatial);
+class _BackdropShapeState extends State<_BackdropShape> with SingleTickerProviderStateMixin {
+  SpringValue? _morph;
+  ValueListenable<bool>? _pressed;
+
+  /// Built the first time the shape has somewhere to go; opens on the triangle when the song already plays.
+  SpringValue _spring({double initial = 0}) =>
+      _morph ??= SpringValue(vsync: this, initial: initial, spring: YoinSprings.fastSpatial);
 
   @override
   void initState() {
     super.initState();
-    // Create eagerly: a lazy field first read in dispose() would build a ticker on a dead element.
-    _morph;
+    if (widget.held) _spring(initial: 1);
   }
-  ValueListenable<bool>? _pressed;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final pressed = PressedScope.maybeOf(context);
-    if (!identical(pressed, _pressed)) {
-      _pressed?.removeListener(_onPressed);
-      _pressed = pressed?..addListener(_onPressed);
-    }
+    _listen();
   }
+
+  void _listen() {
+    final pressed = widget.pressMorph ? PressedScope.maybeOf(context) : null;
+    if (identical(pressed, _pressed)) return;
+    _pressed?.removeListener(_onPressed);
+    _pressed = pressed?..addListener(_onPressed);
+  }
+
+  double get _target => widget.held || (_pressed?.value ?? false) ? 1 : 0;
 
   void _onPressed() {
     if (MediaQuery.disableAnimationsOf(context)) return;
-    _morph.animateTo(_pressed!.value ? 1 : 0);
+    if (_morph == null) {
+      // The static outline gives way to one that follows the spring.
+      setState(_spring);
+    }
+    _morph!.animateTo(_target);
+  }
+
+  @override
+  void didUpdateWidget(_BackdropShape oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _listen();
+    if (widget.held == oldWidget.held) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _spring().snapTo(widget.held ? 1 : 0);
+    } else {
+      _spring().animateTo(_target);
+    }
   }
 
   @override
   void dispose() {
     _pressed?.removeListener(_onPressed);
-    _morph.dispose();
+    _morph?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => CustomPaint(
-        painter: BackdropShapePainter(widget.kind, widget.color, _morph.animation),
-      );
+    painter: BackdropShapePainter(widget.kind, widget.color, _morph?.animation ?? kAlwaysDismissedAnimation),
+  );
 }
 
 /// Paints [kind]'s backdrop in [color], pressed [morph] of the way to the

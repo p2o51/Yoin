@@ -100,7 +100,8 @@ internal object SubsonicFixtures {
           {"id": "pl1", "name": "Owned", "owner": "alice", "songCount": 3, "duration": 600},
           {"id": "pl2", "name": "Shared", "owner": "bob", "public": true, "coverArt": "pl-pl2"},
           {"id": "pl3", "name": "Smart", "owner": "Alice", "readonly": true},
-          {"id": "pl4", "name": "Legacy"}
+          {"id": "pl4", "name": "Legacy"},
+          {"id": "pl5", "name": "Empty", "owner": "alice", "coverArt": "pl-pl5", "songCount": 0}
         ]}
         """.trimIndent(),
     )

@@ -112,6 +112,7 @@ Future<void> showDesktopItemMenu(BuildContext context, {required Offset position
           DesktopItemKind.playlist => YoinSymbols.playlist,
           DesktopItemKind.artist => YoinSymbols.artist,
         },
+        letterName: item.kind == DesktopItemKind.playlist ? item.title : null,
       ),
       groups: [
         [

@@ -63,7 +63,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-data class MenuHeader(val coverUrl: String?, val title: String, val subtitle: String?, val round: Boolean = false)
+/** [letterName]: a playlist's name, for its letter cover when it has no artwork (LetterCover.kt). */
+data class MenuHeader(val coverUrl: String?, val title: String, val subtitle: String?, val round: Boolean = false, val letterName: String? = null)
 
 /**
  * One menu item: an icon (or [leading] content, e.g. an avatar), the label, its chord right-aligned; [destructive]
@@ -280,7 +281,10 @@ private fun PopMenu(app: YoinApp, spec: MenuSpec, visible: Boolean, onGone: () -
         ) {
             spec.header?.let { h ->
                 Row(Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CoverImage(h.coverUrl, Modifier.size(40.dp), if (h.round) CircleShape else YoinArtworkShapes.Thumb, requestSize = 80.dp)
+                    CoverImage(
+                        h.coverUrl, Modifier.size(40.dp), if (h.round) CircleShape else YoinArtworkShapes.Thumb, requestSize = 80.dp,
+                        fallbackIcon = if (h.letterName != null) YoinSymbols.Playlist else YoinSymbols.MusicNote, letterName = h.letterName,
+                    )
                     Column(Modifier.padding(start = 10.dp)) {
                         Text(h.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         h.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }

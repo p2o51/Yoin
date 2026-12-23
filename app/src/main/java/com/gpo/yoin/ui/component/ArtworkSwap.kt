@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.component
 
+import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,15 @@ internal enum class ArtworkReveal { Crossfade, DotDissolve }
  * can be 0 (or less) — Coil only takes a positive one, so that reads as no fixed size.
  */
 internal fun artworkRequestSize(requestSizePx: Int?): Int? = requestSizePx?.takeIf { it > 0 }
+
+/** [ArtworkSwap]'s request: one built the same way ahead of time leaves the decoded cover in its memory cache. */
+internal fun artworkRequest(context: Context, model: String, requestSize: Int?): ImageRequest =
+    ImageRequest.Builder(context).data(model).crossfade(false).apply {
+        if (requestSize != null) {
+            size(requestSize, requestSize)
+            memoryCacheKey("$model#$requestSize")
+        }
+    }.build()
 
 /** Keep the decoded painter alive; a remembered URL cannot survive cache eviction. */
 @Composable
@@ -80,12 +90,7 @@ internal fun ArtworkSwap(
             var loaded by remember { mutableStateOf<AsyncImagePainter.State.Success?>(null) }
             val progress = remember { Animatable(0f) }
             val request = remember(context) {
-                ImageRequest.Builder(context).data(model).crossfade(false).apply {
-                    if (requestSize != null) {
-                        size(requestSize, requestSize)
-                        memoryCacheKey("$model#$requestSize")
-                    }
-                }.build()
+                artworkRequest(context, model, requestSize)
             }
             LaunchedEffect(loaded) {
                 val success = loaded ?: return@LaunchedEffect

@@ -28,6 +28,7 @@ final class PlayerSnapshot {
     this.errorKind,
     this.context = const NoPlaybackContext(),
     this.upcoming = const [],
+    this.nextIndex = -1,
   });
 
   factory PlayerSnapshot.of(NowPlayingState s) => PlayerSnapshot(
@@ -41,6 +42,7 @@ final class PlayerSnapshot {
     errorKind: s.errorKind,
     context: s.context,
     upcoming: s.upcoming,
+    nextIndex: s.nextIndex,
   );
 
   static const idle = PlayerSnapshot();
@@ -67,6 +69,9 @@ final class PlayerSnapshot {
   /// (shuffle aware, no wrap).
   final List<int> upcoming;
 
+  /// The queue index that plays next, wrapping round when the queue repeats; -1 when nothing does.
+  final int nextIndex;
+
   @override
   bool operator ==(Object other) =>
       other is PlayerSnapshot &&
@@ -79,7 +84,8 @@ final class PlayerSnapshot {
       other.playMode == playMode &&
       other.errorKind == errorKind &&
       identical(other.context, context) &&
-      listEquals(other.upcoming, upcoming);
+      listEquals(other.upcoming, upcoming) &&
+      other.nextIndex == nextIndex;
 
   @override
   int get hashCode => Object.hash(
@@ -93,6 +99,7 @@ final class PlayerSnapshot {
     errorKind,
     context,
     Object.hashAll(upcoming),
+    nextIndex,
   );
 }
 

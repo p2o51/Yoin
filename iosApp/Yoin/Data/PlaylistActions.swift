@@ -369,7 +369,9 @@ final class PlaylistActions {
         let songIds = writer.map { ids(entries, for: $0) } ?? entries.map(\.track.id.rawId)
         // A row at once, its real id when the server answers.
         let temp = "pending:\(UUID().uuidString)"
-        let palette = entries.first?.album.palette ?? store.placeholderPalette(coverId: nil)
+        var palette = entries.first?.album.palette ?? store.placeholderPalette(coverId: nil)
+        // The demo keeps its mesh covers.
+        if store.isReal { palette.letterName = name }
         let row = LibraryItem(id: MediaId(provider: provider, rawId: temp), kind: .playlist,
                               title: name, subtitle: String(localized: "Playlist · \(songIds.count) songs"), palette: palette,
                               count: songIds.count)

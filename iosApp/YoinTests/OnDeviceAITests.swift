@@ -12,6 +12,10 @@ final class FakeOnDeviceTextModel: OnDeviceTextModel, @unchecked Sendable {
     private(set) var greetingCalls: [(instructions: String, prompt: String)] = []
     private(set) var followUpCalls: [(instructions: String, prompt: String)] = []
     private(set) var textCalls: [String] = []
+    var onGreeting: (() -> Void)?
+    var greetingTakes: Duration?
+    private(set) var running = 0
+    private(set) var mostAtOnce = 0
     private(set) var lastTemperature: Double?
     private(set) var lastMaxTokens: Int?
 
@@ -21,6 +25,12 @@ final class FakeOnDeviceTextModel: OnDeviceTextModel, @unchecked Sendable {
     func greetings(instructions: String, prompt: String, temperature: Double, maxTokens: Int) async
         -> OnDeviceTyped<OnDeviceGreetingSlots> {
         greetingCalls.append((instructions, prompt))
+        onGreeting?()
+        running += 1
+        mostAtOnce = max(mostAtOnce, running)
+        // Not cancellable, as a model that is slow to let go.
+        if let greetingTakes { await Task.detached { try? await Task.sleep(for: greetingTakes) }.value }
+        running -= 1
         lastTemperature = temperature
         lastMaxTokens = maxTokens
         return greetingReply
@@ -167,6 +177,54 @@ final class OnDeviceAITests: XCTestCase {
             same(ai.merged(existing: greetings(v["existing"]), fresh: greetings(v["fresh"])!, currentSlot: slot(v["currentSlot"]),
                            cuesFingerprint: v["cuesFingerprint"] as! String), v["result"], "\(v)")
         }
+        for v in vectors("missingLine") {
+            let cached = greetings(v["cached"]), today = i64(v["today"]), lang = v["lang"] as! String
+            let slot = slot(v["currentSlot"]), fp = v["cuesFingerprint"] as! String
+            let attempt = str(v["lastAttempt"]), misses = str(v["misses"])
+            XCTAssertEqual(ai.needsAsk(cached: cached, today: today, lang: lang, currentSlot: slot, lastAttempt: attempt,
+                                       misses: misses), v["needs"] as! Bool, "\(v)")
+            XCTAssertEqual(ai.shouldAsk(cached: cached, today: today, lang: lang, currentSlot: slot, cuesFingerprint: fp,
+                                        lastAttempt: attempt, misses: misses), v["ask"] as! Bool, "\(v)")
+            let stored = ai.merged(existing: ai.todays(cached: cached, today: today, lang: lang), fresh: greetings(v["fresh"])!,
+                                   currentSlot: slot, cuesFingerprint: fp)
+            same(stored, v["stored"], "\(v)")
+            XCTAssertEqual(ai.missesAfter(misses: misses, stored: stored, today: today, lang: lang, currentSlot: slot),
+                           str(v["missesAfterStored"]), "\(v)")
+            XCTAssertEqual(ai.missesAfter(misses: misses, stored: cached, today: today, lang: lang, currentSlot: slot),
+                           str(v["missesAfterNothing"]), "\(v)")
+        }
+        for v in vectors("nextDay") {
+            let cached = greetings(v["cached"]), ahead = greetings(v["ahead"]), today = i64(v["today"])
+            let lang = v["lang"] as! String, misses = str(v["misses"]), tries = str(v["nextTries"])
+            XCTAssertEqual(ai.nextDayAt(today: today, hour: Int32((v["hour"] as! NSNumber).intValue))?.int64Value,
+                           (v["nextDay"] as? NSNumber)?.int64Value, "\(v)")
+            same(ai.setFor(cached: cached, ahead: ahead, day: today, lang: lang), v["todaysSet"], "\(v)")
+            same(ai.setFor(cached: cached, ahead: ahead, day: today + 1, lang: lang), v["nextSet"], "\(v)")
+            XCTAssertEqual(ai.nextDaySkip(cached: cached, ahead: ahead, today: today, lang: lang, misses: misses,
+                                          nextTries: tries), str(v["skip"]), "\(v)")
+            XCTAssertEqual(ai.missesAfterNextDay(misses: misses, today: today, lang: lang), str(v["missesAfter"]))
+            XCTAssertEqual(ai.nextTriesAfter(nextTries: tries, nextDay: today + 1, lang: lang), str(v["nextTriesAfter"]))
+        }
+        for v in vectors("nextDayPrompt") {
+            let c = ai.nextDayCues(cues: cues(v["cues"])), lang = v["localeTag"] as! String
+            let day = Int32((v["dayOfWeek"] as! NSNumber).intValue), month = Int32((v["month"] as! NSNumber).intValue)
+            let avoid = ai.nextDayAvoid(raw: v["history"] as! String, today: i64(v["today"]))
+            XCTAssertEqual(avoid, strings(v["avoidRecent"]))
+            XCTAssertEqual(ai.greetingInstructionsFor(cues: c, localeTag: lang), str(v["instructions"]))
+            XCTAssertEqual(ai.greetingUserPrompt(cues: c, dayOfWeek: day, month: month, localeTag: lang, avoidRecent: avoid),
+                           str(v["prompt"]))
+            XCTAssertEqual(ai.greetingPlainPrompt(cues: c, dayOfWeek: day, month: month, localeTag: lang, avoidRecent: avoid),
+                           str(v["plainPrompt"]))
+        }
+        for v in vectors("nextDayValidate") {
+            same(ai.validateGreetings(morning: str(v["morning"]), afternoon: str(v["afternoon"]), evening: str(v["evening"]),
+                                      day: i64(v["day"]), localeTag: v["localeTag"] as! String,
+                                      profileId: v["profileId"] as! String, cues: ai.nextDayCues(cues: cues(v["cues"])),
+                                      avoidRecent: strings(v["avoidRecent"])), v["result"], "\(v)")
+        }
+        for v in vectors("cueAlbumName") {
+            XCTAssertEqual(ai.cueAlbumName(album: v["album"] as! String, provider: v["provider"] as! String), v["name"] as? String)
+        }
         for v in vectors("history") {
             XCTAssertEqual(ai.recentHistory(raw: v["raw"] as! String, today: i64(v["today"])), strings(v["recent"]))
             XCTAssertEqual(ai.recordHistory(raw: v["raw"] as! String, today: i64(v["today"]), phrases: strings(v["phrases"])),
@@ -254,9 +312,10 @@ final class OnDeviceAITests: XCTestCase {
 
     private final class Clock { var now: Date; init(_ d: Date) { now = d } }
 
-    private func store(_ clock: Clock, language: String = "en", defaults d: UserDefaults? = nil) -> HomeGreetingStore {
-        let d = d ?? defaults()
-        return HomeGreetingStore(defaults: d, now: { clock.now }, timeZone: { [zone] in zone }, language: { language })
+    private func store(_ clock: Clock, language: String = "en", defaults d: UserDefaults? = nil,
+                       zone: TimeZone? = nil) -> HomeGreetingStore {
+        let d = d ?? defaults(), zone = zone ?? self.zone
+        return HomeGreetingStore(defaults: d, now: { clock.now }, timeZone: { zone }, language: { language })
     }
 
     private var radioheadCues: HomeGreetingPrompt.SlotCues {
@@ -330,13 +389,51 @@ final class OnDeviceAITests: XCTestCase {
         XCTAssertEqual(model.greetingCalls.count, 2, "busy and failed record no attempt: the next visit asks again")
         XCTAssertNil(s.text(at: clock.now, profileId: "p1"))
 
-        // An answer that doesn't survive the checks (emoji, too long): unusable, and not asked again today.
+        // An answer that doesn't survive the checks (emoji, too long): unusable, tried once more, then left alone.
         model.greetingReply = .value(OnDeviceGreetingSlots(morning: "🎧🎧🎧", afternoon: String(repeating: "long ", count: 20),
                                                            evening: "ok"))
         check(await s.generateIfNeeded(profileId: "p1", cues: radioheadCues, model: model), .unusable)
         XCTAssertNil(s.text(at: clock.now, profileId: "p1"))
+        check(await s.generateIfNeeded(profileId: "p1", cues: radioheadCues, model: model), .unusable)
         check(await s.generateIfNeeded(profileId: "p1", cues: radioheadCues, model: model), .alreadyReady)
-        XCTAssertEqual(model.greetingCalls.count, 3)
+        XCTAssertEqual(model.greetingCalls.count, 4)
+
+        // The afternoon gets a try of its own, and its answer shows at once.
+        clock.now = date(14)
+        XCTAssertTrue(s.needsGeneration(profileId: "p1"))
+        model.greetingReply = .value(goodSlots)
+        check(await s.generateIfNeeded(profileId: "p1", cues: radioheadCues, model: model), .generated)
+        XCTAssertEqual(s.text(at: clock.now, profileId: "p1"), "Utada all week")
+    }
+
+    /// YOI-156: a missing line is filled where it is missing; the lines already there stay.
+    func testAMissingLineIsFilledWithoutTouchingTheOthers() async {
+        let clock = Clock(date(14))
+        let s = store(clock)
+        let model = FakeOnDeviceTextModel()
+        model.greetingReply = .value(OnDeviceGreetingSlots(morning: "First morning", afternoon: "🎧", evening: "First evening"))
+        check(await s.generateIfNeeded(profileId: "p1", cues: radioheadCues, model: model), .generated)
+        XCTAssertNil(s.text(at: clock.now, profileId: "p1"))
+        model.greetingReply = .value(goodSlots)
+        check(await s.generateIfNeeded(profileId: "p1", cues: radioheadCues, model: model), .generated)
+        XCTAssertEqual(s.text(at: date(15), profileId: "p1"), "Utada all week")
+        XCTAssertEqual(s.text(at: date(20), profileId: "p1"), "First evening")
+        check(await s.generateIfNeeded(profileId: "p1", cues: radioheadCues, model: model), .alreadyReady)
+    }
+
+    /// The hour turned while the model wrote: the line now on screen stays.
+    func testTheLineOnScreenStaysWhenTheHourTurnsMeanwhile() async {
+        let clock = Clock(date(10))
+        let s = store(clock)
+        let model = FakeOnDeviceTextModel()
+        model.greetingReply = .value(goodSlots)
+        _ = await s.generateIfNeeded(profileId: "p1", cues: radioheadCues, model: model)
+        model.onGreeting = { clock.now = self.date(11) }
+        model.greetingReply = .value(OnDeviceGreetingSlots(morning: "New morning", afternoon: "New noon", evening: "New evening"))
+        let other = ai.slotCues(morning: ai.recentPlay(artist: "Mitski", album: ""), afternoon: nil, evening: nil)
+        check(await s.generateIfNeeded(profileId: "p1", cues: other, model: model), .generated)
+        XCTAssertEqual(s.text(at: date(11), profileId: "p1"), "Utada all week")
+        XCTAssertEqual(s.text(at: date(20), profileId: "p1"), "New evening")
     }
 
     func testUndecodableGuidedAnswerFallsBackToThePlainPrompt() async {
@@ -409,6 +506,78 @@ final class OnDeviceAITests: XCTestCase {
         XCTAssertEqual(model.greetingCalls.count, 1)
     }
 
+    // MARK: The next day's lines, written in the evening (YOI-156)
+
+    private let nextSlots = OnDeviceGreetingSlots(morning: "Back to In Rainbows", afternoon: "Utada a lot lately",
+                                                  evening: "Bill Evans again tonight")
+
+    func testAnEveningWritesTheNextDaysLinesForItsOwnDayOnly() async {
+        let clock = Clock(date(19)), d = defaults()
+        let s = store(clock, defaults: d)
+        let model = FakeOnDeviceTextModel()
+        model.greetingReply = .value(goodSlots)
+        XCTAssertEqual(s.nextDaySkip(profileId: "p1"), "skipped: today's line comes first")
+        check(await s.generateNextDay(profileId: "p1", cues: radioheadCues, model: model), .alreadyReady)
+        XCTAssertTrue(model.greetingCalls.isEmpty)
+        _ = await s.generateIfNeeded(profileId: "p1", cues: radioheadCues, model: model)
+
+        model.greetingReply = .value(nextSlots)
+        check(await s.generateNextDay(profileId: "p1", cues: radioheadCues, model: model), .generated)
+        let call = model.greetingCalls[1]
+        XCTAssertEqual(call.instructions, ai.greetingInstructionsFor(cues: ai.nextDayCues(cues: radioheadCues), localeTag: "en"))
+        XCTAssertTrue(call.prompt.hasPrefix("November · Saturday\nMorning (played lately): Radiohead"), call.prompt)
+        XCTAssertTrue(call.prompt.contains("Used recently (vary phrasing): Been a while since Bill Evans / Utada all week"))
+        check(await s.generateNextDay(profileId: "p1", cues: radioheadCues, model: model), .alreadyReady)
+        XCTAssertEqual(model.greetingCalls.count, 2, "once an evening")
+
+        // Tonight keeps its line until midnight; a fresh store the next morning has one at once.
+        XCTAssertEqual(s.text(at: date(23, 59), profileId: "p1"), "Been a while since Bill Evans")
+        XCTAssertEqual(s.text(at: date(0, 0, dayOffset: 1), profileId: "p1"), "Bill Evans again tonight")
+        clock.now = date(8, dayOffset: 1)
+        let next = store(clock, defaults: d)
+        XCTAssertEqual(next.text(at: clock.now, profileId: "p1"), "Back to In Rainbows")
+        check(await next.generateIfNeeded(profileId: "p1", cues: radioheadCues, model: model), .alreadyReady)
+
+        XCTAssertNil(next.text(at: clock.now, profileId: "p2"), "another account")
+        XCTAssertNil(next.text(at: date(8, dayOffset: 2), profileId: "p1"), "a day later it is past")
+        XCTAssertNil(store(clock, language: "zh-Hans", defaults: d).text(at: clock.now, profileId: "p1"), "another language")
+        // 08:00 on Saturday in Shanghai is 19:00 on Friday in New York.
+        XCTAssertEqual(store(clock, defaults: d, zone: TimeZone(identifier: "America/New_York")!)
+            .text(at: clock.now, profileId: "p1"), "Been a while since Bill Evans")
+    }
+
+    func testNothingIsWrittenAheadByDayOrPastMidnight() async {
+        for hour in [0, 4, 9, 17] {
+            let clock = Clock(date(hour)), s = store(clock)
+            let model = FakeOnDeviceTextModel()
+            model.greetingReply = .value(goodSlots)
+            _ = await s.generateIfNeeded(profileId: "p1", cues: radioheadCues, model: model)
+            XCTAssertFalse(s.writesNextDay(), "\(hour):00")
+            check(await s.generateNextDay(profileId: "p1", cues: radioheadCues, model: model), .alreadyReady)
+            XCTAssertEqual(model.greetingCalls.count, 1)
+        }
+        XCTAssertTrue(store(Clock(date(18))).writesNextDay())
+    }
+
+    func testAFruitlessNextDayIsRetriedOnceAndLeavesTheNextMorningAsItWas() async {
+        let clock = Clock(date(19)), s = store(clock)
+        let model = FakeOnDeviceTextModel()
+        model.greetingReply = .value(goodSlots)
+        _ = await s.generateIfNeeded(profileId: "p1", cues: radioheadCues, model: model)
+        // Only true tonight: dropped.
+        model.greetingReply = .value(OnDeviceGreetingSlots(morning: "Last night's In Rainbows", afternoon: "Utada, just played",
+                                                           evening: "Bill Evans again"))
+        for expected in [HomeGreetingStore.Outcome.unusable, .unusable, .alreadyReady] {
+            check(await s.generateNextDay(profileId: "p1", cues: radioheadCues, model: model), expected)
+        }
+        XCTAssertEqual(s.nextDaySkip(profileId: "p1"), "skipped: no tries left for now")
+        clock.now = date(8, dayOffset: 1)
+        XCTAssertNil(s.text(at: clock.now, profileId: "p1"))
+        model.greetingReply = .value(nextSlots)
+        check(await s.generateIfNeeded(profileId: "p1", cues: radioheadCues, model: model), .generated)
+        XCTAssertEqual(s.text(at: clock.now, profileId: "p1"), "Back to In Rainbows")
+    }
+
     // MARK: Cues from history
 
     private func play(_ song: String, _ artist: String, _ album: String, albumId: String?, at: Int64) -> PlayEvent {
@@ -441,6 +610,21 @@ final class OnDeviceAITests: XCTestCase {
         XCTAssertEqual(c.evening?.artist, "Bill Evans")
         let none = HomeGreetingCues.cues(recent: [], plays: [], rating: { _ in nil }, noteCount: [:], now: now)
         XCTAssertFalse(none.hasAny(), "no history: the everyday-moment prompt")
+    }
+
+    /// YOI-156: an Apple Music play is kept and read under the same scope, and its album goes by the lists' name.
+    func testAppleMusicPlaysReachTheCuesUnderTheListsAlbumName() {
+        let p = Profile(id: "am", service: .appleMusic, createdAt: 0)
+        let account = MemoryLedgerSource.account(of: p)
+        XCTAssertEqual(account, LedgerAccount(provider: "applemusic", scope: nil))
+        XCTAssertEqual(account.map(MemoryLedgerSource.historyScope), "applemusic", "LibraryStore.historyScope for Apple Music")
+        let now: Int64 = 1_764_244_800_000
+        let play = PlayEvent(id: "1", scope: "applemusic", provider: "applemusic", songId: "s", albumId: "a", artistId: nil,
+                             title: "s", album: "girl, get up. - Single", artist: "SZA", coverKey: nil, startedAt: now - 1,
+                             durationSec: 200)
+        let c = HomeGreetingCues.cues(recent: [play], plays: [play], rating: { _ in nil }, noteCount: [:], now: now)
+        XCTAssertEqual(c.morning?.artist, "SZA")
+        XCTAssertEqual(c.morning?.album, "girl, get up.")
     }
 
     // MARK: About follow-ups
@@ -559,7 +743,9 @@ final class OnDeviceAITests: XCTestCase {
         let store = LyricHighlightStore(fileURL: nil, defaults: d)
         let greetings = HomeGreetingStore(defaults: d, now: { Date() }, timeZone: { .current }, language: { "en" })
         let model = FakeOnDeviceTextModel()
-        model.greetingReply = .value(goodSlots)
+        // No history here: everyday lines, so all three are kept (an artist it never played would be dropped and asked again).
+        model.greetingReply = .value(OnDeviceGreetingSlots(morning: "Coffee and a record", afternoon: "Halfway there",
+                                                           evening: "Lights low, music on"))
         let processor = LyricHighlightProcessor(model: AppleOnDeviceLyricModel(), textModel: model, store: store,
                                                 greetings: greetings)
         let account = LedgerAccount(provider: "subsonic", scope: "ondevice-ai-test-\(UUID().uuidString)")
@@ -589,6 +775,147 @@ final class OnDeviceAITests: XCTestCase {
         let busy = await busyProcessor.runDailyGreetings(profileId: "p1", account: account)
         XCTAssertFalse(busy)
         XCTAssertGreaterThan(store.budget.pausedUntil, LyricHighlightProcessor.nowMs)
+    }
+
+    private struct FakeLyricModel: LyricHighlightModel {
+        var name: String { "fake" }
+        func status() -> OnDeviceModelStatus { .available }
+        func answer(_ prompt: String) async -> OnDeviceAnswer { .failed }
+    }
+
+    private final class InUse {
+        var id = "spotify"
+        /// What went to the exported log.
+        var traced: [String] = []
+    }
+
+    /// Visits at noon unless [clock] says otherwise: in the evening a visit writes the next day's lines too.
+    private func visits(_ model: FakeOnDeviceTextModel, _ inUse: InUse, delay: Duration = .milliseconds(60),
+                        clock: Clock? = nil)
+        -> (LyricHighlightProcessor, HomeGreetingStore, LyricHighlightStore) {
+        let d = defaults()
+        let store = LyricHighlightStore(fileURL: nil, defaults: d)
+        store.greetingsEnabled = true
+        let greetings = self.store(clock ?? Clock(date(12)), defaults: d)
+        let scope = "yoi156-\(UUID().uuidString)"
+        let processor = LyricHighlightProcessor(
+            model: FakeLyricModel(), textModel: model, store: store, greetings: greetings,
+            inUse: { _ in .init(profileId: inUse.id, account: LedgerAccount(provider: "subsonic", scope: scope)) },
+            startDelay: delay, trace: { inUse.traced.append($0) })
+        return (processor, greetings, store)
+    }
+
+    private func wait(_ what: String, for seconds: Double = 5, until done: () -> Bool) async {
+        let end = Date().addingTimeInterval(seconds)
+        while !done(), Date() < end { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(done(), what)
+    }
+
+    /// YOI-156: the account changes while the old one's ask is at work: the new one gets its lines, each account keeps
+    /// its own, and the model is never asked twice at once.
+    func testTheNewAccountGetsItsTurnWhenTheAccountChangesDuringAVisit() async {
+        let model = FakeOnDeviceTextModel()
+        model.languages = [OnDeviceLanguage.app]
+        model.greetingReply = .value(goodSlots)
+        model.greetingTakes = .milliseconds(300)
+        let inUse = InUse()
+        let (processor, greetings, _) = visits(model, inUse)
+        processor.appBecameActive()
+        await wait("the first account's ask") { model.running == 1 }
+
+        inUse.id = "apple"
+        processor.appBecameActive()
+        processor.appBecameActive() // Home appearing again for the same account changes nothing.
+        await wait("the new account's lines") { greetings.greetings["apple"] != nil }
+        XCTAssertEqual(greetings.greetings["spotify"]?.profileId, "spotify")
+        XCTAssertEqual(greetings.greetings["apple"]?.profileId, "apple")
+        XCTAssertEqual(model.greetingCalls.count, 2)
+        XCTAssertEqual(model.mostAtOnce, 1, "never two model calls at once")
+        processor.appResignedActive()
+    }
+
+    /// Leaving the front during the start delay stops the visit before it reaches the model; coming back starts one.
+    func testAVisitStoppedWhileItWaitsNeverAsksTheModel() async {
+        let model = FakeOnDeviceTextModel()
+        model.languages = [OnDeviceLanguage.app]
+        model.greetingReply = .value(goodSlots)
+        let (processor, greetings, _) = visits(model, InUse())
+        processor.appBecameActive()
+        processor.appResignedActive()
+        try? await Task.sleep(for: .milliseconds(250))
+        XCTAssertTrue(model.greetingCalls.isEmpty)
+        processor.appBecameActive()
+        await wait("the visit after coming back") { greetings.greetings["spotify"] != nil }
+        XCTAssertEqual(model.greetingCalls.count, 1)
+        processor.appResignedActive()
+    }
+
+    /// YOI-156: Settings › Export log says what came of each visit, without names or text.
+    func testAVisitLeavesOneLineInTheExportedLog() async {
+        let model = FakeOnDeviceTextModel()
+        model.languages = [OnDeviceLanguage.app]
+        let inUse = InUse()
+        let (processor, greetings, _) = visits(model, inUse)
+        let account = LedgerAccount(provider: "applemusic", scope: "yoi156-\(UUID().uuidString)")
+        let slot = greetings.slotNow().name.lowercased()
+        model.greetingReply = .failed
+        _ = await processor.runDailyGreetings(profileId: "secret-id", account: account)
+        model.greetingReply = .value(OnDeviceGreetingSlots(morning: "Coffee and a record", afternoon: "Halfway there",
+                                                           evening: "Lights low, music on"))
+        _ = await processor.runDailyGreetings(profileId: "secret-id", account: account)
+        XCTAssertEqual(inUse.traced, ["greetings failed · \(slot) · applemusic",
+                                      "greetings generated · \(slot) · applemusic · 3 of 3 lines passed"])
+        inUse.traced = []
+        processor.appBecameActive()
+        processor.appResignedActive()
+        await wait("the stopped visit's line") { !inUse.traced.isEmpty }
+        XCTAssertEqual(inUse.traced, ["greetings stopped before it began · \(slot) · subsonic"])
+    }
+
+    /// An evening visit's second line in the log, its cost, and the budget it stops at.
+    func testAnEveningVisitWritesAheadWithinItsShareOfTheBudget() async {
+        let model = FakeOnDeviceTextModel()
+        model.languages = [OnDeviceLanguage.app]
+        model.greetingReply = .value(OnDeviceGreetingSlots(morning: "Coffee and a record", afternoon: "Halfway there",
+                                                           evening: "Lights low, music on"))
+        let inUse = InUse(), clock = Clock(date(20))
+        let (processor, greetings, store) = visits(model, inUse, clock: clock)
+        let account = LedgerAccount(provider: "applemusic", scope: "yoi156-\(UUID().uuidString)")
+        _ = await processor.runNextDayGreetings(profileId: "secret-id", account: account)
+        _ = await processor.runDailyGreetings(profileId: "secret-id", account: account)
+        let used = store.budget.usedToday
+        while store.budget.allowsNextDay(now: 0, today: store.budget.day) {
+            store.budget = store.budget.afterSuccess(today: store.budget.day)
+        }
+        let spent = await processor.runNextDayGreetings(profileId: "secret-id", account: account)
+        XCTAssertFalse(spent)
+        XCTAssertEqual(store.budget.usedToday, LyricHighlightBudget.nextDayLimit)
+        XCTAssertTrue(store.budget.allows(now: LyricHighlightProcessor.nowMs, today: store.budget.day), "today's lines still may")
+        store.budget.usedToday = used
+        model.greetingReply = .value(OnDeviceGreetingSlots(morning: "Saturday, no rush", afternoon: "A whole album now",
+                                                           evening: "One more record"))
+        _ = await processor.runNextDayGreetings(profileId: "secret-id", account: account)
+        _ = await processor.runNextDayGreetings(profileId: "secret-id", account: account)
+        XCTAssertEqual(store.budget.usedToday, used + 1)
+        XCTAssertEqual(model.greetingCalls.count, 2)
+        XCTAssertEqual(greetings.text(at: date(9, dayOffset: 1), profileId: "secret-id"), "Saturday, no rush")
+        XCTAssertEqual(inUse.traced, [
+            "greetings next day skipped: today's line comes first · evening · applemusic",
+            "greetings generated · evening · applemusic · 3 of 3 lines passed",
+            "greetings next day skipped: today's budget is spent or the model asked to wait · evening · applemusic",
+            "greetings next day generated · evening · applemusic · 3 of 3 lines passed",
+            "greetings next day skipped: already written · evening · applemusic",
+        ])
+    }
+
+    func testSongsLeaveTheLastAnswersOfTheDayToTheGreetings() {
+        var b = LyricHighlightBudget()
+        for _ in 0..<LyricHighlightBudget.lyricsDailyLimit {
+            XCTAssertTrue(b.allowsLyrics(now: 0, today: 7))
+            b = b.afterSuccess(today: 7)
+        }
+        XCTAssertFalse(b.allowsLyrics(now: 0, today: 7))
+        XCTAssertTrue(b.allows(now: 0, today: 7))
     }
 
     /// The timeout wins over a model that never answers, and the work is cancelled.

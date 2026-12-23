@@ -1,11 +1,13 @@
 /* Page: Library (ui/library/LibraryScreen) + its search surface + the Expanded list-detail.
-   All (no chip) = artists, albums and playlists mixed, sorted Recents. Compact 3 columns; Medium adaptive ≥ 96
+   Inbox = the scrapbook of songs and pictures (components/inbox). All (no chip) = artists, albums and playlists mixed, sorted Recents. Compact 3 columns; Medium adaptive ≥ 96
    (6 columns at 800); Expanded 11 columns. With an album open on Expanded the shell column is 600 (Medium header,
    5 columns), the 24 gutter holds the drag handle, the album fills 656 in the Medium album layout.
    Search (long-press Library or the pill): full-screen M3 search, type chips All · Songs · Albums · Memories ·
    Artists (Subsonic: no scope pair, no Playlists), the "All" page laid out as Jump Back In tiles. */
 const LIB_CTL = [
-  { key: 'view', label: 'View', options: [['all', 'All'], ['playlists', 'Playlists'], ['artists', 'Artists'], ['albums', 'Albums'], ['songs', 'Songs'], ['favorites', 'Favorites']], def: 'all' },
+  { key: 'view', label: 'View', options: [['all', 'All'], ['inbox', 'Inbox'], ['playlists', 'Playlists'], ['artists', 'Artists'], ['albums', 'Albums'], ['songs', 'Songs'], ['favorites', 'Favorites']], def: 'all' },
+  { key: 'layout', label: 'Layout', options: [['grid', 'Grid'], ['list', 'List']], def: 'grid' },
+  { key: 'ver', label: 'Version', options: [['now', 'Now'], ['52', 'Before 0.6.5 (53)'], ['51', 'Before 0.6.5 (52)'], ['50', 'Before 0.6.5 (51)'], ['49', 'Before 0.6.5 (50)'], ['47', 'Before 0.6.5 (48)']], def: 'now' },
   { key: 'sort', label: 'Sort menu', options: [['closed', 'Closed'], ['open', 'Open']], def: 'closed' },
   { key: 'scroller', label: 'Fast scroller', options: [['off', 'Hidden'], ['rest', 'Shown'], ['held', 'Dragging']], def: 'off' },
   { key: 'search', label: 'Search', options: [['off', 'Off'], ['on', '"Harbor"']], def: 'off' },
@@ -17,25 +19,27 @@ const LIB_SONGS = [['Night Ferry', 'Kiri Ono', 'Harbor Lights', 'harbor', '3:31'
   ['Midnight Radio', 'Sora Hayama', '午後のソーダ', 'soda', '3:58'], ['Slow Dance in a Fast Car', 'The Meridians', 'Velvet Hours', 'slow', '3:27']];
 function libCols(size, W) { return size.cls === 'compact' ? 3 : Math.max(3, Math.floor((W - 64 + 12) / (96 + 12))); }
 function libView(st, size, W) {
-  const cols = libCols(size, W), v = st.view;
+  const cols = libCols(size, W), v = st.view, ver = libVer(st), list = st.layout === 'list', tri = ver >= 48;
   const pick = (kind) => LIB_ALL.filter((x) => x.kind === kind);
-  if (v === 'songs') return LIB_SONGS.map((s, i) => libSongRow(s, { cur: i === 0, note: i === 2 || i === 3 })).join('');
-  if (v === 'playlists') {
-    const meta = { rain: '24 tracks  1 h 22 min', focus: '41 tracks  2 h 48 min', late: '32 tracks  1 h 57 min', sunday: '18 tracks  58 min', harbor: '27 tracks  1 h 41 min' };
-    return libSort('Recents', st.sort === 'open') + pick('playlist').map((p) => `<div class="ls">${cover(p.k, 'ls-cv')}<span class="col"><span class="ls-t"><span class="ell">${p.t}</span></span><span class="ls-m">demo<span>${meta[p.k]}</span></span></span></div>`).join('');
+  const page = (items) => libSort(st.sort === 'open', list) + (ver < 50 && v === 'albums' ? libSubRow(v) : '') + (list ? `<div class="lrows">${items.map((it) => libRow(it, ver)).join('')}</div>` : libGrid(items, cols, ver));
+  if (v === 'playlists' && CAT.real) return page(realPlaylists());
+  if (v === 'songs') {
+    // the real catalogue has lengths for one album only, so its songs show in the grid, which has none
+    const songs = CAT.real ? [CAT.slowtide, ...Object.values(CAT).filter((x) => x.kind === 'song' && x !== CAT.slowtide)] : LIB_SONGS.map(([t, s, , k]) => ({ t, s, k, kind: 'song' }));
+    if (!list || CAT.real) return page(songs.map((x, i) => (i ? x : { ...x, cur: true, playing: tri })));
+    return libSort(st.sort === 'open', true) + LIB_SONGS.map((s, i) => libSongRow(s, { cur: i === 0, note: i === 2 || i === 3, tri })).join('');
   }
   if (v === 'favorites') {
-    const art = [CAT.meridians, CAT.kiri].map((a, i) => `<div class="ls">${cover(a.k, 'ls-cv round')}<span class="col"><span class="ls-t">${a.t}</span></span><span class="lib-mpill">${['3 albums', '4 albums'][i]}</span></div>`).join('');
-    return `<div class="lib-sec">Artists</div>${art}<div class="lib-sec">Albums</div>${[CAT.glassAlbum, CAT.harbor].map((a) => `<div class="ls">${cover(a.k, 'ls-cv')}<span class="col"><span class="ls-t">${a.t}</span><span class="ls-m">${a.s}</span></span></div>`).join('')}<div class="lib-sec">Songs</div>${LIB_SONGS.slice(2, 6).map((s) => libSongRow(s)).join('')}`;
+    const art = [CAT.meridians, CAT.kiri].map((a, i) => `<div class="ls">${backdrop(a, 56)}<span class="col"><span class="ls-t">${a.t}</span></span><span class="lib-mpill">${['3 albums', '4 albums'][i]}</span></div>`).join('');
+    return `<div class="lib-sec">Artists</div>${art}<div class="lib-sec">Albums</div>${[CAT.glassAlbum, CAT.harbor].map(libRow).join('')}<div class="lib-sec">Songs</div>${LIB_SONGS.slice(2, 6).map((s) => libSongRow(s)).join('')}`;
   }
-  const items = v === 'artists' ? pick('artist').map((a, i) => ({ ...a, sub: `${[3, 5, 2, 3, 2][i]} albums` })) : v === 'albums' ? pick('album') : LIB_ALL;
-  const grid = v === 'artists' ? `<div class="lgrid" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${items.map((a) => libTile(a).replace('</div>', `<span class="lt-s">${a.sub}</span></div>`)).join('')}</div>` : libGrid(items, cols);
-  return libSort(v === 'artists' ? 'Recents' : 'Recents', st.sort === 'open') + grid;
+  return page(v === 'all' ? LIB_ALL.filter((x) => x.kind !== 'none') : pick(v.slice(0, -1)));
 }
 function libScreen(st, size, W, cls) {
   const sc = st.scroller !== 'off' && ['all', 'artists', 'albums'].includes(st.view) ? fastScroller(st.scroller === 'held', cls === 'compact' ? 330 : 300) : '';
-  const fab = st.view === 'playlists' ? `<div class="lib-fab">${ic('add', 24)}New playlist</div>` : '';
-  return `<div class="lib">${libHeader(cls, st.view)}<div class="lib-body">${libView(st, size, W)}</div>${sc}${fab}</div>`;
+  const [inbox, add] = st.view === 'inbox' ? inboxPane(libVer(st), cls !== 'compact') : [];
+  const fab = st.view === 'playlists' ? `<div class="lib-fab">${ic('add', 24)}${loc('New playlist', '新建播放列表')}</div>` : add || '';
+  return `<div class="lib">${libHeader(cls, st.view, libVer(st))}<div class="lib-body ${inbox ? 'ibx' : ''}">${inbox || libView(st, size, W)}</div>${sc}${fab}</div>`;
 }
 /** The search surface for "Harbor": best match, then sections as Jump Back In tiles (1×1 / 1×2 memory cards). */
 function libSearch(size) {
@@ -55,6 +59,6 @@ function renderLib(st, size) {
     return `${paneSplit(libScreen(st, size, 600, 'medium'), albumPane('harbor', { W: 656 }))}${barDissolve(size)}${detailBar(size, { mode: 'shell', playing: { k: NOW_PLAYING.k, s: NOW_PLAYING.s }, title: NOW_PLAYING.t })}`;
   }
   if (open) return `${albumPane('harbor', { W: size.w })}${barDissolve(size)}${detailBar(size, { playing: { k: NOW_PLAYING.k, s: NOW_PLAYING.s }, title: NOW_PLAYING.t })}`;
-  return `${libScreen(st, size, size.w, size.cls)}${barDissolve(size)}${bottomBar({ size, active: 'library', playing: CAT.yehang, title: '灯塔' })}`;
+  return `${libScreen(st, size, size.w, size.cls)}${barDissolve(size)}${bottomBar({ size, active: 'library', ...(CAT.real ? { playing: CAT.slowtide, title: CAT.slowtide.t } : { playing: CAT.yehang, title: '灯塔' }) })}`;
 }
-Proto.init({ title: 'Library', controls: LIB_CTL, scheme: (st) => (st.detail !== 'none' ? 'harbor' : 'yehang'), render: renderLib });
+Proto.init({ title: 'Library', controls: LIB_CTL, scheme: (st) => (st.detail !== 'none' ? 'harbor' : CAT.real ? 'weyes' : 'yehang'), render: renderLib, shelves: true, after: (dev, st) => { dev.dataset.names = longNames(libVer(st)); libSettleChips(dev); } });

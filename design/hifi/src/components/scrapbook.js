@@ -63,18 +63,20 @@ function scrapbookCreditsLine(sb) {
   if (!sb.credits || !sb.credits.length) return '';
   return `<p class="sb-cred">${sb.credits.map(([enL, zhL, enV, zhV]) => `${loc(enL, zhL)}\u00a0${loc(enV, zhV)}`).join('\u00a0· ')}</p>`;
 }
-function scrapbookAboutCard(sb, album) {
+/** Share as image (0.6.5 (50), AlbumShareGlyph): on the About card's header end and at the review's foot. */
+const shareGlyph = () => `<span class="sb-sh">${ic('share', 16)}</span>`;
+function scrapbookAboutCard(sb, album, share) {
   if (!sb.about) return '';
   const text = Array.isArray(sb.about) ? loc(sb.about[0], sb.about[1]) : sb.about;
-  return `<div class="sb-about" style="${tilt(album + 'ab', 1)}"><div class="sb-about-h">${ic('sparkle', 14)}<span>${loc('About', '关于')}</span></div><p>${text}</p><b>${loc('Read all', '阅读全部')}</b></div>`;
+  return `<div class="sb-about" style="${tilt(album + 'ab', 1)}"><div class="sb-about-h">${ic('sparkle', 14)}<span>${loc('About', '关于')}</span></div><p>${text}</p><b>${loc('Read all', '阅读全部')}</b>${share ? shareGlyph() : ''}</div>`;
 }
 /** The whole page. wide = ≥ 600 (2 lanes, 184 cover, 72 emblem). editing = the sticky editor open. */
-function scrapbook(key, { wide = false, editing = false, popup = '', about = true } = {}) {
+function scrapbook(key, { wide = false, editing = false, popup = '', about = true, share = true } = {}) {
   const al = ALBUMS[key], sb = SCRAP[key], cv = wide ? 184 : 148, em = wide ? 72 : 64;
-  const rev = al.review ? `<div class="rclip" style="${tilt(key + 'r', 1)}"><p>${al.review[0]}</p><small>${al.review[1]}</small></div>` : `<button class="rpen" aria-label="Write a comment">${ic('edit', 20)}</button>`;
+  const rev = al.review ? `<div class="rclip ${share ? 'sh' : ''}" style="${tilt(key + 'r', 1)}"><p>${al.review[0]}</p><small>${al.review[1]}</small>${share ? shareGlyph() : ''}</div>` : `<button class="rpen" aria-label="Write a comment">${ic('edit', 20)}</button>`;
   const pile = `<div class="pile">${editing ? stickyEditor(key, { popup }) : dashedSticky()}${sb.stickies.map((s, i) => sticky(s, i, key)).join('')}</div>`;
   const cred = about ? scrapbookCreditsLine(sb) : '';
-  const aboutEl = about ? scrapbookAboutCard(sb, key) : '';
+  const aboutEl = about ? scrapbookAboutCard(sb, key, share) : '';
   const open = `<div class="sb-open ${wide ? 'wide' : ''}"><div class="sb-cv" style="--sbc:${cv}px;--em:${em}px"><span class="sb-cvt" style="${tilt(key + 'c', 3)}">${cover(al.a.k)}</span><span class="sb-em">${albumEmblem(al, em)}</span></div>` +
     `<div class="sb-side">${cred}${rev}${wide ? pile : ''}</div>${wide ? '' : pile}</div>${aboutEl}`;
   const clusters = sb.clusters.map((c, i) => `<div class="cl ${i % 2 ? 'flip' : ''}">${ticket(c, key)}${noteClip(c, key)}</div>`);

@@ -55,7 +55,7 @@ class AuroraPreviewActivity : ComponentActivity() {
                                     pulseTrigger = null,
                                     isPlaying = false,
                                     pressActive = false,
-                                    gatherFocalRoot = null,
+                                    gatherFocalRoot = { null },
                                     burstFocalRoot = null,
                                 ),
                             contentAlignment = Alignment.Center,

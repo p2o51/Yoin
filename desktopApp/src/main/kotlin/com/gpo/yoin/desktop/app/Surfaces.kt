@@ -135,6 +135,8 @@ data class ConfirmSpec(
     val objectTitle: String? = null,
     val objectSubtitle: String? = null,
     val objectCover: String? = null,
+    /** A playlist's name, for its letter cover when it has no artwork (LetterCover.kt). */
+    val objectLetterName: String? = null,
     val onConfirm: () -> Unit,
 )
 

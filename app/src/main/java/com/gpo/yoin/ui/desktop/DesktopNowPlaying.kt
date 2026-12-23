@@ -107,8 +107,8 @@ internal fun DesktopNowPlayingPanel(
         ) {
             StageTabs(
                 selected = page,
-                detailProgress = 0f,
-                height = 48.dp,
+                detailProgress = { 0f },
+                height = { 48.dp },
                 onSelect = onPageChange,
                 textOnly = true,
                 modifier = Modifier.weight(1f),
@@ -258,7 +258,7 @@ internal fun DesktopFocus(
                 pulseTrigger = null,
                 isPlaying = state?.isPlaying == true,
                 pressActive = false,
-                gatherFocalRoot = null,
+                gatherFocalRoot = { null },
                 burstFocalRoot = null,
                 coverField = LocalCoverField.current,
                 focusProgress = { 1f },

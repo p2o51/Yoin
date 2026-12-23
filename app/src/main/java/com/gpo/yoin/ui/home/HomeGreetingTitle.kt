@@ -286,7 +286,7 @@ internal fun rememberHomeGreeting(): HomeGreeting {
     val override = LocalHomeGreetingOverride.current
     val text = if (override != null) {
         override
-    } else if (greetingsEnabled && !cachedGreetings.isNullOrEmpty()) {
+    } else if (greetingsEnabled && cachedGreetings != null) {
         container.homeGreetingStore.cachedFor(
             slot = dayPart.toGreetingSlot(),
             profileId = activeProfileId,

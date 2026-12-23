@@ -42,9 +42,10 @@ struct StoredHomeGreetings: Codable, Equatable, Sendable {
 
 /// Today's three on-device greetings for Home's header, per account (Android HomeGreetingStore): generated
 /// once a day in one call while Yoin is open, so the header shows its line at once on the next launch with no
-/// model wait. The rules (slots, when to generate, the upcoming-slot merge, the 7-day phrase history, the
-/// prompt and the validator) are `:shared`'s `YoinOnDeviceAi`, the same as Android's; this keeps them in
-/// UserDefaults. Anything missing, stale or in another language leaves Home on its static greeting.
+/// model wait. An evening visit also writes the next day's (YOI-156), kept beside today's and used once that day
+/// is today, so its first opening already has a line. The rules (slots, when to generate, the upcoming-slot merge,
+/// the 7-day phrase history, the prompt and the validator) are `:shared`'s `YoinOnDeviceAi`, the same as Android's;
+/// this keeps them in UserDefaults. Anything missing, stale or in another language leaves Home on its static greeting.
 @MainActor
 @Observable
 final class HomeGreetingStore {
@@ -55,13 +56,18 @@ final class HomeGreetingStore {
 
     /// Every account's cached day, by profile id.
     private(set) var greetings: [String: StoredHomeGreetings]
+    /// The sets written the evening before, by profile id; each counts only on its own day (shared setFor).
+    private(set) var ahead: [String: StoredHomeGreetings]
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let timeZone: () -> TimeZone
     @ObservationIgnored private let language: () -> String
 
     private static let greetingsKey = "onDeviceHomeGreetings"
+    private static let aheadKey = "onDeviceHomeGreetingsNextDay"
+    private static let nextTriesKey = "onDeviceHomeGreetingsNextDayMisses"
     private static let attemptsKey = "onDeviceHomeGreetingsAttempted"
+    private static let missesKey = "onDeviceHomeGreetingsMisses"
     private static func historyKey(_ lang: String) -> String { "onDeviceHomeGreetingsHistory_\(lang)" }
 
     private var ai: YoinOnDeviceAi { .shared }
@@ -72,8 +78,17 @@ final class HomeGreetingStore {
         self.now = now
         self.timeZone = timeZone
         self.language = language
-        greetings = defaults.data(forKey: Self.greetingsKey)
-            .flatMap { try? JSONDecoder().decode([String: StoredHomeGreetings].self, from: $0) } ?? [:]
+        func stored(_ key: String) -> [String: StoredHomeGreetings] {
+            defaults.data(forKey: key)
+                .flatMap { try? JSONDecoder().decode([String: StoredHomeGreetings].self, from: $0) } ?? [:]
+        }
+        greetings = stored(Self.greetingsKey)
+        ahead = stored(Self.aheadKey)
+    }
+
+    /// What [profileId] holds for [day]: written that day, or the evening before.
+    private func setFor(_ profileId: String, day: Int64, lang: String) -> DailyHomeGreetings? {
+        ai.setFor(cached: greetings[profileId]?.kotlin, ahead: ahead[profileId]?.kotlin, day: day, lang: lang)
     }
 
     /// The prompt language now ("zh" / "en").
@@ -95,87 +110,178 @@ final class HomeGreetingStore {
     /// Home's line at [date] for [profileId], or nil for the static greeting. At noon (11–13) an afternoon line
     /// that says "afternoon" / 下午 waits (Android cachedFor's isNoon).
     func text(at date: Date, profileId: String?) -> String? {
-        guard let cached = greetings[profileId ?? ""] else { return nil }
-        let h = hour(date)
-        return ai.cachedText(cached: cached.kotlin, slot: ai.slotAtHour(hour: Int32(h)), today: today(date), lang: lang,
+        let h = hour(date), today = today(date), lang = lang
+        guard let cached = setFor(profileId ?? "", day: today, lang: lang) else { return nil }
+        return ai.cachedText(cached: cached, slot: ai.slotAtHour(hour: Int32(h)), today: today, lang: lang,
                              isNoon: ai.isNoonHour(hour: Int32(h)))
     }
 
-    /// Whether a visit should look at [profileId]'s greetings (nothing today yet, or an upcoming slot may refresh).
+    /// Whether a visit should look at [profileId]'s greetings (a line is missing and may be asked for, or an
+    /// upcoming slot may refresh).
     func needsGeneration(profileId: String) -> Bool {
-        ai.needsGeneration(cached: greetings[profileId]?.kotlin, today: today(), lang: lang,
-                           currentSlot: ai.slotAtHour(hour: Int32(hour())), lastAttempt: attempt(profileId))
+        ai.needsAsk(cached: setFor(profileId, day: today(), lang: lang), today: today(), lang: lang,
+                    currentSlot: ai.slotAtHour(hour: Int32(hour())), lastAttempt: attempt(profileId),
+                    misses: misses(profileId))
+    }
+
+    /// For the diagnostics log: how many of the last answer's 3 lines passed the checks, nil without an answer.
+    @ObservationIgnored private(set) var lastPassed: Int?
+
+    /// The time of day Home shows now.
+    func slotNow() -> HomeGreetingSlot { ai.slotAtHour(hour: Int32(hour())) }
+
+    /// Why a visit has nothing to ask for [profileId] (shared HomeGreetingSchedule.idleReason).
+    func idleReason(profileId: String) -> String {
+        ai.greetingIdleReason(cached: setFor(profileId, day: today(), lang: lang), today: today(), lang: lang,
+                              currentSlot: slotNow())
+    }
+
+    /// True in the evening, when a visit also writes the next day's lines.
+    func writesNextDay() -> Bool { ai.nextDayAt(today: today(), hour: Int32(hour())) != nil }
+
+    /// Why a visit doesn't ask for [profileId]'s next day, or nil to ask (shared nextDaySkip).
+    func nextDaySkip(profileId: String) -> String? {
+        ai.nextDaySkip(cached: greetings[profileId]?.kotlin, ahead: ahead[profileId]?.kotlin, today: today(), lang: lang,
+                       misses: misses(profileId), nextTries: value(Self.nextTriesKey, profileId))
     }
 
     /// Generates (or refreshes the upcoming slots of) today's greetings from [cues], asking [model] at most once.
     func generateIfNeeded(profileId: String, cues: HomeGreetingPrompt.SlotCues,
                           model: any OnDeviceTextModel) async -> Outcome {
+        lastPassed = nil
         let date = now()
         let today = today(date)
         let lang = lang
         let slot = ai.slotAtHour(hour: Int32(hour(date)))
-        let cached = greetings[profileId]?.kotlin
+        let existing = setFor(profileId, day: today, lang: lang)
         let fp = cues.fingerprint()
-        guard ai.shouldGenerate(cached: cached, today: today, lang: lang, currentSlot: slot, cuesFingerprint: fp,
-                                lastAttempt: attempt(profileId)) else { return .alreadyReady }
+        let misses = misses(profileId)
+        guard ai.shouldAsk(cached: existing, today: today, lang: lang, currentSlot: slot, cuesFingerprint: fp,
+                           lastAttempt: attempt(profileId), misses: misses) else { return .alreadyReady }
         let avoid = ai.recentHistory(raw: defaults.string(forKey: Self.historyKey(lang)) ?? "", today: today)
+        let candidate: DailyHomeGreetings?
+        switch await ask(model, profileId: profileId, day: today, lang: lang, cues: cues, avoid: avoid) {
+        case .refused(let outcome): return outcome
+        case .answered(let lines): candidate = lines
+        }
+
+        setValue(ai.attemptValue(day: today, lang: lang, cuesFingerprint: fp), Self.attemptsKey, profileId)
+
+        // The slot on screen as the answer lands: the hour may have turned while the model wrote.
+        let slotNow = slotNow()
+        // Lines already there for past slots and the one on screen stay; upcoming ones refresh, missing ones fill.
+        let stored = candidate.map { ai.merged(existing: existing, fresh: $0, currentSlot: slotNow, cuesFingerprint: fp) }
+        setValue(ai.missesAfter(misses: misses, stored: stored ?? existing, today: today, lang: lang,
+                                currentSlot: slotNow), Self.missesKey, profileId)
+        guard let stored else { return .unusable }
+
+        let merged = StoredHomeGreetings(stored)
+        save(merged)
+        record(merged, lang: lang)
+        return .generated
+    }
+
+    /// Writes tomorrow's three lines, in the evening and once today's own are settled (else .alreadyReady, asking
+    /// nothing): tomorrow's weekday, [cues] read as they will stand by then, and nothing today's lines already say
+    /// (Android generateNextDay).
+    func generateNextDay(profileId: String, cues: HomeGreetingPrompt.SlotCues,
+                         model: any OnDeviceTextModel) async -> Outcome {
+        lastPassed = nil
+        let date = now()
+        let today = today(date)
+        let lang = lang
+        guard let nextDay = ai.nextDayAt(today: today, hour: Int32(hour(date)))?.int64Value,
+              nextDaySkip(profileId: profileId) == nil else { return .alreadyReady }
+        let avoid = ai.nextDayAvoid(raw: defaults.string(forKey: Self.historyKey(lang)) ?? "", today: today)
+        switch await ask(model, profileId: profileId, day: nextDay, lang: lang, cues: ai.nextDayCues(cues: cues),
+                         avoid: avoid) {
+        case .refused(let outcome): return outcome
+        case .answered(nil):
+            setValue(ai.missesAfterNextDay(misses: misses(profileId), today: today, lang: lang), Self.missesKey, profileId)
+            setValue(ai.nextTriesAfter(nextTries: value(Self.nextTriesKey, profileId), nextDay: nextDay, lang: lang),
+                     Self.nextTriesKey, profileId)
+            return .unusable
+        case .answered(let lines?):
+            let set = StoredHomeGreetings(lines)
+            ahead[profileId] = set
+            if let data = try? JSONEncoder().encode(ahead) { defaults.set(data, forKey: Self.aheadKey) }
+            record(set, lang: lang)
+            return .generated
+        }
+    }
+
+    /// What the model said: it didn't answer, or its lines (nil when they weren't usable).
+    private enum Answer { case refused(Outcome), answered(DailyHomeGreetings?) }
+
+    /// One ask for the lines of [day] (its weekday and month go with it), checked.
+    private func ask(_ model: any OnDeviceTextModel, profileId: String, day: Int64, lang: String,
+                     cues: HomeGreetingPrompt.SlotCues, avoid: [String]) async -> Answer {
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = timeZone()
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let date = Date(timeIntervalSince1970: Double(day) * 86_400)
         // ISO weekday (Monday = 1) from the Gregorian one (Sunday = 1).
         let weekday = (cal.component(.weekday, from: date) + 5) % 7 + 1
         let month = cal.component(.month, from: date)
 
-        let candidate: DailyHomeGreetings?
         switch await model.greetings(
-            instructions: ai.greetingInstructions(hasAnyCue: cues.hasAny(), localeTag: lang),
+            instructions: ai.greetingInstructionsFor(cues: cues, localeTag: lang),
             prompt: ai.greetingUserPrompt(cues: cues, dayOfWeek: Int32(weekday), month: Int32(month), localeTag: lang,
                                           avoidRecent: avoid),
             temperature: Double(ai.greetingTemperature), maxTokens: Int(ai.greetingMaxOutputTokens)) {
         case .value(let slots):
-            candidate = ai.validateGreetings(morning: slots.morning, afternoon: slots.afternoon, evening: slots.evening,
-                                             day: today, localeTag: lang, profileId: profileId, cues: cues,
-                                             avoidRecent: avoid)
+            lastPassed = Int(ai.passedGreetings(morning: slots.morning, afternoon: slots.afternoon, evening: slots.evening,
+                                                localeTag: lang, cues: cues, avoidRecent: avoid))
+            return .answered(ai.validateGreetings(morning: slots.morning, afternoon: slots.afternoon,
+                                                  evening: slots.evening, day: day, localeTag: lang,
+                                                  profileId: profileId, cues: cues, avoidRecent: avoid))
         case .unsupported:
             let prompt = ai.greetingPlainPrompt(cues: cues, dayOfWeek: Int32(weekday), month: Int32(month),
                                                 localeTag: lang, avoidRecent: avoid)
             switch await model.text(prompt, temperature: Double(ai.greetingTemperature),
                                     maxTokens: Int(ai.greetingMaxOutputTokens)) {
             case .text(let answer):
-                candidate = ai.parseGreetings(answer: answer, day: today, localeTag: lang, profileId: profileId,
-                                              cues: cues, avoidRecent: avoid)
-            case .busy: return .busy
-            case .failed: return .failed
+                lastPassed = Int(ai.passedInAnswer(answer: answer, localeTag: lang, cues: cues, avoidRecent: avoid))
+                return .answered(ai.parseGreetings(answer: answer, day: day, localeTag: lang, profileId: profileId,
+                                                   cues: cues, avoidRecent: avoid))
+            case .busy: return .refused(.busy)
+            case .failed: return .refused(.failed)
             }
-        case .busy: return .busy
-        case .failed: return .failed
+        case .busy: return .refused(.busy)
+        case .failed: return .refused(.failed)
         }
+    }
 
-        var attempts = defaults.dictionary(forKey: Self.attemptsKey) as? [String: String] ?? [:]
-        attempts[profileId] = ai.attemptValue(day: today, lang: lang, cuesFingerprint: fp)
-        defaults.set(attempts, forKey: Self.attemptsKey)
-        guard let candidate else { return .unusable }
-
-        // The slot on screen and the ones before it never change under the listener; only the upcoming ones do.
-        let merged = StoredHomeGreetings(ai.merged(existing: ai.todays(cached: cached, today: today, lang: lang),
-                                                   fresh: candidate, currentSlot: slot, cuesFingerprint: fp))
-        save(merged)
-        if let history = ai.recordHistory(raw: defaults.string(forKey: Self.historyKey(lang)) ?? "", today: today,
-                                          phrases: [merged.morning, merged.afternoon, merged.evening].compactMap { $0 }) {
+    private func record(_ g: StoredHomeGreetings, lang: String) {
+        if let history = ai.recordHistory(raw: defaults.string(forKey: Self.historyKey(lang)) ?? "", today: g.day,
+                                          phrases: [g.morning, g.afternoon, g.evening].compactMap { $0 }) {
             defaults.set(history, forKey: Self.historyKey(lang))
         }
-        return .generated
     }
 
     /// Clears every cached greeting and the phrase history (tests, data reset).
     func clear() {
         greetings = [:]
+        ahead = [:]
         defaults.removeObject(forKey: Self.greetingsKey)
+        defaults.removeObject(forKey: Self.aheadKey)
+        defaults.removeObject(forKey: Self.nextTriesKey)
         defaults.removeObject(forKey: Self.attemptsKey)
+        defaults.removeObject(forKey: Self.missesKey)
         for l in ["en", "zh"] { defaults.removeObject(forKey: Self.historyKey(l)) }
     }
 
-    private func attempt(_ profileId: String) -> String? {
-        (defaults.dictionary(forKey: Self.attemptsKey) as? [String: String])?[profileId]
+    private func attempt(_ profileId: String) -> String? { value(Self.attemptsKey, profileId) }
+
+    private func misses(_ profileId: String) -> String? { value(Self.missesKey, profileId) }
+
+    private func value(_ key: String, _ profileId: String) -> String? {
+        (defaults.dictionary(forKey: key) as? [String: String])?[profileId]
+    }
+
+    private func setValue(_ value: String?, _ key: String, _ profileId: String) {
+        var all = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+        all[profileId] = value
+        defaults.set(all, forKey: key)
     }
 
     private func save(_ g: StoredHomeGreetings) {

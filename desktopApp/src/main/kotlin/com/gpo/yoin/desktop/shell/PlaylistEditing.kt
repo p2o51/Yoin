@@ -44,6 +44,7 @@ import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.playlist_rename_confirm
 import com.gpo.yoin.desktop.res.playlist_rename_title
+import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
@@ -96,7 +97,10 @@ fun RenamePlaylistPopover(app: YoinApp, p: Popover.RenamePlaylist, anchor: Rect,
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CoverImage(p.playlist.coverUrl, Modifier.size(40.dp), YoinArtworkShapes.Thumb, requestSize = 80.dp)
+                CoverImage(
+                    p.playlist.coverUrl, Modifier.size(40.dp), YoinArtworkShapes.Thumb, requestSize = 80.dp, fallbackIcon = YoinSymbols.Playlist,
+                    letterName = original,
+                )
                 Column(Modifier.padding(start = 12.dp).weight(1f)) {
                     Text(stringResource(Res.string.playlist_rename_title), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = c.onSurface)
                     Text(original, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

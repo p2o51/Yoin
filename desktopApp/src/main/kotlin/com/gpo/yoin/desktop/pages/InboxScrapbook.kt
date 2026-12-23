@@ -393,7 +393,7 @@ internal fun InboxSongSticker(app: YoinApp, e: InboxEntryRecord, lean: ScrapLean
                 Modifier.fillMaxWidth(0.86f).aspectRatio(1f).testTag(InboxTags.expand(e.id))
                     .desktopClickable(indication = null, onClickLabel = title, onClick = onOpen),
             ) {
-                BackdropArtwork(inboxCover(app, e), kindOf(e), size = maxWidth)
+                BackdropArtwork(inboxCover(app, e), kindOf(e), size = maxWidth, letterName = inboxLetterName(e))
             }
             Spacer(Modifier.height(6.dp))
             Column(
