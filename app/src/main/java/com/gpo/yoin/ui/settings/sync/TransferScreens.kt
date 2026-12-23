@@ -80,6 +80,7 @@ import com.gpo.yoin.ui.settings.settingsSegmentShape
 import com.gpo.yoin.ui.settings.tone
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.tips.demoTarget
 
 /** What the flow's pages call back into ([TransferViewModel]). */
 data class TransferActions(
@@ -323,7 +324,12 @@ private fun SourceStep(state: TransferUiState, actions: TransferActions) {
     SettingsGroup(title = stringResource(R.string.settings_xfer_source_group)) {
         state.sources.forEach { account ->
             item(key = account.key, paintsOwnSegment = true) {
-                AccountPick(account = account, selected = state.sourceKey == account.key, onClick = { actions.pickSource(account.key) })
+                AccountPick(
+                    account = account,
+                    selected = state.sourceKey == account.key,
+                    onClick = { actions.pickSource(account.key) },
+                    modifier = Modifier.demoTarget("xferSource-${account.key}"),
+                )
             }
         }
     }
@@ -365,6 +371,7 @@ private fun TargetStep(state: TransferUiState, actions: TransferActions) {
                             account = account,
                             selected = state.targetKey == account.key,
                             onClick = { actions.pickTarget(account.key) },
+                            modifier = Modifier.demoTarget("xferTarget-${account.key}"),
                             badge = transferKindOf(source.account, account.account),
                         )
                     }
@@ -386,7 +393,13 @@ private fun TargetStep(state: TransferUiState, actions: TransferActions) {
 
 /** A radio row for an account: glyph, name (仅在云端), service line, counts, and the pair's badge. */
 @Composable
-private fun AccountPick(account: TransferAccountUi, selected: Boolean, onClick: () -> Unit, badge: TransferKind? = null) {
+private fun AccountPick(
+    account: TransferAccountUi,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badge: TransferKind? = null,
+) {
     val haptics = rememberYoinHaptics()
     val container by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.secondaryContainer else com.gpo.yoin.ui.settings.settingsSurfaces().row,
@@ -400,7 +413,7 @@ private fun AccountPick(account: TransferAccountUi, selected: Boolean, onClick: 
         },
         shape = com.gpo.yoin.ui.settings.LocalSettingsRowShape.current,
         color = container,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .semantics { role = Role.RadioButton }
             .handPointer(),

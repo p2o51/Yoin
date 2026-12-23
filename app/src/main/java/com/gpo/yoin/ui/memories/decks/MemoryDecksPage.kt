@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +86,8 @@ internal fun MemoryDecksPage(
     focusKey: String? = null,
     /** The status bar's height: the page lays out under it; an open deck's fill runs up behind it. */
     topInset: Dp = 0.dp,
+    /** The tips' demo plays the page's gestures through it; null in the app. */
+    hands: MemoryDecksHands? = null,
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -206,8 +209,8 @@ internal fun MemoryDecksPage(
 
         val n = open?.let { all.getOrNull(it)?.cards?.size } ?: 0
         val haptics = rememberYoinHaptics()
-        val streamDrag = rememberDraggableState { delta ->
-            if (busy) return@rememberDraggableState
+        fun dragStream(delta: Float, buzz: Boolean = true) {
+            if (busy) return
             val wasArmed = pull >= CollapseAt.value
             // finger up (delta < 0) moves the stream forward
             val forward = -delta
@@ -222,34 +225,41 @@ internal fun MemoryDecksPage(
                 position = next.coerceIn(-0.18f, (n - 1).toFloat())
             }
             // the arm point, felt: the app's threshold haptic on the way past it, a light tick taking it back
+            if (!buzz) return
             val armed = pull >= CollapseAt.value
             if (armed && !wasArmed) haptics.performThreshold()
             if (!armed && wasArmed) haptics.performLightTick()
         }
+
+        fun startStreamDrag() {
+            settle?.cancel()
+            dragFrom = position.roundToInt().toFloat()
+        }
+
+        fun endStreamDrag(velocity: Float) {
+            if (busy) return
+            if (pull >= CollapseAt.value) {
+                fold(upward = -velocity / pxPerDp)
+                return
+            }
+            // one card at a time, like a pager: a flick moves one on, a slow drag goes to the nearest
+            val flick = 360f * pxPerDp // px/s
+            val target = when {
+                -velocity > flick -> dragFrom + 1f
+                -velocity < -flick -> dragFrom - 1f
+                else -> position.roundToInt().toFloat()
+            }.coerceIn(maxOf(0f, dragFrom - 1f), minOf((n - 1).toFloat(), dragFrom + 1f))
+            settleTo(target, velocity = -velocity / step)
+        }
+
+        val streamDrag = rememberDraggableState { delta -> dragStream(delta) }
         val streamModifier = Modifier
             .draggable(
                 state = streamDrag,
                 orientation = Orientation.Vertical,
                 enabled = open != null && !closing,
-                onDragStarted = {
-                    settle?.cancel()
-                    dragFrom = position.roundToInt().toFloat()
-                },
-                onDragStopped = { velocity ->
-                    if (busy) return@draggable
-                    if (pull >= CollapseAt.value) {
-                        fold(upward = -velocity / pxPerDp)
-                        return@draggable
-                    }
-                    // one card at a time, like a pager: a flick moves one on, a slow drag goes to the nearest
-                    val flick = 360f * pxPerDp // px/s
-                    val target = when {
-                        -velocity > flick -> dragFrom + 1f
-                        -velocity < -flick -> dragFrom - 1f
-                        else -> position.roundToInt().toFloat()
-                    }.coerceIn(maxOf(0f, dragFrom - 1f), minOf((n - 1).toFloat(), dragFrom + 1f))
-                    settleTo(target, velocity = -velocity / step)
-                },
+                onDragStarted = { startStreamDrag() },
+                onDragStopped = { velocity -> endStreamDrag(velocity) },
             )
             .pointerInput(open, l) {
                 detectTapGestures { at ->
@@ -301,6 +311,16 @@ internal fun MemoryDecksPage(
                 )
             }
 
+        if (hands != null) {
+            SideEffect {
+                hands.press = { index -> pressed = index }
+                hands.tapDeck = { index -> openMonth(index) }
+                hands.startDrag = { startStreamDrag() }
+                hands.dragBy = { delta -> dragStream(delta, buzz = false) }
+                hands.endDrag = { velocity -> endStreamDrag(velocity) }
+            }
+        }
+
         val motion = MemoryDeckMotion(t = t, position = position, pull = pull.dp, closing = closing, back = backShrink.value)
         val actions = remember(all, onBack, onOpenCard) {
             MemoryDecksActions(
@@ -334,6 +354,18 @@ internal fun MemoryDecksPage(
             )
         }
     }
+}
+
+/**
+ * The page's own gestures without a finger, for the tips' demo: what a press, a tap on a deck and a vertical drag
+ * through the open one do (px down the screen, px/s). The page fills them in; the app passes none.
+ */
+internal class MemoryDecksHands {
+    var press: (deck: Int?) -> Unit = {}
+    var tapDeck: (deck: Int) -> Unit = {}
+    var startDrag: () -> Unit = {}
+    var dragBy: (delta: Float) -> Unit = {}
+    var endDrag: (velocity: Float) -> Unit = {}
 }
 
 /**

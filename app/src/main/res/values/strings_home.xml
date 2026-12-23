@@ -216,12 +216,8 @@
     <!-- Tip page (ui/tips/TipScreen): "3 / 10" -->
     <string name="home_tip_continue_on_title">Continue on tablet</string>
     <string name="home_tip_continue_on">Tap Yoin in your tablet\'s taskbar and choose Continue here to pick up from your phone</string>
-    <string name="home_tip_labs_title">Experimental features</string>
-    <string name="home_tip_labs">Experimental features, Gemini Nano model download, and diagnostics are now in Settings &gt; Smart assist</string>
     <string name="home_tip_lyric_highlight_title">Lyric Cards</string>
     <string name="home_tip_lyric_highlight">On phones with Gemini Nano, tap a lyric card on Home to play, or swipe for more; lines shared or saved in Lyrics also show up</string>
-    <string name="home_tip_memory_ledger_title">All Memories</string>
-    <string name="home_tip_memory_ledger">Tap All Memories on Home, tap a square on the grid to see just that time, and scroll down as the squares fly into a pixel bar at the top; switch between Timeline, Cards, and a sortable List below on the right, with Timeline and Cards in 2–3 columns on large screens</string>
     <string name="home_tip_memories_all_accounts_title">Memories across accounts</string>
     <string name="home_tip_memories_all_accounts">Memories includes all your accounts, and switches to that account first when you play or go to the album</string>
     <string name="home_tip_spotify_speakers_title">Connect more speakers</string>
@@ -239,8 +235,6 @@
     <string name="home_tip_edit_home_one_column">While editing Home, pinch to collapse into a list or long-press to drag.</string>
     <string name="home_tip_pull_memories_title">Memories</string>
     <string name="home_tip_pull_memories">Pull down on Home to open Memories</string>
-    <string name="home_tip_cover_menu_title">Song options</string>
-    <string name="home_tip_cover_menu">Long-press the cover in Now Playing for Song options and quick actions</string>
     <string name="home_tip_song_menu_title">Song quick actions</string>
     <string name="home_tip_song_menu">Long-press a song in an album, playlist, or Library to play next, queue, favorite, or share</string>
     <string name="home_tip_play_modes_title">Shuffle and repeat</string>
@@ -259,18 +253,15 @@
     <string name="tip_library_collection_step_4">Use the sort row toggle to switch to a list</string>
     <string name="tip_library_collection_step_5">Tap ✕ to show all — your layout stays</string>
     <string name="home_tip_magic_sharing_title">Magic sharing</string>
-    <string name="home_tip_magic_sharing">Hold Share to send a link for your friend\'s music app — and open links they send you right in Yoin</string>
     <string name="tip_magic_sharing_step_1">Hold Share in a song\'s menu</string>
     <string name="tip_magic_sharing_step_2">One universal link on top, one tile per app below</string>
     <string name="tip_magic_sharing_step_3">Tap Share on a tile to send that app\'s link</string>
     <string name="tip_magic_sharing_step_4">Tap Search to pick another match on that app</string>
-    <string name="tip_magic_sharing_step_5">Pin friends\' apps in Smart assist › Magic links &amp; sharing</string>
+    <string name="tip_magic_sharing_step_5">Your friends\' music apps, ordered in Settings</string>
     <string name="tip_magic_sharing_step_6">Copy a friend\'s link to open it right in Yoin</string>
     <!-- Copy: Rebecca, 2026-11-29. -->
     <string name="home_tip_search_by_link_title">Search by link</string>
     <string name="home_tip_search_by_link">Paste a music link into search and press enter to turn it into the song and artist</string>
-    <string name="home_tip_open_in_yoin_title">Open in Yoin</string>
-    <string name="home_tip_open_in_yoin">Share a link from another music app or copy it to open or search it in Yoin</string>
     <string name="home_tip_album_links_title">Link duplicate albums</string>
     <string name="home_tip_album_links">Use Link to… in the album menu to share notes and ratings across releases of the same album</string>
     <string name="home_tip_share_cards_title">Share as cards</string>
@@ -283,8 +274,6 @@
     <string name="home_tip_sing_mode">Tap the microphone in lyrics to turn down vocals and sing along</string>
     <string name="home_tip_album_about_title">Album About</string>
     <string name="home_tip_album_about">Read production credits and background notes in the album Scrapbook, or ask follow-up questions</string>
-    <string name="home_tip_library_kind_filter_title">Filter by release type</string>
-    <string name="home_tip_library_kind_filter">Filter your Library by Albums, Singles &amp; EPs, or Compilations</string>
     <string name="home_tip_clear_rating_title">Clear a rating</string>
     <string name="home_tip_clear_rating">Hold the rating bar and drag onto the clear button below to remove it</string>
     <string name="home_tip_apple_music_names_title">Apple Music song names</string>
@@ -294,16 +283,12 @@
     <string name="home_tip_album_stickies">Tap an empty spot in an album\'s Scrapbook to stick notes onto the whole album</string>
     <string name="home_tip_mentioned_in_title">Mentioned in</string>
     <string name="home_tip_mentioned_in">Scroll to the bottom of an album\'s Scrapbook to see every note and review that mentions it</string>
-    <string name="home_tip_cloud_export_transfer_title">Export and transfer Memories</string>
-    <string name="home_tip_cloud_export_transfer">In Settings › Cloud sync, download all your data anytime or move your Memories to another account</string>
     <string name="home_tip_memory_search_title">Search your Memories</string>
     <string name="home_tip_memory_search">Library search finds your notes and Memories too</string>
     <string name="home_tip_library_search_title">Quick search</string>
     <string name="home_tip_library_search">Long-press Library in the bar to search right away</string>
     <string name="home_tip_library_refresh_title">Refresh Library</string>
     <string name="home_tip_library_refresh">Pull down at the top of Library to refresh the current view</string>
-    <string name="home_tip_keep_screen_on_title">Keep screen on</string>
-    <string name="home_tip_keep_screen_on">Keep screen on is in the cover\'s long-press menu</string>
     <string name="home_tip_scroll_edge_title">Scroll edge</string>
     <string name="home_tip_scroll_edge">Change the top wave line in Settings › Appearance › Scroll edge</string>
     <string name="home_tip_name_title">Behind the name</string>

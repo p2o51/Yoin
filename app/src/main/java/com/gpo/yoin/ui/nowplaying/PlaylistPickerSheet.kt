@@ -112,6 +112,7 @@ import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
+import com.gpo.yoin.ui.tips.demoTarget
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -478,7 +479,7 @@ private fun PlaylistRow(row: PlaylistPickerRow, picks: PlaylistPicks, onToggle: 
         on = picks.isOn(row.key),
         pending = picks.isPending(row.key),
         onToggle = onToggle,
-        modifier = modifier,
+        modifier = modifier.demoTarget("playlist:${row.key}"),
     ) { PlaylistCover(row.coverUrl, row.name) }
 }
 
