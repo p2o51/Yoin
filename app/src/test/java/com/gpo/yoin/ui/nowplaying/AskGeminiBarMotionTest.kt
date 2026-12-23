@@ -3,6 +3,7 @@ package com.gpo.yoin.ui.nowplaying
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -134,8 +135,10 @@ class AskGeminiBarMotionTest {
         rule.mainClock.advanceTimeBy(1_000)
         rule.onNodeWithTag(askAttachOptionTag(AskAttachment.Lyrics)).assertExists()
         state = AskBarState.Idle
+        Snapshot.sendApplyNotifications()
         rule.mainClock.advanceTimeBy(1_500)
         state = AskBarState.Focused
+        Snapshot.sendApplyNotifications()
         rule.mainClock.advanceTimeBy(1_500)
         rule.onNodeWithTag(AskAttachButtonTag).assertExists()
         rule.onNodeWithTag(askAttachOptionTag(AskAttachment.Lyrics)).assertDoesNotExist()

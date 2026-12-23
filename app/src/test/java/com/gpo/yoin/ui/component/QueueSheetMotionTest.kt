@@ -9,6 +9,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -206,6 +207,7 @@ class QueueSheetMotionTest {
         assertEquals(300f, height(), 1f)
         rule.mainClock.autoAdvance = false
         rows = 2
+        Snapshot.sendApplyNotifications()
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
         val before = composed
         val heights = List(60) {
