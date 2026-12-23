@@ -4,6 +4,7 @@ package com.gpo.yoin.ui.nowplaying
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -285,6 +286,8 @@ internal fun TemporaryKeepContent(keep: TemporaryKeepUi, onKeep: (profileId: Str
                     } else {
                         KeepWords.targetContentEnter + YoinMotion.expandVertically(YoinMotionRole.Standard, clip = false)
                     },
+                    // Never asked for: a row once found stays as long as the sheet.
+                    exit = ExitTransition.None,
                     label = "keepDestination",
                 ) {
                     KeepDestinationRow(destination, onKeep)
