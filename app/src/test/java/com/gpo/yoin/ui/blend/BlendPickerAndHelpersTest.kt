@@ -90,6 +90,18 @@ class BlendPickerAndHelpersTest {
     }
 
     @Test
+    fun should_findAPlaylistByNameAndOwner_whateverTheAccents_when_filteringThePicker() {
+        fun item(id: String, name: String, owner: String) = BlendPickerPlaylistItem(
+            Playlist(MediaId(MediaId.PROVIDER_SPOTIFY, id), name, owner, coverArt = null, songCount = null, durationSec = null),
+            coverUrl = null,
+        )
+        val rows = listOf(item("a", "Beyoncé Best", "Ann"), item("b", "Road Trip", "Ann"))
+        assertEquals(listOf(rows[0]), filterPickerPlaylists(rows, "beyonce ann"))
+        assertEquals(rows, filterPickerPlaylists(rows, " ann"))
+        assertEquals(rows, filterPickerPlaylists(rows, " "))
+    }
+
+    @Test
     fun should_gateAddToBlendOnLabsToggleAndSupportedProvider() {
         assertFalse(canAddToBlend(blendLabsEnabled = false, provider = MediaId.PROVIDER_APPLE_MUSIC))
         assertFalse(canAddToBlend(blendLabsEnabled = false, provider = MediaId.PROVIDER_SUBSONIC))

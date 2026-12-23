@@ -176,7 +176,6 @@ class Polish1203Renders {
         SearchAllTiles(
             page = page,
             query = query,
-            providerName = null,
             listState = rememberLazyListState(),
             actions = NoActions,
             coverArtUrlBuilder = null,

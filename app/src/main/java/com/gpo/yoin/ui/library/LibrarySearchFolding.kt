@@ -4,58 +4,23 @@ import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.Track
-import java.text.Normalizer
+import com.gpo.yoin.shared.search.SearchQuery
+import com.gpo.yoin.shared.search.holds
 
-internal fun String.normaliseForSearch(): String = foldForLibrarySearch(trim())
-
-/**
- * Folds [text] for saved-library matching: lowercases and strips combining diacritics on Latin,
- * Greek, and Cyrillic letters (plus non-decomposing barred/stroked Latin letters such as `đ`, `ø`,
- * `ł`, and `ħ`). Kana voicing marks and Hangul syllables are preserved as distinct letters.
+/*
+ * The saved-library scope's filter, by :shared's rule for a row (SearchRowMatch.kt): every word typed is somewhere in
+ * what the row shows, whatever the order, case, width, accents, apostrophes or 简 / 繁.
  */
-internal fun foldForLibrarySearch(text: String): String {
-    if (text.all { it.code < 0x80 }) return text.lowercase()
-    val decomposed = Normalizer.normalize(text, Normalizer.Form.NFD)
-    val folded = StringBuilder(decomposed.length)
-    for (char in decomposed) {
-        if (char.isSearchDiacritic()) continue
-        folded.append(
-            when (char) {
-                'đ', 'Đ' -> 'd'
-                'ø', 'Ø' -> 'o'
-                'ł', 'Ł' -> 'l'
-                'ħ', 'Ħ' -> 'h'
-                else -> char
-            },
-        )
-    }
-    return Normalizer.normalize(folded, Normalizer.Form.NFC).lowercase()
-}
 
-/** Combining diacritical mark Unicode blocks (U+0300 and extensions). */
-private fun Char.isSearchDiacritic(): Boolean =
-    this in '\u0300'..'\u036F' ||
-        this in '\u1AB0'..'\u1AFF' ||
-        this in '\u1DC0'..'\u1DFF' ||
-        this in '\u20D0'..'\u20FF' ||
-        this in '\uFE20'..'\uFE2F'
-
-internal fun String?.containsSearchToken(token: String): Boolean {
-    val value = this ?: return false
-    return value.isNotBlank() && foldForLibrarySearch(value).contains(token)
-}
+/** The query read once, for every row it is held against. */
+internal fun String.normaliseForSearch(): SearchQuery = SearchQuery(this)
 
 // Match only fields rendered in result rows; omit opaque IDs and hidden metadata.
 
-internal fun Artist.matchesSearchToken(token: String): Boolean = name.containsSearchToken(token)
+internal fun Artist.matchesSearchToken(query: SearchQuery): Boolean = query.holds(name)
 
-internal fun Album.matchesSearchToken(token: String): Boolean =
-    name.containsSearchToken(token) || artist.containsSearchToken(token)
+internal fun Album.matchesSearchToken(query: SearchQuery): Boolean = query.holds(name, artist)
 
-internal fun Track.matchesSearchToken(token: String): Boolean =
-    title.containsSearchToken(token) ||
-        artist.containsSearchToken(token) ||
-        album.containsSearchToken(token)
+internal fun Track.matchesSearchToken(query: SearchQuery): Boolean = query.holds(title, artist, album)
 
-internal fun Playlist.matchesSearchToken(token: String): Boolean =
-    name.containsSearchToken(token) || owner.containsSearchToken(token)
+internal fun Playlist.matchesSearchToken(query: SearchQuery): Boolean = query.holds(name, owner)

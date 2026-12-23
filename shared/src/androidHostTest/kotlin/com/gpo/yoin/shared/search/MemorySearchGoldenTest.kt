@@ -68,6 +68,7 @@ class MemorySearchGoldenTest {
             "fold" to FOLDS.map { obj("text" to str(it), "folded" to str(YoinMemorySearch.fold(it))) },
             "match" to MATCHES.map(::matchVector),
             "fragment" to MATCHES.flatMap { (q, t) -> listOf(80, 20).map { fragmentVector(q, t, it) } },
+            "rowScores" to ROWS.map(::rowVector),
             "plainWords" to PLAIN.map { obj("text" to str(it), "words" to str(YoinMemorySearch.plainWords(it))) },
             "ledger" to LEDGER.map(::entryJson),
             "aiTitles" to AI_TITLES.map(::aiTitleJson),
@@ -100,7 +101,7 @@ class MemorySearchGoldenTest {
             },
         )
         val about = "Golden vectors for the Memories & notes search core (com.gpo.yoin.shared.search: fold, match, " +
-            "fragment, the ledger search across accounts, attachments, the All page and its packing, the type chips, " +
+            "fragment, a row's names together, the ledger search across accounts, attachments, the All page and its packing, the type chips, " +
             "play from a note's second), generated from :shared Kotlin through YoinMemorySearch by " +
             "MemorySearchGoldenTest (androidHostTest). Do not edit by hand. Each \"search\" runs over \"ledger\" + " +
             "\"aiTitles\"; each \"pages\" vector lays out \"songs\"/\"albums\"/\"artists\"/\"playlists\" (or none, " +
@@ -140,6 +141,20 @@ class MemorySearchGoldenTest {
             "strength" to str(m.strength.name),
             "start" to JsonPrimitive(m.start),
             "end" to JsonPrimitive(m.end),
+        )
+    }
+
+    /** A row called names.first() with the rest around it: its score, and whether it holds the query at all. */
+    private fun rowVector(row: Pair<String, List<String?>>): JsonElement {
+        val query = SearchQuery(row.first)
+        val names = row.second
+        val score = query.scoreRow(names.first(), *names.drop(1).toTypedArray())
+        return obj(
+            "query" to str(row.first),
+            "names" to JsonArray(names.map(::str)),
+            "tier" to str(score.tier.name),
+            "strength" to str(score.strength.name),
+            "holds" to JsonPrimitive(query.holds(*names.toTypedArray())),
         )
     }
 
@@ -190,7 +205,6 @@ class MemorySearchGoldenTest {
                             "section" to str(s.section.name),
                             "tier" to str(s.tier.name),
                             "strength" to str(s.strength.name),
-                            "folded" to JsonPrimitive(s.folded),
                             "more" to JsonPrimitive(s.more),
                             "tiles" to JsonArray(s.tiles.map(::tileJson)),
                             "rows" to JsonArray(
@@ -365,7 +379,6 @@ class MemorySearchGoldenTest {
         "key" to str(t.key),
         "index" to JsonPrimitive(t.index),
         "wide" to JsonPrimitive(t.wide),
-        "relevant" to JsonPrimitive(t.relevant),
         "tier" to str(t.tier.name),
         "strength" to str(t.strength.name),
         "note" to str(t.note?.entryId),
@@ -583,6 +596,7 @@ class MemorySearchGoldenTest {
             "Björk", "BJÖRK", "Ｒａｄｗｉｍｐｓ", "ｶﾞｰﾙ", "ガール", "が", "か", "가나다", "각", "  The   Band \n", "ﬁve", "ﷺ",
             "Ελληνικά Άλφα", "Москва Ёлка", "Crème Brûlée", "🎧 music 🌧️", "Ⅻ", "①②", "ﾊﾟﾋﾟﾌﾟﾍﾟﾎﾟ", "İstanbul", "ß", "Æsir",
             "\tTab\tseparated\t", "a\u0301", "",
+            "Don’t Don't Donʼt Dont", "周杰倫 後來 臺灣", "周杰伦", "Đường Øyvind Łódź Ħ", "A – B — “C” 〜 D・E·F", "'", "㑳𠮷",
         )
 
         val MATCHES: List<Pair<String, String?>> = listOf(
@@ -619,6 +633,47 @@ class MemorySearchGoldenTest {
             "brulee" to "Crème Brûlée",
             "ss" to "Straße",
             "の夏" to "ヨルシカの夏",
+            "dont stop" to "Please Don’t Stop",
+            "Don't" to "Dont Look Back",
+            "周杰伦" to "周杰倫的床邊故事",
+            "氣球" to "告白气球",
+            "duong" to "Thiên Đường",
+        )
+
+        // The query, then the row's name and what is around it.
+        val ROWS: List<Pair<String, List<String?>>> = listOf(
+            "dont stop me now" to listOf("Don’t Stop Me Now (Remastered 2011)", "Queen", "Jazz"),
+            "dont stop me now" to listOf("DONT STOP ME NOW", "Boys Don't Cry", null),
+            "告白气球" to listOf("告白氣球", "周杰倫", "周杰倫的床邊故事"),
+            "周杰伦" to listOf("七里香", "周杰倫", "七里香"),
+            "周杰伦" to listOf("七里香", "Jay Chou", "七里香"),
+            "blinding lights weeknd" to listOf("Blinding Lights", "The Weeknd", "After Hours"),
+            "weeknd blinding lights" to listOf("Blinding Lights", "The Weeknd", "After Hours"),
+            "blinding lights weeknd" to listOf("Blinding Lights", "Teddy Swims", null),
+            "lights weeknd" to listOf("Blinding Lights", "The Weeknd", "After Hours"),
+            "lights blinding" to listOf("Blinding Lights", "The Weeknd", "After Hours"),
+            "七里香 周杰倫" to listOf("七里香", "周杰伦", null),
+            "周杰伦七里香" to listOf("七里香", "周杰倫", "七里香"),
+            "周杰伦七里" to listOf("七里香", "周杰倫", "七里香"),
+            "晴天周" to listOf("晴天", "周杰倫", null),
+            "yoasobiアイドル" to listOf("アイドル", "YOASOBI", null),
+            "アイドル yoasobi" to listOf("アイドル", "YOASOBI", "アイドル - Single"),
+            "か行" to listOf("が行", "x", null),
+            "かわ がわ" to listOf("がわ", "かわ", null),
+            "don't start now" to listOf("Don’t Start Now", "Dua Lipa", null),
+            "in the end" to listOf("In the End", "Linkin Park", "Hybrid Theory"),
+            "in the end" to listOf("Blinding", "The Bends", "Weekends"),
+            "satisfaction" to listOf("(I Can't Get No) Satisfaction", "The Rolling Stones", null),
+            "simon and garfunkel" to listOf("America", "Simon & Garfunkel", "Bookends"),
+            "hello goodbye" to listOf("Hello, Goodbye", "The Beatles", null),
+            "ac/dc" to listOf("Thunderstruck", "AC/DC", null),
+            "!!!" to listOf("Myth Takes", "!!!", null),
+            "テイラー スウィフト" to listOf("22", "テイラー・スウィフト", "レッド"),
+            "art" to listOf("Heart", "x", null),
+            "moon art" to listOf("Heart", "Moon", null),
+            "heart moon" to listOf("Sweetheart", "Moon", null),
+            "x" to listOf(null, null, null),
+            "'" to listOf("Rock 'n' Roll", null, null),
         )
 
         val PLAIN = listOf(

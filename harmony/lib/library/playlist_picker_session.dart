@@ -241,10 +241,7 @@ class PlaylistPickerSession extends ChangeNotifier {
   PickerSections get sections => _picks.sections([for (final k in _order) ?_rows[k]?.forOrder()], _query);
 
   /// The staged new playlists the query matches.
-  List<String> get creates {
-    final q = _query.trim().toLowerCase();
-    return [for (final c in _picks.creates) if (q.isEmpty || c.toLowerCase().contains(q)) c];
-  }
+  List<String> get creates => [for (final c in _picks.creates) if (PlaylistPickerOrder.matches(c, _query)) c];
 
   void _set(VoidCallback change, {bool touch = true}) {
     if (_committed) return;
