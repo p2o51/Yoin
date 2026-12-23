@@ -38,7 +38,8 @@ import kotlinx.coroutines.CoroutineScope
  * the screen's: a turned or resized window swaps the layout the gesture lives in,
  * and the page must still land. `launchAnimateTo` is settleJob-
  * tracked, so a fresh drag cancels either. Never call `settle()` /
- * `animateTo()` here.
+ * `animateTo()` here. A pull-down that reaches the hero under the finger commits
+ * there and then: the list, and the release with it, is gone from the page.
  *
  * Back is not involved: the pulled-up list is in-page state, not a back stop
  * (one system back leaves the page).
@@ -46,6 +47,9 @@ import kotlinx.coroutines.CoroutineScope
 
 /** The drag travel as a fraction of the page height (≈1:1 finger feel over the upper region). */
 internal const val DetailPullUpTravelFraction = 0.55f
+
+/** The expand (1 - fraction) at which both pages take the track list out of composition. */
+private const val PullUpListGone = 0.001f
 
 // Velocity-or-position settle decision, mirroring RevealState.chooseTarget but
 // WITHOUT animating (the caller launches the settle). Returns true =
@@ -107,13 +111,28 @@ internal class DetailPullUpGestures(
      * the finger's speed: up is negative, and so is the fraction's fall.
      */
     fun commit(velocity: Float) {
-        val target = chooseExpandedTarget(revealState.fraction, velocity, travelPx.floatValue)
         val travel = travelPx.floatValue
-        onExpandedCommit.value(target)
+        settleTo(
+            expanded = chooseExpandedTarget(revealState.fraction, velocity, travel),
+            initialVelocity = if (travel > 0f) velocity / travel else 0f,
+        )
+    }
+
+    /**
+     * The finger pulled the list all the way down. The pages drop the list at
+     * this point, so no release will come from it: commit the hero now, and let
+     * the settle take back what the finger stretched past the end.
+     */
+    fun commitHeroIfReached() {
+        if (1f - revealState.fraction <= PullUpListGone) settleTo(expanded = false, initialVelocity = 0f)
+    }
+
+    private fun settleTo(expanded: Boolean, initialVelocity: Float) {
+        onExpandedCommit.value(expanded)
         revealState.launchAnimateTo(
             scope = revealState.ownerScope ?: scope,
-            target = if (target) 0f else 1f,
-            initialVelocity = if (travel > 0f) velocity / travel else 0f,
+            target = if (expanded) 0f else 1f,
+            initialVelocity = initialVelocity,
         )
     }
 }
@@ -141,6 +160,7 @@ internal fun rememberDetailPullUpGestures(
                 val pullingUpStillCollapsing = available.y < 0f && revealState.fraction > 0f
                 if (pullingDownAtTop || pullingUpStillCollapsing) {
                     revealState.dragBy(-available.y, travelPx.floatValue)
+                    gestures.commitHeroIfReached()
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero

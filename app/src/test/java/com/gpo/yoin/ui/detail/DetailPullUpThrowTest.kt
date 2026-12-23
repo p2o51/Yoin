@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.gpo.yoin.ui.experience.RevealState
 import com.gpo.yoin.ui.experience.rememberRevealState
@@ -131,6 +133,25 @@ class DetailPullUpThrowTest {
         frames()
         assertEquals(1f, reveal.fraction, 0f)
         assertNull(reveal.settleTarget)
+    }
+
+    /** The pages drop the list a hair before the end, and the release with it: the pull itself has to commit. */
+    @Test
+    fun should_commitTheHero_when_theFingerPullsTheListAllTheWayDown() {
+        for (pulled in listOf(999.5f, 1_000f, 1_400f)) {
+            expanded = true
+            if (!::reveal.isInitialized) show() else frames()
+            assertEquals(0f, reveal.fraction, 0f)
+            rule.runOnIdle {
+                gestures.listConnection.onPreScroll(Offset(0f, 900f), NestedScrollSource.UserInput)
+                assertTrue("still on its way", expanded)
+                gestures.listConnection.onPreScroll(Offset(0f, pulled - 900f), NestedScrollSource.UserInput)
+                assertFalse("pulled $pulled", expanded)
+            }
+            frames()
+            assertEquals(1f, reveal.fraction, 0f)
+            assertNull(reveal.settleTarget)
+        }
     }
 
     /** Two frames into the settle the gesture's layout goes and another takes its place; the screen stays. */

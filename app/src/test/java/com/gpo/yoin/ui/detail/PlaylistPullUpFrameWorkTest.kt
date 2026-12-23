@@ -12,6 +12,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -123,6 +124,40 @@ class PlaylistPullUpFrameWorkTest {
         frames(80)
         assertFalse(expanded)
         assertEquals(1f, reveal.fraction, 0f)
+    }
+
+    @Test
+    fun should_openAgain_when_theFingerPulledTheListAllTheWayDown() = pullAllTheWayDownAndOpenAgain()
+
+    @Test
+    fun should_openAgain_when_theFingerPulledTheLandscapeListAllTheWayDown() {
+        landscape = true
+        pullAllTheWayDownAndOpenAgain()
+    }
+
+    /** The travel is 0.55 of the page, 440px: the finger goes well past it, slowly, before it lets go. */
+    private fun pullAllTheWayDownAndOpenAgain() {
+        expanded = true
+        show(songs = 30)
+        val page = rule.onNodeWithTag(PAGE)
+        page.performTouchInput { down(Offset(centerX, 40f)) }
+        repeat(60) {
+            page.performTouchInput { moveBy(Offset(0f, 10f)) }
+            frames(1)
+        }
+        // The list is off the page with the finger still on it, so its release can't be what commits.
+        rule.onNode(hasScrollToIndexAction()).assertDoesNotExist()
+        assertFalse(expanded)
+        page.performTouchInput { up() }
+        frames(80)
+        assertFalse(expanded)
+        assertEquals(1f, reveal.fraction, 0f)
+
+        page.performTouchInput { swipeUp(startY = 600f, endY = 300f, durationMillis = 120) }
+        frames(80)
+        assertTrue(expanded)
+        assertEquals(0f, reveal.fraction, 0f)
+        rule.onNode(hasScrollToIndexAction()).assertExists()
     }
 
     /** The window turns while the page is still flying: the other overview takes over and the page still lands. */
