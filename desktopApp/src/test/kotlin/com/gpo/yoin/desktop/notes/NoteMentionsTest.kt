@@ -258,6 +258,7 @@ class NoteMentionsTest {
         assertEquals(listOf("s"), hits.songs.map { it.track.id })
         assertEquals(listOf("y"), localSearch("ｙｏａｓｏｂｉ", contents).artists.map { it.id })
         assertEquals(listOf("s"), localSearch("joga", contents).songs.map { it.track.id })
+        assertEquals(listOf("s"), localSearch("joga bjork", contents).songs.map { it.track.id }, "title and artist together")
         assertEquals(0..4, highlightRange("Björk", "bjork"))
         assertEquals(4..8, highlightRange("The Björk", "BJÖRK"))
         assertTrue(highlightRange("Björk", "zz").isEmpty())

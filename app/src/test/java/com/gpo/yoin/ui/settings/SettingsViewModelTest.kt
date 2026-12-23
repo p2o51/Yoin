@@ -282,6 +282,12 @@ class SettingsViewModelTest {
                 SettingsOneShotEvent.ShowError(UiText.Res(R.string.settings_neodb_invalid_url)),
                 awaitItem(),
             )
+            // The browser sign-in is https only, and a refused address isn't stored over the one in use.
+            viewModel.openNeoDbSignIn("http://books.example.org")
+            assertEquals(
+                SettingsOneShotEvent.ShowError(UiText.Res(R.string.settings_neodb_invalid_url)),
+                awaitItem(),
+            )
         }
         assertTrue(h.neoDbDao.upserts.isEmpty())
         assertEquals(null, h.tokenStore.readToken())

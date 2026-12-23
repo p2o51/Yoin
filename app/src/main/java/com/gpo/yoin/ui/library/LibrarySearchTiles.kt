@@ -148,7 +148,6 @@ private val TileRowGap = 16.dp
 internal fun SearchAllTiles(
     page: SearchPage,
     query: SearchQuery,
-    providerName: String?,
     listState: LazyListState,
     actions: SearchTileActions,
     coverArtUrlBuilder: ((String) -> String)?,
@@ -264,16 +263,6 @@ internal fun SearchAllTiles(
                             fadeOutSpec = YoinMotion.effectsSpring(),
                         ),
                     )
-                }
-                if (section.folded > 0 && providerName != null) {
-                    item(key = "folded-${section.section}") {
-                        SearchFoldedNote(
-                            count = section.folded,
-                            providerName = providerName,
-                            onClick = { actions.onShowAll(section.section) },
-                            modifier = Modifier.animateItem(placementSpec = YoinMotion.spatialSpring()),
-                        )
-                    }
                 }
             }
         }
@@ -575,34 +564,6 @@ private fun SearchTileHeader(title: String, showAll: Boolean, onShowAll: () -> U
                     .clip(YoinShapeTokens.Full)
                     .combinedClickable(onClick = onShowAll)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
-            )
-        }
-    }
-}
-
-/** "Spotify: 7 less relevant": the service's rows the query doesn't appear in, behind the section's chip. */
-@Composable
-private fun SearchFoldedNote(count: Int, providerName: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp)
-            .handPointer(),
-    ) {
-        Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.library_search_folded, count, providerName),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = stringResource(R.string.library_search_show_all),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
             )
         }
     }

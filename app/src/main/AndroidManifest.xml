@@ -404,11 +404,22 @@
             </intent-filter>
         </activity>
 
+        <!-- Only Yoin starts a NeoDB sign-in. The browser comes back through the callback activity below, which
+             passes on nothing but the redirect of the sign-in in progress; in a task of its own, so a stray
+             callback doesn't bring Yoin forward. -->
         <activity
             android:name=".data.integration.neodb.NeoDBOAuthActivity"
-            android:exported="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|uiMode|density"
+            android:exported="false"
             android:launchMode="singleTask"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <activity
+            android:name=".data.integration.neodb.NeoDBOAuthCallbackActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

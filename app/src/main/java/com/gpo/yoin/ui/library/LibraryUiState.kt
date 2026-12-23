@@ -71,12 +71,19 @@ sealed interface LibraryUiState {
          * it lands before the service answers. Empty for a blank query.
          */
         val searchMemories: MemorySearchMatches = MemorySearchMatches.Empty,
+        /** The query [searchMemories] answer; [searchQuery] runs ahead of it while typing. */
+        val searchMemoriesQuery: String = searchQuery,
+        /** The query [searchResults] answer: they stay on show until [searchQuery]'s own answer. */
+        val searchResultsQuery: String = searchQuery,
+        /**
+         * [searchResultsQuery]'s notes and memories, once [searchMemories] are the next query's: they stay beside
+         * its rows. Null: [searchMemories] are still those.
+         */
+        val searchResultsMemories: MemorySearchMatches? = null,
         /** The memories kept on [searchResults]' albums in the account in use, by album id. */
         val searchMemoryAttachments: Map<MediaId, MemoryAttachment> = emptyMap(),
         /** The account in use when the search ran: whose notes join their songs' tiles. */
         val searchProfileId: String? = null,
-        /** The service searched, by name ("Spotify"): the "less relevant" line's; null hides that line. */
-        val searchProviderName: String? = null,
         /**
          * Another account picked on the search surface's avatar (YOI-146): searched through a borrowed source, the
          * app still on the account in use until search is left ([LibrarySearchAccount]). Null: the account in use.

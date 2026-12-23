@@ -11,6 +11,7 @@ import com.gpo.yoin.shared.data.subsonic.AlbumListType
 import com.gpo.yoin.shared.data.subsonic.SubsonicClient
 import com.gpo.yoin.shared.data.subsonic.SubsonicErrorKind
 import com.gpo.yoin.shared.data.subsonic.SubsonicException
+import com.gpo.yoin.shared.playlist.PlaylistPickerOrder
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -162,7 +163,7 @@ class SubsonicLibrary(
         val searchDeferred = async { io { client.search3(query, 8, 20, 30) } }
         val playlistsDeferred = async {
             runCatching { playlists() }.getOrDefault(emptyList())
-                .filter { it.title.contains(query, ignoreCase = true) }
+                .filter { PlaylistPickerOrder.matches(it.title, query) }
         }
         val r = searchDeferred.await()
         SearchHits(r.songs.map(map::song), r.albums.map(map::album), r.artists.map(map::artist), playlistsDeferred.await())
