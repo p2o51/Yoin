@@ -641,7 +641,7 @@ private fun DemoNowPlayingStage(
                     pulseTrigger = null,
                     isPlaying = playing,
                     pressActive = false,
-                    gatherFocalRoot = null,
+                    gatherFocalRoot = { null },
                     burstFocalRoot = null,
                     transportSignal = signal,
                     coverField = room.field,
@@ -717,13 +717,13 @@ private fun DemoNowPlayingStage(
             StageTopBar(
                 state = state,
                 stageMode = NowPlayingStageMode.Compact,
-                detailProgress = 0f,
+                detailProgress = { 0f },
                 dismissFraction = { 0f },
                 onBack = {},
                 onAlbumClick = {},
                 onArtistClick = {},
                 onPlaylistClick = {},
-                height = pose.topBar,
+                height = { pose.topBar },
                 modifier = Modifier
                     .padding(horizontal = horizontalPadding)
                     .graphicsLayer { alpha = chrome },
@@ -804,8 +804,8 @@ private fun DemoNowPlayingStage(
             Spacer(modifier = Modifier.height(pose.coverGap))
             if (pose.tabs > 0.dp) StageTabs(
                 selected = NowPlayingDetailPage.Lyrics,
-                detailProgress = 0f,
-                height = pose.tabs,
+                detailProgress = { 0f },
+                height = { pose.tabs },
                 onSelect = {},
                 modifier = Modifier
                     .padding(horizontal = horizontalPadding)
@@ -876,8 +876,8 @@ private fun DemoNowPlayingStage(
                 artistRouteInteraction = null,
                 sharedTransitionScope = null,
                 animatedVisibilityScope = null,
-                height = pose.hero,
-                alpha = 1f,
+                height = { pose.hero },
+                alpha = { 1f },
                 oneLine = budget.heroOneLine,
                 modifier = Modifier.padding(horizontal = horizontalPadding),
             )
