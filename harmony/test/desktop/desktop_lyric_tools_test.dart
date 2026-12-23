@@ -14,13 +14,19 @@ import 'package:yoin/data/lyrics/lyrics_repository.dart';
 import 'package:yoin/data/ai/ai_service.dart';
 import 'package:yoin/data/ai/ai_settings.dart';
 import 'package:yoin/data/model/model.dart';
+import 'package:yoin/desktop/desktop_lyric_tools.dart';
 import 'package:yoin/desktop/desktop_now_playing.dart';
 import 'package:yoin/desktop/desktop_shell_host.dart';
+import 'package:yoin/nowplaying/haptics.dart';
 import 'package:yoin/nowplaying/lyrics_logic.dart';
 import 'package:yoin/nowplaying/lyrics_sheets.dart';
+import 'package:yoin/nowplaying/lyrics_view.dart';
 import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/nowplaying/note_logic.dart';
+import 'package:yoin/nowplaying/playhead_clock.dart';
 import 'package:yoin/nowplaying/share_sheet.dart';
+import 'package:yoin/platform/haptics/haptics_host.dart';
+import 'package:yoin/theme/tokens.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../support/nowplaying_fakes.dart';
@@ -34,6 +40,11 @@ const _done = ValueKey('lyrics-select-close');
 const _copy = ValueKey('lyrics-select-copy');
 const _share = ValueKey('lyrics-select-share');
 const _edit = ValueKey('lyrics-select-edit');
+/// The Translate symbol while it moves.
+final _moving = find.descendant(
+  of: find.byKey(_translate),
+  matching: find.byKey(const ValueKey('translate-symbol-moving')),
+);
 const _count = ValueKey('lyrics-select-count');
 
 /// Answers Translate with [next], when [gate] opens.
@@ -82,6 +93,45 @@ class _SlowProvider extends LyricProvider {
     await gate.future;
     return '[00:01.00]found line';
   }
+}
+
+/// The panel's page for a song without lyrics, with its real keys, alone in the window.
+class _NoLyricsPage extends ConsumerStatefulWidget {
+  const _NoLyricsPage();
+
+  @override
+  ConsumerState<_NoLyricsPage> createState() => _NoLyricsPageState();
+}
+
+class _NoLyricsPageState extends ConsumerState<_NoLyricsPage> {
+  late final DesktopLyricSession _session = DesktopLyricSession(
+    ref: ref,
+    context: () => context,
+    mounted: () => mounted,
+    notes: () => const [],
+  );
+  final PlayheadClock _clock = PlayheadClock(now: () => 0);
+
+  @override
+  void dispose() {
+    _session.dispose();
+    _clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LyricsView(
+    mode: LyricsListMode.full,
+    lyrics: const LyricsReady(LyricSheet.empty),
+    songKey: 'a',
+    title: 'Song',
+    artist: 'Artist',
+    clock: _clock,
+    autoFollow: _session.follow,
+    onSeek: (_) {},
+    emptyKeys: DesktopNoLyricsKeys(session: _session),
+    emptyKeysReserve: DesktopLyricToolsMetrics.emptyKeysReserve,
+  );
 }
 
 DesktopShellControls _controls(WidgetTester tester) =>
@@ -246,6 +296,32 @@ void main() {
     });
   });
 
+  for (final focus in [false, true]) {
+    testWidgets('should_bringTheServersLyricsBack_when_automaticAskedForIn${focus ? 'Focus' : 'Panel'}', (tester) async {
+      final provider = _SlowProvider()..gate.complete();
+      final app = await _pump(tester, lyrics: _lines(6), focus: focus, providers: [provider]);
+      await _tap(tester, find.byKey(_search));
+      await desktopFrames(tester, 20);
+      // Nothing was picked for this song: these are the automatic ones already.
+      expect(find.text('Use automatic lyrics'), findsNothing);
+      await _tap(tester, find.text('Found song'));
+      await desktopFrames(tester, 40);
+      expect(find.byType(LyricsSearchSurface), findsNothing);
+      expect(find.text('found line'), findsWidgets);
+      expect(find.text('line 1'), findsNothing);
+
+      await _tap(tester, find.byKey(_search));
+      await desktopFrames(tester, 20);
+      await _tap(tester, find.text('Use automatic lyrics'));
+      await desktopFrames(tester, 40);
+      expect(find.byType(LyricsSearchSurface), findsNothing);
+      expect(find.text('Automatic lyrics are back'), findsOneWidget);
+      expect(find.text('line 1'), findsWidgets);
+      expect(find.text('found line'), findsNothing);
+      await finishDesktopApp(tester, app);
+    });
+  }
+
   group('Translate', () {
     for (final focus in [false, true]) {
       final where = focus ? 'Focus' : 'Panel';
@@ -253,24 +329,26 @@ void main() {
         final app = await _pump(tester, focus: focus);
         _Translations.next = const LyricsTranslated({0: '雾从海上升起', 1: '灯塔数着每一艘船'});
         final gate = _Translations.gate = Completer<void>();
+        final motor = RecordingHapticsHost(supportsPatterns: true);
+        final before = YoinHaptics.host;
+        addTearDown(() => YoinHaptics.host = before);
+        YoinHaptics.host = motor;
         await _tap(tester, find.byKey(_translate));
-        expect(
-          find.descendant(of: find.byKey(_translate), matching: find.byType(CircularProgressIndicator)),
-          findsOneWidget,
-        );
+        expect(_moving, findsOneWidget);
+        expect(motor.performed, isEmpty);
         gate.complete();
         await desktopFrames(tester, 30);
         expect(find.text('Lyrics translated'), findsOneWidget);
         expect(find.text('雾从海上升起'), findsWidgets);
-        expect(
-          find.descendant(of: find.byKey(_translate), matching: find.byType(CircularProgressIndicator)),
-          findsNothing,
-        );
+        await desktopFrames(tester, 40);
+        expect(_moving, findsNothing);
+        expect(motor.patterns, [pluckPulses(opening: true)]);
         await captureDesktop(tester, app.boundary, 'lyric_tools_translated_$where');
         // Again: the layer is hidden, nothing is fetched.
         await _tap(tester, find.byKey(_translate));
         final now = app.container.read(nowPlayingViewModelProvider) as NowPlayingContent;
         expect(now.showTranslation, isFalse);
+        expect(motor.patterns, [pluckPulses(opening: true), pluckPulses(opening: false)]);
         expect(_Translations.asked, 1);
         await finishDesktopApp(tester, app);
       });
@@ -308,6 +386,33 @@ void main() {
       expect(find.text('起雾'), findsWidgets);
       expect(_controls(tester).focusOpen, isTrue);
       expect(find.text('Lyrics translated from NetEase'), findsOneWidget);
+      await finishDesktopApp(tester, app);
+    });
+
+    testWidgets('should_showTheWait_when_animationsAreOff', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+        disableAnimations: true,
+      );
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      final app = await _pump(tester);
+      _Translations.next = const LyricsTranslated({0: '雾从海上升起'});
+      final gate = _Translations.gate = Completer<void>();
+      final glyph = find.descendant(of: find.byKey(_translate), matching: find.byIcon(YoinSymbols.translate));
+      double alpha() => tester
+          .widget<Opacity>(find.ancestor(of: glyph, matching: find.byType(Opacity)).first)
+          .opacity;
+      expect(alpha(), 1);
+      await _tap(tester, find.byKey(_translate));
+      var low = 1.0;
+      for (var i = 0; i < 60; i++) {
+        await desktopFrames(tester, 1);
+        expect(_moving, findsNothing);
+        if (alpha() < low) low = alpha();
+      }
+      expect(low, lessThan(0.45));
+      gate.complete();
+      await desktopFrames(tester, 60);
+      expect(alpha(), closeTo(1, 0.001));
       await finishDesktopApp(tester, app);
     });
 
@@ -422,6 +527,20 @@ void main() {
   });
 
   group('The list', () {
+    testWidgets('should_openOnTheTitleCardInThePanel_butNotBesideTheCoverInFocus', (tester) async {
+      final app = await _pump(tester);
+      final list = find.byType(LyricsView);
+      expect(list, findsOneWidget);
+      expect(find.descendant(of: list, matching: find.text('Satellites')), findsOneWidget);
+      expect(find.descendant(of: list, matching: find.text('The Meridians')), findsOneWidget);
+      _controls(tester).focusOpen = true;
+      await desktopFrames(tester, 60);
+      final beside = find.descendant(of: find.byType(DesktopFocus), matching: list);
+      expect(beside, findsOneWidget);
+      expect(find.descendant(of: beside, matching: find.text('Satellites')), findsNothing);
+      await finishDesktopApp(tester, app);
+    });
+
     testWidgets('should_offerRecenter_only_while_wheelScrolledAway', (tester) async {
       final app = await _pump(tester, lyrics: _lines(40));
       expect(find.byKey(_recenter), findsNothing);
@@ -465,6 +584,24 @@ void main() {
       expect(find.byType(LyricsSearchSurface), findsOneWidget);
       await finishDesktopApp(tester, app);
     });
+
+    for (final size in const [Size(320, 420), Size(400, 640)]) {
+      testWidgets('should_fitTheKeysUnderNoLyrics_when_textIsLargeIn_$size', (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: Material(child: _NoLyricsPage()))));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        for (final key in const ['lyrics-empty-search', 'lyrics-empty-add']) {
+          await tester.ensureVisible(find.byKey(ValueKey(key)));
+          await tester.pumpAndSettle();
+          expect(find.byKey(ValueKey(key)).hitTestable(), findsOneWidget);
+        }
+      });
+    }
 
     testWidgets('should_openTheLineMenu_when_rightClicked', (tester) async {
       final app = await _pump(tester);
@@ -595,9 +732,12 @@ void main() {
       final key = tester.getRect(find.byKey(_search));
       final exit = tester.getRect(find.byIcon(YoinSymbols.fullscreenExit));
       final last = tester.getRect(find.byKey(_select));
-      // Before the leave key, clear of the window's buttons (128 at the end, 40 tall) and of the lines.
+      // Before the leave key, in the corner under the window's buttons (128 at the end, 40 tall), clear of the lines.
       expect(last.right, lessThan(exit.left));
-      expect(exit.right, lessThan(1280 - 128));
+      final leave = tester.getRect(find.widgetWithIcon(IconButton, YoinSymbols.fullscreenExit));
+      expect(leave.right, closeTo(1280 - DesktopShellTokens.focusExitEnd, 0.5));
+      expect(leave.top, greaterThanOrEqualTo(40));
+      expect(key.top, greaterThanOrEqualTo(40));
       expect(key.bottom, lessThanOrEqualTo(tester.getTopLeft(find.byType(DesktopFollowingLyrics)).dy));
       expect(alpha(), closeTo(1, 0.01));
       await captureDesktop(tester, app.boundary, 'lyric_tools_focus');

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../launch/launch_splash.dart';
 import '../nowplaying/haptics.dart';
 import '../settings/appearance/appearance_strings.dart';
 import '../settings/apple_music_setup_view_model.dart';
@@ -159,6 +160,14 @@ class _LandingScreenState extends ConsumerState<LandingScreen>
     }
     _motion.pillIn.snapTo(0);
     _motion.bubblePop.snapTo(0);
+    // Its fins fly in from nothing: at rest until then, it would show and vanish.
+    _mascot!.alpha.snapTo(0);
+    // On a cold start it waits for the launch splash to leave, so none of it is missed.
+    LaunchSplash.afterHold(_introMascot);
+  }
+
+  void _introMascot() {
+    if (!mounted) return;
     unawaited(
       Future<void>.delayed(const Duration(milliseconds: _introDelayMs), () {
         if (!mounted) return;

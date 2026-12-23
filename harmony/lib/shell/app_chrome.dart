@@ -13,6 +13,7 @@ import '../desktop/desktop_player_bar.dart' show desktopVolumeProvider;
 import '../desktop/desktop_shell_host.dart';
 import '../home/home_edit.dart';
 import '../home/home_section.dart';
+import '../launch/launch_splash.dart';
 import '../memories/memories_reveal_scope.dart';
 import '../nowplaying/flight.dart';
 import '../nowplaying/now_playing_overlay.dart';
@@ -259,6 +260,7 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
 
   /// Now Playing, as this window shows it: the overlay, or the desktop shell's right panel.
   void _openPlayer() {
+    LaunchSplash.onCovered();
     if (_desktopActive) {
       _desktop.openPanel();
     } else {
@@ -272,6 +274,7 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
   void _setDesktop(bool active) {
     if (active == _desktopActive) return;
     _desktopActive = active;
+    LaunchSplash.onLayoutChanged();
     ref.read(desktopVolumeProvider.notifier).barShown(active);
     if (active) {
       if (_controller.expanded) {

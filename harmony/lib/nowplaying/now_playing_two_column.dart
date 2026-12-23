@@ -187,6 +187,8 @@ Widget _twoColumnPager(
             songKey: state.songKey,
             clock: clock,
             onSeek: _lineSeek(context, vm),
+            title: state.track.title,
+            artist: state.track.artist,
             autoFollow: autoFollow,
             upNext: state.upNext,
             durationMs: state.durationMs,

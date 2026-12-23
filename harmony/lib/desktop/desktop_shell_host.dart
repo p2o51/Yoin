@@ -20,6 +20,7 @@ import '../library/add_to_playlist_flow.dart';
 import '../library/library_view_model.dart' show libraryViewModelProvider, LibraryContent;
 import '../library/library_search.dart' show librarySearchProvider;
 import '../library/library_search_view.dart' show DesktopLibrarySearchRoute, openDesktopLibrarySearch;
+import '../memories/ledger/memory_ledger_strings.dart';
 import '../memories/memories_reveal_scope.dart';
 import '../nowplaying/devices/devices_sheet.dart';
 import '../nowplaying/note_logic.dart';
@@ -54,6 +55,7 @@ import 'desktop_player_sheets.dart';
 import 'desktop_rail.dart';
 import 'desktop_search.dart';
 import 'desktop_shell_frame.dart';
+import 'desktop_shortcut_tokens.dart';
 import 'desktop_strings.dart';
 import 'desktop_title_row.dart';
 
@@ -149,6 +151,9 @@ class DesktopShellControls extends ChangeNotifier {
 
   static bool _never() => false;
   static void _nothing() {}
+
+  /// The bar's Queue key: the queue comes up, or goes again (the shell sets it).
+  VoidCallback toggleQueue = _nothing;
 
   /// The window has no room for the open Library beside the Now Playing panel: it shows the rail (the shell says).
   ValueGetter<bool> libraryCrowdedOut = _never;
@@ -337,6 +342,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
     _controls.libraryFullScreen = _libraryFullScreen;
     _controls.exitLibraryFullScreen = _exitLibraryFullScreen;
     _controls.libraryCrowdedOut = _libraryCrowdedOut;
+    _controls.toggleQueue = _queue;
     // The Library panel comes back as it was left (open or the rail, its width), once per window.
     if (_controls.onLibraryChanged == null) {
       try {
@@ -401,6 +407,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
       _controls.libraryFullScreen = DesktopShellControls._never;
       _controls.exitLibraryFullScreen = DesktopShellControls._nothing;
       _controls.libraryCrowdedOut = DesktopShellControls._never;
+      _controls.toggleQueue = DesktopShellControls._nothing;
     }
     _back.dispose();
     _playing.close();
@@ -942,8 +949,8 @@ class _Bar extends ConsumerWidget {
   }
 }
 
-/// The keys, listed (HarmonyOS has no system shortcut list): the Keyboard shortcuts tip's text, then
-/// the desktop shell's own three.
+/// The keys, listed (HarmonyOS has no system shortcut list): the Keyboard shortcuts tip's text, then the
+/// desktop shell's own.
 Future<void> showDesktopShortcuts(BuildContext navigator) {
   final strings = DesktopStrings.of(navigator);
   final zh = Localizations.maybeLocaleOf(navigator)?.languageCode == 'zh';
@@ -957,7 +964,7 @@ Future<void> showDesktopShortcuts(BuildContext navigator) {
         child: Row(
           children: [
             SizedBox(
-              width: DesktopShellTokens.shortcutKeysWidth,
+              width: DesktopShortcutTokens.keysWidth,
               child: Text(keys, style: theme.textTheme.labelLarge!.copyWith(color: colors.primary)),
             ),
             Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
@@ -977,6 +984,11 @@ Future<void> showDesktopShortcuts(BuildContext navigator) {
               row('Ctrl T', NowPlayingStrings.of(context).cdTranslateLyrics),
               row('Ctrl N', strings.writeNote),
               row('Ctrl B', strings.libraryToggle),
+              row('Ctrl R', NowPlayingStrings.of(context).repeat),
+              row('Ctrl Alt U', strings.queue),
+              row('Ctrl ↑ / ↓', strings.volumeKeys),
+              row('Ctrl Shift ↓', strings.mute),
+              row('Ctrl 4', MemoryLedgerStrings.of(context).title),
             ],
           ),
         ),

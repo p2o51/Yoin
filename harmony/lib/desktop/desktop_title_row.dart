@@ -3,7 +3,6 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../theme/tokens.dart';
 import '../ui/component/desktop_input.dart';
-import '../ui/component/spring_cross_fade.dart';
 import 'desktop_layout.dart';
 import 'desktop_strings.dart';
 import 'desktop_tip.dart';
@@ -184,7 +183,7 @@ class DesktopRoundKey extends StatelessWidget {
     this.shortcut,
     this.quiet = false,
     this.dense = false,
-    this.busy,
+    this.symbol,
     this.tipAbove = false,
     this.iconSize = DesktopShellTokens.toolIconSize,
     this.size = DesktopShellTokens.toolSize,
@@ -211,8 +210,8 @@ class DesktopRoundKey extends StatelessWidget {
   /// The bar's tools: the key's own [DesktopShellTokens.toolSize] box, without Material's 48 touch padding.
   final bool dense;
 
-  /// A key whose action takes a while: true turns the glyph into a progress ring, cross-fading (null: never).
-  final bool? busy;
+  /// Drawn instead of [icon], in the ink the key gives (null: the button's own): a symbol that moves while it works.
+  final Widget Function(Color? color, double size)? symbol;
 
   /// The tip opens over the key (at the foot of a panel).
   final bool tipAbove;
@@ -235,7 +234,7 @@ class DesktopRoundKey extends StatelessWidget {
         disabledForegroundColor: colors.onSurface.withValues(alpha: DesktopShellTokens.disabledAlpha),
         tapTargetSize: dense ? MaterialTapTargetSize.shrinkWrap : null,
       ),
-      icon: _glyph(enabled ? ink : null),
+      icon: symbol?.call(enabled ? ink : null, iconSize) ?? Icon(icon, color: enabled ? ink : null),
     );
     if (!ownTip) return button;
     return DesktopTip(
@@ -253,26 +252,6 @@ class DesktopRoundKey extends StatelessWidget {
         onTap: enabled ? onTap : null,
         child: button,
       ),
-    );
-  }
-
-  Widget _glyph(Color? color) {
-    final glyph = Icon(icon, color: color);
-    final waiting = busy;
-    if (waiting == null) return glyph;
-    return SpringCrossFade(
-      childKey: waiting,
-      fit: StackFit.loose,
-      alignment: Alignment.center,
-      child: waiting
-          ? SizedBox.square(
-              dimension: iconSize,
-              child: Padding(
-                padding: const EdgeInsets.all(2),
-                child: CircularProgressIndicator(strokeWidth: 2, color: color),
-              ),
-            )
-          : glyph,
     );
   }
 }

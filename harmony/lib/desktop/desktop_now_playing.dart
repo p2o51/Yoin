@@ -25,6 +25,7 @@ import '../nowplaying/now_playing_background.dart';
 import '../nowplaying/now_playing_view_model.dart';
 import '../nowplaying/nowplaying_strings.dart';
 import '../nowplaying/playhead_clock.dart';
+import '../nowplaying/share_sheet.dart';
 import '../nowplaying/stage_tabs.dart';
 import '../platform/browser/url_opener.dart';
 import '../playback/playback_controller.dart';
@@ -129,7 +130,8 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
   void didUpdateWidget(DesktopNowPlayingPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.writeRequest != widget.writeRequest && widget.writeRequest > 0) _write();
-    if (oldWidget.page != widget.page) _opened(widget.page);
+    // After the build: the first look asks for the song's info, and that publishes at once.
+    if (oldWidget.page != widget.page) WidgetsBinding.instance.addPostFrameCallback((_) => _opened(widget.page));
   }
 
   void _opened(NowPlayingDetailPage page) {
@@ -169,7 +171,7 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
     final colors = Theme.of(context).colorScheme;
     final clock = ref.watch(playheadClockProvider);
     final content = state is NowPlayingContent ? state : null;
-    return Padding(
+    final panel = Padding(
       padding: const EdgeInsetsDirectional.only(
         start: DesktopShellTokens.panelStartPadding,
         end: DesktopShellTokens.gap,
@@ -216,6 +218,7 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
                             state: content,
                             clock: clock,
                             tools: widget.lyricTools,
+                            titleCard: true,
                             footFade: DesktopLyricToolsMetrics.listFade,
                           ),
                           Align(
@@ -251,6 +254,8 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
         ],
       ),
     );
+    // Share on an About paragraph and on a note, over the whole window as the lyric tools' own.
+    return NowPlayingShareScope(open: widget.lyricTools.actions.openShare, child: panel);
   }
 }
 
@@ -268,12 +273,16 @@ class DesktopFollowingLyrics extends StatefulWidget {
     this.horizontalInset = 0,
     this.followScrub = true,
     this.footFade = 0,
+    this.titleCard = false,
     this.scroll,
     this.seatAt,
   });
 
+  /// The list opens on the song's title card. Not in Focus, whose cover has the names under it.
+  final bool titleCard;
+
   /// [LyricsView.scroll] and [LyricsView.seatAt]: Focus's ink shares them.
-  final ScrollController? scroll;
+  final LyricsScrollController? scroll;
   final double? Function()? seatAt;
 
   /// Select mode, the follow flag and a line's menu.
@@ -366,6 +375,8 @@ class _DesktopFollowingLyricsState extends State<DesktopFollowingLyrics> {
         songKey: state.songKey,
         clock: widget.clock,
         onSeek: ref.read(nowPlayingViewModelProvider.notifier).seekTo,
+        title: widget.titleCard ? state.track.title : null,
+        artist: widget.titleCard ? state.track.artist : null,
         autoFollow: _follow,
         upNext: state.upNext,
         durationMs: state.durationMs,
@@ -636,7 +647,9 @@ class _DesktopFocusState extends ConsumerState<DesktopFocus> with SingleTickerPr
     );
     final keys = PositionedDirectional(
       top: topInset + DesktopShellTokens.focusExitTop,
-      end: captionEndInset + DesktopShellTokens.focusExitEnd,
+      // In the corner. Below the caption strip nothing is beside the row; only without a strip's height to clear does
+      // it keep out of the window buttons' width.
+      end: DesktopShellTokens.focusExitEnd + (topInset > 0 ? 0 : captionEndInset),
       child: AnimatedBuilder(
         animation: Listenable.merge([widget.enter, _ink.stage, _ink.field]),
         builder: (context, child) => Opacity(opacity: _keysAlpha(), child: child),

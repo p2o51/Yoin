@@ -103,8 +103,14 @@ class MemoryLedgerScreen extends ConsumerStatefulWidget {
   const MemoryLedgerScreen({super.key});
 
   /// Opens All Memories as a pushed page (Home's Memories grid calls this).
-  static Future<void> open(BuildContext context) =>
-      Navigator.of(context).push(YoinPushRoute<void>(builder: (_) => const MemoryLedgerScreen()));
+  static Future<void> open(BuildContext context) => Navigator.of(context).push(
+    YoinPushRoute<void>(
+      settings: const RouteSettings(name: routeName),
+      builder: (_) => const MemoryLedgerScreen(),
+    ),
+  );
+
+  static const routeName = 'memory-ledger';
 
   @override
   ConsumerState<MemoryLedgerScreen> createState() => _MemoryLedgerScreenState();

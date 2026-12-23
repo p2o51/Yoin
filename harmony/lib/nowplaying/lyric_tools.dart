@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../theme/motion.dart';
+import '../ui/component/translate_symbol.dart';
 import 'focus_idle.dart';
 import 'lyrics_selection.dart';
 import 'now_playing_chrome.dart';
@@ -410,7 +411,7 @@ class _LyricToolsBarState extends State<LyricToolsBar> with TickerProviderStateM
 /// its width by NowPlayingChrome: the gaps give first (to 4), then the keys (never under 44); where even
 /// that can't hold them, Back to the current line hides, then Translate — Search and Select always stay
 /// (lyricsVisibleKeys / lyricsKeyFit). HarmonyOS has no Sing, so no Sing key leads the row. Translate
-/// stays lit while its translation runs and ignores taps until it ends.
+/// stays lit while its translation runs (文 and A change places meanwhile) and ignores taps until it ends.
 class LyricsActionBar extends StatelessWidget {
   const LyricsActionBar({
     super.key,
@@ -454,6 +455,7 @@ class LyricsActionBar extends StatelessWidget {
       LyricsTool.translate => LyricsKey(
         key: const ValueKey('lyrics-tool-translate'),
         icon: YoinSymbols.translate,
+        symbol: (color, size) => TranslateSymbol(translating: translating, color: color, size: size),
         label: strings.cdTranslateLyrics,
         enabled: (!busy || translating) && canTranslate,
         onTap: () {
@@ -550,6 +552,7 @@ class LyricsKey {
   const LyricsKey({
     required this.key,
     required this.icon,
+    this.symbol,
     required this.label,
     required this.enabled,
     required this.onTap,
@@ -559,6 +562,9 @@ class LyricsKey {
 
   final Key key;
   final IconData icon;
+
+  /// Drawn instead of [icon]: a symbol that moves while it works.
+  final Widget Function(Color color, double size)? symbol;
   final String label;
   final bool enabled;
   final VoidCallback onTap;
@@ -704,7 +710,7 @@ class _LyricsKeyButton extends StatelessWidget {
                       spec.onTap();
                     }
                   },
-            child: Center(child: Icon(spec.icon, color: content, size: 24)),
+            child: Center(child: spec.symbol?.call(content, 24) ?? Icon(spec.icon, color: content, size: 24)),
           ),
         ),
       ),

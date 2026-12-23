@@ -65,6 +65,10 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
   /// The card's height when it was last open: its foot fades out where it stood while the slot closes over it.
   double _openHeight = 0;
 
+  /// The top corner's keys as the card last showed them: they too fade out where they stood.
+  bool _shareShown = false;
+  bool _deleteShown = false;
+
   NowPlayingNotes get _notes => widget.notes;
 
   @override
@@ -141,6 +145,19 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
     // Share as image (Android NoteWriteBar onShareEditing): only inside Now Playing.
     final share = NowPlayingShareScope.maybeOf(context);
     final shareId = draft.isUntouchedEdit ? draft.editingNoteId : null;
+    // Delete stays while a note of this song is open for editing, its words changed or not.
+    final canDelete = draft.isEditing && _notes.draftHere;
+    if (open) {
+      _shareShown = share != null && shareId != null;
+      _deleteShown = canDelete;
+    }
+    Widget deleteSlot() => _NoteKeySlot(
+      name: 'note-delete',
+      visible: canDelete,
+      icon: YoinSymbols.delete,
+      label: strings.noteDelete,
+      onTap: _notes.deleteEditing,
+    );
     final field = NoteMarkupField(
       controller: _notes.text,
       focusNode: _notes.focus,
@@ -215,23 +232,29 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
                 // The pen's room; the pen itself fades over the card (below).
                 const SizedBox(width: _N.barItemGap + _N.barWriteGlyph),
               ] else if (inline) ...[
+                deleteSlot(),
                 const SizedBox(width: _N.barItemGap),
                 _SavePill(enabled: canSave, label: strings.noteSave, onTap: _notes.save),
-              ] else if (share != null)
-                // The open card's top-right corner, beside the first line: a note opened for editing and not yet
-                // changed offers Share there — never in the formatting row, whose tools keep their room.
-                _NoteShareSlot(
-                  visible: shareId != null,
-                  label: strings.shareSheetTitle,
-                  onTap: () {
-                    final id = shareId;
-                    if (id == null) return;
-                    YoinHaptics.contextClick();
-                    // The keyboard going closes the unchanged edit (NowPlayingNotes), then the sheet opens on it.
-                    _notes.focus.unfocus();
-                    share(ShareRequest(ShareTab.note, noteId: id));
-                  },
-                ),
+              ] else ...[
+                // The open card's top-right corner, beside the first line: a note opened for editing offers Delete
+                // there, and Share until it is changed — never in the formatting row, whose tools keep their room.
+                if (share != null)
+                  _NoteKeySlot(
+                    name: 'note-share',
+                    visible: shareId != null,
+                    icon: YoinSymbols.share,
+                    label: strings.shareSheetTitle,
+                    onTap: () {
+                      final id = shareId;
+                      if (id == null) return;
+                      YoinHaptics.contextClick();
+                      // The keyboard going closes the unchanged edit (NowPlayingNotes), then the sheet opens on it.
+                      _notes.focus.unfocus();
+                      share(ShareRequest(ShareTab.note, noteId: id));
+                    },
+                  ),
+                deleteSlot(),
+              ],
             ],
           ),
           if (open && !inline)
@@ -271,6 +294,26 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
                   bottom: _N.barPadV,
                 ),
                 child: Align(alignment: Alignment.bottomCenter, child: foot),
+              ),
+            ),
+          ),
+        if (!open && !inline && (_shareShown || _deleteShown))
+          PositionedDirectional(
+            top: _N.barPadV,
+            end: _N.barPadEnd,
+            height: _N.stampChipHeight,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: footFade(
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_shareShown) const _NoteKeyGlyph(YoinSymbols.share),
+                      if (_shareShown && _deleteShown) const SizedBox(width: _N.barItemGap),
+                      if (_deleteShown) const _NoteKeyGlyph(YoinSymbols.delete),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -514,20 +557,41 @@ class _RenderSizeReporter extends RenderProxyBox {
   }
 }
 
-/// The open card's Share key (a note opened for editing, not yet changed):
-/// it slides in and out on the spatial spring, fading on the effects spring.
-class _NoteShareSlot extends StatefulWidget {
-  const _NoteShareSlot({required this.visible, required this.label, required this.onTap});
+/// A key's glyph where it stood on the card, while the card closes.
+class _NoteKeyGlyph extends StatelessWidget {
+  const _NoteKeyGlyph(this.icon);
 
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: _N.stampChipHeight,
+    child: Icon(icon, size: _N.barWriteGlyph, color: Theme.of(context).colorScheme.onSurfaceVariant),
+  );
+}
+
+/// A key of the open card for a note opened for editing (Delete; Share while it isn't changed):
+/// it slides in and out on the spatial spring, fading on the effects spring.
+class _NoteKeySlot extends StatefulWidget {
+  const _NoteKeySlot({
+    required this.name,
+    required this.visible,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final String name;
+  final IconData icon;
   final bool visible;
   final String label;
   final VoidCallback onTap;
 
   @override
-  State<_NoteShareSlot> createState() => _NoteShareSlotState();
+  State<_NoteKeySlot> createState() => _NoteKeySlotState();
 }
 
-class _NoteShareSlotState extends State<_NoteShareSlot> with TickerProviderStateMixin {
+class _NoteKeySlotState extends State<_NoteKeySlot> with TickerProviderStateMixin {
   late final SpringValue _width = SpringValue(
     vsync: this,
     initial: widget.visible ? 1 : 0,
@@ -540,7 +604,7 @@ class _NoteShareSlotState extends State<_NoteShareSlot> with TickerProviderState
   );
 
   @override
-  void didUpdateWidget(_NoteShareSlot oldWidget) {
+  void didUpdateWidget(_NoteKeySlot oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.visible == widget.visible) return;
     final target = widget.visible ? 1.0 : 0.0;
@@ -581,11 +645,11 @@ class _NoteShareSlotState extends State<_NoteShareSlot> with TickerProviderState
         child: SizedBox.square(
           dimension: _N.stampChipHeight,
           child: IconButton(
-            key: const ValueKey('note-share'),
+            key: ValueKey(widget.name),
             tooltip: widget.label,
             padding: EdgeInsets.zero,
             onPressed: widget.visible ? widget.onTap : null,
-            icon: Icon(YoinSymbols.share, size: _N.barWriteGlyph, color: colors.onSurfaceVariant),
+            icon: Icon(widget.icon, size: _N.barWriteGlyph, color: colors.onSurfaceVariant),
           ),
         ),
       ),

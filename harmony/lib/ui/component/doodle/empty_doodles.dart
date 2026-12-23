@@ -52,7 +52,7 @@ class ElsewhereDoodle extends StatelessWidget {
 /// [alignment] in the box it is given. The doodle is as wide as [widest]
 /// allows and drops out when the box can't hold it over [reserve] (the room
 /// [child] needs): a landscape phone, a short window, the keyboard up
-/// (EmptyDoodleColumn).
+/// (EmptyDoodleColumn). In a box that may grow, its least height is the one that counts.
 class EmptyDoodleColumn extends StatelessWidget {
   const EmptyDoodleColumn({
     super.key,
@@ -76,8 +76,10 @@ class EmptyDoodleColumn extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final size = constraints.hasBoundedHeight && constraints.hasBoundedWidth
-          ? doodleSize(constraints.maxWidth, constraints.maxHeight, reserve: reserve + spacing, widest: widest)
+      final room = constraints.hasBoundedHeight ? constraints.maxHeight : constraints.minHeight;
+      final placed = constraints.hasBoundedWidth && (constraints.hasBoundedHeight || room > 0);
+      final size = placed
+          ? doodleSize(constraints.maxWidth, room, reserve: reserve + spacing, widest: widest)
           : null;
       final column = Column(
         mainAxisSize: MainAxisSize.min,
@@ -93,7 +95,7 @@ class EmptyDoodleColumn extends StatelessWidget {
           child,
         ],
       );
-      if (!constraints.hasBoundedHeight || !constraints.hasBoundedWidth) return column;
+      if (!placed) return column;
       return Align(alignment: alignment, child: column);
     },
   );

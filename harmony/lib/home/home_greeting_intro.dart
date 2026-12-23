@@ -7,11 +7,14 @@
 /// it (once per process). Reduced motion: both are simply there.
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../launch/launch_splash.dart';
+import '../launch/launch_tokens.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/yoin_mark.dart';
@@ -55,6 +58,13 @@ class _HomeIntroState extends State<HomeIntro> with TickerProviderStateMixin {
   int _stage = 0;
   bool _started = false;
 
+  /// The launch splash is up: its mark flies into this one, which stays unseen until it lands (Android fromSplash).
+  bool _waits = false;
+
+  /// How far into the schedule the clock starts: a landed mark is already open, near its exit.
+  int _clockFromMs = 0;
+  final GlobalKey _markKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -83,12 +93,53 @@ class _HomeIntroState extends State<HomeIntro> with TickerProviderStateMixin {
       return;
     }
     HomeIntroLatch.running.value = true;
-    _clock = createTicker(_onClock)..start();
+    if (LaunchSplash.covers) {
+      _waits = true;
+      LaunchSplash.attachMark(_launchTarget);
+      LaunchSplash.phase.addListener(_onLaunch);
+      return;
+    }
+    _play();
+  }
+
+  void _play() => _clock = createTicker(_onClock)..start();
+
+  /// The splash handed over: its mark sits on this one, which holds a moment and spins away; or there was no
+  /// flight, and the mark blooms here as ever.
+  void _onLaunch() {
+    if (!_waits || LaunchSplash.covers) return;
+    _stopWaiting();
+    if (LaunchSplash.phase.value == LaunchPhase.landed) {
+      for (final arm in _arms) {
+        arm.snapTo(1);
+      }
+      _stage = _arms.length;
+      _clockFromMs = HomeIntroTokens.exitAtMs - LaunchTokens.landedHoldMs;
+    }
+    _play();
+  }
+
+  void _stopWaiting() {
+    if (!_waits) return;
+    _waits = false;
+    LaunchSplash.detachMark(_launchTarget);
+    LaunchSplash.phase.removeListener(_onLaunch);
+  }
+
+  LaunchMarkTarget? _launchTarget() {
+    final box = _markKey.currentContext?.findRenderObject();
+    if (!mounted || box is! RenderBox || !box.attached || !box.hasSize) return null;
+    final scheme = Theme.of(context).colorScheme;
+    return LaunchMarkTarget(
+      box: MatrixUtils.transformRect(box.getTransformTo(null), Offset.zero & box.size),
+      arms: [scheme.tertiary, scheme.primary, scheme.secondary],
+      line: Colors.white,
+    );
   }
 
   /// The schedule, on frames (no timers): the arms' stagger, the exit, "Home", then the greeting.
   void _onClock(Duration elapsed) {
-    final ms = elapsed.inMilliseconds;
+    final ms = _clockFromMs + elapsed.inMilliseconds;
     const stagger = HomeIntroTokens.armStaggerMs;
     const exitAt = HomeIntroTokens.exitAtMs;
     const titleAt = exitAt + HomeIntroTokens.titleAfterExitMs;
@@ -122,7 +173,9 @@ class _HomeIntroState extends State<HomeIntro> with TickerProviderStateMixin {
 
   @override
   void dispose() {
-    if (_markShown && _started) HomeIntroLatch.running.value = false;
+    _stopWaiting();
+    // Not while the tree is locked: the Memory bubble rebuilds on it.
+    if (_markShown && _started) scheduleMicrotask(() => HomeIntroLatch.running.value = false);
     _clock?.dispose();
     _greeting.animation.removeListener(_onGreeting);
     for (final v in [..._arms, _exit, _fade, _greeting, _title]) {
@@ -160,6 +213,7 @@ class _HomeIntroState extends State<HomeIntro> with TickerProviderStateMixin {
           start: HomeIntroTokens.markOffsetX,
           child: IgnorePointer(
             child: SizedBox.square(
+              key: _markKey,
               dimension: HomeIntroTokens.markSize,
               child: AnimatedBuilder(
                 animation: Listenable.merge([for (final a in _arms) a.animation, _exit.animation, _fade.animation]),

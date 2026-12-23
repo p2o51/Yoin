@@ -1724,7 +1724,8 @@ class _Stage extends ConsumerWidget {
                       songKey: state.songKey,
                       clock: clock,
                       onSeek: _lineSeek(context, vm),
-                      // No title card on top: the title is beside or under the page already (owner 2026-11-27).
+                      title: state.track.title,
+                      artist: state.track.artist,
                       autoFollow: autoFollow,
                       upNext: state.upNext,
                       durationMs: state.durationMs,
@@ -3270,7 +3271,11 @@ class _DualPane extends ConsumerWidget {
                                             songKey: state.songKey,
                                             clock: clock,
                                             onSeek: _lineSeek(context, vm),
+                                            title: state.track.title,
+                                            artist: state.track.artist,
                                             autoFollow: autoFollow,
+                                            upNext: state.upNext,
+                                            durationMs: state.durationMs,
                                             windowTop:
                                                 insets.top +
                                                 budget.frameTop +

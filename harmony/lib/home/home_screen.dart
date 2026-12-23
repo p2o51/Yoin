@@ -10,6 +10,7 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../desktop/desktop_home_header.dart';
 import '../desktop/desktop_layout.dart';
+import '../launch/launch_splash.dart';
 import '../memories/ledger/memory_ledger_home_card.dart';
 import '../memories/ledger/memory_ledger_view_model.dart';
 import '../data/home/home_drag_core.dart';
@@ -361,16 +362,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
         }
         _scope = state.scopeKey;
         _lastContent = state;
-        if (_entrancePlayed && _feedAlpha.value == 0 && _feedRise.value == 0) {
-          _feedAlpha.snapTo(1); // A re-created Home paints at once.
+        if (LaunchSplash.covers || (_entrancePlayed && _feedAlpha.value == 0 && _feedRise.value == 0)) {
+          _feedAlpha.snapTo(1); // A re-created Home paints at once; one under the launch splash is simply there.
         } else {
           _feedAlpha.animateTo(1);
         }
-        _reduced ? _feedRise.snapTo(0) : _feedRise.animateTo(0);
+        _reduced || LaunchSplash.covers ? _feedRise.snapTo(0) : _feedRise.animateTo(0);
         _entrancePlayed = true;
-        if (state.hasSomethingToReveal) _reveal.start(reducedMotion: _reduced);
+        if (state.hasSomethingToReveal) _reveal.start(reducedMotion: _reduced || LaunchSplash.covers);
+        LaunchSplash.onHomeReady(empty: state.hasAccount && !state.hasSomethingToReveal);
         _armGate();
       case HomeLoading() || HomeError():
+        if (state is HomeError) LaunchSplash.onHomeReady();
         if (_lastContent != null) {
           _feedAlpha.animateTo(0);
           _reduced ? _feedRise.snapTo(0) : _feedRise.animateTo(1);
@@ -909,7 +912,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
 
     // A section that lands after the feed is up grows in; the first paint does not.
     Widget appear(HomeSection section, Widget body) {
-      final animate = _sectionsSeeded && !_shownSections.contains(section);
+      final lands = _sectionsSeeded && !_shownSections.contains(section);
+      if (lands) LaunchSplash.onLayoutChanged();
+      final animate = lands && !LaunchSplash.covers;
       _shownSections.add(section);
       final revealed = section == HomeSection.activities && content.activityEntries.isEmpty
           ? body

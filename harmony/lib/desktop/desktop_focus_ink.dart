@@ -18,6 +18,7 @@ import '../nowplaying/focus_ink/ink_math.dart' show sstep;
 import '../nowplaying/focus_ink/ink_params.dart';
 import '../nowplaying/focus_ink/interact.dart' show FocusLikeGate;
 import '../nowplaying/lyrics_logic.dart' show LyricRow, LyricSheet;
+import '../nowplaying/lyrics_view.dart';
 import '../nowplaying/marquee.dart';
 import '../nowplaying/now_playing_view_model.dart';
 import '../nowplaying/transport_pulse.dart' show lyricFlowForward;
@@ -121,7 +122,7 @@ class _DesktopFocusInkState extends ConsumerState<DesktopFocusInk> with TickerPr
   late final Animation<double> _atEase = ReverseAnimation(widget.bar);
   bool _listWanted = false;
   Timer? _back;
-  ScrollController _scroll = ScrollController();
+  LyricsScrollController _scroll = LyricsScrollController();
 
   /// The ink is on screen; [_standing]: all the way in. (What stands on it is mounted no sooner than it is needed: the
   /// stand-in room has its own, and the way in is to stay light.)
@@ -178,7 +179,7 @@ class _DesktopFocusInkState extends ConsumerState<DesktopFocusInk> with TickerPr
       _direction = lyricFlowForward(old.content.currentIndex, widget.content.currentIndex) ? 1 : -1;
       _host.hoverLine = null;
       final before = _scroll;
-      _scroll = ScrollController();
+      _scroll = LyricsScrollController();
       WidgetsBinding.instance.addPostFrameCallback((_) => before.dispose());
       _back?.cancel();
     }
