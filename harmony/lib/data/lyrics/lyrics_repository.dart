@@ -10,6 +10,7 @@ import '../../nowplaying/lyrics_logic.dart';
 import '../ai/ai_settings.dart';
 import '../ai/ai_client.dart';
 import '../ai/ai_service.dart';
+import '../inbox/inbox_temporary.dart';
 import '../model/model.dart';
 import '../source/music_source.dart';
 import 'lrc_parser.dart';
@@ -154,8 +155,9 @@ class LyricsRepository {
   /// switch) → the Subsonic server's lyrics → a cached automatic row within
   /// 30 days → the fallback chain (QQ → NetEase → LRCLIB), whose raw LRC is
   /// cached. With Subsonic and no pick, only the server's lyrics count — no
-  /// fallback — and the server's failure is thrown. The fallback needs a title and an artist; when the shown names
-  /// find nothing, see [_fetchUnderAlternateNames].
+  /// fallback, except for a temporary song ([_usesServerLyrics]) — and the
+  /// server's failure is thrown. The fallback needs a title and an artist;
+  /// when the shown names find nothing, see [_fetchUnderAlternateNames].
   Future<LoadedLyrics?> getLoadedLyrics(Track track, MusicSource source) {
     final loadKey = '${track.id}|${source.provider}';
     final existing = _inFlightLoads[loadKey];
@@ -179,7 +181,7 @@ class LyricsRepository {
       }
       return _loaded(cached);
     }
-    if (source.provider == MediaId.providerSubsonic) return _serverLyrics(track, source);
+    if (_usesServerLyrics(track, source)) return _serverLyrics(track, source);
     if (cached != null && LyricsCachePolicy.isUsable(cached, now)) return _loaded(cached);
     return _matchLyrics(track, source, replacesPick: false);
   }
@@ -189,7 +191,7 @@ class LyricsRepository {
   /// ([NoOriginalLyrics]) or the lookup fails (thrown).
   Future<LoadedLyrics> restoreOriginalLyrics(Track track, MusicSource source) async {
     final key = track.id.toString();
-    if (source.provider == MediaId.providerSubsonic) {
+    if (_usesServerLyrics(track, source)) {
       final original = await _serverLyrics(track, source);
       if (original == null || original.sheet.isEmpty) throw const NoOriginalLyrics();
       final cache = _cache;
@@ -203,6 +205,10 @@ class LyricsRepository {
     _notifyChanged(key);
     return original;
   }
+
+  /// A temporary song (an Inbox entry's own audio) isn't the server's: its lyrics are looked up publicly.
+  static bool _usesServerLyrics(Track track, MusicSource source) =>
+      source.provider == MediaId.providerSubsonic && track.id.provider != inboxTemporaryProvider;
 
   /// A server or network failure is thrown, as on Android: the up-next prefetch retries it instead of keeping
   /// "no lyrics" for the song.

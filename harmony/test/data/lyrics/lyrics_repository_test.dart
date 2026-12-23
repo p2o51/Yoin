@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:yoin/data/ai/ai_settings.dart';
 import 'package:yoin/data/ai/ai_client.dart';
 import 'package:yoin/data/ai/ai_service.dart';
+import 'package:yoin/data/inbox/inbox_temporary.dart';
 import 'package:yoin/data/lyrics/lrc_parser.dart';
 import 'package:yoin/data/lyrics/lyric_provider.dart';
 import 'package:yoin/data/lyrics/lyrics_cache.dart';
@@ -98,6 +99,13 @@ void main() {
       final loaded = await r.getLoadedLyrics(track(provider: MediaId.providerSubsonic), withServer);
       expect(loaded?.providerName, 'subsonic');
       expect(loaded?.providerSongId, '1');
+    });
+
+    test('should_lookUpPublicly_when_aTemporarySongPlaysOnSubsonic', () async {
+      final r = repo([_Provider('qq', lrc: '[00:01.00]from qq')]);
+      final source = _Source.subsonic(lyrics: SyncedLyrics([LyricLine(0, 'server')]));
+      expect((await r.getLoadedLyrics(track(provider: inboxTemporaryProvider), source))?.providerName, 'qq');
+      expect(source.lyricRequests, isEmpty, reason: "an Inbox entry's own audio isn't the server's");
     });
 
     test('should_throw_when_subsonicServerFails', () async {
@@ -209,6 +217,16 @@ void main() {
       expect((await r.restoreOriginalLyrics(song, source)).providerName, LyricsRepository.subsonicProvider);
       expect(await cache.get(song.id.toString()), isNull);
       expect((await r.getLoadedLyrics(song, source))?.sheet.rows.single.text, 'server');
+    });
+
+    test('should_matchAgain_when_aTemporarySongPlaysOnSubsonic', () async {
+      final r = repo([_Provider('qq', lrc: '[00:01.00]from qq')]);
+      final song = track(provider: inboxTemporaryProvider);
+      await r.applyLyrics(song, '[00:01.00]mine');
+      final source = _Source.subsonic();
+      expect((await r.restoreOriginalLyrics(song, source)).providerName, 'qq');
+      expect(source.lyricRequests, isEmpty);
+      expect((await cache.get(song.id.toString()))?.userChosen, isFalse);
     });
 
     test('should_keepThePick_when_nothingIsFound', () async {
