@@ -27,12 +27,15 @@ import kotlinx.coroutines.CoroutineScope
  * The hero ⇄ track-list pull-up shared by the Album and Playlist pages.
  *
  * One [RevealState] per page: fraction 1 = hero, 0 = track list. A durable
- * `expanded` bool is the source of truth and [DetailPullUpReconcile] is its
- * ONLY settle driver (cf. the Now Playing "one settle owner" rule). Gestures
- * do exactly two things: `dragBy` live, and on release commit the bool AND
- * `launchAnimateTo` the chosen endpoint — `launchAnimateTo` is settleJob-
- * tracked, so a fresh drag cancels it and no concurrent animator can race the
- * reconcile effect. Never call `settle()` / `animateTo()` here.
+ * `expanded` bool is the source of truth, and one spring at a time settles the
+ * fraction to it (cf. the Now Playing "one settle owner" rule). Gestures do
+ * exactly two things: `dragBy` live, and on release commit the bool AND
+ * `launchAnimateTo` the chosen endpoint at the finger's speed, so the page is
+ * thrown the rest of the way. [DetailPullUpReconcile] only starts a spring when
+ * none is heading for the bool's endpoint (a tap, a restore); restarting the
+ * release's would stop it dead for a frame. `launchAnimateTo` is settleJob-
+ * tracked, so a fresh drag cancels either. Never call `settle()` /
+ * `animateTo()` here.
  *
  * Back is not involved: the pulled-up list is in-page state, not a back stop
  * (one system back leaves the page).
@@ -42,7 +45,7 @@ import kotlinx.coroutines.CoroutineScope
 internal const val DetailPullUpTravelFraction = 0.55f
 
 // Velocity-or-position settle decision, mirroring RevealState.chooseTarget but
-// WITHOUT animating (the reconcile effect owns the animation). Returns true =
+// WITHOUT animating (the caller launches the settle). Returns true =
 // expanded (track list). rawVelocity is the finger velocity in px/s; up
 // (negative) expands.
 internal fun chooseExpandedTarget(fraction: Float, rawVelocity: Float, travelPx: Float): Boolean {
@@ -56,12 +59,13 @@ internal fun chooseExpandedTarget(fraction: Float, rawVelocity: Float, travelPx:
     return target <= 0f
 }
 
-/** Drives the reveal fraction to match [expanded]; re-asserts after a cancelled gesture or a restore. */
+/** Brings the reveal fraction to [expanded] when it changed without a release's own spring (a tap), or on a restore. */
 @Composable
 internal fun DetailPullUpReconcile(revealState: RevealState, expanded: Boolean) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(expanded) {
-        revealState.launchAnimateTo(scope, if (expanded) 0f else 1f)
+        val end = if (expanded) 0f else 1f
+        if (revealState.settleTarget != end) revealState.launchAnimateTo(scope, end)
     }
 }
 
@@ -92,12 +96,18 @@ internal class DetailPullUpGestures(
     /**
      * Commit a release: the bool AND a tracked settle to the chosen endpoint,
      * even when the committed mode is unchanged (a partial pull that snaps
-     * back) — the reconcile effect only fires on a CHANGE.
+     * back) — the reconcile effect only fires on a CHANGE. The settle starts at
+     * the finger's speed: up is negative, and so is the fraction's fall.
      */
     fun commit(velocity: Float) {
         val target = chooseExpandedTarget(revealState.fraction, velocity, travelPx.floatValue)
+        val travel = travelPx.floatValue
         onExpandedCommit.value(target)
-        revealState.launchAnimateTo(scope, if (target) 0f else 1f)
+        revealState.launchAnimateTo(
+            scope = scope,
+            target = if (target) 0f else 1f,
+            initialVelocity = if (travel > 0f) velocity / travel else 0f,
+        )
     }
 }
 
