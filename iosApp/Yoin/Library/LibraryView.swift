@@ -2436,6 +2436,7 @@ struct LibrarySongRow: View {
                 HStack(spacing: 0) {
                     if current {
                         YoinIcon("equalizer", size: 16).foregroundStyle(scheme.primary).padding(.trailing, 6)
+                            .transition(.opacity)
                     }
                     // The "E" right after the title when the service marks the song explicit (Android PR #343).
                     ExplicitTitle(text: track.title, explicit: track.isExplicit,
@@ -2453,6 +2454,8 @@ struct LibrarySongRow: View {
                             .accessibilityLabel("Has note")
                     }
                 }
+                // As the library's own song title: the mark fades in, the title turns and makes room for it.
+                .animation(Yoin.effects, value: current)
                 // The song's own artist, else the album's (a compilation's rows).
                 LibraryMetaLine(parts: [(track.artist ?? album.artist, false), (album.title, true)], scheme: scheme)
             }
