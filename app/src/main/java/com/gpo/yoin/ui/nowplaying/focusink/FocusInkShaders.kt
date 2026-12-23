@@ -23,11 +23,18 @@ float hash12(vec2 p) {
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
+// The noise's value at a lattice point. A point is a corner of four cells, and the GPU rounds the hash a little
+// differently from each: where it lands on fract's wrap, one cell read 1 and its neighbour 0, and that cell stood
+// on the picture as a square. The value runs back down before the wrap instead of falling off it.
+float lat(vec2 i) {
+  float h = hash12(i);
+  return min(h / .9, (1. - h) * 10.);
+}
 float vn(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   vec2 u = f * f * (3. - 2. * f);
-  return mix(mix(hash12(i), hash12(i + vec2(1., 0.)), u.x), mix(hash12(i + vec2(0., 1.)), hash12(i + vec2(1., 1.)), u.x), u.y);
+  return mix(mix(lat(i), lat(i + vec2(1., 0.)), u.x), mix(lat(i + vec2(0., 1.)), lat(i + vec2(1., 1.)), u.x), u.y);
 }
 float grain(vec2 fc) {
   vec2 g = floor(fc);
@@ -90,6 +97,7 @@ uniform float uPatS;
 uniform vec3 uAcc;
 uniform vec3 uAccL;
 uniform vec4 uBleed;
+uniform float uBleedEnd;  // px: where the spill ends at the right (two columns: at their lyrics)
 uniform vec3 uBleedK;     // the cover-colour spill: its front's wobble ×, reach ×, how far the flow swirls its colours ×
 uniform shader uSmall;
 uniform shader uBand;
@@ -105,7 +113,8 @@ uniform vec4 uImpC[6];    // carry x, y (dp/s), relax rate (1/s), seed
 vec3 hash33(vec3 p) {
   p = fract(p * vec3(.1031, .1030, .0973));
   p += dot(p, p.yxz + 33.33);
-  return -1. + 2. * fract((p.xxy + p.yxx) * p.zyx);
+  p = fract((p.xxy + p.yxx) * p.zyx);
+  return -1. + 2. * min(p / .9, (1. - p) * 10.);
 }
 float gn(vec3 p) {
   vec3 i = floor(p);
@@ -292,7 +301,13 @@ half4 main(float2 fc) {
   vec3 dye = mix(uAccLB, uAccL, gPal);
   float bloom = smoothstep(.08, .9, accM + .38 * r.x + .1 * stirRing);
   vec3 tint = mix(c, dye, bloom * uAcc.x * (.15 + .16 * uSolid));
-  vec3 col = mix(l2s(lab2lin(tint)), border, (1. - reach) * (1. - uSolid) * uSpill);
+  vec3 paper = l2s(lab2lin(tint));
+  // The lyrics beside a cover stand on the paper: a spill far from it in lightness (a dark foot under dark type)
+  // thins out before their first letters, here sooner, there later. One close to the paper runs on as it likes.
+  float off = smoothstep(.12, .34, abs(dot(paper - border, vec3(.299, .587, .114))));
+  float early = 80. * (.65 * vn(dp / 74. + uSeed) + .35 * vn(dp / 27. + uSeed.yx));
+  reach = max(reach, off * smoothstep(-84., 0., (P.x - uBleedEnd) / uPx + early));
+  vec3 col = mix(paper, border, (1. - reach) * (1. - uSolid) * uSpill);
   col += (hash12(P) - .5) / 255.;
   if (uAdv.x > .5) {
     vec2 iv;
@@ -354,6 +369,7 @@ uniform float uSungK;
 uniform vec3 uGround;
 uniform vec4 uText;
 uniform float uTextK;
+uniform float uTextW;     // how fast it thins sideways: slowly under a cover (its foot is as wide), sharply beside one
 uniform vec4 uTextG;
 uniform vec4 uTextB;
 uniform float uTextBK;
@@ -421,8 +437,9 @@ float inkBed(vec2 P, vec3 c) {
 vec3 sungGround(vec3 c, vec2 P) {
   if (uSungK <= .001) return c;
   vec2 q = max(max(uSung.xy - P, P - uSung.zw), vec2(0.)) / uPx;
-  q.x *= .34;
-  if (max(q.x, q.y) > 152.) return c;
+  // (a line starts at its left: a cover beside it stays as printed, no smudge on its picture)
+  if (P.x < uSung.x) q.x *= 2.2;
+  if (max(q.x, q.y) > 220.) return c;
   float n = vn(P / uPx / 95. + vec2(11.)) * .7 + vn(P / uPx / 37. + vec2(4., 9.)) * .3 - .5;
   float w = uSungK * (1. - smoothstep(4., 84. + 110. * n, length(q * vec2(.62, 1.))));
   if (w <= 0.) return c;
@@ -438,7 +455,7 @@ vec3 sungGround(vec3 c, vec2 P) {
 vec3 textGround(vec3 c, vec2 P) {
   if (uTextK + uTextBK <= .001) return c;
   vec2 q = max(max(uText.xy - P, P - uText.zw), vec2(0.)) / uPx;
-  q.x *= .34;
+  q.x *= uTextW;
   // (the fact that stands beside a cover: a soft patch about its own letters, no strip down the cover's side)
   vec2 qb = max(max(uTextB.xy - P, P - uTextB.zw), vec2(0.)) / uPx;
   if (max(q.x, q.y) > 152. && max(qb.x, qb.y) > 200.) return c;
@@ -590,6 +607,8 @@ vec4 coverPass(vec2 P, float gr) {
   // (the far edges, drawn in off a cover's bars, keep all of it: straight there, the picture read as a box)
   float free = max(min(1., uEdgeM.x * 4.) * (1. - smoothstep(W * .3, W * .5, L.x)), min(1., uEdgeM.y * 4.) * (1. - smoothstep(H * .3, H * .5, L.y)));
   Lw = L + (Lw - L) * mix(min(uSubj.y, 1.), 1., free);
+  // (a small cover's edges are near everywhere: past their dissolve the picture is whole, no wander opens a hole in it)
+  Lw = L + (Lw - L) * (1. - smoothstep(.75, 1.15, eB0));
   float eB = 1e3;
   if (uEdgeM.w > .001) eB = min(eB, (H - Lw.y) / (bD * uEdgeM.w));
   if (uEdgeM.z > .001) eB = min(eB, (Wd - Lw.x) / (sDR * uEdgeM.z));
@@ -1008,6 +1027,7 @@ uniform float uSungK;
 uniform vec3 uGround;
 uniform vec4 uText;
 uniform float uTextK;
+uniform float uTextW;     // how fast it thins sideways: slowly under a cover (its foot is as wide), sharply beside one
 uniform vec4 uTextG;
 uniform vec4 uTextB;
 uniform float uTextBK;
@@ -1074,6 +1094,7 @@ uniform float uSungK;
 uniform vec3 uGround;
 uniform vec4 uText;
 uniform float uTextK;
+uniform float uTextW;     // how fast it thins sideways: slowly under a cover (its foot is as wide), sharply beside one
 uniform vec4 uTextG;
 uniform vec4 uTextB;
 uniform float uTextBK;

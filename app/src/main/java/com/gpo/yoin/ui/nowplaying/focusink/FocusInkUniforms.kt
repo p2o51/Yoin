@@ -24,21 +24,35 @@ class FocusInkShown(target: FocusInkPalette) {
     var colR: Rgb = target.lyricRest.copyOf()
     var water: Rgb = target.water
 
-    /** One step of the chase toward [target] by [k] (0..1). */
-    fun chase(target: FocusInkPalette, k: Double) {
-        fun mix(a: DoubleArray, b: DoubleArray) = DoubleArray(a.size) { a[it] + (b[it] - a[it]) * k }
+    /** One step of the chase toward [target] by [k] (0..1), the lines' type by [type]. */
+    fun chase(target: FocusInkPalette, k: Double, type: Double = k) {
+        fun mix(a: DoubleArray, b: DoubleArray, by: Double = k) = DoubleArray(a.size) { a[it] + (b[it] - a[it]) * by }
         solid = target.solid
         area = target.area
         cum = target.cum
         accent = target.accent
         inverse = mix(inverse, target.inverse)
-        colA = mix(colA, target.lyricActive)
-        colR = mix(colR, target.lyricRest)
+        colA = mix(colA, target.lyricActive, type)
+        colR = mix(colR, target.lyricRest, type)
         water = target.water
     }
 
     /** The inks a track change leaves behind (`PB`). */
     fun inks(): Triple<List<DoubleArray>, DoubleArray, DoubleArray> = Triple(area, cum, accent)
+}
+
+/**
+ * The inks in the pool while [new] ones have spread through it by [spread] ([FocusTrackChange.paletteSpread]) from
+ * the [old]: a change that starts by then leaves these behind, not the ones that had hardly come up.
+ */
+fun focusInksInPool(
+    old: Triple<List<DoubleArray>, DoubleArray, DoubleArray>,
+    new: Triple<List<DoubleArray>, DoubleArray, DoubleArray>,
+    spread: Float,
+): Triple<List<DoubleArray>, DoubleArray, DoubleArray> {
+    val by = spread.coerceIn(0f, 1f).toDouble()
+    fun mix(a: DoubleArray, b: DoubleArray) = DoubleArray(b.size) { a[it] + (b[it] - a[it]) * by }
+    return Triple(List(new.first.size) { mix(old.first[it], new.first[it]) }, mix(old.second, new.second), mix(old.third, new.third))
 }
 
 /**
@@ -315,6 +329,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         (c[2] - cutW + far * (fl[0] + fl[2])) * px,
         (c[3] + far * (fl[1] + fl[3])) * px,
     )
+    pool.f1("uBleedEnd", minOf(lay.inkEnd, far) * px)
     pool.f3("uBleedK", lay.bleedWobble, lay.bleedReach, lay.bleedSwirl)
 
     val dn = input.density
@@ -363,6 +378,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         comp.f4("uText", 0f, 0f, 0f, 0f)
         comp.f4("uTextG", 1f, 1f, 1f, 0f)
         comp.f1("uTextK", 0f)
+        comp.f1("uTextW", 1f)
         comp.f4("uTextB", 0f, 0f, 0f, 0f)
         comp.f1("uTextBK", 0f)
     } else {
@@ -371,6 +387,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         comp.f4("uText", text.left * dn, text.top * dn, text.right * dn, text.bottom * dn)
         comp.f4("uTextG", ground[0].toFloat(), ground[1].toFloat(), ground[2].toFloat(), focusGroundLum(need).toFloat())
         comp.f1("uTextK", text.shown * input.melt)
+        comp.f1("uTextW", text.thinning)
         val aside = text.aside
         comp.f4("uTextB", (aside?.get(0) ?: 0f) * dn, (aside?.get(1) ?: 0f) * dn, (aside?.get(2) ?: 0f) * dn, (aside?.get(3) ?: 0f) * dn)
         comp.f1("uTextBK", if (aside == null) 0f else text.asideShown * input.melt)

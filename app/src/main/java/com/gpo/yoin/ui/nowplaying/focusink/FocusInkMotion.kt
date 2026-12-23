@@ -256,7 +256,8 @@ private class FocusLyricStack(private val n: Int, private val metrics: List<Focu
             y -= overflow
         }
         var i = c
-        while (i <= c + 12 && y < frame.winBottom + 60) {
+        // (the current line and the next always have their places, however tall the ones before: they go up from there, [room])
+        while (i <= c + 12 && (i <= c + 1 || y < frame.winBottom + 60)) {
             out[i - c + currentSlot] = y
             y += h(i) + g
             i++
@@ -527,6 +528,11 @@ fun focusLineStates(
             val x = into / FocusInkParams.EnDur
             enP = (1 - sstep(0.0, 1.0, x)).pow(1.3)
             opIn = sstep(0.0, 0.25, x)
+        } else if (rel == 0 && frame.wholePhraseEntry && !(ya < emerge - hdp(i) * sR)) {
+            // A line too tall to wait above the title becomes the current one from out of sight: it shows as it
+            // clears the title on its way up, never across it (and in any case once it has come to rest).
+            val clear = frame.winBottom - (y - room.lift) - hdp(i) * sc.toFloat()
+            opIn = max(sstep(0.0, FocusTitleRunOn.toDouble(), clear.toDouble()), sstep(0.9, 1.0, e))
         }
         val leaves = rel <= -currentSlot && !carried
         var soak = if (leaves) (if (reducedMotion) 1.0 else min(1.0, tsince / exitDuration)) else 0.0
@@ -853,6 +859,13 @@ class FocusTrackChange {
             val x = min(1.0, linger / FocusInkParams.TrLinger)
             return (-0.15 + 1.3 * if (x < 0.16) x / 0.16 * 0.66 else 0.66 + (x - 0.16) / 0.84 * 0.34).toFloat()
         }
+
+    /**
+     * How far the type has turned with the pool, where a dark paper follows a light one or the other way round: it
+     * stays the old song's until the new inks have come up under it (0..1; the lines a little before the title).
+     */
+    val typeTurn: Float get() = if (lingerOn) sstep(0.45, 0.6, paletteSpread.toDouble()).toFloat() else 1f
+    val lineTurn: Float get() = if (lingerOn) sstep(0.3, 0.45, paletteSpread.toDouble()).toFloat() else 1f
 
     /** The cover's sinking stir in the pool (`uStirK[2].x`). */
     val waveAmp: Float get() = if (on) (FocusInkParams.TrWave * sin(PI * m)).toFloat() else 0f

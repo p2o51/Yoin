@@ -86,6 +86,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /*
@@ -185,6 +186,9 @@ class FocusInkHost {
      * there and in a margin round it is the controls', never a lyric line's (YOI-47).
      */
     var controlsRect: Rect? = null
+
+    /** The progress bar's row in it, the times with it, in root px. */
+    var timesRect: Rect? = null
 
     /**
      * 0..1: the layout's share of the lyric layout (YOI-47): 1 lyrics, 0 the centred composition of a song
@@ -1157,6 +1161,9 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     var incoming: FocusTrackArt? = null
     var lingering: Triple<List<DoubleArray>, DoubleArray, DoubleArray>? = null
     var paletteSeed = 0f
+
+    /** The title's and artist's tones to turn from while the pool changes between a light and a dark paper. */
+    private var turnsFrom: Pair<Color, Color>? = null
     var trackSeed = 0f
     var shown: FocusInkShown? = null
 
@@ -1464,9 +1471,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val pending = pendingArt
         if (pending != null && pending !== art && pending !== incoming) {
             val current = art
-            // YOI-47 (51): the same cover (the album going on) has nothing to sink or rise: it stays, only
-            // the lyrics change hands
-            if (current == null || reduced || e < 0.3f || current.coverKey == pending.coverKey) {
+            if (current == null || reduced || e < 0.3f) {
                 art = pending
                 change.settle()
                 incoming = null
@@ -1474,6 +1479,10 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             } else if (change.on) {
                 // another skip while one is under way: it hurries, this one follows (the latest wins)
                 change.begin(reducedMotion = false)
+            } else if (current.coverKey == pending.coverKey) {
+                // YOI-47 (51): the same cover (the album going on) has nothing to sink or rise: it stays, only the
+                // lyrics change hands (and inks still spreading from the song before go on spreading)
+                art = pending
             } else {
                 change.request(requestDir)
                 change.begin(reducedMotion = false)
@@ -1482,10 +1491,15 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
                 trackSeed = (Math.random() * 40).toFloat()
             }
         }
+        val spreadBefore = change.paletteSpread
         if (change.step(dt)) {
             // half-way: the words and the pool's inks change hands; the old colours linger
-            lingering = shown?.inks()
+            // (what is really in the pool: skipped on early, the inks before the last ones are most of it still)
+            lingering = shown?.inks()?.let { new -> lingering?.let { focusInksInPool(it, new, spreadBefore) } ?: new }
             paletteSeed = (Math.random() * 20).toFloat()
+            // (light type on a paper still light, or dark on dark, is no type at all: it waits for the pool, from
+            // where the change before has brought it)
+            turnsFrom = if (turnsFrom == null && art?.palette?.dark == incoming?.palette?.dark) null else host.textTitle to host.textDim
             art = incoming
             lastReported = Long.MIN_VALUE
         }
@@ -1540,8 +1554,12 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         if (poolSeed == null) poolSeed = focusPoolSeed(a.coverKey)
         val target = a.palette
         val dark = target.dark
-        val tTitle = Color(target.title.toArgb())
-        val tDim = Color(target.dim.toArgb())
+        if (change.typeTurn >= 1f) turnsFrom = null
+        val from = turnsFrom
+        val typeTurn = if (from == null) 1f else change.typeTurn
+        fun turned(old: Color?, new: Color) = if (old == null || old == Color.Unspecified) new else androidx.compose.ui.graphics.lerp(old, new, typeTurn)
+        val tTitle = turned(from?.first, Color(target.title.toArgb()))
+        val tDim = turned(from?.second, Color(target.dim.toArgb()))
         if (host.textTitle != tTitle) host.textTitle = tTitle
         if (host.textDim != tDim) host.textDim = tDim
         host.inkKeys(target)
@@ -1549,7 +1567,8 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         if (sh == null) {
             shown = FocusInkShown(target)
         } else {
-            sh.chase(target, chase(dt, FocusInkParams.TrPal))
+            val k = chase(dt, FocusInkParams.TrPal)
+            sh.chase(target, k, type = if (from == null) k else k * change.lineTurn)
         }
         val look = shown!!
 
@@ -1918,7 +1937,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         // the lines under the controls dim while they show — where the controls sit over the lyrics (not in
         // two columns, where they sit beside them)
         val controlsShown = if (host.twoColumn) 0f else host.controlsShown
-        val text = host.textGround(target.dim, wDp, ::dp, origin.x, origin.y, densityPx)
+        val text = host.textGround(target.dim, wDp, ::dp, origin.x, origin.y, densityPx, typeTurn)
         val sig = (
             (signature(ft, songAt, e, poolMix, poolIn, change, picture, lines.size, shownAtlas, a, dark, drawFrame.row1, drawFrame.winTop) * 31 + controlsShown.toBits()) * 31 +
                 likeT.hashCode()
@@ -2186,6 +2205,8 @@ private suspend fun loadTrackArt(
                 )
             }
         }
+        // (skipped past while it was being read: the cover that is wanted now goes first)
+        ensureActive()
         val source = inside?.let { b ->
             val px = if (b === art && pixels != null) pixels else IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
             FocusInkSource.from(px, b.width, b.height)
@@ -2200,6 +2221,7 @@ private suspend fun loadTrackArt(
         }
         val art128 = plain?.scale(128, 128)
         val art32 = art128?.scale(64, 64)?.scale(32, 32)
+        ensureActive()
         // YOI-65: the cover's subjects, once per cover, here off the main thread (cached with the art)
         val subjects = inside?.let { b ->
             val detail = (if (matte.none) art128 else b.scale(128, 128))?.let { s ->
@@ -2209,6 +2231,7 @@ private suspend fun loadTrackArt(
             } ?: FloatArray(0)
             FocusCoverSubjects(detectFaces(b), detail)
         } ?: FocusCoverSubjects.None
+        ensureActive()
         val palette = if (stillDark == null) focusCoverInk(source) else focusInkPalette(source, stillDark)
         FocusTrackArt(
             songId = songId,

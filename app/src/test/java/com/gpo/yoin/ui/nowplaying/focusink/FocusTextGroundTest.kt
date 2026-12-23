@@ -78,6 +78,29 @@ class FocusTextGroundTest {
     }
 
     @Test
+    fun should_takeInTheTimesOverTheTitle_whileTheControlsShow() {
+        fun at(shown: Float, times: Pair<Float, Float> = 480f to 500f) =
+            focusTextGround(24f, 560f, 617f, 180f, 512f to 260f, 1f - shown, 1280f, 1f, black, times = times, timesShown = shown)!!
+        assertEquals(480f, at(1f).top, 0f)
+        assertEquals(524f, at(1f).right, 0f)
+        // the facts, which make room for the controls, have it to themselves at ease
+        assertEquals(512f, at(0f).top, 0f)
+        assertEquals(284f, at(0f).right, 0f)
+        // times under the title are on its ground already: it is only as wide as they are
+        assertEquals(560f, at(1f, 640f to 500f).top, 0f)
+        assertEquals(524f, at(1f, 640f to 500f).right, 0f)
+    }
+
+    @Test
+    fun should_endShortOfTheCover_whenItStandsBesideTheTitle() {
+        fun at(beside: Float) = focusTextGround(24f, 740f, 800f, 300f, null, 0f, 1280f, 1f, black, beside = beside)!!
+        // the reach is 150 dp / thinning: across a whole foot above it, not onto a picture 150 dp away
+        assertTrue(150f / at(0f).thinning > 400f)
+        assertTrue(150f / at(1f).thinning <= 100f)
+        assertNotEquals(at(0f).signature(), at(1f).signature())
+    }
+
+    @Test
     fun should_carryTheFactsBesideTheCover_onlyWhileTheyShow() {
         fun at(shown: Float, aside: FloatArray? = floatArrayOf(533f, 8f, 577f, 512f)) =
             focusTextGround(24f, 740f, 800f, 300f, null, 0f, 701f, 1f, black, aside, shown)!!

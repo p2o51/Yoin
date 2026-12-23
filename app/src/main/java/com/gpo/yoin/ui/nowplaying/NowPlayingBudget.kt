@@ -104,6 +104,11 @@ data class StageColumnMetrics(
      * progress bar on its own row. Null = the window keeps both rows.
      */
     val compactTransport: Dp? = null,
+    /**
+     * The stacked hero's height by its line heights: what one row or two is decided by. A larger system type sets
+     * the two rows a little taller ([hero]); that much the lyrics give, not the title its row.
+     */
+    val heroForm: Dp = hero,
 )
 
 /** Resting / focus geometry of the single column. Every slot is exact: they sum to the height. */
@@ -238,10 +243,11 @@ fun resolveStageColumnBudget(
         lowerGaps(hero),
         upperList,
     ).unmet <= 0.dp
+    val stackedFits = listFits(slot(HeroSlotNominal, metrics.heroForm, HeroAirMin))
     val heroCompact: Boolean
     val rest = when {
-        listFits(heroStacked) || listFits(heroOneLine) -> {
-            heroCompact = !listFits(heroStacked)
+        stackedFits || listFits(heroOneLine) -> {
+            heroCompact = !stackedFits
             val hero = if (heroCompact) heroOneLine else heroStacked
             val listFixed = nominalSum(lowerGaps(hero)) + nominalSum(upperList)
             val cover = if (enlarged != null) {
@@ -796,7 +802,7 @@ private val TabGapNominal = 4.dp
 private val ControlsSlotNominal = 148.dp
 private val ControlsAirMin = 8.dp
 private val HeroSlotNominal = 86.dp
-private val HeroAirMin = 4.dp
+internal val HeroAirMin = 4.dp
 private val HeroOneLineAir = 12.dp
 private val AccessorySlotNominal = 68.dp
 private val AccessoryAirMin = 8.dp

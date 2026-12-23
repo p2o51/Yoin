@@ -210,6 +210,31 @@ class FocusInkMotionTest {
     }
 
     @Test
+    fun should_keepTheTypesToneUntilThePoolHasTurned_when_thePaperChangesSides() {
+        val tc = FocusTrackChange()
+        assertEquals("at rest it is the song's own", 1f, tc.typeTurn, 0f)
+        tc.begin(reducedMotion = false)
+        while (!tc.step(1 / 60.0)) Unit
+        // the frame the covers change hands the pool is still the old song's: so is the type
+        assertEquals(0f, tc.typeTurn, 0f)
+        assertEquals(0f, tc.lineTurn, 0f)
+        var last = 0f
+        var turned = Double.NaN
+        repeat(120) {
+            tc.step(1 / 60.0)
+            assertTrue(tc.typeTurn >= last && tc.lineTurn >= tc.typeTurn)
+            assertTrue("never in one frame", tc.typeTurn - last < 0.2f)
+            // it waits for half the pool, and not for the last pockets
+            if (tc.paletteSpread < 0.4f) assertEquals(0f, tc.typeTurn, 0f)
+            last = tc.typeTurn
+            if (turned.isNaN() && last >= 1f) turned = tc.linger
+        }
+        assertTrue("turned by $turned s", turned in 0.8..1.3)
+        tc.settle()
+        assertEquals(1f, tc.typeTurn, 0f)
+    }
+
+    @Test
     fun should_staggerTheOldWordsAndTheNew_when_theTrackChanges() {
         val oldPhase = FocusTrackPhase(old = true, m = 0.3f)
         val lines = at(5 * 4.6 + 2.0, track = oldPhase)
@@ -249,5 +274,49 @@ class FocusInkMotionTest {
         val b2 = focusLineBox(still, metrics[still.index], frame, 2.625f)
         assertTrue(focusLineQuad(b2, still).contentEquals(b2))
         assertNull(lines.firstOrNull { it.y > frame.winBottom + 10 })
+    }
+
+    @Test
+    fun should_keepALineTooTallToWait_offTheTitle_asItBecomesTheCurrentOne() {
+        // (a system type of 200 %: eight rows, taller than the window over the title)
+        val tall = metrics.toMutableList().also { it[1] = FocusLineMetric(heightDp = 340f, widthDp = 300f) }
+        val phone = frame.copy(wholePhraseEntry = true, topGone = 420f)
+        val from = clock.startSec(1)
+        for (step in 0..200) {
+            val line = focusLineStates(clock, tall, phone, from + step * .01).single { it.index == 1 }
+            val over = line.y + tall[1].heightDp * line.scale - phone.winBottom
+            if (over > 20f) assertTrue("over the title by $over dp at ${step * 10} ms", line.opacityIn < .05f)
+        }
+        val rest = focusLineStates(clock, tall, phone, from + 2.5).single { it.index == 1 }
+        assertEquals(1f, rest.opacityIn, .001f)
+        assertTrue(rest.y + tall[1].heightDp <= phone.winBottom)
+    }
+
+    @Test
+    fun should_showTheCurrentLine_whateverTheHeightOfTheOneBefore() {
+        val tall = metrics.toMutableList().also { m -> for (i in 3..5) m[i] = FocusLineMetric(heightDp = 460f, widthDp = 300f) }
+        val phone = frame.copy(wholePhraseEntry = true, topGone = 420f)
+        for (i in 3..6) {
+            // (coming up from under the one before, never down from over the cover)
+            val first = (1..150).firstNotNullOf { step ->
+                focusLineStates(clock, tall, phone, clock.startSec(i) + step * .01).firstOrNull { it.index == i && it.opacityIn > .05f }
+            }
+            val line = focusLineStates(clock, tall, phone, clock.startSec(i) + 2.5).single { it.rel == 0 }
+            assertEquals(i, line.index)
+            assertTrue("${first.y} then ${line.y}", first.y >= line.y - 1f)
+            assertEquals(1f, line.opacityIn, .001f)
+            assertTrue(line.y + tall[i].heightDp <= phone.winBottom)
+        }
+    }
+
+    @Test
+    fun should_leaveBehindWhatIsReallyInThePool_when_theNextChangeComesEarly() {
+        fun inks(l: Double) = Triple(List(4) { doubleArrayOf(l, .01, .02) }, doubleArrayOf(.3, .6, .9), doubleArrayOf(l, 0.0, 0.0))
+        val navy = inks(.2)
+        val paper = inks(.9)
+        // hardly begun: the pool is navy still, whatever song is on by now; done: paper
+        assertEquals(.2, focusInksInPool(navy, paper, -.15f).first[0][0], 1e-9)
+        assertEquals(.55, focusInksInPool(navy, paper, .5f).first[3][0], 1e-9)
+        assertEquals(.9, focusInksInPool(navy, paper, 2f).third[0], 1e-9)
     }
 }

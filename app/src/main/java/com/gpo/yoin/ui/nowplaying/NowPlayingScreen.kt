@@ -40,6 +40,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -182,7 +184,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
-import androidx.compose.animation.Crossfade
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.testTag
@@ -7392,7 +7393,13 @@ private fun FocusInkAbout(host: FocusInkHost, state: NowPlayingUiState.Playing, 
                 host.aboutInkShown = alpha
             },
     ) {
-        Crossfade(targetState = page.coerceIn(0, pages - 1), animationSpec = tween(FocusAboutFadeMs), label = "focusAbout") { pg ->
+        // (one page after the other, in a crossfade's time: in the same place both at once are a blot, not words)
+        AnimatedContent(
+            targetState = page.coerceIn(0, pages - 1),
+            transitionSpec = { fadeIn(tween(FocusAboutFadeMs / 2, FocusAboutFadeMs / 2)) togetherWith fadeOut(tween(FocusAboutFadeMs / 2)) using null },
+            contentAlignment = Alignment.BottomStart,
+            label = "focusAbout",
+        ) { pg ->
             // Pin even a short last page to the artist, leaving the wash above uninterrupted.
             val set = items.drop(pg * rows).take(rows)
             Column(
@@ -7545,14 +7552,18 @@ private fun stableSystemBars(): WindowInsets = WindowInsets.systemBarsIgnoringVi
 private fun FocusStatusBarsHidden(hidden: Boolean) {
     val activity = androidx.activity.compose.LocalActivity.current ?: return
     val view = androidx.compose.ui.platform.LocalView.current
-    DisposableEffect(activity, view, hidden) {
+    // In split screen or a free window the bar is not this window's to hide: the system keeps it, and pushes the
+    // whole page down below a plain strip instead. (Read with the configuration, which changes with the mode.)
+    val window = androidx.compose.ui.platform.LocalConfiguration.current
+    val hides = remember(activity, window, hidden) { hidden && !activity.isInMultiWindowMode }
+    DisposableEffect(activity, view, hides) {
         val controller = androidx.core.view.WindowCompat.getInsetsController(activity.window, view)
-        if (hidden) {
+        if (hides) {
             controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
         }
         onDispose {
-            if (hidden) controller.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+            if (hides) controller.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
         }
     }
 }

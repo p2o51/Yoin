@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
@@ -67,6 +66,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -341,7 +341,7 @@ internal fun PlaybackControls(
                                     maxLines = 1,
                                     softWrap = false,
                                     modifier = Modifier
-                                        .wrapContentWidth(unbounded = true)
+                                        .setWithinWidth()
                                         .graphicsLayer {
                                             scaleX = textStretchScale
                                             transformOrigin = TransformOrigin(0f, 0.5f)
@@ -405,7 +405,8 @@ internal fun PlaybackControls(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
-                            modifier = Modifier.weight(1f, fill = false),
+                            // (the gap [fitPlaybackControls] counts before the play mode, kept where nothing fits)
+                            modifier = Modifier.weight(1f, fill = false).padding(end = TransportGap),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             // PREVIOUS's place in this row, opening as it arrives.
@@ -445,8 +446,14 @@ internal fun PlaybackControls(
                     }
 
                 }
+                val inkHost = LocalFocusInkHost.current
                 val progressRow: @Composable () -> Unit = {
-                    Box(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            // Focus: the times get the title's ground where the cover's foot is dark
+                            .onGloballyPositioned { c -> inkHost?.timesRect = c.boundsInRoot() },
+                    ) {
                         // Where the times sit is the layout's call, never a width threshold
                         // (owner 2026-11-27: a 393 and a 412 phone looked like two players):
                         // the single column puts them under the wave, the two-column forms
@@ -929,6 +936,30 @@ internal data class PlaybackControlsFit(
 
 /** The play-mode pill when split: two segments of 0.8 × the control size. */
 internal fun playModeNaturalWidth(controlSize: Dp): Dp = controlSize * 1.6f + PlayModeSegmentGap
+
+/** Its content at its own width, centred; smaller, whole, where the key has less for it (a large system type). */
+private fun Modifier.setWithinWidth(): Modifier = layout { measurable, constraints ->
+    val content = measurable.measure(Constraints())
+    val scale = wordFitScale(content.width, constraints.maxWidth)
+    val width = content.width.coerceIn(constraints.minWidth, constraints.maxWidth)
+    val height = content.height.coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(width, height) {
+        val x = (width - content.width) / 2
+        val y = (height - content.height) / 2
+        if (scale == 1f) {
+            content.place(x, y)
+        } else {
+            content.placeWithLayer(x, y) {
+                scaleX = scale
+                scaleY = scale
+            }
+        }
+    }
+}
+
+/** How much smaller a key's word is set so that all of it is within the key's [room]; 1 where it fits. */
+internal fun wordFitScale(word: Int, room: Int): Float =
+    if (room == Constraints.Infinity || word <= room || word <= 0) 1f else room.coerceAtLeast(0) / word.toFloat()
 
 /** The narrowest the play-mode pill may get before it would stop reading as two segments. */
 internal fun playModeMinWidth(controlSize: Dp): Dp = controlSize * 1.1f
