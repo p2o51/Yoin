@@ -24,6 +24,7 @@ import 'neodb/neodb_providers.dart';
 import 'nowplaying/haptics.dart';
 import 'nowplaying/lyrics_prefetch.dart';
 import 'offline/offline_providers.dart';
+import 'platform/input/wheel_glide.dart';
 import 'platform/motion/system_motion.dart';
 import 'platform/playback/channel_playback_engine.dart';
 import 'platform/posture/display_posture.dart';
@@ -47,7 +48,7 @@ import 'ui/component/artwork_retry.dart';
 import 'ui/component/system_reduce_motion_scope.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  YoinBinding.ensureInitialized();
   // Edge to edge: content runs under the status and navigation bars.
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   // The ONE place the platform is chosen: HarmonyOS channels, or the
