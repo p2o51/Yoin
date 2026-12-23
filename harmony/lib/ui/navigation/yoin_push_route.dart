@@ -3,6 +3,7 @@ import 'package:flutter/physics.dart';
 
 import '../../theme/motion.dart';
 import 'held_while_leaving.dart';
+import 'pushed_page_ground.dart';
 
 /// The shared PushPage route (AGENTS.md "Back Surface Types": PushPage).
 /// Detail pages and Settings open with this and nothing else, so every
@@ -33,6 +34,14 @@ class YoinPushRoute<T> extends PageRoute<T> {
   /// A page's opacity at [enter] (its own transition) and [cover] (the transition of the page above it).
   static double alphaOf({required double enter, required double cover}) =>
       ((enter - enterFrom) / (enterFullAt - enterFrom)).clamp(0.0, 1.0) * (1 - (cover / coveredGoneAt).clamp(0.0, 1.0));
+
+  /// The ground's opacity: all there before the page coming in shows on it, and still there under the page above
+  /// until that one's ground (or, over the desktop stage, its content) has come.
+  static double groundAlphaOf({required double enter, required double cover}) =>
+      (enter / enterFrom).clamp(0.0, 1.0) * (1 - ((cover - enterFrom) / (enterFullAt - enterFrom)).clamp(0.0, 1.0));
+
+  /// The page's own ground ([PushedPageGround] says it), laid still under the page while it slides.
+  final ValueNotifier<BoxDecoration?> ground = ValueNotifier(null);
 
   @override
   bool get opaque => true;
@@ -85,7 +94,13 @@ class YoinPushRoute<T> extends PageRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) => _transition(context, animation, secondaryAnimation, child);
+  ) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    return CustomPaint(
+      painter: PushedGroundPainter(ground: ground, enter: animation, cover: secondaryAnimation),
+      child: _transition(context, animation, secondaryAnimation, child),
+    );
+  }
 
   static Widget _transition(
     BuildContext context,

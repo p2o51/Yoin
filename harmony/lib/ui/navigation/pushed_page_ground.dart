@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 
 import 'yoin_push_route.dart';
 
-/// The ground of a page with a [color] or top-to-bottom [gradient] of its own. While its route's transition slides it
-/// ([YoinPushRoute]) the ground runs on past the page's sides, so no strip of what is under it (the desktop shell's
-/// stage, the page below) shows beside it; at rest it ends where the page does.
+/// The ground of a page with a [color] or top-to-bottom [gradient] of its own. It tells the page's [YoinPushRoute],
+/// which lays the same ground, still, under the page while it slides and fades: nothing of what is below (the desktop
+/// shell's stage, the page before) shows beside the page or through it.
 class PushedPageGround extends StatelessWidget {
   const PushedPageGround({super.key, this.color, this.gradient, this.child}) : assert(color != null || gradient != null);
 
@@ -14,35 +14,51 @@ class PushedPageGround extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final route = ModalRoute.of(context);
-    return CustomPaint(
-      painter: _GroundPainter(color, gradient, route?.animation, route?.secondaryAnimation),
-      size: child == null ? Size.infinite : Size.zero,
-      child: child,
+    final decoration = BoxDecoration(color: color, gradient: gradient);
+    // A ground inside a page that has one already (a Tip's picture of another page) is that page's own business.
+    if (context.dependOnInheritedWidgetOfExactType<_Grounded>() == null) {
+      if (ModalRoute.of(context) case final YoinPushRoute<dynamic> route) route.ground.value = decoration;
+    }
+    return _Grounded(
+      child: DecoratedBox(decoration: decoration, child: child ?? const SizedBox.expand()),
     );
   }
 }
 
-class _GroundPainter extends CustomPainter {
-  _GroundPainter(this.color, this.gradient, this.enter, this.cover)
-    : super(repaint: Listenable.merge([enter, cover]));
+class _Grounded extends InheritedWidget {
+  const _Grounded({required super.child});
 
-  final Color? color;
-  final Gradient? gradient;
-  final Animation<double>? enter;
-  final Animation<double>? cover;
+  @override
+  bool updateShouldNotify(_Grounded oldWidget) => false;
+}
+
+/// [YoinPushRoute]'s own copy of its page's ground, drawn only while the page is not simply there.
+class PushedGroundPainter extends CustomPainter {
+  PushedGroundPainter({required this.ground, required this.enter, required this.cover})
+    : super(repaint: Listenable.merge([ground, enter, cover]));
+
+  final ValueNotifier<BoxDecoration?> ground;
+  final Animation<double> enter;
+  final Animation<double> cover;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final sliding = (enter?.isAnimating ?? false) || (cover?.isAnimating ?? false);
-    final past = sliding ? YoinPushRoute.travel : 0.0;
+    final decoration = ground.value;
+    if (decoration == null || (enter.value >= 1 && cover.value <= 0)) return;
+    final alpha = YoinPushRoute.groundAlphaOf(enter: enter.value, cover: cover.value);
+    if (alpha <= 0) return;
+    final rect = Offset.zero & size;
     final paint = Paint();
-    if (color case final color?) paint.color = color;
-    if (gradient case final gradient?) paint.shader = gradient.createShader(Offset.zero & size);
-    canvas.drawRect(Rect.fromLTRB(-past, 0, size.width + past, size.height), paint);
+    if (decoration.gradient case final gradient?) {
+      paint
+        ..shader = gradient.createShader(rect)
+        ..color = Color.fromRGBO(0, 0, 0, alpha);
+    } else {
+      paint.color = decoration.color!.withValues(alpha: decoration.color!.a * alpha);
+    }
+    canvas.drawRect(rect, paint);
   }
 
   @override
-  bool shouldRepaint(_GroundPainter old) =>
-      old.color != color || old.gradient != gradient || old.enter != enter || old.cover != cover;
+  bool shouldRepaint(PushedGroundPainter old) => old.ground != ground || old.enter != enter || old.cover != cover;
 }

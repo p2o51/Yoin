@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/ui/navigation/pushed_page_ground.dart';
 import 'package:yoin/ui/navigation/yoin_push_route.dart';
@@ -54,26 +55,47 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('should_coverTheGapBesideIt_when_aPageWithItsOwnGroundSlidesIn', (tester) async {
+  testWidgets('should_neverShowWhatIsBelow_when_aPageWithItsOwnGroundOpensAnother', (tester) async {
     const ground = Color(0xFF123456);
     final navigator = GlobalKey<NavigatorState>();
-    await tester.pumpWidget(MaterialApp(navigatorKey: navigator, home: const Text('root')));
-    navigator.currentState!.push(
-      YoinPushRoute<void>(builder: (_) => const PushedPageGround(color: ground, child: SizedBox.expand())),
+    final shot = GlobalKey();
+    YoinPushRoute<void> page() =>
+        YoinPushRoute<void>(builder: (_) => const PushedPageGround(color: ground, child: SizedBox.expand()));
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        builder: (_, child) => RepaintBoundary(key: shot, child: ColoredBox(color: const Color(0xFFFF0000), child: child)),
+        home: const Text('root'),
+      ),
     );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    const page = Rect.fromLTWH(0, 0, 800, 600);
-    const past = YoinPushRoute.travel;
-    expect(
-      find.byType(PushedPageGround),
-      paints..rect(rect: Rect.fromLTRB(-past, 0, page.right + past, page.bottom), color: ground),
-    );
+    navigator.currentState!.push(page());
     await tester.pumpAndSettle();
-    expect(
-      find.byType(PushedPageGround),
-      paints..rect(rect: page, color: ground),
-      reason: 'at rest it ends where the page does',
-    );
+
+    Future<void> onlyGround(String when) async {
+      final image = await tester.runAsync(
+        () => (shot.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 0.05),
+      );
+      final bytes = (await tester.runAsync(() => image!.toByteData()))!;
+      for (var i = 0; i < bytes.lengthInBytes; i += 4) {
+        expect((bytes.getUint8(i) - 0x12).abs(), lessThan(3), reason: '$when: the red below shows through');
+      }
+      image!.dispose();
+    }
+
+    await onlyGround('at rest');
+    navigator.currentState!.push(page());
+    await tester.pump();
+    for (var i = 0; i < 14; i++) {
+      await tester.pump(const Duration(milliseconds: 32));
+      await onlyGround('opening, frame $i');
+    }
+    await tester.pumpAndSettle();
+    navigator.currentState!.pop();
+    await tester.pump();
+    for (var i = 0; i < 14; i++) {
+      await tester.pump(const Duration(milliseconds: 32));
+      await onlyGround('closing, frame $i');
+    }
+    await tester.pumpAndSettle();
   });
 }
