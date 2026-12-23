@@ -158,9 +158,9 @@ import kotlinx.coroutines.launch
  * is the real song sheet's body in a sheet of the phone's own.
  */
 
-/** Long-press the cover → the song sheet; with [keepScreenOn], switch Keep screen on in it. */
+/** Long-press the cover → the song sheet, and Keep screen on switched in it. */
 @Composable
-internal fun CoverMenuDemo(playing: Boolean, keepScreenOn: Boolean) {
+internal fun CoverMenuDemo(playing: Boolean) {
     var open by remember { mutableStateOf(false) }
     var awake by remember { mutableStateOf(false) }
     val coverSource = remember { MutableInteractionSource() }
@@ -173,22 +173,21 @@ internal fun CoverMenuDemo(playing: Boolean, keepScreenOn: Boolean) {
         delay(300)
         moveTo("cover", fy = 0.45f)
         hold(pressed = coverSource.pressedAt()) { open = true }
-        if (keepScreenOn) {
-            delay(500)
-            // The sheet is taller than this phone: up to its last group first.
+        // The menu's own top first: the song and the quick actions.
+        delay(1_100)
+        // Where the sheet is taller than the phone: up to its last group first.
+        if (sheetScroll.maxValue > 0) {
             moveTo(0.5f, 0.8f)
             coroutineScope {
                 launch { sheetScroll.animateScrollTo(sheetScroll.maxValue, tween(700)) }
                 drag(0.5f, 0.45f, ms = 700) {}
             }
             delay(300)
-            moveTo("keep", fx = 0.86f)
-            tap { awake = !awake }
-            delay(1_200)
-        } else {
-            lift()
-            delay(1_800)
         }
+        moveTo("keep", fx = 0.86f)
+        tap { awake = !awake }
+        lift()
+        delay(1_000)
         moveTo("cover", fy = 0.3f)
         tap { open = false }
         delay(500)
@@ -205,7 +204,9 @@ internal fun CoverMenuDemo(playing: Boolean, keepScreenOn: Boolean) {
             track = DemoNowPlayingTrack(),
             coverUrl = demoCoverUrl(DemoAlbums[0]),
             groups = demoSongSheetRows(withGoToAlbum = true, nowPlaying = true),
-            quickActions = demoSongSheetQuickActions(nowPlaying = true),
+            // The song of the page behind it: liked, 8.2.
+            quickActions = demoSongSheetQuickActions(nowPlaying = true, favorited = true),
+            record = remember { demoSongSheetRecord(rating = 8.2f) },
             scrollState = sheetScroll,
             playerSection = {
                 TrackMenuGroup(count = 1) { _, shape ->
@@ -969,15 +970,20 @@ internal fun BoxScope.DemoSongSheet(
  * queue / Favorite / Share, or for the playing song Favorite / Add to playlist / Share.
  */
 @Composable
-internal fun demoSongSheetQuickActions(nowPlaying: Boolean): List<TrackMenuQuickAction> {
+internal fun demoSongSheetQuickActions(nowPlaying: Boolean, favorited: Boolean = false): List<TrackMenuQuickAction> {
     val playNext = stringResource(R.string.detail_menu_play_next)
     val addToQueue = stringResource(R.string.detail_menu_add_to_queue)
     val addToPlaylist = stringResource(R.string.detail_menu_add_to_playlist)
-    val favorite = stringResource(R.string.track_menu_favorite)
+    val favorite = stringResource(if (favorited) R.string.track_menu_favorited else R.string.track_menu_favorite)
     val share = stringResource(R.string.track_menu_share)
-    val favoriteAction = TrackMenuQuickAction(favorite, { rememberFavoriteSymbolPainter(favorite = false) }, keepsOpen = true) {}
+    val favoriteAction = TrackMenuQuickAction(
+        label = favorite,
+        icon = { rememberFavoriteSymbolPainter(favorite = favorited) },
+        keepsOpen = true,
+        checked = favorited,
+    ) {}
     val shareAction = TrackMenuQuickAction(share, { rememberVectorPainter(YoinSymbols.Share) }, keepsOpen = false) {}
-    return remember(nowPlaying, playNext) {
+    return remember(nowPlaying, favorited, playNext) {
         if (nowPlaying) {
             listOf(
                 favoriteAction,
@@ -999,11 +1005,13 @@ internal fun demoSongSheetQuickActions(nowPlaying: Boolean): List<TrackMenuQuick
  * The sheet's record row for the demo song (owner 2026-12-03): three notes, one About, 8.6 on the bar, and the note
  * button to its Scrapbook. A tap on the bar moves it in the demo only; nothing is written.
  */
-internal val DemoSongSheetRecord = TrackMenuRecord(
+internal val DemoSongSheetRecord = demoSongSheetRecord(rating = 8.6f)
+
+private fun demoSongSheetRecord(rating: Float) = TrackMenuRecord(
     songId = "tip-song-sheet",
     notes = 3,
     about = 1,
-    rating = 8.6f,
+    rating = rating,
     onRatingCommit = {},
     onOpenScrapbook = {},
 )

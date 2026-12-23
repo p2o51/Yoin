@@ -51,6 +51,10 @@ internal enum class HomeBubbleTip(
 ) {
     // 2026-12-04: the Inbox, Library's first chip (copy: Rebecca). Android first.
     Inbox(R.string.home_tip_inbox_title, R.string.home_tip_inbox, day(2026, 12, 4), { YoinSymbols.WatchLater }),
+    // 2026-12-23: Now Playing's gestures no tip told of; their copy is a draft (strings_tips_draft.xml).
+    CancelSeek(R.string.home_tip_cancel_seek_title, R.string.home_tip_cancel_seek, day(2026, 12, 23), { YoinSymbols.Undo }),
+    FocusGestures(R.string.home_tip_focus_gestures_title, R.string.home_tip_focus_gestures, day(2026, 12, 23), { YoinSymbols.FavoriteFilled }),
+    HeartToPlaylist(R.string.home_tip_heart_to_playlist_title, R.string.home_tip_heart_to_playlist, day(2026, 12, 23), { YoinSymbols.Playlist }),
     // 2026-12-17 (D8): the desktop layout's album page, the one-time hint's words (owner's copy). After the Inbox:
     // a phone's bubble shouldn't lead with a desktop-only tip.
     DesktopAlbumClicks(R.string.desktop_album_hint_tip_title, R.string.desktop_album_hint, day(2026, 12, 17), { YoinSymbols.Computer }),
@@ -104,12 +108,11 @@ internal enum class HomeBubbleTip(
         oneColumnText = R.string.home_tip_edit_home_one_column,
     ),
     PullForMemories(R.string.home_tip_pull_memories_title, R.string.home_tip_pull_memories, day(2026, 10, 17), { YoinSymbols.Memory }),
-    CoverMenu(R.string.home_tip_cover_menu_title, R.string.home_tip_cover_menu, day(2026, 11, 4), { YoinSymbols.Album }),
+    CoverMenu(R.string.home_tip_cover_menu_title, R.string.home_tip_cover_menu, day(2026, 12, 23), { YoinSymbols.Album }),
     SongMenu(R.string.home_tip_song_menu_title, R.string.home_tip_song_menu, day(2026, 12, 3), { YoinSymbols.Queue }),
     PlayModes(R.string.home_tip_play_modes_title, R.string.home_tip_play_modes, day(2026, 10, 21), { YoinSymbols.Shuffle }),
     NoteMoments(R.string.home_tip_note_moments_title, R.string.home_tip_note_moments, day(2026, 10, 17), { YoinSymbols.EditNote }),
     LibrarySearch(R.string.home_tip_library_search_title, R.string.home_tip_library_search, day(2026, 10, 17), { YoinSymbols.Search }),
-    KeepScreenOn(R.string.home_tip_keep_screen_on_title, R.string.home_tip_keep_screen_on, day(2026, 10, 17), { YoinSymbols.LightMode }),
     ScrollEdge(R.string.home_tip_scroll_edge_title, R.string.home_tip_scroll_edge, day(2026, 10, 17), { YoinSymbols.Settings }),
     Name(R.string.home_tip_name_title, R.string.home_tip_name, day(2026, 10, 17), { YoinSymbols.Sparkle }),
     ;

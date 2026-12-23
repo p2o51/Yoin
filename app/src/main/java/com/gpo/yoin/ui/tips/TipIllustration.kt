@@ -60,6 +60,9 @@ internal fun TipIllustration(
     ) {
         when (tip) {
             HomeBubbleTip.Inbox -> InboxDemo(playing)
+            HomeBubbleTip.CancelSeek -> CancelSeekDemo(playing)
+            HomeBubbleTip.FocusGestures -> FocusGesturesDemo(playing)
+            HomeBubbleTip.HeartToPlaylist -> HeartToPlaylistDemo(playing)
             HomeBubbleTip.DesktopAlbumClicks -> DesktopAlbumClicksDemo(playing)
             HomeBubbleTip.MagicSharing -> MagicSharingDemo(playing)
             HomeBubbleTip.LibraryCollection -> LibraryCollectionDemo(playing)
@@ -99,12 +102,11 @@ internal fun TipIllustration(
             HomeBubbleTip.Downloads -> DownloadsDemo(playing)
             HomeBubbleTip.EditHome -> EditHomeDemo(playing)
             HomeBubbleTip.PullForMemories -> PullDemo(playing)
-            HomeBubbleTip.CoverMenu -> CoverMenuDemo(playing, keepScreenOn = false)
+            HomeBubbleTip.CoverMenu -> CoverMenuDemo(playing)
             HomeBubbleTip.SongMenu -> SongMenuDemo(playing)
             HomeBubbleTip.PlayModes -> PlayModesDemo(playing)
             HomeBubbleTip.NoteMoments -> NoteMomentsDemo(playing)
             HomeBubbleTip.LibrarySearch -> LibrarySearchDemo(playing)
-            HomeBubbleTip.KeepScreenOn -> CoverMenuDemo(playing, keepScreenOn = true)
             HomeBubbleTip.ScrollEdge -> ScrollEdgeDemo(playing)
             HomeBubbleTip.Name -> NameDemo(playing)
         }

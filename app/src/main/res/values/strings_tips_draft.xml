@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- DRAFT copy, 2026-12-23: waiting for Gemini's final wording. -->
+    <string name="home_tip_cancel_seek_title">Cancel a seek</string>
+    <string name="home_tip_cancel_seek">Drag the progress bar, slide up to the return mark and let go: the song stays where it was</string>
+    <string name="home_tip_focus_gestures_title">Gestures in Focus</string>
+    <string name="home_tip_focus_gestures">Double-tap the cover to like the song, pull down to close Now Playing</string>
+    <string name="home_tip_heart_to_playlist_title">Hold the heart to add to playlists</string>
+    <string name="home_tip_heart_to_playlist">Hold the heart in Now Playing and pick one or more playlists</string>
+    <string name="home_tip_cover_menu_title">Song options</string>
+    <string name="home_tip_cover_menu">Long-press the cover in Now Playing for Song options. Keep screen on is there too</string>
+</resources>

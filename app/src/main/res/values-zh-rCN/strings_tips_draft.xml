@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- DRAFT copy, 2026-12-23: waiting for Gemini's final wording. -->
+    <string name="home_tip_cancel_seek_title">拖动进度后反悔</string>
+    <string name="home_tip_cancel_seek">拖动进度条时上滑到返回标记再松手，歌曲不会跳转</string>
+    <string name="home_tip_focus_gestures_title">聚焦里的手势</string>
+    <string name="home_tip_focus_gestures">双击封面喜欢这首歌，下拉收起正在播放</string>
+    <string name="home_tip_heart_to_playlist_title">长按心形添加到播放列表</string>
+    <string name="home_tip_heart_to_playlist">正在播放里长按心形，可以一次选多个播放列表</string>
+    <string name="home_tip_cover_menu_title">歌曲菜单</string>
+    <string name="home_tip_cover_menu">正在播放里长按封面打开歌曲菜单，屏幕常亮也在里面</string>
+</resources>

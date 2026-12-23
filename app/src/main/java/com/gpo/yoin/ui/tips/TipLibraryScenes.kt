@@ -605,7 +605,7 @@ internal fun ScrollEdgeDemo(playing: Boolean) {
 }
 
 @Composable
-private fun BoxScope.DemoLibraryPage(
+internal fun BoxScope.DemoLibraryPage(
     gridState: LazyGridState,
     onSearch: () -> Unit,
     nowPlaying: Track? = null,
@@ -616,6 +616,8 @@ private fun BoxScope.DemoLibraryPage(
     onRefresh: (() -> Unit)? = null,
     initialTab: LibraryTab = LibraryTab.All,
     withReleaseKinds: Boolean = false,
+    // False for a scene that lays out the bar itself.
+    withBar: Boolean = true,
 ) {
     val baseAlbums = demoLibraryAlbums()
     val albums = remember(baseAlbums, withReleaseKinds) {
@@ -688,7 +690,7 @@ private fun BoxScope.DemoLibraryPage(
             },
     )
     underBar()
-    YoinButtonGroup(
+    if (withBar) YoinButtonGroup(
         selectedSection = YoinSection.LIBRARY,
         currentTrackId = nowPlaying?.id?.toString(),
         currentTrackTitle = nowPlaying?.title,
@@ -867,10 +869,10 @@ internal fun BoxScope.DemoAlbumPage(
 private val DemoAlbumAccent = Color(0xFF9C3826)
 
 /** Where the mini player sits across the bar (Home | mini player | Library). */
-private const val MiniPlayerFx = 0.5f
+internal const val MiniPlayerFx = 0.5f
 
 /** How far into its song the mini player's ring stands. */
-private const val MiniPlayerProgress = 0.35f
+internal const val MiniPlayerProgress = 0.35f
 
 /** The collapsed search pill's band under the status bar. */
 private val SearchPillBand = 64.dp

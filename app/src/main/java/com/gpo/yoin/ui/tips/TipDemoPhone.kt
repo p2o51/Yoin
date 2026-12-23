@@ -283,6 +283,8 @@ internal fun DemoPhone(
     tall: Boolean = false,
     // A tablet on its side (Expanded width, two columns), for a scene only large screens have.
     wide: Boolean = false,
+    // The screen as a view of its own ([DemoOwnRootScreen]), for a scene that works in root coordinates (Focus's ink).
+    ownRoot: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -344,7 +346,11 @@ internal fun DemoPhone(
                 }
             },
     ) {
-        DemoScreen(targets = targets, phoneWidth = phoneWidth, phoneHeight = phoneHeight, screenWidth = screenWidth, content = content)
+        if (ownRoot) {
+            DemoOwnRootScreen(targets = targets, screenWidth = screenWidth, content = content)
+        } else {
+            DemoScreen(targets = targets, phoneWidth = phoneWidth, phoneHeight = phoneHeight, screenWidth = screenWidth, content = content)
+        }
         Box(modifier = Modifier.fillMaxSize().border(1.5.dp, colors.outlineVariant, PhoneShape))
         Canvas(modifier = Modifier.fillMaxSize()) {
             val a = finger.alpha.value
@@ -402,21 +408,7 @@ private fun DemoScreen(
     val heightDp = (screenWidth.value * phoneHeight.value / phoneWidth.value).roundToInt()
     Layout(
         content = {
-            ProvidePreviewWindow(widthDp = screenWidth.value.roundToInt(), heightDp = heightDp) {
-                androidx.compose.runtime.CompositionLocalProvider(
-                    LocalDemoTargets provides targets,
-                    LocalSeamBarField provides null,
-                    LocalSeamSideEdges provides null,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.surface)
-                            .onGloballyPositioned { targets.root = it },
-                        content = content,
-                    )
-                }
-            }
+            DemoWindow(targets = targets, widthDp = screenWidth.value.roundToInt(), heightDp = heightDp, content = content)
         },
         modifier = Modifier
             .fillMaxSize()
@@ -438,21 +430,41 @@ private fun DemoScreen(
     }
 }
 
+/** [content] as a phone window [widthDp] × [heightDp] reads it, its named parts reported to [targets]. */
+@Composable
+internal fun DemoWindow(targets: DemoTargets, widthDp: Int, heightDp: Int, content: @Composable BoxScope.() -> Unit) {
+    ProvidePreviewWindow(widthDp = widthDp, heightDp = heightDp) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalDemoTargets provides targets,
+            LocalSeamBarField provides null,
+            LocalSeamSideEdges provides null,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .onGloballyPositioned { targets.root = it },
+                content = content,
+            )
+        }
+    }
+}
+
 /**
  * The phone's screen answers its own "bring into view" asks: a part of a demo that reveals itself (Library's
  * selected tab chip, a note menu kept above the keyboard) scrolls what it sits in on the phone, and the ask
  * stops at the phone's edge. Past it, it reached the tips' pager, which scrolled to the page asking: a demo
  * composed beside the one on screen pulled the pager onto itself (Album About opened on the kind filter).
  */
-private val KeepBringIntoViewInside: Modifier = BringIntoViewBoundaryElement
+internal val KeepBringIntoViewInside: Modifier = BringIntoViewBoundaryElement
 
-private data object BringIntoViewBoundaryElement : ModifierNodeElement<BringIntoViewBoundaryNode>() {
+internal data object BringIntoViewBoundaryElement : ModifierNodeElement<BringIntoViewBoundaryNode>() {
     override fun create() = BringIntoViewBoundaryNode()
 
     override fun update(node: BringIntoViewBoundaryNode) = Unit
 }
 
-private class BringIntoViewBoundaryNode : Modifier.Node(), BringIntoViewModifierNode {
+internal class BringIntoViewBoundaryNode : Modifier.Node(), BringIntoViewModifierNode {
     override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) = Unit
 }
 
