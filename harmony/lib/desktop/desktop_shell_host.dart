@@ -66,7 +66,11 @@ class DesktopShellControls extends ChangeNotifier {
 
   /// The right panel (Lyrics / About / Note); closed by default.
   bool get panelOpen => _panelOpen;
-  set panelOpen(bool value) => _set(() => _panelOpen = value, _panelOpen != value);
+  set panelOpen(bool value) => _set(() {
+    _panelOpen = value;
+    // A Note press is answered once: the panel opened again later doesn't take the keyboard.
+    if (!value) _writeRequest = 0;
+  }, _panelOpen != value);
 
   /// Full-window Focus.
   bool get focusOpen => _focusOpen;

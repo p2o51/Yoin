@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/desktop/desktop_shell_host.dart';
 import 'package:yoin/detail/album_desktop_page.dart';
 import 'package:yoin/detail/detail_routes.dart';
+import 'package:yoin/nowplaying/note_logic.dart';
 import 'package:yoin/nowplaying/queue_sheet.dart';
+import 'package:yoin/shell/desktop_shortcuts.dart';
 import 'package:yoin/ui/component/yoin_dialog.dart';
 
 import 'desktop_harness.dart';
@@ -92,6 +94,26 @@ void main() {
     await desktopFrames(tester, 40);
     expect(find.byType(QueueSheet), findsNothing);
     expect(find.byType(AlbumDesktopPage), findsOneWidget);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_notWriteAgain_when_thePanelIsReopenedAfterANotePress', (tester) async {
+    final app = await pumpDesktopApp(tester, size: const Size(1440, 900));
+    final controls = tester.widget<DesktopShellHost>(find.byType(DesktopShellHost)).controls;
+    bool typing() => isTypingIntoTextField();
+    controls.writeNote();
+    await desktopFrames(tester, 40);
+    expect(typing(), isTrue);
+    controls.panelOpen = false;
+    await desktopFrames(tester, 60);
+    expect(typing(), isFalse);
+    controls.panelOpen = true;
+    await desktopFrames(tester, 40);
+    expect(controls.page, NowPlayingDetailPage.note);
+    expect(typing(), isFalse);
+    controls.writeNote();
+    await desktopFrames(tester, 40);
+    expect(typing(), isTrue);
     await finishDesktopApp(tester, app);
   });
 }

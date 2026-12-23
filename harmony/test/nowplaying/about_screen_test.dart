@@ -8,6 +8,8 @@ import 'package:yoin/data/about/song_about_store.dart';
 import 'package:yoin/data/ai/ai_client.dart';
 import 'package:yoin/data/ai/ai_settings.dart';
 import 'package:yoin/data/model/model.dart';
+import 'package:yoin/nowplaying/about_logic.dart';
+import 'package:yoin/nowplaying/about_view_model.dart';
 import 'package:yoin/nowplaying/about_widgets.dart';
 import 'package:yoin/nowplaying/ask_bar.dart';
 import 'package:yoin/nowplaying/now_playing_screen.dart';
@@ -196,6 +198,28 @@ void main() {
     expect(find.text('No Gemini API key'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
     expect(client.prompts, isEmpty);
+  });
+
+  testWidgets('should_goOnSayingNoKey_when_aboutIsOpenedAgain', (tester) async {
+    await pump(tester, ready: false);
+    await tester.tap(find.text('About'));
+    await tester.pumpAndSettle();
+    final about = ProviderScope.containerOf(tester.element(find.text('No Gemini API key'))).read;
+    final seen = <AboutUiState>[];
+    final sub = ProviderScope.containerOf(
+      tester.element(find.text('No Gemini API key')),
+    ).listen(nowPlayingAboutProvider, (_, next) => seen.add(next.about));
+    about(nowPlayingAboutProvider.notifier).onAboutOpened();
+    await tester.pumpAndSettle();
+    expect(seen.whereType<AboutLoading>(), isEmpty, reason: 'the loading lines would flash');
+    // A key at last: now it does load.
+    await about(aiSettingsProvider.notifier).setProvider(AiProvider.qwen);
+    await about(aiSettingsProvider.notifier).setKey(AiProvider.qwen, 'q');
+    about(nowPlayingAboutProvider.notifier).onAboutOpened();
+    await tester.pumpAndSettle();
+    expect(seen.whereType<AboutLoading>(), isNotEmpty);
+    expect(seen.last, isA<AboutReady>());
+    sub.close();
   });
 
   testWidgets('should_askAndListTheAnswer_when_quickPromptSent', (tester) async {
