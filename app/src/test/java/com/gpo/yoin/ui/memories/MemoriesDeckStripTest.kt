@@ -34,7 +34,7 @@ class MemoriesDeckStripTest {
         for (frames in 1..60) {
             val strip = MemoriesDeckStrip(deck(1, Forward))
             strip.show(deck(2, Forward))
-            val first = scope.launch { strip.settle(1, Spec) }
+            val first = scope.launch { strip.settle(1f, Spec) }
             runCurrent()
             repeat(frames - 1) {
                 send()

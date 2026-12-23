@@ -133,11 +133,12 @@ class MemoriesShowcaseFixtures(
  * can be tapped to edit through [diaryHost]. While one is open the pager doesn't page and the diary's pull
  * past its top doesn't reach p. Null: titles are read-only.
  *
- * A deck turn slides two of these past each other. [turn] is this one's offset from the page in page widths
- * (+1 = one page to the right, 0 at rest): the wash thins with it and the dots change over half-way.
- * [pageShift] is what the pages really move by — the turn plus the edge pull. They move inside the pager,
- * which stays put with its clip: as in a page swipe only the page's own edge cuts them, and the bar's
- * per-page slots, slower than their page, stay whole. [leads] false = the leaving deck: no Home pill, no awards.
+ * A deck turn slides two of these past each other. [turn] is how far this one is through it (±1 = out, to the
+ * right or left, 0 at rest): the wash thins with it and the dots change over half-way. [pageShift] is what the
+ * pages really move by, in page widths — the turn, the way made for the other deck's swipe, the edge pull.
+ * They move inside the pager, which stays put with its clip: as in a page swipe only the page's own edge cuts
+ * them, and the bar's per-page slots, slower than their page, stay whole. [leads] false = the leaving deck: no
+ * Home pill, no awards.
  * All read in layout or draw. [dotsShiftPx]: the dots' lean under an edge pull.
  */
 @Composable
@@ -287,8 +288,9 @@ internal fun MemoriesShowcase(
             HorizontalPager(
                 state = pagerState,
                 key = { page -> memories[page].stableId },
-                // a title being edited holds the deck where it is (the edit is an in-page mode)
-                userScrollEnabled = titleEditor?.isEditing != true,
+                // a title being edited holds the deck where it is (the edit is an in-page mode); a finger still
+                // on a leaving deck has lost it
+                userScrollEnabled = leads && titleEditor?.isEditing != true,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (pagerConnection != null) Modifier.nestedScroll(pagerConnection) else Modifier),

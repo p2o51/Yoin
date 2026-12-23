@@ -4,6 +4,7 @@ import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,6 +98,7 @@ import com.gpo.yoin.ui.nowplaying.backPreviewTransform
 import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlin.math.abs
 import kotlinx.coroutines.flow.collectLatest
@@ -572,15 +574,15 @@ internal fun MemoriesContent(
                 val slot = pane.slot
                 val leads = slot == strip.lead.slot
                 val turn = remember(strip, slot, reducedMotion) {
-                    { if (reducedMotion) 0f else strip.offset(slot) }
+                    { if (reducedMotion) 0f else strip.turn(slot) }
                 }
                 // The edge pull rides on the strip's own offset: a turn sets off from wherever the pull has the card.
-                val pageShift = remember(turn, edgeAdvanceState, edgePullTravelPx, reducedMotion) {
+                val pageShift = remember(strip, slot, edgeAdvanceState, edgePullTravelPx, reducedMotion) {
                     {
-                        if (reducedMotion || pageWidthPx <= 0f) {
-                            turn()
-                        } else {
-                            turn() + edgeAdvanceState.hint * edgePullTravelPx / pageWidthPx
+                        when {
+                            reducedMotion -> 0f
+                            pageWidthPx <= 0f -> strip.offset(slot)
+                            else -> strip.offset(slot) + edgeAdvanceState.hint * edgePullTravelPx / pageWidthPx
                         }
                     }
                 }
@@ -589,6 +591,15 @@ internal fun MemoriesContent(
                     initialPage = sessionState.currentPage.coerceIn(0, memories.lastIndex.coerceAtLeast(0)),
                     pageCount = { memories.size },
                 )
+                SideEffect { pane.pages.attach(pagerState) }
+                // A deck leaving in the middle of a swipe goes as it stands: the next one lies against its edge,
+                // and a pager snapping on would pull the two apart. (Reduced motion: nothing slides, let it snap.)
+                LaunchedEffect(pagerState, leads, reducedMotion) {
+                    val swiping = pagerState.isScrollInProgress || pagerState.currentPageOffsetFraction != 0f
+                    if (!leads && !reducedMotion && swiping) {
+                        pagerState.scroll(MutatePriority.PreventUserInput) { awaitCancellation() }
+                    }
+                }
 
                 LaunchedEffect(pagerState, memories, leads) {
                     // the page kept for the session is the deck's in view
@@ -644,7 +655,7 @@ internal fun MemoriesContent(
                             // the finger let go after pulling past an end of the deck: a release far enough along,
                             // or flung on outward, turns the deck (the pager still settles back on its own)
                             val direction = edgeAdvanceState.direction
-                            if (direction != null && !deckState.isLoadingAdjacentDeck) {
+                            if (direction != null && !deckState.isLoadingAdjacentDeck && strip.lead.slot == slot) {
                                 val outward = when (direction) {
                                     EdgeAdvanceDirection.Forward -> -available.x
                                     EdgeAdvanceDirection.Backward -> available.x
@@ -688,7 +699,7 @@ internal fun MemoriesContent(
                     reducedMotion = reducedMotion,
                     diaryHost = diaryHost,
                     router = router,
-                    awardBlocked = { router.backBusy || abs(strip.offset(slot)) > AwardBlockedPastTurn },
+                    awardBlocked = { router.backBusy || abs(strip.turn(slot)) > AwardBlockedPastTurn },
                     bottomInset = bottomInset,
                     titleEditor = titleEditor,
                     fixtures = fixtures,
@@ -697,7 +708,7 @@ internal fun MemoriesContent(
                     leads = leads,
                     modifier = Modifier
                         .backPreviewTransform(diaryBackPreview)
-                        .then(if (reducedMotion) Modifier.deckFade { strip.offset(slot) } else Modifier)
+                        .then(if (reducedMotion) Modifier.deckFade { strip.turn(slot) } else Modifier)
                         .then(if (leads) Modifier else Modifier.clearAndSetSemantics { }.blockPointers()),
                 )
             }
@@ -730,9 +741,9 @@ private fun EdgeAdvanceDirection.toMemoryDeckDirection(): MemoryDeckDirection = 
     EdgeAdvanceDirection.Forward -> MemoryDeckDirection.Forward
 }
 
-/** Reduced motion: the deck fades in place as it turns; [offset] is its place on the strip. */
-private fun Modifier.deckFade(offset: () -> Float): Modifier = graphicsLayer {
-    alpha = (1f - abs(offset())).coerceIn(0f, 1f)
+/** Reduced motion: the deck fades in place as it turns; [turn] is how far it is through it. */
+private fun Modifier.deckFade(turn: () -> Float): Modifier = graphicsLayer {
+    alpha = (1f - abs(turn())).coerceIn(0f, 1f)
 }
 
 /** The leaving deck takes no touches while it slides out. */

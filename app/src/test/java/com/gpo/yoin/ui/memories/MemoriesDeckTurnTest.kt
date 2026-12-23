@@ -346,10 +346,10 @@ class MemoriesDeckTurnTest {
         pullUntilAsked(stage, times = 2)
     }
 
-    private fun pullUntilAsked(stage: MemoriesDeckStage, times: Int = 1) {
+    private fun pullUntilAsked(stage: MemoriesDeckStage, times: Int = 1, dx: Float = -12f) {
         var moves = 0
         while (read { stage.asked.size } < times) {
-            drag(-12f, 1)
+            drag(dx, 1)
             assertTrue("never asked", ++moves < 40)
         }
     }
@@ -384,6 +384,109 @@ class MemoriesDeckTurnTest {
         assertEquals("one turn per pull", listOf(Forward), stage.asked)
     }
 
+    @Test
+    fun should_pushTheOldDeckOn_when_theArrivingOneIsSwipedForward() = swipedDuringATurn(Forward)
+
+    @Test
+    fun should_pushTheOldDeckOn_when_theArrivingOneIsSwipedBackward() = swipedDuringATurn(Backward)
+
+    /** A second flick lands on the arriving deck while it slides in: its pages and the old one never overlap. */
+    private fun swipedDuringATurn(direction: MemoryDeckDirection) {
+        val stage = MemoriesDeckStage(400, 800)
+        show(stage)
+        if (direction == Backward) swipeToFirstCard()
+        val sign = if (direction == Forward) 1f else -1f
+        // the pages that meet, and the arriving deck's next one
+        val old = if (direction == Forward) 1 else 0
+        val first = 1 - old
+        val rest = read { stage.coverLeft(0, old) }!!
+        var deck = 0
+        for (framesIn in 4..8) {
+            val next = (deck + 1) % 3
+            assertEquals("starts at rest", rest, read { stage.coverLeft(deck, old) } ?: Float.NaN, 0.01f)
+            read { stage.turn(next, direction) }
+            repeat(framesIn) { frame() }
+            var swiped = 0
+            fun check() {
+                val leaving = read { stage.coverLeft(deck, old) } ?: return
+                val arriving = read { stage.coverLeft(next, first) } ?: return
+                assertEquals("$framesIn frames in: $leaving and $arriving", sign * width, arriving - leaving, 0.6f)
+                if (read { stage.coverLeft(next, old) } != null) swiped++
+            }
+            check()
+            repeat(3) {
+                drag(-sign * 30f, 1)
+                check()
+            }
+            rule.onRoot().performTouchInput { up() }
+            down = false
+            repeat(60) {
+                frame()
+                check()
+            }
+            assertTrue("swiped while the old deck was there", swiped > 2)
+            assertNull("the old deck is gone", read { stage.coverLeft(deck, old) })
+            // the swipe took the deck on to the page the next turn starts from
+            deck = next
+        }
+        assertEquals(rest, read { stage.coverLeft(deck, old) }!!, 0.01f)
+    }
+
+    private fun swipeToFirstCard() {
+        drag(30f, 6)
+        rule.onRoot().performTouchInput { up() }
+        down = false
+        repeat(60) { frame() }
+    }
+
+    @Test
+    fun should_joinTheSwipedPage_when_dealtForwardUnderTheFinger() = dealtBetweenPages(Forward, held = true)
+
+    @Test
+    fun should_joinTheSwipedPage_when_dealtBackwardUnderTheFinger() = dealtBetweenPages(Backward, held = true)
+
+    @Test
+    fun should_joinTheSwipedPage_when_dealtForwardAfterTheRelease() = dealtBetweenPages(Forward, held = false)
+
+    @Test
+    fun should_joinTheSwipedPage_when_dealtBackwardAfterTheRelease() = dealtBetweenPages(Backward, held = false)
+
+    /** Asked for a deck, then on the way back to the card before when it comes. */
+    private fun dealtBetweenPages(direction: MemoryDeckDirection, held: Boolean) {
+        val stage = MemoriesDeckStage(400, 800)
+        show(stage)
+        val sign = if (direction == Forward) 1f else -1f
+        val outer = if (direction == Forward) 1 else 0
+        val inner = 1 - outer
+        if (direction == Backward) swipeToFirstCard()
+        val rest = read { stage.coverLeft(0, outer) }!!
+        pullUntilAsked(stage, dx = -sign * 12f)
+        drag(sign * 20f, 10)
+        if (!held) {
+            rule.onRoot().performTouchInput { up() }
+            down = false
+            repeat(3) { frame() }
+        }
+        val before = read { stage.coverLeft(0, outer) }!!
+        assertTrue("between two pages: $before", sign * (before - rest) in width * 0.3f..width * 0.97f)
+
+        read { stage.turn(1, direction) }
+        val lefts = mutableListOf(before)
+        repeat(60) { i ->
+            if (held && i in 1..4) drag(sign * 20f, 1) else frame()
+            val leaving = read { stage.coverLeft(0, outer) } ?: return@repeat
+            lefts += leaving
+            read { stage.coverLeft(1, inner) }?.let {
+                assertEquals("frame $i: $leaving and $it", sign * width, it - leaving, 0.6f)
+            }
+        }
+        assertTrue("jumps when the deck comes: $lefts", abs(lefts[1] - before) < width * 0.1f)
+        lefts.drop(1).zipWithNext { a, b -> assertTrue("turns round: $lefts", sign * (b - a) <= 1f) }
+        assertEquals(rest, read { stage.coverLeft(1, inner) }!!, 0.01f)
+        assertNull(read { stage.coverLeft(0, outer) ?: stage.coverLeft(0, inner) })
+        assertEquals("one turn per pull", listOf(direction), read { stage.asked.toList() })
+    }
+
     private var down = false
 
     /** Held still a while first, so the release is no fling. */
@@ -397,9 +500,9 @@ class MemoriesDeckTurnTest {
         if (!down) {
             down = true
             rule.onRoot().performTouchInput {
-                down(Offset(width * 0.8f, height * 0.4f))
+                down(Offset(width * (if (dx < 0f) 0.8f else 0.2f), height * 0.4f))
                 // past the slop
-                moveBy(Offset(-24f, 0f))
+                moveBy(Offset(if (dx < 0f) -24f else 24f, 0f))
             }
             frame()
         }
