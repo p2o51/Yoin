@@ -37,7 +37,10 @@ fun SheetPresence(visible: Boolean, content: @Composable () -> Unit) {
 fun <T : Any> SheetPresence(target: T?, content: @Composable (T) -> Unit) {
     val presence = remember { SheetPresenceState<T>() }
     if (target != null) presence.last = target
-    val shown = presence.last ?: return
+    val shown = presence.last ?: run {
+        presence.hiding = false
+        return
+    }
     val leaving = target == null
     presence.leaving = leaving
     CompositionLocalProvider(LocalSheetPresence provides presence) { content(shown) }
@@ -50,7 +53,7 @@ fun <T : Any> SheetPresence(target: T?, content: @Composable (T) -> Unit) {
         }
         presence.hiding = true
         presence.sheets.toList().forEach { it.hideFully() }
-        presence.hiding = false
+        // Still hiding until it has left composition: asked for again before that, it has to be shown again.
         presence.last = null
     }
 }

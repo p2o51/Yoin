@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.detail
 
+import androidx.compose.foundation.layout.windowInsetsPadding
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.ui.component.FoldColumn
 import com.gpo.yoin.ui.component.FoldSwap
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -75,6 +75,7 @@ import com.gpo.yoin.ui.component.ThinkingDots
 import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
+import com.gpo.yoin.ui.component.sheetImeInsets
 import com.gpo.yoin.ui.component.sheetScrollEdge
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -140,7 +141,7 @@ internal fun AlbumAboutSheetBody(
     notice: String? = null,
     onShare: (() -> Unit)? = null,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().imePadding()) {
+    Column(modifier = Modifier.fillMaxWidth().windowInsetsPadding(sheetImeInsets())) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = AboutSheetGutter)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(

@@ -67,7 +67,8 @@ internal fun MentionPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    YoinModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    // The note takes the keyboard back as the picker goes.
+    YoinModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, keyboardStays = true) {
         MentionPicker(
             initialQuery = initialQuery,
             source = source,

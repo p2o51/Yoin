@@ -97,4 +97,26 @@ class SheetPresenceTest {
         rule.waitForIdle()
         assertEquals(rest, top())
     }
+
+    /** Whichever frame it is asked for again in, the last of its way down too. */
+    @Test
+    fun asked_for_again_in_any_frame_of_the_way_down_it_comes_back_up() {
+        open()
+        val rest = top()
+        for (frames in 1..90) {
+            rule.mainClock.autoAdvance = false
+            picked = null
+            repeat(frames) {
+                rule.mainClock.advanceTimeByFrame()
+                rule.waitForIdle()
+            }
+            val gone = rule.onAllNodesWithText("Lantern").fetchSemanticsNodes().isEmpty()
+            picked = "Lantern"
+            rule.mainClock.autoAdvance = true
+            rule.waitForIdle()
+            assertEquals("asked for again after $frames frames", rest, top())
+            if (gone) return
+        }
+        error("it never left")
+    }
 }

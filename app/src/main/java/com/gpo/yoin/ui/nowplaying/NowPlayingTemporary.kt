@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +42,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -53,6 +55,7 @@ import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.moving
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -231,8 +234,14 @@ internal fun TemporaryKeepSheet(
     onKeep: (profileId: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    YoinModalBottomSheet(onDismissRequest = onDismiss) {
-        TemporaryKeepContent(keep, onKeep, Modifier.navigationBarsPadding().padding(bottom = 16.dp))
+    val sheetState = rememberModalBottomSheetState()
+    YoinModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        TemporaryKeepContent(
+            keep = keep,
+            onKeep = onKeep,
+            modifier = Modifier.navigationBarsPadding().padding(bottom = 16.dp),
+            sheetMoving = { sheetState.moving },
+        )
     }
 }
 
@@ -240,7 +249,13 @@ internal fun TemporaryKeepSheet(
 private val KeepWords: ContentTransform get() = YoinMotion.outThenIn(YoinMotion.FILL_IN_PLACE_MS)
 
 @Composable
-internal fun TemporaryKeepContent(keep: TemporaryKeepUi, onKeep: (profileId: String) -> Unit, modifier: Modifier = Modifier) {
+internal fun TemporaryKeepContent(
+    keep: TemporaryKeepUi,
+    onKeep: (profileId: String) -> Unit,
+    modifier: Modifier = Modifier,
+    // While the sheet is on its way, the content takes its new height in one step.
+    sheetMoving: () -> Boolean = { false },
+) {
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     Column(modifier.fillMaxWidth()) {
         Text(
@@ -255,9 +270,12 @@ internal fun TemporaryKeepContent(keep: TemporaryKeepUi, onKeep: (profileId: Str
             else -> R.string.np_temp_keep_none
         }
         val room: FiniteAnimationSpec<IntSize> =
-            if (reduced) snap() else YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard)
+            if (reduced || sheetMoving()) snap() else YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard)
+        // On the way: in the same frame as the first account's opens, or the sheet would hear of two heights.
+        val closedAtOnce = remember(message == null) { message == null && sheetMoving() }
         AnimatedContent(
             targetState = message,
+            modifier = if (closedAtOnce) Modifier.withoutHeight() else Modifier,
             // Gone before the first row shows; its closing room doesn't cut it.
             transitionSpec = { KeepWords using SizeTransform(clip = false) { _, _ -> room } },
             label = "keepMessage",
@@ -279,10 +297,14 @@ internal fun TemporaryKeepContent(keep: TemporaryKeepUi, onKeep: (profileId: Str
         LaunchedEffect(Unit) { opened.value = true }
         keep.destinations.forEach { destination ->
             key(destination.profileId) {
+                // Settled as it is found: the sheet may land while the row still shows.
+                val atOnce = remember { sheetMoving() }
                 AnimatedVisibility(
                     visibleState = remember { MutableTransitionState(!opened.value).apply { targetState = true } },
                     enter = if (reduced) {
                         YoinMotion.fadeIn(YoinMotionRole.Standard)
+                    } else if (atOnce) {
+                        KeepWords.targetContentEnter
                     } else {
                         KeepWords.targetContentEnter + YoinMotion.expandVertically(YoinMotionRole.Standard, clip = false)
                     },
@@ -295,6 +317,12 @@ internal fun TemporaryKeepContent(keep: TemporaryKeepUi, onKeep: (profileId: Str
             }
         }
     }
+}
+
+/** Drawn as it is, but takes no room: what is under it moves up at once. */
+private fun Modifier.withoutHeight(): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, 0) { placeable.place(0, 0) }
 }
 
 @Composable

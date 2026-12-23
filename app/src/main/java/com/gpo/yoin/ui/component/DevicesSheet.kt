@@ -220,9 +220,10 @@ fun DevicesSheet(
                 LazyColumn(
                     state = listState,
                     // The heading stays above; the list's top edge is the tide line (owner 2026-11-06).
-                    // Its height follows the rows on their own spring, so the sheet and the rows move together.
+                    // Its height follows the rows on their own spring, so the sheet and the rows move together;
+                    // found or lost while the sheet itself moves, in one step.
                     modifier = Modifier
-                        .listHeightGlide(listState, glides = !reduced)
+                        .listHeightGlide(listState, glides = !reduced && !sheetState.moving)
                         .sheetScrollEdge(listState),
                     contentPadding = PaddingValues(
                         start = 16.dp,

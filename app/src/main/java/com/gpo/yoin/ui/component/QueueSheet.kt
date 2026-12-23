@@ -323,6 +323,7 @@ fun QueueSheet(
             shuffling = shuffling,
             onItemClick = onItemClick,
             editor = editor,
+            sheetMoving = { sheetState.moving },
         )
     }
 }
@@ -339,6 +340,8 @@ internal fun QueueContent(
     shuffling: Boolean,
     onItemClick: (Int) -> Unit,
     editor: QueueEditActions,
+    /** While the sheet is on its way, the list's height changes in one step ([moving]). */
+    sheetMoving: () -> Boolean = { false },
 ) {
     val haptics = rememberYoinHaptics()
     val sections = remember(queue, currentIndex, upcoming) { queueSections(queue, currentIndex, upcoming) }
@@ -385,7 +388,7 @@ internal fun QueueContent(
         // A list shorter than the sheet changes its height as its rows glide, on the same spring; a folding row
         // is the height's own motion.
         modifier = Modifier
-            .listHeightGlide(listState, glides)
+            .listHeightGlide(listState, glides && !sheetMoving())
             .sheetScrollEdge(listState),
         contentPadding = PaddingValues(bottom = 16.dp + navBottom),
     ) {

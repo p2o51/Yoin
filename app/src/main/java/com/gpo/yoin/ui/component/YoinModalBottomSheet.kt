@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -17,6 +18,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import com.gpo.yoin.ui.notes.editor.LocalWindowTaps
 import com.gpo.yoin.ui.notes.editor.WindowTaps
@@ -62,6 +64,8 @@ fun YoinModalBottomSheet(
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
     // M3's handle; null when the content draws its own (one that has to clear the status bar at full height).
     dragHandle: (@Composable () -> Unit)? = { BottomSheetDefaults.DragHandle() },
+    // The page under it goes on typing once the sheet is gone: the keyboard doesn't go down with it.
+    keyboardStays: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val back = rememberSheetBackBridge()
@@ -102,13 +106,24 @@ fun YoinModalBottomSheet(
             SheetWindowBackInput(back)
             // Down with the sheet, not after it.
             val keyboard = LocalSoftwareKeyboardController.current
-            val typing = leaving && WindowInsets.isImeVisible
+            val typing = leaving && !keyboardStays && WindowInsets.isImeVisible
             LaunchedEffect(typing) { if (typing) keyboard?.hide() }
-            Column(modifier = Modifier.fillMaxWidth().windowTapSource(sheetTaps).ignoreTouches(leaving), content = content)
+            CompositionLocalProvider(LocalSheetIme provides heldFrom(leaving, WindowInsets.ime)) {
+                Column(modifier = Modifier.fillMaxWidth().windowTapSource(sheetTaps).ignoreTouches(leaving), content = content)
+            }
         }
       }
     }
 }
+
+private val LocalSheetIme = compositionLocalOf<WindowInsets?> { null }
+
+/**
+ * The keyboard's room for a sheet's content that pads for it itself: like [WindowInsets.ime], but it stays as it
+ * was once the sheet leaves, so the sheet keeps its height while the keyboard goes down.
+ */
+@Composable
+internal fun sheetImeInsets(): WindowInsets = LocalSheetIme.current ?: WindowInsets.ime
 
 /**
  * [insets] as they were when the sheet began to leave: each change of its height starts M3's way down over, so
