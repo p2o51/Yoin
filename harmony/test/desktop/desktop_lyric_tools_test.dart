@@ -14,6 +14,7 @@ import 'package:yoin/data/lyrics/lyrics_repository.dart';
 import 'package:yoin/data/ai/ai_service.dart';
 import 'package:yoin/data/ai/ai_settings.dart';
 import 'package:yoin/data/model/model.dart';
+import 'package:yoin/desktop/desktop_lyric_tools.dart';
 import 'package:yoin/desktop/desktop_now_playing.dart';
 import 'package:yoin/desktop/desktop_shell_host.dart';
 import 'package:yoin/nowplaying/haptics.dart';
@@ -22,6 +23,7 @@ import 'package:yoin/nowplaying/lyrics_sheets.dart';
 import 'package:yoin/nowplaying/lyrics_view.dart';
 import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/nowplaying/note_logic.dart';
+import 'package:yoin/nowplaying/playhead_clock.dart';
 import 'package:yoin/nowplaying/share_sheet.dart';
 import 'package:yoin/platform/haptics/haptics_host.dart';
 import 'package:yoin/theme/tokens.dart';
@@ -91,6 +93,45 @@ class _SlowProvider extends LyricProvider {
     await gate.future;
     return '[00:01.00]found line';
   }
+}
+
+/// The panel's page for a song without lyrics, with its real keys, alone in the window.
+class _NoLyricsPage extends ConsumerStatefulWidget {
+  const _NoLyricsPage();
+
+  @override
+  ConsumerState<_NoLyricsPage> createState() => _NoLyricsPageState();
+}
+
+class _NoLyricsPageState extends ConsumerState<_NoLyricsPage> {
+  late final DesktopLyricSession _session = DesktopLyricSession(
+    ref: ref,
+    context: () => context,
+    mounted: () => mounted,
+    notes: () => const [],
+  );
+  final PlayheadClock _clock = PlayheadClock(now: () => 0);
+
+  @override
+  void dispose() {
+    _session.dispose();
+    _clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LyricsView(
+    mode: LyricsListMode.full,
+    lyrics: const LyricsReady(LyricSheet.empty),
+    songKey: 'a',
+    title: 'Song',
+    artist: 'Artist',
+    clock: _clock,
+    autoFollow: _session.follow,
+    onSeek: (_) {},
+    emptyKeys: DesktopNoLyricsKeys(session: _session),
+    emptyKeysReserve: DesktopLyricToolsMetrics.emptyKeysReserve,
+  );
 }
 
 DesktopShellControls _controls(WidgetTester tester) =>
@@ -322,6 +363,33 @@ void main() {
       await finishDesktopApp(tester, app);
     });
 
+    testWidgets('should_showTheWait_when_animationsAreOff', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+        disableAnimations: true,
+      );
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      final app = await _pump(tester);
+      _Translations.next = const LyricsTranslated({0: '雾从海上升起'});
+      final gate = _Translations.gate = Completer<void>();
+      final glyph = find.descendant(of: find.byKey(_translate), matching: find.byIcon(YoinSymbols.translate));
+      double alpha() => tester
+          .widget<Opacity>(find.ancestor(of: glyph, matching: find.byType(Opacity)).first)
+          .opacity;
+      expect(alpha(), 1);
+      await _tap(tester, find.byKey(_translate));
+      var low = 1.0;
+      for (var i = 0; i < 60; i++) {
+        await desktopFrames(tester, 1);
+        expect(_moving, findsNothing);
+        if (alpha() < low) low = alpha();
+      }
+      expect(low, lessThan(0.45));
+      gate.complete();
+      await desktopFrames(tester, 60);
+      expect(alpha(), closeTo(1, 0.001));
+      await finishDesktopApp(tester, app);
+    });
+
     testWidgets('should_translateOnCtrlT_butNotWhileTyping', (tester) async {
       final app = await _pump(tester);
       _Translations.next = const LyricsApiKeyMissing();
@@ -490,6 +558,24 @@ void main() {
       expect(find.byType(LyricsSearchSurface), findsOneWidget);
       await finishDesktopApp(tester, app);
     });
+
+    for (final size in const [Size(320, 420), Size(400, 640)]) {
+      testWidgets('should_fitTheKeysUnderNoLyrics_when_textIsLargeIn_$size', (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: Material(child: _NoLyricsPage()))));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        for (final key in const ['lyrics-empty-search', 'lyrics-empty-add']) {
+          await tester.ensureVisible(find.byKey(ValueKey(key)));
+          await tester.pumpAndSettle();
+          expect(find.byKey(ValueKey(key)).hitTestable(), findsOneWidget);
+        }
+      });
+    }
 
     testWidgets('should_openTheLineMenu_when_rightClicked', (tester) async {
       final app = await _pump(tester);

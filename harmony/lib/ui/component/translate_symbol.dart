@@ -5,11 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../../theme/motion.dart';
+import '../../theme/tokens.dart';
 
 /// The Translate symbol (yoin-symbols' `rememberTranslateSymbolPainter`; its Flutter package has only the still
 /// glyph). While [translating], 文 and A each travel half a turn round one circle and change places, rest a moment,
 /// then change back; when it ends they finish the turn they are on and always come to rest as 文A. With animations
-/// off the glyph keeps still.
+/// off the glyphs stay in place and their strength breathes instead (SymbolMotion.reduced).
 class TranslateSymbol extends StatefulWidget {
   const TranslateSymbol({super.key, required this.translating, this.size = 24, this.color});
 
@@ -19,6 +20,9 @@ class TranslateSymbol extends StatefulWidget {
   /// Null: the icon theme's.
   final Color? color;
 
+  /// How faint a breath gets.
+  static const double breathLow = 0.42;
+
   /// The rest between two swaps (SymbolMotion.holdMillis).
   static const Duration hold = Duration(milliseconds: 320);
 
@@ -26,12 +30,13 @@ class TranslateSymbol extends StatefulWidget {
   State<TranslateSymbol> createState() => _TranslateSymbolState();
 }
 
-class _TranslateSymbolState extends State<TranslateSymbol> with SingleTickerProviderStateMixin {
+class _TranslateSymbolState extends State<TranslateSymbol> with TickerProviderStateMixin {
   /// Half turns: whole and even = 文A.
   late final SpringValue _turn;
   int _half = 0;
   bool _moving = false;
   Timer? _hold;
+  late final SpringValue _breath;
 
   bool get _still => MediaQuery.disableAnimationsOf(context);
 
@@ -40,6 +45,8 @@ class _TranslateSymbolState extends State<TranslateSymbol> with SingleTickerProv
     super.initState();
     _turn = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial)
       ..animation.addStatusListener(_onTurn);
+    _breath = SpringValue(vsync: this, initial: 1, spring: YoinSprings.of(MotionTokens.expressiveSlowEffects))
+      ..animation.addStatusListener(_onBreath);
   }
 
   @override
@@ -47,15 +54,21 @@ class _TranslateSymbolState extends State<TranslateSymbol> with SingleTickerProv
     super.didChangeDependencies();
     if (_still) {
       _stop();
-    } else if (widget.translating && !_moving) {
-      _swap();
+      if (widget.translating && !_breath.animation.isAnimating) _breathe();
+    } else {
+      _breath.snapTo(1);
+      if (widget.translating && !_moving) _swap();
     }
   }
 
   @override
   void didUpdateWidget(TranslateSymbol old) {
     super.didUpdateWidget(old);
-    if (old.translating == widget.translating || _still) return;
+    if (old.translating == widget.translating) return;
+    if (_still) {
+      widget.translating ? _breathe() : _breath.animateTo(1);
+      return;
+    }
     if (widget.translating) {
       if (!_moving) _swap();
     } else if (_hold != null) {
@@ -64,6 +77,12 @@ class _TranslateSymbolState extends State<TranslateSymbol> with SingleTickerProv
       _hold = null;
       _next();
     }
+  }
+
+  void _breathe() => _breath.animateTo(_breath.value > 0.99 ? TranslateSymbol.breathLow : 1);
+
+  void _onBreath(AnimationStatus status) {
+    if (status == AnimationStatus.completed && widget.translating && mounted && _still) _breathe();
   }
 
   void _stop() {
@@ -98,13 +117,20 @@ class _TranslateSymbolState extends State<TranslateSymbol> with SingleTickerProv
   void dispose() {
     _hold?.cancel();
     _turn.dispose();
+    _breath.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final color = widget.color ?? IconTheme.of(context).color ?? Theme.of(context).colorScheme.onSurface;
-    if (!_moving) return Icon(YoinSymbols.translate, size: widget.size, color: color);
+    if (!_moving) {
+      return AnimatedBuilder(
+        animation: _breath.animation,
+        child: Icon(YoinSymbols.translate, size: widget.size, color: color),
+        builder: (context, child) => Opacity(opacity: _breath.value.clamp(0.0, 1.0), child: child),
+      );
+    }
     return CustomPaint(
       key: const ValueKey('translate-symbol-moving'),
       size: Size.square(widget.size),

@@ -1,5 +1,7 @@
 // Showing or hiding the translations (Android LyricsFullscreenPane's translation wave): the lines open one after
 // another outward from the line being sung, which keeps its place; the Translate symbol moves while one is looked up.
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/nowplaying/haptics.dart';
@@ -180,6 +182,31 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(moving, findsNothing);
       expect(find.byIcon(YoinSymbols.translate), findsOneWidget);
+    });
+
+    testWidgets('should_breatheInPlace_when_animationsAreOff', (tester) async {
+      double alpha() => tester
+          .widgetList<Opacity>(find.ancestor(of: find.byIcon(YoinSymbols.translate), matching: find.byType(Opacity)))
+          .fold(1.0, (a, o) => a * o.opacity);
+      await pump(tester, false, reduced: true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(alpha(), 1);
+      await pump(tester, true, reduced: true);
+      final rest = tester.getRect(find.byIcon(YoinSymbols.translate));
+      var last = alpha();
+      final seen = <double>[];
+      for (var i = 0; i < 200; i++) {
+        await tester.pump(_frame);
+        expect(tester.getRect(find.byIcon(YoinSymbols.translate)), rest);
+        expect((alpha() - last).abs(), lessThan(0.2), reason: 'frame $i');
+        seen.add(last = alpha());
+      }
+      expect(seen.take(60).reduce(min), lessThan(0.45));
+      expect(seen.skip(140).reduce(min), lessThan(0.45), reason: 'it goes on for as long as the wait');
+      expect(seen.skip(140).reduce(max), greaterThan(0.95));
+      await pump(tester, false, reduced: true);
+      await tester.pumpAndSettle();
+      expect(alpha(), closeTo(1, 0.001));
     });
 
     test('should_tradePlaces_when_halfATurn', () {
