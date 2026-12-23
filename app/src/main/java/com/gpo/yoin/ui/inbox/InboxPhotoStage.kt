@@ -316,10 +316,16 @@ internal fun BoxScope.InboxShutter(state: AddPanelState, sight: InboxSight, enab
                 haptics.performClick()
                 if (acts) onAct() else onTake()
             }
-            .semantics {
-                contentDescription = name
-                liveRegion = LiveRegionMode.Polite
-            },
+            .then(
+                if (enabled) {
+                    Modifier.semantics {
+                        contentDescription = name
+                        liveRegion = LiveRegionMode.Polite
+                    }
+                } else {
+                    Modifier.clearAndSetSemantics {}
+                },
+            ),
     ) {
         Box(
             Modifier

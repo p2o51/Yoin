@@ -353,15 +353,6 @@ internal fun InboxAddPanel(
         onBack = actions.closeShotPage.takeIf { stage == AddStage.Print },
         onClosed = { if (leavingNow) actions.close() },
         bar = {
-            if (s.mode == InboxSheetMode.Camera || s.mode == InboxSheetMode.Shot) {
-                InboxShutter(
-                    state = state,
-                    sight = s.sight,
-                    enabled = open && s.mode == InboxSheetMode.Camera && !cameraRefused,
-                    onTake = view::take,
-                    onAct = actions.takeSight,
-                )
-            }
             AddField(
                 state = state,
                 value = typed,
@@ -390,6 +381,16 @@ internal fun InboxAddPanel(
                 modifier = Modifier.demoTarget("inboxPaste"),
                 pasteModifier = with(state) { Modifier.flightStart(PasteKey) },
             )
+            // Over the field, which takes no touches of its own by then.
+            if (s.mode == InboxSheetMode.Camera || s.mode == InboxSheetMode.Shot) {
+                InboxShutter(
+                    state = state,
+                    sight = s.sight,
+                    enabled = open && s.mode == InboxSheetMode.Camera && !cameraRefused,
+                    onTake = view::take,
+                    onAct = actions.takeSight,
+                )
+            }
             lastSplit.value?.let { SplitBar(state, it.first, it.second, enabled = open && split != null) }
         },
         stage = {
@@ -428,7 +429,8 @@ internal fun InboxAddPanel(
         },
         stageColor = when (s.mode) {
             InboxSheetMode.Recognize -> listen.page
-            InboxSheetMode.Picture, InboxSheetMode.Barcode -> colors.ground
+            // Under the photo; seen only as the photo leaves it.
+            InboxSheetMode.Shot, InboxSheetMode.Picture, InboxSheetMode.Barcode -> colors.ground
             else -> null
         },
         stageHeight = if (stage == AddStage.Shot || stage == AddStage.Print || (stage == AddStage.Camera && !cameraRefused)) state.tall else null,

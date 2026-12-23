@@ -6,9 +6,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.image.NamesBy
-import com.gpo.yoin.ui.inbox.InboxAddSheetContent
-import com.gpo.yoin.ui.inbox.InboxSheetState
+import com.gpo.yoin.ui.addpanel.AddPanelButton
+import com.gpo.yoin.ui.addpanel.AddPanelHost
+import com.gpo.yoin.ui.inbox.InboxAddActions
+import com.gpo.yoin.ui.inbox.InboxAddPanel
 import com.gpo.yoin.ui.inbox.InboxImageReading
+import com.gpo.yoin.ui.inbox.InboxSheetState
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -50,21 +53,17 @@ class InboxQuietCopyTest {
     }
 
     @Test
-    fun should_offerPicturesInTheAddSheet_when_aPickerIsGiven() {
+    fun should_offerPicturesInTheAddPanel_byNameAlone() {
         rule.setContent {
             YoinTheme {
-                InboxAddSheetContent(
-                    state = InboxSheetState(open = true),
-                    onPaste = {},
-                    onPasteText = {},
-                    onAdd = {},
-                    onModeChange = {},
-                    autoFocus = false,
-                    onPickImages = {},
-                )
+                AddPanelHost {
+                    AddPanelButton(open = true, label = "+", onClick = {}) {
+                        InboxAddPanel(state = it, sheet = InboxSheetState(open = true), actions = InboxAddActions())
+                    }
+                }
             }
         }
-        rule.onNodeWithText(context.getString(R.string.inbox_sheet_pick)).assertExists()
+        rule.onNodeWithText(context.getString(R.string.inbox_add_photos)).assertExists()
         rule.onNodeWithText(context.getString(R.string.inbox_add_text_hint)).assertExists()
         rule.onNodeWithText("Song names in a screenshot", substring = true).assertDoesNotExist()
     }

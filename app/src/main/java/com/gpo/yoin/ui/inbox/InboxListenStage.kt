@@ -187,7 +187,8 @@ internal fun BoxScope.InboxListenStage(state: AddPanelState, recognize: InboxRec
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, bottom = 16.dp)
+                // A song's two lines at the foot, words alone nearer the mark.
+                .padding(start = 24.dp, end = 24.dp, bottom = if (last.second.isEmpty()) 48.dp else 16.dp)
                 .graphicsLayer {
                     alpha = ramp(.1f, .9f, said)
                     translationY = (1f - said) * 16.dp.toPx()

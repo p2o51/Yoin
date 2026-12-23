@@ -488,7 +488,7 @@ internal fun SplitBar(state: AddPanelState, first: AddAction, second: AddAction?
     val colors = addPanelColors()
     val density = LocalDensity.current
     Layout(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().then(if (enabled) Modifier else Modifier.clearAndSetSemantics {}),
         content = {
             Half(state, first, enabled, wide = true, colors)
             if (second != null) Half(state, second, enabled, wide = false, colors)

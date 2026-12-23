@@ -130,8 +130,10 @@ internal val LocalAddPanelHost = staticCompositionLocalOf<AddPanelHostState?> { 
 internal fun AddPanelHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val host = remember { AddPanelHostState() }
     Box(modifier.fillMaxSize().onGloballyPositioned { host.coords = it }) {
-        CompositionLocalProvider(LocalAddPanelHost provides host) { content() }
-        host.panel?.let { panel -> key(panel) { panel.content(panel) } }
+        CompositionLocalProvider(LocalAddPanelHost provides host) {
+            content()
+            host.panel?.let { panel -> key(panel) { panel.content(panel) } }
+        }
     }
 }
 
@@ -467,7 +469,7 @@ internal fun AddPanelFrame(
                 if (rows != null) {
                     Box(Modifier.placed(state) { f -> f.rows }.graphicsLayer {
                             alpha = ramp(.35f, .85f, state.open.value) * (1f - ramp(0f, .35f, state.shrunk.value))
-                        }) { inside { rows() } }
+                        }.then(if (layout.stage == AddStage.Print) Modifier.clearAndSetSemantics {} else Modifier)) { inside { rows() } }
                 }
                 if (note != null) {
                     Box(Modifier.placed(state) { f -> f.note }.graphicsLayer { alpha = ramp(.35f, .85f, state.open.value) }) { inside { note() } }
@@ -544,6 +546,12 @@ private fun Key(
         Modifier
             .placed(state) { it.keys[index] }
             .framed(state) { it.keys[index] }
+            .graphicsLayer {
+                // Lying in the button's corner while the panel holds only rows, or behind what another one has grown into.
+                val others = state.grow.maxOf { if (it === state.grow[index]) 0f else it.value }
+                val own = state.grow[index].value
+                alpha = maxOf(ramp(0f, .3f, state.menu.value), ramp(0f, .1f, own)) * (1f - ramp(.7f, .98f, others - own))
+            }
             .drawBehind {
                 val rest = if (quiet) lerp(colors.button, colors.quiet, (state.open.value * state.menu.value).coerceIn(0f, 1f)) else colors.button
                 drawRect(if (stageColor == null) rest else lerp(rest, stageColor, state.grow[index].value.coerceIn(0f, 1f)))

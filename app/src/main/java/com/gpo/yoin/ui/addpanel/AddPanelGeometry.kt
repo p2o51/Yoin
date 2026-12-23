@@ -385,11 +385,22 @@ internal fun AddPlaces.frame(resting: AddRect, m: AddMoment, keys: List<AddRect?
         up = up,
         bar = barNow,
         stage = stageNow,
-        rows = rows.moved(m.drag),
+        rows = rowsNow(m).moved(m.drag),
         note = note.moved(m.drag),
         page = mix(out, stageNow, m.page),
         cover = cover,
     )
+}
+
+/** The rows, under what is over them: they come and go with the photo's lower edge, or the panel's upper one. */
+private fun AddPlaces.rowsNow(m: AddMoment): AddRect {
+    val to = when {
+        rows.h <= 0f || m.open < .98f -> 0f
+        stage.h <= 0f -> max(0f, panel.h - m.height)
+        rows.y >= stage.bottom -> m.stageY + m.stageH - stage.bottom
+        else -> 0f
+    }
+    return if (to == 0f) rows else rows.copy(y = rows.y + to, h = max(0f, rows.h - to))
 }
 
 /** The key at rest at [own] makes way for [grown], which rests at [from]: pushed out on the side it is on. */

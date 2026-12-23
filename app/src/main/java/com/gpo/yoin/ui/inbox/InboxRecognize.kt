@@ -234,7 +234,8 @@ internal fun DriveRecognizeVisuals(
             if (reduced) snapTo(target) else animateTo(target, spec)
         }
         coroutineScope {
-            launch { visuals.field.go(if (showsField) 1f else 0f, slow) }
+            // Nothing heard: the dots draw back too, and what there is to say reads.
+            launch { visuals.field.go(if (!showsField) 0f else if (state.gaveUp) .3f else 1f, slow) }
             launch { visuals.quiet.go(if (state == InboxRecognizeState.NoMatch) 1f else 0f, slow) }
             launch { visuals.breath.go(if (listening) 1f else 0f, slow) }
             when (state) {
@@ -269,10 +270,11 @@ internal fun DriveRecognizeVisuals(
     }
     // The wave clock: keeps gliding seamlessly from listening into convergence so ribbons never snap-freeze.
     val clockActive = listening || state == InboxRecognizeState.Matching || state is InboxRecognizeState.Found
-    LaunchedEffect(clockActive, reduced) {
+    LaunchedEffect(clockActive, state is InboxRecognizeState.Found, reduced) {
         if (!clockActive || reduced) return@LaunchedEffect
         var last = withFrameNanos { it }
-        while (isActive) {
+        // A found song's cover all there, nothing moves any more.
+        while (isActive && !(state is InboxRecognizeState.Found && visuals.gather.value >= .995f)) {
             val now = withFrameNanos { it }
             val dt = ((now - last) / 1e9f).coerceIn(0f, .05f)
             last = now
@@ -299,6 +301,8 @@ internal fun DriveRecognizeVisuals(
         visuals.cells = withContext(Dispatchers.IO) { coverCells(context, model) }
     }
 }
+
+private val InboxRecognizeState.gaveUp: Boolean get() = this == InboxRecognizeState.NoMatch || this is InboxRecognizeState.Failed
 
 private const val EmergeLeadMs = 120L
 private const val RetryMarkDelayMs = 650L
