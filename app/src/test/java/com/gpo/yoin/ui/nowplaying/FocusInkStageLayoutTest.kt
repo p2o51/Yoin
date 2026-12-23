@@ -172,15 +172,18 @@ class FocusInkStageLayoutTest {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             Frame(if (turned) long else short, if (turned) short else long) {
-                Player(
-                    if (turned) NowPlayingPresentation.Landscape else NowPlayingPresentation.Phone,
-                    lyrics = lyrics,
-                    stageMode = mode,
-                    onStageModeChange = {
-                        asked += it
-                        mode = it
-                    },
-                )
+                // (as the app hosts the player: the leaving layout meets the turned window too, where Focus may not fit it)
+                SharedTransitionLayout(Modifier.size(if (turned) long.dp else short.dp, if (turned) short.dp else long.dp)) {
+                    Player(
+                        if (turned) NowPlayingPresentation.Landscape else NowPlayingPresentation.Phone,
+                        lyrics = lyrics,
+                        stageMode = mode,
+                        onStageModeChange = {
+                            asked += it
+                            mode = it
+                        },
+                    )
+                }
             }
         }
         for ((what, set) in listOf(
