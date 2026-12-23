@@ -608,22 +608,30 @@ object YoinMotion {
 
     /**
      * One state of a sheet or panel giving way to another in the same place (searching, nothing, results), each of
-     * its own height: the leaving one fades out and then the next one in ([outThenIn]: one's words are never read over
-     * the other's), while the height goes from one to the other on one spring, with no bounce. An answer that comes
-     * half-way turns the same spring. [heightAtOnce]: only the fades (motion reduced, or the sheet itself still moving).
+     * its own height: the leaving one fades out and then the next one in ([outThenIn]: one's words are not read over
+     * the other's; a swap turned back half-way may overlap for a moment), while the height goes from one to the other
+     * on one spring, with no bounce. An answer that comes half-way turns the same spring.
+     *
+     * The content draws only from the state it is handed, and the one that goes wears [com.gpo.yoin.ui.component.leaving]:
+     * whatever it reads from outside changes under it while it fades.
+     *
+     * [heightAtOnce]: only the fades (motion reduced, or the sheet itself still moving). [clip] false where the taller
+     * one may reach past the height taken at once. [samePlates]: both are the same rows of plates (a skeleton and its
+     * results), so the next one comes in over the other, which goes once it is covered: the plates never dim.
      */
-    fun stateSwap(heightAtOnce: Boolean): ContentTransform {
+    fun stateSwap(heightAtOnce: Boolean, clip: Boolean = true, samePlates: Boolean = false): ContentTransform {
+        val half = STATE_SWAP_MS / 2
         val fades = outThenIn(STATE_SWAP_MS)
         return ContentTransform(
-            targetContentEnter = fades.targetContentEnter,
-            initialContentExit = fades.initialContentExit,
-            sizeTransform = SizeTransform(clip = true) { _, _ ->
+            targetContentEnter = if (samePlates) composeFadeIn(tween(half)) else fades.targetContentEnter,
+            initialContentExit = if (samePlates) composeFadeOut(tween(half, delayMillis = half)) else fades.initialContentExit,
+            sizeTransform = SizeTransform(clip = clip) { _, _ ->
                 if (heightAtOnce) snap() else spatialSpecForScheme(standardMotionScheme, YoinMotionSpeed.Default)
             },
         )
     }
 
-    /** Half out, half in: over before the height is there. */
+    /** Two halves, one for each: over before the height is there. */
     private const val STATE_SWAP_MS = 180
 
     /** ~200–250 ms (owner 2026-12-16); iOS ShareTile.fillDuration and HarmonyOS MotionTokens mirror it. */

@@ -61,6 +61,12 @@ import com.gpo.yoin.ui.settings.settingsSegmentShape
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.tips.demoTarget
 
+/** What stands under the search field. The song on the card is part of it: results on their way out keep their check. */
+private data class RepickBody(val result: ServiceResult, val shownUrl: String?) {
+    /** Rows of plates: the skeleton's, or the results in their place. */
+    val plates: Boolean get() = result is ServiceResult.Loading || result is ServiceResult.Found
+}
+
 /**
  * A card's 搜索: re-pick that service's link. The search field holds the words the service was searched with (the
  * title and artist to begin with); a search runs on that service alone; a tap on a result puts it on the card.
@@ -78,7 +84,6 @@ internal fun RepickContent(
     sheetMoving: () -> Boolean = { false },
 ) {
     val slot = state.slots.firstOrNull { it.service == service } ?: return
-    val shown = state.shown(service)
     var query by remember(service) { mutableStateOf(state.queryFor(service)) }
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -100,13 +105,20 @@ internal fun RepickContent(
         // Another service's results are another sheet's: only this one's own answers move.
         key(service) {
             AnimatedContent(
-                targetState = slot.result,
-                transitionSpec = { YoinMotion.stateSwap(heightAtOnce = reduced || sheetMoving()) },
+                targetState = RepickBody(slot.result, state.shown(service)?.url),
+                transitionSpec = {
+                    if (reduced) {
+                        YoinMotion.fillInPlace(reduced = true)
+                    } else {
+                        YoinMotion.stateSwap(heightAtOnce = sheetMoving(), samePlates = initialState.plates && targetState.plates)
+                    }
+                },
                 // Nothing found and "search on the web" read the same.
-                contentKey = { if (it is ServiceResult.SearchOnWeb) ServiceResult.Empty::class else it::class },
+                contentKey = { if (it.result is ServiceResult.SearchOnWeb) ServiceResult.Empty::class else it.result::class },
                 label = "shareRepickBody",
                 modifier = Modifier.fillMaxWidth(),
-            ) { result ->
+            ) { body ->
+                val result = body.result
                 val gone = Modifier.leaving(transition.targetState == EnterExitState.PostExit)
                 when (result) {
                     ServiceResult.Loading -> Column(
@@ -144,7 +156,7 @@ internal fun RepickContent(
                                 candidate = candidate,
                                 subject = state.subject,
                                 shape = settingsSegmentShape(i, result.candidates.size),
-                                selected = candidate.url == shown?.url,
+                                selected = candidate.url == body.shownUrl,
                                 onClick = { onPick(candidate) },
                                 // The Tips demo's touch finds a result by its place.
                                 modifier = Modifier.demoTarget("repickRow$i"),

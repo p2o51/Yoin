@@ -7,14 +7,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.data.shareelsewhere.ServiceResult
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.theme.YoinTheme
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -22,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** One service's search in the share panel: what it shows changes in one move, and another service's just is. */
 @RunWith(RobolectricTestRunner::class)
@@ -71,6 +77,47 @@ class RepickMotionTest {
         heights.zipWithNext { a, b ->
             assertTrue("one way: $heights", b <= a + 0.5f)
             assertTrue("no jump: $heights", a - b < whole * 0.35f)
+        }
+    }
+
+    private fun count(text: String) = rule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size
+
+    @Test
+    fun results_that_leave_keep_the_row_that_was_chosen() {
+        val found = fixtures.filling(setOf(YoinMusicLinkService.AppleMusic), linkReady = true)
+        val rows = (found.slots.first { it.service == YoinMusicLinkService.AppleMusic }.result as ServiceResult.Found).candidates
+        state = found
+        rule.mainClock.autoAdvance = false
+        show()
+        frames(5)
+        assertEquals("every row but the chosen one can be used", rows.size - 1, count("Use"))
+        state = searching
+        val leaving = List(30) {
+            frames(1)
+            count(rows.last().title) to count("Use")
+        }.takeWhile { (row, _) -> row > 0 }
+        assertTrue("it fades, it isn't dropped: $leaving", leaving.size in 5..20)
+        assertTrue("no row changes on its way out: $leaving", leaving.all { (_, use) -> use == rows.size - 1 })
+    }
+
+    /** The skeleton's plates and the results' are the same ones: the place of the second row never goes bare between them. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun the_plates_stay_while_skeleton_and_results_change_places() {
+        rule.mainClock.autoAdvance = false
+        show()
+        val from = frames(5).last()
+        // Left of the second row's cover, where there is only plate.
+        fun plate() = rule.onNodeWithTag("panel").captureToImage().toPixelMap().let { it[(22 * it.width) / 412, (from * 0.62f * it.width / 412).toInt()] }
+        val resting = plate()
+        for (next in listOf(fixtures.filling(setOf(YoinMusicLinkService.AppleMusic), linkReady = true), searching)) {
+            state = next
+            // Until the height is there too: turned back before that, the two may dim for a moment.
+            repeat(60) {
+                frames(1)
+                val now = plate()
+                assertTrue("frame $it: $now, not $resting", abs(now.red - resting.red) < 0.012f && abs(now.green - resting.green) < 0.012f)
+            }
         }
     }
 

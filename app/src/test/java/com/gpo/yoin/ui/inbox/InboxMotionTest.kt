@@ -6,9 +6,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
@@ -124,6 +130,22 @@ class InboxMotionTest {
         assertTrue("it was still on its way: $before $rising", left > 60f)
         // The answer's own frames, then half of what was left within a tenth of a second or so.
         assertTrue("it keeps going: $before $rising", before - rising[9] > left * 0.5f)
+    }
+
+    @Test
+    fun a_picked_song_takes_the_keyboard_with_it() {
+        search = InboxMotionScenes.replace(loading = false, results = 8)
+        var open by mutableStateOf<InboxPlaylistReplaceSearch?>(search)
+        show { SheetPresence(open) { InboxPlaylistReplaceSheet(it, onQueryChange = {}, onPick = { open = null }, onDismiss = {}) } }
+        frames { 0f }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTouchInput { click() }
+        frames(count = 5) { 0f }
+        field.assertIsFocused()
+        rule.onNodeWithText("Lantern 1").performTouchInput { click() }
+        frames(count = 3) { 0f }
+        // Still there, on its way down, and nothing in it holds the keyboard.
+        field.assertIsNotFocused()
     }
 
     // ---- Friends' apps ----

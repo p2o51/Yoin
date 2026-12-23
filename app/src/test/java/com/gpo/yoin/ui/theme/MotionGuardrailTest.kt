@@ -10,14 +10,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * UI motion goes through YoinMotion: no spec made in place, and no animation left to Compose's own default spec
- * ([MotionScan] says what counts).
+ * UI motion goes through YoinMotion: no spec made in place, and none of the usual animation calls left to Compose's
+ * own default spec ([MotionScan] says what counts, and what it does not see).
  *
- * A clock that is right where it is (a loop, a light fading, an even sweep) says so on the call's line or the one
- * above it: `// motion-allow: why`. Everything else found here before the rule existed is listed in
+ * A clock that is right where it is (a loop, a light fading, an even sweep) says so on the call's line or in
+ * the comment right above it: `// motion-allow: why`. Everything else found here before the rule existed is listed in
  * `app/src/test/resources/motion/baseline.txt`, one line per call. That list only shrinks: a new call is not
  * added to it, and a line whose call is gone fails the test until it is taken out, which
  * `YOIN_MOTION_BASELINE=shrink ./gradlew :app:testDebugUnitTest --tests '*MotionGuardrailTest'` does.
+ * It knows a call by its first line, so a fixed one and a new one in the same file that start alike pass as one.
  */
 class MotionGuardrailTest {
 

@@ -2,14 +2,11 @@ package com.gpo.yoin.ui.shareelsewhere
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -381,10 +378,11 @@ internal fun SourceReference(
                 )
             }
             val reduced = rememberShareReducedMotion()
-            // Its height at once: the cover holds the row up, there is next to nothing to move.
+            // Its height at once: at most a few dp at the usual font sizes, and a height on its way would lay the whole
+            // panel out again every frame. Not clipped: the field is the taller one, and leaves whole.
             AnimatedContent(
                 targetState = editing,
-                transitionSpec = { if (reduced) EnterTransition.None togetherWith ExitTransition.None else YoinMotion.stateSwap(heightAtOnce = true) },
+                transitionSpec = { if (reduced) YoinMotion.fillInPlace(reduced = true) else YoinMotion.stateSwap(heightAtOnce = true, clip = false) },
                 contentAlignment = Alignment.TopStart,
                 label = "shareSource",
                 modifier = Modifier.fillMaxWidth(),

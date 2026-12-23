@@ -32,6 +32,7 @@ app/src/main/java/com/gpo/yoin/ui/detail/DetailMenu.kt | shrinkVertically | exit
 app/src/main/java/com/gpo/yoin/ui/home/HomeEditorialContent.kt | expandVertically | enter = expandVertically(
 app/src/main/java/com/gpo/yoin/ui/home/HomeEditorialContent.kt | shrinkVertically | exit = shrinkVertically(
 app/src/main/java/com/gpo/yoin/ui/home/HomeGreetingTitle.kt | spring | private val BloomSpring = spring<Float>(dampingRatio = 0.55f, stiffness = 260f)
+app/src/main/java/com/gpo/yoin/ui/home/edit/HomeEditTokens.kt | SpringSpec | (this as? SpringSpec<Float>)?.let { SpringSpec(it.dampingRatio, it.stiffness, threshold) } ?: this
 app/src/main/java/com/gpo/yoin/ui/inbox/image/InboxImageScreen.kt | animateColorAsState | val container by animateColorAsState(if (on) scheme.primary else scheme.surfaceContainerHigh, label = "inboxBigBangToggle")
 app/src/main/java/com/gpo/yoin/ui/inbox/image/InboxImageScreen.kt | animateColorAsState | val container by animateColorAsState(if (picked) scheme.primary else scheme.surfaceContainerHigh, label = "inboxTile")
 app/src/main/java/com/gpo/yoin/ui/inbox/image/InboxImageScreen.kt | animateColorAsState | val content by animateColorAsState(if (on) scheme.onPrimary else scheme.onSurfaceVariant, label = "inboxBigBangToggleText")

@@ -4,7 +4,11 @@ package com.gpo.yoin.ui.theme
  * Finds motion that doesn't go through YoinMotion in Kotlin source ([MotionGuardrailTest]'s eyes). Two kinds: a spec
  * or transition made in place (`spring<Float>(`, `tween(`, `expandVertically(`), and an animation that names no spec
  * and so runs on Compose's default (`animateContentSize()`, `AnimatedVisibility(visible = open)`). It reads whole
- * calls, over as many lines as they take, and skips comments and strings.
+ * calls, over as many lines as they take, and skips comments and strings. A scanned name imported under another one
+ * is a hit too.
+ *
+ * It does not see `animateTo(1f)`, `transition.animateFloat(label = …) { … }`, `Modifier.animateItem()` or
+ * `Modifier.animateBounds(…)` left without a spec: those are for a reader to catch.
  */
 internal object MotionScan {
 
@@ -16,23 +20,33 @@ internal object MotionScan {
         "fadeIn", "fadeOut", "scaleIn", "scaleOut",
         "slideIn", "slideOut", "slideInHorizontally", "slideOutHorizontally", "slideInVertically", "slideOutVertically",
         "expandIn", "shrinkOut", "expandHorizontally", "shrinkHorizontally", "expandVertically", "shrinkVertically",
+        "SpringSpec", "TweenSpec", "KeyframesSpec", "FloatSpringSpec", "FloatTweenSpec",
     )
+
+    /** These can be called with a lambda alone, everything else about them left to Compose: `slideInVertically { it }`. */
+    private val lambdaAlone = Regex("^(keyframes|slide|expand|shrink)")
     private val rawCall = Regex("""(?<!YoinMotion\.)\b(${raw.joinToString("|")})\s*(?:<[^(){};=]*>)?\s*([({])""")
 
     /** Compose's own only: an app's helper with such a name picks its spec inside. */
     private const val COMPOSE_STATES = "animate(?:Float|Color|Dp|Int|Offset|Size|IntOffset|IntSize|Rect|Value)AsState"
 
-    /** Calls that take a spec: the names it can go by, and where it stands when they are passed in order. */
-    private class SpecCall(val names: List<String>, val positional: Int)
+    /** A call that takes a spec, or two: their names, and where each stands when it is passed in order. */
+    private class SpecCall(vararg val specs: Pair<String, Int>)
 
     private val specCalls = mapOf(
-        "animateContentSize" to SpecCall(listOf("animationSpec"), positional = 1),
-        "AnimatedVisibility" to SpecCall(listOf("enter", "exit"), positional = 4),
-        "AnimatedContent" to SpecCall(listOf("transitionSpec"), positional = 3),
-        "Crossfade" to SpecCall(listOf("animationSpec"), positional = 3),
+        "animateContentSize" to SpecCall("animationSpec" to 0),
+        "AnimatedVisibility" to SpecCall("enter" to 2, "exit" to 3),
+        "AnimatedContent" to SpecCall("transitionSpec" to 2),
+        "Crossfade" to SpecCall("animationSpec" to 2),
     )
-    private val asState = SpecCall(listOf("animationSpec"), positional = 2)
+    private val asState = SpecCall("animationSpec" to 1)
+    private val valueAsState = SpecCall("animationSpec" to 2)
+
+    /** Called on a transition these take no target, so the spec stands one place earlier. */
+    private val onTransition = setOf("AnimatedContent", "Crossfade")
     private val specCall = Regex("""\b(${specCalls.keys.joinToString("|")}|$COMPOSE_STATES)\s*(?:<[^(){};=]*>)?\s*([({])""")
+    private val alias =
+        Regex("""\bimport\s+androidx\.compose\.animation\.(?:core\.)?(${(raw + specCalls.keys).joinToString("|")}|$COMPOSE_STATES)\s+as\s""")
     private val declaration = Regex("""\bfun\s+(?:<[^>]*>\s*)?(?:[\w.<>]+\.)?$""")
     private val allow = Regex("""//.*\bmotion-allow:\s*\S""")
 
@@ -43,28 +57,33 @@ internal object MotionScan {
 
         fun add(at: Int, rule: String, why: String) {
             val line = source.substring(0, at).count { it == '\n' }
-            val above = lines.getOrNull(line - 1)?.trim().orEmpty()
-            if (allow.containsMatchIn(lines[line]) || (above.startsWith("//") && allow.containsMatchIn(above))) return
+            // The call's own line, or the comment right above it, however many lines that takes.
+            val comment = (line - 1 downTo 0).asSequence().map { lines[it].trim() }.takeWhile { it.startsWith("//") }
+            if ((sequenceOf(lines[line]) + comment).any(allow::containsMatchIn)) return
             hits += Hit(line + 1, rule, lines[line].trim(), why)
         }
 
         fun declared(at: Int) = declaration.containsMatchIn(code.substring(code.lastIndexOf('\n', at) + 1, at))
 
+        alias.findAll(code).forEach { add(it.range.first, it.groupValues[1], "imports ${it.groupValues[1]} under another name") }
         rawCall.findAll(code).forEach { match ->
             val name = match.groupValues[1]
-            // Only the keyframes builders are called with a lambda alone.
-            if (match.groupValues[2] == "{" && !name.startsWith("keyframes")) return@forEach
+            if (match.groupValues[2] == "{" && !lambdaAlone.containsMatchIn(name)) return@forEach
             if (!declared(match.range.first)) add(match.range.first, name, "uses $name(")
         }
         specCall.findAll(code).forEach { match ->
             val name = match.groupValues[1]
             if (declared(match.range.first)) return@forEach
-            val call = specCalls[name] ?: asState
+            val call = specCalls[name] ?: if (name == "animateValueAsState") valueAsState else asState
             val arguments = if (match.groupValues[2] == "(") arguments(code, match.range.last) else emptyList()
-            val named = arguments.mapNotNull { argumentName.find(it)?.groupValues?.get(1) }
-            val inOrder = arguments.size - named.size
-            if (inOrder < call.positional && !named.containsAll(call.names)) {
-                add(match.range.first, name, "calls $name without ${call.names.joinToString(" and ")}")
+            val names = arguments.map { argumentName.find(it)?.groupValues?.get(1) }
+            val before = code.substring(0, match.range.first).trimEnd()
+            val shift = if (name in onTransition && before.endsWith(".") && !before.endsWith("animation.")) 1 else 0
+            val missing = call.specs.filterNot { (spec, place) ->
+                spec in names || (place - shift in names.indices && names[place - shift] == null)
+            }
+            if (missing.isNotEmpty()) {
+                add(match.range.first, name, "calls $name without ${missing.joinToString(" and ") { it.first }}")
             }
         }
         return hits.sortedBy { it.line }
