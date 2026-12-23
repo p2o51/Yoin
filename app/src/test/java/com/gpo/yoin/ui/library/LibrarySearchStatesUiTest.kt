@@ -29,6 +29,7 @@ import com.gpo.yoin.ui.theme.YoinTheme
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -301,6 +302,24 @@ class LibrarySearchStatesUiTest {
         select(LibrarySearchFilter.Memories)
 
         assertShown(NO_MEMORIES)
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp")
+    fun should_sayTheFailureInTheAppsLanguage_when_theServerIsUnreachable() {
+        notes["harbour"] = listOf(note("Harbour at dusk"))
+        typeAndPause("harbour")
+        answer("harbour").completeExceptionally(UnknownHostException("music.example"))
+        settle()
+        assertShown("Harbour at dusk")
+        assertShown("无法连接服务器。请检查网络连接。")
+
+        // Nothing on the device either: the full page.
+        typeAndPause("zzz")
+        answer("zzz").completeExceptionally(UnknownHostException("music.example"))
+        settle()
+        assertNotShown("Harbour at dusk")
+        assertShown("无法连接服务器。请检查网络连接。")
     }
 
     // ── From one query to the next ─────────────────────────────────────
