@@ -40,8 +40,9 @@ data class LibraryPins(val keys: List<String> = emptyList()) {
         return pinned.sortedBy { places.getValue(key(it)) } to rest
     }
 
-    /** Only the pins of one kind: a key starting with [prefix] ("album:"). */
-    fun ofKind(prefix: String): LibraryPins = LibraryPins(keys.filter { it.startsWith(prefix) })
+    /** Only the pins of the kinds whose keys start with [prefixes] ("album:"). */
+    fun ofKind(vararg prefixes: String): LibraryPins =
+        LibraryPins(keys.filter { key -> prefixes.any(key::startsWith) })
 
     companion object {
         val None = LibraryPins()

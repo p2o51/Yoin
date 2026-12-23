@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -41,9 +42,6 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.ReleaseType
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.blend.BlendCoverResolver
-import com.gpo.yoin.ui.blend.BlendListContent
-import com.gpo.yoin.ui.blend.BlendListUiState
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
@@ -59,7 +57,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Review renders of Library's pins (YOI-162; not a check: skipped unless YOIN_RENDER_OUT names a folder), light and
- * dark: All and Playlists with pins as grid and list, the Blend list, the menu's 置顶 and 取消置顶, and an album on its
+ * dark: All, Playlists and Blends with pins as grid and list, the menu's 置顶 and 取消置顶, and an album on its
  * way to the top and back, into `<YOIN_RENDER_OUT>/pin-<what>-<frame>-<theme>.png`.
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*LibraryPinRenders'`
@@ -79,7 +77,7 @@ class LibraryPinRenders {
     private var pins by mutableStateOf(Pinned)
     private var page by mutableStateOf(Page.Library)
 
-    private enum class Page { Library, Blends, Menus }
+    private enum class Page { Library, Menus }
 
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
     @Test fun phoneLight() = render("phone", "light", 412, 915)
@@ -107,7 +105,6 @@ class LibraryPinRenders {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                         when (page) {
                             Page.Library -> Library()
-                            Page.Blends -> Blends()
                             Page.Menus -> Menus()
                         }
                     }
@@ -117,7 +114,7 @@ class LibraryPinRenders {
         fun shot(what: String) = rule.onRoot().captureToImage().asAndroidBitmap().let { bitmap ->
             File(dir, "pin-$what-$frame-$theme.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
-        for (view in listOf(LibraryTab.All, LibraryTab.Playlists)) {
+        for (view in listOf(LibraryTab.All, LibraryTab.Playlists, LibraryTab.Blends)) {
             for (shown in LibraryLayout.entries) {
                 tab = view
                 layout = shown
@@ -141,9 +138,6 @@ class LibraryPinRenders {
             rule.mainClock.autoAdvance = true
             settle()
         }
-        page = Page.Blends
-        settle()
-        shot("blends")
         page = Page.Menus
         settle()
         shot("menu")
@@ -165,6 +159,12 @@ class LibraryPinRenders {
         val playlists = listOf("Late Night Drive", "雨天通勤", "Slow Swim", "白天听的", "周日早晨").mapIndexed { i, name ->
             Playlist(MediaId.spotify("pl$i"), name, "Dana", cover("pl$i", i + 7), 12 + i * 7, 2_400 + i * 900, ownedByMe = true)
         }
+        val blends = listOf("周日早晨", "通勤混一混").mapIndexed { i, title -> blend(i, title) }
+        val playlistItems = listOf(
+            LibraryItem.PlaylistItem(playlists[0]), LibraryItem.PlaylistItem(playlists[1]), LibraryItem.BlendItem(blends[0]),
+            LibraryItem.PlaylistItem(playlists[2]), LibraryItem.PlaylistItem(playlists[3]), LibraryItem.BlendItem(blends[1]),
+            LibraryItem.PlaylistItem(playlists[4]),
+        )
         // As Spotify (no counts) and a server (counts) give them.
         val artists = listOf("Kiri Ono" to null, "林间" to null, "Sora Hayama" to 4).mapIndexed { i, (name, count) ->
             Artist(MediaId.spotify("ar$i"), name, albumCount = count, coverArt = cover("ar$i", i + 2))
@@ -181,6 +181,7 @@ class LibraryPinRenders {
             LibraryItem.AlbumItem(albums[1]), LibraryItem.AlbumItem(albums[2]), LibraryItem.PlaylistItem(playlists[0]),
             LibraryItem.ArtistItem(artists[0]), LibraryItem.PlaylistItem(playlists[2]), LibraryItem.AlbumItem(albums[3]),
             LibraryItem.ArtistItem(artists[2]), LibraryItem.PlaylistItem(playlists[3]), LibraryItem.PlaylistItem(playlists[4]),
+            LibraryItem.BlendItem(blends[0]), LibraryItem.BlendItem(blends[1]),
         )
         LibraryContent(
             uiState = LibraryUiState.Content(
@@ -188,14 +189,16 @@ class LibraryPinRenders {
                 artists = artists,
                 albums = albums,
                 songs = emptyList(),
-                playlists = pins.first(playlists) { LibraryItem.PlaylistItem(it).key },
+                playlists = playlists,
+                playlistItems = pins.first(playlistItems, LibraryItem::key),
+                blends = pins.first(blends) { LibraryPinKey.blend(it.id) },
                 favorites = null,
                 searchQuery = "",
                 searchResults = null,
                 isSearching = false,
                 availableTabs = listOf(LibraryTab.Playlists, LibraryTab.Artists, LibraryTab.Albums, LibraryTab.Songs),
                 allItems = pins.first(all, LibraryItem::key),
-                sorts = mapOf(LibraryTab.All to LibrarySort.Recents, LibraryTab.Playlists to LibrarySort.Recents),
+                sorts = LibraryTab.entries.associateWith { LibrarySort.Recents },
                 sortOptions = LibraryTab.entries.associateWith { listOf(LibrarySort.Recents, LibrarySort.Alphabetical) },
                 pins = pins,
             ),
@@ -211,36 +214,26 @@ class LibraryPinRenders {
             coverArtUrlBuilder = null,
             libraryLayout = layout,
             onLibraryLayoutChange = {},
+            blend = slot(),
         )
     }
 
-    @Composable
-    private fun Blends() = BlendListContent(
-        state = BlendListUiState.Ready(
-            listOf("周日早晨", "通勤混一混", "Late night mix").mapIndexed { i, title ->
-                BlendSummary(
-                    id = "b$i",
-                    title = title,
-                    blockCount = 3,
-                    trackCount = 5 + i * 3,
-                    coverRefs = (0 until 4).map { BlendCoverRef(MediaId.PROVIDER_SPOTIFY, null, cover("b$i$it", i * 5 + it)) },
-                    providers = setOf(MediaId.PROVIDER_SPOTIFY),
-                    createdAt = 0L,
-                    updatedAt = 0L,
-                    lastRefreshedAt = 0L,
-                )
-            },
-            pins = LibraryPins(listOf(LibraryPinKey.blend("b1"))),
-        ),
-        coverResolver = BlendCoverResolver { _, ref, _ -> (ref as? CoverRef.Url)?.url },
-        nowMs = 0L,
-        onBlendClick = {},
-        onCreateBlend = {},
-        onRenameBlend = { _, _ -> },
-        onDeleteBlend = { _, _ -> },
+    private fun slot() = LibraryBlendSlot(chip = LibraryBlendChip(selected = tab == LibraryTab.Blends) {})
+
+    private fun blend(i: Int, title: String) = BlendSummary(
+        id = "b$i",
+        title = title,
+        blockCount = 3,
+        trackCount = 8 - i * 3,
+        coverRefs = (0 until 4).map { BlendCoverRef(MediaId.PROVIDER_SUBSONIC, null, cover("b$i$it", i * 5 + it)) },
+        providers = setOf(MediaId.PROVIDER_SUBSONIC),
+        createdAt = 0L,
+        updatedAt = 0L,
+        lastRefreshedAt = 0L,
     )
 
-    /** Not pinned, then pinned: the sheet's content as it stands over the page. */
+
+    /** An album not pinned, then a pinned Blend: the sheet's content as it stands over the page. */
     @Composable
     private fun Menus() {
         Column(
@@ -249,23 +242,32 @@ class LibraryPinRenders {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val album = Album(MediaId.spotify("al0"), "午後のソーダ", "Sora Hayama", null, cover("al0", 1), 6, null, 2024, null)
-            val target = LibraryEntityMenuTarget.AlbumTarget(album, (album.coverArt as CoverRef.Url).url)
+            val blend = blend(1, "通勤混一混")
             val pinLabel = stringResource(R.string.library_menu_pin)
             val unpinLabel = stringResource(R.string.library_menu_unpin)
-            for (pinned in listOf(false, true)) {
-                val store = LibraryPinStore.InMemory().apply { if (pinned) setPinned("p", target.pinKey, true) }
+            val store = LibraryPinStore.InMemory().apply { setPinned("p", LibraryPinKey.blend(blend.id), true) }
+            val albumTarget = LibraryEntityMenuTarget.AlbumTarget(album, (album.coverArt as CoverRef.Url).url)
+            val albumRows = listOf(
+                EntityRow(stringResource(R.string.inbox_menu_add), YoinSymbols.WatchLater) {},
+                EntityRow(stringResource(R.string.track_menu_share), YoinSymbols.Share) {},
+                EntityRow(stringResource(R.string.detail_menu_open_spotify), YoinSymbols.Launch) {},
+            )
+            val blendRows = listOf(
+                EntityRow(stringResource(R.string.blend_menu_rename), YoinSymbols.Edit) {},
+                EntityRow(stringResource(R.string.blend_menu_delete), YoinSymbols.Delete) {},
+            )
+            for ((target, rest) in listOf(albumTarget to albumRows, LibraryEntityMenuTarget.BlendTarget(blend, slot()) to blendRows)) {
                 Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Box(Modifier.padding(top = 24.dp, bottom = 16.dp)) {
                         LibraryEntityMenuBody(
                             target = target,
-                            title = album.name,
-                            subtitle = album.artist,
-                            rows = listOf(
-                                libraryPinRow(store, "p", target.pinKey, pinLabel, unpinLabel).row,
-                                EntityRow(stringResource(R.string.inbox_menu_add), YoinSymbols.WatchLater) {},
-                                EntityRow(stringResource(R.string.track_menu_share), YoinSymbols.Share) {},
-                                EntityRow(stringResource(R.string.detail_menu_open_spotify), YoinSymbols.Launch) {},
-                            ),
+                            title = if (target === albumTarget) album.name else blend.title,
+                            subtitle = if (target === albumTarget) {
+                                album.artist
+                            } else {
+                                pluralStringResource(R.plurals.blend_track_count, blend.trackCount, blend.trackCount)
+                            },
+                            rows = listOf(libraryPinRow(store, "p", target.pinKey, pinLabel, unpinLabel).row) + rest,
                             onRowClick = {},
                         )
                     }
@@ -295,6 +297,6 @@ class LibraryPinRenders {
         @OptIn(ExperimentalCoroutinesApi::class)
         val OneDecoder = Dispatchers.IO.limitedParallelism(1)
 
-        val Pinned = LibraryPins(listOf("playlist:spotify:pl0", "artist:spotify:ar0", "artist:spotify:ar2"))
+        val Pinned = LibraryPins(listOf("playlist:spotify:pl0", LibraryPinKey.blend("b1"), "artist:spotify:ar0", "artist:spotify:ar2"))
     }
 }

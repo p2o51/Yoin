@@ -5,6 +5,7 @@ package com.gpo.yoin.ui.library
 import androidx.annotation.StringRes
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import com.gpo.yoin.ui.blend.BlendCoverResolver
 import com.gpo.yoin.ui.newname.NewNameKind
 import com.gpo.yoin.ui.newname.NewNameSheet
 import androidx.compose.animation.AnimatedContent
@@ -154,6 +155,8 @@ internal fun LibraryCollection(
     onCreatePlaylist: ((name: String) -> Unit)?,
     coverArtUrlBuilder: ((String) -> String)?,
     modifier: Modifier = Modifier,
+    // The listener's Blends, listed as playlists (YOI-162); null while Labs' Blend is off.
+    blend: LibraryBlendSlot? = null,
     // Albums' kind and Favorites' group, picked in the chip row's split pill (YOI-92).
     kindFilter: ReleaseKindFilter = ReleaseKindFilter.All,
     favoritesSection: LibraryFavoritesSection? = null,
@@ -169,7 +172,7 @@ internal fun LibraryCollection(
         state.albums?.let { albums -> ReleaseKindFilter.offeredFor(albums.map { it.releaseType }) }.orEmpty()
     }
     val model = remember(
-        tab, state.allItems, state.playlists, state.playlistsByYou, state.artists, state.albums,
+        tab, state.allItems, state.playlists, state.playlistItems, state.playlistsByYou, state.blends, state.artists, state.albums,
         state.songs, state.favorites, state.canReshuffleSongs, state.songsMore, state.scrollSections,
         kindFilters, kindFilter, favoritesSection, state.pins,
     ) { libraryCollection(state, kindFilters, kindFilter, favoritesSection) }
@@ -207,7 +210,7 @@ internal fun LibraryCollection(
     val anchor = KeepGridAnchorAcrossWidthChanges(gridState)
     val bottomPadding = floatingBottomGroupContentPadding()
 
-    // Playlists' New playlist: its label folds away while the grid scrolls down (M3's extended FAB).
+    // Playlists' and Blend's 新建: its label folds away while the grid scrolls down (M3's extended FAB).
     var fabExpanded by remember { mutableStateOf(true) }
     val fabScroll = remember {
         object : NestedScrollConnection {
@@ -220,7 +223,14 @@ internal fun LibraryCollection(
             }
         }
     }
-    var showCreateSheet by remember { mutableStateOf(false) }
+    // What the button makes: Blends too while Labs' Blend is on, and only them on a service that takes no playlists.
+    val newKinds = listOfNotNull(
+        NewNameKind.Playlist.takeIf { onCreatePlaylist != null },
+        NewNameKind.Blend.takeIf { blend != null },
+    )
+    val newLabel = stringResource(if (blend != null) R.string.library_new_fab else R.string.library_playlist_fab)
+    // The kind the 新建 sheet stands on; null while it is closed.
+    var newKind by remember { mutableStateOf<NewNameKind?>(null) }
 
     // Where focus goes back to when New playlist's sheet closes (a keyboard's Enter or Esc), not Library search.
     val newPlaylistFocus = remember { FocusRequester() }
@@ -397,6 +407,23 @@ internal fun LibraryCollection(
                             },
                             modifier = itemModifier,
                         )
+                        is LibraryCell.BlendCell -> BlendCell(
+                            blend = cell.blend,
+                            pinned = cell.key in state.pins,
+                            inAll = tab == LibraryTab.All,
+                            covers = blend?.covers ?: BlendCoverResolver.DirectOnly,
+                            requestSizePx = requestSizePx,
+                            extractColors = readColors.value,
+                            progress = cellProgress,
+                            list = shownList,
+                            metrics = metrics,
+                            onClick = { blend?.onOpen?.invoke(cell.blend.id) },
+                            onLongClick = entityLongClick?.takeIf { blend != null }?.let { open ->
+                                { blend?.let { open(LibraryEntityMenuTarget.BlendTarget(cell.blend, it)) } }
+                            },
+                            title = { CellTitle(cell.blend.title, marquee = !shownList) },
+                            modifier = itemModifier,
+                        )
                         is LibraryCell.SongCell -> SongCell(
                             song = cell.track,
                             coverArtUrl = libraryCoverArtUrl(cell.track.coverArt, coverArtUrlBuilder),
@@ -434,7 +461,7 @@ internal fun LibraryCollection(
         }
         // The views read by name or by when they were opened, and Playlists (owner 2026-12-02); not
         // Songs (a service's own order) nor Favorites (three short groups).
-        if (tab == LibraryTab.All || tab == LibraryTab.Artists || tab == LibraryTab.Albums || tab == LibraryTab.Playlists) {
+        if (tab != LibraryTab.Songs && tab != LibraryTab.Favorites) {
             LibraryGridFastScroller(
             state = gridState,
             sections = model.sections,
@@ -445,7 +472,8 @@ internal fun LibraryCollection(
             modifier = Modifier.matchParentSize(),
             )
         }
-        val canCreate = tab == LibraryTab.Playlists && onCreatePlaylist != null && state.playlists != null
+        val canCreate = newKinds.isNotEmpty() &&
+            ((tab == LibraryTab.Playlists && state.playlists != null) || (tab == LibraryTab.Blends && state.blends != null))
         AnimatedVisibility(
             visible = canCreate,
             enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
@@ -459,14 +487,15 @@ internal fun LibraryCollection(
             YoinExtendedFloatingActionButton(
                 onClick = {
                     haptics.performTick()
-                    showCreateSheet = true
+                    // The view's own kind first; the sheet's choice changes it.
+                    newKind = NewNameKind.Blend.takeIf { tab == LibraryTab.Blends } ?: newKinds.first()
                 },
                 // An empty list has nothing to scroll: a drag over it (a pull to refresh) doesn't fold the label.
-                expanded = fabExpanded || state.playlists.isNullOrEmpty(),
+                expanded = fabExpanded || model.itemCount == 0,
                 // The label row is hidden from accessibility (M3 keeps the name steady whether it is
                 // expanded or not): the icon names the button, in both states.
-                icon = { Icon(imageVector = YoinSymbols.Add, contentDescription = stringResource(R.string.library_playlist_fab)) },
-                text = { Text(stringResource(R.string.library_playlist_fab)) },
+                icon = { Icon(imageVector = YoinSymbols.Add, contentDescription = newLabel) },
+                text = { Text(newLabel) },
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.handPointer().focusRequester(newPlaylistFocus),
@@ -474,14 +503,20 @@ internal fun LibraryCollection(
         }
     }
 
-    // New playlist (YOI-146, 51 picked A): the name in large type on a sheet, with the cover it makes.
-    if (showCreateSheet && onCreatePlaylist != null) {
+    // 新建 (YOI-146, 51 picked A): the name in large type on a sheet, with the cover it makes; a playlist or a
+    // Blend, chosen on the sheet where both can be made (YOI-162).
+    newKind?.takeIf { it in newKinds }?.let { kind ->
         NewNameSheet(
-            kind = NewNameKind.Playlist,
-            onDismiss = { showCreateSheet = false },
+            kind = kind,
+            choices = newKinds,
+            onKindChange = { newKind = it },
+            onDismiss = { newKind = null },
             onCreate = { name ->
-                showCreateSheet = false
-                onCreatePlaylist(name)
+                newKind = null
+                when (kind) {
+                    NewNameKind.Playlist -> onCreatePlaylist?.invoke(name)
+                    NewNameKind.Blend -> blend?.onCreate?.invoke(name)
+                }
             },
             returnFocus = newPlaylistFocus,
         )
@@ -560,6 +595,7 @@ private fun LibraryTab.emptyMessageRes(): Int = when (this) {
     LibraryTab.Albums -> R.string.library_empty_albums
     LibraryTab.Songs -> R.string.library_empty_songs
     LibraryTab.Favorites -> R.string.library_empty_favorites
+    LibraryTab.Blends -> R.string.library_empty_blends
 }
 
 // ── Cells ───────────────────────────────────────────────────────────────

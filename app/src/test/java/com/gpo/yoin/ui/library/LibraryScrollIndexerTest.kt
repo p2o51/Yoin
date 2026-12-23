@@ -148,9 +148,12 @@ class LibraryScrollIndexerTest {
     fun should_listPlaylistsInTheSameAlphabet_when_sortedAlphabetically() {
         val playlists = listOf(playlist("1", "2000s"), playlist("2", "Chill"), playlist("3", "after hours"))
 
-        val result = indexer.playlists(sorter.playlists(playlists, LibrarySort.Alphabetical), LibrarySort.Alphabetical)
+        val result = indexer.playlistItems(
+            sorter.playlistItems(playlists, blends = emptyList(), LibrarySort.Alphabetical),
+            LibrarySort.Alphabetical,
+        )
 
-        assertEquals(listOf("after hours", "Chill", "2000s"), result.items.map { it.name })
+        assertEquals(listOf("after hours", "Chill", "2000s"), result.items.map { (it as LibraryItem.PlaylistItem).playlist.name })
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────

@@ -37,18 +37,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
+import com.gpo.yoin.data.blend.BlendSummary
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.source.WebLinkKind
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.blend.BlendCoverCollage
 import com.gpo.yoin.ui.blend.canAddToBlend
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.MarqueeText
@@ -85,6 +88,12 @@ sealed interface LibraryEntityMenuTarget {
 
     data class PlaylistTarget(val playlist: Playlist, override val coverUrl: String?) : LibraryEntityMenuTarget {
         override val pinKey: String get() = LibraryItem.PlaylistItem(playlist).key
+    }
+
+    /** A Blend (YOI-162), its covers and what its rows do from Library's [slot]. */
+    data class BlendTarget(val blend: BlendSummary, val slot: LibraryBlendSlot) : LibraryEntityMenuTarget {
+        override val coverUrl: String? get() = null
+        override val pinKey: String get() = LibraryPinKey.blend(blend.id)
     }
 }
 
@@ -137,9 +146,16 @@ internal fun LibraryEntityMenuSheet(
             target.playlist.name,
             target.playlist.owner,
         )
+        // Yoin's own: no service has a page for it, so nothing to share or open there.
+        is LibraryEntityMenuTarget.BlendTarget -> Quad(
+            WebLinkKind.Playlist,
+            null,
+            target.blend.title,
+            pluralStringResource(R.plurals.blend_track_count, target.blend.trackCount, target.blend.trackCount),
+        )
     }
-    val link = rememberDetailWebLink(container, kind, id.toString())
-    val share = rememberDetailShare(container, kind, id.toString(), link)
+    val link = rememberDetailWebLink(container, kind, id?.toString())
+    val share = rememberDetailShare(container, kind, id?.toString(), link)
     val context = LocalContext.current
     val openIn = openInLabel(link, context.resources)
     val blendEnabled by container.blendLabsStore.enabled.collectAsState()
@@ -147,7 +163,7 @@ internal fun LibraryEntityMenuSheet(
     val pinnable by produceState(initialValue = true.takeIf { listed || pin.pinned }, target) {
         if (value == null) {
             value = withTimeoutOrNull(IN_LIBRARY_WAIT_MS) {
-                runSuspendCatching { container.repository.isInLibrary(kind, id) }.getOrDefault(false)
+                runSuspendCatching { id != null && container.repository.isInLibrary(kind, id) }.getOrDefault(false)
             } ?: false
         }
     }
@@ -165,19 +181,29 @@ internal fun LibraryEntityMenuSheet(
                     )
                 }
             },
-        if (target !is LibraryEntityMenuTarget.PlaylistTarget) {
+        if (target is LibraryEntityMenuTarget.AlbumTarget || target is LibraryEntityMenuTarget.ArtistTarget) {
             EntityRow(stringResource(R.string.inbox_menu_add), YoinSymbols.WatchLater) {
                 when (target) {
                     is LibraryEntityMenuTarget.AlbumTarget -> container.inboxQuickAdd.album(target.album)
                     is LibraryEntityMenuTarget.ArtistTarget ->
                         container.inboxQuickAdd.artist(target.artist.id, target.artist.name, target.artist.coverArt)
-                    is LibraryEntityMenuTarget.PlaylistTarget -> Unit
+                    is LibraryEntityMenuTarget.PlaylistTarget, is LibraryEntityMenuTarget.BlendTarget -> Unit
                 }
             }
         } else {
             null
         },
-        EntityRow(stringResource(R.string.track_menu_share), YoinSymbols.Share) { share(title) },
+        (target as? LibraryEntityMenuTarget.BlendTarget)?.let { blendTarget ->
+            EntityRow(stringResource(R.string.blend_menu_rename), YoinSymbols.Edit) { blendTarget.slot.onRename(blendTarget.blend) }
+        },
+        (target as? LibraryEntityMenuTarget.BlendTarget)?.let { blendTarget ->
+            EntityRow(stringResource(R.string.blend_menu_delete), YoinSymbols.Delete) { blendTarget.slot.onDelete(blendTarget.blend) }
+        },
+        if (target !is LibraryEntityMenuTarget.BlendTarget) {
+            EntityRow(stringResource(R.string.track_menu_share), YoinSymbols.Share) { share(title) }
+        } else {
+            null
+        },
         if (openIn != null && link != null) {
             EntityRow(openIn, YoinSymbols.Launch) {
                 runCatching {
@@ -236,18 +262,27 @@ internal fun LibraryEntityMenuBody(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ExpressiveMediaArtwork(
-                model = target.coverUrl,
-                contentDescription = null,
-                modifier = Modifier.size(56.dp),
-                shape = if (target is LibraryEntityMenuTarget.ArtistTarget) CircleShape else YoinArtworkShapes.Thumb,
-                fallbackIcon = when (target) {
-                    is LibraryEntityMenuTarget.ArtistTarget -> YoinSymbols.Artist
-                    is LibraryEntityMenuTarget.PlaylistTarget -> YoinSymbols.Playlist
-                    is LibraryEntityMenuTarget.AlbumTarget -> YoinSymbols.Album
-                },
-                tonalElevation = 0.dp,
-            )
+            if (target is LibraryEntityMenuTarget.BlendTarget) {
+                BlendCoverCollage(
+                    coverRefs = target.blend.coverRefs,
+                    resolver = target.slot.covers,
+                    size = 56.dp,
+                    title = target.blend.title,
+                )
+            } else {
+                ExpressiveMediaArtwork(
+                    model = target.coverUrl,
+                    contentDescription = null,
+                    modifier = Modifier.size(56.dp),
+                    shape = if (target is LibraryEntityMenuTarget.ArtistTarget) CircleShape else YoinArtworkShapes.Thumb,
+                    fallbackIcon = when (target) {
+                        is LibraryEntityMenuTarget.ArtistTarget -> YoinSymbols.Artist
+                        is LibraryEntityMenuTarget.PlaylistTarget -> YoinSymbols.Playlist
+                        else -> YoinSymbols.Album
+                    },
+                    tonalElevation = 0.dp,
+                )
+            }
             Spacer(modifier = Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 // The sheet's album / artist / playlist and its byline scroll rather than ending in "…" (YOI-71).
@@ -289,4 +324,4 @@ internal class EntityRow(
 /** The most the sheet waits for the library's answer: a read of this device's own copy, a few ms. */
 private const val IN_LIBRARY_WAIT_MS = 300L
 
-private data class Quad(val kind: WebLinkKind, val id: MediaId, val title: String, val subtitle: String?)
+private data class Quad(val kind: WebLinkKind, val id: MediaId?, val title: String, val subtitle: String?)

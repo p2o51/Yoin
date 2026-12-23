@@ -23,15 +23,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
-import com.gpo.yoin.data.blend.BlendCoverRef
-import com.gpo.yoin.data.blend.BlendSummary
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.shared.playlist.PlaylistPicks
-import com.gpo.yoin.ui.blend.BlendCoverResolver
-import com.gpo.yoin.ui.blend.BlendListContent
-import com.gpo.yoin.ui.blend.BlendListUiState
 import com.gpo.yoin.ui.detail.PlaylistDetailScreen
 import com.gpo.yoin.ui.detail.PlaylistDetailUiState
 import com.gpo.yoin.ui.detail.PlaylistSong
@@ -61,11 +56,10 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
 /**
- * Review renders of YOI-146's naming sheet and the letter cover every playlist without artwork wears (not a check:
+ * Review renders of the letter cover every playlist without artwork wears (not a check:
  * skipped unless YOIN_RENDER_OUT names a folder), Chinese, light and dark, into `<YOIN_RENDER_OUT>/<frame>-<theme>.png`:
- * the 新建 Blend sheet (empty and named) over the Blend list, the Blend list with a new Blend's letter card,
  * Library's playlists as grid and list with some covers missing (phone and tablet), a coverless playlist's page
- * header (phone and tablet), and 加入播放列表 with coverless rows.
+ * header (phone and tablet), and 加入播放列表 with coverless rows. The 新建 sheet's are LibraryBlendRenders'.
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*NewNameRenders'`
  */
@@ -78,18 +72,6 @@ class NewNameRenders {
 
     private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
     private lateinit var covers: File
-
-    @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
-    @Test fun blendSheetLight() = blendSheet("light")
-
-    @Config(qualifiers = "zh-rCN-w412dp-h915dp-night-xxhdpi")
-    @Test fun blendSheetDark() = blendSheet("dark")
-
-    @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
-    @Test fun blendListLight() = shot("blend-list-phone", "light", 412, 915) { BlendList(withNew = true) }
-
-    @Config(qualifiers = "zh-rCN-w412dp-h915dp-night-xxhdpi")
-    @Test fun blendListDark() = shot("blend-list-phone", "dark", 412, 915) { BlendList(withNew = true) }
 
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
     @Test fun libraryPhoneLight() = library("phone", "light", 412, 915)
@@ -121,17 +103,6 @@ class NewNameRenders {
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-night-xxhdpi")
     @Test fun pickerDark() = shot("picker-phone", "dark", 412, 915) { Picker() }
 
-    private fun blendSheet(theme: String) {
-        shot("blend-sheet-empty-phone", theme, 412, 915) {
-            BlendList(withNew = false)
-            NewNameSheet(kind = NewNameKind.Blend, onDismiss = {}, onCreate = {})
-        }
-        shot("blend-sheet-named-phone", theme, 412, 915) {
-            BlendList(withNew = false)
-            NewNameSheet(kind = NewNameKind.Blend, onDismiss = {}, onCreate = {}, initialName = "深夜通勤")
-        }
-    }
-
     private fun library(frame: String, theme: String, width: Int, height: Int) {
         for (layout in LibraryLayout.entries) {
             shot("library-playlists-$frame-${layout.name.lowercase()}", theme, width, height) { Library(layout) }
@@ -156,7 +127,7 @@ class NewNameRenders {
             rule.setContent {
                 YoinTheme {
                     ProvidePreviewWindow(widthDp = width, heightDp = height) {
-                        // The Blend list draws no page of its own (Library's does): the theme's background under it.
+                        // The theme's background under what draws no page of its own (the picker).
                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                             scene?.let { (name, shown) -> key(name) { shown() } }
                         }
@@ -192,36 +163,6 @@ class NewNameRenders {
     private fun save(bitmap: Bitmap, file: File) {
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
-
-    @Composable
-    private fun BlendList(withNew: Boolean) {
-        val blends = buildList {
-            if (withNew) add(blend("b0", "深夜通勤", covered = false))
-            add(blend("b1", "Late night mix", covered = true))
-            add(blend("b2", "周末", covered = true))
-        }
-        BlendListContent(
-            state = BlendListUiState.Ready(blends),
-            coverResolver = BlendCoverResolver { _, ref, _ -> (ref as? CoverRef.Url)?.url },
-            nowMs = 0L,
-            onBlendClick = {},
-            onCreateBlend = {},
-            onRenameBlend = { _, _ -> },
-            onDeleteBlend = { _, _ -> },
-        )
-    }
-
-    private fun blend(id: String, title: String, covered: Boolean) = BlendSummary(
-        id = id,
-        title = title,
-        blockCount = if (covered) 3 else 0,
-        trackCount = if (covered) 31 else 0,
-        coverRefs = if (covered) (0 until 4).map { BlendCoverRef(MediaId.PROVIDER_SUBSONIC, null, cover("$id$it", id.hashCode() + it * 3)) } else emptyList(),
-        providers = if (covered) setOf(MediaId.PROVIDER_SUBSONIC) else emptySet(),
-        createdAt = 0L,
-        updatedAt = 0L,
-        lastRefreshedAt = 0L,
-    )
 
     @Composable
     private fun Library(layout: LibraryLayout) {

@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.library
 
 import android.util.Log
+import com.gpo.yoin.data.blend.BlendSummary
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.MediaId
@@ -101,6 +102,11 @@ internal class LibrarySortPipeline(
         }
     }
 
+    /** The listener's Blends, in with the playlists; null while Labs' Blend is off. */
+    fun updateBlends(blends: List<BlendSummary>?) {
+        listInputs.update { it.copy(blends = blends) }
+    }
+
     /**
      * Resolves the sort options each view offers on [providerId] and the active sort per view:
      * the profile's stored choice when still offered, otherwise the default (Recents).
@@ -174,6 +180,18 @@ internal class LibrarySortPipeline(
         scope.launch {
             runSuspendCatching {
                 openStore.recordOpened(profileId, mediaId.provider, kind, mediaId.rawId, at)
+            }
+        }
+    }
+
+    /** Records a Blend opened, for the account in use: it has no provider id of its own to file it under. */
+    fun recordBlendOpened(blendId: String) {
+        val profileId = currentProfileId() ?: return
+        val at = clock()
+        scope.launch {
+            runSuspendCatching {
+                val provider = activeProviderIdFlow.first() ?: return@launch
+                openStore.recordOpened(profileId, provider, LibraryOpenKind.Blend, blendId, at)
             }
         }
     }
@@ -255,7 +273,8 @@ internal class LibrarySortPipeline(
         fun sortOf(view: LibraryTab) = inputs.sorts[view] ?: LibrarySort.Recents
         val artistPins = inputs.pins.ofKind("artist:")
         val albumPins = inputs.pins.ofKind("album:")
-        val playlistPins = inputs.pins.ofKind("playlist:")
+        val playlistPins = inputs.pins.ofKind("playlist:", LibraryPinKey.BLEND_PREFIX)
+        val blendPins = inputs.pins.ofKind(LibraryPinKey.BLEND_PREFIX)
         fun keyOf(view: LibraryTab, pins: LibraryPins, vararg made: Any?): LibraryViewSortKey {
             val sort = sortOf(view)
             val byRecents = sort == LibrarySort.Recents
@@ -290,21 +309,33 @@ internal class LibrarySortPipeline(
                 }
             }
         }
-        val playlists = view(keyOf(LibraryTab.Playlists, playlistPins, inputs.playlists), previous?.playlists) {
+        // The name the listener's playlists carry, for Blends to stand with them by creator.
+        val owner = inputs.playlists?.firstOrNull { it.ownedByMe == true }?.owner
+        val blendItems = inputs.blends?.map { LibraryItem.BlendItem(it, owner) }
+        val playlists = view(keyOf(LibraryTab.Playlists, playlistPins, inputs.playlists, blendItems), previous?.playlists) {
             val sort = sortOf(LibraryTab.Playlists)
             inputs.playlists?.let { list ->
-                playlistPins.pinnedFirst(sorter.playlists(list, sort), { LibraryItem.PlaylistItem(it).key }) { rest ->
-                    indexedOrPlain(rest) { indexer.playlists(it, sort) }
+                val sorted = sorter.playlistItems(list, blendItems.orEmpty(), sort)
+                playlistPins.pinnedFirst(sorted, LibraryItem::key) { rest ->
+                    indexedOrPlain(rest) { indexer.playlistItems(it, sort) }
+                }
+            }
+        }
+        val blends = view(keyOf(LibraryTab.Blends, blendPins, blendItems), previous?.blends) {
+            val sort = sortOf(LibraryTab.Blends)
+            blendItems?.let { list ->
+                blendPins.pinnedFirst(sorter.blends(list, sort), LibraryItem::key) { rest ->
+                    indexedOrPlain(rest) { indexer.playlistItems(it, sort) }
                 }
             }
         }
         val allPlaylists = inputs.playlists.takeIf { inputs.allHoldsPlaylists }
         val all = view(
-            keyOf(LibraryTab.All, inputs.pins, inputs.artists, inputs.albums, allPlaylists, inputs.allSettled),
+            keyOf(LibraryTab.All, inputs.pins, inputs.artists, inputs.albums, allPlaylists, blendItems, inputs.allSettled),
             previous?.all,
         ) {
             val sort = sortOf(LibraryTab.All)
-            allOf(sorter, inputs, sort)?.let { list ->
+            allOf(sorter, inputs, blendItems.orEmpty(), sort)?.let { list ->
                 inputs.pins.pinnedFirst(list, LibraryItem::key) { rest ->
                     indexedOrPlain(rest) { indexer.all(it, sort, albums = inputs.albums.orEmpty()) }
                 }
@@ -319,12 +350,15 @@ internal class LibrarySortPipeline(
             artists = artists,
             albums = albums,
             playlists = playlists,
+            blends = blends,
             all = all,
             lists = SortedLibraryLists(
                 generation = inputs.generation,
                 artists = artists.sorted?.items,
                 albums = albums.sorted?.items,
-                playlists = playlists.sorted?.items,
+                playlists = playlists.sorted?.items?.mapNotNull { (it as? LibraryItem.PlaylistItem)?.playlist },
+                playlistItems = playlists.sorted?.items,
+                blends = blends.sorted?.items?.mapNotNull { (it as? LibraryItem.BlendItem)?.blend },
                 all = all.sorted?.items,
                 sections = sections,
                 playlistsMixed = inputs.playlists?.hasMixedOwnership() == true,
@@ -350,16 +384,25 @@ internal class LibrarySortPipeline(
 
     /**
      * Builds the All view from whichever lists have loaded (never songs). Returns `null` while
-     * nothing has loaded and an empty list only once all participating lists have settled.
+     * nothing has loaded and an empty list only once all participating lists have settled. [blends],
+     * read from this device in no time, wait for the first of the others instead of standing alone.
      */
-    private fun allOf(sorter: LibrarySorter, inputs: LibraryListInputs, sort: LibrarySort): List<LibraryItem>? {
-        val all = sorter.all(
+    private fun allOf(
+        sorter: LibrarySorter,
+        inputs: LibraryListInputs,
+        blends: List<LibraryItem.BlendItem>,
+        sort: LibrarySort,
+    ): List<LibraryItem>? {
+        val playlists = if (inputs.allHoldsPlaylists) inputs.playlists.orEmpty() else emptyList()
+        val loaded = listOf(inputs.artists.orEmpty(), inputs.albums.orEmpty(), playlists).any { it.isNotEmpty() }
+        if (!inputs.allSettled && !loaded) return null
+        return sorter.all(
             artists = inputs.artists.orEmpty(),
             albums = inputs.albums.orEmpty(),
-            playlists = if (inputs.allHoldsPlaylists) inputs.playlists.orEmpty() else emptyList(),
+            playlists = playlists,
             sort = sort,
+            blends = blends,
         )
-        return all.takeIf { inputs.allSettled || it.isNotEmpty() }
     }
 
     private fun localDay(): Long =
@@ -379,6 +422,7 @@ internal data class LibraryListInputs(
     val artists: List<Artist>? = null,
     val albums: List<Album>? = null,
     val playlists: List<Playlist>? = null,
+    val blends: List<BlendSummary>? = null,
     val allSettled: Boolean = false,
     val allHoldsPlaylists: Boolean = false,
     val sorts: Map<LibraryTab, LibrarySort> = emptyMap(),
@@ -406,7 +450,8 @@ internal class LibrarySortedView<T>(val key: LibraryViewSortKey, val sorted: Lib
 internal class LibrarySortPass(
     val artists: LibrarySortedView<Artist>,
     val albums: LibrarySortedView<Album>,
-    val playlists: LibrarySortedView<Playlist>,
+    val playlists: LibrarySortedView<LibraryItem>,
+    val blends: LibrarySortedView<LibraryItem>,
     val all: LibrarySortedView<LibraryItem>,
     val lists: SortedLibraryLists,
 )
@@ -416,6 +461,9 @@ internal class SortedLibraryLists(
     val artists: List<Artist>?,
     val albums: List<Album>?,
     val playlists: List<Playlist>?,
+    /** [playlists] with the listener's Blends among them. */
+    val playlistItems: List<LibraryItem>?,
+    val blends: List<BlendSummary>?,
     val all: List<LibraryItem>?,
     /** Fast-scroller sections for Artists, Albums, and All in sorted order. */
     val sections: Map<LibraryTab, List<FastScrollSection>>,

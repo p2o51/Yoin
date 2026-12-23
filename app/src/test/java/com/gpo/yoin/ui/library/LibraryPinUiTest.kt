@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.data.blend.BlendSummary
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
@@ -41,6 +42,8 @@ class LibraryPinUiTest {
     private val playlists = names.map { Playlist(MediaId.subsonic(it), it, "me", null, null, null) }
     private var pins by mutableStateOf(LibraryPins.None)
     private var layout by mutableStateOf(LibraryLayout.Grid)
+    private var tab by mutableStateOf(LibraryTab.All)
+    private var blends by mutableStateOf(emptyList<BlendSummary>())
     private val grid = LazyGridState()
 
     @Test
@@ -61,6 +64,29 @@ class LibraryPinUiTest {
         rule.waitForIdle()
         assertFalse("Pinned" in descriptions("Artist 12"))
         assertEquals("playlist:subsonic:Artist 10", grid.layoutInfo.visibleItemsInfo[1].key)
+    }
+
+    @Test
+    fun should_wearTheMarkOnABlendToo_when_pinned() {
+        blends = listOf("Mix 1", "Mix 2").map { BlendSummary(it, it, 0, 5, emptyList(), emptySet(), 0L, 0L, 0L) }
+        pins = LibraryPins(listOf("playlist:subsonic:Artist 12", LibraryPinKey.blend("Mix 2")))
+        show(LibraryTab.Playlists)
+        for (view in listOf(LibraryTab.All, LibraryTab.Playlists, LibraryTab.Blends)) {
+            for (shown in LibraryLayout.entries) {
+                tab = view
+                layout = shown
+                rule.waitForIdle()
+                assertTrue("$view $shown", "Pinned" in descriptions("Mix 2"))
+                val cells = grid.layoutInfo.visibleItemsInfo.map { it.key }.filter { it.toString().contains(':') }
+                val expected = if (view == LibraryTab.Blends) {
+                    listOf("blend:Mix 2", "blend:Mix 1")
+                } else {
+                    listOf("playlist:subsonic:Artist 12", "blend:Mix 2")
+                }
+                assertEquals("$view $shown", expected, cells.take(2))
+            }
+        }
+        assertFalse("Pinned" in descriptions("Mix 1"))
     }
 
     @Test
@@ -124,12 +150,16 @@ class LibraryPinUiTest {
     private fun firstShown(): Any? =
         grid.layoutInfo.visibleItemsInfo.first { it.index == grid.firstVisibleItemIndex }.key
 
+    private fun listed(): List<LibraryItem> =
+        pins.first(playlists.map(LibraryItem::PlaylistItem) + blends.map { LibraryItem.BlendItem(it) }, LibraryItem::key)
+
     private fun cell(name: String): SemanticsNodeInteraction = rule.onNode(hasText(name) and hasClickAction())
 
     private fun descriptions(name: String): List<String> =
         cell(name).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
 
-    private fun show(tab: LibraryTab) {
+    private fun show(view: LibraryTab) {
+        tab = view
         rule.setContent {
             YoinTheme {
                 LibraryCollection(
@@ -139,6 +169,9 @@ class LibraryPinUiTest {
                         albums = emptyList(),
                         songs = emptyList(),
                         playlists = pins.first(playlists) { LibraryItem.PlaylistItem(it).key },
+                        allItems = listed(),
+                        playlistItems = listed(),
+                        blends = pins.first(blends) { LibraryPinKey.blend(it.id) },
                         favorites = null,
                         searchQuery = "",
                         searchResults = null,
@@ -163,6 +196,7 @@ class LibraryPinUiTest {
                     onLoadMoreSongs = {},
                     onCreatePlaylist = null,
                     coverArtUrlBuilder = null,
+                    blend = LibraryBlendSlot(LibraryBlendChip(selected = false) {}).takeIf { blends.isNotEmpty() },
                 )
             }
         }

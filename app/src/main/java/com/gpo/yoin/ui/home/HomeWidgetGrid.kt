@@ -1063,6 +1063,8 @@ internal fun WidgetBackdropArtwork(
     // A playlist's name (its [contentDescription] everywhere): with no artwork the cover is its letter cover, and
     // the Ghostish behind it takes that cover's backdrop (LetterCover.kt). Null: the kind's icon.
     letterName: String? = contentDescription.takeIf { kind == WidgetShapeKind.Playlist },
+    // Drawn in the cover's place, on its footprint (a Blend's collage); [model] still gives the backdrop its colours.
+    cover: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val activeSongId = LocalActiveSongId.current
     val playing = current || (songId != null && songId == activeSongId)
@@ -1118,28 +1120,27 @@ internal fun WidgetBackdropArtwork(
                 .clip(backdropShape)
                 .background(backdropBase),
         )
-        ExpressiveMediaArtwork(
-            model = model,
-            contentDescription = contentDescription,
-            modifier = Modifier
-                .fillMaxSize(WidgetArtworkFraction)
-                .align(Alignment.BottomEnd)
-                .then(
-                    if (interactionSource != null) {
-                        Modifier.elasticPress(interactionSource)
-                    } else {
-                        Modifier
-                    },
-                ),
-            // Covers stay square-ish rounded rects like the Figma; only the
-            // backdrop shape behind them varies by entity type.
-            shape = YoinArtworkShapes.Thumb,
-            fallbackIcon = widgetFallbackIcon(kind),
-            tonalElevation = 1.dp,
-            shadowElevation = 0.dp,
-            requestSizePx = requestSizePx,
-            fallbackName = letterName,
-        )
+        val coverModifier = Modifier
+            .fillMaxSize(WidgetArtworkFraction)
+            .align(Alignment.BottomEnd)
+            .then(if (interactionSource != null) Modifier.elasticPress(interactionSource) else Modifier)
+        if (cover != null) {
+            cover(coverModifier)
+        } else {
+            ExpressiveMediaArtwork(
+                model = model,
+                contentDescription = contentDescription,
+                modifier = coverModifier,
+                // Covers stay square-ish rounded rects like the Figma; only the
+                // backdrop shape behind them varies by entity type.
+                shape = YoinArtworkShapes.Thumb,
+                fallbackIcon = widgetFallbackIcon(kind),
+                tonalElevation = 1.dp,
+                shadowElevation = 0.dp,
+                requestSizePx = requestSizePx,
+                fallbackName = letterName,
+            )
+        }
         CoverBandBadges(
             version = version,
             explicit = explicit,

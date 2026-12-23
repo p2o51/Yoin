@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
+import com.gpo.yoin.data.blend.BlendSummary
 import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
@@ -66,6 +67,8 @@ class LibraryViewModel(
     private val memorySearch: MemorySearchSource? = null,
     private val musicLinkLookup: MusicLinkLookup? = null,
     private val searchAccounts: LibrarySearchAccounts? = null,
+    /** The listener's Blends, listed as playlists; null while Labs' Blend is off. */
+    private val blends: Flow<List<BlendSummary>?> = flowOf(null),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
@@ -196,6 +199,7 @@ class LibraryViewModel(
 
     init {
         sortPipeline.start()
+        viewModelScope.launch { blends.collect(sortPipeline::updateBlends) }
         tabDataLoader.loadInitialData()
         observeCapabilities()
         searchCoordinator.start()
@@ -222,6 +226,9 @@ class LibraryViewModel(
         val searchScope = (_uiState.value as? LibraryUiState.Content)?.searchScope
         sortPipeline.recordOpened(kind, id, fromSearch, searchScope)
     }
+
+    /** Records a Blend opened from Library, as [recordOpened] does a playlist. */
+    fun recordBlendOpened(blendId: String) = sortPipeline.recordBlendOpened(blendId)
 
     /** Orders [view] by [sort] and persists the selection for the active profile. */
     fun selectSort(view: LibraryTab, sort: LibrarySort) {
@@ -321,7 +328,7 @@ class LibraryViewModel(
                     ?: return@collectLatest
                 val visible = visibleLibraryTabs(capabilities, providerId)
                 val normalisedSelected = current.selectedTab
-                    .takeIf { it == LibraryTab.All || it in visible }
+                    .takeIf { it == LibraryTab.All || it == LibraryTab.Blends || it in visible }
                     ?: LibraryTab.All
                 val sortSettings = sortPipeline.sortSettings(
                     providerId = providerId,
@@ -366,6 +373,9 @@ class LibraryViewModel(
                 ),
                 musicLinkLookup = container.musicLinkLookup,
                 searchAccounts = ContainerLibrarySearchAccounts(container),
+                blends = container.blendLabsStore.enabled.flatMapLatest { on ->
+                    if (on) container.blendRepository.observeBlends() else flowOf(null)
+                },
             ) as T
     }
 
