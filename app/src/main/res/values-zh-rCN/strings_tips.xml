@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Copy by Gemini 4 Carbon, 2026-12-24 (.argon/android-tips-1223). -->
+    <string name="home_tip_search_other_account_title">搜索其他账号</string>
+    <string name="home_tip_search_other_account">在资料库搜索里点头像选账号；搜索时照常播放，离开或点开结果时切换账号并停止播放</string>
+    <string name="home_tip_library_long_press_title">长按专辑、艺术家或播放列表</string>
+    <string name="home_tip_library_long_press">在资料库选「置顶」「分享」或「在 Spotify 中打开」（或 Apple Music）；专辑和艺术家另有「加入收件箱」</string>
+    <string name="home_tip_cancel_seek_title">取消拖动进度</string>
+    <string name="home_tip_cancel_seek">正在播放里拖动进度条时，上滑到返回标记再松手，歌曲不会跳转</string>
+    <string name="home_tip_focus_gestures_title">聚焦里的手势</string>
+    <string name="home_tip_focus_gestures">在聚焦里双击封面喜欢这首歌；在手机上，往下拉收起正在播放</string>
+    <string name="home_tip_heart_to_playlist_title">长按心形添加到播放列表</string>
+    <string name="home_tip_heart_to_playlist">正在播放里勾选一个或多个播放列表，关闭面板时保存</string>
+    <string name="home_tip_cover_menu_title">歌曲菜单</string>
+    <string name="home_tip_cover_menu">正在播放里长按封面打开歌曲菜单，「屏幕常亮」也在里面</string>
+    <string name="home_tip_ask_attach_title">提问时附上歌词或笔记</string>
+    <string name="home_tip_ask_attach">在正在播放的「关于」里点「问 Gemini」（或所选 AI），再点 @ 附上歌词或笔记</string>
+    <string name="home_tip_memory_ledger_title">全部 Memories</string>
+    <string name="home_tip_memory_ledger">点首页「全部 Memories」，点某月一叠展开并上滑翻看，拉过最后一张松手收起</string>
+    <string name="home_tip_labs_title">Yoin Labs</string>
+    <string name="home_tip_labs">在设置 › Yoin Labs 试用「Yoin 拼配」「歌词卡片」等实验功能，下载 Lyra Sing 与 Gemini Nano 模型</string>
+    <string name="home_tip_cloud_export_transfer_title">导出与转移 Memories</string>
+    <string name="home_tip_cloud_export_transfer">在设置 › 同步与备份 › 云同步随时下载云端数据，并在开启状态下转移 Memories 到其他账号</string>
+    <string name="home_tip_desktop_layout_title">桌面布局</string>
+    <string name="home_tip_desktop_layout">在设置 › 外观 › 桌面布局里选「开启」，全屏也启用，需 960 × 600 及以上窗口</string>
+    <string name="tip_desktop_layout_step_1">设置 › 外观 › 桌面布局 › 开启</string>
+    <string name="tip_desktop_layout_step_2">在专辑页轻点一首歌，打开剪贴簿</string>
+    <string name="tip_desktop_layout_step_3">双击一首歌，直接播放</string>
+    <string name="tip_desktop_layout_step_4">右键点按或长按一首歌，查看更多</string>
+    <string name="home_tip_open_in_yoin_title">在 Yoin 中打开分享的链接</string>
+    <string name="home_tip_open_in_yoin">从其他应用分享音乐链接，在分享面板选「加入收件箱」，再点「在 Yoin 中打开」</string>
+    <string name="home_tip_widgets_title">桌面微件</string>
+    <string name="home_tip_widgets">长按桌面空白处，点「微件」找到 Yoin，拖出「继续播放」「Memories」或「收件箱」</string>
+    <!-- The launcher's own words, on the demo's home screen. -->
+    <string name="tip_widgets_menu_row">微件</string>
+    <string name="tip_widgets_count">3 个微件</string>
+    <string name="home_tip_magic_sharing">长按「分享」，发送朋友常用应用的链接；复制朋友发来的链接，回到 Yoin 直接打开</string>
+</resources>

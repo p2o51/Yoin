@@ -874,7 +874,7 @@ fun NowPlayingOverlayHost(
 }
 
 /** How far the player travels while its corners grow from square to the screen's. */
-private val PlayerCornerRamp = 28.dp
+internal val PlayerCornerRamp = 28.dp
 
 /**
  * The full-window player's corner radius for [travelPx] of travel from its

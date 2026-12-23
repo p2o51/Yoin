@@ -19,6 +19,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -306,6 +307,9 @@ fun CloudSyncContent(
     onExport: () -> Unit = {},
     onImport: () -> Unit = {},
     onTransfer: (TransferArgs) -> Unit = {},
+    // For the Tips demo: it scrolls the page to the backup rows, and asks nothing about deleting or removing.
+    scroll: ScrollState = rememberScrollState(),
+    asksBeforeRemoving: Boolean = true,
 ) {
     var reviewDialogOpen by rememberSaveable { mutableStateOf(false) }
     var deleteDialogOpen by rememberSaveable { mutableStateOf(false) }
@@ -344,7 +348,6 @@ fun CloudSyncContent(
 
     // Large title → app-bar title handoff, as on the other Settings pages.
     val viewportTop = remember { mutableFloatStateOf(0f) }
-    val scroll = rememberScrollState()
     val headlineTop = remember { mutableFloatStateOf(Float.NaN) }
     val headlineHeight = remember { mutableFloatStateOf(1f) }
     ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
@@ -423,7 +426,7 @@ fun CloudSyncContent(
                                     onStartSyncingAccount = onStartSyncingAccount,
                                     onLinkAccount = onLinkAccount,
                                     onAddCloudAccount = onAddCloudAccount,
-                                    onRequestDelete = { deleteDialogOpen = true },
+                                    onRequestDelete = { deleteDialogOpen = asksBeforeRemoving },
                                     onOpenLocation = onOpenLocation,
                                     onOpenFiles = onOpenFiles,
                                     onOpenAccount = onOpenAccount,
@@ -431,7 +434,7 @@ fun CloudSyncContent(
                                     onExport = onExport,
                                     onImport = onImport,
                                     onTransfer = onTransfer,
-                                    onRequestRemove = { removeScope = it.syncProfileId },
+                                    onRequestRemove = { if (asksBeforeRemoving) removeScope = it.syncProfileId },
                                     onResumeAccount = onResumeAccount,
                                     onDismissMigrationNotice = onDismissMigrationNotice,
                                     onRequestChangedChoice = { changedProfileId = it },
