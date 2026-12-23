@@ -133,6 +133,11 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
   /// The unlimited Inbox's 已归档 opened, by its header or the tools line.
   bool _archiveOpen = false;
 
+  /// How often each entry has come back to the list (Undo), and the ones in it now: one that comes back is built anew,
+  /// even while its day is still folding away. The one that left was swiped off.
+  final _returns = <String, int>{};
+  Set<String> _listed = const {};
+
   /// The sticker opened as its full row (one at a time, as on Android).
   String? _openedId;
 
@@ -204,6 +209,11 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
             for (final e in allArchived)
               if (e.kind == kind) e,
           ];
+    final listed = {for (final i in items) i.entry.id};
+    for (final id in listed.difference(_listed)) {
+      _returns[id] = (_returns[id] ?? -1) + 1;
+    }
+    _listed = listed;
     final profiles = ref.watch(inboxProfilesProvider).value ?? (const <Profile>[], null);
     final now = (widget.now ?? DateTime.now)().millisecondsSinceEpoch;
     final colors = Theme.of(context).colorScheme;
@@ -324,30 +334,32 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
       final image = item.entry.kind == InboxKind.image ? images[id] : null;
       final opened = image == null && id == _openedId;
       if (opened) fullLine.add(ValueKey(id));
+      final piece = image != null
+          ? InboxImagePiece(
+              entry: item.entry,
+              image: image,
+              nowMs: now,
+              activeProfileId: profiles.$2,
+              source: source,
+              first: first,
+              onOpen: () => openInboxImage(context, id),
+              onArchive: () => unawaited(InboxActions.of(context, ref).archive(context, id)),
+            )
+          : InboxRow(
+              item: item,
+              profiles: profiles.$1,
+              activeProfileId: profiles.$2,
+              nowMs: now,
+              sticker: true,
+              first: first,
+              open: opened,
+              onToggle: () => setState(() => _openedId = _openedId == id ? null : id),
+            );
       pieces.add(
-        image != null
-            ? InboxImagePiece(
-                key: ValueKey(id),
-                entry: item.entry,
-                image: image,
-                nowMs: now,
-                activeProfileId: profiles.$2,
-                source: source,
-                first: first,
-                onOpen: () => openInboxImage(context, id),
-                onArchive: () => unawaited(InboxActions.of(context, ref).archive(context, id)),
-              )
-            : InboxRow(
-                key: ValueKey(id),
-                item: item,
-                profiles: profiles.$1,
-                activeProfileId: profiles.$2,
-                nowMs: now,
-                sticker: true,
-                first: first,
-                open: opened,
-                onToggle: () => setState(() => _openedId = _openedId == id ? null : id),
-              ),
+        KeyedSubtree(
+          key: ValueKey(id),
+          child: KeyedSubtree(key: ValueKey(_returns[id]), child: piece),
+        ),
       );
     }
     return Padding(

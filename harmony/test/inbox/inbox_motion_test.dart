@@ -204,6 +204,27 @@ void main() {
     expect((at(tester, 'First') - rest).distance, lessThan(1));
   });
 
+  testWidgets('should_comeBackAtRest_when_undoneWhileItsWholeDayFolds', (tester) async {
+    final repository = _repository();
+    await repository.add(_song('Only'));
+    await repository.markArchiveNoteSeen();
+    await _pump(tester, repository);
+    final rest = at(tester, 'Only');
+    final id = repository.items.first.entry.id;
+    await tester.drag(find.text('Only'), const Offset(150, 0));
+    while (repository.items.isNotEmpty) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pump(const Duration(milliseconds: 16));
+    await repository.restore(id);
+    await _settle(tester);
+    expect((at(tester, 'Only') - rest).distance, lessThan(1));
+    // And it can be swiped again.
+    await tester.drag(find.text('Only'), const Offset(150, 0));
+    await _settle(tester);
+    expect(repository.items, isEmpty);
+  });
+
   testWidgets('should_crossFadeInboxAndCollection_when_theChipIsTapped', (tester) async {
     final c = await _pump(tester, _repository(), home: const Scaffold(body: LibraryScreen()));
     c.read(libraryInboxOnProvider.notifier).set(true);
