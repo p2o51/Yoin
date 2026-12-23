@@ -95,18 +95,27 @@ struct SpotifyDevicesSheet: View {
         }
     }
 
-    private func load() async {
+    /// What stands above the list after a read: its own failure, or none once it went through. [moveFailed]: the
+    /// read right after a move that failed, whose line stays (the read isn't the listener's).
+    static func failure(after readFailure: String?, showing current: String?, moveFailed: Bool) -> String? {
+        moveFailed ? (current ?? readFailure) : readFailure
+    }
+
+    /// [moveFailed]: the reload behind a move that failed.
+    private func load(moveFailed: Bool = false) async {
         loading = true
         defer { loading = false }
         do {
             let listed = try await spotify.sheetDevices()
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             devices = scope.map { memory.rows(listed, scope: $0, nowMs: now) } ?? listed
+            failure = Self.failure(after: nil, showing: failure, moveFailed: moveFailed)
+        } catch is CancellationError {
+            return
         } catch {
-            // A move's failure (said just before this reload) isn't replaced by an empty list.
-            if devices?.isEmpty == false { return }
-            devices = []
-            failure = SpotifySource.message(for: error)
+            // The devices read before stay under the line.
+            if devices == nil { devices = [] }
+            failure = Self.failure(after: SpotifySource.message(for: error), showing: failure, moveFailed: moveFailed)
         }
     }
 
@@ -127,7 +136,7 @@ struct SpotifyDevicesSheet: View {
             } else {
                 failure = SpotifySource.message(for: error)
             }
-            await load()
+            await load(moveFailed: true)
         }
     }
 }

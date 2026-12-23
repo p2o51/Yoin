@@ -15,6 +15,19 @@ final class SpotifyDevicesSheetTests: XCTestCase {
         XCTAssertEqual(SpotifyDevicesSheet.statusLine(devices: nil, failed: false), loc("Looking for devices…"))
     }
 
+    func test_should_dropAnOldFailure_when_aLaterReadGoesThrough() {
+        XCTAssertNil(SpotifyDevicesSheet.failure(after: nil, showing: "No connection", moveFailed: false))
+    }
+
+    func test_should_sayAReadFailed_when_devicesAreAlreadyListed() {
+        XCTAssertEqual(SpotifyDevicesSheet.failure(after: "No connection", showing: nil, moveFailed: false), "No connection")
+    }
+
+    func test_should_keepWhatAMoveSaid_when_theListIsReadAfterIt() {
+        XCTAssertEqual(SpotifyDevicesSheet.failure(after: nil, showing: "Asleep", moveFailed: true), "Asleep")
+        XCTAssertEqual(SpotifyDevicesSheet.failure(after: "No connection", showing: "Asleep", moveFailed: true), "Asleep")
+    }
+
     func test_should_leaveTheEmptyLineToTheFailure_when_theLoadFailed() {
         XCTAssertNil(SpotifyDevicesSheet.statusLine(devices: [], failed: true))
         XCTAssertNotNil(SpotifyDevicesSheet.statusLine(devices: [], failed: false))
