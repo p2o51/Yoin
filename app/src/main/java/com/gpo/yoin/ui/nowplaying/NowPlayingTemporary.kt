@@ -4,12 +4,11 @@ package com.gpo.yoin.ui.nowplaying
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,7 +57,6 @@ import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
-import com.gpo.yoin.ui.theme.YoinMotionSpeed
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -237,6 +235,9 @@ internal fun TemporaryKeepSheet(
     }
 }
 
+/** The keep sheet's words changing: the old ones out, then the new. */
+private val KeepWords: ContentTransform get() = YoinMotion.outThenIn(YoinMotion.FILL_IN_PLACE_MS)
+
 @Composable
 internal fun TemporaryKeepContent(keep: TemporaryKeepUi, onKeep: (profileId: String) -> Unit, modifier: Modifier = Modifier) {
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
@@ -256,12 +257,8 @@ internal fun TemporaryKeepContent(keep: TemporaryKeepUi, onKeep: (profileId: Str
             if (reduced) snap() else YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard)
         AnimatedContent(
             targetState = message,
-            transitionSpec = {
-                YoinMotion.fadeIn(YoinMotionRole.Standard) togetherWith
-                    // Gone before the first row reaches it.
-                    YoinMotion.fadeOut(YoinMotionRole.Standard, YoinMotionSpeed.Fast) using
-                    SizeTransform { _, _ -> room }
-            },
+            // Gone before the first row shows; its closing room doesn't cut it.
+            transitionSpec = { KeepWords using SizeTransform(clip = false) { _, _ -> room } },
             label = "keepMessage",
         ) { shown ->
             if (shown == null) {
@@ -275,15 +272,19 @@ internal fun TemporaryKeepContent(keep: TemporaryKeepUi, onKeep: (profileId: Str
                 )
             }
         }
-        // Found since the sheet opened: its row opens up. The ones there from the start are just there.
+        // Found since the sheet opened: its room opens, then the row shows in it, whole. The ones there from the
+        // start are just there.
         val opened = remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { opened.value = true }
         keep.destinations.forEach { destination ->
             key(destination.profileId) {
                 AnimatedVisibility(
                     visibleState = remember { MutableTransitionState(!opened.value).apply { targetState = true } },
-                    enter = YoinMotion.fadeIn(YoinMotionRole.Standard) +
-                        if (reduced) EnterTransition.None else YoinMotion.expandVertically(YoinMotionRole.Standard),
+                    enter = if (reduced) {
+                        YoinMotion.fadeIn(YoinMotionRole.Standard)
+                    } else {
+                        KeepWords.targetContentEnter + YoinMotion.expandVertically(YoinMotionRole.Standard, clip = false)
+                    },
                     label = "keepDestination",
                 ) {
                     KeepDestinationRow(destination, onKeep)

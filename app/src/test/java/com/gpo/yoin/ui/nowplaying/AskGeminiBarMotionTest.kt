@@ -1,10 +1,15 @@
 package com.gpo.yoin.ui.nowplaying
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
@@ -15,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -142,5 +148,31 @@ class AskGeminiBarMotionTest {
         rule.mainClock.advanceTimeBy(1_500)
         rule.onNodeWithTag(AskAttachButtonTag).assertExists()
         rule.onNodeWithTag(askAttachOptionTag(AskAttachment.Lyrics)).assertDoesNotExist()
+    }
+
+    @Test
+    fun closing_leaves_the_keyboard_to_a_note_being_written() {
+        state = AskBarState.Focused
+        rule.setContent {
+            YoinTheme {
+                Column {
+                    BasicTextField(value = "A note", onValueChange = {}, modifier = Modifier.testTag("note"))
+                    AskGeminiBar(
+                        askState = state,
+                        onSubmit = { _, _ -> },
+                        onFocus = {},
+                        onCollapseRequest = {},
+                        onDismissError = {},
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("note").requestFocus()
+        rule.onNodeWithTag("note").assertIsFocused()
+        // The song ends: the bar is reset under the open note.
+        state = AskBarState.Idle
+        rule.waitForIdle()
+        rule.onNodeWithTag("note").assertIsFocused()
     }
 }

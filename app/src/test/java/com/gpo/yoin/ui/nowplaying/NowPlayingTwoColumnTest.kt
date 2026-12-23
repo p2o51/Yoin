@@ -310,14 +310,19 @@ class NowPlayingTwoColumnTest {
 
     @Config(qualifiers = "w1280dp-h800dp-land")
     @Test
-    fun should_changeTheActionRowOnTheFadeOfItsPage_when_noteFollowsAbout() {
+    fun should_changeWhatStandsOnThePillAndKeepShare_when_noteFollowsAbout() {
         var page by androidx.compose.runtime.mutableStateOf(NowPlayingDetailPage.About)
         setPlayer(1280, 800, NowPlayingPresentation.DualPane, stage = NowPlayingStageMode.Expanded, page = page, pageNow = { page })
         val left = rule.onNodeWithTag(TwoColumnLeftPageTag).getBoundsInRoot()
         fun asks() = rule.onAllNodesWithTag(PageAskTag, useUnmergedTree = true).fetchSemanticsNodes().size
         assertEquals(1, asks())
+        fun share() = rule.onNodeWithTag(PageShareTag, useUnmergedTree = true).getBoundsInRoot()
+        val shareAt = share()
         page = NowPlayingDetailPage.Note
-        repeat(4) { rule.mainClock.advanceTimeByFrame() }
+        repeat(4) {
+            rule.mainClock.advanceTimeByFrame()
+            assertEquals("one Share, where it was", shareAt, share())
+        }
         assertEquals("the Ask bar is still leaving", 1, asks())
         assertTrue(rule.onNodeWithTag(PageAskTag, useUnmergedTree = true).getBoundsInRoot().bottom <= left.bottom + 0.5.dp)
         rule.mainClock.advanceTimeBy(1_500)

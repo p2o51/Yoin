@@ -81,6 +81,7 @@ class MotionRendersNowplaying {
     private val titles = listOf("Lantern", "Bell", "Cove", "Dune", "Ember", "Fjord")
     private var queue by mutableStateOf(titles.mapIndexed(::song))
     private var current by mutableStateOf(0)
+    private var ask by mutableStateOf<AskBarState>(AskBarState.Idle)
 
     private fun song(index: Int, title: String, userQueued: Boolean = false) = QueueItem(
         songId = "s$index",
@@ -369,6 +370,10 @@ class MotionRendersNowplaying {
         var page by mutableStateOf(NowPlayingDetailPage.About)
         show { Player(1280, 800, NowPlayingStageMode.Expanded, NowPlayingPresentation.DualPane) { page } }
         film("left-page-actions", max = 20) { page = NowPlayingDetailPage.Note }
+        film("left-page-actions-back", max = 20) { page = NowPlayingDetailPage.About }
+        ask = AskBarState.Focused
+        run(1_500)
+        film("left-page-actions-ask-open", max = 24) { page = NowPlayingDetailPage.Note }
     }
 
     @Composable
@@ -417,6 +422,8 @@ class MotionRendersNowplaying {
                 onSkipToQueueItem = {},
                 stageMode = stage,
                 detailPage = page(),
+                askState = ask,
+                onAskBarCollapseRequested = { ask = AskBarState.Idle },
                 presentation = presentation,
             )
         }

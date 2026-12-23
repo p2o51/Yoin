@@ -15,6 +15,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import com.gpo.yoin.ui.theme.YoinMotion
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -24,7 +25,8 @@ import kotlinx.coroutines.launch
 /**
  * A list shorter than its sheet changes height on the spring its rows glide on. Unlike animateContentSize, the
  * list keeps the room it had while it shrinks: cut to its new height at once, its last rows would vanish and
- * slide back in from under the edge. [glides] false: the height follows the list as it is.
+ * slide back in from under the edge. [glides] false, or the room itself changed (a rotation, a resized window):
+ * the height follows the list as it is.
  */
 @Composable
 internal fun Modifier.listHeightGlide(state: LazyListState, glides: Boolean): Modifier {
@@ -32,7 +34,8 @@ internal fun Modifier.listHeightGlide(state: LazyListState, glides: Boolean): Mo
     val height = remember(state, scope) { ListHeight(scope) }
     val spec = YoinMotion.spatialSpring<Float>()
     return this.clipToBounds().layout { measurable, constraints ->
-        val now = if (glides) height.shown else NoHeight
+        val last = if (glides) height.shown else NoHeight
+        val now = if (height.newRoom(constraints)) NoHeight else last
         val held = if (now == NoHeight) constraints.minHeight else now.coerceIn(constraints.minHeight, constraints.maxHeight)
         val list = measurable.measure(constraints.copy(minHeight = held))
         // Not observed: the list writes it as it is measured, just above.
@@ -47,6 +50,7 @@ internal fun Modifier.listHeightGlide(state: LazyListState, glides: Boolean): Mo
 
 /** The height all rows take with the list's padding; null when some are off screen (the list fills its room). */
 private fun LazyListLayoutInfo.contentHeight(): Int? {
+    if (totalItemsCount == 0) return beforeContentPadding + afterContentPadding
     val first = visibleItemsInfo.firstOrNull() ?: return null
     val last = visibleItemsInfo.last()
     if (first.index != 0 || last.index != totalItemsCount - 1) return null
@@ -68,6 +72,16 @@ private class ListHeight(private val scope: CoroutineScope) {
     private var goal = NoHeight
     private var speed = 0f
     private var run: Job? = null
+    private var maxWidth = -1
+    private var maxHeight = -1
+
+    /** Whether the list is given another room than when it was last measured. */
+    fun newRoom(constraints: Constraints): Boolean {
+        val new = maxWidth != constraints.maxWidth || maxHeight != constraints.maxHeight
+        maxWidth = constraints.maxWidth
+        maxHeight = constraints.maxHeight
+        return new
+    }
 
     fun set(height: Int) {
         run?.cancel()

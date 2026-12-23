@@ -43,6 +43,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -58,7 +59,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -351,8 +354,8 @@ internal fun QueueContent(
     val resources = LocalContext.current.resources
     val listState = rememberLazyListState()
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
-    val reorderQueued = rememberQueueReorderState(sections.queued, removals, listState, reduced)
-    val reorderNext = rememberQueueReorderState(sections.next, removals, listState, reduced)
+    val reorderQueued = rememberQueueReorderState(sections.queued, removals, listState, canMove, reduced)
+    val reorderNext = rememberQueueReorderState(sections.next, removals, listState, canMove, reduced)
     // While a row folds, its height moves the rows below; a placement glide on top would chase it.
     val folding by remember(sections) {
         derivedStateOf { (sections.queued + sections.next).any { removals.leaving(it.item) } }
@@ -524,7 +527,7 @@ private class QueueReorderState(
     }
 
     /** The drop: the player moves the row, and the sheet shows the new order until the player reports it. */
-    fun release(shown: List<QueueRow>, rowPx: Float, editor: QueueEditActions, commit: Boolean = true) {
+    fun release(shown: List<QueueRow>, rowPx: Float, editor: QueueEditActions) {
         val id = held ?: return
         val from = shown.indexOfFirst { it.item.entryId == id }
         val to = target
@@ -532,7 +535,7 @@ private class QueueReorderState(
         shift(id).speed = fingerSpeed(rowPx)
         held = null
         target = -1
-        if (commit && from >= 0 && from != to && to in shown.indices) {
+        if (from >= 0 && from != to && to in shown.indices) {
             val order = shown.toMutableList().apply { add(to, removeAt(from)) }
             val before = tops(shown, rowPx)
             tops(order, rowPx).forEach { (entry, now) ->
@@ -544,6 +547,14 @@ private class QueueReorderState(
             // By place, not by row: a second drop can come before the player has numbered the first one's order.
             editor.onMove(places[from], places[to])
         }
+        settle()
+    }
+
+    /** Held no more, and nothing moved: the row glides back to its slot. */
+    fun letGo() {
+        landing = held ?: return
+        held = null
+        target = -1
         settle()
     }
 
@@ -638,6 +649,7 @@ private fun rememberQueueReorderState(
     rows: List<QueueRow>,
     removals: QueueRemovals,
     listState: LazyListState,
+    canMove: Boolean,
     reduced: Boolean,
 ): QueueReorderState {
     val scope = rememberCoroutineScope()
@@ -654,6 +666,8 @@ private fun rememberQueueReorderState(
         state.onRows(rows, rowPx)
         onDispose {}
     }
+    // Shuffle came on under the finger: the handle is gone, and its gesture with it, without a word.
+    LaunchedEffect(state, canMove) { if (!canMove) state.letGo() }
     return state
 }
 
@@ -662,7 +676,8 @@ private fun rememberQueueReorderState(
 private fun LazyItemScope.queueItemMotion(glides: Boolean): Modifier = Modifier.animateItem(
     fadeInSpec = YoinMotion.effectsSpring(),
     placementSpec = if (glides) YoinMotion.spatialSpring() else null,
-    fadeOutSpec = YoinMotion.effectsSpring(),
+    // Gone before what glides into its place reaches it.
+    fadeOutSpec = YoinMotion.fastEffectsSpec(),
 )
 
 private fun androidx.compose.foundation.lazy.LazyListScope.queueSection(
@@ -723,7 +738,7 @@ private fun LazyItemScope.QueueEditableRow(
                     if (state.drag(dy, change.uptimeMillis, latestShown, rowPx)) onSlot()
                 },
                 onDragEnd = { state.release(latestShown, rowPx, editor) },
-                onDragCancel = { state.release(latestShown, rowPx, editor, commit = false) },
+                onDragCancel = { state.letGo() },
             )
         }
     } else {
@@ -825,15 +840,23 @@ private fun QueueHeader(playingFrom: String?, hint: String?, modifier: Modifier 
     }
 }
 
+/** The room above a part's label. */
+private val SectionLabelTop = 18.dp
+
 @Composable
 private fun QueueSectionLabel(text: String, modifier: Modifier = Modifier, action: (() -> Unit)? = null) {
     val clearLabel = stringResource(R.string.cmp_queue_clear)
+    val sheet = MaterialTheme.colorScheme.surfaceContainer
     Row(
         modifier = modifier
             .fillMaxWidth()
             // The sheet's own colour, as the rows have: what fades under it as it glides doesn't show through.
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(start = 24.dp, end = 12.dp, top = 18.dp, bottom = 2.dp),
+            // Its room above the words comes in softly, or its edge would cut what it passes over.
+            .drawWithCache {
+                val plate = Brush.verticalGradient(listOf(sheet.copy(alpha = 0f), sheet), endY = SectionLabelTop.toPx())
+                onDrawBehind { drawRect(plate) }
+            }
+            .padding(start = 24.dp, end = 12.dp, top = SectionLabelTop, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

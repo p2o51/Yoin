@@ -1,7 +1,15 @@
 package com.gpo.yoin.ui.component
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onRoot
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -11,9 +19,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 
 /** The hearts' and the follow star's pop: one movement up and back, none with reduced motion. */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TogglePopTest {
 
     @get:Rule
@@ -69,5 +79,28 @@ class TogglePopTest {
         rule.runOnUiThread { pop.pop(filling = true) }
 
         assertTrue(frames(20).all { it == 1f })
+    }
+
+    @Test
+    fun a_star_turned_off_again_in_mid_beat_rests_as_it_did() {
+        var on by mutableStateOf(false)
+        rule.setContent {
+            YoinTheme {
+                StarGlyphIcon(filled = on, quiet = false, contentDescription = "Follow", tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        fun picture() = rule.onRoot().captureToImage().asAndroidBitmap()
+        fun flip(to: Boolean, frames: Int) {
+            on = to
+            Snapshot.sendApplyNotifications()
+            repeat(frames) { rule.mainClock.advanceTimeByFrame() }
+        }
+        val rest = picture()
+        flip(to = true, frames = 3)
+        assertTrue("it is on its way", !picture().sameAs(rest))
+        flip(to = false, frames = 90)
+        assertTrue("the outline is its full size again", picture().sameAs(rest))
     }
 }

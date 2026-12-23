@@ -184,7 +184,9 @@ fun DevicesSheet(
                     val iconTint = heldWhile(live = !loading, value = LocalContentColor.current)
                     AnimatedContent(
                         targetState = loading,
-                        transitionSpec = { YoinMotion.fillInPlace(reduced) },
+                        transitionSpec = {
+                            if (reduced) YoinMotion.fillInPlace(true) else YoinMotion.outThenIn(YoinMotion.FILL_IN_PLACE_MS)
+                        },
                         contentAlignment = Alignment.Center,
                         label = "devicesRefresh",
                     ) { busy ->
@@ -424,7 +426,14 @@ internal fun DeviceRow(
                     device.isActive -> DeviceMark.Current
                     else -> DeviceMark.None
                 },
-                transitionSpec = { YoinMotion.fillInPlace(reduced) },
+                transitionSpec = {
+                    // One mark for another: never both at once. Into or out of nothing there is no waiting.
+                    if (reduced || initialState == DeviceMark.None || targetState == DeviceMark.None) {
+                        YoinMotion.fillInPlace(reduced)
+                    } else {
+                        YoinMotion.outThenIn(YoinMotion.FILL_IN_PLACE_MS)
+                    }
+                },
                 contentAlignment = Alignment.Center,
                 label = "deviceMark",
             ) { mark ->

@@ -12,7 +12,6 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -379,18 +378,25 @@ private fun SwipePill(
                 .padding(vertical = 6.dp)
                 .padding(start = if (toStart) 0.dp else 8.dp, end = if (toStart) 8.dp else 0.dp)
                 .width(widthDp)
-                .fillMaxHeight()
-                .graphicsLayer {
-                    val c = swipe.collapse.value
-                    alpha = 1f - c
-                    scaleY = 1f - c * 0.3f
+                // As tall as the folding row has room for, so it stays a whole capsule and the row never cuts it.
+                .layout { measurable, constraints ->
+                    val margins = 12.dp.roundToPx()
+                    val room = (constraints.maxHeight + margins) * (1f - swipe.collapse.value)
+                    val height = (room.roundToInt() - margins).coerceIn(0, constraints.maxHeight)
+                    val pill = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                    layout(pill.width, constraints.maxHeight) { pill.place(0, 0) }
                 }
+                .graphicsLayer { alpha = 1f - swipe.collapse.value }
                 .background(container, YoinShapeTokens.Full),
             contentAlignment = Alignment.Center,
         ) {
             val iconScale = (0.6f + 0.4f * swipe.pull).coerceAtMost(1.15f)
             val committed = if (toStart) swipe.committed < 0 else swipe.committed > 0
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                // Gone while the pill is still taller than its words.
+                modifier = Modifier.graphicsLayer { alpha = (1f - swipe.collapse.value * 2.5f).coerceIn(0f, 1f) },
+            ) {
                 AnimatedContent(
                     targetState = armed,
                     transitionSpec = {

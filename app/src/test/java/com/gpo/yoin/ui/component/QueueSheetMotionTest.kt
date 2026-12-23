@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.component
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -49,6 +51,8 @@ class QueueSheetMotionTest {
 
     // Off: the player has not reported the drop yet.
     private var answers = true
+    private var shuffling by mutableStateOf(false)
+    private val removed = mutableListOf<String>()
 
     private fun open() {
         rule.setContent {
@@ -60,14 +64,14 @@ class QueueSheetMotionTest {
                     activityContext = ActivityContext.None,
                     isPlaying = false,
                     edit = QueueEdit.Full,
-                    shuffling = false,
+                    shuffling = shuffling,
                     onItemClick = {},
                     editor = QueueEditActions(
                         onMove = { from, to ->
                             moves += from to to
                             if (answers) queue = queue.toMutableList().apply { add(to, removeAt(from)) }
                         },
-                        onRemove = { _, _ -> },
+                        onRemove = { _, item -> removed += item.title },
                         onClearQueued = { queue = queue.filterNot { it.userQueued } },
                     ),
                 )
@@ -187,36 +191,54 @@ class QueueSheetMotionTest {
         assertEquals(now, tops.last(), 0.6f)
     }
 
-    @Test
-    fun the_height_glides_without_recomposing_the_rows_and_then_rests() {
-        var rows by mutableStateOf(6)
-        var composed = 0
+    private var rows by mutableStateOf(6)
+    private var room by mutableStateOf(700.dp)
+
+    /** [rows] of 50 dp in a [room] of their own, over 10 dp of padding. */
+    private fun showRows(onRow: () -> Unit = {}) {
         rule.setContent {
             YoinTheme {
                 val list = rememberLazyListState()
-                LazyColumn(Modifier.listHeightGlide(list, glides = true), state = list) {
-                    items(rows, key = { it }) { row ->
-                        Text("Row $row", Modifier.height(50.dp))
-                        SideEffect { composed++ }
+                Column(Modifier.height(room)) {
+                    LazyColumn(
+                        Modifier.listHeightGlide(list, glides = true),
+                        state = list,
+                        contentPadding = PaddingValues(bottom = 10.dp),
+                    ) {
+                        items(rows, key = { it }) { row ->
+                            Text("Row $row", Modifier.height(50.dp))
+                            SideEffect(onRow)
+                        }
                     }
+                    Text("End")
                 }
             }
         }
         rule.waitForIdle()
-        fun height() = rule.onNode(hasScrollAction()).getUnclippedBoundsInRoot().let { (it.bottom - it.top).value }
-        assertEquals(300f, height(), 1f)
+    }
+
+    /** What the list takes up, whatever it holds. */
+    private fun height() = rule.onNodeWithText("End").getUnclippedBoundsInRoot().top.value
+
+    private fun heights(frames: Int) = List(frames) {
+        rule.mainClock.advanceTimeByFrame()
+        height()
+    }
+
+    @Test
+    fun the_height_glides_without_recomposing_the_rows_and_then_rests() {
+        var composed = 0
+        showRows { composed++ }
+        assertEquals(310f, height(), 1f)
         rule.mainClock.autoAdvance = false
         rows = 2
         Snapshot.sendApplyNotifications()
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
         val before = composed
-        val heights = List(60) {
-            rule.mainClock.advanceTimeByFrame()
-            height()
-        }
+        val heights = heights(60)
         assertEquals("the rows are not composed again as the height moves", before, composed)
-        assertTrue("on its way: $heights", heights.first() in 110f..299f)
-        assertEquals(100f, heights.last(), 1f)
+        assertTrue("on its way: $heights", heights.first() in 120f..309f)
+        assertEquals(110f, heights.last(), 1f)
         assertTrue("no more frames once it rests", Recomposer.runningRecomposers.value.none { it.hasPendingWork })
     }
 
@@ -232,5 +254,69 @@ class QueueSheetMotionTest {
         rule.mainClock.autoAdvance = true
         letGo(3)
         rule.waitForIdle()
+    }
+
+    @Test
+    fun a_height_changed_again_on_its_way_turns_without_a_jump() {
+        showRows()
+        rule.mainClock.autoAdvance = false
+        rows = 2
+        Snapshot.sendApplyNotifications()
+        val down = heights(6)
+        rows = 5
+        Snapshot.sendApplyNotifications()
+        val up = heights(60)
+
+        val steps = (down + up).zipWithNext { a, b -> b - a }
+        assertTrue("it was on its way: $down", down.last() in 115f..300f)
+        assertTrue("no jump: $down $up", steps.all { abs(it) < 60f })
+        assertTrue("the speed carries over: $steps", steps.zipWithNext().all { (a, b) -> abs(b - a) < 30f })
+        assertEquals(260f, up.last(), 1f)
+    }
+
+    @Test
+    fun a_list_given_another_room_fits_it_at_once() {
+        rows = 30
+        showRows()
+        assertEquals(700f, height(), 1f)
+        rule.mainClock.autoAdvance = false
+        room = 400.dp
+        Snapshot.sendApplyNotifications()
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals(400f, height(), 1f)
+        room = 650.dp
+        Snapshot.sendApplyNotifications()
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals(650f, height(), 1f)
+    }
+
+    @Test
+    fun a_list_left_empty_goes_down_to_its_padding() {
+        showRows()
+        rows = 0
+        rule.waitForIdle()
+        assertEquals(10f, height(), 1f)
+    }
+
+    @Test
+    fun a_row_held_as_shuffle_comes_on_goes_home_and_swipes_work_again() {
+        open()
+        hold(song = 1, by = 80.dp)
+        shuffling = true
+        rule.waitForIdle()
+        // The hint shuffle brings moves the list: the row is right above the next one.
+        assertEquals("back in its slot", 64f, (top(2) - top(1)).value, 0.6f)
+        assertTrue("nothing was moved", moves.isEmpty())
+        letGo(1)
+
+        rule.onNodeWithText("Song 2").performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(-width * 0.06f, 0f), delayMillis = 40) }
+            repeat(5) { move(delayMillis = 40) }
+            up()
+        }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_500)
+        assertEquals(listOf("Song 2"), removed)
     }
 }

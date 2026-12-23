@@ -114,11 +114,10 @@ internal fun StarGlyphIcon(
         val target = if (filled) 1f else 0f
         if (fill.targetValue == target) return@LaunchedEffect
         fades = still
-        if (filled && !still) {
-            launch {
-                beat.snapTo(0.8f)
-                beat.animateTo(1f, motion.fastSpatial)
-            }
+        launch {
+            if (filled && !still) beat.snapTo(0.8f)
+            // Turned off again mid-beat, the outline still goes back to its full size.
+            if (beat.value != 1f) beat.animateTo(1f, motion.fastSpatial)
         }
         fill.animateTo(target, if (still) motion.effects else if (filled) motion.fastSpatial else motion.control)
     }

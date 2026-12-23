@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -243,11 +244,13 @@ internal fun AskGeminiBar(
                 val held = heldWhile(live, focusedHeight)
                 // Tapped open again before it closed: the field is still here and takes the keyboard back.
                 var left by remember { mutableStateOf(false) }
+                var focused by remember { mutableStateOf(false) }
                 LaunchedEffect(live) {
                     if (!live) {
                         left = true
                         attach.menuOpen = false
-                        focusManager.clearFocus()
+                        // Only its own: a note may be being written by now.
+                        if (focused) focusManager.clearFocus()
                     } else if (left && demo == null) {
                         focusRequester.requestFocus()
                     }
@@ -269,6 +272,7 @@ internal fun AskGeminiBar(
                         }
                     },
                     modifier = Modifier
+                        .onFocusChanged { focused = it.hasFocus }
                         .wrapContentHeight(Alignment.Top, unbounded = true)
                         .liveHeight { maxOf(barHeight.value, held) }
                         .then(if (live) Modifier else Modifier.retreatInput { 1f }),
@@ -617,7 +621,7 @@ internal fun AboutUiState.askedQuestions(): List<String> =
  * AI answers (owner 2026-11-26: the circle back, no wand). The indicator's shape sequence starts on that very
  * circle, drawn at the circle's size, so the first frame of asking IS the resting circle and it morphs on
  * from there (Circle → Soft burst → Cookie → …, the official LoadingIndicator); when the answer lands the
- * indicator fades back into the circle on the effects spring.
+ * indicator fades away around the circle on the effects spring.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -631,8 +635,8 @@ internal fun AskMark(loading: Boolean, modifier: Modifier = Modifier) {
                     // The indicator's first frame is the circle itself: no fade in.
                     EnterTransition.None togetherWith ExitTransition.None
                 } else {
-                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                    // The circle is whole at once; what the indicator has outside it fades.
+                    EnterTransition.None togetherWith YoinMotion.fadeOut(role = YoinMotionRole.Standard)
                 } using null
             },
             contentAlignment = Alignment.Center,

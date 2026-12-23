@@ -38,7 +38,9 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -135,9 +137,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -146,6 +149,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
@@ -169,7 +173,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
@@ -3089,6 +3092,7 @@ private fun TwoColumnPlayingContent(
                 detailPage = detailPage,
                 open = stageMode == NowPlayingStageMode.Expanded,
                 onAboutOpened = onAboutOpened,
+                onAboutLeft = onAskBarCollapseRequested,
             )
         } else {
             SyncDetailPageWithPager(
@@ -3533,6 +3537,47 @@ private fun TwoColumnPlayingContent(
             )
         }
     }
+    // Ask or the write bar, without the Share beside it.
+    val pageLeadFor: @Composable (NowPlayingDetailPage, Dp, Modifier) -> Unit = { detail, askFocusedHeight, lead ->
+        if (detail == NowPlayingDetailPage.Note) {
+            NoteWriteBar(
+                state = noteBar,
+                current = state.noteTarget(),
+                positionMs = positionMs,
+                onSave = onSaveNote,
+                filledAtRest = true,
+                // Dense: the keyboard leaves little height — Save at the line's end.
+                inline = dense,
+                focusGate = if (spineShown) {
+                    leftPageOpen && detailPage == NowPlayingDetailPage.Note &&
+                        resolvedStageProgress.detail >= NoteWriteFocusStageProgress
+                } else {
+                    pagerState.settledPage == NowPlayingDetailPage.Note.ordinal
+                },
+                modifier = lead.padding(top = NoteWriteBarDefaults.TopGap),
+            )
+        } else {
+            Box(modifier = lead, contentAlignment = Alignment.BottomStart) {
+                AskGeminiBar(
+                    askState = askState,
+                    onSubmit = { question, attached ->
+                        onAskQuestion(question, askContextOf(attached, state.lyrics, notesState, positionMs()))
+                    },
+                    attachable = remember(state.lyrics, notesState) { askAttachable(state.lyrics, notesState) },
+                    onFocus = onAskBarFocused,
+                    onCollapseRequest = onAskBarCollapseRequested,
+                    onDismissError = onDismissAskError,
+                    asked = aboutUiState.askedQuestions(),
+                    aboutEntries = (aboutUiState as? AboutUiState.Ready)?.entries.orEmpty(),
+                    focusedHeight = askFocusedHeight,
+                    modifier = Modifier.testTag(PageAskTag),
+                )
+            }
+        }
+    }
+    val pageShowsShare: (NowPlayingDetailPage) -> Boolean = { detail ->
+        if (detail == NowPlayingDetailPage.Note) !noteBar.open else askState !is AskBarState.Focused
+    }
     // The page's action row: the lyric keys (ending with Select), Ask with Share, the write bar
     // with Share — the same row as the single column's expanded page.
     // One page's actions: the lyric keys (ending with Select), Ask with Share, the write bar with Share.
@@ -3564,50 +3609,11 @@ private fun TwoColumnPlayingContent(
                     idle = lyricToolsIdle,
                 )
             }
-            NowPlayingDetailPage.About -> PageActionRow(
+            else -> PageActionRow(
                 share = pageShare(detail),
-                showShare = askState !is AskBarState.Focused,
+                showShare = pageShowsShare(detail),
                 modifier = Modifier.fillMaxSize(),
-            ) { lead ->
-                Box(modifier = lead, contentAlignment = Alignment.BottomStart) {
-                    AskGeminiBar(
-                        askState = askState,
-                        onSubmit = { question, attached ->
-                            onAskQuestion(question, askContextOf(attached, state.lyrics, notesState, positionMs()))
-                        },
-                        attachable = remember(state.lyrics, notesState) { askAttachable(state.lyrics, notesState) },
-                        onFocus = onAskBarFocused,
-                        onCollapseRequest = onAskBarCollapseRequested,
-                        onDismissError = onDismissAskError,
-                        asked = aboutUiState.askedQuestions(),
-                        aboutEntries = (aboutUiState as? AboutUiState.Ready)?.entries.orEmpty(),
-                        focusedHeight = askFocusedHeight,
-                        modifier = Modifier.testTag(PageAskTag),
-                    )
-                }
-            }
-            NowPlayingDetailPage.Note -> PageActionRow(
-                share = pageShare(detail),
-                showShare = !noteBar.open,
-                modifier = Modifier.fillMaxSize(),
-            ) { lead ->
-                NoteWriteBar(
-                    state = noteBar,
-                    current = state.noteTarget(),
-                    positionMs = positionMs,
-                    onSave = onSaveNote,
-                    filledAtRest = true,
-                    // Dense: the keyboard leaves little height — Save at the line's end.
-                    inline = dense,
-                    focusGate = if (spineShown) {
-                        leftPageOpen && detailPage == NowPlayingDetailPage.Note &&
-                            resolvedStageProgress.detail >= NoteWriteFocusStageProgress
-                    } else {
-                        pagerState.settledPage == NowPlayingDetailPage.Note.ordinal
-                    },
-                    modifier = lead.padding(top = NoteWriteBarDefaults.TopGap),
-                )
-            }
+            ) { lead -> pageLeadFor(detail, askFocusedHeight, lead) }
         }
     }
     val pageActions: @Composable (Modifier, Dp, Dp) -> Unit = { actionsModifier, height, askFocusedHeight ->
@@ -4011,7 +4017,10 @@ private fun TwoColumnPlayingContent(
                             pageContent = { tab ->
                                 detailPageContent(tab, Modifier.fillMaxSize())
                             },
-                            actions = { tab -> pageActionFor(tab, AskBarFocusedHeight) },
+                            share = pageShare,
+                            showsShare = pageShowsShare,
+                            writing = noteBar.open,
+                            actions = { tab, lead -> pageLeadFor(tab, AskBarFocusedHeight, lead) },
                             modifier = Modifier
                                 .width(restPose.slot)
                                 .fillMaxHeight()
@@ -4554,7 +4563,8 @@ internal const val TwoColumnShelfTag = "np_two_column_shelf"
  * from the phone's expanded page — its header (the back arrow, the docked cover, Playing from), the
  * button-group tabs (About and Note only: the lyrics stay on the right), the page, the hero title,
  * and the page's action row (Ask, or the write bar, with Share) at the foot. [pageContent] and
- * [actions] are the same page and row the phone shows; [actionsHeight] the row's animated height.
+ * [actions] are the same page and bar the phone shows; [actionsHeight] the row's animated height;
+ * [writing] the write bar is an open card, not its resting pill.
  */
 @Composable
 private fun TwoColumnLeftPage(
@@ -4573,7 +4583,10 @@ private fun TwoColumnLeftPage(
     artistRoute: NowPlayingRouteInteraction?,
     actionsHeight: Dp,
     pageContent: @Composable (NowPlayingDetailPage) -> Unit,
-    actions: @Composable (NowPlayingDetailPage) -> Unit,
+    share: (NowPlayingDetailPage) -> PageShare,
+    showsShare: (NowPlayingDetailPage) -> Boolean,
+    writing: Boolean,
+    actions: @Composable (NowPlayingDetailPage, Modifier) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val metrics = rememberStageColumnMetrics(width = DualPaneStackWidth, controlSize = YoinTokens.NowPlaying.CONTROL_SIZE.dp)
@@ -4637,29 +4650,41 @@ private fun TwoColumnLeftPage(
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            // The row changes with the page over it, on the same fade.
-            AnimatedContent(
-                targetState = page,
-                transitionSpec = {
-                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                        YoinMotion.fadeOut(role = YoinMotionRole.Standard) using null
-                },
-                label = "twoColumnLeftActions",
-                modifier = Modifier.fillMaxSize(),
-            ) { tab ->
-                val leaving = tab != page
-                val focusManager = LocalFocusManager.current
-                var focused by remember { mutableStateOf(false) }
-                // Only its own focus: the row coming in may have taken the keyboard already.
-                LaunchedEffect(leaving) { if (leaving && focused) focusManager.clearFocus() }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .onFocusChanged { focused = it.hasFocus }
-                        .then(if (leaving) Modifier.retreatInput { 1f } else Modifier),
-                    contentAlignment = Alignment.BottomStart,
-                ) {
-                    actions(tab)
+            // One pill for both pages: its colour goes from one to the other under them, and only what stands on
+            // it goes and comes. Share stays where it is.
+            PageActionRow(share = share(page), showShare = showsShare(page), modifier = Modifier.fillMaxSize()) { lead ->
+                val turn = updateTransition(page, label = "twoColumnLeftActions")
+                // A colour alone, in the time the words take.
+                val toNote by turn.animateFloat({ YoinMotion.fillInPlaceSpec() }, label = "twoColumnLeftPlate") { tab ->
+                    if (tab == NowPlayingDetailPage.Note) 1f else 0f
+                }
+                val scheme = MaterialTheme.colorScheme
+                turn.AnimatedContent(
+                    transitionSpec = { YoinMotion.outThenIn(YoinMotion.FILL_IN_PLACE_MS) },
+                    modifier = lead.drawBehind {
+                        if (writing || !turn.isRunning) return@drawBehind
+                        // As tall as what stands on it: an open Ask card fills the row as it comes down, the bars at
+                        // rest leave their gap above.
+                        val rest = AskBarRestHeight.toPx()
+                        val gap = NoteWriteBarDefaults.TopGap.toPx()
+                        val ask = minOf(AskBarFocusedHeight.toPx(), size.height, 2f * (size.height - gap) - rest)
+                        val height = (ask + (size.height - gap - ask) * toNote).coerceIn(0f, size.height)
+                        drawRoundRect(
+                            color = lerp(scheme.tertiaryContainer, scheme.primary, toNote),
+                            topLeft = Offset(0f, size.height - height),
+                            size = Size(size.width, height),
+                            cornerRadius = CornerRadius(minOf(rest, height) / 2f),
+                        )
+                    },
+                ) { tab ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(if (tab != page) Modifier.retreatInput { 1f } else Modifier),
+                        contentAlignment = Alignment.BottomStart,
+                    ) {
+                        actions(tab, Modifier.fillMaxSize())
+                    }
                 }
             }
         }
