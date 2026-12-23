@@ -181,6 +181,57 @@ void main() {
     });
   });
 
+  // Android YoinRepositoryLyricsCacheTest's restoreOriginalLyrics.
+  group('restoreOriginalLyrics', () {
+    test('should_matchAgainAndForgetThePick_when_theServiceHasNoLyricsOfItsOwn', () async {
+      final qq = _Provider('qq', lrc: '[00:01.00]from qq');
+      final r = repo([qq]);
+      await r.applyLyrics(track(), '[00:01.00]mine');
+      expect((await r.getLoadedLyrics(track(), _Source.apple()))?.userChosen, isTrue);
+      final told = <String>[];
+      r.addReplacedListener(told.add);
+
+      final original = await r.restoreOriginalLyrics(track(), _Source.apple());
+
+      expect(original.sheet.rows.single.text, 'from qq');
+      expect(original.userChosen, isFalse);
+      expect((await cache.get(track().id.toString()))?.userChosen, isFalse, reason: 'an automatic row, for 30 days');
+      expect(told, [track().id.toString()]);
+      expect((await r.getLoadedLyrics(track(), _Source.apple()))?.providerName, 'qq');
+      expect(qq.searches, hasLength(1), reason: 'the row answers the next load');
+    });
+
+    test('should_dropTheRow_when_theServerHasLyrics', () async {
+      final r = repo([]);
+      final song = track(provider: MediaId.providerSubsonic);
+      await r.applyLyrics(song, '[00:01.00]mine');
+      final source = _Source.subsonic(lyrics: SyncedLyrics([LyricLine(0, 'server')]));
+      expect((await r.restoreOriginalLyrics(song, source)).providerName, LyricsRepository.subsonicProvider);
+      expect(await cache.get(song.id.toString()), isNull);
+      expect((await r.getLoadedLyrics(song, source))?.sheet.rows.single.text, 'server');
+    });
+
+    test('should_keepThePick_when_nothingIsFound', () async {
+      final r = repo([_Provider('qq')]);
+      final server = track(provider: MediaId.providerSubsonic);
+      await r.applyLyrics(track(), '[00:01.00]mine');
+      await r.applyLyrics(server, '[00:01.00]mine');
+      await expectLater(r.restoreOriginalLyrics(track(), _Source.apple()), throwsA(isA<NoOriginalLyrics>()));
+      await expectLater(r.restoreOriginalLyrics(server, _Source.subsonic()), throwsA(isA<NoOriginalLyrics>()));
+      expect((await cache.get(track().id.toString()))?.userChosen, isTrue);
+      expect((await cache.get(server.id.toString()))?.userChosen, isTrue);
+    });
+
+    test('should_keepThePick_when_theServerFails', () async {
+      final r = repo([]);
+      final song = track(provider: MediaId.providerSubsonic);
+      await r.applyLyrics(song, '[00:01.00]mine');
+      final offline = _Source.subsonic(failure: StateError('offline'));
+      await expectLater(r.restoreOriginalLyrics(song, offline), throwsStateError);
+      expect((await cache.get(song.id.toString()))?.userChosen, isTrue);
+    });
+  });
+
   group('translateLyrics', () {
     LyricSheet sheetOf(String lrc) => lyricSheetOf(LrcParser.parse(lrc));
 

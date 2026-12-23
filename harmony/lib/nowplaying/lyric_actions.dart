@@ -190,11 +190,14 @@ class LyricActions extends ChangeNotifier {
     final sheets = _sheets;
     if (sheets == null) return;
     final song = content.songKey;
+    // As the search opens, like Android: what is applied from it closes it.
+    final picked = ref.read(nowPlayingViewModelProvider.notifier).showsPickedLyrics;
     showLyricsSearch(
       sheets,
       wrap: (child) => _whileSong(song, child),
       from: from,
       initialQuery: query,
+      onRestoreOriginal: picked ? () => _restoreOriginal(song, strings) : null,
       onApply: (hit) async {
         // Its lyrics took their time and the song moved on.
         if (!mounted() || !_plays(song)) return false;
@@ -210,6 +213,23 @@ class LyricActions extends ChangeNotifier {
         return applied;
       },
     );
+  }
+
+  /// "Use automatic lyrics"; null once they are back, else what the search says.
+  Future<String?> _restoreOriginal(String song, NowPlayingStrings strings) async {
+    if (!mounted() || !_plays(song)) return strings.msgCouldntApply;
+    var outcome = LyricsRestoreOutcome.failed;
+    await _run(() async => outcome = await ref.read(nowPlayingViewModelProvider.notifier).restoreOriginalLyrics());
+    final error = switch (outcome) {
+      LyricsRestoreOutcome.restored => null,
+      LyricsRestoreOutcome.noneFound => strings.lyricsNoneFound,
+      LyricsRestoreOutcome.failed || LyricsRestoreOutcome.songChanged => strings.msgCouldntApply,
+    };
+    // The next song is on: nothing of this one is said over it.
+    if (!mounted() || outcome == LyricsRestoreOutcome.songChanged) return error;
+    if (error == null) onReveal?.call();
+    _say(error ?? strings.msgLyricsOriginalRestored);
+    return error;
   }
 
   Future<void> openEditor(NowPlayingContent? content, LyricSheet sheet) async {

@@ -296,6 +296,32 @@ void main() {
     });
   });
 
+  for (final focus in [false, true]) {
+    testWidgets('should_bringTheServersLyricsBack_when_automaticAskedForIn${focus ? 'Focus' : 'Panel'}', (tester) async {
+      final provider = _SlowProvider()..gate.complete();
+      final app = await _pump(tester, lyrics: _lines(6), focus: focus, providers: [provider]);
+      await _tap(tester, find.byKey(_search));
+      await desktopFrames(tester, 20);
+      // Nothing was picked for this song: these are the automatic ones already.
+      expect(find.text('Use automatic lyrics'), findsNothing);
+      await _tap(tester, find.text('Found song'));
+      await desktopFrames(tester, 40);
+      expect(find.byType(LyricsSearchSurface), findsNothing);
+      expect(find.text('found line'), findsWidgets);
+      expect(find.text('line 1'), findsNothing);
+
+      await _tap(tester, find.byKey(_search));
+      await desktopFrames(tester, 20);
+      await _tap(tester, find.text('Use automatic lyrics'));
+      await desktopFrames(tester, 40);
+      expect(find.byType(LyricsSearchSurface), findsNothing);
+      expect(find.text('Automatic lyrics are back'), findsOneWidget);
+      expect(find.text('line 1'), findsWidgets);
+      expect(find.text('found line'), findsNothing);
+      await finishDesktopApp(tester, app);
+    });
+  }
+
   group('Translate', () {
     for (final focus in [false, true]) {
       final where = focus ? 'Focus' : 'Panel';

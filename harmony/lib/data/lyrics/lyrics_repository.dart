@@ -24,11 +24,19 @@ import 'lyrics_translation.dart';
 /// [LyricsCachePolicy.manualProvider] or `subsonic`.
 @immutable
 final class LoadedLyrics {
-  const LoadedLyrics({required this.sheet, this.providerName, this.providerSongId});
+  const LoadedLyrics({required this.sheet, this.providerName, this.providerSongId, this.userChosen = false});
 
   final LyricSheet sheet;
   final String? providerName;
   final String? providerSongId;
+
+  /// The user's own pick ([LyricsCachePolicy.isUserChosen]), so there are automatic lyrics to go back to.
+  final bool userChosen;
+}
+
+/// [LyricsRepository.restoreOriginalLyrics] found no lyrics to go back to.
+final class NoOriginalLyrics implements Exception {
+  const NoOriginalLyrics();
 }
 
 /// The whole set — lyrics AND their translation — from a later source that
@@ -116,7 +124,7 @@ class LyricsRepository {
   final Map<String, Future<LoadedLyrics?>> _inFlightLoads = {};
 
   /// Emits a song key (`MediaId.toString()`) when user-chosen lyrics are saved
-  /// via [applyLyrics] or [applySwitch].
+  /// via [applyLyrics] or [applySwitch], or dropped by [restoreOriginalLyrics].
   Stream<String> get changes => _changes.stream;
 
   void dispose() {
@@ -171,16 +179,43 @@ class LyricsRepository {
       }
       return _loaded(cached);
     }
-    if (source.provider == MediaId.providerSubsonic) {
-      if (!source.capabilities.contains(Capability.lyrics)) return null;
-      // A server or network failure is thrown, as on Android: the up-next
-      // prefetch retries it instead of keeping "no lyrics" for the song.
-      final lyrics = await source.metadata.getLyrics(track);
-      if (lyrics == null) return null;
-      return LoadedLyrics(sheet: lyricSheetOf(lyrics), providerName: subsonicProvider, providerSongId: track.id.rawId);
-    }
+    if (source.provider == MediaId.providerSubsonic) return _serverLyrics(track, source);
     if (cached != null && LyricsCachePolicy.isUsable(cached, now)) return _loaded(cached);
+    return _matchLyrics(track, source, replacesPick: false);
+  }
 
+  /// Drops the user's pick for [track] and goes back to the lyrics it gets on its own: the server's for Subsonic,
+  /// a fresh automatic match elsewhere. Those are looked up first, so the pick stays when there are none
+  /// ([NoOriginalLyrics]) or the lookup fails (thrown).
+  Future<LoadedLyrics> restoreOriginalLyrics(Track track, MusicSource source) async {
+    final key = track.id.toString();
+    if (source.provider == MediaId.providerSubsonic) {
+      final original = await _serverLyrics(track, source);
+      if (original == null || original.sheet.isEmpty) throw const NoOriginalLyrics();
+      final cache = _cache;
+      final row = await cache?.get(key, now: _clock());
+      if (cache != null && row != null) await cache.deleteIfUnchanged(key, row.cachedAt);
+      _notifyChanged(key);
+      return original;
+    }
+    final original = await _matchLyrics(track, source, replacesPick: true);
+    if (original == null) throw const NoOriginalLyrics();
+    _notifyChanged(key);
+    return original;
+  }
+
+  /// A server or network failure is thrown, as on Android: the up-next prefetch retries it instead of keeping
+  /// "no lyrics" for the song.
+  Future<LoadedLyrics?> _serverLyrics(Track track, MusicSource source) async {
+    if (!source.capabilities.contains(Capability.lyrics)) return null;
+    final lyrics = await source.metadata.getLyrics(track);
+    if (lyrics == null) return null;
+    return LoadedLyrics(sheet: lyricSheetOf(lyrics), providerName: subsonicProvider, providerSongId: track.id.rawId);
+  }
+
+  /// The automatic match, stored as the song's automatic row; over the user's pick only when [replacesPick].
+  Future<LoadedLyrics?> _matchLyrics(Track track, MusicSource source, {required bool replacesPick}) async {
+    final key = track.id.toString();
     final t = track.title?.trim() ?? '';
     final a = track.artist?.trim() ?? '';
     if (t.isEmpty || a.isEmpty) return null;
@@ -191,8 +226,10 @@ class LyricsRepository {
     if (hit == null) return null;
     // The chain takes seconds: a pick the user applied meanwhile (search,
     // editor) stays theirs — never overwritten by the automatic row.
-    final latest = await _readCache(key);
-    if (latest != null && latest.userChosen) return _loaded(latest);
+    if (!replacesPick) {
+      final latest = await _readCache(key);
+      if (latest != null && latest.userChosen) return _loaded(latest);
+    }
     await _write(key, hit.providerName, hit.providerSongId, hit.lrc, userChosen: false);
     return LoadedLyrics(
       sheet: lyricSheetOf(LrcParser.parse(hit.lrc)),
@@ -246,7 +283,12 @@ class LyricsRepository {
     final key = track.id.toString();
     await _write(key, provider, songId, trimmed, userChosen: true);
     _notifyChanged(key);
-    return LoadedLyrics(sheet: lyricSheetOf(LrcParser.parse(trimmed)), providerName: provider, providerSongId: songId);
+    return LoadedLyrics(
+      sheet: lyricSheetOf(LrcParser.parse(trimmed)),
+      providerName: provider,
+      providerSongId: songId,
+      userChosen: true,
+    );
   }
 
   /// The user took the switch: this set is theirs and won't be swapped back by the fallback after 30 days.
@@ -559,6 +601,7 @@ class LyricsRepository {
     sheet: lyricSheetOf(LrcParser.parse(entry.lrc)),
     providerName: entry.lyricsProvider,
     providerSongId: entry.providerSongId,
+    userChosen: entry.userChosen,
   );
 }
 
