@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The ground under the title, the artist and the About facts: dark type never sinks into a cover's dark foot. */
+/** The ground under the title, the artist and the About facts: dark type never sinks into a dark foot, nor light type into a bright one. */
 class FocusTextGroundTest {
 
     private val black = doubleArrayOf(.025, .035, .055)
@@ -15,10 +15,17 @@ class FocusTextGroundTest {
     private fun mix(a: Rgb, b: Rgb, t: Double) = DoubleArray(3) { a[it] + (b[it] - a[it]) * t }
 
     /** The shader's textGround at the middle of the type (its reach at 1), on [under]. */
-    private fun carried(under: Rgb, paper: Rgb, ink: Rgb): Rgb {
-        val need = focusTextNeed(ink)
-        val ground = focusPaperLit(paper, need * 1.4)
+    private fun carried(under: Rgb, paper: Rgb, ink: Rgb, dark: Boolean = false): Rgb {
+        val need = focusTextNeed(ink, dark)
+        val ground = focusTextPaper(paper, need, dark)
         fun lum(c: Rgb) = .2126 * c[0] * c[0] + .7152 * c[1] * c[1] + .0722 * c[2] * c[2]
+        if (dark) {
+            val low = focusGroundLum(need) * .7
+            if (lum(under) <= low) return under
+            val aim = focusGroundLum(need) * (1 - .3 * Math.pow(low / lum(under), 2.33))
+            val d = ((lum(under) - aim) / maxOf(lum(under) - lum(ground), .001)).coerceIn(0.0, 1.0)
+            return DoubleArray(3) { Math.sqrt(under[it] * under[it] * (1 - d) + ground[it] * ground[it] * d) }
+        }
         val top = focusGroundLum(need) * 1.3
         if (lum(under) >= top) return under
         val want = focusGroundLum(need) * (1 + .3 * Math.pow(lum(under) / top, 4.33))
@@ -37,6 +44,36 @@ class FocusTextGroundTest {
                 val contrast = (relativeLuminance(under) + .05) / (relativeLuminance(ink) + .05)
                 assertTrue("paper ${paper.toList()}, foot ${foot.toList()}: $contrast", contrast >= 4.5)
             }
+        }
+    }
+
+    @Test
+    fun should_carryTheFaintestLightType_onAnyDarkPaperAndAnyFoot() {
+        val steps = 0..255 step 51
+        val feet = steps.flatMap { r -> steps.flatMap { g -> steps.map { b -> doubleArrayOf(r / 255.0, g / 255.0, b / 255.0) } } }
+        // the dim ink of light type (FocusInkPalette), warm and cool
+        for (ink in listOf(doubleArrayOf(.84, .82, .79), doubleArrayOf(.79, .82, .87))) {
+            for (paper in feet.filter { relativeLuminance(it) < .18 }) {
+                for (foot in feet) {
+                    val under = carried(foot, paper, ink, dark = true)
+                    val contrast = (relativeLuminance(ink) + .05) / (relativeLuminance(under) + .05)
+                    assertTrue("paper ${paper.toList()}, foot ${foot.toList()}: $contrast", contrast >= 4.5)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun should_leaveADarkGroundAlone_andKeepItsShading_underLightType() {
+        val paper = doubleArrayOf(.12, .16, .34)
+        val ink = doubleArrayOf(.84, .82, .79)
+        val navy = doubleArrayOf(.10, .12, .24)
+        assertArrayEquals(navy, carried(navy, paper, ink, dark = true), 1e-6)
+        var last = 0.0
+        for (k in 0..100) {
+            val l = relativeLuminance(carried(doubleArrayOf(k / 100.0, k / 100.0, k / 100.0), paper, ink, dark = true))
+            assertTrue("grey $k: $last to $l", l >= last - 0.004)
+            last = l
         }
     }
 
