@@ -76,20 +76,20 @@ class LibraryPinUiTest {
         layout = LibraryLayout.List
         show(LibraryTab.Artists)
         rule.runOnIdle { runBlocking { grid.scrollToItem(21) } }
-        assertEquals("artist:subsonic:Artist 30", grid.layoutInfo.visibleItemsInfo.first().key)
+        assertEquals("artist:subsonic:Artist 30", firstShown())
 
         pins = LibraryPins(listOf("artist:subsonic:Artist 30"))
         rule.waitForIdle()
         // It went to the top; the page didn't follow.
         assertEquals(21, grid.firstVisibleItemIndex)
-        assertEquals("artist:subsonic:Artist 29", grid.layoutInfo.visibleItemsInfo.first().key)
+        assertEquals("artist:subsonic:Artist 29", firstShown())
 
         rule.runOnIdle { runBlocking { grid.scrollToItem(1) } }
-        assertEquals("artist:subsonic:Artist 30", grid.layoutInfo.visibleItemsInfo.first().key)
+        assertEquals("artist:subsonic:Artist 30", firstShown())
         pins = LibraryPins.None
         rule.waitForIdle()
         assertEquals(1, grid.firstVisibleItemIndex)
-        assertEquals("artist:subsonic:Artist 10", grid.layoutInfo.visibleItemsInfo.first().key)
+        assertEquals("artist:subsonic:Artist 10", firstShown())
     }
 
     @Test
@@ -108,6 +108,10 @@ class LibraryPinUiTest {
         assertEquals(emptyList<String>(), store.pins("p").keys)
         assertEquals("Pin to top", libraryPinRow(store, "p", "album:1", "Pin to top", "Unpin").row.label)
     }
+
+    /** The item the list holds its place by; one still in the top padding comes before it in visibleItemsInfo. */
+    private fun firstShown(): Any? =
+        grid.layoutInfo.visibleItemsInfo.first { it.index == grid.firstVisibleItemIndex }.key
 
     private fun cell(name: String): SemanticsNodeInteraction = rule.onNode(hasText(name) and hasClickAction())
 

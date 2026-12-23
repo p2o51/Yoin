@@ -177,7 +177,10 @@ internal fun LibraryCollection(
     KeepEachViewsPlace(gridState = gridState, tab = tab, cells = model.cells)
     KeepPlaceAsPinsMove(
         pins = state.pins,
-        firstShownKey = { gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.key },
+        // Not the first of visibleItemsInfo: a row still in the top padding is listed before the one the place hangs on.
+        firstShownKey = {
+            gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == gridState.firstVisibleItemIndex }?.key
+        },
         holdPlace = {
             gridState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
         },

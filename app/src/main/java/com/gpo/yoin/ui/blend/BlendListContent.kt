@@ -270,7 +270,9 @@ private fun BlendListBody(
     KeepPlaceAsPinsMove(
         pins = pins,
         firstShownKey = {
-            listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key?.let { LibraryPinKey.blend(it.toString()) }
+            listState.layoutInfo.visibleItemsInfo
+                .firstOrNull { it.index == listState.firstVisibleItemIndex }
+                ?.key?.let { LibraryPinKey.blend(it.toString()) }
         },
         holdPlace = {
             listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
