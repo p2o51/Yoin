@@ -114,6 +114,7 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
   void initState() {
     super.initState();
     _backOrder.bindNowPlaying(
+      by: this,
       open: () => _controller.expanded,
       isPanel: () => _controller.panelOpen,
       sheetOpen: () => _controller.innerSheetOpen?.call() ?? false,
@@ -142,7 +143,7 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
 
   @override
   void dispose() {
-    _backOrder.unbindNowPlaying();
+    _backOrder.unbindNowPlaying(this);
     _lifecycle?.dispose();
     _scrollHide.fraction.removeListener(_syncSeamBarVisibility);
     _memoriesReveal.barHide.removeListener(_syncSeamBarVisibility);

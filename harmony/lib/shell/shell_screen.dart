@@ -103,6 +103,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
     DetailPaneController.active = _pane;
     _pane.addListener(_syncPaneBack);
     _backOrder.bindShell(
+      by: this,
       homeSelected: () => ref.read(shellSectionProvider) == YoinSection.home,
       memoriesOpen: () => _memories.ownsBack,
       detailColumnOpen: () => _pane.hasEntries,
@@ -162,7 +163,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
   @override
   void dispose() {
     _coverAnimation?.removeStatusListener(_onCoverStatus);
-    _backOrder.unbindShell();
+    _backOrder.unbindShell(this);
     _pane.onPageShown = null;
     _pane.removeListener(_syncPaneBack);
     _paneBack.dispose();

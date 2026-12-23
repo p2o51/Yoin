@@ -155,7 +155,7 @@ final class SystemTitleBarHost implements WindowCaptionHost {
 }
 
 /// Wraps the app: pads the top by the caption and lays the drag handle over it.
-/// On phones (no caption) it passes [child] through untouched.
+/// On phones (no caption) it adds neither.
 class YoinWindowCaption extends StatefulWidget {
   const YoinWindowCaption({super.key, this.host = const ChannelWindowCaptionHost(), required this.child});
 
@@ -203,32 +203,39 @@ class _YoinWindowCaptionState extends State<YoinWindowCaption> {
       appOwnsStrip: _appOwnsStrip,
       child: widget.child,
     );
-    if (!caption.active || caption.height <= 0) return scoped;
+    final shown = caption.active && caption.height > 0;
     final media = MediaQuery.of(context);
     double top(double v) => v > caption.height ? v : caption.height;
+    // One tree whether there is a caption or not: it is read after the first frame, and it goes and comes with full
+    // screen. A tree that changed shape there rebuilt the whole app below (Now Playing closed, the bar and the
+    // Library panel started over).
     return Stack(
       textDirection: TextDirection.ltr,
+      fit: StackFit.passthrough,
       children: [
         MediaQuery(
-          data: media.copyWith(
-            padding: media.padding.copyWith(top: top(media.padding.top)),
-            viewPadding: media.viewPadding.copyWith(top: top(media.viewPadding.top)),
-          ),
+          data: shown
+              ? media.copyWith(
+                  padding: media.padding.copyWith(top: top(media.padding.top)),
+                  viewPadding: media.viewPadding.copyWith(top: top(media.viewPadding.top)),
+                )
+              : media,
           child: scoped,
         ),
         // The drag handle: the strip left of the system buttons (unless the app's own title row is there).
-        ValueListenableBuilder<bool>(
-          valueListenable: _appOwnsStrip,
-          builder: (context, owned, _) => owned
-              ? const SizedBox.shrink()
-              : Positioned(
-                  left: 0,
-                  top: 0,
-                  right: caption.buttonsRight + caption.buttonsWidth + 8,
-                  height: caption.height,
-                  child: WindowCaptionDragArea(host: widget.host),
-                ),
-        ),
+        if (shown)
+          ValueListenableBuilder<bool>(
+            valueListenable: _appOwnsStrip,
+            builder: (context, owned, _) => owned
+                ? const SizedBox.shrink()
+                : Positioned(
+                    left: 0,
+                    top: 0,
+                    right: caption.buttonsRight + caption.buttonsWidth + 8,
+                    height: caption.height,
+                    child: WindowCaptionDragArea(host: widget.host),
+                  ),
+          ),
       ],
     );
   }

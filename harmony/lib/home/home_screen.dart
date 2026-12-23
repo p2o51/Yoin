@@ -280,7 +280,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
     _drag.resizeActive = () => _rows.dragging || _grid.dragging;
     _edit.animation.addListener(_onEditProgress);
     _editController.deferExit = _deferExit;
-    _backOrder.bindHomeEdit(() => ref.read(homeEditProvider).editing);
+    _backOrder.bindHomeEdit(() => ref.read(homeEditProvider).editing, by: this);
     _trayScroll.animation.addListener(_onTrayScroll);
     _lifecycle = AppLifecycleListener(
       onHide: () {
@@ -315,7 +315,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
     _frameBlend.dispose();
     _lifecycle?.dispose();
     _edit.dispose();
-    _backOrder.unbindHomeEdit();
+    _backOrder.unbindHomeEdit(this);
     _editBack.dispose();
     _wiggle.dispose();
     _trayScroll.dispose();
