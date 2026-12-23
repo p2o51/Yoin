@@ -49,3 +49,6 @@ button { font: inherit; color: inherit; }
 .cv > svg, .cv > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .cv > img { object-fit: cover; }
 .tall .screen { position: relative; }
+/* names that scroll (longNames in proto.js) */
+.device[data-names~="scroll"] :is(.lt, .ls, .jc, .ra-tile, .shelf-card, .bb-pt) .ell { text-overflow: clip; mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent); }
+.device[data-names~="bar-hard"] .bb-pt .ell { mask-image: none; }

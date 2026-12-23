@@ -39,6 +39,13 @@ object YoinOnDeviceAi {
     fun greetingInstructions(hasAnyCue: Boolean, localeTag: String): String =
         HomeGreetingPrompt.systemInstruction(hasAnyCue, localeTag)
 
+    /** [greetingInstructions] for [cues], which may be the next day's ([nextDayCues]). */
+    fun greetingInstructionsFor(cues: HomeGreetingPrompt.SlotCues, localeTag: String): String =
+        HomeGreetingPrompt.systemInstruction(cues.hasAny(), localeTag, cues.nextDay)
+
+    /** [cues] for lines that show the day after they are written. */
+    fun nextDayCues(cues: HomeGreetingPrompt.SlotCues): HomeGreetingPrompt.SlotCues = cues.forNextDay()
+
     /** The input paired with [greetingInstructions]. */
     fun greetingUserPrompt(
         cues: HomeGreetingPrompt.SlotCues,
@@ -79,6 +86,34 @@ object YoinOnDeviceAi {
         cues: HomeGreetingPrompt.SlotCues,
         avoidRecent: List<String>,
     ): DailyHomeGreetings? = HomeGreetingPrompt.parse(answer, day, localeTag, profileId, cues, avoidRecent)
+
+    /** How many of the raw lines pass the checks of [validateGreetings], for the diagnostics log. */
+    fun passedGreetings(
+        morning: String?,
+        afternoon: String?,
+        evening: String?,
+        localeTag: String,
+        cues: HomeGreetingPrompt.SlotCues,
+        avoidRecent: List<String>,
+    ): Int = HomeGreetingPrompt.passed(listOf(morning, afternoon, evening), localeTag, cues, avoidRecent)
+
+    /** [passedGreetings] for a plain-text answer. */
+    fun passedInAnswer(
+        answer: String,
+        localeTag: String,
+        cues: HomeGreetingPrompt.SlotCues,
+        avoidRecent: List<String>,
+    ): Int = HomeGreetingPrompt.passed(HomeGreetingPrompt.slotsIn(answer), localeTag, cues, avoidRecent)
+
+    fun greetingIdleReason(
+        cached: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        currentSlot: HomeGreetingSlot,
+    ): String = HomeGreetingSchedule.idleReason(cached, today, lang, currentSlot)
+
+    fun greetingTraceLine(outcome: String, slot: HomeGreetingSlot, provider: String?, passed: Int?): String =
+        HomeGreetingSchedule.traceLine(outcome, slot, provider, passed)
 
     fun greetings(
         day: Long,
@@ -130,8 +165,63 @@ object YoinOnDeviceAi {
         lastAttempt: String?,
     ): Boolean = HomeGreetingSchedule.shouldGenerate(cached, today, lang, currentSlot, cuesFingerprint, lastAttempt)
 
+    /** [needsGeneration] with the retries for a missing line ([misses]: the stored [missesAfter]). */
+    fun needsAsk(
+        cached: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        currentSlot: HomeGreetingSlot,
+        lastAttempt: String?,
+        misses: String?,
+    ): Boolean = HomeGreetingSchedule.needsAsk(cached, today, lang, currentSlot, lastAttempt, misses)
+
+    /** [shouldGenerate] with the retries for a missing line. */
+    fun shouldAsk(
+        cached: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        currentSlot: HomeGreetingSlot,
+        cuesFingerprint: String,
+        lastAttempt: String?,
+        misses: String?,
+    ): Boolean =
+        HomeGreetingSchedule.shouldAsk(cached, today, lang, currentSlot, cuesFingerprint, lastAttempt, misses)
+
+    fun missesAfter(
+        misses: String?,
+        stored: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        currentSlot: HomeGreetingSlot,
+    ): String? = HomeGreetingSchedule.missesAfter(misses, stored, today, lang, currentSlot)
+
     fun todays(cached: DailyHomeGreetings?, today: Long, lang: String): DailyHomeGreetings? =
         HomeGreetingSchedule.todays(cached, today, lang)
+
+    /** The day an evening visit writes ahead for, null at any other hour. */
+    fun nextDayAt(today: Long, hour: Int): Long? = HomeGreetingSchedule.nextDayAt(today, hour)
+
+    /** The set the account holds for [day]: its own row, else the one written the evening before. */
+    fun setFor(cached: DailyHomeGreetings?, ahead: DailyHomeGreetings?, day: Long, lang: String): DailyHomeGreetings? =
+        HomeGreetingSchedule.setFor(cached, ahead, day, lang)
+
+    /** Why the next day's lines are not asked for this evening, null to ask. */
+    fun nextDaySkip(
+        cached: DailyHomeGreetings?,
+        ahead: DailyHomeGreetings?,
+        today: Long,
+        lang: String,
+        misses: String?,
+        nextTries: String?,
+    ): String? = HomeGreetingSchedule.nextDaySkip(cached, ahead, today, lang, misses, nextTries)
+
+    fun missesAfterNextDay(misses: String?, today: Long, lang: String): String =
+        HomeGreetingSchedule.missesAfterNextDay(misses, today, lang)
+
+    fun nextTriesAfter(nextTries: String?, nextDay: Long, lang: String): String =
+        HomeGreetingSchedule.nextTriesAfter(nextTries, nextDay, lang)
+
+    fun nextDayAvoid(raw: String, today: Long): List<String> = HomeGreetingSchedule.nextDayAvoid(raw, today)
 
     fun merged(
         existing: DailyHomeGreetings?,
@@ -150,6 +240,8 @@ object YoinOnDeviceAi {
 
     fun cueAlbum(artist: String, album: String, lastPlayedAt: Long): HomeGreetingSchedule.CueAlbum =
         HomeGreetingSchedule.CueAlbum(artist, album, lastPlayedAt)
+
+    fun cueAlbumName(album: String, provider: String): String = HomeGreetingSchedule.cueAlbumName(album, provider)
 
     fun pickCues(
         recent: List<HomeGreetingSchedule.CuePlay>,

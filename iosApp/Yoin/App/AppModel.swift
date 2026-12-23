@@ -821,7 +821,8 @@ final class AppModel {
         guard store.isReal else { return MockLibrary.shared.playlist(id) }
         if let loaded = store.playlist(id) { return loaded }
         let row = store.playlistSummary(id)
-        let palette = row?.palette ?? store.placeholderPalette(coverId: id)
+        // Not its id's cover: an empty Subsonic playlist answers that with a stock picture (its letter cover follows).
+        let palette = row?.palette ?? store.placeholderPalette(coverId: nil)
         return PlaylistInfo(id: MediaId(provider: store.provider, rawId: id),
                             title: row?.title ?? "", owner: "", isPublic: nil, description: nil,
                             palette: palette, entries: [])

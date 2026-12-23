@@ -14,11 +14,14 @@ import kotlin.math.sqrt
  * units, the box [TideCode.MARK_SIZE] square).
  */
 internal object TideMarkTemplate {
-    /** The window the search correlates: the drawing plus a little paper all round. */
-    const val WIN_X0 = -4.0
-    const val WIN_X1 = 48.0
-    const val WIN_Y0 = 1.0
-    const val WIN_Y1 = 43.0
+    /**
+     * The window the search correlates: the drawing plus a little paper all round. On the right it stops just short of
+     * the first dots' edge (56.4): with dots inside, a large clean code's own mark scored below single dots.
+     */
+    const val WIN_X0 = -4.8
+    const val WIN_X1 = TideCode.MARK_SIZE + 3.4
+    const val WIN_Y0 = 1.2
+    const val WIN_Y1 = TideCode.MARK_SIZE - WIN_Y0
     const val WIN_W = WIN_X1 - WIN_X0
     const val WIN_H = WIN_Y1 - WIN_Y0
 

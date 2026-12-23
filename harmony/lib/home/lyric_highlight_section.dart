@@ -379,7 +379,12 @@ class LyricHighlightCard extends ConsumerWidget {
                   // The song beside its cover, title over artist (owner 2026-11-08).
                   Row(
                     children: [
-                      BackdropCover(cover: cover, kind: HomeCardKind.song, size: HomeLyricCardTokens.art),
+                      BackdropCover(
+                        cover: cover,
+                        kind: HomeCardKind.song,
+                        size: HomeLyricCardTokens.art,
+                        songId: card.songId,
+                      ),
                       const SizedBox(width: HomeLyricCardTokens.headGap),
                       Expanded(
                         child: Column(

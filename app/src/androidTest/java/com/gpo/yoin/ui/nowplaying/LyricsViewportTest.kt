@@ -55,7 +55,7 @@ class LyricsViewportTest {
                 }
             }
             Box(Modifier.width(300.dp).height(visibleHeight.dp)) {
-                Box(Modifier.lyricsViewport(growth, focusFraction)) {
+                Box(Modifier.lyricsViewport({ growth }, focusFraction)) {
                     Layout(
                         content = {
                             Box(Modifier.onGloballyPositioned { markerY = it.positionInRoot().y })

@@ -58,6 +58,10 @@ struct RootView: View {
         .environment(model)
         .environment(\.glassFlavor, model.glassFlavor)
         .tint(model.accent)
+        // What a playlist with no artwork is drawn in (Theme/LetterCover.swift).
+        .onChange(of: model.accent, initial: true) { _, accent in
+            withAnimation(Yoin.effects) { LetterTheme.shared.set(seed: accent) }
+        }
         // No .fontDesign here: on iOS 27 a design in the environment replaces a
         // custom font with the system face of that design, so every Google Sans
         // Flex text in the app drew in SF on the iPhone (the iOS 26 simulator

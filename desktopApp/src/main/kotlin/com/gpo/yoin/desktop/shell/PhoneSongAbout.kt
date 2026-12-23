@@ -6,16 +6,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -24,23 +28,29 @@ import com.gpo.yoin.desktop.data.SongAboutKey
 import com.gpo.yoin.desktop.data.SongAboutRecord
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.data.forSong
+import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.about_composer
+import com.gpo.yoin.desktop.res.about_genius
 import com.gpo.yoin.desktop.res.about_lyricist
 import com.gpo.yoin.desktop.res.about_producer
 import com.gpo.yoin.desktop.res.share_about_creation_location
 import com.gpo.yoin.desktop.res.share_about_creation_time
 import com.gpo.yoin.desktop.share.shareBold
+import com.gpo.yoin.shared.nowplaying.YoinGeniusLink
 import com.gpo.yoin.shared.share.YoinShareCards
+import com.gpo.yoin.symbols.YoinSymbols
 import org.jetbrains.compose.resources.stringResource
 
 object PhoneSongAboutTags {
     const val SECTION = "about.phone"
+    const val GENIUS = "about.phone.genius"
 }
 
 /**
  * The phone's About for [item] under its receipt (cloud sync's `song_about`, read only): the AI's credits it found,
- * its review, the questions asked and their answers, and your own entries. Nothing when the phone wrote none.
+ * its review (ending in the song's 「Genius ↗」, YOI-154), the questions asked and their answers, and your own entries.
+ * Nothing when the phone wrote none.
  */
 @Composable
 fun PhoneSongAbout(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
@@ -73,8 +83,33 @@ fun PhoneSongAbout(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier)
                 Text(shareBold(r.answerText.trim()), style = MaterialTheme.typography.bodySmall, color = c.onSurface, modifier = Modifier.weight(1f))
             }
         }
-        review?.let { Entry("", it) }
+        review?.let { r ->
+            val genius = remember(t.title, t.artist) { YoinGeniusLink.searchUrl(t.title, t.artist) }
+            Column {
+                Entry("", r)
+                if (genius != null) GeniusLink { app.openWebPage(genius) }
+            }
+        }
         asks.forEach { Entry(it.titleText?.takeIf(String::isNotBlank) ?: it.promptText.orEmpty(), it) }
+    }
+}
+
+/**
+ * Android's link under the 关于 paragraph (AboutParagraphSection): labelLarge in the primary, the pointer's wash rounded.
+ * Its ↗ is drawn from the symbols: as text, macOS shows that character as an emoji tile.
+ */
+@Composable
+private fun GeniusLink(onOpen: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.primary
+    Row(
+        Modifier.padding(top = 8.dp).clip(YoinShapeTokens.Small)
+            .desktopClickable(fire = ClickFire.Release, focusShape = YoinShapeTokens.Small, onClick = onOpen)
+            .testTag(PhoneSongAboutTags.GENIUS),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(Res.string.about_genius), style = MaterialTheme.typography.labelLarge, color = ink)
+        Icon(YoinSymbols.NorthWest, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp).graphicsLayer { scaleX = -1f })
     }
 }
 

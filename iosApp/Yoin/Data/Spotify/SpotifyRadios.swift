@@ -131,7 +131,7 @@ enum SpotifyRadios {
         let (a, b, c) = SubsonicMapping.placeholder(ref?.key ?? r.rawId)
         return LibraryItem(id: MediaId(provider: SpotifyMapping.provider, rawId: r.rawId), kind: .playlist,
                            title: r.title, subtitle: r.subtitle.isEmpty ? "Spotify" : r.subtitle,
-                           palette: CoverPalette(a: a, b: b, c: c, cover: ref), owner: "Spotify", ownedByMe: false)
+                           palette: CoverPalette(a: a, b: b, c: c, cover: ref, letterName: r.title), owner: "Spotify", ownedByMe: false)
     }
 
     /// App Remote's `spotify:image:<id>` or an https URL as a cover URL.
@@ -285,7 +285,8 @@ extension SpotifySource {
             return PlaylistEntry(album: album, track: track)
         }.prefix(madePlaylistReadMax).map { $0 }
         guard !entries.isEmpty else { return nil }
-        let palette = row?.palette ?? entries[0].album.palette
+        var palette = row?.palette ?? entries[0].album.palette
+        palette.letterName = row?.title ?? "Spotify"
         var info = PlaylistInfo(id: MediaId(provider: SpotifyMapping.provider, rawId: rawId),
                                 title: row?.title ?? "Spotify", owner: "Spotify", isPublic: nil,
                                 description: row.flatMap { $0.subtitle == "Spotify" || $0.subtitle.isEmpty ? nil : $0.subtitle },

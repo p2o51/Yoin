@@ -22,6 +22,7 @@ import '../nowplaying/now_playing_view_model.dart';
 import '../nowplaying/nowplaying_strings.dart';
 import '../nowplaying/playhead_clock.dart';
 import '../nowplaying/stage_tabs.dart';
+import '../platform/browser/url_opener.dart';
 import '../playback/playback_controller.dart';
 import '../playback/playhead.dart';
 import '../settings/settings_screen.dart' show openSettings;
@@ -72,7 +73,7 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
   /// The song's notes, the draft and delete-with-undo (one per panel, as one per player).
   late final NowPlayingNotes _notes = NowPlayingNotes(
     loadStore: () => ref.read(memoryStoreProvider.future),
-    positionMs: () => ref.read(playheadClockProvider).positionMs(),
+    positionMs: () => ref.read(playheadClockProvider).shownPositionMs(),
     nowMs: () => ref.read(playbackClockProvider).wallMs(),
     seekTo: (ms) => ref.read(nowPlayingViewModelProvider.notifier).seekTo(ms),
   );
@@ -82,7 +83,11 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
   @override
   void initState() {
     super.initState();
-    _barHeight = SpringValue(vsync: this, initial: NowPlayingNoteTokens.barIdleHeight, spring: YoinSprings.defaultSpatial);
+    _barHeight = SpringValue(
+      vsync: this,
+      initial: NowPlayingNoteTokens.barIdleHeight,
+      spring: YoinSprings.defaultSpatial,
+    );
     if (widget.writeRequest > 0) _write();
     WidgetsBinding.instance.addPostFrameCallback((_) => _opened(widget.page));
   }
@@ -213,11 +218,20 @@ typedef MediaIdKey = (Object?, String?);
 /// Lyrics that follow the playhead, and pick it up again a few seconds after the reader scrolled away
 /// (Android FollowingLyrics).
 class DesktopFollowingLyrics extends StatefulWidget {
-  const DesktopFollowingLyrics({super.key, required this.state, required this.clock, this.horizontalInset = 0});
+  const DesktopFollowingLyrics({
+    super.key,
+    required this.state,
+    required this.clock,
+    this.horizontalInset = 0,
+    this.followScrub = true,
+  });
 
   final NowPlayingContent state;
   final PlayheadClock clock;
   final double horizontalInset;
+
+  /// [LyricsView.followScrub]: off in full-window Focus.
+  final bool followScrub;
 
   @override
   State<DesktopFollowingLyrics> createState() => _DesktopFollowingLyricsState();
@@ -282,6 +296,7 @@ class _DesktopFollowingLyricsState extends State<DesktopFollowingLyrics> {
         durationMs: state.durationMs,
         windowTop: _top,
         horizontalInset: widget.horizontalInset,
+        followScrub: widget.followScrub,
       ),
     );
   }
@@ -301,6 +316,7 @@ class _AboutPage extends ConsumerWidget {
     final strings = NowPlayingStrings.of(context);
     final say = ref.read(playbackControllerProvider.notifier).showMessage;
     final track = state.track;
+    final genius = geniusSearchUrl(track.title ?? '', track.artist);
     void onNavigator(void Function(BuildContext navigator) open) {
       final navigator = appNavigatorKey.currentContext;
       if (navigator != null) open(navigator);
@@ -312,6 +328,7 @@ class _AboutPage extends ConsumerWidget {
       onOpenSettings: () => onNavigator(openSettings),
       credits: state.lyricCredits,
       facts: AboutSourceFacts.of(track),
+      onOpenGenius: genius == null ? null : () => unawaited(ref.read(urlOpenerProvider).open(Uri.parse(genius))),
       actions: AboutEntryActions(
         regenerating: about.regenerating,
         canManage: () => track.albumId != null,
@@ -449,7 +466,7 @@ class DesktopFocus extends ConsumerWidget {
                           identity,
                           const SizedBox(width: DesktopShellTokens.focusColumnGap),
                           Expanded(
-                            child: DesktopFollowingLyrics(state: content, clock: clock),
+                            child: DesktopFollowingLyrics(state: content, clock: clock, followScrub: false),
                           ),
                         ],
                       )

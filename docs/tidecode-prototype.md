@@ -4,11 +4,12 @@
 2026-12-21 · step 2: the [real-image test](#real-image-test-2026-12-21) (real share-card exports through real codecs, screenshots, simulated screen photos and prints), and three reader fixes it called for.
 2026-12-21 · **format v2** (51 picked option A): [the Yoin mark is the anchor](#v2-the-yoin-mark-is-the-anchor-2026-12-21); no rings, no lead dot. Cards print v2; the reader still reads v1.
 2026-12-21 · the anchor (and the cards' mark) is the themed icon's **line drawing**, not a solid silhouette (51): [results](#the-line-drawing-as-the-anchor-2026-12-21).
+2026-12-22 · the mark is **1.2× larger** (51), as tall as the dots; the code is 211.7 × 44: [results](#the-mark-12-larger-2026-12-22).
 Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
 
 ## v2: the Yoin mark is the anchor (2026-12-21)
 
-- **Layout** (`TideCode.encode(id)`, default `TideFormat.V2`): the mark (`TideMark.PATH`: ic_yoin_launcher_monochrome.xml's "E1b" line drawing, enlarged 1.7× about the 22dp slot's centre as the share foot always drew it; glyph x 0.4–43.7, y 4.7–39.3) fills a 44 × 44 box at x 0–44; the 75 slots are v1's moved right by 29.5, so the code is **203 × 44** (≈ 101.5 dp at the foot row's 22 dp). Same RS(15, 8), same 40-bit ID.
+- **Layout** (`TideCode.encode(id)`, default `TideFormat.V2`): the mark (`TideMark.PATH`: ic_yoin_launcher_monochrome.xml's "E1b" line drawing, enlarged 1.7× about its box's centre) sits in a 52.8 × 52.8 box at x 0, centred on the code's height (y −4.4 to 48.4); its ink is x 0.5–52.4, y 1.3–42.8, as tall as the dots (y 1–43), so only the box's paper passes the code's top and bottom. The 75 slots are v1's moved right by 38.2, so the code is **211.7 × 44** (≈ 106 dp at the foot row's 22 dp, 135 dp at a story's 28 dp). Until 2026-12-22 the box was 44 × 44, the shift 29.5 and the code 203 × 44; the results below up to that date are for that layout. Same RS(15, 8), same 40-bit ID.
 - **Format separation:** v2 XORs its own mask (`MASK_V2`, picked by `scripts/tidecode/pick_mask_v2.py`): the two masks differ by a word ≥ 6 symbols from every codeword, past either format's budget, so one format's dots never decode as the other's (`TideCodeTest`).
 - **Finder** (`TideReader.markCandidates` → `readMark`): the mark searched on 5 × 4 cell means (integral image, normalised correlation) at every scale (× 1.12 steps) and at −24°, 0°, +24°, refined on a 10 × 8 grid; the best candidates per polarity (STILL 12, FRAME 3) go on. For each: the dots' direction (±48°), a hill climb of the mark's pose (x, y, scale, angle) on the point template (blurred by 0.8 × its step, about a pixel: an image of a thin line drawing is that soft), fits grown from three scales × five turns (0, ±4°, ±8°) about the pose and the three that match the most dots read, v1's grow-and-refit from the mark outwards and the same gates (inside, ≥ 12 dots on slots, gap ink ≤ 40%). Reads clean renders to **±60°** (the bar was ±20°; not upside down: v1 read any rotation).
 - **Acceptance:** v2 accepts **2·errors + erasures ≤ 3** (≤ 1 error, or the 2 least sure symbols erased and no error); v1 now accepts **errors only (≤ 2)**. A random word passes v2 with p ≈ 1.4·10⁻⁸ (errors) / 3·10⁻⁸ (2 erased) per try; v1's dropped 4-erasure try passed one in ~33 000, and no v1 read on the bench ever used an erasure. Trying v2 with budget 4 when the mark matches strongly gained 2 of 90 photo32 reads; not kept.
@@ -67,6 +68,34 @@ Phase-1 option bench (rebuilt with line cards and line decoys): chat16 90/90, sh
 0 wrong. The low photo32 number is a dip at one distance (32–34), not a size limit: both sizes read there far worse than from farther away, which looks like the model's screen moiré (not isolated). 28 dp mostly buys distance; it does not remove the dip.
 
 Speed and the scanner (JVM on the Mac, one thread, the 1,512 simulated 1080 × 1440 screen-photo frames): a scanner frame (middle band, FRAME) reads **756 of 1,134** coded frames on its own (v2: 836) in **27 ms median / 43 ms p90**, 41 / 52 ms without a code (v2: 17 / 34, 34 / 43); a still (whole frame) 272 / 381 ms median with / without a code (v2: 208 / 293). FRAME with 5 candidates instead of 3 reads 775 (p90 57 ms), with the finer still-image stride 779 (median 47 ms); not changed.
+
+### The mark 1.2× larger (2026-12-22)
+
+51: the mark beside the code should be slightly larger. Only the mark's box grew (44 → 52.8 units, still centred on the dots' height, so it runs from y −4.4 to 48.4 with the ink at 1.3–42.8); the dots keep their size, pitch and pattern and move right by 8.7. The code is 211.7 × 44 (was 203 × 44): ≈ 106 dp wide on a card (22 dp), ≈ 135 dp on a story (28 dp). `ShareMark` alone (posters without a code) is drawn at the same size. Compared 1.12× (still shorter than the dots), 1.2× (exactly as tall: 41.5 units of ink against 42) and 1.3× (taller than the dots, 45). The format is changed in place, because no build prints a v2 code yet: Android build 53 has the drawing code, but nothing outside tests gives it an ID (`LocalShareTideCode`), and nothing calls the reader. A v2 code rendered before this change is not supported.
+
+In the reader, the template window, the mark's centre, the region it samples, the dot field and the grow order follow the new geometry. No threshold, gate or RS budget changed. The window's right edge stops just short of the first dots; a proportional one touched them and lost some large clean codes.
+
+Same 45 pipelines, IDs and cards, 7,496 images, whole-image decode. "Before" is measured again on main, with the story's code at 28 dp, so it is higher than the 22 dp table above.
+
+| Family | before | **1.2×** |
+|---|---|---|
+| chat | 1764/1764 = 100% | 1764/1764 = 100% |
+| shot | 978/1008 = 97.0% | 1000/1008 = 99.2% |
+| photo | 362/378 = 95.8% | 370/378 = 97.9% |
+| print | 451/456 = 98.9% | 451/456 = 98.9% |
+| sweep-chat | 1256/1260 = 99.7% | 1260/1260 = 100% |
+| sweep-photo | 478/756 = 63.2% | 490/756 = 64.8% |
+| **all** | 5289/5622 = 94.1% | 5335/5622 = 94.9% |
+
+**Wrong IDs: 0** in 7,496, before and after; **code-less images read: 0** of 1,874 (RS tries on them: mean 12.7, max 80; before 14.0 / 85). Most of the gain is where the line drawing had lost: the 360 px chat bubble screenshotted and re-sent (96 → 118 of 126) and the hard screen photo (110 → 118 of 126). One pipeline is lower, by one image: a screen 85% of the frame (125 → 124 of 126). The v1 set reads image for image as before (4025 of 5376, 0 wrong), and no v2 card reads as v1 or v1 card as v2.
+
+Phase-1 option bench (story at 28 dp): chat16 90/90 and shot18 90/90 both; photo32 36 → 37 of 90; photo40 70 → 74 of 90; 0 wrong, 0 of 420 code-less or decoy images read. Story code at the nine camera distances above: 201 → 199 of 270, 0 wrong. That is no change: the dip at 32–34 is still there (11, 8 → 11, 6 of 30).
+
+Clean synthetic renders still read at every angle to ±30°. Beyond that it is mixed (8 IDs an angle): 40° 8 → 7, 50° 5–6 → 3–6, 60° 0–5 → 5–8.
+
+Speed on the 1,512 simulated screen-photo frames (JVM on the Mac, CPU time of one thread, because the machine was busy; not comparable with the wall times above): a scanner frame reads **803 of 1,134** (before 761) in 26 ms median / 41 ms p90, 42 / 54 ms without a code (before 31 / 45, 45 / 58); a still 219 / 371 ms median with / without a code (before 295 / 432).
+
+iOS and HarmonyOS print no code; their share cards still draw the mark at the old size.
 
 ## Summary
 
@@ -327,7 +356,8 @@ Then the card UI, then the snapshot server.
 
 # real-image test (≈ 20 min in all, 1.5 GB in build/tidecode-real)
 # 1. real share exports with codes (Robolectric, ~2 min) → build/tidecode-real/cards/
-YOIN_TIDECODE_CARD_DIR=$PWD/build/tidecode-real/cards ./gradlew :app:testDebugUnitTest --tests '*TideCodeCardRenders*'
+#    (--rerun: the variables are not task inputs, so without it Gradle may answer from its cache and write nothing)
+YOIN_TIDECODE_CARD_DIR=$PWD/build/tidecode-real/cards ./gradlew :app:testDebugUnitTest --tests '*TideCodeCardRenders*' --rerun
 # 2. pipelines (numpy + Pillow + ffmpeg, ~10 min on 4 processes) → out/<pipeline>/…, out/index.csv
 python3 -I scripts/tidecode/real_pipelines.py build/tidecode-real --jobs 4
 # 3. decode everything (~6 min on 4 threads) → out/results.csv
@@ -335,7 +365,7 @@ python3 -I scripts/tidecode/real_pipelines.py build/tidecode-real --jobs 4
 # 4. tables + contact sheets → results.md, sheet-*.png
 python3 -I scripts/tidecode/real_report.py build/tidecode-real
 # v2 renders: the cards print the code themselves (3 IDs a case; YOIN_TIDECODE_IDS changes it)
-YOIN_TIDECODE_CARD_DIR=$PWD/build/tidecode-real-v2/cards ./gradlew :app:testDebugUnitTest --tests '*TideCodeCardRenders*'
+YOIN_TIDECODE_CARD_DIR=$PWD/build/tidecode-real-v2/cards ./gradlew :app:testDebugUnitTest --tests '*TideCodeCardRenders*' --rerun
 # a reader trace for given images
 ./gradlew :shared:jvmTest --tests '*TideRealImageTest.traceImages*' --rerun -i -Pyoin.tidecodeTrace=<image>[,<image>…]
 ```

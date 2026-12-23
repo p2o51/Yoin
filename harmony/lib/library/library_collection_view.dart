@@ -1164,6 +1164,7 @@ class _PlaylistCell extends ConsumerWidget {
       artwork: BackdropCover(
         cover: playlistHeroCover(playlist),
         kind: HomeCardKind.playlist,
+        letterName: playlist.name,
         size: env.gridWidth,
         requestSize: libraryCoverRequestSize,
         pressMorph: false,
@@ -1218,6 +1219,7 @@ class _SongCell extends ConsumerWidget {
         size: env.gridWidth,
         requestSize: libraryCoverRequestSize,
         pressMorph: false,
+        songId: track.id,
       ),
       title: SeamFade(
         fontSize: text.titleSmall?.fontSize ?? 14,
@@ -1256,7 +1258,10 @@ class _SongCell extends ConsumerWidget {
           ? null
           : SeamFade(
               fontSize: text.bodySmall?.fontSize ?? 12,
-              child: MetaLine(groups: [if (artist.isNotEmpty) MetaPlain(artist), if (album.isNotEmpty) MetaMuted(album)]),
+              child: MetaLine(
+                overflow: MetaOverflow.share,
+                groups: [if (artist.isNotEmpty) MetaPlain(artist), if (album.isNotEmpty) MetaMuted(album)],
+              ),
             ),
       trailing: duration.isEmpty
           ? null

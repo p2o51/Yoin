@@ -1,4 +1,5 @@
 import SwiftUI
+import YoinShared
 
 // Who an account is, at a glance (Android ui/settings/AccountIdentity.kt).
 // The service is its colour (the Landing tones: Subsonic blue, Apple Music
@@ -34,13 +35,7 @@ enum AccountIdentity {
     /// leading service name is skipped so unnamed accounts don't all read its initial. Empty when there
     /// is none: the avatar shows the service glyph alone.
     static func monogram(_ title: String, service: String? = nil) -> String {
-        var name = title
-        if let service, title.lowercased().hasPrefix(service.lowercased()), title.count > service.count {
-            let rest = String(title.dropFirst(service.count))
-            if rest.contains(where: { $0.isLetter || $0.isNumber }) { name = rest }
-        }
-        guard let c = name.first(where: { $0.isLetter || $0.isNumber }) else { return "" }
-        return String(c).uppercased()
+        YoinMonogram.shared.of(title: title, serviceName: service)
     }
 }
 

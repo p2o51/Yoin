@@ -268,7 +268,8 @@ enum CoverSeed {
     @MainActor
     static func seedArgb(for album: Album) -> Int {
         // A server cover: its image's seed once loaded, the placeholder until then.
-        if album.palette.cover != nil { return album.palette.seedArgb }
+        // A playlist with no artwork: the app's own seed (`LetterTheme`), as Android's page keeps the app's theme.
+        if album.palette.cover != nil || album.palette.letterName != nil { return album.palette.seedArgb }
         return pick(for: album)?.argb ?? album.palette.seedArgb
     }
 

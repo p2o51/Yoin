@@ -4,12 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/app/providers.dart';
+import 'package:yoin/data/lyrics/lyrics_loader.dart';
 import 'package:yoin/data/lyrics/lyrics_registry.dart';
 import 'package:yoin/data/lyrics/lyrics_repository.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/data/profile/profile.dart';
 import 'package:yoin/data/profile/profile_repository.dart';
 import 'package:yoin/nowplaying/lyrics_logic.dart';
+import 'package:yoin/nowplaying/lyrics_prefetch.dart';
 import 'package:yoin/platform/playback/channel_playback_engine.dart';
 import 'package:yoin/platform/playback/playback_engine.dart';
 import 'package:yoin/platform/storage/stores.dart';
@@ -69,6 +71,7 @@ void main() {
         profileRepositoryProvider.overrideWithValue(profileRepo),
         activeSourceProvider.overrideWith((ref) async => source),
         lyricsRegistryProvider.overrideWithValue(LyricsProviderRegistry(providers: const [])),
+        upNextPrefetchDelayProvider.overrideWithValue(Duration.zero),
       ]);
       c.listen(playbackControllerProvider, (_, _) {});
       await c.read(activeSourceProvider.future);
@@ -98,6 +101,27 @@ void main() {
       await settle();
 
       expect(engine.lyrics.last, (tracks[1].id.toString(), null));
+    });
+
+    test('should_notAskTheServerAgain_when_thePrefetchedSongReachesTheLockScreen', () async {
+      final tracks = playbackTracks(2);
+      final source = _GateableLyricsSource(
+        lyrics: {
+          for (final (i, t) in tracks.indexed) t.id.rawId: SyncedLyrics([LyricLine(1000, 'line $i')]),
+        },
+      );
+      await startWith(source);
+      c.listen(lyricsPrefetchProvider, (_, _) {});
+
+      await c.read(playbackControllerProvider.notifier).playTracks(tracks);
+      engine.echo(index: 0);
+      await settle();
+      expect(source.getLyricsCalls, 2, reason: 'the playing song and the next one');
+
+      engine.echo(index: 1);
+      await settle();
+      expect(engine.lyrics.last, (tracks[1].id.toString(), '[00:01.00]line 1'));
+      expect(source.getLyricsCalls, 2);
     });
 
     test('should_updateSystemLyricsImmediately_when_userAppliesLyrics', () async {
