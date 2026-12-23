@@ -4,6 +4,7 @@ package com.gpo.yoin.ui.blend
 
 import com.gpo.yoin.ui.newname.NewNameKind
 import com.gpo.yoin.ui.newname.NewNameSheet
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +57,8 @@ import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.SeamTop
 import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinDropdownMenu
+import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.handPointer
@@ -109,30 +111,40 @@ internal fun BlendListContent(
     var renameTarget by remember { mutableStateOf<BlendSummary?>(null) }
     var deleteTarget by remember { mutableStateOf<BlendSummary?>(null) }
 
-    when (state) {
-        BlendListUiState.Loading -> {
-            Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                YoinLoadingIndicator()
+    AnimatedContent(
+        targetState = state,
+        // Loading, empty and the list trade places; a changed list moves its own rows.
+        contentKey = { it::class to (it as? BlendListUiState.Ready)?.blends?.isEmpty() },
+        transitionSpec = { blendStateSwap() },
+        label = "blendList",
+        modifier = modifier.fillMaxSize(),
+    ) { shown ->
+        val face = Modifier.leaving(isLeaving)
+        when (shown) {
+            BlendListUiState.Loading -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    YoinLoadingIndicator()
+                }
             }
-        }
 
-        is BlendListUiState.Ready -> {
-            if (state.blends.isEmpty()) {
-                BlendListEmptyState(
-                    onCreateClick = startCreate,
-                    modifier = modifier,
-                )
-            } else {
-                BlendListBody(
-                    blends = state.blends,
-                    coverResolver = coverResolver,
-                    nowMs = nowMs,
-                    onBlendClick = onBlendClick,
-                    onCreateClick = startCreate,
-                    onRenameRequest = { renameTarget = it },
-                    onDeleteRequest = { deleteTarget = it },
-                    modifier = modifier,
-                )
+            is BlendListUiState.Ready -> {
+                if (shown.blends.isEmpty()) {
+                    BlendListEmptyState(
+                        onCreateClick = startCreate,
+                        modifier = face,
+                    )
+                } else {
+                    BlendListBody(
+                        blends = shown.blends,
+                        coverResolver = coverResolver,
+                        nowMs = nowMs,
+                        onBlendClick = onBlendClick,
+                        onCreateClick = startCreate,
+                        onRenameRequest = { renameTarget = it },
+                        onDeleteRequest = { deleteTarget = it },
+                        modifier = face,
+                    )
+                }
             }
         }
     }
@@ -304,7 +316,7 @@ private fun BlendListBody(
                 },
                 onRename = { onRenameRequest(summary) },
                 onDelete = { onDeleteRequest(summary) },
-                modifier = Modifier.seamDissolve(),
+                modifier = blendItemMotion().seamDissolve(),
             )
         }
     }
@@ -403,12 +415,12 @@ private fun BlendSummaryCard(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                DropdownMenu(
+                YoinDropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.blend_menu_rename)) },
+                    YoinDropdownMenuItem(
+                        text = stringResource(R.string.blend_menu_rename),
                         leadingIcon = { Icon(YoinSymbols.Edit, contentDescription = null) },
                         onClick = {
                             menuExpanded = false

@@ -12,12 +12,15 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -69,6 +72,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.lifecycle.ViewModelProvider
@@ -84,6 +88,8 @@ import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.ExpressiveTextField
 import com.gpo.yoin.ui.component.MorphProgressShape
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.landing.guide.AppleMusicSignInWithGuide
 import com.gpo.yoin.ui.landing.guide.ConnectGuide
@@ -202,20 +208,64 @@ private fun ServiceCta(
             .height(56.dp)
             .handPointer(),
     ) {
-        when {
-            done -> {
-                Icon(YoinSymbols.Check, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.landing_connected), style = MaterialTheme.typography.titleSmall)
+        ServiceCtaContent(label = label, busyLabel = busyLabel, done = done)
+    }
+}
+
+/** What the button says: label, spinner and "Connected" cross-fade with its colour, on the button's centre line. */
+@Composable
+internal fun ServiceCtaContent(@StringRes label: Int, busyLabel: String?, done: Boolean) {
+    val textStyle = MaterialTheme.typography.titleSmall
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val textRoom = YoinMotion.defaultSpatialSpec<IntSize>(role = YoinMotionRole.Standard)
+    AnimatedContent(
+        targetState = when {
+            done -> CtaFace.Done
+            busyLabel != null -> CtaFace.Busy(busyLabel)
+            else -> CtaFace.Idle(label)
+        },
+        // The spinner turns on through "Reaching…" and "Connecting…": only its words change.
+        contentKey = { it::class },
+        transitionSpec = {
+            YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                YoinMotion.fadeOut(role = YoinMotionRole.Standard) using null
+        },
+        contentAlignment = Alignment.Center,
+        label = "ctaFace",
+    ) { face ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            when (face) {
+                CtaFace.Done -> {
+                    Icon(YoinSymbols.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.landing_connected), style = textStyle)
+                }
+                is CtaFace.Busy -> {
+                    YoinLoadingIndicator(size = 24.dp)
+                    Spacer(Modifier.width(10.dp))
+                    AnimatedContent(
+                        targetState = face.label,
+                        transitionSpec = {
+                            YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                                YoinMotion.fadeOut(role = YoinMotionRole.Standard) using
+                                if (reduced) null else SizeTransform(clip = false) { _, _ -> textRoom }
+                        },
+                        contentAlignment = Alignment.CenterStart,
+                        label = "ctaBusyLabel",
+                    ) { words -> Text(words, style = textStyle) }
+                }
+                is CtaFace.Idle -> Text(stringResource(face.label), style = textStyle)
             }
-            busyLabel != null -> {
-                YoinLoadingIndicator(size = 24.dp)
-                Spacer(Modifier.width(10.dp))
-                Text(busyLabel, style = MaterialTheme.typography.titleSmall)
-            }
-            else -> Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
         }
     }
+}
+
+private sealed interface CtaFace {
+    data class Idle(@param:StringRes val label: Int) : CtaFace
+
+    data class Busy(val label: String) : CtaFace
+
+    data object Done : CtaFace
 }
 
 @Composable

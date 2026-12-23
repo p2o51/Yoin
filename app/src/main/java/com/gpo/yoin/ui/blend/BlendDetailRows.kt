@@ -1,0 +1,217 @@
+package com.gpo.yoin.ui.blend
+
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import com.gpo.yoin.data.blend.BlendBlockDetail
+import com.gpo.yoin.data.blend.BlendBlockKind
+import com.gpo.yoin.data.blend.BlendTrackItem
+import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.theme.YoinMotion
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.sign
+
+/**
+ * The Blend page's list under its header, as one flat list. A block keeps its [key] between the list and reorder
+ * mode, and a song between its playlist and the skipped ones, so each moves to its new place instead of being
+ * dropped and made again.
+ */
+internal sealed interface BlendDetailRow {
+    val key: String
+
+    data object ReorderHint : BlendDetailRow {
+        override val key = "blend-reorder-hint"
+    }
+
+    data object Empty : BlendDetailRow {
+        override val key = "blend-empty"
+    }
+
+    data class Block(val block: BlendBlockDetail) : BlendDetailRow {
+        override val key = blendBlockKey(block.id)
+    }
+
+    data class PlaylistTrack(val blockId: String, val item: BlendTrackItem) : BlendDetailRow {
+        override val key = "playlist-track:${item.id}"
+    }
+
+    data class SkippedToggle(val blockId: String, val count: Int, val expanded: Boolean) : BlendDetailRow {
+        override val key = "playlist-hidden-toggle:$blockId"
+    }
+}
+
+internal fun blendBlockKey(blockId: String): String = "block:$blockId"
+
+/** [blocks] in the order shown; skipped songs follow their toggle while its block is in [expandedSkipped]. */
+internal fun blendDetailRows(
+    blocks: List<BlendBlockDetail>,
+    reordering: Boolean,
+    expandedSkipped: Set<String>,
+): List<BlendDetailRow> = buildList {
+    if (reordering) add(BlendDetailRow.ReorderHint)
+    if (blocks.isEmpty()) add(BlendDetailRow.Empty)
+    blocks.forEach { block ->
+        add(BlendDetailRow.Block(block))
+        if (reordering || block.kind != BlendBlockKind.PLAYLIST) return@forEach
+        val (skipped, visible) = block.tracks.partition { it.isHidden }
+        visible.forEach { add(BlendDetailRow.PlaylistTrack(block.id, it)) }
+        if (skipped.isNotEmpty()) {
+            val expanded = block.id in expandedSkipped
+            add(BlendDetailRow.SkippedToggle(block.id, skipped.size, expanded))
+            if (expanded) skipped.forEach { add(BlendDetailRow.PlaylistTrack(block.id, it)) }
+        }
+    }
+}
+
+/**
+ * What the page shows once its Blend is being deleted ([deleting]: the page as it was then): the same page until
+ * it has left, not the "not found" line or a list emptied on the way out.
+ */
+internal fun blendShownWhileDeleting(
+    state: BlendDetailUiState,
+    deleting: BlendDetailUiState.Content?,
+): BlendDetailUiState = when {
+    deleting == null -> state
+    state is BlendDetailUiState.NotFound -> deleting
+    state is BlendDetailUiState.Content && state.detail.blocks.isEmpty() -> deleting
+    else -> state
+}
+
+/** A card in reorder mode: how far it is from its slot, and whether it is above the others (held, or landing). */
+@Stable
+internal class BlendHeldCard {
+    var offset by mutableFloatStateOf(0f)
+    var raised by mutableStateOf(false)
+    var landing: Job? = null
+}
+
+/**
+ * Reordering by hand. The held card follows the finger 1:1; as it passes a neighbour the two trade slots here, the
+ * neighbour gliding on its placement spring and the held card's offset giving back exactly the slot it moved.
+ * Let go, it glides from where the finger left it, and the move is saved once ([onMove]). The dropped order stands
+ * until the saved list comes back.
+ */
+@Stable
+internal class BlendReorderState(
+    private val listState: LazyListState,
+    private val scope: CoroutineScope,
+) {
+    var onMove: (blockId: String, delta: Int) -> Unit = { _, _ -> }
+    var onSlot: () -> Unit = {}
+
+    /** The landing's spring; null (reduced motion) puts the card straight into its slot. */
+    var landingSpec: FiniteAnimationSpec<Float>? = null
+
+    private var savedIds: List<String> = emptyList()
+    private var order by mutableStateOf<List<String>?>(null)
+    private var heldId: String? = null
+    private var heldFrom = 0
+    private val cards = HashMap<String, BlendHeldCard>()
+
+    fun card(blockId: String): BlendHeldCard = cards.getOrPut(blockId) { BlendHeldCard() }
+
+    fun arrange(blocks: List<BlendBlockDetail>): List<BlendBlockDetail> {
+        val ids = order ?: return blocks
+        val byId = blocks.associateBy { it.id }
+        return ids.mapNotNull(byId::get).takeIf { it.size == blocks.size } ?: blocks
+    }
+
+    fun setSaved(ids: List<String>) {
+        savedIds = ids
+    }
+
+    /** The saved list changed: it wins, unless a card is still in hand. */
+    fun onSavedChanged() {
+        if (heldId == null) order = null
+    }
+
+    fun grab(blockId: String) {
+        val card = card(blockId)
+        card.landing?.cancel()
+        card.raised = true
+        heldId = blockId
+        heldFrom = (order ?: savedIds).indexOf(blockId)
+        onSlot()
+    }
+
+    fun drag(blockId: String, dy: Float) {
+        if (heldId != blockId) return
+        val card = card(blockId)
+        card.offset += dy
+        while (true) {
+            val ids = order ?: savedIds
+            val from = ids.indexOf(blockId)
+            val direction = sign(card.offset).toInt()
+            val neighbour = ids.getOrNull(from + direction)
+            if (from < 0 || direction == 0 || neighbour == null) return
+            val info = listState.layoutInfo
+            val neighbourSize = info.visibleItemsInfo.firstOrNull { it.key == blendBlockKey(neighbour) }?.size ?: return
+            val slot = neighbourSize + info.mainAxisItemSpacing
+            if (abs(card.offset) <= slot * SwapAt) return
+            // The list holds its place by its first row's key: were that row one of the two, it would scroll with it.
+            listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            order = ids.toMutableList().apply { add(from + direction, removeAt(from)) }
+            card.offset -= direction * slot
+            onSlot()
+        }
+    }
+
+    fun drop(blockId: String) {
+        if (heldId != blockId) return
+        heldId = null
+        val delta = (order ?: savedIds).indexOf(blockId) - heldFrom
+        // Back where it was: nothing to save, and nothing to hold unless an earlier move is still being saved.
+        if (delta != 0) onMove(blockId, delta) else if (order == savedIds) order = null
+        val card = card(blockId)
+        val spec = landingSpec
+        if (spec == null) {
+            card.offset = 0f
+            card.raised = false
+            return
+        }
+        card.landing = scope.launch {
+            animate(card.offset, 0f, animationSpec = spec) { value, _ -> card.offset = value }
+            card.raised = false
+        }
+    }
+
+    private companion object {
+        /** Past this much of a neighbour's slot, the two trade places. */
+        const val SwapAt = 0.6f
+    }
+}
+
+@Composable
+internal fun rememberBlendReorderState(
+    listState: LazyListState,
+    blocks: List<BlendBlockDetail>,
+    onMove: (blockId: String, delta: Int) -> Unit,
+): BlendReorderState {
+    val scope = rememberCoroutineScope()
+    val haptics = rememberYoinHaptics()
+    val landing = YoinMotion.spatialSpring<Float>()
+    val reduced = blendMotionReduced()
+    val state = remember(listState) { BlendReorderState(listState, scope) }
+    val ids = blocks.map { it.id }
+    SideEffect {
+        state.onMove = onMove
+        state.onSlot = haptics::performTick
+        state.landingSpec = landing.takeUnless { reduced }
+        state.setSaved(ids)
+    }
+    LaunchedEffect(state, ids) { state.onSavedChanged() }
+    return state
+}

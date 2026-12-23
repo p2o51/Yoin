@@ -3,7 +3,6 @@ package com.gpo.yoin.ui.memories.decks
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -38,7 +37,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.memories.emblem.rememberGrooveReducedMotion
 import com.gpo.yoin.ui.navigation.back.MemoryDeckPredictiveBack
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -67,12 +69,6 @@ private const val FoldMillis = 1100
 /** A fold with no finger behind it (back, the bar's back button) still leaves moving up, at this speed (dp/s). */
 private const val FoldDefaultVelocity = 700f
 
-/** M3 expressive default spatial spring (YoinMotion's spatial spec). */
-private const val SpatialDamping = 0.8f
-private const val SpatialStiffness = 380f
-
-private fun spatial() = spring<Float>(SpatialDamping, SpatialStiffness)
-
 /**
  * The page. [onBack] leaves it (from the list; with a deck open, back folds the deck). [onOpenCard] opens what a
  * card is of. [focusKey], a card's [MemoryCard.key]: the page opens on it, see [OpenFocusedDeckExpanded].
@@ -88,6 +84,9 @@ internal fun MemoryDecksPage(
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val spatial = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
+    // The user's reduced motion, as on the Memories page (MemoriesMotionPolicy): a deck is open or closed at once.
+    val reduced = rememberGrooveReducedMotion()
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     BoxWithConstraints(Modifier.fillMaxSize().padding(top = topInset)) {
         val l = remember(maxWidth, maxHeight) { deckLayout(maxWidth, maxHeight) }
@@ -147,7 +146,11 @@ internal fun MemoryDecksPage(
             busy = true
             scope.launch {
                 backShrink.snapTo(0f)
-                animate(0f, 1f, animationSpec = tween(OpenMillis, easing = LinearEasing)) { v, _ -> t = v }
+                if (reduced) {
+                    t = 1f
+                } else {
+                    animate(0f, 1f, animationSpec = tween(OpenMillis, easing = LinearEasing)) { v, _ -> t = v }
+                }
                 busy = false
             }
         }
@@ -161,7 +164,7 @@ internal fun MemoryDecksPage(
             scope.launch {
                 val from = t
                 val pulled = pull
-                coroutineScope {
+                if (!reduced) coroutineScope {
                     launch {
                         val clock = tween<Float>((FoldMillis * from).roundToInt(), easing = LinearEasing)
                         animate(from, 0f, animationSpec = clock) { v, _ -> t = v }
@@ -169,11 +172,13 @@ internal fun MemoryDecksPage(
                     // the stretch past the end keeps the finger's momentum: the cards go on up a little on the
                     // spatial spring before it brings them back as they gather (no dead stop)
                     launch {
-                        animate(pulled, 0f, initialVelocity = upward.coerceIn(0f, 4000f), animationSpec = spatial()) { v, _ ->
+                        animate(pulled, 0f, initialVelocity = upward.coerceIn(0f, 4000f), animationSpec = spatial) { v, _ ->
                             pull = v
                         }
                     }
                 }
+                t = 0f
+                pull = 0f
                 open = null
                 closing = false
                 position = 0f
@@ -188,11 +193,11 @@ internal fun MemoryDecksPage(
             settle = scope.launch {
                 coroutineScope {
                     launch {
-                        animate(position, target, initialVelocity = velocity, animationSpec = spatial()) { p, _ ->
+                        animate(position, target, initialVelocity = velocity, animationSpec = spatial) { p, _ ->
                             position = p
                         }
                     }
-                    launch { animate(pull, 0f, animationSpec = spatial()) { p, _ -> pull = p } }
+                    launch { animate(pull, 0f, animationSpec = spatial) { p, _ -> pull = p } }
                 }
             }
         }

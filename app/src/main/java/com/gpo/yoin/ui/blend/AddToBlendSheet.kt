@@ -3,6 +3,9 @@
 
 package com.gpo.yoin.ui.blend
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +58,7 @@ import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.launch
 
@@ -69,15 +73,23 @@ internal fun AddToBlendSheet(
     onMessage: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // The sheet waits for the list (a frame or two): it opens at its own height, never on "no Blends" first.
+    val stored by remember(container) { container.blendRepository.observeBlends() }
+        .collectAsState(initial = null)
+    val loaded = stored ?: return
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val haptics = rememberYoinHaptics()
+    val reduced = blendMotionReduced()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val blends by remember(container) { container.blendRepository.observeBlends() }
-        .collectAsState(initial = emptyList())
     val coverResolver = remember(container) { BlendCoverResolver(container.profileManager) }
     var showCreateDialog by remember { mutableStateOf(false) }
-    var workingBlendId by remember { mutableStateOf<String?>(null) }
+    // Both hold until the sheet is gone, so it goes down as it was: the spinner on its row, and the rows in the
+    // order they had (the Blend just added to is now the newest).
+    var workingBlendId by remember(target) { mutableStateOf<String?>(null) }
+    var heldOrder by remember(target) { mutableStateOf<List<String>?>(null) }
+    // One made just now isn't in the held order: it stays first, as the newest.
+    val blends = heldOrder?.let { held -> loaded.sortedBy { held.indexOf(it.id) } } ?: loaded
 
     fun addTo(blendId: String, blendTitle: String) {
         if (workingBlendId != null) return
@@ -88,6 +100,7 @@ internal fun AddToBlendSheet(
             return
         }
         workingBlendId = blendId
+        heldOrder = stored?.map { it.id }
         scope.launch {
             val result = runSuspendCatching {
                 when (target) {
@@ -97,7 +110,6 @@ internal fun AddToBlendSheet(
                         container.blendRepository.addPlaylistBlock(blendId, target.playlist, profileId)
                 }
             }.getOrNull()
-            workingBlendId = null
             when (result) {
                 is BlendAddResult.Added -> {
                     val msg = when (target) {
@@ -114,6 +126,8 @@ internal fun AddToBlendSheet(
                     onDismiss()
                 }
                 else -> {
+                    workingBlendId = null
+                    heldOrder = null
                     onMessage(resources.getString(R.string.blend_msg_add_failed))
                 }
             }
@@ -164,36 +178,48 @@ internal fun AddToBlendSheet(
                 }
             }
 
-            if (blends.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(R.string.blend_chooser_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items(items = blends, key = { it.id }) { summary ->
-                        AddToBlendRow(
-                            summary = summary,
-                            coverResolver = coverResolver,
-                            working = workingBlendId == summary.id,
-                            onClick = {
-                                haptics.performContextClick()
-                                addTo(summary.id, summary.title)
-                            },
+            AnimatedContent(
+                targetState = blends,
+                contentKey = { it.isEmpty() },
+                transitionSpec = { blendStateSwap() },
+                label = "addToBlendList",
+                // A Blend made here: the sheet grows with its row.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(if (reduced) snap() else YoinMotion.defaultSpatialSpec()),
+            ) { shown ->
+                if (shown.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.blend_chooser_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(items = shown, key = { it.id }) { summary ->
+                            AddToBlendRow(
+                                summary = summary,
+                                coverResolver = coverResolver,
+                                working = workingBlendId == summary.id,
+                                onClick = {
+                                    haptics.performContextClick()
+                                    addTo(summary.id, summary.title)
+                                },
+                                modifier = blendItemMotion(),
+                            )
+                        }
                     }
                 }
             }
@@ -226,12 +252,13 @@ private fun AddToBlendRow(
     coverResolver: BlendCoverResolver,
     working: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         shape = YoinContainerShapes.Card,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 0.dp,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(YoinContainerShapes.Card)
             .clickable(enabled = !working, onClick = onClick)
@@ -265,15 +292,25 @@ private fun AddToBlendRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (working) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-            } else {
-                Icon(
-                    imageVector = YoinSymbols.Add,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
+            AnimatedContent(
+                targetState = working,
+                transitionSpec = { blendStateSwap() },
+                contentAlignment = Alignment.CenterEnd,
+                label = "addToBlendAction",
+            ) { busy ->
+                // The plus's box for both, so the row's text keeps its room.
+                Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.CenterEnd) {
+                    if (busy) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            imageVector = YoinSymbols.Add,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
             }
         }
     }

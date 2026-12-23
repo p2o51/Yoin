@@ -68,6 +68,7 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.blend.AddToBlendSheet
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.QueueEditActions
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.ShowAppNotices
 import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.showYoinSnackbar
@@ -1048,7 +1049,7 @@ fun BoxScope.NowPlayingAccessories(
     }
 
     val addToBlendTarget by container.blendQuickAdd.pendingTarget.collectAsState()
-    addToBlendTarget?.let { target ->
+    SheetPresence(addToBlendTarget) { target ->
         AddToBlendSheet(
             target = target,
             container = container,
