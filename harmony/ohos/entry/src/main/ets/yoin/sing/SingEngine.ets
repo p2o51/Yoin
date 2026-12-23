@@ -40,7 +40,8 @@ export interface SingPlayer extends EnginePlayer {
   hold(): void;
   /**
    * Held: starts exactly where the normal player is, as soon as it can, and fades in over [fadeMs]. [line] is the place
-   * in the song that is heard (ms) less the time (ms of the monotonic clock); it may be corrected until onJoined.
+   * in the song that is heard (ms) less the time (ms of the monotonic clock); it may be corrected until onJoined. NaN
+   * takes it back, and so does a seek.
    */
   join(line: number, fadeMs: number): void;
   /** Held no more, without joining. */

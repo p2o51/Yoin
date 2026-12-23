@@ -75,6 +75,11 @@ export const habits = {
   /** So many players, once told to play, never do. */
   hanging: 0,
   skew: () => 0,
+  /** ms from pause() until a player says so; it sounds till then (20 to 55 measured). */
+  pauseMs: 10,
+  singPauseMs: 0,
+  /** ms until what happened to a Sing player is known. */
+  sayMs: 1,
 };
 let started = 0;
 export const made = { av: [], sing: [] };
@@ -140,7 +145,8 @@ class FakeAv {
       habits.hanging--;
       return;
     }
-    if (this.state === 'completed') this.place = this.origin = 0;
+    if (this.state === 'completed' && !this.moved) this.place = this.origin = 0;
+    this.moved = false;
     const start = habits.starts[started++ % habits.starts.length];
     this.playingFrom = time;
     this.line = this.place - time - start;
@@ -159,10 +165,11 @@ class FakeAv {
   async pause() {
     this.place = Math.max(this.place, this.line + time);
     this.#token++;
-    await this.#go('paused', 10);
+    await this.#go('paused', habits.pauseMs);
   }
   seek(ms) {
     const playing = this.state === 'playing';
+    this.moved = this.state === 'completed';
     // Sought twice before it ever played, a FLAC stays silent for good.
     if (this.state === 'prepared' && this.soughtFirst) this.hangs = true;
     this.soughtFirst = this.state === 'prepared';
@@ -224,7 +231,9 @@ export class FakeSing {
     this.calls = [];
     this.playing = false;
     this.open = true;
+    this.fill(this.place);
     setTimeout(() => {
+      this.fill(this.place);
       if (habits.singBroken.has(this.url)) this.emit(E.error, -5, 0, 'open');
       else {
         this.ready = true;
@@ -234,7 +243,32 @@ export class FakeSing {
     }, habits.singOpenMs);
   }
   emit(event, a = 0, b = 0, text = '') {
-    setTimeout(() => this.open && this.onEvent(event, a, b, text), 1);
+    setTimeout(() => this.open && this.onEvent(event, a, b, text), habits.sayMs);
+  }
+  /** Decoding starts at `from`: 7 times as fast as it plays, 6 s ahead, or as far as the place it is to join at. */
+  fill(from) {
+    this.feed = { from, to: from, at: time };
+  }
+  filled() {
+    const f = this.feed;
+    const to = this.ready ? f.to + (time - f.at) * 7 : f.to;
+    f.to = this.order ? to : Math.min(to, Math.max(f.to, f.from + 6000));
+    f.at = time;
+    return f;
+  }
+  /** Held, and told where the normal player is: joins it as soon as that place is prepared, without being asked again. */
+  tryJoin() {
+    if (!this.order || !this.held || !this.playing || time < this.lineFrom) return;
+    const place = this.order.line + time + 80;
+    const { from, to } = this.filled();
+    if (place < from || place + 300 > to) return;
+    this.held = false;
+    this.place = place;
+    this.from = time + 80;
+    this.lineFrom = time + 300;
+    this.fades = { level: 0, to: 1, from: time + 80, ms: this.order.fadeMs };
+    this.order = null;
+    this.emit(E.joined, 80);
   }
   at() {
     if (!this.playing || this.held) return this.place;
@@ -266,6 +300,7 @@ export class FakeSing {
         this.emit(E.completed);
         return;
       }
+      this.tryJoin();
       setTimeout(look, 5);
     };
     look();
@@ -294,10 +329,13 @@ const sing = {
   },
   pause(p) {
     p.wanted = false;
-    if (!p.playing) return;
-    p.rebase();
-    p.playing = false;
-    p.emit(E.paused);
+    const halt = () => {
+      if (!p.playing || p.wanted) return;
+      p.rebase();
+      p.playing = false;
+      p.emit(E.paused);
+    };
+    habits.singPauseMs > 0 ? setTimeout(halt, habits.singPauseMs) : halt();
   },
   seek(p, ms, origin = ms) {
     p.calls.push(`seek ${ms}`);
@@ -306,6 +344,8 @@ const sing = {
     p.moving = 0;
     p.from = time + 80;
     p.lineFrom = time + 380;
+    p.order = null;
+    p.fill(ms);
     setTimeout(() => p.emit(E.seekDone, ms), 80);
   },
   setVolume: (p, volume) => void (p.volume = volume),
@@ -322,13 +362,9 @@ const sing = {
     speakers.delete(p);
   },
   join(p, line, fadeMs) {
-    if (!p.held || !p.playing || time < p.lineFrom || Number.isNaN(line)) return;
-    p.held = false;
-    p.place = line + time + 80;
-    p.from = time + 80;
-    p.lineFrom = time + 300;
-    p.fades = { level: 0, to: 1, from: time + 80, ms: fadeMs };
-    p.emit(E.joined, 80);
+    p.filled();
+    p.order = Number.isNaN(line) ? null : { line, fadeMs };
+    p.tryJoin();
   },
   letGo: (p) => void (p.held = false),
   fade: (p, level, ms) => void (p.fades = { level: p.fades.to, to: level, from: time + 90, ms }),
@@ -362,7 +398,10 @@ export const events = E;
 
 // ---- the kits ----
 
-export const hilog = { info() {}, warn() {}, error() {} };
+/** Every line of the system log, as it would read. */
+export const logged = [];
+const log = (_domain, _tag, format, ...args) => void logged.push(format.replaceAll(/%\{\w+\}\w/g, () => `${args.shift()}`));
+export const hilog = { info: log, warn: log, error: log };
 export const deviceInfo = { sdkApiVersion: 26 };
 export const systemDateTime = { TimeType: { ACTIVE: 1 }, getUptime: () => time * 1e6 };
 export const fileIo = {

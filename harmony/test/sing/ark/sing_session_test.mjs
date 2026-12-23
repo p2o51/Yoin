@@ -21,7 +21,7 @@ class Rig {
   constructor() {
     this.engine = new PlaybackEngine();
     this.engine.addListener((s) => (this.last = s));
-    this.engine.addTraceListener((line) => this.traces.push(line));
+    this.engine.addTraceListener((line, detail) => this.traces.push(`${line} ${detail}`));
     this.engine.sing.addListener((s) => this.states.push(s));
   }
   get sing() {
@@ -309,6 +309,172 @@ const cases = {
     assert.ok(parts()[0].place > 100000 && parts()[0].place < 106000);
     assert.equal(parts()[0].by, 'sing');
     seamless(from);
+  },
+
+  async 'sought while it opens'() {
+    // Back, far on, and twice; the last one a song played again from its start.
+    for (const places of [[10000], [150000], [150000, 12000], [0]]) {
+      habits.singOpenMs = 1000;
+      const rig = new Rig();
+      await rig.start();
+      rig.engine.sing.set(true, LEVEL);
+      for (const place of places) {
+        await pass(300);
+        rig.engine.seekTo(place);
+      }
+      const from = system.clock() + 300;
+      await until(() => rig.sing.state !== 'preparing');
+      assert.deepEqual([rig.sing.state, rig.sing.failures], ['on', 0], `${places}`);
+      await pass(1000);
+      assert.equal(parts()[0].by, 'sing');
+      const place = parts()[0].place - places.at(-1);
+      assert.ok(place > 0 && place < 6000, `${place}`);
+      seamless(from);
+      rig.engine.release();
+      await pass(100);
+    }
+  },
+
+  async 'paused as the players change over'() {
+    habits.pauseMs = 40;
+    habits.singPauseMs = 40;
+    habits.sayMs = 15;
+    // The same every time.
+    habits.starts = [20];
+    const quiet = async (rig, what) => {
+      rig.engine.pause();
+      await pass(80);
+      for (let i = 0; i < 15; i++) {
+        assert.deepEqual(parts(), [], what);
+        await pass(100);
+      }
+      assert.deepEqual([rig.last.isPlaying, rig.last.playWhenReady], [false, false], what);
+      const stood = rig.last.positionMs;
+      rig.engine.play();
+      await pass(400);
+      assert.equal(parts().length, 1, what);
+      assert.ok(Math.abs(parts()[0].place - stood) < 700, `${what}: ${parts()[0].place - stood}`);
+      assert.equal(rig.last.isPlaying, true, what);
+    };
+    // When it changes over, undisturbed.
+    let rig = new Rig();
+    await rig.start();
+    let from = system.clock();
+    rig.engine.sing.set(true, LEVEL);
+    await until(() => rig.sing.state === 'on');
+    const on = system.clock() - from;
+    await pass(1500);
+    const p = rig.player;
+    from = system.clock();
+    rig.engine.sing.set(false, LEVEL);
+    await until(() => p.closed, 40000);
+    const off = system.clock() - from;
+    rig.engine.release();
+    await pass(100);
+    for (let wait = on - 60; wait < on + 45; wait += 3) {
+      rig = new Rig();
+      await rig.start();
+      rig.engine.sing.set(true, LEVEL);
+      await pass(wait);
+      await quiet(rig, `on after ${wait} ms`);
+      await until(() => rig.sing.state === 'on');
+      rig.engine.release();
+      await pass(100);
+    }
+    for (let wait = off - 420; wait < off + 30; wait += 10) {
+      rig = new Rig();
+      await rig.start();
+      await rig.on();
+      rig.engine.sing.set(false, LEVEL);
+      await pass(wait);
+      await quiet(rig, `off after ${wait} ms`);
+      await until(() => made.sing.every((x) => x.closed), 40000);
+      assert.equal(parts()[0].by, 'normal');
+      rig.engine.release();
+      await pass(100);
+    }
+  },
+
+  async 'the song is over before it is ready'() {
+    habits.singOpenMs = 1700;
+    const rig = new Rig();
+    await rig.start([song('a')], { repeat: 'off', at: habits.songMs - 3600 });
+    rig.engine.sing.set(true, LEVEL);
+    await until(() => rig.last.phase === 'ended');
+    await pass(200);
+    assert.equal(rig.player.closed, true);
+    assert.deepEqual([rig.sing.enabled, rig.sing.state, rig.sing.reason], [true, 'unavailable', 'noSource']);
+    // Sought back, it plays and Sing goes on.
+    rig.engine.seekTo(50000);
+    assert.equal(rig.sing.state, 'preparing');
+    await until(() => rig.sing.state === 'on');
+    await pass(1000);
+    assert.equal(parts()[0].by, 'sing');
+    // The normal player fails while the other one waits for it.
+    await rig.off();
+    rig.engine.sing.set(true, LEVEL);
+    await pass(1900);
+    const av = made.av.find((x) => x.state === 'playing');
+    av.state = 'error';
+    av.handlers.error({ code: 5400103, message: 'I/O error' });
+    await pass(200);
+    assert.equal(rig.last.phase, 'error');
+    assert.equal(rig.player.closed, true);
+    assert.equal(rig.sing.state, 'unavailable');
+    rig.engine.play();
+    await until(() => rig.sing.state === 'on');
+  },
+
+  async 'the normal player never goes on'() {
+    const rig = new Rig();
+    await rig.start();
+    rig.engine.sing.set(true, LEVEL);
+    await pass(100);
+    rig.engine.pause();
+    await pass(100);
+    made.av.at(-1).hangs = true;
+    rig.engine.play();
+    await until(() => rig.sing.state !== 'preparing', 40000);
+    assert.deepEqual([rig.sing.state, rig.sing.reason], ['failed', 'timeout']);
+    assert.equal(rig.player.closed, true);
+  },
+
+  async 'a failure after it was turned off is nobody\'s business'() {
+    const rig = new Rig();
+    await rig.start();
+    await rig.on();
+    rig.engine.sing.set(false, LEVEL);
+    await pass(300);
+    rig.player.emit(system.events.error, -7, 0, 'read');
+    await pass(1500);
+    assert.deepEqual([rig.sing.state, rig.sing.reason, rig.sing.failures], ['off', null, 0]);
+    assert.deepEqual(parts().map((x) => [x.by, x.level]), [['normal', 1]]);
+  },
+
+  async 'no address gets into the log'() {
+    const rig = new Rig();
+    await rig.start();
+    const secret = 'https://server/rest/stream?u=me&t=token&id=a';
+    const refuse = () => Promise.reject({ code: 5400106, message: `can't open ${secret}` });
+    // The normal player can't open its source on the way off.
+    await rig.on();
+    const av = made.av.at(-1);
+    av.prepare = refuse;
+    rig.engine.sing.set(false, LEVEL);
+    await pass(2000);
+    // Nor can the Sing player.
+    rig.engine.next();
+    delete av.prepare;
+    const open = system.default.open;
+    system.default.open = () => {
+      throw { code: 5400106, message: `can't open ${secret}` };
+    };
+    rig.engine.sing.set(true, LEVEL);
+    await until(() => rig.sing.state === 'failed');
+    system.default.open = open;
+    assert.ok(system.logged.some((line) => line.includes('<url>')), system.logged.join('\n'));
+    assert.deepEqual(system.logged.filter((line) => line.includes('token')), []);
+    assert.deepEqual(rig.traces.filter((line) => line.includes('token')), []);
   },
 
   async 'sought and paused on the way off'() {

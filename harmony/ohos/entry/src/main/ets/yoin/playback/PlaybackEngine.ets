@@ -1,10 +1,13 @@
 import { audio } from '@kit.AudioKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { describe } from './ErrorText';
 import { clampGain, QueueItem } from './QueueItem';
 import { AvEnginePlayer, DecodedFormat, EnginePlayer, EnginePlayerEvents, EnginePlayers } from './EnginePlayer';
 import { singPlayers, SingPlayer, SingPlayerEvents, SingPlayerFactory } from '../sing/SingEngine';
 import { SingHost, SingOwnEvents, SingSession } from '../sing/SingSession';
+
+export { describe } from './ErrorText';
 
 const DOMAIN = 0x5901;
 const TAG = 'YoinPlayback';
@@ -222,6 +225,7 @@ export class PlaybackEngine {
       generation: () => this.generation,
       item: () => this.currentItem(),
       foreign: (item: QueueItem) => EnginePlayers.kindOf(item.uri) !== '',
+      over: () => this.phase === 'ended' || this.phase === 'error',
       player: () => this.phase === 'ready' && this.isSourceCurrent() ? this.player : null,
       playing: () => this.playing,
       wantsPlay: () => this.playWhenReady,
@@ -1391,13 +1395,4 @@ function hintName(hint: audio.InterruptHint): string {
     default:
       return `hint ${hint}`;
   }
-}
-
-/** Code and message for logs; any URL in the text is masked (it would carry the token). */
-export function describe(e: BusinessError): string {
-  if (e === undefined || e === null) {
-    return 'unknown error';
-  }
-  const text = e.code !== undefined ? `${e.code}: ${e.message}` : `${e.message}`;
-  return text.replace(new RegExp('https?://\\S+', 'g'), '<url>');
 }

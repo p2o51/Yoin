@@ -1,6 +1,7 @@
 import { BusinessError, systemDateTime } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { EnginePlayer } from '../playback/EnginePlayer';
+import { describe } from '../playback/ErrorText';
 import { QueueItem } from '../playback/QueueItem';
 import { SingPlayer, SingPlayerEvents, SingPlayerFactory } from './SingEngine';
 
@@ -53,6 +54,8 @@ const LAST_MS = 3000;
 /** Longer than this and it isn't going to work. */
 const OPEN_TIMEOUT_MS = 30000;
 const JOIN_TIMEOUT_MS = 8000;
+/** ... from when it is ready, however little the normal player lets itself be followed. */
+const HOLD_TIMEOUT_MS = 30000;
 const LEAVE_TIMEOUT_MS = 30000;
 
 /** Mirrors Dart's `SingPhase` names (they are sent by name). */
@@ -90,6 +93,8 @@ export interface SingHost {
   item: () => QueueItem | null;
   /** The item needs a player of its own kind (Apple Music). */
   foreign: (item: QueueItem) => boolean;
+  /** The queue has ended, or the song can't be played: nobody plays till the listener does something. */
+  over: () => boolean;
   /** The current player, null while its source isn't ready. */
   player: () => EnginePlayer | null;
   playing: () => boolean;
@@ -202,6 +207,9 @@ export class SingSession {
   private since: number = 0;
   private normalSince: number = 0;
   private lineSince: number = 0;
+  private holdingSince: number = 0;
+  /** The held player was told to join. */
+  private armed: boolean = false;
   private pausedSince: number = 0;
   private askedAt: number = 0;
   private fadeFrom: number = 0;
@@ -294,6 +302,11 @@ export class SingSession {
     if (this.phase === 'JOINED' && !this.host.playing()) {
       this.settleOn();
     }
+    if (this.host.over() && (this.phase === 'OPENING' || this.phase === 'HOLDING' || this.phase === 'QUIET')) {
+      // There is nobody to take over from. When the song is played or sought again, a new one opens.
+      this.dropSing();
+      this.enter('NONE');
+    }
     if (this.wanted && this.phase === 'NONE' && this.unavailable() === null && this.host.player() !== null) {
       this.open();
     }
@@ -309,7 +322,17 @@ export class SingSession {
       return;
     }
     switch (this.phase) {
+      case 'OPENING':
+        // It opens there, or goes there once it has.
+        p.startAt(ms, ms);
+        p.seek(ms);
+        break;
       case 'HOLDING':
+        this.lineSince = 0;
+        this.holdingSince = 0;
+        this.armed = false;
+        p.seek(ms);
+        break;
       case 'QUIET':
         p.seek(ms);
         break;
@@ -339,9 +362,12 @@ export class SingSession {
     if (item.viaCache()) {
       // The stream cache went away: the same again from the server, Sing too.
       item.cacheBypassed = true;
-      this.host.note('sing: stream cache failed, streaming directly', e.message);
+      this.host.note('sing: stream cache failed, streaming directly', describe(e));
+    } else if (this.wanted) {
+      this.fail('playback', describe(e));
     } else {
-      this.fail('playback', e.message);
+      // Off already: nothing the listener asked for failed.
+      this.host.note('sing: failed on its way off', describe(e));
     }
     this.forget();
     this.host.reload(at);
@@ -355,7 +381,7 @@ export class SingSession {
       if (state === 'initialized') {
         p.prepareForMusic().catch((e: BusinessError) => {
           if (p === this.sing) {
-            this.giveUp('open', e.message);
+            this.giveUp('open', describe(e));
           }
         });
       } else if (state === 'prepared') {
@@ -368,7 +394,7 @@ export class SingSession {
       if (state === 'initialized') {
         p.prepareForMusic().catch((e: BusinessError) => {
           if (p === this.normal && gen === this.generation) {
-            this.stay(e.message);
+            this.stay(describe(e));
           }
         });
       } else if (state === 'prepared') {
@@ -394,9 +420,9 @@ export class SingSession {
         this.sync();
         return;
       }
-      this.giveUp('open', e.message);
+      this.giveUp('open', describe(e));
     } else if (p === this.normal && this.phase === 'LEAVING') {
-      this.stay(e.message);
+      this.stay(describe(e));
     }
   }
 
@@ -461,7 +487,7 @@ export class SingSession {
     p.setVolume(this.host.volume());
     p.setSource(item).catch((e: BusinessError) => {
       if (p === this.sing) {
-        this.giveUp('open', e.message);
+        this.giveUp('open', describe(e));
       }
     });
   }
@@ -486,7 +512,16 @@ export class SingSession {
       return;
     }
     const at = now();
-    if (this.host.playing() && lead.state() === 'playing') {
+    if (!this.host.wantsPlay()) {
+      this.holdingSince = 0;
+    } else if (this.holdingSince === 0) {
+      this.holdingSince = at;
+    } else if (at - this.holdingSince > HOLD_TIMEOUT_MS) {
+      this.giveUp('timeout', 'the normal player gives no line');
+      return;
+    }
+    // Paused, the normal player still plays for a moment: it isn't joined any more.
+    if (this.host.playing() && this.host.wantsPlay() && lead.state() === 'playing') {
       this.pausedSince = 0;
       if (p.state() !== 'playing') {
         if (at - this.askedAt > 300) {
@@ -508,10 +543,15 @@ export class SingSession {
       }
       p.setVolume(this.host.volume());
       p.join(line, FADE_MS);
+      this.armed = true;
       if (at - this.lineSince > JOIN_TIMEOUT_MS) {
         this.giveUp('timeout', null);
       }
       return;
+    }
+    if (this.armed) {
+      this.armed = false;
+      p.join(NaN, 0);
     }
     this.normalSince = at;
     this.normalLine.clear();
@@ -546,6 +586,10 @@ export class SingSession {
     this.enter('JOINED');
     this.host.adopt(p, this.host.volume(), this.host.origin());
     p.cutIn(this.gain);
+    if (!this.host.wantsPlay()) {
+      // Paused just before: that went to the normal player.
+      this.command(p.pause());
+    }
     this.publish();
   }
 
@@ -631,7 +675,7 @@ export class SingSession {
         await normal.setSource(item);
       } catch (e) {
         if (token === this.opening) {
-          this.stay((e as BusinessError).message);
+          this.stay(describe(e as BusinessError));
         }
       }
     });
@@ -647,7 +691,7 @@ export class SingSession {
     if (normal === null || this.aim === 'OPENING') {
       return;
     }
-    if (!this.host.playing()) {
+    if (!this.host.playing() || !this.host.wantsPlay()) {
       this.leaveQuietly(normal, at);
       return;
     }
@@ -835,10 +879,12 @@ export class SingSession {
 
   private left(p: SingPlayer): void {
     const lead = this.host.player();
+    // Paused in the middle of it: that is the end of it too.
+    const over = !this.host.wantsPlay() || now() > this.fadeFrom + FADE_MS + STEP_MS * 2;
     if (lead !== null) {
-      lead.setVolume(this.host.volume() * this.faded());
+      lead.setVolume(this.host.volume() * (over ? 1 : this.faded()));
     }
-    if (now() > this.fadeFrom + FADE_MS + STEP_MS * 2) {
+    if (over) {
       this.dropSing();
       this.enter('NONE');
       this.sync();
@@ -881,6 +927,8 @@ export class SingSession {
     this.since = now();
     this.pausedSince = 0;
     this.lineSince = 0;
+    this.holdingSince = 0;
+    this.armed = false;
     const moving = phase !== 'NONE' && phase !== 'ON' && phase !== 'STAYING' && phase !== 'QUIET';
     if (moving && this.timer === -1) {
       this.timer = setInterval(() => this.step(), STEP_MS);
@@ -908,7 +956,7 @@ export class SingSession {
 
   private command(done: Promise<void>): void {
     done.catch((e: BusinessError) => {
-      hilog.warn(DOMAIN, TAG, 'a player refused: %{public}s', e.message);
+      hilog.warn(DOMAIN, TAG, 'a player refused: %{public}s', describe(e));
     });
   }
 
@@ -962,7 +1010,7 @@ export class SingSession {
 
   private unavailable(): SingReason | null {
     const item = this.host.item();
-    if (item === null) {
+    if (item === null || (this.phase === 'NONE' && this.host.over())) {
       return 'noSource';
     }
     return this.host.foreign(item) ? 'provider' : null;
