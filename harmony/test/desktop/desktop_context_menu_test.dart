@@ -33,7 +33,7 @@ void main() {
   setUp(ContextMenuOrigin.reset);
 
   testWidgets('should_drawNoFocusRing_when_theMenuHoldsTheKeys', (tester) async {
-    await pumpDesktopApp(tester);
+    final app = await pumpDesktopApp(tester);
     await _openAlbum(tester);
     // The keyboard was used last, as after Tab or a shortcut.
     FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
@@ -43,6 +43,7 @@ void main() {
     expect(_menu, findsOneWidget);
     // The window's own ring layer paints over everything, so it comes last (a rating ring has a painter too).
     expect(ring.last, isNot(paints..rrect(style: PaintingStyle.stroke)), reason: 'a frame round the whole menu');
+    await finishDesktopApp(tester, app);
   });
 
   testWidgets('should_openMenuAtThePointer_when_songRightClickedInDesktopShell', (tester) async {
