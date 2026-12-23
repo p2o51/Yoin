@@ -146,11 +146,12 @@ internal fun LibraryTabChip(
         label = "libraryTabContent",
     )
     // Reduced motion: the pill takes its shape at once, in the frame its parts come in (a snap would be a frame
-    // late); its colours still cross-fade.
+    // late), and keeps it until the frame they leave, one after the tap; its colours still cross-fade.
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
-    val cornerTarget = if (split) SplitCorner else ChipCorner
+    val splitShape = split || (reduced && partsVisibility.currentState)
+    val cornerTarget = if (splitShape) SplitCorner else ChipCorner
     val nameEndTarget = when {
-        split -> 4.dp
+        splitShape -> 4.dp
         trailingShown -> 8.dp
         else -> 16.dp
     }
@@ -194,7 +195,7 @@ internal fun LibraryTabChip(
                     text = label,
                     // A Latin name among CJK ones (Blend between 收件箱 and 播放列表) is set to their size by eye.
                     style = MaterialTheme.typography.labelLarge.matchedAmongCjk(label),
-                    fontWeight = if (split) FontWeight.SemiBold else null,
+                    fontWeight = if (splitShape) FontWeight.SemiBold else null,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

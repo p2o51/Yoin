@@ -6,11 +6,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -26,7 +30,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Library's split pill is never empty: folding away in the row, or opening under reduced motion. */
+/** Library's split pill is never empty: folding away in the row, or opening under reduced motion, where it closes in one step too. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "en-w400dp-h64dp-notnight-xhdpi")
@@ -69,10 +73,9 @@ class LibraryTabChipFoldTest {
         }
     }
 
-    @Test
-    fun should_openWithItsPartsAtOnce_when_motionIsReduced() {
+    private fun showReducedChip(tab: LibraryTab) {
         rule.mainClock.autoAdvance = false
-        selected = LibraryTab.All
+        selected = tab
         rule.setContent {
             CompositionLocalProvider(LocalMotionProfile provides MotionProfile.AdaptiveReduced) {
                 YoinTheme {
@@ -82,6 +85,7 @@ class LibraryTabChipFoldTest {
                             label = "Playlists",
                             selected = on,
                             onClick = {},
+                            modifier = Modifier.testTag("chip"),
                             parts = if (on) LibraryTabParts(listOf("All", "By You"), 1, {}, "test") else null,
                         )
                     }
@@ -89,6 +93,11 @@ class LibraryTabChipFoldTest {
             }
         }
         rule.mainClock.advanceTimeBy(1_000)
+    }
+
+    @Test
+    fun should_openWithItsPartsAtOnce_when_motionIsReduced() {
+        showReducedChip(LibraryTab.All)
         fun part() = rule.onNodeWithText("By You", useUnmergedTree = true).getUnclippedBoundsInRoot()
         fun partColours(): Int {
             val image = rule.onRoot().captureToImage().asAndroidBitmap()
@@ -107,5 +116,28 @@ class LibraryTabChipFoldTest {
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
         assertEquals("the pill has its width at once", part(), first)
+    }
+
+    @Test
+    fun should_closeInOneStep_when_motionIsReduced() {
+        showReducedChip(LibraryTab.Playlists)
+        fun width() = rule.onNodeWithTag("chip").getUnclippedBoundsInRoot().run { right - left }.value
+        fun parts() = rule.onAllNodesWithText("By You", useUnmergedTree = true).fetchSemanticsNodes().size
+        val open = width()
+        selected = LibraryTab.All
+        Snapshot.sendApplyNotifications()
+        val frames = (0 until 30).map {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+            parts() to width()
+        }
+        val closed = frames.last().second
+        assertEquals("the parts left ($frames)", 0, frames.last().first)
+        assertTrue("the chip is narrower than the pill ($open, $closed)", closed < open - 40f)
+        frames.forEach { (parts, width) ->
+            val expected = if (parts > 0) open else closed
+            assertEquals("the width goes with the parts ($open, $frames)", expected, width, 0.01f)
+        }
+        assertTrue("the parts leave at once ($frames)", frames.count { it.first > 0 } <= 2)
     }
 }
