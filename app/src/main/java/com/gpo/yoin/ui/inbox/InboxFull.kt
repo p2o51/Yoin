@@ -131,10 +131,11 @@ internal fun Modifier.inboxEdgeDissolve(amount: () -> Float, phase: () -> Float)
 internal fun rememberInboxDissolvePhase(): () -> Float {
     if (LocalMotionProfile.current == MotionProfile.AdaptiveReduced || InboxInspection.still) return { StillPhase }
     val transition = rememberInfiniteTransition(label = "inboxDissolve")
-    // A loop, not a settle: the one place the dissolve keeps a linear repeat (a spring can't loop).
+    // A loop, not a settle: the one place the dissolve keeps a linear repeat.
     val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = TAU,
+        // motion-allow: a loop runs on a clock, a spring can't loop
         animationSpec = infiniteRepeatable(tween(DissolveLoopMs, easing = LinearEasing), RepeatMode.Restart),
         label = "inboxDissolvePhase",
     )
