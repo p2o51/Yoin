@@ -238,7 +238,7 @@ internal fun LyricsSearchSheet(
                                 provider.errorMessage != null -> {
                                     item(key = "error:${provider.providerName}") {
                                         LyricsProviderStatusRow(
-                                            text = provider.errorMessage,
+                                            text = provider.errorMessage.asString(),
                                             error = true,
                                             modifier = Modifier.animateLyricsRow(this),
                                         )

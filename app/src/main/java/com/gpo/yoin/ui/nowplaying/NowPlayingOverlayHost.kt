@@ -8,6 +8,7 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
@@ -78,10 +79,10 @@ import com.gpo.yoin.ui.navigation.back.OverlayPlayerVisibility
 import com.gpo.yoin.ui.theme.ScreenCorners
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
@@ -242,7 +243,6 @@ fun NowPlayingOverlayHost(
     }
     val expandedNow by rememberUpdatedState(expanded)
     var dismissDragPx by remember { mutableStateOf(0f) }
-    var predictiveBackProgress by remember { mutableStateOf(0f) }
     // Expanded-collapse predictive back drives a
     // uniform SCALE-down preview (below) instead of scrubbing a layout
     // reshape — a partial reshape freezes a half-built, truncated stage; a
@@ -259,10 +259,11 @@ fun NowPlayingOverlayHost(
     val stageBackScope = rememberCoroutineScope()
     val stageProgress = key(focusInkHost) { rememberNowPlayingStageProgress(initialMode = stageMode) }
     val dragResetSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
+    val closePreview = remember { ClosePreview(stageBackScope) }
     // A re-open during the exit takes the dismiss pose back on the drag-reset spring.
     LaunchedEffect(expanded) {
         if (expanded) {
-            predictiveBackProgress = 0f
+            closePreview.release(dragResetSpec)
             if (dismissDragPx != 0f) {
                 animate(dismissDragPx, 0f, animationSpec = dragResetSpec) { value, _ -> dismissDragPx = value }
             }
@@ -276,11 +277,7 @@ fun NowPlayingOverlayHost(
     // The close preview only shows the start of the exit (the owner's 20% rule, YOI-65): a fifth of the
     // window's height at full progress, never the old flat 1200px (nearly half a tablet; PAUSE went off-screen).
     val windowHeightPx = LocalWindowInfo.current.containerSize.height.toFloat()
-    val overlayOffsetPx by animateFloatAsState(
-        targetValue = nowPlayingBackPreviewTravelPx(predictiveBackProgress, windowHeightPx),
-        animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
-        label = "overlayOffsetPx",
-    )
+    val overlayOffsetPx = { nowPlayingBackPreviewTravelPx(closePreview.progress, windowHeightPx) }
     // The release spring that takes the preview home (commit or cancel). The
     // gesture itself snaps — the old chase (a spring restarted on every back
     // event) kept the stage trailing the finger: "不跟手" (owner, 2026-10-07).
@@ -378,7 +375,7 @@ fun NowPlayingOverlayHost(
 
     val closeNowPlaying = {
         dismissDragPx = 0f
-        predictiveBackProgress = 0f
+        closePreview.release(dragResetSpec)
         collapseTap[0]?.cancel()
         stageBackScope.launch {
             stageBack.progress.snapTo(0f)
@@ -474,15 +471,13 @@ fun NowPlayingOverlayHost(
     // channel as the drag-to-dismiss.
     PredictiveBackHandler(enabled = closeBackLevel) { progress ->
         try {
-            progress.collectLatest { event ->
-                predictiveBackProgress = event.progress
-            }
+            progress.collect { event -> closePreview.follow(event.progress) }
             // Commit: the exit continues from the previewed pose — the player
             // never jumps back first. The pose
             // resets once the player is gone (the content's DisposableEffect).
             onExpandedChange(false)
         } catch (e: CancellationException) {
-            predictiveBackProgress = 0f
+            closePreview.release(dragResetSpec)
             throw e
         }
     }
@@ -559,7 +554,7 @@ fun NowPlayingOverlayHost(
         DisposableEffect(Unit) {
             onDispose {
                 dismissDragPx = 0f
-                predictiveBackProgress = 0f
+                closePreview.clear()
                 if (!expandedNow) {
                     viewModel.resetFocusForOpen()
                 }
@@ -616,7 +611,7 @@ fun NowPlayingOverlayHost(
                 // The committed flight owns the gesture until the player is off screen.
             } else if (dismissDragPx > 240f || velocity > 800f) {
                 // The exit continues from the dragged pose.
-                predictiveBackProgress = 0f
+                closePreview.release(dragResetSpec)
                 if (focusPull) {
                     // Aim just beyond the bound so the spring stops at the edge instead of
                     // waiting for its invisible tail. Do not move or fade the cover separately.
@@ -785,7 +780,7 @@ fun NowPlayingOverlayHost(
                         } else {
                             {
                                 val dragProgress = (dismissDragPx / 240f).coerceIn(0f, 1f)
-                                maxOf(dragProgress, predictiveBackProgress).coerceIn(0f, 1f)
+                                maxOf(dragProgress, closePreview.progress).coerceIn(0f, 1f)
                             }
                         },
                         aboutUiState = aboutUiState,
@@ -844,7 +839,7 @@ fun NowPlayingOverlayHost(
                                 IntOffset(
                                     x = 0,
                                     y = (
-                                        overlayOffsetPx + if (focusPull) {
+                                        overlayOffsetPx() + if (focusPull) {
                                             focusPullTravel(dismissDragPx, playerTravel.closeTravelPx)
                                         } else {
                                             dismissDragPx
@@ -869,7 +864,7 @@ fun NowPlayingOverlayHost(
                             // square full-window container, so they take the same
                             // corners.
                             .graphicsLayer {
-                                val travel = playerTravel.px + abs(overlayOffsetPx + dismissDragPx)
+                                val travel = playerTravel.px + abs(overlayOffsetPx() + dismissDragPx)
                                 val peek = focusBack.value.coerceIn(0f, 1f)
                                 translationY = inkDeparture.value * (size.height - focusPullTravel(dismissDragPx, size.height))
                                 scaleX = 1f - 0.045f * peek
@@ -939,6 +934,36 @@ private class PlayerTravel {
 
 /** How much of the window's height the close preview travels at full back progress (the 20% rule, YOI-65). */
 internal const val NowPlayingBackPreviewFraction = 0.2f
+
+/**
+ * How far the close gesture has pulled the player down (0..1): exactly where the finger puts it while it moves, home
+ * on a spring once it lets go. A spring chasing every back event kept the player behind the finger.
+ */
+@Stable
+internal class ClosePreview(private val scope: CoroutineScope) {
+    var progress by mutableFloatStateOf(0f)
+        private set
+    private var settling: Job? = null
+
+    fun follow(gesture: Float) {
+        settling?.cancel()
+        progress = gesture
+    }
+
+    fun release(spec: AnimationSpec<Float>) {
+        settling?.cancel()
+        if (progress == 0f) return
+        settling = scope.launch {
+            // In steps of a thousandth: a spring over 0..1 stops a hundredth short, a jump of several px here.
+            animate(progress * 1_000f, 0f, animationSpec = spec) { value, _ -> progress = value / 1_000f }
+        }
+    }
+
+    fun clear() {
+        settling?.cancel()
+        progress = 0f
+    }
+}
 
 /** The close preview's travel at most, whatever the window (the old flat chase). */
 internal const val NowPlayingBackPreviewMaxPx = 1200f

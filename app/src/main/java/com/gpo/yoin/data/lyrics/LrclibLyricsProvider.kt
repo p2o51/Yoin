@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.lyrics
 
 import android.util.Log
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToLong
@@ -50,7 +51,7 @@ class LrclibLyricsProvider(
             title = title,
             artist = artist,
             limit = SEARCH_PAGE_SIZE,
-        ).filterNot(LrclibTrack::instrumental)
+        ).orEmpty().filterNot(LrclibTrack::instrumental)
         val picked = matcher.pick(
             candidates = tracks.map(::candidateOf),
             title = title,
@@ -89,14 +90,15 @@ class LrclibLyricsProvider(
         title = title,
         artist = artist,
         limit = limit,
-    )
+    ) ?: throw IOException(UNAVAILABLE_MESSAGE)
 
+    /** null = 没答上（网络、非 2xx、解析失败）；空列表是真实的"搜不到"。 */
     private suspend fun findTracks(
         query: Map<String, String>,
         title: String,
         artist: String,
         limit: Int,
-    ): List<LrclibTrack> = withContext(Dispatchers.IO) {
+    ): List<LrclibTrack>? = withContext(Dispatchers.IO) {
         val url = "$baseUrl/api/search".toHttpUrl().newBuilder()
             .apply { query.forEach { (name, value) -> addQueryParameter(name, value) } }
             .build()
@@ -106,7 +108,7 @@ class LrclibLyricsProvider(
             client.awaitResponse(request).use { response ->
                 if (!response.isSuccessful) {
                     Log.w(TAG, "LRCLIB search failed: ${response.code}")
-                    return@use emptyList<LrclibTrack>()
+                    return@use null
                 }
                 val raw = response.body?.string().orEmpty()
                 val arr = json.parseToJsonElement(raw).jsonArray
@@ -128,7 +130,7 @@ class LrclibLyricsProvider(
         }.getOrElse { e ->
             if (e is CancellationException) throw e
             Log.w(TAG, "LRCLIB search error: ${e.message}")
-            emptyList()
+            null
         }
     }
 
@@ -164,6 +166,7 @@ class LrclibLyricsProvider(
     companion object {
         private const val TAG = "LrclibLyricsProvider"
         private const val DEFAULT_BASE_URL = "https://lrclib.net"
+        private const val UNAVAILABLE_MESSAGE = "LRCLIB is unavailable right now"
 
         /** 自动匹配看这么多条，在里面找长度对得上的。 */
         private const val SEARCH_PAGE_SIZE = 10

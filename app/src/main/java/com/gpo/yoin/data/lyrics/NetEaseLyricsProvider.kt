@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.lyrics
 
 import android.util.Log
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -80,7 +81,7 @@ class NetEaseLyricsProvider(
     override suspend fun searchSongs(title: String, artist: String, limit: Int): List<FoundSong> =
         withContext(Dispatchers.IO) {
             if (limit <= 0) return@withContext emptyList()
-            findSongs("$title $artist".trim(), limit).orEmpty()
+            (findSongs("$title $artist".trim(), limit) ?: throw IOException(UNAVAILABLE_MESSAGE))
                 .take(limit)
                 .map { FoundSong(it.toMatch(fallbackTitle = title, fallbackArtist = artist), it.toCandidate()) }
         }
@@ -251,6 +252,7 @@ class NetEaseLyricsProvider(
     companion object {
         private const val TAG = "NetEaseLyricsProvider"
         private const val DEFAULT_BASE_URL = "https://music.163.com"
+        private const val UNAVAILABLE_MESSAGE = "NetEase is unavailable right now"
 
         /** 照网页版的样子带上来源和桌面浏览器 UA，和 Yoin 其他直连网易的请求一样。 */
         private const val REFERER = "https://music.163.com/"
