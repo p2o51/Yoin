@@ -61,6 +61,8 @@ struct ShareRepickContent: View {
                 .tint(scheme.primary)
                 .submitLabel(.search)
                 .onSubmit(search)
+            ClearSearchButton(text: binding, color: scheme.onSurfaceVariant)
+                .padding(.trailing, 4)
             Button(action: search) {
                 YoinIcon("search", size: 20)
                     .foregroundStyle(scheme.onSecondaryContainer)

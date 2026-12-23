@@ -292,7 +292,11 @@ private struct ServiceTile: View {
     private var searchLabel: String { String(localized: "shareElsewhere.search", defaultValue: "Search") }
 
     private var face: TileFace {
-        switch slot.result {
+        // The link it holds stays while its own search looks for others, and when that finds none.
+        if let pick = state.picks[slot.service] {
+            return .match(pick, more: max(0, (slot.result.candidates?.count ?? 1) - 1))
+        }
+        return switch slot.result {
         case .loading: .searching
         case .found(let candidates): state.shown(slot.service).map { .match($0, more: candidates.count - 1) } ?? .searching
         case .failed(let reason): .failed(reason)
