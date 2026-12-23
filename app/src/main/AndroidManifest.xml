@@ -377,11 +377,20 @@
             </intent-filter>
         </service>
 
+        <!-- Only Yoin starts a Spotify sign-in: its result holds the account's tokens. The browser comes back
+             through the callback activity below, as NeoDB's does. -->
         <activity
             android:name=".data.source.spotify.SpotifyOAuthActivity"
-            android:exported="true"
+            android:exported="false"
             android:launchMode="singleTask"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <activity
+            android:name=".data.source.spotify.SpotifyOAuthCallbackActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
