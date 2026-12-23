@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
@@ -46,13 +47,19 @@ internal fun blendWordsSwap(): ContentTransform = YoinMotion.outThenIn(WordsSwap
 
 private const val WordsSwapMs = 160
 
-/** Rows of a Blend list: a new one fades in, a removed one is gone before the rest have glided over its place. */
+/**
+ * Rows of a Blend list. The rest glide to their places; a removed row is gone before they reach its spot, and a new
+ * one comes once they have cleared it.
+ */
 @Composable
 internal fun LazyItemScope.blendItemMotion(glides: Boolean = true): Modifier = Modifier.animateItem(
-    fadeInSpec = YoinMotion.effectsSpring(),
+    fadeInSpec = tween(RowInMs, delayMillis = RowInDelayMs),
     placementSpec = if (glides && !blendMotionReduced()) YoinMotion.spatialSpring() else null,
     fadeOutSpec = YoinMotion.fastEffectsSpec(),
 )
+
+private const val RowInDelayMs = 90
+private const val RowInMs = 120
 
 /** Content on its way out: a finger and a screen reader no longer reach it. */
 internal fun Modifier.leaving(leaving: Boolean): Modifier = if (!leaving) {

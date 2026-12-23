@@ -65,6 +65,7 @@ import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.SeamDissolveTokens
 import com.gpo.yoin.ui.component.SeamTop
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
@@ -301,6 +302,9 @@ private fun phase(t: Float, start: Float, length: Float) = clamp01((t - start) /
  * last card lands; the list comes back underneath only then; and the deck settles with a small bounce.
  */
 private const val FoldStart = 0.03f
+
+/** How long the scroll edge takes to leave as a fold starts, on the same clock (about 90 ms). */
+private const val EdgeOff = 0.08f
 private const val FoldStagger = 0.03f
 
 /** One card's spring window; the spring has all but arrived (97 %) [SpringLands] of the way through it. */
@@ -688,14 +692,17 @@ private fun OpenDeck(
         }
         val chrome = if (closing) 1f - emphasized(phase(u, 0f, 0.2f)) else emphasized(phase(t, 0.68f, 0.32f))
         // the stream meets the bar at the app's scroll edge, as the list does (no band of page colour over the card
-        // before). Only once the stream is up: the edge comes in with the bar and is gone as the fold starts, so a
-        // card in flight is never cut.
+        // before). Only once the stream is up: the edge comes in with the bar. As the fold starts it runs up off the page
+        // over [EdgeOff], ahead of the cards that fly in from above: at once, a card pulled up under the bar would
+        // jump over the month in one frame; any later, it would cut the ones in flight.
         val stepPx = with(LocalDensity.current) { (l.fh + l.gap).toPx() }
+        val edgePx = with(LocalDensity.current) { SeamDissolveTokens.RevealDistance.toPx() }
+        val edge = if (closing) 1f - phase(u, 0f, EdgeOff) else chrome
         Box(
             Modifier
                 .fillMaxSize()
                 .seamDissolveViewport(top = SeamTop.Chrome, topInset = listBarHeight(l)) {
-                    if (closing) 0f else p.coerceAtLeast(0f) * stepPx * chrome
+                    (p.coerceAtLeast(0f) * stepPx).coerceAtMost(edgePx) * edge
                 },
         ) {
             for (k in n - 1 downTo 0) {

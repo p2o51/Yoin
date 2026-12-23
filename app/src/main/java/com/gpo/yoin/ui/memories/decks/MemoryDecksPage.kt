@@ -38,7 +38,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
-import com.gpo.yoin.ui.memories.emblem.rememberGrooveReducedMotion
 import com.gpo.yoin.ui.navigation.back.MemoryDeckPredictiveBack
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -88,8 +87,6 @@ internal fun MemoryDecksPage(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val spatial = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
-    // The user's reduced motion, as on the Memories page (MemoriesMotionPolicy): a deck is open or closed at once.
-    val reduced = rememberGrooveReducedMotion()
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     BoxWithConstraints(Modifier.fillMaxSize().padding(top = topInset)) {
         val l = remember(maxWidth, maxHeight) { deckLayout(maxWidth, maxHeight) }
@@ -149,11 +146,7 @@ internal fun MemoryDecksPage(
             busy = true
             scope.launch {
                 backShrink.snapTo(0f)
-                if (reduced) {
-                    t = 1f
-                } else {
-                    animate(0f, 1f, animationSpec = tween(OpenMillis, easing = LinearEasing)) { v, _ -> t = v }
-                }
+                animate(0f, 1f, animationSpec = tween(OpenMillis, easing = LinearEasing)) { v, _ -> t = v }
                 busy = false
             }
         }
@@ -167,7 +160,7 @@ internal fun MemoryDecksPage(
             scope.launch {
                 val from = t
                 val pulled = pull
-                if (!reduced) coroutineScope {
+                coroutineScope {
                     launch {
                         val clock = tween<Float>((FoldMillis * from).roundToInt(), easing = LinearEasing)
                         animate(from, 0f, animationSpec = clock) { v, _ -> t = v }
@@ -180,8 +173,6 @@ internal fun MemoryDecksPage(
                         }
                     }
                 }
-                t = 0f
-                pull = 0f
                 open = null
                 closing = false
                 position = 0f
