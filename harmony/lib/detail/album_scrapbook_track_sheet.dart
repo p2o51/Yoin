@@ -30,6 +30,7 @@ import '../data/about/song_about_store.dart';
 import '../data/ai/ai_settings.dart';
 import '../data/memory/memory_store.dart';
 import '../data/model/model.dart';
+import '../home/widgets/spring_height.dart';
 import '../memories/memory_rate_sheet.dart' show HorizontalRatingBar;
 import '../notes/editor/note_editor_controller.dart';
 import '../notes/editor/note_editor_display.dart';
@@ -53,6 +54,7 @@ import 'album_scrapbook_page.dart' show ScrapbookColors;
 import 'album_scrapbook_sheet_model.dart';
 import 'detail_play.dart';
 import 'detail_strings.dart';
+import 'playlist_row_presence.dart';
 
 /// The sheet's numbers (AlbumScrapbookTrackSheet's SheetGutter, InnerGutter …).
 abstract final class ScrapSheetMetrics {
@@ -1760,6 +1762,11 @@ class _NotesTabState extends State<_NotesTab> {
   String? _editingNote;
   ScrapDraftRow? _draft;
   String? _picked;
+  late final _rows = RowPresenceBook(
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
 
   void _deleteNote(String id) {
     setState(() => _editingNote = null);
@@ -1843,108 +1850,121 @@ class _NotesTabState extends State<_NotesTab> {
       backgroundColor: scheme.surfaceContainerHigh,
       foregroundColor: scheme.onSurface,
     );
+    // Full width: a presence row lays its child out loosely.
+    PresenceRow part(String key, Widget child) =>
+        PresenceRow(ValueKey(key), SizedBox(width: double.infinity, child: child));
+    // Lines unfold and fold in their places, the notes between them moving along and the sheet's height with it
+    // (Android animateContentSize).
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+      children: _rows.layOut([
         if (timed)
-          Center(
-            child: FilledButton.tonal(
-              style: tonal,
-              onPressed: () => setState(() {
-                _draft = null;
-                _picked = null;
-                _expanded = !_expanded;
-              }),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(_expanded ? strings.scrapCollapseLyrics : strings.scrapExpandLyrics),
-                  const SizedBox(width: 6),
-                  Icon(_expanded ? YoinSymbols.chevronUp : YoinSymbols.chevronDown, size: 18),
-                ],
-              ),
-            ),
-          )
-        else if (lyrics.loading && notes.isEmpty)
-          hint(strings.scrapLyricsLoading, const EdgeInsets.symmetric(vertical: 8)),
-        for (final row in rows)
-          KeyedSubtree(
-            key: ValueKey(row.key),
-            child: switch (row) {
-              ScrapLyricRow() => Builder(
-                builder: (rowContext) =>
-                    _LyricLine(row: row, highlighted: _picked == row.key, onTap: () => _lineMenu(rowContext, row)),
-              ),
-              ScrapNoteCardRow(:final note) when _editingNote == note.id => _NoteEditor(
-                positionMs: note.positionMs,
-                text: note.content,
-                colors: widget.colors,
-                canDelete: true,
-                onDelete: () => _deleteNote(note.id),
-                onDone: (text) {
-                  if (text.trim().isEmpty) return _deleteNote(note.id);
-                  setState(() => _editingNote = null);
-                  // Words left as they were write nothing: the stored text (its markup, an
-                  // Android to-do's trailing space) stays exactly as it is.
-                  if (text.trim() != note.content.trim()) widget.onEdit(ScrapNoteTextEdit(note.id, text));
-                },
-              ),
-              ScrapNoteCardRow(:final note) => Builder(
-                builder: (rowContext) => _NoteCard(
-                  note: note,
-                  colors: widget.colors,
-                  highlighted: _picked == row.key,
-                  focused: note.id == widget.focusNote,
-                  lyricsIn: !lyrics.loading,
-                  onTap: () => _noteMenu(rowContext, note),
-                ),
-              ),
-              ScrapDraftRow(:final positionMs) => _NoteEditor(
-                positionMs: positionMs,
-                text: '',
-                colors: widget.colors,
-                canDelete: false,
-                onDelete: () => setState(() => _draft = null),
-                onDone: (text) {
-                  setState(() => _draft = null);
-                  if (text.trim().isNotEmpty) {
-                    widget.onEdit(ScrapNewNoteEdit(widget.target.track.track.id, positionMs, text));
-                  }
-                },
-              ),
-              ScrapGapRow() => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Text(
-                  '·  ·  ·',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.labelMedium?.copyWith(color: scheme.outline),
-                ),
-              ),
-            },
-          ),
-        // Only the label: no how-to line (the same as Now Playing's Note page).
-        if (notes.isEmpty && _draft == null && !lyrics.loading)
-          hint(strings.scrapNotesEmpty, const EdgeInsets.only(top: 12)),
-        // Without timed lyrics there is no line to start from: a note without a moment.
-        if (!timed && !lyrics.loading && _draft == null && _editingNote == null)
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Center(
+          part(
+            'part:toggle',
+            Center(
               child: FilledButton.tonal(
                 style: tonal,
-                onPressed: () => setState(() => _draft = const ScrapDraftRow(null)),
+                onPressed: () => setState(() {
+                  _draft = null;
+                  _picked = null;
+                  _expanded = !_expanded;
+                }),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(YoinSymbols.add, size: 18),
+                    Text(_expanded ? strings.scrapCollapseLyrics : strings.scrapExpandLyrics),
                     const SizedBox(width: 6),
-                    Text(strings.scrapNewNote),
+                    Icon(_expanded ? YoinSymbols.chevronUp : YoinSymbols.chevronDown, size: 18),
                   ],
                 ),
               ),
             ),
+          )
+        else if (lyrics.loading && notes.isEmpty)
+          part('part:loading', hint(strings.scrapLyricsLoading, const EdgeInsets.symmetric(vertical: 8))),
+        for (final row in rows)
+          part(row.key, switch (row) {
+            ScrapLyricRow() => Builder(
+              builder: (rowContext) =>
+                  _LyricLine(row: row, highlighted: _picked == row.key, onTap: () => _lineMenu(rowContext, row)),
+            ),
+            // The card and its editor differ in height: what is under them moves over on the spring.
+            ScrapNoteCardRow(:final note) => SpringHeight(
+              heightKey: _editingNote == note.id,
+              child: _editingNote == note.id
+                  ? _NoteEditor(
+                      positionMs: note.positionMs,
+                      text: note.content,
+                      colors: widget.colors,
+                      canDelete: true,
+                      onDelete: () => _deleteNote(note.id),
+                      onDone: (text) {
+                        if (text.trim().isEmpty) return _deleteNote(note.id);
+                        setState(() => _editingNote = null);
+                        // Words left as they were write nothing: the stored text (its markup, an
+                        // Android to-do's trailing space) stays exactly as it is.
+                        if (text.trim() != note.content.trim()) widget.onEdit(ScrapNoteTextEdit(note.id, text));
+                      },
+                    )
+                  : Builder(
+                      builder: (rowContext) => _NoteCard(
+                        note: note,
+                        colors: widget.colors,
+                        highlighted: _picked == row.key,
+                        focused: note.id == widget.focusNote,
+                        lyricsIn: !lyrics.loading,
+                        onTap: () => _noteMenu(rowContext, note),
+                      ),
+                    ),
+            ),
+            ScrapDraftRow(:final positionMs) => _NoteEditor(
+              positionMs: positionMs,
+              text: '',
+              colors: widget.colors,
+              canDelete: false,
+              onDelete: () => setState(() => _draft = null),
+              onDone: (text) {
+                setState(() => _draft = null);
+                if (text.trim().isNotEmpty) {
+                  widget.onEdit(ScrapNewNoteEdit(widget.target.track.track.id, positionMs, text));
+                }
+              },
+            ),
+            ScrapGapRow() => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(
+                '·  ·  ·',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelMedium?.copyWith(color: scheme.outline),
+              ),
+            ),
+          }),
+        // Only the label: no how-to line (the same as Now Playing's Note page).
+        if (notes.isEmpty && _draft == null && !lyrics.loading)
+          part('part:empty', hint(strings.scrapNotesEmpty, const EdgeInsets.only(top: 12))),
+        // Without timed lyrics there is no line to start from: a note without a moment.
+        if (!timed && !lyrics.loading && _draft == null && _editingNote == null)
+          part(
+            'part:new',
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Center(
+                child: FilledButton.tonal(
+                  style: tonal,
+                  onPressed: () => setState(() => _draft = const ScrapDraftRow(null)),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(YoinSymbols.add, size: 18),
+                      const SizedBox(width: 6),
+                      Text(strings.scrapNewNote),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
-      ],
+      ]),
     );
   }
 }

@@ -82,6 +82,12 @@ class DesktopVolume extends Notifier<double> {
   @override
   double build() => 1;
 
+  /// The bar comes or goes with the desktop shell. The touch shell has no volume of its own, so nothing there could
+  /// bring a muted player back: it plays at full volume, and the bar's level returns with the bar.
+  void barShown(bool shown) {
+    if (state != 1) _send(shown ? state : 1);
+  }
+
   void setLevel(double level) {
     _apply(level.clamp(0.0, 1.0));
     if (state > 0) _beforeMute = state;
@@ -90,6 +96,10 @@ class DesktopVolume extends Notifier<double> {
   void _apply(double level) {
     if (level == state) return;
     state = level;
+    _send(level);
+  }
+
+  void _send(double level) {
     final engine = ref.read(playbackEngineProvider);
     if (engine is OutputVolume) {
       unawaited(

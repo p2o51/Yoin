@@ -12,12 +12,18 @@ Widget _list(List<String> ids, {bool lazy = false, bool reduced = false, ScrollC
               controller: scroll,
               itemCount: ids.length,
               findChildIndexCallback: (key) => ids.indexOf((key as ValueKey<String>).value),
-              itemBuilder: (_, i) => SpringPlaced(key: ValueKey(ids[i]), child: SizedBox(height: 50, child: Text(ids[i]))),
+              itemBuilder: (_, i) => SpringPlaced(
+                key: ValueKey(ids[i]),
+                child: SizedBox(height: 50, child: Text(ids[i])),
+              ),
             )
           : Column(
               children: [
                 for (final id in ids)
-                  SpringPlaced(key: ValueKey(id), child: SizedBox(height: 50, child: Text(id))),
+                  SpringPlaced(
+                    key: ValueKey(id),
+                    child: SizedBox(height: 50, child: Text(id)),
+                  ),
               ],
             ),
     ),
@@ -37,11 +43,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       expect(top(tester, 'c'), allOf(greaterThan(0), lessThan(100)));
       await tester.pumpAndSettle();
-      expect([top(tester, 'c'), top(tester, 'a'), top(tester, 'b')], [
-        closeTo(0, 0.01),
-        closeTo(50, 0.01),
-        closeTo(100, 0.01),
-      ]);
+      expect(
+        [top(tester, 'c'), top(tester, 'a'), top(tester, 'b')],
+        [closeTo(0, 0.01), closeTo(50, 0.01), closeTo(100, 0.01)],
+      );
     });
   }
 
@@ -55,6 +60,34 @@ void main() {
     expect(top(tester, 'c'), closeTo(midway, 0.01));
     await tester.pumpAndSettle();
     expect(top(tester, 'c'), closeTo(100, 0.01));
+  });
+
+  testWidgets('should_countTheWayOnce_when_aPlacedRowHoldsAnother', (tester) async {
+    Widget nested(List<String> ids) => MaterialApp(
+      home: SpringPlacement(
+        orderKey: ids.join(','),
+        child: Column(
+          children: [
+            for (final id in ids)
+              SpringPlaced(
+                key: ValueKey(id),
+                // Its own layer: painted before the row around it.
+                child: RepaintBoundary(
+                  child: SpringPlaced(
+                    key: ValueKey('in-$id'),
+                    child: SizedBox(height: 50, child: Text(id)),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpWidget(nested(['a', 'b', 'c']));
+    await tester.pumpWidget(nested(['c', 'a', 'b']));
+    expect(top(tester, 'c'), 100);
+    await tester.pumpAndSettle();
+    expect(top(tester, 'c'), closeTo(0, 0.01));
   });
 
   testWidgets('should_moveAtOnce_when_motionIsReduced', (tester) async {

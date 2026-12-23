@@ -30,10 +30,13 @@ import '../data/inbox/inbox_temporary.dart';
 import '../data/profile/profile.dart';
 import '../openin/open_in_strings.dart';
 import '../platform/browser/url_opener.dart';
+import '../detail/playlist_row_presence.dart';
 import '../settings/account_identity.dart';
+import '../settings/settings_components.dart' show SpringReveal;
 import '../library/library_views.dart';
 import '../theme/motion.dart';
 import '../ui/component/media_artwork.dart';
+import '../ui/component/spring_placement.dart';
 import '../ui/navigation/yoin_push_route.dart';
 import '../data/inbox/image/inbox_image_models.dart';
 import '../data/source/music_source.dart';
@@ -77,7 +80,10 @@ class LibraryInboxKind extends Notifier<InboxKind?> {
 /// are, in the kinds' order, while two or more.
 List<InboxKind> inboxKindsOffered(Iterable<InboxKind> kinds) {
   final held = {...kinds};
-  final offered = [for (final k in InboxKind.values) if (held.contains(k)) k];
+  final offered = [
+    for (final k in InboxKind.values)
+      if (held.contains(k)) k,
+  ];
   return offered.length >= 2 ? offered : const [];
 }
 
@@ -130,6 +136,13 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
   /// The sticker opened as its full row (one at a time, as on Android).
   String? _openedId;
 
+  /// The days, the empty page's words and the foot, folding and fading as they come and go.
+  late final _blocks = RowPresenceBook(
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
+
   /// The tools line's 已归档: the archive opens and the list goes to its end, where it is.
   void _showArchive() {
     setState(() => _archiveOpen = true);
@@ -137,7 +150,9 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
       if (!mounted || !_scroll.hasClients) return;
       final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
       final end = _scroll.position.maxScrollExtent;
-      reduce ? _scroll.jumpTo(end) : _scroll.animateTo(end, duration: const Duration(milliseconds: 400), curve: Curves.easeOutCubic);
+      reduce
+          ? _scroll.jumpTo(end)
+          : _scroll.animateTo(end, duration: const Duration(milliseconds: 400), curve: Curves.easeOutCubic);
     });
   }
 
@@ -177,8 +192,18 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
     // The kind picked in the chip's split pill (YOI-92): the rows and the archive narrowed to it; the footnote
     // still counts every row.
     final kind = inboxKindShown(ref);
-    final items = kind == null ? allItems : [for (final i in allItems) if (i.entry.kind == kind) i];
-    final archived = kind == null ? allArchived : [for (final e in allArchived) if (e.kind == kind) e];
+    final items = kind == null
+        ? allItems
+        : [
+            for (final i in allItems)
+              if (i.entry.kind == kind) i,
+          ];
+    final archived = kind == null
+        ? allArchived
+        : [
+            for (final e in allArchived)
+              if (e.kind == kind) e,
+          ];
     final profiles = ref.watch(inboxProfilesProvider).value ?? (const <Profile>[], null);
     final now = (widget.now ?? DateTime.now)().millisecondsSinceEpoch;
     final colors = Theme.of(context).colorScheme;
@@ -200,15 +225,16 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
         onPasted: (paste) => unawaited(_pasted(paste)),
       ),
     );
-    return Stack(
-      children: [
-        if (allItems.isEmpty && allArchived.isEmpty)
-          ListView(
-            // Pull to refresh still reaches it.
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.only(bottom: bottom + 24),
+    final empty = allItems.isEmpty && allArchived.isEmpty;
+    PresenceRow block(String key, Widget child) =>
+        PresenceRow(ValueKey('inbox-block-$key'), SpringPlaced(key: ValueKey('inbox-placed-$key'), child: child));
+    final blocks = [
+      if (empty)
+        block(
+          'empty',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              drop,
               const SizedBox(height: 72),
               Icon(YoinSymbols.watchLater, size: 40, color: colors.onSurfaceVariant),
               const SizedBox(height: 16),
@@ -220,103 +246,114 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
                   style: text.bodyLarge?.copyWith(color: colors.onSurfaceVariant),
                 ),
               ),
-              if (limit != null) _Footnote(count: 0, limit: limit),
-            ],
-          )
-        else
-          ListView(
-            controller: _scroll,
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.only(bottom: bottom + 88),
-            children: [
-              // The tools line every view of Library has under its chips (YOI-92): the Inbox's is its archive.
-              if (archived.isNotEmpty) _ToolsRow(label: strings.archived, onTap: _showArchive),
-              drop,
-              // Each day a loose collage under its header (YOI-97's scrapbook): pictures as taped pieces, two to a
-              // line; songs, albums and the rest as their rows.
-              for (final day in inboxDays(items)) ...[
-                InboxDayHeader(
-                  key: ValueKey('inbox-day-${day.day.millisecondsSinceEpoch}'),
-                  label: inboxDayLabel(imageStrings, day.day, today),
-                  count: day.items.length,
-                ),
-                ..._dayLines(day.items, images, profiles, now, source),
-              ],
-              if (limit != null) _Footnote(count: allItems.length, limit: limit),
-              if (archived.isNotEmpty)
-                _ArchivedSection(
-                  entries: archived,
-                  open: _archiveOpen,
-                  onToggle: () => setState(() => _archiveOpen = !_archiveOpen),
-                ),
             ],
           ),
-      ],
+        ),
+      // Each day a loose collage under its header (YOI-97's scrapbook): pictures as taped pieces, two to a
+      // line; songs, albums and the rest as their rows.
+      for (final day in inboxDays(items))
+        block(
+          'day-${day.day.millisecondsSinceEpoch}',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              InboxDayHeader(
+                key: ValueKey('inbox-day-${day.day.millisecondsSinceEpoch}'),
+                label: inboxDayLabel(imageStrings, day.day, today),
+                count: day.items.length,
+              ),
+              _dayLanes(day.items, images, profiles, now, source),
+            ],
+          ),
+        ),
+      if (limit != null)
+        block(
+          'footnote',
+          Center(
+            child: _Footnote(count: allItems.length, limit: limit),
+          ),
+        ),
+      if (archived.isNotEmpty)
+        block(
+          'archived',
+          _ArchivedSection(
+            entries: archived,
+            open: _archiveOpen,
+            onToggle: () => setState(() => _archiveOpen = !_archiveOpen),
+          ),
+        ),
+    ];
+    // What stays travels to its new place as pieces open, close, come and go (Android's animateItem). One list,
+    // the empty page included: the drop area and its Paste button stay put.
+    return SpringPlacement(
+      orderKey: (_openedId, [for (final i in items) i.entry.id].join('|')),
+      child: ListView(
+        controller: _scroll,
+        // Pull to refresh still reaches an empty one.
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.only(bottom: bottom + (empty ? 24 : 88)),
+        children: [
+          // The tools line every view of Library has under its chips (YOI-92): the Inbox's is its archive.
+          SpringReveal(
+            key: const ValueKey('inbox-tools'),
+            visible: archived.isNotEmpty,
+            child: _ToolsRow(label: strings.archived, onTap: _showArchive),
+          ),
+          KeyedSubtree(key: const ValueKey('inbox-drop'), child: drop),
+          ..._blocks.layOut(blocks),
+        ],
+      ),
     );
   }
 
   /// A day's entries as the scrapbook's pieces in lanes (Android's staggered grid): pictures taped down, songs,
   /// albums and the rest as stickers; the one opened spans the lanes as its full row, the lanes going on under it.
-  List<Widget> _dayLines(
+  Widget _dayLanes(
     List<InboxItem> items,
     Map<String, InboxImage> images,
     (List<Profile>, String?) profiles,
     int now,
     MusicSource? source,
   ) {
-    final lines = <Widget>[];
-    var lane = <Widget>[];
-    var laneKey = '';
-    void flush() {
-      if (lane.isEmpty) return;
-      lines.add(
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: ScrapLanes(key: ValueKey('inbox-pieces-$laneKey'), children: lane),
-        ),
-      );
-      lane = [];
-    }
-
+    final pieces = <Widget>[];
+    final fullLine = <Key>{};
     for (final (index, item) in items.indexed) {
       final id = item.entry.id;
       // Pieces tuck under the one above, never the first two of a day (they sit under the header).
       final first = index < 2;
       final image = item.entry.kind == InboxKind.image ? images[id] : null;
       final opened = image == null && id == _openedId;
-      final piece = image != null
-          ? InboxImagePiece(
-              key: ValueKey(id),
-              entry: item.entry,
-              image: image,
-              nowMs: now,
-              activeProfileId: profiles.$2,
-              source: source,
-              first: first,
-              onOpen: () => openInboxImage(context, id),
-              onArchive: () => unawaited(InboxActions.of(context, ref).archive(context, id)),
-            )
-          : InboxRow(
-              key: ValueKey(id),
-              item: item,
-              profiles: profiles.$1,
-              activeProfileId: profiles.$2,
-              nowMs: now,
-              sticker: true,
-              first: first,
-              open: opened,
-              onToggle: () => setState(() => _openedId = _openedId == id ? null : id),
-            );
-      if (opened) {
-        flush();
-        lines.add(Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: piece));
-        continue;
-      }
-      if (lane.isEmpty) laneKey = id;
-      lane.add(piece);
+      if (opened) fullLine.add(ValueKey(id));
+      pieces.add(
+        image != null
+            ? InboxImagePiece(
+                key: ValueKey(id),
+                entry: item.entry,
+                image: image,
+                nowMs: now,
+                activeProfileId: profiles.$2,
+                source: source,
+                first: first,
+                onOpen: () => openInboxImage(context, id),
+                onArchive: () => unawaited(InboxActions.of(context, ref).archive(context, id)),
+              )
+            : InboxRow(
+                key: ValueKey(id),
+                item: item,
+                profiles: profiles.$1,
+                activeProfileId: profiles.$2,
+                nowMs: now,
+                sticker: true,
+                first: first,
+                open: opened,
+                onToggle: () => setState(() => _openedId = _openedId == id ? null : id),
+              ),
+      );
     }
-    flush();
-    return lines;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: ScrapLanes(fullLine: fullLine, children: pieces),
+    );
   }
 
   /// What the drop area's system Paste button read: pictures kept (their receipt), else the text into the sheet.
@@ -478,8 +515,15 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
   double _width = 1;
   bool _passed = false;
 
+  /// Sliding off to be archived: what archives it, until it is off.
+  VoidCallback? _archive;
+  bool _archiving = false;
+
   static const _threshold = 0.38;
   static const _flingVelocity = 900.0;
+
+  /// Far enough off to archive it, before the spring has quite settled (Android FoldStartFraction).
+  static const _offFraction = 0.97;
 
   InboxEntry get _entry => widget.item.entry;
 
@@ -502,12 +546,52 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
   }
 
   @override
+  void initState() {
+    super.initState();
+    _dx.animation.addListener(() {
+      if (_archive != null && _dx.value.abs() >= _width * _offFraction) _commitArchive();
+    });
+  }
+
+  @override
   void dispose() {
+    // Left mid-slide: still archived, once the tree has settled.
+    if (_archive case final archive?) scheduleMicrotask(archive);
     _dx.dispose();
     super.dispose();
   }
 
+  /// 归档: the row slides off toward the end from where it is, then leaves the list (Android InboxSwipeState.commit).
+  void _slideOffAndArchive() {
+    if (_archiving) return;
+    _archiving = true;
+    // Kept apart from the State: the row may be gone by the time it is archived.
+    final context = this.context;
+    final actions = InboxActions.of(context, ref);
+    final repository = ref.read(inboxRepositoryProvider);
+    final id = _entry.id;
+    _archive = () => unawaited(
+      actions.archive(context, id).whenComplete(() {
+        // Still listed (the write failed): the row comes back.
+        if (!mounted || !(repository.entry(id)?.listed ?? false)) return;
+        _archiving = false;
+        _dx.animateTo(0);
+      }),
+    );
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return _commitArchive();
+    // Pulled all the way off already: the spring has nowhere to go.
+    if (_dx.value.abs() >= _width * _offFraction) return _commitArchive();
+    _dx.animateTo(Directionality.of(context) == TextDirection.rtl ? -_width : _width);
+  }
+
+  void _commitArchive() {
+    final archive = _archive;
+    _archive = null;
+    archive?.call();
+  }
+
   void _onUpdate(DragUpdateDetails d) {
+    if (_archiving) return;
     final next = (_dx.value + d.delta.dx).clamp(_canAdd ? -_width : -_width * 0.12, _width);
     _dx.snapTo(next);
     final passed = next.abs() > _width * _threshold;
@@ -515,6 +599,7 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
   }
 
   void _onEnd(DragEndDetails d) {
+    if (_archiving) return;
     final v = d.primaryVelocity ?? 0;
     final dx = _dx.value;
     final rtl = Directionality.of(context) == TextDirection.rtl;
@@ -523,8 +608,7 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
     final velocityEnd = rtl ? -v : v;
     _passed = false;
     if (towardEnd > _width * _threshold || velocityEnd > _flingVelocity) {
-      _dx.animateTo(rtl ? -_width : _width);
-      unawaited(InboxActions.of(context, ref).archive(context, _entry.id));
+      _slideOffAndArchive();
     } else if (_canAdd && (towardEnd < -_width * _threshold || velocityEnd < -_flingVelocity)) {
       _dx.animateTo(rtl ? _width : -_width);
       unawaited(
@@ -547,8 +631,7 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
         _width = constraints.maxWidth;
         return Semantics(
           customSemanticsActions: {
-            CustomSemanticsAction(label: strings.archive): () =>
-                unawaited(InboxActions.of(context, ref).archive(context, _entry.id)),
+            CustomSemanticsAction(label: strings.archive): _slideOffAndArchive,
             if (_canAdd)
               CustomSemanticsAction(label: strings.addToLibrary): () =>
                   unawaited(InboxActions.of(context, ref).addToLibrary(_entry.id)),
@@ -589,7 +672,9 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
                               duration: const Duration(milliseconds: 260),
                               curve: Curves.easeOutCubic,
                               alignment: Alignment.topCenter,
-                              child: _isOpen ? _OpenedLines(row: widget) : const SizedBox(width: double.infinity),
+                              child: _isOpen
+                                  ? _OpenedLines(row: widget, onArchive: _slideOffAndArchive)
+                                  : const SizedBox(width: double.infinity),
                             ),
                           ],
                         ),
@@ -661,7 +746,11 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
       if (widget.item.matches[p.id]?.found == true)
         Padding(
           padding: const EdgeInsetsDirectional.only(start: 6),
-          child: ServiceGlyphIcon(ServiceIdentity.forProvider(p.provider).glyph, size: 12, color: colors.onSurfaceVariant),
+          child: ServiceGlyphIcon(
+            ServiceIdentity.forProvider(p.provider).glyph,
+            size: 12,
+            color: colors.onSurfaceVariant,
+          ),
         ),
   ];
 
@@ -694,7 +783,10 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
                             children: [
                               cover,
                               DecoratedBox(
-                                decoration: BoxDecoration(color: colors.scrim.withValues(alpha: 0.35), shape: BoxShape.circle),
+                                decoration: BoxDecoration(
+                                  color: colors.scrim.withValues(alpha: 0.35),
+                                  shape: BoxShape.circle,
+                                ),
                                 child: const Padding(
                                   padding: EdgeInsets.all(10),
                                   child: Icon(YoinSymbols.playFilled, size: 28, color: Colors.white),
@@ -837,7 +929,13 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
   }
 
   /// One primary button: 加入资料库, else the songs page, else the link opened.
-  Widget _primaryAction(BuildContext context, InboxStrings strings, InboxEntry entry, bool playable, {bool compact = false}) {
+  Widget _primaryAction(
+    BuildContext context,
+    InboxStrings strings,
+    InboxEntry entry,
+    bool playable, {
+    bool compact = false,
+  }) {
     if (_canAdd) {
       return ValueListenableBuilder<Set<String>>(
         valueListenable: ref.read(inboxCoordinatorProvider).adding,
@@ -901,7 +999,14 @@ class _SwipeBackdrop extends StatelessWidget {
               children: [
                 Icon(archive ? YoinSymbols.check : YoinSymbols.libraryAdd, size: 18, color: ink),
                 const SizedBox(width: 6),
-                Text(label, style: Theme.of(context).textTheme.labelLarge?.copyWith(color: ink)),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(color: ink),
+                  ),
+                ),
               ],
             ),
           ),
@@ -913,9 +1018,10 @@ class _SwipeBackdrop extends StatelessWidget {
 
 /// The opened row: the original first (播原件, 改名, 打开原链接), then each account's line.
 class _OpenedLines extends ConsumerWidget {
-  const _OpenedLines({required this.row});
+  const _OpenedLines({required this.row, required this.onArchive});
 
   final InboxRow row;
+  final VoidCallback onArchive;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -979,7 +1085,7 @@ class _OpenedLines extends ConsumerWidget {
           TextButton.icon(
             icon: const Icon(YoinSymbols.check, size: 18),
             label: Text(strings.archive),
-            onPressed: () => unawaited(actions.archive(context, entry.id)),
+            onPressed: onArchive,
           ),
         ],
       ),

@@ -192,7 +192,8 @@ export class PlaybackEngine {
   /** The QA flag, the duck or the item's gain changed: the current source plays at the volume that now applies. */
   private reapplyVolume(): void {
     const p = this.player;
-    if (p !== null && this.isSourceCurrent() && this.phase === 'ready') {
+    // Ended too: a seek back out of it plays on in this same player.
+    if (p !== null && this.isSourceCurrent() && (this.phase === 'ready' || this.phase === 'ended')) {
       p.setVolume(this.volumeFor(this.currentItem()));
     }
   }

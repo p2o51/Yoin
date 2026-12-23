@@ -339,28 +339,37 @@ class _ContentState extends ConsumerState<_Content> {
             background: SeamBackground([colors.surfaceContainer, colors.surface, colors.surfaceContainerLow]),
             // Artwork near the bar opens into the bottom field, in every view.
             field: true,
-            child: inboxOn
-                // The Inbox in the collection's place; a pull reads unread links again.
-                ? YoinPullToRefresh(
-                    key: const ValueKey('library-pull-inbox'),
-                    refreshing: _inboxRefreshing,
-                    onRefresh: _refreshInbox,
-                    child: const InboxPane(),
-                  )
-                : YoinPullToRefresh(
-                    key: const ValueKey('library-pull-collection'),
-                    refreshing: state.isRefreshing,
-                    onRefresh: vm.refresh,
-                    // One collection; the chips filter it (Android LibraryCollection, #436).
-                    child: LibraryCollectionView(
-                      state: state,
-                      model: _collection,
-                      layout: layout,
-                      onLayoutChange: layoutNotifier.choose,
-                      animateLayout: layoutNotifier.chosen,
-                      canCreatePlaylist: canAddPlaylists,
+            // Android's librarySurface: the two cross-fade.
+            child: SpringCrossFade(
+              childKey: inboxOn,
+              child: inboxOn
+                  // The Inbox in the collection's place; a pull reads unread links again.
+                  ? YoinPullToRefresh(
+                      key: const ValueKey('library-pull-inbox'),
+                      refreshing: _inboxRefreshing,
+                      onRefresh: _refreshInbox,
+                      // Fading out, it holds still and the system's Paste button over it goes at once.
+                      child: Consumer(
+                        builder: (context, ref, child) =>
+                            TickerMode(enabled: ref.watch(libraryInboxOnProvider), child: child!),
+                        child: const InboxPane(),
+                      ),
+                    )
+                  : YoinPullToRefresh(
+                      key: const ValueKey('library-pull-collection'),
+                      refreshing: state.isRefreshing,
+                      onRefresh: vm.refresh,
+                      // One collection; the chips filter it (Android LibraryCollection, #436).
+                      child: LibraryCollectionView(
+                        state: state,
+                        model: _collection,
+                        layout: layout,
+                        onLayoutChange: layoutNotifier.choose,
+                        animateLayout: layoutNotifier.chosen,
+                        canCreatePlaylist: canAddPlaylists,
+                      ),
                     ),
-                  ),
+            ),
           ),
         ),
       ],

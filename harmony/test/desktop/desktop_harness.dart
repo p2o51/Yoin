@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/platform/playback/playback_engine.dart';
 import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/highlight/lyric_highlight.dart';
 import 'package:yoin/data/model/model.dart';
@@ -184,6 +185,7 @@ Future<DesktopApp> pumpDesktopApp(
   WindowCaptionHost? caption,
   int frames = 40,
   bool playlistWrites = false,
+  PlaybackEngine? engine,
 }) async {
   DesktopHistory.instance.reset();
   HomeViewModel.clearProcessCache();
@@ -219,7 +221,7 @@ Future<DesktopApp> pumpDesktopApp(
     overrides: [
       keyValueStoreProvider.overrideWithValue(store),
       secretStoreProvider.overrideWithValue(InMemoryStore()),
-      playbackEngineProvider.overrideWithValue(FakePlaybackEngine()),
+      playbackEngineProvider.overrideWithValue(engine ?? FakePlaybackEngine()),
       activeSourceProvider.overrideWith((ref) async => source),
       musicSourceFactoryProvider.overrideWithValue((_) => source),
       activityLogProvider.overrideWith(

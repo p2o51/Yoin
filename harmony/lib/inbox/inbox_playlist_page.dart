@@ -23,6 +23,7 @@ import '../playback/playback_controller.dart';
 import '../settings/account_switch.dart';
 import '../shell/bar_suppression.dart';
 import '../ui/component/media_artwork.dart';
+import '../ui/component/spring_cross_fade.dart';
 import '../ui/navigation/yoin_push_route.dart';
 import 'inbox_actions.dart';
 import 'inbox_pane.dart';
@@ -384,24 +385,28 @@ class _ReplaceSheetState extends ConsumerState<_ReplaceSheet> {
               ),
             ),
             Expanded(
-              child: results == null
-                  ? const Center(child: CircularProgressIndicator())
-                  : results.isEmpty
-                  ? Center(child: Text(strings.playlistSearchEmpty))
-                  : ListView(
-                      children: [
-                        for (final t in results)
-                          ListTile(
-                            title: Text(t.title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
-                            subtitle: Text(
-                              [?t.artist, ?t.album].join(' · '),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+              // The wait, the empty line and each search's own list cross-fade.
+              child: SpringCrossFade(
+                childKey: results ?? 'searching',
+                child: results == null
+                    ? const Center(child: CircularProgressIndicator())
+                    : results.isEmpty
+                    ? Center(child: Text(strings.playlistSearchEmpty))
+                    : ListView(
+                        children: [
+                          for (final t in results)
+                            ListTile(
+                              title: Text(t.title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
+                              subtitle: Text(
+                                [?t.artist, ?t.album].join(' · '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onTap: () => Navigator.of(context).pop(t),
                             ),
-                            onTap: () => Navigator.of(context).pop(t),
-                          ),
-                      ],
-                    ),
+                        ],
+                      ),
+              ),
             ),
           ],
         ),

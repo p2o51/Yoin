@@ -38,7 +38,10 @@ class _SpringPlacementState extends State<SpringPlacement> {
   }
 
   @override
-  Widget build(BuildContext context) => _PlacementScope(state: this, child: RepaintBoundary(child: widget.child));
+  Widget build(BuildContext context) => _PlacementScope(
+    state: this,
+    child: RepaintBoundary(child: widget.child),
+  );
 }
 
 class _PlacementScope extends InheritedWidget {
@@ -161,6 +164,10 @@ class _RenderPlaced extends RenderProxyBox {
     final scope = _scope;
     _from = null;
     if (from == null || scope == null || !scope.attached) return;
+    // A row holding this one goes first (behind a repaint boundary, this one may paint before it).
+    for (var node = parent; node != null && node != scope; node = node.parent) {
+      if (node is _RenderPlaced) node._resolve();
+    }
     var gap = from - localToGlobal(Offset.zero, ancestor: scope);
     // A row from far off comes in from just past the edge, not across the whole list.
     final reach = scope.size.height;
