@@ -67,6 +67,22 @@ void main() {
     volume.setLevel(0.4);
     expect(engine.volumes, [0.4, 0, 0.4], reason: 'an unchanged level is not sent again');
   });
+
+  testWidgets('should_playAtFullVolume_when_aMutedWindowLeavesTheDesktopShell', (tester) async {
+    final engine = _VolumeEngine();
+    final app = await pumpDesktopApp(tester, engine: engine);
+    app.container.read(desktopVolumeProvider.notifier).toggleMute();
+    expect(engine.volumes, [0]);
+    // Under 960 x 600: the touch shell, which has no volume key.
+    tester.view.physicalSize = const Size(950, 800) * 2;
+    await desktopFrames(tester, 40);
+    expect(find.byType(DesktopPlayerBar), findsNothing);
+    expect(engine.volumes, [0, 1]);
+    tester.view.physicalSize = const Size(1280, 800) * 2;
+    await desktopFrames(tester, 40);
+    expect(engine.volumes, [0, 1, 0], reason: 'the bar is back and still shows muted');
+    await finishDesktopApp(tester, app);
+  });
 }
 
 class _Keeper extends PopEntry<Object?> {

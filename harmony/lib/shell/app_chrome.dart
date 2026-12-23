@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/providers.dart';
 import '../data/model/model.dart';
 import '../desktop/desktop_layout.dart';
+import '../desktop/desktop_player_bar.dart' show desktopVolumeProvider;
 import '../desktop/desktop_shell_host.dart';
 import '../home/home_edit.dart';
 import '../home/home_section.dart';
@@ -270,6 +271,7 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
   void _setDesktop(bool active) {
     if (active == _desktopActive) return;
     _desktopActive = active;
+    ref.read(desktopVolumeProvider.notifier).barShown(active);
     if (active) {
       if (_controller.expanded) {
         _controller.close();
