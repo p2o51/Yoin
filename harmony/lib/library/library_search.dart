@@ -60,12 +60,32 @@ final class SearchLinkNavigation {
   final MediaId id;
 }
 
+/// What a search chip lists, and the [query] it answers (Android
+/// LibrarySearchRows). [results] null: the service hasn't answered it (or failed).
+final class LibrarySearchRows {
+  const LibrarySearchRows({
+    this.query = '',
+    this.results,
+    this.memories = MemorySearchMatches.empty,
+    this.answersTyped = true,
+  });
+
+  final String query;
+  final SearchResults? results;
+  final MemorySearchMatches memories;
+
+  /// [query] is the one typed now, so finding nothing is an answer.
+  final bool answersTyped;
+}
+
 /// Library search state, separate from the Library lists so typing never
 /// rebuilds them (Android search* fields of LibraryUiState).
 final class LibrarySearchState {
   const LibrarySearchState({
     this.query = '',
     this.results,
+    String? resultsQuery,
+    this.resultsMemories,
     this.isSearching = false,
     this.error,
     this.filter = LibrarySearchFilter.all,
@@ -84,7 +104,7 @@ final class LibrarySearchState {
     this.linkRewrite,
     this.linkNavigation,
     this.unresolvedUrl,
-  });
+  }) : resultsQuery = resultsQuery ?? query;
 
   /// Opened from a music link (Open in Yoin) already searching: the field
   /// doesn't take focus, so the keyboard leaves the results in view.
@@ -106,7 +126,7 @@ final class LibrarySearchState {
 
   final String query;
 
-  /// The query last searched (trimmed): what [memories] answer, and [results] once they land.
+  /// The query [memories] answer (trimmed); [query] runs ahead of it while typing.
   final String searched;
 
   /// The listener's notes and memories [searched] met, every account's
@@ -116,8 +136,42 @@ final class LibrarySearchState {
   /// The ledger they came from: the memories kept on the returned albums are read from it.
   final MemorySearchSnapshot ledger;
 
-  /// null = nothing searched yet (or cleared).
+  /// null = nothing searched yet (or cleared, or the last search failed).
   final SearchResults? results;
+
+  /// The query [results] answer (trimmed): they stay on show until [query]'s own answer.
+  final String resultsQuery;
+
+  /// [resultsQuery]'s notes and memories, once [memories] are the next
+  /// query's: they stay beside its rows. Null: [memories] are still those.
+  final MemorySearchMatches? resultsMemories;
+
+  /// The rows of All and the service's types. Those the last query found stay
+  /// until the typed one has its answer; with none to keep, the notes and
+  /// memories show ahead of the service, as [memoryRows].
+  LibrarySearchRows get rows {
+    final results = this.results;
+    final kept = resultsMemories ?? memories;
+    if (results != null && (resultsQuery == query.trim() || !results.isEmpty || !kept.isEmpty)) {
+      return LibrarySearchRows(query: resultsQuery, results: results, memories: kept);
+    }
+    return LibrarySearchRows(query: searched, memories: memories, answersTyped: searched == query.trim());
+  }
+
+  /// The Memories chip's rows: from the device, so they change as soon as the typed query's are read, found or not.
+  LibrarySearchRows get memoryRows {
+    final typed = query.trim();
+    // Typed back to the query the service's rows still answer.
+    if (searched != typed && results != null && resultsQuery == typed) {
+      return LibrarySearchRows(query: typed, results: results, memories: resultsMemories ?? memories);
+    }
+    return LibrarySearchRows(
+      query: searched,
+      results: resultsQuery == searched ? results : null,
+      memories: memories,
+      answersTyped: searched == typed,
+    );
+  }
   final bool isSearching;
   final Object? error;
   final LibrarySearchFilter filter;
@@ -151,6 +205,8 @@ final class LibrarySearchState {
   LibrarySearchState copyWith({
     String? query,
     SearchResults? results,
+    String? resultsQuery,
+    MemorySearchMatches? resultsMemories,
     bool clearResults = false,
     bool? isSearching,
     Object? error,
@@ -176,6 +232,9 @@ final class LibrarySearchState {
   }) => LibrarySearchState(
     query: query ?? this.query,
     results: clearResults ? null : (results ?? this.results),
+    resultsQuery: clearResults ? '' : (resultsQuery ?? this.resultsQuery),
+    // New rows come with their own memories: [memories], unless said.
+    resultsMemories: clearResults || results != null ? null : (resultsMemories ?? this.resultsMemories),
     isSearching: isSearching ?? this.isSearching,
     error: clearError ? null : (error ?? this.error),
     filter: filter ?? this.filter,
@@ -210,8 +269,8 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
 
   Timer? _timer;
   int _token = 0;
-  String _lastSearched = '';
   int _generation = 0;
+  MusicSource? _source;
   int _linkSerial = 0;
 
   /// What a music link named, for the search of [query] it became: ranks its results (OpenInSearchHint).
@@ -219,20 +278,47 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
 
   @override
   LibrarySearchState build() {
-    final source = ref.watch(activeSourceProvider).value;
-    _generation++;
+    // The value alone: an account being read again is still the account in use.
+    final source = ref.watch(activeSourceProvider.select((s) => s.value));
+    final before = stateOrNull;
+    final sameSource = identical(source, _source);
+    _source = source;
     ref.onDispose(() => _timer?.cancel());
-    return LibrarySearchState(capabilities: source?.capabilities ?? const {});
+    if (before != null && sameSource) return before;
+    _generation++;
+    _timer?.cancel();
+    _token++;
+    final capabilities = source?.capabilities ?? const <Capability>{};
+    final query = before?.query.trim() ?? '';
+    if (before == null || query.isEmpty) return LibrarySearchState(capabilities: capabilities);
+    // Another account in use while something is typed (one of its notes opened from here): the words stay,
+    // and are searched again in it.
+    final next = LibrarySearchState(
+      query: before.query,
+      resultsQuery: '',
+      isSearching: true,
+      scope: capabilities.contains(Capability.catalogSearch) ? before.scope : LibrarySearchScope.library,
+      capabilities: capabilities,
+      keyboardAway: before.keyboardAway,
+      linkRewrite: before.linkRewrite,
+      linkNavigation: before.linkNavigation,
+    );
+    final token = _token;
+    Future.microtask(() {
+      if (ref.mounted && token == _token) unawaited(_run(query));
+    });
+    return next.copyWith(filter: next.filters.contains(before.filter) ? before.filter : LibrarySearchFilter.all);
   }
 
-  /// The field changed. A blank query clears the results at once.
+  /// The field changed. A blank query clears the results at once; any other
+  /// keeps the last rows on show until its own answer lands (Android updateSearchQuery).
   void search(String query) {
-    _timer?.cancel();
     final trimmed = query.trim();
+    final typed = trimmed != state.query.trim();
     if (_hint?.query != trimmed) _hint = null;
     if (trimmed.isEmpty) {
+      _timer?.cancel();
       _token++;
-      _lastSearched = '';
       state = state.copyWith(
         query: query,
         clearResults: true,
@@ -244,8 +330,19 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
       );
       return;
     }
-    state = state.copyWith(query: query, clearPins: _hint == null, clearUnresolvedUrl: true);
-    if (trimmed == _lastSearched && state.error == null) return;
+    final answered = state.results != null && state.resultsQuery == trimmed;
+    if (!typed && (answered || state.isSearching)) {
+      // The same words (a space after them): their answer is here, or on its way.
+      state = state.copyWith(query: query);
+      return;
+    }
+    // Other words: whatever was being asked is no answer to them, even if they are the last ones asked
+    // (edited and restored before the typing pause was over).
+    _timer?.cancel();
+    _token++;
+    state = state.copyWith(query: query, isSearching: !answered, clearError: true, clearUnresolvedUrl: true);
+    // Typed back to the words the rows on show answer: nothing to wait for.
+    if (answered) return;
     _timer = Timer(debounce, () => _run(trimmed));
   }
 
@@ -277,13 +374,13 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
     _session++;
     _timer?.cancel();
     _token++;
-    _lastSearched = '';
     final trimmed = query.trim();
     _hint = hint != null && trimmed.isNotEmpty ? (query: trimmed, metadata: hint) : null;
     final scope = state.canSearchCatalog ? LibrarySearchScope.catalog : LibrarySearchScope.library;
     final next = LibrarySearchState(
       capabilities: state.capabilities,
       query: query,
+      resultsQuery: '',
       scope: scope,
       keyboardAway: trimmed.isNotEmpty,
       unresolvedUrl: trimmed.isEmpty ? unresolvedUrl : null,
@@ -305,13 +402,12 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
     if (scope == LibrarySearchScope.catalog && !state.canSearchCatalog) return;
     _timer?.cancel();
     _token++;
-    _lastSearched = '';
     final next = state.copyWith(
       scope: scope,
+      // The notes and memories are the same in either.
       clearResults: true,
-      isSearching: false,
+      isSearching: state.query.trim().isNotEmpty,
       clearError: true,
-      memories: MemorySearchMatches.empty,
       clearPins: true,
       clearUnresolvedUrl: true,
     );
@@ -324,7 +420,6 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
   void clear() {
     _timer?.cancel();
     _token++;
-    _lastSearched = '';
     _hint = null;
     state = LibrarySearchState(capabilities: state.capabilities);
   }
@@ -332,14 +427,15 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
   Future<void> _run(String query, {bool immediate = false}) async {
     if (query.isEmpty) return;
     final token = ++_token;
-    _lastSearched = query;
     final scope = state.scope;
-    state = state.copyWith(isSearching: true, clearError: true, searched: query, memories: MemorySearchMatches.empty);
+    state = state.copyWith(isSearching: true, clearError: true);
     if (await _handleMusicLink(query, immediate: immediate, token: token)) return;
     if (!ref.mounted || token != _token) return;
-    unawaited(_searchLedger(query, token));
+    // Read from the device, and in before the service's answer or failure is told.
+    final ledger = _searchLedger(query, token);
     try {
       final source = await ref.read(activeSourceProvider.future);
+      if (!ref.mounted || token != _token) return;
       // No account: Search failed, not a connectivity line.
       if (source == null) throw StateError('No account');
       final raw = await _searchIn(source, scope, query);
@@ -373,8 +469,11 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
         }
       }
       final results = ranking.results;
+      await ledger;
+      if (!ref.mounted || token != _token) return;
       state = state.copyWith(
         results: results,
+        resultsQuery: query,
         isSearching: false,
         pinnedBest: ranking.pinnedBest,
         pinnedRelevantKeys: ranking.relevantKeys,
@@ -382,9 +481,9 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
       );
       if (scope == LibrarySearchScope.catalog) unawaited(_readMembership(source, results.tracks, token));
     } catch (error) {
+      await ledger;
       if (!ref.mounted || token != _token) return;
-      _lastSearched = '';
-      state = state.copyWith(isSearching: false, error: error, clearResults: true);
+      state = state.copyWith(isSearching: false, error: error, clearResults: true, clearPins: true);
     }
   }
 
@@ -425,7 +524,6 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
       if (!current()) return true;
       if (navigation != null) {
         _hint = null;
-        _lastSearched = '';
         state = state.copyWith(
           query: '',
           clearResults: true,
@@ -455,7 +553,6 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
     final next = state.copyWith(
       query: keyword,
       scope: scope,
-      clearPins: true,
       keyboardAway: true,
       linkRewrite: keyword == query ? null : SearchLinkRewrite(++_linkSerial, keyword),
     );
@@ -491,9 +588,22 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
   /// The ledger's answer for [query], every account's (Android
   /// searchMemories): local, so it lands before the service's.
   Future<void> _searchLedger(String query, int token) async {
-    final ledger = await ref.read(memorySearchPortProvider).read();
+    MemorySearchSnapshot ledger;
+    try {
+      ledger = await ref.read(memorySearchPortProvider).read();
+    } catch (_) {
+      ledger = MemorySearchSnapshot.empty;
+    }
     if (!ref.mounted || token != _token) return;
-    state = state.copyWith(memories: ledger.search(query), ledger: ledger);
+    state = state.copyWith(
+      memories: ledger.search(query),
+      searched: query,
+      ledger: ledger,
+      // Another query's rows are still on show: its notes and memories stay beside them.
+      resultsMemories: state.results == null || state.resultsQuery == query
+          ? null
+          : (state.resultsMemories ?? state.memories),
+    );
   }
 
   /// Asks the library about the shown catalogue songs, a few at a time

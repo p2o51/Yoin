@@ -384,14 +384,19 @@ void main() {
       expect(anchors.of(LibrarySearchScope.library, LibrarySearchFilter.artists), isNot(same(library)));
     });
 
-    test('should_forgetEveryPlace_when_theQueryChanges', () {
+    test('should_forgetEveryPlace_when_anotherQuerysResultsLand', () async {
       final c = ProviderContainer(overrides: [activeSourceProvider.overrideWith((ref) async => LibraryFakeSource())]);
       addTearDown(c.dispose);
+      c.listen(librarySearchProvider, (_, _) {});
+      await c.read(activeSourceProvider.future);
       final anchors = c.read(librarySearchGridAnchorsProvider);
       final anchor = anchors.of(LibrarySearchScope.library, LibrarySearchFilter.albums)
         ..index = 40
         ..width = 800;
       c.read(librarySearchProvider.notifier).search('a');
+      expect(anchor.index, 40, reason: 'the last grid is still on show while typing');
+      await Future<void>.delayed(LibrarySearchNotifier.debounce + const Duration(milliseconds: 50));
+      expect(c.read(librarySearchProvider).resultsQuery, 'a');
       expect(anchor.index, -1);
       expect(anchor.width, 0);
     });

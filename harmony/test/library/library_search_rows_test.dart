@@ -1,0 +1,380 @@
+// The rows on show between one query and the next (Android #714): the last query's stay until the typed one
+// has its answer, what is on this device survives a failed service, and nothing on the page blinks.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/app/providers.dart';
+import 'package:yoin/data/model/model.dart';
+import 'package:yoin/data/openin/music_link.dart';
+import 'package:yoin/data/openin/music_link_metadata.dart';
+import 'package:yoin/data/openin/music_link_resolver.dart';
+import 'package:yoin/data/openin/open_in_coordinator.dart' show musicLinkLookupProvider;
+import 'package:yoin/data/search/memory_search.dart';
+import 'package:yoin/data/source/music_source.dart';
+import 'package:yoin/library/library_search.dart';
+import 'package:yoin/library/library_search_memories.dart';
+import 'package:yoin/library/library_search_view.dart';
+import 'package:yoin/ui/component/yoin_loading_indicator.dart';
+
+import '../support/library_fake_source.dart';
+
+/// Answers each query with its own rows, once its gate (if any) opens.
+class _Service extends LibraryFakeSource {
+  final Map<String, SearchResults> answers = {};
+  final Map<String, Completer<void>> gates = {};
+
+  @override
+  Future<SearchResults> search(String query, {int trackCount = 20, int albumCount = 20, int artistCount = 20}) async {
+    searches.add(query);
+    await gates[query]?.future;
+    final failure = failures['search'];
+    if (failure != null) throw failure;
+    return answers[query] ?? const SearchResults();
+  }
+}
+
+class _Port implements MemorySearchPort {
+  const _Port();
+  @override
+  Future<MemorySearchSnapshot> read() async => _ledger;
+}
+
+const _ledger = MemorySearchSnapshot(
+  activeProfileId: 'p1',
+  entries: [
+    SearchLedgerEntry(
+      id: 'song-note:1',
+      kind: SearchLedgerKind.songNote,
+      at: 100,
+      profileId: 'p1',
+      album: SearchLedgerAlbum(
+        profileId: 'p1',
+        provider: 'subsonic',
+        albumId: 'al-1',
+        name: 'Grey Album',
+        artist: 'Kid',
+      ),
+      text: 'the bridge in the rain',
+      trackTitle: 'Bridge song',
+      songId: 't1',
+      songProvider: 'subsonic',
+      positionMs: 84000,
+    ),
+  ],
+);
+
+/// A link still being read until [gate] opens.
+class _SlowLinks implements MusicLinkLookup {
+  final gate = Completer<void>();
+
+  @override
+  Future<MusicLink?> resolve(MusicLink link) async {
+    await gate.future;
+    return link;
+  }
+
+  @override
+  Future<MusicLinkMetadata?> metadata(MusicLink link) async => null;
+}
+
+SearchResults _songs(List<String> titles) =>
+    SearchResults(tracks: [for (final t in titles) Track(id: MediaId.subsonic(t), title: t, artist: 'Someone')]);
+
+final _debounce = LibrarySearchNotifier.debounce + const Duration(milliseconds: 20);
+
+void main() {
+  late _Service service;
+  late ProviderContainer c;
+
+  setUp(() {
+    service = _Service();
+    c = ProviderContainer(
+      overrides: [
+        activeSourceProvider.overrideWith((ref) async => service),
+        memorySearchPortProvider.overrideWithValue(const _Port()),
+      ],
+    );
+  });
+  tearDown(() => c.dispose());
+
+  LibrarySearchState state() => c.read(librarySearchProvider);
+  LibrarySearchNotifier search() => c.read(librarySearchProvider.notifier);
+
+  group('state', () {
+    setUp(() async {
+      c.listen(librarySearchProvider, (_, _) {});
+      await c.read(activeSourceProvider.future);
+    });
+    Future<void> settle() => Future<void>.delayed(_debounce);
+
+    test('should_keepTheLastRows_when_typingOn', () async {
+      service.answers['ab'] = _songs(['abba']);
+      service.gates['abc'] = Completer();
+      search().search('ab');
+      await settle();
+      search().search('abc');
+      expect(state().isSearching, isTrue, reason: 'said as soon as the words change');
+      await settle();
+
+      expect(service.searches, ['ab', 'abc']);
+      expect(state().rows.query, 'ab');
+      expect(state().rows.results!.tracks.single.title, 'abba');
+      expect(librarySearchPhase(state()), 'results');
+
+      service.gates['abc']!.complete();
+      await pumpEventQueue();
+      expect(librarySearchPhase(state()), 'empty');
+    });
+
+    test('should_askNothing_when_typedBackToTheRowsOnShow', () async {
+      service.answers['ab'] = _songs(['abba']);
+      search().search('ab');
+      await settle();
+      search().search('abc');
+      search().search('ab');
+      await settle();
+      expect(service.searches, ['ab']);
+      expect(state().isSearching, isFalse);
+      expect(state().rows.results!.tracks.single.title, 'abba');
+    });
+
+    test('should_dropTheOlderAnswer_when_typedBackWhileItWasAsked', () async {
+      service.answers['ab'] = _songs(['abba']);
+      service.answers['abc'] = _songs(['other']);
+      service.gates['abc'] = Completer();
+      search().search('ab');
+      await settle();
+      search().search('abc');
+      await settle();
+      search().search('ab');
+      service.gates['abc']!.complete();
+      await settle();
+      expect(state().isSearching, isFalse);
+      expect(state().rows.results!.tracks.single.title, 'abba');
+    });
+
+    test('should_showTheNote_when_theServiceCannotBeReached', () async {
+      service.failures['search'] = const SourceNetworkException('down');
+      search().search('rain');
+      await settle();
+      expect(state().error, isA<SourceNetworkException>());
+      expect(librarySearchPhase(state()), 'results');
+      search().setFilter(LibrarySearchFilter.memories);
+      expect(librarySearchPhase(state()), 'results');
+      // Nothing of a type the service alone has: the whole page says why.
+      search().setFilter(LibrarySearchFilter.songs);
+      expect(librarySearchPhase(state()), 'error');
+    });
+
+    test('should_sayNothingFoundOnlyOnceAnswered_when_searching', () async {
+      service.gates['zzz'] = Completer();
+      search().search('zzz');
+      expect(librarySearchPhase(state()), 'searching');
+      await settle();
+      expect(librarySearchPhase(state()), 'searching');
+      service.gates['zzz']!.complete();
+      await pumpEventQueue();
+      expect(librarySearchPhase(state()), 'empty');
+    });
+
+    test('should_searchAgain_when_aFailedSearchIsEditedAndRestored', () async {
+      service.failures['search'] = const SourceNetworkException('down');
+      search().search('abba');
+      await settle();
+      service.failures.clear();
+      service.answers['abba'] = _songs(['abba']);
+      search().search('abb');
+      search().search('abba');
+      await settle();
+      expect(state().error, isNull);
+      expect(state().rows.results!.tracks.single.title, 'abba');
+    });
+  });
+
+  test('should_finish_when_aLinkIsEditedAndRestoredWhileItIsRead', () async {
+    final links = _SlowLinks();
+    final linked = ProviderContainer(
+      overrides: [
+        activeSourceProvider.overrideWith((ref) async => service),
+        memorySearchPortProvider.overrideWithValue(const _Port()),
+        musicLinkLookupProvider.overrideWithValue(links),
+      ],
+    );
+    addTearDown(linked.dispose);
+    linked.listen(librarySearchProvider, (_, _) {});
+    await linked.read(activeSourceProvider.future);
+    const url = 'https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8';
+    final search = linked.read(librarySearchProvider.notifier);
+    search.search(url);
+    await Future<void>.delayed(_debounce);
+    // The link comes back while a letter is missing; then the letter is typed again, all within the typing pause.
+    search.search(url.substring(0, url.length - 1));
+    links.gate.complete();
+    await pumpEventQueue();
+    search.search(url);
+    await Future<void>.delayed(_debounce);
+    await pumpEventQueue();
+    expect(linked.read(librarySearchProvider).isSearching, isFalse);
+    expect(linked.read(librarySearchProvider).results, isNotNull);
+  });
+
+  test('should_searchTheWordsAgain_when_theAccountChangesUnderThem', () async {
+    final other = _Service()..answers['rain'] = _songs(['Other rain']);
+    service.answers['rain'] = _songs(['Rain']);
+    final account = NotifierProvider<_Account, MusicSource>(() => _Account(service));
+    final both = ProviderContainer(
+      overrides: [
+        activeSourceProvider.overrideWith((ref) async => ref.watch(account)),
+        memorySearchPortProvider.overrideWithValue(const _Port()),
+      ],
+    );
+    addTearDown(both.dispose);
+    // The album's page covers the search: nobody listens while the account changes.
+    var page = both.listen(librarySearchProvider, (_, _) {});
+    await both.read(activeSourceProvider.future);
+    both.read(librarySearchProvider.notifier).search('rain');
+    await Future<void>.delayed(_debounce);
+    expect(both.read(librarySearchProvider).results!.tracks.single.title, 'Rain');
+    page.pause();
+    both.read(account.notifier).switchTo(other);
+    await both.read(activeSourceProvider.future);
+    await pumpEventQueue();
+
+    page.resume();
+    expect(both.read(librarySearchProvider).query, 'rain');
+    expect(librarySearchPhase(both.read(librarySearchProvider)), 'searching', reason: 'never an empty page');
+    await pumpEventQueue();
+    expect(both.read(librarySearchProvider).results!.tracks.single.title, 'Other rain');
+    expect(other.searches, ['rain']);
+    page.close();
+  });
+
+  group('page', () {
+    Future<void> open(WidgetTester tester) async {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: const MaterialApp(home: Scaffold(body: LibrarySearchSurface())),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> type(WidgetTester tester, String text) async {
+      await tester.enterText(find.byType(TextField), text);
+      await tester.pump(LibrarySearchNotifier.debounce);
+      await tester.pump();
+    }
+
+    /// The page goes before the container: closing the search clears it after the frame.
+    Future<void> close(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    }
+
+    /// Everything between [finder] and the page's root multiplied: how much of it is seen.
+    double seen(WidgetTester tester, Finder finder) {
+      var alpha = 1.0;
+      tester.element(finder).visitAncestorElements((e) {
+        if (e.widget case FadeTransition(:final opacity)) alpha *= opacity.value;
+        if (e.widget case Opacity(:final opacity)) alpha *= opacity;
+        return true;
+      });
+      return alpha;
+    }
+
+    testWidgets('should_keepClearInReach_when_searching', (tester) async {
+      service.gates['ab'] = Completer();
+      await open(tester);
+      await type(tester, 'ab');
+      expect(state().isSearching, isTrue);
+      expect(find.byTooltip('Clear search'), findsOneWidget);
+      expect(find.byType(YoinLoadingIndicator), findsWidgets);
+      await tester.tap(find.byTooltip('Clear search'));
+      service.gates['ab']!.complete();
+      await tester.pumpAndSettle();
+      expect(state().query, isEmpty);
+      expect(find.byType(YoinLoadingIndicator), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('should_sayTheFailureOverTheNote_when_offline', (tester) async {
+      service.failures['search'] = const SourceNetworkException('down');
+      await open(tester);
+      await type(tester, 'rain');
+      await tester.pumpAndSettle();
+      expect(find.text('the bridge in the rain'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+
+      service.failures.clear();
+      service.answers['rain'] = _songs(['Rain song']);
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Rain song'), findsWidgets);
+      expect(find.text('the bridge in the rain'), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('should_neverBlink_when_aTileStaysAndAnotherJoins', (tester) async {
+      service.answers['z'] = _songs(['zola', 'zoda', 'zilk']);
+      service.answers['zo'] = _songs(['zola', 'zoda', 'zone']);
+      await open(tester);
+      await type(tester, 'z');
+      await tester.pumpAndSettle();
+      service.gates['zo'] = Completer();
+      await type(tester, 'zo');
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(seen(tester, find.text('zoda')), closeTo(1, 0.01), reason: 'the last rows stay while the service is asked');
+
+      service.gates['zo']!.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('zone'), findsOneWidget);
+      // The page is never blank: what stays is as it was, what went is still there as what is new comes in.
+      expect(seen(tester, find.text('zoda').last), closeTo(1, 0.01));
+      expect(seen(tester, find.text('zilk')), greaterThan(0.5));
+      expect(seen(tester, find.text('zone')), lessThan(0.5));
+      await tester.pumpAndSettle();
+      expect(find.text('zilk'), findsNothing);
+      expect(seen(tester, find.text('zone')), closeTo(1, 0.01));
+
+      // Backspace: the same the other way.
+      service.gates['z'] = Completer()..complete();
+      await type(tester, 'z');
+      await tester.pump();
+      expect(seen(tester, find.text('zoda').last), closeTo(1, 0.01));
+      await tester.pumpAndSettle();
+      expect(find.text('zone'), findsNothing);
+      expect(find.text('zilk'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('should_replaceRowsAtOnce_when_motionIsReduced', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+        disableAnimations: true,
+      );
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      service.answers['z'] = _songs(['zola', 'zilk', 'zoda']);
+      service.answers['zo'] = _songs(['zola', 'zone', 'zoda']);
+      await open(tester);
+      await type(tester, 'z');
+      await tester.pump();
+      await type(tester, 'zo');
+      await tester.pump();
+      expect(find.text('zilk'), findsNothing);
+      expect(seen(tester, find.text('zone')), 1);
+      await close(tester);
+    });
+  });
+}
+
+class _Account extends Notifier<MusicSource> {
+  _Account(this.first);
+  final MusicSource first;
+  @override
+  MusicSource build() => first;
+  void switchTo(MusicSource source) => state = source;
+}
