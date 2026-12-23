@@ -1,5 +1,9 @@
 package com.gpo.yoin.ui.nowplaying
 
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.runtime.withFrameNanos
 import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.component.endsSoftly
 import com.gpo.yoin.ui.component.measuresRoom
@@ -345,14 +349,14 @@ private fun ColumnScope.NoteRowsList(
             if (windowCovered.value) {
                 notesListState.scrollToItem(currentIndex, followOffset())
             } else {
-                notesListState.animateScrollToItem(currentIndex, followOffset())
+                notesListState.glideToRow(currentIndex, followOffset())
             }
         }
     }
     // Writing: keep the draft's spot in view — it is where the words land.
     LaunchedEffect(writing, draftIndex) {
         if (writing && draftIndex >= 0) {
-            notesListState.animateScrollToItem(draftIndex, followOffset())
+            notesListState.glideToRow(draftIndex, followOffset())
         }
     }
     // One placement spring for the rows, and the guard's window read off it:
@@ -386,9 +390,11 @@ private fun ColumnScope.NoteRowsList(
     ) {
         itemsIndexed(items = rows, key = { _, row -> row.key }, contentType = { _, row -> row::class }) { index, row ->
             val rowModifier = Modifier.animateItem(
-                fadeInSpec = YoinMotion.effectsSpring(),
-                placementSpec = placementSpec,
-                fadeOutSpec = YoinMotion.effectsSpring(),
+                // motion-allow: alpha alone, at a fixed time, once the rows below have cleared the place.
+                fadeInSpec = tween(RowInMs, delayMillis = RowInDelayMs),
+                placementSpec = placementSpec.takeUnless { reduced },
+                // motion-allow: alpha alone, and over before the next row reaches the place.
+                fadeOutSpec = tween(RowOutMs, easing = LinearOutSlowInEasing),
             )
             when (row) {
                 is NoteRow.Line -> NotePageLine(
@@ -407,6 +413,27 @@ private fun ColumnScope.NoteRowsList(
             }
         }
     }
+}
+
+/** A row's fades, as a Blend list's: words never cross other words. */
+private const val RowOutMs = 60
+private const val RowInDelayMs = 90
+private const val RowInMs = 120
+
+/**
+ * animateScrollToItem for rows that come and go: that one ends by snapping to its row, which drops the fades and
+ * glides of all the others, even when there was nothing to scroll. A row in view is scrolled to by its distance.
+ */
+private suspend fun LazyListState.glideToRow(index: Int, scrollOffset: Int) {
+    // The rows as they are now, laid out.
+    withFrameNanos { }
+    val row = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    if (row == null) {
+        animateScrollToItem(index, scrollOffset)
+        return
+    }
+    val distance = row.offset + scrollOffset
+    if (if (distance > 0) canScrollForward else distance < 0 && canScrollBackward) animateScrollBy(distance.toFloat())
 }
 
 /** A draft without a song yet, or one started on this song, lands in this list. */

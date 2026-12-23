@@ -41,8 +41,15 @@ class NotePageMotionTest {
     private var notes by mutableStateOf(emptyList<SongNote>())
     private var writing by mutableStateOf(false)
 
-    private fun setPane() {
-        val draft = NoteDraftState(NoteDraft(anchorMs = 30_000L, target = song))
+    private var playhead by mutableStateOf(0L)
+
+    private fun note(index: Int, atMs: Long = index * 10_000L) =
+        first.copy(id = "n$index", content = "line $index", positionMs = atMs)
+
+    private fun topOf(text: String) = rule.onNodeWithText(text).getUnclippedBoundsInRoot().top.value
+
+    private fun setPane(draftAtMs: Long = 30_000L) {
+        val draft = NoteDraftState(NoteDraft(anchorMs = draftAtMs, target = song))
         rule.mainClock.autoAdvance = false
         rule.setContent {
             YoinTheme {
@@ -50,7 +57,7 @@ class NotePageMotionTest {
                     notes = notes,
                     sortMode = NoteSortMode.Timeline,
                     onSortModeChange = {},
-                    positionMs = { 0L },
+                    positionMs = { playhead },
                     onSeekToMs = {},
                     draftState = draft,
                     current = song,
@@ -124,6 +131,81 @@ class NotePageMotionTest {
             rule.onNodeWithText("placeholder line one").getUnclippedBoundsInRoot().top.value
         }
         assertEquals(1, rows.distinct().size)
+    }
+
+    @Test
+    fun should_glideTheRowsBelow_when_aNoteGoesWhileWriting() {
+        notes = listOf(note(1), note(2))
+        writing = true
+        setPane()
+        rule.mainClock.advanceTimeBy(1_000L)
+        val step = topOf("line 2") - topOf("line 1")
+        notes = notes.drop(1)
+        val draft = mutableListOf<Float>()
+        val second = rule.framesOf {
+            draft += topOf(WRITING)
+            topOf("line 2")
+        }
+        assertGlides(second, travel = -step)
+        assertGlides(draft, travel = -step)
+    }
+
+    @Test
+    fun should_glideTheRowsBelow_when_aNoteGoesWhileOnePlays() {
+        notes = List(3) { note(it + 1) }
+        playhead = 21_000L
+        setPane()
+        rule.mainClock.advanceTimeBy(1_000L)
+        val step = topOf("line 2") - topOf("line 1")
+        notes = notes.drop(1)
+        assertGlides(rule.framesOf { topOf("line 3") }, travel = -step)
+    }
+
+    @Test
+    fun should_glideTheRowsBelow_when_theDraftComesAndGoes() {
+        notes = listOf(note(1), note(5))
+        setPane()
+        rule.mainClock.advanceTimeBy(1_000L)
+        val rest = topOf("line 5")
+        writing = true
+        val down = rule.framesOf { topOf("line 5") }
+        assertTrue("makes room: $down", down.last() - rest > 15f)
+        assertGlides(down, travel = down.last() - rest)
+        writing = false
+        assertGlides(rule.framesOf { topOf("line 5") }, travel = rest - down.last())
+    }
+
+    @Test
+    fun should_glideTheRowsBelow_when_aNoteGoesInAListThatScrolls() {
+        notes = List(40) { note(it + 1) }
+        playhead = 191_000L
+        setPane()
+        rule.mainClock.advanceTimeBy(2_000L)
+        playhead = 201_000L
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(2_000L)
+        val step = topOf("line 22") - topOf("line 21")
+        val seat = topOf("line 20")
+        notes = notes.filterNot { it.id == "n21" }
+        val playing = mutableListOf<Float>()
+        val below = rule.framesOf {
+            playing += topOf("line 20")
+            topOf("line 23")
+        }
+        assertGlides(below, travel = -step)
+        assertTrue("the line playing stays: $seat $playing", playing.all { it == seat })
+    }
+
+    @Test
+    fun should_bringTheDraftToItsSeat_when_writingStartsInALongList() {
+        notes = List(40) { note(it + 1) }
+        setPane(draftAtMs = 125_000L)
+        rule.mainClock.advanceTimeBy(1_000L)
+        writing = true
+        val tops = rule.framesOf(frames = 80) { topOf("line 12") }
+        val travel = tops.last() - tops.first()
+        assertTrue("scrolls up: $tops", travel < -40f)
+        assertGlides(tops, travel = travel)
     }
 
     private companion object {
