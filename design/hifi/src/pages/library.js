@@ -7,7 +7,7 @@
 const LIB_CTL = [
   { key: 'view', label: 'View', options: [['all', 'All'], ['inbox', 'Inbox'], ['playlists', 'Playlists'], ['artists', 'Artists'], ['albums', 'Albums'], ['songs', 'Songs'], ['favorites', 'Favorites']], def: 'all' },
   { key: 'layout', label: 'Layout', options: [['grid', 'Grid'], ['list', 'List']], def: 'grid' },
-  { key: 'ver', label: 'Version', options: [['now', 'Now'], ['51', 'Before 0.6.5 (52)'], ['50', 'Before 0.6.5 (51)'], ['49', 'Before 0.6.5 (50)'], ['47', 'Before 0.6.5 (48)']], def: 'now' },
+  { key: 'ver', label: 'Version', options: [['now', 'Now'], ['52', 'Before 0.6.5 (53)'], ['51', 'Before 0.6.5 (52)'], ['50', 'Before 0.6.5 (51)'], ['49', 'Before 0.6.5 (50)'], ['47', 'Before 0.6.5 (48)']], def: 'now' },
   { key: 'sort', label: 'Sort menu', options: [['closed', 'Closed'], ['open', 'Open']], def: 'closed' },
   { key: 'scroller', label: 'Fast scroller', options: [['off', 'Hidden'], ['rest', 'Shown'], ['held', 'Dragging']], def: 'off' },
   { key: 'search', label: 'Search', options: [['off', 'Off'], ['on', '"Harbor"']], def: 'off' },
@@ -21,7 +21,8 @@ function libCols(size, W) { return size.cls === 'compact' ? 3 : Math.max(3, Math
 function libView(st, size, W) {
   const cols = libCols(size, W), v = st.view, ver = libVer(st), list = st.layout === 'list', tri = ver >= 48;
   const pick = (kind) => LIB_ALL.filter((x) => x.kind === kind);
-  const page = (items) => libSort(st.sort === 'open', list) + (ver < 50 && v === 'albums' ? libSubRow(v) : '') + (list ? `<div class="lrows">${items.map(libRow).join('')}</div>` : libGrid(items, cols));
+  const page = (items) => libSort(st.sort === 'open', list) + (ver < 50 && v === 'albums' ? libSubRow(v) : '') + (list ? `<div class="lrows">${items.map((it) => libRow(it, ver)).join('')}</div>` : libGrid(items, cols, ver));
+  if (v === 'playlists' && CAT.real) return page(realPlaylists());
   if (v === 'songs') {
     // the real catalogue has lengths for one album only, so its songs show in the grid, which has none
     const songs = CAT.real ? [CAT.slowtide, ...Object.values(CAT).filter((x) => x.kind === 'song' && x !== CAT.slowtide)] : LIB_SONGS.map(([t, s, , k]) => ({ t, s, k, kind: 'song' }));
@@ -37,7 +38,7 @@ function libView(st, size, W) {
 function libScreen(st, size, W, cls) {
   const sc = st.scroller !== 'off' && ['all', 'artists', 'albums'].includes(st.view) ? fastScroller(st.scroller === 'held', cls === 'compact' ? 330 : 300) : '';
   const [inbox, add] = st.view === 'inbox' ? inboxPane(libVer(st), cls !== 'compact') : [];
-  const fab = st.view === 'playlists' ? `<div class="lib-fab">${ic('add', 24)}New playlist</div>` : add || '';
+  const fab = st.view === 'playlists' ? `<div class="lib-fab">${ic('add', 24)}${loc('New playlist', '新建播放列表')}</div>` : add || '';
   return `<div class="lib">${libHeader(cls, st.view, libVer(st))}<div class="lib-body ${inbox ? 'ibx' : ''}">${inbox || libView(st, size, W)}</div>${sc}${fab}</div>`;
 }
 /** The search surface for "Harbor": best match, then sections as Jump Back In tiles (1×1 / 1×2 memory cards). */

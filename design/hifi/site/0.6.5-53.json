@@ -1,0 +1,11 @@
+{
+  "about": "Changelog figure for Yoin 0.6.5 (Android 53) on yoin-site (public/changelog.html, section v0-6-5-android-53). '-was' = the same screen in 0.6.5 (52), for the figure's Before view.",
+  "out": "../../../../yoin-site/public/media/changelog/0.6.5-53",
+  "defaults": { "frame": "phone", "bezel": "none", "scale": 1.5, "format": "webp", "catalog": "real" },
+  "themes": ["light", "dark"],
+  "langs": ["en", "zh"],
+  "exports": [
+    { "name": "playlists", "page": "library", "state": "view=playlists" },
+    { "name": "playlists-was", "page": "library", "state": "view=playlists&ver=52" }
+  ]
+}
