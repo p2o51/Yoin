@@ -71,6 +71,15 @@ sealed interface LibraryUiState {
          * it lands before the service answers. Empty for a blank query.
          */
         val searchMemories: MemorySearchMatches = MemorySearchMatches.Empty,
+        /** The query [searchMemories] answer; [searchQuery] runs ahead of it while typing. */
+        val searchMemoriesQuery: String = searchQuery,
+        /** The query [searchResults] answer: they stay on show until [searchQuery]'s own answer. */
+        val searchResultsQuery: String = searchQuery,
+        /**
+         * [searchResultsQuery]'s notes and memories, once [searchMemories] are the next query's: they stay beside
+         * its rows. Null: [searchMemories] are still those.
+         */
+        val searchResultsMemories: MemorySearchMatches? = null,
         /** The memories kept on [searchResults]' albums in the account in use, by album id. */
         val searchMemoryAttachments: Map<MediaId, MemoryAttachment> = emptyMap(),
         /** The account in use when the search ran: whose notes join their songs' tiles. */

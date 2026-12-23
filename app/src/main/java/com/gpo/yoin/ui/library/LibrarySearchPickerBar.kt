@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
@@ -25,13 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.YoinLoadingIndicator
-import com.gpo.yoin.ui.component.handPointer
-import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.HomeAccountButton
 import com.gpo.yoin.ui.home.HomeAccountQuickSwitch
 import com.gpo.yoin.ui.home.HomeAccountSwitcherDialog
@@ -60,7 +54,6 @@ internal fun LibrarySearchPickerBar(
     selectedAccount: String? = null,
     onSelectAccount: (String) -> Unit = {},
 ) {
-    val haptics = rememberYoinHaptics()
     val keyboard = LocalSoftwareKeyboardController.current
     val withAvatar = accounts.size > 1 && accounts.any { it.id == selectedAccount }
     Row(
@@ -84,18 +77,8 @@ internal fun LibrarySearchPickerBar(
                 placeholder = { Text(placeholder) },
                 leadingIcon = { Icon(YoinSymbols.Search, contentDescription = null) },
                 trailingIcon = {
-                    if (searching) {
-                        YoinLoadingIndicator(modifier = Modifier.size(18.dp), size = 18.dp)
-                    } else if (field.text.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                haptics.performTick()
-                                field.setTextAndPlaceCursorAtEnd("")
-                            },
-                            modifier = Modifier.handPointer(),
-                        ) {
-                            Icon(YoinSymbols.Close, contentDescription = stringResource(R.string.library_cd_clear_search))
-                        }
+                    if (field.text.isNotEmpty()) {
+                        SearchFieldEnd(searching = searching, onClear = { field.setTextAndPlaceCursorAtEnd("") })
                     }
                 },
             )

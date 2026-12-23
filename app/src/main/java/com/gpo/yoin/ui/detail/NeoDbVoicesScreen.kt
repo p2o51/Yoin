@@ -57,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -66,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -293,6 +295,8 @@ private fun VoicesContent(
         }.collect { nearEnd -> if (nearEnd) onLoadMore() }
     }
     var unfolded by remember { mutableStateOf(emptySet<String>()) }
+    // Kept above the list: the spread leaves it when scrolled away, and its bars grow once per opening of the page.
+    var spreadGrown by rememberSaveable { mutableStateOf(false) }
     // The other catalogues' scores and the next pages arrive after the first words: what comes in fades in, and
     // the cards under it move over on a spring instead of jumping while they are being read.
     val itemFade = YoinMotion.effectsSpring<Float>()
@@ -309,7 +313,9 @@ private fun VoicesContent(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalItemSpacing = 8.dp,
     ) {
-        item(key = "spread", span = StaggeredGridItemSpan.FullLine) { Spread(state.album) }
+        item(key = "spread", span = StaggeredGridItemSpan.FullLine) {
+            Spread(state.album, grown = spreadGrown, onShown = { spreadGrown = true })
+        }
         if (state.references.isNotEmpty()) {
             item(key = "references", span = StaggeredGridItemSpan.FullLine) {
                 References(
@@ -378,10 +384,14 @@ private fun LazyStaggeredGridState.seamScrolledPx(): Float =
 /** Long words, a review, or folded words take the whole width; short ones sit two by two. */
 private fun NeoDbVoice.isLong(): Boolean = reviewTitle != null || text.length > LONG_VOICE_CHARS
 
-/** Five columns, one per moon count; the tallest in the accent. Then the average, small. */
+/**
+ * Five columns, one per moon count; the tallest in the accent. Then the average, small. The bars grow from nothing
+ * until [grown], which the page sets once they have been shown.
+ */
 @Composable
-private fun Spread(album: NeoDbAlbumVoices) {
+private fun Spread(album: NeoDbAlbumVoices, grown: Boolean, onShown: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    LaunchedEffect(Unit) { onShown() }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -396,10 +406,8 @@ private fun Spread(album: NeoDbAlbumVoices) {
             ) {
                 album.distribution.forEachIndexed { i, percent ->
                     val spreadDescription = stringResource(R.string.neodb_voices_spread_cd)
-                    var shown by remember { mutableStateOf(false) }
-                    LaunchedEffect(Unit) { shown = true }
                     val fraction by animateFloatAsState(
-                        targetValue = if (shown) percent / top.toFloat() else 0f,
+                        targetValue = if (grown) percent / top.toFloat() else 0f,
                         animationSpec = YoinMotion.slowSpatialSpring(),
                         label = "spread$i",
                     )
@@ -424,6 +432,7 @@ private fun Spread(album: NeoDbAlbumVoices) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .testTag("$SpreadBarTag${i + 1}")
                                     .height((SpreadBarMax.value * fraction).coerceAtLeast(3f).dp)
                                     .clip(SpreadBarShape)
                                     .background(if (percent == top) scheme.primary else scheme.secondaryContainer),
@@ -786,6 +795,9 @@ private fun Context.openExternal(url: String) {
 private const val LOAD_MORE_AHEAD = 4
 private const val LONG_VOICE_CHARS = 40
 private val SpreadBarMax = 92.dp
+
+/** Then the bar's moon count, 1 to 5. */
+internal const val SpreadBarTag = "neoDbSpreadBar"
 private val SpreadBarShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
 private val WaysOutGap = 8.dp
 
