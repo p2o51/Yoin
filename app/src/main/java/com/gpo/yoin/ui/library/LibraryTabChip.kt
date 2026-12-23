@@ -54,7 +54,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.symbols.YoinSymbols
@@ -146,25 +145,27 @@ internal fun LibraryTabChip(
         animationSpec = YoinMotion.effectsSpring(),
         label = "libraryTabContent",
     )
-    // Reduced motion: the pill takes its shape at once (its colours still cross-fade).
+    // Reduced motion: the pill takes its shape at once, in the frame its parts come in (a snap would be a frame
+    // late); its colours still cross-fade.
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
-    val shapeSpec = if (reduced) snap() else YoinMotion.spatialSpring<Dp>()
+    val cornerTarget = if (split) SplitCorner else ChipCorner
+    val nameEndTarget = when {
+        split -> 4.dp
+        trailingShown -> 8.dp
+        else -> 16.dp
+    }
     val corner by animateDpAsState(
-        targetValue = if (split) SplitCorner else ChipCorner,
-        animationSpec = shapeSpec,
+        targetValue = cornerTarget,
+        animationSpec = if (reduced) snap() else YoinMotion.spatialSpring(),
         label = "libraryTabCorner",
     )
     val nameEnd by animateDpAsState(
-        targetValue = when {
-            split -> 4.dp
-            trailingShown -> 8.dp
-            else -> 16.dp
-        },
-        animationSpec = shapeSpec,
+        targetValue = nameEndTarget,
+        animationSpec = if (reduced) snap() else YoinMotion.spatialSpring(),
         label = "libraryTabNameEnd",
     )
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(corner)
+    val shape = RoundedCornerShape(if (reduced) cornerTarget else corner)
     Surface(
         shape = shape,
         color = container,
@@ -186,7 +187,7 @@ internal fun LibraryTabChip(
                         onClick = onClick,
                     )
                     .handPointer()
-                    .padding(start = 16.dp, end = nameEnd),
+                    .padding(start = 16.dp, end = if (reduced) nameEndTarget else nameEnd),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -215,22 +216,21 @@ internal fun LibraryTabChip(
                 // The parts fade with the fold by their own colours' alpha. fadeOut would draw them through a layer
                 // of its own, made on the first frame of the fade: inside the row's edge-fade layer that frame
                 // showed the pill empty.
-                val fadeSpec = if (reduced) {
-                    snap()
+                // Reduced motion has no fade at all: a snap from 0 would still leave the open pill empty for a frame.
+                val partsFade = if (reduced) {
+                    Modifier
                 } else {
-                    YoinMotion.defaultEffectsSpec<Float>(role = YoinMotionRole.Standard)
-                }
-                val partsAlpha = transition.animateFloat({ fadeSpec }, label = "libraryTabPartsAlpha") { state ->
-                    if (state == EnterExitState.Visible) 1f else 0f
+                    val partsAlpha = transition.animateFloat(
+                        { YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard) },
+                        label = "libraryTabPartsAlpha",
+                    ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
+                    Modifier.graphicsLayer {
+                        alpha = partsAlpha.value
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    }
                 }
                 shownParts?.let {
-                    LibraryTabPartsRow(
-                        parts = it,
-                        modifier = Modifier.graphicsLayer {
-                            alpha = partsAlpha.value
-                            compositingStrategy = CompositingStrategy.ModulateAlpha
-                        },
-                    )
+                    LibraryTabPartsRow(parts = it, modifier = partsFade)
                 }
             }
         }
