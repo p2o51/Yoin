@@ -310,6 +310,9 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
       child: Stack(
         fit: StackFit.expand,
         children: [
+          // The pages' ground: while one page fades out for the next, what shows between them is the page colour, not
+          // the window's black.
+          ColoredBox(color: Theme.of(context).colorScheme.surface),
           BesideNowPlayingPanel(controller: _controller, child: pages),
           // The bar belongs to the window, but sits centred in the content
           // beside the side panel (it folds to the two destinations there).

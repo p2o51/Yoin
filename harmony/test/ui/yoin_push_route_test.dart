@@ -25,4 +25,31 @@ void main() {
     expect(find.text('detail'), findsNothing);
     expect(find.text('root'), findsOneWidget);
   });
+
+  test('should_neverHaveBothPagesReadable_when_oneCoversTheOther', () {
+    for (var p = 0.0; p <= 1; p += 0.01) {
+      final incoming = YoinPushRoute.alphaOf(enter: p, cover: 0);
+      final covered = YoinPushRoute.alphaOf(enter: 1, cover: p);
+      expect(incoming < 0.3 || covered < 0.3, isTrue, reason: 'at $p: $incoming over $covered');
+    }
+    expect(YoinPushRoute.alphaOf(enter: 1, cover: 0), 1);
+    expect(YoinPushRoute.alphaOf(enter: 1, cover: 1), 0);
+  });
+
+  testWidgets('should_fadeTheRootToo_when_aPageIsPushedOverIt', (tester) async {
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(MaterialApp(navigatorKey: navigator, home: const Text('root')));
+    navigator.currentState!.push(YoinPushRoute<void>(builder: (_) => const Text('detail')));
+    await tester.pump();
+    var faded = false;
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final above = find.ancestor(of: find.text('root'), matching: find.byType(Opacity));
+      if (above.evaluate().isEmpty) continue;
+      final alpha = tester.widgetList<Opacity>(above).fold(1.0, (a, o) => a * o.opacity);
+      if (alpha > 0 && alpha < 1) faded = true;
+    }
+    expect(faded, isTrue);
+    await tester.pumpAndSettle();
+  });
 }

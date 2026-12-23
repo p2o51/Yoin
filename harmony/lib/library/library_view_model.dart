@@ -74,6 +74,7 @@ final class LibraryContent extends LibraryUiState {
     this.sorts = const {},
     this.songsMore = SongsMore.none,
     this.isRefreshing = false,
+    this.arrival = 0,
     this.allSettled = false,
     this.notice,
     this.byYouSelected = false,
@@ -94,6 +95,9 @@ final class LibraryContent extends LibraryUiState {
   final Map<LibraryTab, LibrarySort> sorts;
   final SongsMore songsMore;
   final bool isRefreshing;
+
+  /// Counts the times the Library came on screen and its order was read again: a change with it is not animated.
+  final int arrival;
 
   /// Every list All mixes has finished its first read (All may show "empty").
   final bool allSettled;
@@ -170,6 +174,7 @@ final class LibraryContent extends LibraryUiState {
     Map<LibraryTab, LibrarySort>? sorts,
     SongsMore? songsMore,
     bool? isRefreshing,
+    int? arrival,
     bool? allSettled,
     LibraryNotice? notice,
     bool? byYouSelected,
@@ -188,6 +193,7 @@ final class LibraryContent extends LibraryUiState {
     sorts: sorts ?? this.sorts,
     songsMore: songsMore ?? this.songsMore,
     isRefreshing: isRefreshing ?? this.isRefreshing,
+    arrival: arrival ?? this.arrival,
     allSettled: allSettled ?? this.allSettled,
     notice: notice ?? this.notice,
     byYouSelected: byYouSelected ?? this.byYouSelected,
@@ -210,7 +216,6 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
   static const albumsBatch = 500;
   static const albumsReadCeiling = 100000;
   static const isolateSortThreshold = 1500;
-  static const recentsDebounce = Duration(milliseconds: 150);
 
   int _generation = 0;
   MusicSource? _source;
@@ -240,7 +245,6 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
   bool _songsSettled = false;
   Map<String, int> _lastSeen = const {};
   bool _shown = false;
-  Timer? _recentsTimer;
   int _sortToken = 0;
   int _noticeSerial = 0;
 
@@ -252,10 +256,7 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
 
   @override
   LibraryUiState build() {
-    ref.onDispose(() {
-      _recentsTimer?.cancel();
-      _stopSongReads();
-    });
+    ref.onDispose(_stopSongReads);
     // A playlist made, renamed or deleted anywhere: the listed playlists are re-read.
     ref.listen(playlistsRevisionProvider, (_, _) => _rereadPlaylists());
     // A playlist deleted on its page leaves Playlists and All at once, and comes back if the service refuses.
@@ -390,20 +391,21 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
 
   // ------------------------------------------------------------ visibility
 
-  /// Library came on screen: re-read Recents (debounced), let held albums
-  /// join, and load what the selected view needs.
+  /// Library came on screen: re-read Recents at once, let held albums join, and load what the selected view needs. The
+  /// order it comes back in is part of the arrival ([LibraryContent.arrival]): it is laid out in place, where every cover
+  /// used to fly to its new spot just after the page had faded in.
   void onShown() {
     _shown = true;
-    _recentsTimer?.cancel();
-    final gen = _generation;
-    _recentsTimer = Timer(recentsDebounce, () async {
-      if (!_alive(gen) || _content == null) return;
-      await _loadRecents(gen);
-      _releaseHeld();
-      await _resort(gen);
-    });
+    unawaited(_arrive(_generation));
     _releaseHeld();
     unawaited(ensureSelectedTabLoaded());
+  }
+
+  Future<void> _arrive(int gen) async {
+    if (_content == null) return;
+    await _loadRecents(gen);
+    _releaseHeld();
+    await _resort(gen, arriving: true);
   }
 
   /// Library left the screen: Songs' reads still out stop.
@@ -973,7 +975,7 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
     }
   }
 
-  Future<void> _resort(int gen) async {
+  Future<void> _resort(int gen, {bool arriving = false}) async {
     final content = _content;
     if (content == null) return;
     final token = ++_sortToken;
@@ -997,7 +999,7 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
     final sorted = await runLibrarySort(inputs);
     if (!_alive(gen) || token != _sortToken) return;
     final now = _content;
-    if (now != null) state = now.copyWith(sorted: sorted);
+    if (now != null) state = now.copyWith(sorted: sorted, arrival: arriving ? now.arrival + 1 : null);
   }
 }
 

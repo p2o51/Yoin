@@ -1,3 +1,5 @@
+import 'dart:ui' show GestureSettings;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -318,6 +320,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.calls, contains('skipTo:2'));
     expect(find.text('Next from: Album'), findsNothing);
+  });
+
+  testWidgets('should_closeOnlyTheQueue_when_itsHandleIsPulledDown', (tester) async {
+    // A HarmonyOS screen's own slop, smaller than Flutter's default: the player's drag was past it before the sheet's.
+    tester.view.gestureSettings = const GestureSettings(physicalTouchSlop: 8);
+    addTearDown(tester.view.reset);
+    await pump(tester, playingState(nowPlayingTracks(3), context: _album));
+    await openPlayer(tester);
+    final player = tester.getTopLeft(_player);
+    await tester.tap(find.bySemanticsLabel('Queue'));
+    await tester.pumpAndSettle();
+    final sheet = tester.getRect(find.byType(BottomSheet));
+    final finger = await tester.startGesture(sheet.topCenter + const Offset(0, 20));
+    for (var i = 0; i < 30; i++) {
+      await finger.moveBy(const Offset(0, 12));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.getTopLeft(_player), player, reason: 'the player stays where it is');
+    }
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(find.text('Next from: Album'), findsNothing);
+    expect(_player, findsOneWidget);
   });
 
   testWidgets('should_closeQueueSheetFirst_when_systemBack', (tester) async {

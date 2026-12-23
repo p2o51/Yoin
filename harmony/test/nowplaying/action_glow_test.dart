@@ -171,6 +171,32 @@ void main() {
       expect(dots.count, lessThan(lattice / 2));
     });
 
+    test('should_fadeTheWashInItsOwnColour_when_theBandIsDrawn', () async {
+      const red = Color(0xFFFF0000);
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder)..drawColor(const Color(0xFFFFFFFF), BlendMode.src);
+      paintEdgeBand(
+        canvas,
+        const Size(200, 200),
+        state: EdgeBandState()..enter(0),
+        dots: DotLayers(bandSegments),
+        nowMs: 1000,
+        focus: 1,
+        playing: 1,
+        cover: const Rect.fromLTWH(50, 50, 100, 100),
+        lyrics: null,
+        palette: const [0xFFFF0000],
+        primary: red,
+        dark: false,
+      );
+      final image = await recorder.endRecording().toImage(200, 200);
+      final bytes = (await image.toByteData())!;
+      // Red over white is never short of red: a wash that fades towards black is (grey blocks in the corners).
+      for (var i = 0; i < bytes.lengthInBytes; i += 4) {
+        expect(bytes.getUint8(i), greaterThanOrEqualTo(253));
+      }
+    });
+
     test('should_ringTheKeyThenFade_when_aTransportKeyIsTapped', () {
       final dots = DotLayers(1);
       const key = Rect.fromLTWH(100, 100, 120, 56);

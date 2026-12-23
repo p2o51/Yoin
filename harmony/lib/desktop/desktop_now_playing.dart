@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,6 +33,7 @@ import '../theme/playback_theme.dart';
 import '../theme/tokens.dart';
 import '../ui/component/ai_service_scope.dart';
 import '../ui/component/cover_art.dart';
+import '../ui/component/spring_cross_fade.dart';
 import 'desktop_strings.dart';
 
 /// The desktop shell's right panel (owner 2026-12-03; Android DesktopNowPlayingPanel): Now Playing's
@@ -180,7 +182,9 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
               padding: const EdgeInsetsDirectional.only(end: DesktopShellTokens.panelEndInset),
               child: content == null
                   ? const SizedBox.shrink()
-                  : switch (widget.page) {
+                  : SpringCrossFade(
+                      childKey: widget.page,
+                      child: switch (widget.page) {
                       NowPlayingDetailPage.lyrics => DesktopFollowingLyrics(state: content, clock: clock),
                       NowPlayingDetailPage.about => _AboutPage(state: content),
                       NowPlayingDetailPage.note => Column(
@@ -203,7 +207,7 @@ class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel>
                           ),
                         ],
                       ),
-                    },
+                    },),
             ),
           ),
         ],
@@ -368,7 +372,10 @@ class _AboutPage extends ConsumerWidget {
 /// focus field and its dots), the cover with the artist and title, and the lyrics beside it; without
 /// lyrics the cover stands alone, larger. The playback bar stays over the room and fades while the
 /// pointer rests (the frame does that).
-class DesktopFocus extends ConsumerWidget {
+///
+/// The two layouts are one, on the spatial spring (0 = the cover alone, 1 = beside its lyrics). While a song's lyrics
+/// are still being read the layout stays as it is: a song without any never flashed two columns on its way in.
+class DesktopFocus extends ConsumerStatefulWidget {
   const DesktopFocus({super.key, required this.onExit, this.captionEndInset = 0, this.topInset = 0});
 
   final VoidCallback onExit;
@@ -378,20 +385,45 @@ class DesktopFocus extends ConsumerWidget {
   final double topInset;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DesktopFocus> createState() => _DesktopFocusState();
+}
+
+class _DesktopFocusState extends ConsumerState<DesktopFocus> with SingleTickerProviderStateMixin {
+  /// 0 = the cover alone, 1 = the lyrics beside it.
+  late final SpringValue _lyrics = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial);
+
+  /// Whether the last song whose lyrics were read had any (null: none read yet).
+  bool? _hasLyrics;
+
+  void _follow(NowPlayingContent? content) {
+    final has = switch (content?.lyrics) {
+      null => false,
+      LyricsLoading() => _hasLyrics,
+      LyricsReady(:final sheet) => !sheet.isEmpty,
+    };
+    if (has == null || has == _hasLyrics) return;
+    final first = _hasLyrics == null;
+    _hasLyrics = has;
+    first || MediaQuery.disableAnimationsOf(context) ? _lyrics.snapTo(has ? 1 : 0) : _lyrics.animateTo(has ? 1 : 0);
+  }
+
+  @override
+  void dispose() {
+    _lyrics.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(nowPlayingViewModelProvider);
     final content = state is NowPlayingContent ? state : null;
+    _follow(content);
+    final captionEndInset = widget.captionEndInset;
+    final topInset = widget.topInset;
+    final onExit = widget.onExit;
     final field = ref.watch(playbackThemeProvider.select((t) => t.field));
-    final clock = ref.watch(playheadClockProvider);
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final strings = DesktopStrings.of(context);
-    final hasLyrics =
-        content != null &&
-        switch (content.lyrics) {
-          LyricsLoading() => true,
-          LyricsReady(:final sheet) => !sheet.isEmpty,
-        };
     return Material(
       color: colors.surface,
       child: Stack(
@@ -405,74 +437,10 @@ class DesktopFocus extends ConsumerWidget {
             lyricColor: colors.primary,
           ),
           LayoutBuilder(
-            builder: (context, constraints) {
-              const bottomRoom = DesktopShellTokens.barHeight + DesktopShellTokens.gap * 3;
-              final side = hasLyrics
-                  ? math.min(
-                      constraints.maxWidth * DesktopShellTokens.focusCoverShareWithLyrics,
-                      constraints.maxHeight - bottomRoom - DesktopShellTokens.focusTitleReserveWithLyrics,
-                    )
-                  : math.min(
-                      constraints.maxWidth * DesktopShellTokens.focusCoverShareAlone,
-                      constraints.maxHeight - bottomRoom - DesktopShellTokens.focusTitleReserveAlone,
-                    );
-              final cover = math.max(DesktopShellTokens.focusCoverMin, side);
-              final identity = Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: hasLyrics ? CrossAxisAlignment.start : CrossAxisAlignment.center,
-                children: [
-                  CoverArt(
-                    cover: content?.track.coverArt,
-                    size: cover,
-                    radius: DesktopShellTokens.focusCoverRadius,
-                    requestSize: DesktopShellTokens.focusCoverRequest,
-                  ),
-                  const SizedBox(height: DesktopShellTokens.focusTitleGap),
-                  if (content != null) ...[
-                    SizedBox(
-                      width: cover,
-                      child: Text(
-                        content.track.artist ?? '',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: hasLyrics ? TextAlign.start : TextAlign.center,
-                        style: theme.textTheme.bodyMedium!.copyWith(color: colors.onSurfaceVariant),
-                      ),
-                    ),
-                    SizedBox(
-                      width: cover,
-                      child: Text(
-                        content.track.title ?? '',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: hasLyrics ? TextAlign.start : TextAlign.center,
-                        style: theme.textTheme.headlineMedium!.copyWith(color: colors.onSurface),
-                      ),
-                    ),
-                  ],
-                ],
-              );
-              return Padding(
-                padding: EdgeInsetsDirectional.only(
-                  start: DesktopShellTokens.focusStart,
-                  end: DesktopShellTokens.focusEnd,
-                  top: topInset + DesktopShellTokens.focusTop,
-                  bottom: bottomRoom,
-                ),
-                child: hasLyrics
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          identity,
-                          const SizedBox(width: DesktopShellTokens.focusColumnGap),
-                          Expanded(
-                            child: DesktopFollowingLyrics(state: content, clock: clock, followScrub: false),
-                          ),
-                        ],
-                      )
-                    : Center(child: identity),
-              );
-            },
+            builder: (context, constraints) => AnimatedBuilder(
+              animation: _lyrics.animation,
+              builder: (context, _) => _room(context, constraints.biggest, content, _lyrics.value.clamp(0.0, 1.0)),
+            ),
           ),
           PositionedDirectional(
             top: topInset + DesktopShellTokens.focusExitTop,
@@ -483,6 +451,95 @@ class DesktopFocus extends ConsumerWidget {
               icon: Icon(YoinSymbols.fullscreenExit, color: colors.onSurface),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  /// The cover with its names, and the lyrics beside it, [p] of the way from alone to beside.
+  Widget _room(BuildContext context, Size size, NowPlayingContent? content, double p) {
+    const bottomRoom = DesktopShellTokens.barHeight + DesktopShellTokens.gap * 3;
+    const start = DesktopShellTokens.focusStart;
+    final width = size.width - start - DesktopShellTokens.focusEnd;
+    double coverAt(double share, double titles) => math.max(
+      DesktopShellTokens.focusCoverMin,
+      math.min(size.width * share, size.height - bottomRoom - titles),
+    );
+    final alone = coverAt(DesktopShellTokens.focusCoverShareAlone, DesktopShellTokens.focusTitleReserveAlone);
+    final beside = coverAt(DesktopShellTokens.focusCoverShareWithLyrics, DesktopShellTokens.focusTitleReserveWithLyrics);
+    final cover = lerpDouble(alone, beside, p)!;
+    final lyricsAlpha = ((p - 0.4) / 0.6).clamp(0.0, 1.0);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    // Centred under the cover alone, at its start beside the lyrics.
+    Widget line(String text, TextStyle style, {int maxLines = 1}) => SizedBox(
+      width: cover,
+      child: Align(
+        alignment: AlignmentDirectional.lerp(AlignmentDirectional.center, AlignmentDirectional.centerStart, p)!,
+        heightFactor: 1,
+        child: Text(
+          text,
+          maxLines: maxLines,
+          overflow: TextOverflow.ellipsis,
+          textAlign: p > 0.5 ? TextAlign.start : TextAlign.center,
+          style: style,
+        ),
+      ),
+    );
+    return Padding(
+      padding: EdgeInsetsDirectional.only(top: widget.topInset + DesktopShellTokens.focusTop, bottom: bottomRoom),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          PositionedDirectional(
+            start: start + math.max(0.0, (width - alone) / 2) * (1 - p),
+            top: 0,
+            bottom: 0,
+            width: cover,
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CoverArt(
+                    cover: content?.track.coverArt,
+                    size: cover,
+                    radius: DesktopShellTokens.focusCoverRadius,
+                    requestSize: DesktopShellTokens.focusCoverRequest,
+                  ),
+                  const SizedBox(height: DesktopShellTokens.focusTitleGap),
+                  if (content != null) ...[
+                    line(
+                      content.track.artist ?? '',
+                      theme.textTheme.bodyMedium!.copyWith(color: colors.onSurfaceVariant),
+                    ),
+                    line(
+                      content.track.title ?? '',
+                      theme.textTheme.headlineMedium!.copyWith(color: colors.onSurface),
+                      maxLines: 2,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (content != null && lyricsAlpha > 0)
+            PositionedDirectional(
+              start: start + beside + DesktopShellTokens.focusColumnGap,
+              end: DesktopShellTokens.focusEnd,
+              top: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                ignoring: lyricsAlpha < 0.5,
+                child: Opacity(
+                  opacity: lyricsAlpha,
+                  child: DesktopFollowingLyrics(
+                    state: content,
+                    clock: ref.watch(playheadClockProvider),
+                    followScrub: false,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

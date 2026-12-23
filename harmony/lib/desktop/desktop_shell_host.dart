@@ -31,14 +31,13 @@ import '../platform/window/window_caption.dart';
 import '../settings/settings_screen.dart';
 import '../shell/bar_edit_pose.dart';
 import '../shell/chrome_back.dart';
-import '../shell/detail_chrome.dart';
 import '../shell/shell_library.dart';
 import '../shell/shell_state.dart';
-import '../shell/yoin_bottom_bar.dart' show BarExtraButton, BarPlaySplit;
 import '../shell/yoin_section.dart';
 import '../theme/tokens.dart';
 import '../ui/adaptive/yoin_window_info.dart';
 import '../ui/component/desktop_context_menu.dart' show ContextMenuOrigin;
+import '../ui/component/spring_cross_fade.dart';
 import '../ui/component/yoin_dialog.dart';
 import 'desktop_history.dart';
 import 'desktop_item_menu.dart';
@@ -341,9 +340,6 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
 
   void _exitLibraryFullScreen() => _select(YoinSection.home);
 
-  /// The page depth the full-screen state was last read at: a change with it is a page change (it snaps).
-  int _depthSeen = 0;
-
   /// The search (the title row's field or key, Ctrl+K, Open in Yoin): the results come up in the stage
   /// under the field, which takes the keyboard unless [focusField] is false (YOI-93; the Mac's search).
   void _search({bool focusField = true}) {
@@ -461,8 +457,6 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
         builder: (context, _) {
           final depth = _history.stageDepth;
           final fullScreen = section == YoinSection.library && depth == 0;
-          final pageChanged = depth != _depthSeen;
-          _depthSeen = depth;
           return DesktopShellFrame(
             panelOpen: _controls.panelOpen && !_controls.focusOpen,
             focusOpen: _controls.focusOpen,
@@ -470,7 +464,6 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
             libraryWidth: _controls.libraryWidth,
             libraryDragWidth: _controls.libraryDragWidth,
             libraryFullScreen: fullScreen,
-            libraryFullScreenAnimates: !pageChanged,
             onLibraryDrag: _controls.dragLibrary,
             onLibraryDragEnd: _controls.endLibraryDrag,
             onLibraryToggle: _controls.toggleLibrary,
@@ -513,7 +506,6 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
             ),
             stage: (context, resting) => _Stage(
               resting: resting,
-              history: _history,
               onExitFullScreen: fullScreen ? _exitLibraryFullScreen : null,
               child: widget.navigator,
             ),
@@ -672,21 +664,19 @@ class _LibraryPanel extends ConsumerWidget {
 /// The stage: the app's pages at the stage's resting size (pages re-tier once as the panel starts to
 /// move, never mid-spring), with no system insets (a room is not a screen edge), and the page's Play ▾ /
 /// Shuffle at its top end while a detail page is on top (the touch bar's detail pose).
-class _Stage extends ConsumerWidget {
-  const _Stage({required this.resting, required this.history, required this.child, this.onExitFullScreen});
+class _Stage extends StatelessWidget {
+  const _Stage({required this.resting, required this.child, this.onExitFullScreen});
 
   final Size resting;
-  final DesktopHistory history;
   final Widget child;
 
   /// The full-screen Library's Exit full screen key, at the head's end (null: not full screen).
   final VoidCallback? onExitFullScreen;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final info = YoinWindowInfo(resting.width, resting.height);
-    final actions = ref.watch(topDetailActionsProvider);
     return MediaQuery(
       data: media.copyWith(padding: EdgeInsets.zero, viewPadding: EdgeInsets.zero),
       child: NowPlayingHostWindowScope(
@@ -711,54 +701,9 @@ class _Stage extends ConsumerWidget {
                     ),
                   ),
                 ),
-              ListenableBuilder(
-                listenable: history,
-                builder: (context, _) {
-                  if (actions == null || !history.detailOnTop) return const SizedBox.shrink();
-                  return PositionedDirectional(
-                    top: DesktopShellTokens.pageActionsTop,
-                    end: DesktopShellTokens.pageActionsEnd,
-                    child: DesktopPagePlayActions(actions: actions),
-                  );
-                },
-              ),
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// A detail page's Play ▾ and Shuffle at the stage's top end (Android DesktopPagePlayActions): the
-/// touch bar's detail pose, where the desktop shell has no such bar.
-class DesktopPagePlayActions extends StatelessWidget {
-  const DesktopPagePlayActions({super.key, required this.actions});
-
-  final DetailPlayActions actions;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = DesktopStrings.of(context);
-    return Material(
-      type: MaterialType.transparency,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: BarTokens.splitWidth,
-            child: BarPlaySplit(actions: actions, height: DesktopShellTokens.toolSize, shuffleInMenu: false),
-          ),
-          if (actions.onShuffle case final shuffle?) ...[
-            const SizedBox(width: DesktopShellTokens.toolGap),
-            BarExtraButton(
-              icon: YoinSymbols.shuffle,
-              label: strings.shuffle,
-              size: DesktopShellTokens.toolSize,
-              onTap: shuffle,
-            ),
-          ],
-        ],
       ),
     );
   }
@@ -785,7 +730,10 @@ class _Bar extends ConsumerWidget {
             onDone: editController.done,
           )
         : null;
-    return DesktopPlayerBar(
+    // Home's [Undo | Add] [Done] and the player change places in a cross-fade.
+    return SpringCrossFade(
+      childKey: pose != null,
+      child: DesktopPlayerBar(
       editPose: pose,
       tools: DesktopBarTools(
         focusOpen: controls.focusOpen,
@@ -812,6 +760,7 @@ class _Bar extends ConsumerWidget {
           if (navigator == null) return;
           unawaited(addToPlaylistFlow(navigator, [playing.track]));
         },
+      ),
       ),
     );
   }

@@ -142,6 +142,8 @@ class _LibraryCollectionViewState extends ConsumerState<LibraryCollectionView> w
       animate && !reduce ? _morph.animateTo(target) : _morph.snapTo(target);
     }
     if (!animate) return;
+    // The order read on coming back to the Library: in place, under the page's own fade.
+    if (!tabChanged && !layoutChanged && old.state.arrival != widget.state.arrival) return;
     _beginSwitch(old, reduce: reduce, layoutChanged: layoutChanged);
   }
 

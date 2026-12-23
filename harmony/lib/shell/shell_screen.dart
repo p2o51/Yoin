@@ -13,6 +13,7 @@ import '../nowplaying/overlay_controller.dart';
 import '../theme/motion.dart';
 import '../ui/adaptive/edge_split.dart';
 import '../ui/adaptive/yoin_window_info.dart';
+import '../ui/navigation/held_while_leaving.dart';
 import '../ui/navigation/pane/detail_pane.dart';
 import 'bar_scroll_hide.dart';
 import 'chrome_back.dart';
@@ -150,7 +151,13 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
     }
   }
 
-  void _onCoverStatus(AnimationStatus _) => _syncBarScrollHide();
+  void _onCoverStatus(AnimationStatus _) {
+    _syncBarScrollHide();
+    if (mounted && _covered != _pageOverShell) setState(() => _covered = _pageOverShell);
+  }
+
+  /// [_pageOverShell] as last built.
+  bool _covered = false;
 
   @override
   void dispose() {
@@ -168,6 +175,11 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
     _homeVisibility.dispose();
     super.dispose();
   }
+
+  /// A section's opacity at [shown] (0…1). On the desktop stage the pages have no ground of their own, so a plain
+  /// cross-fade leaves both readable at once: one is all but gone before the other shows.
+  static double _alpha(double shown, {required bool desktop}) =>
+      desktop ? ((shown - 0.4) / 0.6).clamp(0.0, 1.0) : shown;
 
   @override
   Widget build(BuildContext context) {
@@ -199,6 +211,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
       _uncovered.animateTo(top ? 1 : 0);
     }
     // In the desktop shell the stage room's own tint is the pages' ground.
+    final section = ref.watch(shellSectionProvider);
     final Widget wash = desktop ? const SizedBox.shrink() : const _ShellWash();
     return Scaffold(
       backgroundColor: desktop ? Colors.transparent : null,
@@ -217,11 +230,13 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
                 // running under the band to the screen edge. Memories is not
                 // shifted: the capsules hide there.
                 _Page(
-                  visibility: 1 - home,
+                  visibility: _alpha(1 - home, desktop: desktop),
+                  leaving: _covered || section != YoinSection.library,
                   child: ShellChromeBand(background: wash, child: const LibraryScreen()),
                 ),
                 _Page(
-                  visibility: home,
+                  visibility: _alpha(home, desktop: desktop),
+                  leaving: _covered || section != YoinSection.home,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -243,9 +258,12 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
 }
 
 class _Page extends StatelessWidget {
-  const _Page({required this.visibility, required this.child});
+  const _Page({required this.visibility, required this.leaving, required this.child});
 
   final double visibility;
+
+  /// Not the page to show now: it keeps the layout it was last shown in ([HeldWhileLeaving]).
+  final bool leaving;
   final Widget child;
 
   @override
@@ -255,7 +273,10 @@ class _Page extends StatelessWidget {
       child: Opacity(
         opacity: visibility,
         // Keep the subtree mounted (state, scroll) but skip painting when hidden.
-        child: TickerMode(enabled: visibility > 0, child: child),
+        child: TickerMode(
+          enabled: visibility > 0,
+          child: HeldWhileLeaving(leaving: leaving, child: child),
+        ),
       ),
     );
   }

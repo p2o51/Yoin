@@ -16,16 +16,23 @@ enum AddAccountService { subsonic, appleMusic }
 /// each service's name and one short line. What a service can do is told on
 /// its own page, after the user shows interest by tapping it. Files on this
 /// device are listed as coming later. Null when dismissed.
-Future<AddAccountService?> showAddAccountSheet(BuildContext context) {
+Future<AddAccountService?> showAddAccountSheet(BuildContext context) async {
   YoinHaptics.click();
-  return showModalBottomSheet<AddAccountService>(
+  ModalRoute<Object?>? sheet;
+  final choice = await showModalBottomSheet<AddAccountService>(
     context: context,
     useSafeArea: false,
     isScrollControlled: true,
     showDragHandle: true,
     backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
-    builder: (_) => const ChromeBarSuppression(child: AddAccountSheet()),
+    builder: (context) {
+      sheet = ModalRoute.of(context);
+      return const ChromeBarSuppression(child: AddAccountSheet());
+    },
   );
+  // The service's page comes in once the sheet has gone down, never through it.
+  if (choice != null) await sheet?.completed;
+  return choice;
 }
 
 class AddAccountSheet extends StatelessWidget {

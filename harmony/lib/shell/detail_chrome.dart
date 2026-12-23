@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../desktop/desktop_layout.dart' show DesktopShellScope;
+import '../desktop/desktop_page_actions.dart';
+import '../theme/tokens.dart';
+
 /// One page row in the Play split's ▾ menu (Android DetailMenu rows and the
 /// promotable BarExtraActions, which phones show as menu rows).
 @immutable
@@ -133,5 +137,20 @@ class _DetailChromeRegistrationState extends ConsumerState<DetailChromeRegistrat
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) {
+    // The desktop shell has no bar to pose: the page wears its own Play and Shuffle.
+    if (!DesktopShellScope.of(context)) return widget.child;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.child,
+        if (widget.actions case final actions?)
+          PositionedDirectional(
+            top: DesktopShellTokens.pageActionsTop,
+            end: DesktopShellTokens.pageActionsEnd,
+            child: DesktopPagePlayActions(actions: actions),
+          ),
+      ],
+    );
+  }
 }

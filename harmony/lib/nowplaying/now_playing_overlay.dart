@@ -48,6 +48,10 @@ class NowPlayingLayer extends ConsumerStatefulWidget {
 class _NowPlayingLayerState extends ConsumerState<NowPlayingLayer> {
   final GlobalKey<NavigatorState> _navigator = GlobalKey(debugLabel: 'nowPlaying');
 
+  /// Watches the player's own Navigator: under an open sheet the player takes no drag (it used to win the sheet's own,
+  /// so pulling the queue down closed Now Playing with it).
+  final _SheetWatch _sheets = _SheetWatch();
+
   @override
   void initState() {
     super.initState();
@@ -59,8 +63,12 @@ class _NowPlayingLayerState extends ConsumerState<NowPlayingLayer> {
   void dispose() {
     if (widget.controller.handleInnerBack == _popSheet) widget.controller.handleInnerBack = null;
     if (widget.controller.innerSheetOpen == _sheetOpen) widget.controller.innerSheetOpen = null;
+    _sheets.open.dispose();
     super.dispose();
   }
+
+  bool get _canDrag => widget.controller.canDrag && !_sheets.open.value;
+  bool get _canDragPanel => widget.controller.canDragPanel && !_sheets.open.value;
 
   bool _sheetOpen() => _navigator.currentState?.canPop() ?? false;
 
@@ -79,6 +87,7 @@ class _NowPlayingLayerState extends ConsumerState<NowPlayingLayer> {
     child: HeroControllerScope.none(
       child: Navigator(
         key: _navigator,
+        observers: [_sheets],
         onGenerateRoute: (settings) => PageRouteBuilder<void>(
           settings: settings,
           transitionDuration: Duration.zero,
@@ -94,7 +103,7 @@ class _NowPlayingLayerState extends ConsumerState<NowPlayingLayer> {
     final controller = widget.controller;
     final corner = ref.watch(screenCornerRadiusProvider);
     return ListenableBuilder(
-      listenable: controller,
+      listenable: Listenable.merge([controller, _sheets.open]),
       builder: (context, _) {
         if (!controller.isMounted) return const SizedBox.shrink();
         return LayoutBuilder(
@@ -116,11 +125,11 @@ class _NowPlayingLayerState extends ConsumerState<NowPlayingLayer> {
   Widget _panelFamily(NowPlayingOverlayController controller, double corner) {
     final child = GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onHorizontalDragUpdate: controller.canDragPanel ? (d) => controller.panelDragUpdate(d.delta.dx) : null,
-      onHorizontalDragEnd: controller.canDragPanel
+      onHorizontalDragUpdate: _canDragPanel ? (d) => controller.panelDragUpdate(d.delta.dx) : null,
+      onHorizontalDragEnd: _canDragPanel
           ? (d) => controller.panelDragEnd(d.velocity.pixelsPerSecond.dx)
           : null,
-      onHorizontalDragCancel: controller.canDragPanel ? () => controller.panelDragEnd(0) : null,
+      onHorizontalDragCancel: _canDragPanel ? () => controller.panelDragEnd(0) : null,
       child: _player(controller),
     );
     return AnimatedBuilder(
@@ -246,12 +255,34 @@ class _NowPlayingLayerState extends ConsumerState<NowPlayingLayer> {
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           // Off in Expanded: the lyric list owns vertical drags there.
-          onVerticalDragUpdate: controller.canDrag ? (d) => controller.dragUpdate(d.delta.dy) : null,
-          onVerticalDragEnd: controller.canDrag ? (d) => controller.dragEnd(d.velocity.pixelsPerSecond.dy) : null,
-          onVerticalDragCancel: controller.canDrag ? () => controller.dragEnd(0) : null,
+          onVerticalDragUpdate: _canDrag ? (d) => controller.dragUpdate(d.delta.dy) : null,
+          onVerticalDragEnd: _canDrag ? (d) => controller.dragEnd(d.velocity.pixelsPerSecond.dy) : null,
+          onVerticalDragCancel: _canDrag ? () => controller.dragEnd(0) : null,
           child: _player(controller),
         ),
       ),
     ],
   );
+}
+
+/// Whether anything is open above the player in its own Navigator.
+class _SheetWatch extends NavigatorObserver {
+  final ValueNotifier<bool> open = ValueNotifier(false);
+  int _above = 0;
+
+  void _count(int by) {
+    _above += by;
+    open.value = _above > 0;
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (previousRoute != null) _count(1);
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _count(-1);
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => _count(-1);
 }

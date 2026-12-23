@@ -82,7 +82,6 @@ class DesktopShellFrame extends StatefulWidget {
     this.libraryWidth = DesktopShellTokens.libraryDefaultWidth,
     this.libraryDragWidth,
     this.libraryFullScreen = false,
-    this.libraryFullScreenAnimates = true,
     this.onLibraryDrag,
     this.onLibraryDragEnd,
     this.onLibraryToggle,
@@ -100,9 +99,8 @@ class DesktopShellFrame extends StatefulWidget {
   /// The width the gutter is being dragged to (already the rail or within the open range); null: no drag.
   final double? libraryDragWidth;
 
-  /// The Library fills the content area; [libraryFullScreenAnimates]: the change glides (a key, not a page).
+  /// The Library fills the content area: its room and the gutter glide away, and back when a page opens over it.
   final bool libraryFullScreen;
-  final bool libraryFullScreenAnimates;
 
   final ValueChanged<double>? onLibraryDrag;
   final VoidCallback? onLibraryDragEnd;
@@ -218,12 +216,7 @@ class _DesktopShellFrameState extends State<DesktopShellFrame> with TickerProvid
     }
     if (oldWidget.libraryDragWidth == null && widget.libraryDragWidth != null) _gliding = false;
     if (oldWidget.libraryFullScreen != widget.libraryFullScreen) {
-      final target = widget.libraryFullScreen ? 1.0 : 0.0;
-      if (widget.libraryFullScreenAnimates && !_reduced) {
-        _full.animateTo(target);
-      } else {
-        _full.snapTo(target);
-      }
+      _drive(_full, widget.libraryFullScreen ? 1 : 0);
     }
     if (oldWidget.focusOpen != widget.focusOpen) {
       _drive(_focus, widget.focusOpen ? 1 : 0);

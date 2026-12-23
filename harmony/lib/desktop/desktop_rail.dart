@@ -9,6 +9,7 @@ import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/cover_art.dart';
 import '../ui/component/desktop_context_menu.dart' show ContextMenuOrigin;
+import '../ui/component/spring_placement.dart';
 import 'desktop_strings.dart';
 import 'desktop_title_row.dart';
 
@@ -171,24 +172,31 @@ class DesktopRail extends StatelessWidget {
     return Stack(
       key: const ValueKey('desktop-rail'),
       children: [
-        ListView.builder(
-          padding: const EdgeInsets.only(
-            top: DesktopShellTokens.libraryHeadTop,
-            bottom: DesktopShellTokens.railHandleRoom,
+        // What was just opened or played springs to its place among the covers.
+        SpringPlacement(
+          orderKey: items.map((i) => i.key).join('\n'),
+          child: ListView.builder(
+            padding: const EdgeInsets.only(
+              top: DesktopShellTokens.libraryHeadTop,
+              bottom: DesktopShellTokens.railHandleRoom,
+            ),
+            itemCount: items.length,
+            findChildIndexCallback: (key) => _indexOf(items, (key as ValueKey).value),
+            itemBuilder: (context, i) {
+              final item = items[i];
+              return SpringPlaced(
+                key: ValueKey(item.key),
+                child: _RailCover(
+                  item: item,
+                  open: item.key == openKey,
+                  playing: item.key == playingKey,
+                  expanded: false,
+                  onTap: () => onOpen(item),
+                  onMenu: onMenu == null ? null : (at) => onMenu!(item, at),
+                ),
+              );
+            },
           ),
-          itemCount: items.length,
-          itemBuilder: (context, i) {
-            final item = items[i];
-            return _RailCover(
-              key: ValueKey(item.key),
-              item: item,
-              open: item.key == openKey,
-              playing: item.key == playingKey,
-              expanded: false,
-              onTap: () => onOpen(item),
-              onMenu: onMenu == null ? null : (at) => onMenu!(item, at),
-            );
-          },
         ),
         // The pull handle at the foot (the prototype's .rl-h): the panel opens.
         PositionedDirectional(
@@ -391,25 +399,32 @@ class _DesktopLibraryPanelState extends State<DesktopLibraryPanel> {
               : LayoutBuilder(
                   builder: (context, constraints) {
                     final wide = constraints.maxWidth >= DesktopShellTokens.libraryKindMinWidth;
-                    return ListView.builder(
-                      padding: const EdgeInsets.only(
-                        top: DesktopShellTokens.libraryChipsBottom,
-                        bottom: DesktopShellTokens.railBottomPadding,
+                    return SpringPlacement(
+                      orderKey: rows.map((i) => i.key).join('\n'),
+                      child: ListView.builder(
+                        padding: const EdgeInsets.only(
+                          top: DesktopShellTokens.libraryChipsBottom,
+                          bottom: DesktopShellTokens.railBottomPadding,
+                        ),
+                        itemCount: rows.length,
+                        findChildIndexCallback: (key) => _indexOf(rows, (key as ValueKey).value),
+                        itemBuilder: (context, i) {
+                          final item = rows[i];
+                          return SpringPlaced(
+                            key: ValueKey(item.key),
+                            child: _RailCover(
+                              key: ValueKey(('desktop-library-row', item.key)),
+                              item: item,
+                              open: item.key == widget.openKey,
+                              playing: item.key == widget.playingKey,
+                              expanded: true,
+                              kind: wide ? _kindLabel(strings, item.kind) : null,
+                              onTap: () => widget.onOpen(item),
+                              onMenu: widget.onMenu == null ? null : (at) => widget.onMenu!(item, at),
+                            ),
+                          );
+                        },
                       ),
-                      itemCount: rows.length,
-                      itemBuilder: (context, i) {
-                        final item = rows[i];
-                        return _RailCover(
-                          key: ValueKey(('desktop-library-row', item.key)),
-                          item: item,
-                          open: item.key == widget.openKey,
-                          playing: item.key == widget.playingKey,
-                          expanded: true,
-                          kind: wide ? _kindLabel(strings, item.kind) : null,
-                          onTap: () => widget.onOpen(item),
-                          onMenu: widget.onMenu == null ? null : (at) => widget.onMenu!(item, at),
-                        );
-                      },
                     );
                   },
                 ),
@@ -417,6 +432,12 @@ class _DesktopLibraryPanelState extends State<DesktopLibraryPanel> {
       ],
     );
   }
+}
+
+/// A row's place now, so it keeps its state when the order changes.
+int? _indexOf(List<DesktopRailItem> items, Object? key) {
+  final i = items.indexWhere((item) => item.key == key);
+  return i < 0 ? null : i;
 }
 
 String _kindLabel(DesktopStrings strings, DesktopRailKind kind) => switch (kind) {

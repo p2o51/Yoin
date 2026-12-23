@@ -1,0 +1,129 @@
+// What was seen going wrong between two states on the HarmonyOS PC (recorded 2026-12-23), frame by frame.
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/desktop/desktop_now_playing.dart';
+import 'package:yoin/desktop/desktop_page_actions.dart';
+import 'package:yoin/desktop/desktop_player_bar.dart';
+import 'package:yoin/desktop/desktop_shell_host.dart';
+import 'package:yoin/detail/album_desktop_page.dart';
+import 'package:yoin/detail/detail_routes.dart';
+import 'package:yoin/home/home_edit.dart';
+import 'package:yoin/home/home_screen.dart';
+import 'package:yoin/library/library_screen.dart';
+import 'package:yoin/shell/shell_state.dart';
+import 'package:yoin/shell/yoin_section.dart';
+import 'package:yoin/ui/component/cover_art.dart';
+
+import '../support/nowplaying_fakes.dart';
+import 'desktop_harness.dart';
+
+const _frame = Duration(milliseconds: 16);
+
+DesktopShellControls _controls(WidgetTester tester) =>
+    tester.widget<DesktopShellHost>(find.byType(DesktopShellHost)).controls;
+
+/// How opaque [finder] shows: every Opacity above it.
+double _alpha(WidgetTester tester, Finder finder) {
+  if (finder.evaluate().isEmpty) return 0;
+  var alpha = 1.0;
+  finder.evaluate().first.visitAncestorElements((e) {
+    if (e.widget case Opacity(:final opacity)) alpha *= opacity;
+    if (e.widget case Offstage(offstage: true)) alpha = 0;
+    return true;
+  });
+  return alpha;
+}
+
+void main() {
+  testWidgets('should_neverShowTwoPagesAtOnce_when_anAlbumOpensAndCloses', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    final home = find.byType(HomeScreen, skipOffstage: false);
+    final album = find.byType(AlbumDesktopPage, skipOffstage: false);
+    Future<void> watch() async {
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(_frame);
+        final both = [_alpha(tester, home), _alpha(tester, album)]..sort();
+        expect(both.first, lessThan(0.3), reason: 'frame $i: $both');
+      }
+    }
+
+    fire(DetailRoutes.openAlbum(desktopNavigatorContext(), desktopAlbum().id));
+    await watch();
+    await desktopFrames(tester, 30);
+    expect(_alpha(tester, album), 1);
+    await tester.tap(find.byTooltip('Back').first);
+    await watch();
+    expect(_alpha(tester, home), 1);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_carryPlayAndShuffleWithThePage_when_anAlbumOpens', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    fire(DetailRoutes.openAlbum(desktopNavigatorContext(), desktopAlbum().id));
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(_frame);
+      final keys = find.byType(DesktopPagePlayActions, skipOffstage: false);
+      if (keys.evaluate().isEmpty) continue;
+      expect(_alpha(tester, keys), _alpha(tester, find.byType(AlbumDesktopPage, skipOffstage: false)));
+    }
+    await desktopFrames(tester, 30);
+    expect(find.byType(DesktopPagePlayActions), findsOneWidget);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_keepHomesLayout_when_theLibraryTakesTheWindow', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    final home = find.byType(HomeScreen, skipOffstage: false);
+    final before = tester.getSize(home);
+    app.container.read(shellSectionProvider.notifier).select(YoinSection.library);
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(_frame);
+      if (home.evaluate().isNotEmpty) expect(tester.getSize(home), before, reason: 'frame $i');
+      final both = [_alpha(tester, home), _alpha(tester, find.byType(LibraryScreen, skipOffstage: false))]..sort();
+      expect(both.first, lessThan(0.3), reason: 'frame $i: $both');
+    }
+    // Back: Home takes the room it now has.
+    app.container.read(shellSectionProvider.notifier).select(YoinSection.home);
+    await desktopFrames(tester, 40);
+    expect(tester.getSize(home), before);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_keepTheCoverAlone_when_theNextSongsLyricsAreStillRead', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    final tracks = desktopTracks();
+    // t5, t6: no lyrics.
+    app.player.emit(playingState(tracks, index: 5));
+    _controls(tester).focusOpen = true;
+    await desktopFrames(tester, 60);
+    final cover = find.descendant(of: find.byType(DesktopFocus), matching: find.byType(CoverArt)).first;
+    final alone = tester.getSize(cover).width;
+    app.player.emit(playingState(tracks, index: 6));
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(i == 0 ? Duration.zero : _frame);
+      expect(tester.getSize(cover).width, alone, reason: 'frame $i');
+    }
+    // A song with lyrics: the cover glides to its place beside them.
+    app.player.emit(playingState(tracks, index: 4));
+    final widths = <double>{};
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(_frame);
+      widths.add(tester.getSize(cover).width);
+    }
+    expect(find.byType(DesktopFollowingLyrics), findsOneWidget);
+    expect(widths.length, greaterThan(5));
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_crossFadeThePlayerBar_when_editHomeOpens', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    app.container.read(homeEditProvider.notifier).enter();
+    await tester.pump();
+    await tester.pump(_frame);
+    await tester.pump(_frame);
+    expect(find.byType(DesktopPlayerBar), findsNWidgets(2));
+    await desktopFrames(tester, 40);
+    expect(find.byType(DesktopPlayerBar), findsOneWidget);
+    await finishDesktopApp(tester, app);
+  });
+}
