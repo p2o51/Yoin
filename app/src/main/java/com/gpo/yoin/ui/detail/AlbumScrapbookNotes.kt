@@ -1,7 +1,6 @@
 package com.gpo.yoin.ui.detail
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -62,6 +61,9 @@ import com.gpo.yoin.shared.detail.ScrapbookTilt
 import com.gpo.yoin.shared.notes.NoteMarkup
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
+import com.gpo.yoin.ui.component.FoldColumn
+import com.gpo.yoin.ui.component.FoldSwap
+import com.gpo.yoin.ui.component.heldWhile
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.NoteMarkupText
@@ -80,6 +82,7 @@ import com.gpo.yoin.ui.notes.editor.noteEditorColors
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 
 /*
  * The scrapbook's album notes and 被提及 (notes revamp phase B, prototype scenarios 4 and 5).
@@ -151,41 +154,64 @@ internal fun StickyPile(
     onSave: (open: String, text: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier.animateContentSize(YoinMotion.defaultSpatialSpec()),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        stickies.forEach { sticky ->
-            if (editing.open == sticky.noteId) {
-                editing.editor?.let { editor ->
+    // Each sticky folds in and out by itself, and a sticky and its editor trade places in one spot; the pile's
+    // height (and the page under it) follows them.
+    val last = when (editing.open) {
+        null -> PileEnd.Dashed
+        StickyEditing.NEW -> PileEnd.New
+        else -> null
+    }
+    FoldColumn(
+        items = stickies + listOfNotNull(last?.let { PileEnd.Key }),
+        itemKey = { if (it is ScrapSticky) it.noteId else it },
+        modifier = modifier,
+        gap = 10.dp,
+    ) { item, leaving ->
+        if (item is ScrapSticky) {
+            FoldSwap(target = heldWhile(leaving, editing.open == item.noteId)) { open ->
+                // Closed (or another opened): the editor on its way out keeps its own words.
+                val editor = if (open) heldWhile(editing.open != item.noteId, editing.editor) else null
+                if (editor != null) {
                     StickyEditor(
                         editor,
-                        sticky.tilt,
+                        item.tilt,
                         colors,
                         editing.autoFocus,
-                        onSave = { onSave(sticky.noteId, it) },
+                        onSave = { onSave(item.noteId, it) },
                         onCancel = editing::close,
                     )
+                } else {
+                    Sticky(item, colors, onClick = { editing.startEdit(item) })
                 }
-            } else {
-                Sticky(sticky, colors, onClick = { editing.startEdit(sticky) })
             }
-        }
-        if (editing.open == StickyEditing.NEW) {
-            editing.editor?.let { editor ->
-                StickyEditor(
-                    editor,
-                    0.6f,
-                    colors,
-                    editing.autoFocus,
-                    onSave = { onSave(StickyEditing.NEW, it) },
-                    onCancel = editing::close,
-                )
+        } else {
+            FoldSwap(target = heldWhile(leaving, last ?: PileEnd.Dashed)) { end ->
+                val editor = if (end == PileEnd.New) heldWhile(editing.open != StickyEditing.NEW, editing.editor) else null
+                if (editor != null) {
+                    StickyEditor(
+                        editor,
+                        0.6f,
+                        colors,
+                        editing.autoFocus,
+                        onSave = { onSave(StickyEditing.NEW, it) },
+                        onCancel = editing::close,
+                    )
+                } else {
+                    DashedSticky(colors, onClick = editing::startNew)
+                }
             }
-        } else if (editing.open == null) {
-            DashedSticky(colors, onClick = editing::startNew)
         }
     }
+}
+
+/** The pile's last place: the dashed sticky, or the editor it turns into. Neither while another is being edited. */
+private enum class PileEnd {
+    Dashed,
+    New,
+    ;
+
+    /** The place itself, one entry of the pile whichever of the two it holds. */
+    object Key
 }
 
 /** One album note: primaryContainer paper (the listener's words) with a folded corner, its words drawn from the stored Markdown. */
@@ -296,8 +322,8 @@ internal fun BacklinksSection(
     AnimatedVisibility(
         visible = backlinks.isNotEmpty(),
         modifier = modifier,
-        enter = YoinMotion.fadeIn(role = com.gpo.yoin.ui.theme.YoinMotionRole.Expressive) +
-            androidx.compose.animation.expandVertically(YoinMotion.defaultSpatialSpec()),
+        enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
+            YoinMotion.expandVertically(YoinMotionRole.Standard),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

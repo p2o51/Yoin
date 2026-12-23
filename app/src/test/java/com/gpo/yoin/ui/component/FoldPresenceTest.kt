@@ -1,0 +1,140 @@
+package com.gpo.yoin.ui.component
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
+import com.gpo.yoin.ui.theme.YoinTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** Rows folding in and out: what is under them moves frame by frame, once, and ends where it should. */
+@RunWith(RobolectricTestRunner::class)
+class FoldPresenceTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private var rows by mutableStateOf(listOf("one", "two", "three"))
+    private var tall by mutableStateOf(false)
+    private var taps = 0
+
+    private fun column(reduced: Boolean = false) = rule.setContent {
+        YoinTheme {
+            val profile = if (reduced) MotionProfile.AdaptiveReduced else LocalMotionProfile.current
+            CompositionLocalProvider(LocalMotionProfile provides profile) {
+                Column {
+                    FoldColumn(items = rows, itemKey = { it }, gap = 10.dp) { row, _ ->
+                        Text(row, Modifier.fillMaxWidth().height(40.dp).clickable { taps++ })
+                    }
+                    Text("end")
+                }
+            }
+        }
+    }
+
+    private fun end() = rule.onNodeWithText("end").getUnclippedBoundsInRoot().top.value
+
+    private fun frames(count: Int) = List(count) {
+        rule.mainClock.advanceTimeByFrame()
+        end()
+    }
+
+    @Test
+    fun nothing_plays_when_the_list_first_shows() {
+        rule.mainClock.autoAdvance = false
+        column()
+        assertEquals(List(4) { 140f }, frames(4))
+    }
+
+    @Test
+    fun a_row_folds_away_with_its_gap_in_one_go() {
+        column()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rows = listOf("two", "three")
+        val ends = listOf(end()) + frames(80)
+
+        assertEquals(140f, ends.first(), 0.5f)
+        assertEquals(90f, ends.last(), 0.5f)
+        assertEquals("it only closes: $ends", ends.sortedDescending(), ends)
+        assertTrue("no frame drops it: $ends", ends.zipWithNext { a, b -> a - b }.max() < 15f)
+        rule.onAllNodesWithText("one").assertCountEquals(0)
+    }
+
+    @Test
+    fun a_row_on_its_way_out_takes_no_taps() {
+        column()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rows = listOf("two", "three")
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        rule.onNodeWithText("one").performClick()
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals(0, taps)
+    }
+
+    @Test
+    fun one_asked_back_half_way_opens_from_where_it_was() {
+        column()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rows = listOf("one", "three")
+        val low = frames(8).last()
+        assertTrue("half-way: $low", low in 91f..139f)
+        rows = listOf("one", "two", "three")
+        val ends = frames(80)
+        assertEquals("no jump on turning round", low, ends.first(), 12f)
+        assertEquals(140f, ends.last(), 0.5f)
+    }
+
+    @Test
+    fun reduced_motion_only_fades() {
+        column(reduced = true)
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rows = listOf("one", "two", "three", "four")
+        val ends = frames(40)
+        assertEquals("the room is there at once: $ends", setOf(190f), ends.drop(3).toSet())
+    }
+
+    @Test
+    fun a_swap_goes_from_one_height_to_the_other() {
+        rule.setContent {
+            YoinTheme {
+                Column {
+                    FoldSwap(target = tall) { big -> Text(if (big) "big" else "small", Modifier.height(if (big) 200.dp else 50.dp)) }
+                    Text("end")
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(50f, end(), 0.5f)
+        rule.mainClock.autoAdvance = false
+        tall = true
+        val ends = frames(80)
+        assertEquals("it only grows: $ends", ends.sorted(), ends)
+        assertTrue("through the heights between: $ends", ends.any { it in 80f..170f })
+        assertEquals(200f, ends.last(), 0.5f)
+        rule.onAllNodesWithText("small").assertCountEquals(0)
+    }
+}

@@ -1,15 +1,15 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.component.FoldColumn
+import com.gpo.yoin.ui.component.FoldSwap
+import com.gpo.yoin.ui.component.heldWhile
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.aiString
 import com.gpo.yoin.ui.component.aiProviderName
 import com.gpo.yoin.ui.component.handPointer
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,7 +71,6 @@ import com.gpo.yoin.ui.notes.editor.NoteEditorState
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -224,9 +223,9 @@ internal fun ScrapTrackSheet(
                     .fillMaxWidth()
                     .sheetScrollEdge(scroll)
                     .verticalScroll(scroll)
-                    .padding(start = SheetGutter, end = SheetGutter, bottom = 24.dp)
-                    // A removed row folds away instead of the sheet snapping shorter.
-                    .animateContentSize(YoinMotion.defaultSpatialSpec()),
+                    // Rows fold in and out by themselves (FoldColumn) and the sheet's height is theirs; a size
+                    // spring around them would settle a second time.
+                    .padding(start = SheetGutter, end = SheetGutter, bottom = 24.dp),
             ) {
                 YoinTabGroup(
                     labels = listOf(
@@ -248,14 +247,7 @@ internal fun ScrapTrackSheet(
                     content = colors.onReview,
                     modifier = Modifier.padding(horizontal = InnerGutter, vertical = 14.dp),
                 )
-                AnimatedContent(
-                    targetState = tab,
-                    transitionSpec = {
-                        YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                            YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                    },
-                    label = "scrapSheetTab",
-                ) { shown ->
+                FoldSwap(target = tab, modifier = Modifier.fillMaxWidth()) { shown ->
                     when (shown) {
                         ScrapSheetTab.About -> AboutTab(
                             target = target,
@@ -373,7 +365,7 @@ private fun ScoreHeader(
     }
     AnimatedVisibility(
         visible = open,
-        enter = YoinMotion.expandVertically(YoinMotionRole.Expressive) + YoinMotion.fadeIn(YoinMotionRole.Standard),
+        enter = YoinMotion.expandVertically(YoinMotionRole.Standard) + YoinMotion.fadeIn(YoinMotionRole.Standard),
         exit = YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard),
     ) {
         Row(
@@ -490,79 +482,70 @@ private fun AboutTab(
     val shownKeys = asks.filterNot { it.own }.mapTo(HashSet()) { SongAboutEntry.normalize(it.question) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // Offer one-tap AI About generation when no facts exist yet.
-        if (facts.isEmpty()) {
-            GenerateAbout(
-                generating = songId in gemini.generating,
-                colors = colors,
-                onGenerate = { onEdit(ScrapEdit.Generate(songId)) },
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
+        // Everything on the tab in one list, so a row that comes, goes or gets its answer moves the rest with it.
+        val rows = buildList {
+            // Offer one-tap AI About generation when no facts exist yet.
+            if (facts.isEmpty()) add(AboutRow.Generate(busy = songId in gemini.generating))
+            shortFacts.forEachIndexed { i, fact -> add(AboutRow.Fact(fact, paragraph = false, above = shortFacts.getOrNull(i - 1))) }
+            paragraphs.forEach { fact -> add(AboutRow.Fact(fact, paragraph = true)) }
+            asks.forEach { ask -> add(AboutRow.Ask(ask)) }
+            pending.filter { SongAboutEntry.normalize(it.question) !in shownKeys }
+                .forEach { asking -> add(AboutRow.Asking(asking.question)) }
         }
-        shortFacts.forEachIndexed { i, fact ->
-            key(fact.ref ?: fact.label) {
-                val open = fact.ref != null && fact.ref == editing
-                val label = scrapFactLabel(fact.label)
-                if (i > 0 && !open && shortFacts[i - 1].ref != editing) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                        modifier = Modifier.padding(horizontal = InnerGutter),
+        FoldColumn(items = rows, itemKey = { it.key }, modifier = Modifier.fillMaxWidth()) { row, leaving ->
+            when (row) {
+                is AboutRow.Generate -> GenerateAbout(
+                    generating = row.busy,
+                    colors = colors,
+                    onGenerate = { onEdit(ScrapEdit.Generate(songId)) },
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                is AboutRow.Fact -> {
+                    val fact = row.fact
+                    val open = heldWhile(leaving, fact.ref != null && fact.ref == editing)
+                    val label = scrapFactLabel(fact.label)
+                    Column {
+                        if (row.above != null && !open && row.above.ref != editing) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.padding(horizontal = InnerGutter),
+                            )
+                        }
+                        FactEntry(
+                            fact = fact,
+                            label = label,
+                            colors = colors,
+                            paragraph = row.paragraph,
+                            editing = open,
+                            focusEditor = focusEditor,
+                            thinking = fact.ref in gemini.regenerating,
+                            onStartEdit = { startEdit(fact.ref) },
+                            onDelete = { fact.ref?.let { remove(it, null, fact.value, label) } },
+                            onRegenerate = { fact.ref?.let(::regenerate) },
+                            onDone = { answer -> fact.ref?.let { done(it, null, fact.value, null, answer, label) } },
+                            modifier = if (row.paragraph) Modifier.padding(top = 12.dp) else Modifier,
+                        )
+                    }
+                }
+                is AboutRow.Ask -> {
+                    val ask = row.ask
+                    val asking = !ask.own && SongAboutEntry.normalize(ask.question) in pendingKeys
+                    // What Undo writes back: an own entry's heading is its question; Gemini's title otherwise.
+                    val wasTitle = if (ask.own) ask.question else ask.title
+                    AskEntry(
+                        ask = ask,
+                        colors = colors,
+                        editing = heldWhile(leaving, ask.ref != null && ask.ref == editing),
+                        focusEditor = focusEditor,
+                        thinking = asking || ask.ref in gemini.regenerating,
+                        onStartEdit = { startEdit(ask.ref) },
+                        onDelete = { ask.ref?.let { remove(it, wasTitle, ask.answer, wasTitle ?: ask.question) } },
+                        onRegenerate = { ask.ref?.let(::regenerate) },
+                        onDone = { title, answer -> ask.ref?.let { done(it, wasTitle, ask.answer, title, answer, null) } },
                     )
                 }
-                FactEntry(
-                    fact = fact,
-                    label = label,
-                    colors = colors,
-                    paragraph = false,
-                    editing = open,
-                    focusEditor = focusEditor,
-                    thinking = fact.ref in gemini.regenerating,
-                    onStartEdit = { startEdit(fact.ref) },
-                    onDelete = { fact.ref?.let { remove(it, null, fact.value, label) } },
-                    onRegenerate = { fact.ref?.let(::regenerate) },
-                    onDone = { answer -> fact.ref?.let { done(it, null, fact.value, null, answer, label) } },
-                )
+                is AboutRow.Asking -> PendingAsk(question = row.question, colors = colors)
             }
-        }
-        paragraphs.forEach { fact ->
-            key(fact.ref ?: fact.label) {
-                val label = scrapFactLabel(fact.label)
-                FactEntry(
-                    fact = fact,
-                    label = label,
-                    colors = colors,
-                    paragraph = true,
-                    editing = fact.ref != null && fact.ref == editing,
-                    focusEditor = focusEditor,
-                    thinking = fact.ref in gemini.regenerating,
-                    onStartEdit = { startEdit(fact.ref) },
-                    onDelete = { fact.ref?.let { remove(it, null, fact.value, label) } },
-                    onRegenerate = { fact.ref?.let(::regenerate) },
-                    onDone = { answer -> fact.ref?.let { done(it, null, fact.value, null, answer, label) } },
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-            }
-        }
-        asks.forEach { ask ->
-            key(ask.ref ?: ask.question) {
-                val asking = !ask.own && SongAboutEntry.normalize(ask.question) in pendingKeys
-                // What Undo writes back: an own entry's heading is its question; Gemini's title otherwise.
-                val wasTitle = if (ask.own) ask.question else ask.title
-                AskEntry(
-                    ask = ask,
-                    colors = colors,
-                    editing = ask.ref != null && ask.ref == editing,
-                    focusEditor = focusEditor,
-                    thinking = asking || ask.ref in gemini.regenerating,
-                    onStartEdit = { startEdit(ask.ref) },
-                    onDelete = { ask.ref?.let { remove(it, wasTitle, ask.answer, wasTitle ?: ask.question) } },
-                    onRegenerate = { ask.ref?.let(::regenerate) },
-                    onDone = { title, answer -> ask.ref?.let { done(it, wasTitle, ask.answer, title, answer, null) } },
-                )
-            }
-        }
-        pending.filter { SongAboutEntry.normalize(it.question) !in shownKeys }.forEach { asking ->
-            key("asking:${asking.question}") { PendingAsk(question = asking.question, colors = colors) }
         }
         // A heading the listener wrote counts as asked too: the same chip would only repeat it.
         val asked = remember(about) { about?.asks.orEmpty().map { it.question } }
@@ -573,6 +556,28 @@ private fun AboutTab(
             onWrite = { heading, text -> onEdit(ScrapEdit.Write(songId, heading, text)) },
             modifier = Modifier.padding(top = 22.dp),
         )
+    }
+}
+
+/** One row of the About tab. [key]: the same row through an edit, unique on the tab. */
+private sealed interface AboutRow {
+    val key: Any
+
+    data class Generate(val busy: Boolean) : AboutRow {
+        override val key: Any get() = "generate"
+    }
+
+    /** [above]: the short fact right over this one (a hairline between them, unless either is being edited). */
+    data class Fact(val fact: ScrapTag, val paragraph: Boolean, val above: ScrapTag? = null) : AboutRow {
+        override val key: Any get() = fact.ref ?: "fact:${fact.label}"
+    }
+
+    data class Ask(val ask: AlbumScrapbookAsk) : AboutRow {
+        override val key: Any get() = ask.ref ?: "ask:${ask.question}"
+    }
+
+    data class Asking(val question: String) : AboutRow {
+        override val key: Any get() = "asking:$question"
     }
 }
 
@@ -597,14 +602,7 @@ private fun GenerateAbout(
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(12.dp))
-        AnimatedContent(
-            targetState = generating,
-            transitionSpec = {
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-            },
-            label = "scrapGenerateAbout",
-        ) { busy ->
+        FoldSwap(target = generating, contentAlignment = Alignment.CenterHorizontally) { busy ->
             if (busy) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(40.dp)) {
                     ThinkingDots(color = MaterialTheme.colorScheme.tertiary)
@@ -650,15 +648,7 @@ private fun FactEntry(
     modifier: Modifier = Modifier,
 ) {
     val editLabel = stringResource(R.string.detail_scrap_cd_edit)
-    AnimatedContent(
-        targetState = editing,
-        transitionSpec = {
-            YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-        },
-        label = "scrapFactEdit",
-        modifier = modifier,
-    ) { open ->
+    FoldSwap(target = editing, modifier = modifier) { open ->
         if (open) {
             Column(
                 modifier = Modifier
@@ -681,15 +671,16 @@ private fun FactEntry(
             }
         } else {
             val value: @Composable (Modifier) -> Unit = { m ->
-                if (thinking) {
-                    ThinkingDots(color = colors.ink, modifier = m.padding(vertical = 8.dp))
-                } else {
-                    Text(
-                        text = markdownBoldAnnotatedString(fact.value),
-                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = if (paragraph) 1.6.em else 1.5.em),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = m,
-                    )
+                FoldSwap(target = thinking, modifier = m) { busy ->
+                    if (busy) {
+                        ThinkingDots(color = colors.ink, modifier = Modifier.padding(vertical = 8.dp))
+                    } else {
+                        Text(
+                            text = markdownBoldAnnotatedString(fact.value),
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = if (paragraph) 1.6.em else 1.5.em),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
             val row = Modifier
@@ -753,14 +744,7 @@ private fun AskEntry(
             .clip(RoundedCornerShape(20.dp))
             .background(container),
     ) {
-        AnimatedContent(
-            targetState = editing,
-            transitionSpec = {
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-            },
-            label = "scrapAskEdit",
-        ) { open ->
+        FoldSwap(target = editing) { open ->
             if (open) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     if (!ask.own) {
@@ -814,15 +798,17 @@ private fun AskEntry(
                                 ),
                             )
                         }
-                        if (thinking) {
-                            ThinkingDots(color = mark, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
-                        } else {
-                            Text(
-                                text = markdownBoldAnnotatedString(ask.answer),
-                                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em),
-                                color = content,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
+                        FoldSwap(target = thinking) { busy ->
+                            if (busy) {
+                                ThinkingDots(color = mark, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                            } else {
+                                Text(
+                                    text = markdownBoldAnnotatedString(ask.answer),
+                                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em),
+                                    color = content,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
                         }
                         Byline(own = ask.own, color = mark, modifier = Modifier.padding(top = 8.dp))
                     }
@@ -1038,7 +1024,7 @@ private fun NewEntry(
             visible = titleFocused && !hasTitle && prompts.isNotEmpty(),
             // The pills scroll out to the card's own edges (fading there), not to its padding.
             modifier = Modifier.bleedHorizontally(NewEntryPadding),
-            enter = YoinMotion.expandVertically(YoinMotionRole.Expressive) + YoinMotion.fadeIn(YoinMotionRole.Standard),
+            enter = YoinMotion.expandVertically(YoinMotionRole.Standard) + YoinMotion.fadeIn(YoinMotionRole.Standard),
             exit = YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard),
         ) {
             QuickPrompts(
@@ -1055,7 +1041,7 @@ private fun NewEntry(
         }
         AnimatedVisibility(
             visible = typing,
-            enter = YoinMotion.expandVertically(YoinMotionRole.Expressive) + YoinMotion.fadeIn(YoinMotionRole.Standard),
+            enter = YoinMotion.expandVertically(YoinMotionRole.Standard) + YoinMotion.fadeIn(YoinMotionRole.Standard),
             exit = YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard),
         ) {
             EditField(
@@ -1146,40 +1132,68 @@ private fun NotesTab(
         onNotice(ScrapNotice(noteDeleted, YoinSymbols.Delete, ScrapEdit.RestoreNote(id)))
     }
     val timed = lyrics.lines.isNotEmpty()
-
-    Column(modifier = Modifier.fillMaxWidth()) {
+    val entries = buildList {
         if (timed) {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                YoinFilledTonalButton(
-                    onClick = {
-                        draft = null
-                        picked = null
-                        expanded = !expanded
-                    },
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    modifier = Modifier.handPointer(),
-                ) {
-                    Text(
-                        stringResource(
-                            if (expanded) R.string.detail_scrap_collapse_lyrics else R.string.detail_scrap_expand_lyrics,
-                        ),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Icon(
-                        imageVector = if (expanded) YoinSymbols.ChevronUp else YoinSymbols.ChevronDown,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+            add(NotesEntry.AllLyrics)
         } else if (lyrics.loading && notes.isEmpty()) {
-            SheetHint(stringResource(R.string.detail_scrap_lyrics_loading), Modifier.padding(vertical = 8.dp))
+            add(NotesEntry.Loading)
         }
-        rows.forEach { row ->
-            key(row.key) {
+        rows.forEach { add(NotesEntry.Row(it)) }
+        if (notes.isEmpty() && draft == null && !lyrics.loading) add(NotesEntry.Empty)
+        // Without timed lyrics there is no line to start from: a note without a moment.
+        if (!timed && !lyrics.loading && draft == null && editingNote == null) add(NotesEntry.NewNote)
+    }
+
+    FoldColumn(items = entries, itemKey = { it.key }, modifier = Modifier.fillMaxWidth()) { entry, leaving ->
+        when (entry) {
+            NotesEntry.AllLyrics ->
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    YoinFilledTonalButton(
+                        onClick = {
+                            draft = null
+                            picked = null
+                            expanded = !expanded
+                        },
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        modifier = Modifier.handPointer(),
+                    ) {
+                        Text(
+                            stringResource(
+                                if (expanded) R.string.detail_scrap_collapse_lyrics else R.string.detail_scrap_expand_lyrics,
+                            ),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = if (expanded) YoinSymbols.ChevronUp else YoinSymbols.ChevronDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            NotesEntry.Loading ->
+                SheetHint(stringResource(R.string.detail_scrap_lyrics_loading), Modifier.padding(vertical = 8.dp))
+            // Label only without instructional subtitle, matching Now Playing's Note page.
+            NotesEntry.Empty -> SheetHint(stringResource(R.string.detail_scrap_notes_empty), Modifier.padding(top = 12.dp))
+            NotesEntry.NewNote ->
+                Box(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+                    YoinFilledTonalButton(
+                        onClick = { draft = ScrapNoteRow.Draft(null) },
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        modifier = Modifier.handPointer(),
+                    ) {
+                        Icon(imageVector = YoinSymbols.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.detail_scrap_new_note))
+                    }
+                }
+            is NotesEntry.Row -> {
+                val row = entry.row
                 when (row) {
                     is ScrapNoteRow.Lyric -> LyricRow(
                         row = row,
@@ -1198,41 +1212,43 @@ private fun NotesTab(
                     )
                     is ScrapNoteRow.Note -> {
                         val note = row.note
-                        if (editingNote == note.noteId) {
-                            NoteEditor(
-                                positionMs = note.positionMs,
-                                text = note.text,
-                                colors = colors,
-                                canDelete = true,
-                                onDelete = { deleteNote(note.noteId) },
-                                onDone = { text ->
-                                    if (text.isBlank()) {
-                                        deleteNote(note.noteId)
-                                    } else {
-                                        editingNote = null
-                                        if (text.trim() != note.text) onEdit(ScrapEdit.NoteText(note.noteId, text))
-                                    }
-                                },
-                            )
-                        } else {
-                            NoteCard(
-                                note = note,
-                                colors = colors,
-                                focused = note.noteId == focusNote,
-                                lyricsIn = !lyrics.loading,
-                                menuOpen = picked == row.key,
-                                onTap = { picked = row.key },
-                                onDismissMenu = { picked = null },
-                                onEditNote = {
-                                    picked = null
-                                    draft = null
-                                    editingNote = note.noteId
-                                },
-                                onPlay = {
-                                    picked = null
-                                    play(note.positionMs)
-                                },
-                            )
+                        FoldSwap(target = heldWhile(leaving, editingNote == note.noteId)) { editing ->
+                            if (editing) {
+                                NoteEditor(
+                                    positionMs = note.positionMs,
+                                    text = note.text,
+                                    colors = colors,
+                                    canDelete = true,
+                                    onDelete = { deleteNote(note.noteId) },
+                                    onDone = { text ->
+                                        if (text.isBlank()) {
+                                            deleteNote(note.noteId)
+                                        } else {
+                                            editingNote = null
+                                            if (text.trim() != note.text) onEdit(ScrapEdit.NoteText(note.noteId, text))
+                                        }
+                                    },
+                                )
+                            } else {
+                                NoteCard(
+                                    note = note,
+                                    colors = colors,
+                                    focused = note.noteId == focusNote,
+                                    lyricsIn = !lyrics.loading,
+                                    menuOpen = picked == row.key,
+                                    onTap = { picked = row.key },
+                                    onDismissMenu = { picked = null },
+                                    onEditNote = {
+                                        picked = null
+                                        draft = null
+                                        editingNote = note.noteId
+                                    },
+                                    onPlay = {
+                                        picked = null
+                                        play(note.positionMs)
+                                    },
+                                )
+                            }
                         }
                     }
                     is ScrapNoteRow.Draft -> NoteEditor(
@@ -1258,27 +1274,32 @@ private fun NotesTab(
                 }
             }
         }
-        if (notes.isEmpty() && draft == null && !lyrics.loading) {
-            // Label only without instructional subtitle, matching Now Playing's Note page.
-            SheetHint(stringResource(R.string.detail_scrap_notes_empty), Modifier.padding(top = 12.dp))
-        }
-        // Without timed lyrics there is no line to start from: a note without a moment.
-        if (!timed && !lyrics.loading && draft == null && editingNote == null) {
-            Box(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
-                YoinFilledTonalButton(
-                    onClick = { draft = ScrapNoteRow.Draft(null) },
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    modifier = Modifier.handPointer(),
-                ) {
-                    Icon(imageVector = YoinSymbols.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.detail_scrap_new_note))
-                }
-            }
-        }
+    }
+}
+
+/** One entry of the Note tab, top to bottom: the lyrics switch, the rows, and what stands in for them. */
+private sealed interface NotesEntry {
+    val key: String
+
+    data class Row(val row: ScrapNoteRow) : NotesEntry {
+        // By its moment: a note started from another line opens there while the first folds away.
+        override val key: String get() = if (row is ScrapNoteRow.Draft) "draft:${row.positionMs}" else row.key
+    }
+
+    data object AllLyrics : NotesEntry {
+        override val key: String get() = "lyrics"
+    }
+
+    data object Loading : NotesEntry {
+        override val key: String get() = "loading"
+    }
+
+    data object Empty : NotesEntry {
+        override val key: String get() = "empty"
+    }
+
+    data object NewNote : NotesEntry {
+        override val key: String get() = "newnote"
     }
 }
 

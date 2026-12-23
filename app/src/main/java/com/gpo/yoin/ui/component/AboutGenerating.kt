@@ -36,7 +36,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -71,7 +70,6 @@ import com.gpo.yoin.ui.nowplaying.loadingIndicatorShapeFraction
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
-import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -306,53 +304,6 @@ fun AboutHandOff(
             ) { content() }
         }
     }
-}
-
-/**
- * A piece arriving on or leaving a page (the scrapbook's About card when the AI starts on it, or when the
- * first try failed): its height grows from or folds to nothing on the spatial spring and it fades on the
- * effects spring, so whatever sits below moves instead of jumping. [visible] false folds it away and then
- * calls [onGone]. With [animateEnter] false a visible piece is simply there. Reduced motion: fades only.
- */
-@Composable
-internal fun Modifier.aboutPresence(
-    visible: Boolean,
-    animateEnter: Boolean,
-    onGone: () -> Unit = {},
-): Modifier {
-    val reduced = rememberAboutReducedMotion()
-    val fraction = remember { Animatable(if (animateEnter && visible) 0f else if (visible) 1f else 0f) }
-    val alpha = remember { Animatable(fraction.value) }
-    val spatial = YoinMotion.defaultSpatialSpec<Float>(YoinMotionRole.Standard)
-    val effects = YoinMotion.defaultEffectsSpec<Float>(YoinMotionRole.Standard)
-    val target = if (visible) 1f else 0f
-    val gone by rememberUpdatedState(onGone)
-    LaunchedEffect(target, reduced) {
-        if (reduced) {
-            alpha.animateTo(target, effects)
-            fraction.snapTo(target)
-        } else {
-            coroutineScope {
-                launch { alpha.animateTo(target, effects) }
-                fraction.animateTo(target, spatial)
-            }
-        }
-        if (!visible) gone()
-    }
-    return this
-        // The layer sits outside the layout below, so its bounds (and clip) are the growing height.
-        .graphicsLayer {
-            this.alpha = alpha.value.coerceIn(0f, 1f)
-            // Cut to the growing height while it grows (what is under it must not show through); at rest
-            // nothing is clipped, so the piece's tilt keeps its corners.
-            clip = fraction.value < 1f
-        }
-        .layout { measurable, constraints ->
-            val placeable = measurable.measure(constraints)
-            val f = fraction.value.coerceIn(0f, 1f)
-            val height = (placeable.height * f).roundToInt()
-            layout(placeable.width, height) { placeable.placeRelative(0, 0) }
-        }
 }
 
 /**

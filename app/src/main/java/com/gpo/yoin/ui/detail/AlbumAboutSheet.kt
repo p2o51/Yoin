@@ -1,11 +1,12 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.component.FoldColumn
+import com.gpo.yoin.ui.component.FoldSwap
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.aiString
 import com.gpo.yoin.ui.common.asString
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -174,8 +175,8 @@ internal fun AlbumAboutSheetBody(
                 .fillMaxWidth()
                 .sheetScrollEdge(scroll)
                 .verticalScroll(scroll)
-                .padding(start = AboutSheetGutter, end = AboutSheetGutter, bottom = 24.dp)
-                .animateContentSize(YoinMotion.defaultSpatialSpec()),
+                // What changes in here folds by itself; a size spring around it would settle a second time.
+                .padding(start = AboutSheetGutter, end = AboutSheetGutter, bottom = 24.dp),
         ) {
             // Apple's own notes are Apple's: Regenerate redoes only what the AI wrote, the credits, so it sits
             // under the credits instead of on Apple's paragraph (where it would read as rewriting Apple).
@@ -187,22 +188,33 @@ internal fun AlbumAboutSheetBody(
                 onRegenerate = { onEdit(ScrapEdit.RegenerateAlbumAbout) }.takeIf { serviceText },
             )
             if (serviceText) AboutNotice(notice.takeUnless { gemini.albumAbout })
-            if (about.text == null && !gemini.albumAbout && !about.pending) {
-                // Asked before and the AI knew nothing: no empty card, just the way to ask it again.
-                GenerateAbout(colors = colors, onGenerate = { onEdit(ScrapEdit.RegenerateAlbumAbout) })
-                AboutNotice(notice.takeUnless { gemini.albumAbout })
-            } else {
-                AboutParagraph(
-                    text = about.text,
-                    regenerating = gemini.albumAbout && !serviceText,
-                    colors = colors,
-                    byService = serviceText,
-                    onRegenerate = { onEdit(ScrapEdit.RegenerateAlbumAbout) }.takeIf { !serviceText },
-                )
-                if (!serviceText) AboutNotice(notice.takeUnless { gemini.albumAbout })
+            // Asked before and the AI knew nothing: no empty card, just the way to ask it again.
+            val offer = about.text == null && !gemini.albumAbout && !about.pending
+            FoldSwap(target = offer) { offered ->
+                if (offered) {
+                    GenerateAbout(colors = colors, onGenerate = { onEdit(ScrapEdit.RegenerateAlbumAbout) })
+                } else {
+                    AboutParagraph(
+                        text = about.text,
+                        regenerating = gemini.albumAbout && !serviceText,
+                        colors = colors,
+                        byService = serviceText,
+                        onRegenerate = { onEdit(ScrapEdit.RegenerateAlbumAbout) }.takeIf { !serviceText },
+                    )
+                }
             }
-            gemini.albumAsking.forEach { question -> PendingAlbumAsk(question, colors) }
-            about.asks.forEach { ask -> AlbumAskCard(ask, colors) }
+            if (!serviceText || offer) AboutNotice(notice.takeUnless { gemini.albumAbout })
+            // A question waiting folds away as its answer's card opens.
+            FoldColumn(
+                items = gemini.albumAsking.map(AboutQuestion::Waiting) + about.asks.map(AboutQuestion::Answered),
+                itemKey = { it },
+                modifier = Modifier.fillMaxWidth(),
+            ) { question, _ ->
+                when (question) {
+                    is AboutQuestion.Waiting -> PendingAlbumAsk(question.question, colors)
+                    is AboutQuestion.Answered -> AlbumAskCard(question.ask, colors)
+                }
+            }
             AskAlbum(colors = colors, onAsk = { question -> onEdit(ScrapEdit.AskAlbum(question)) })
             Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
@@ -215,6 +227,13 @@ internal fun AlbumAboutSheetBody(
             )
         }
     }
+}
+
+/** A question under the paragraph: still with the AI, or answered. */
+private sealed interface AboutQuestion {
+    data class Waiting(val question: String) : AboutQuestion
+
+    data class Answered(val ask: AlbumAboutAsk) : AboutQuestion
 }
 
 /** The credits one per line, label left and value right, a dashed rule between (Now Playing's receipt). */
@@ -345,8 +364,11 @@ private fun AboutNotice(text: String?) {
         enter = YoinMotion.expandVertically(YoinMotionRole.Standard) + YoinMotion.fadeIn(YoinMotionRole.Standard),
         exit = YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard),
     ) {
+        // Cleared by the next try: the line folds away with its words.
+        val last = remember { arrayOf(text) }
+        if (text != null) last[0] = text
         Text(
-            text = text.orEmpty(),
+            text = last[0].orEmpty(),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(top = 10.dp, start = 4.dp, end = 4.dp),
