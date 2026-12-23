@@ -18,8 +18,11 @@ import '../../data/inbox/image/inbox_image_models.dart';
 import '../../data/inbox/inbox_models.dart';
 import '../../data/source/music_source.dart';
 import '../../platform/openin/open_in_host.dart' show InboxPaste;
+import '../../detail/playlist_row_presence.dart' show PresenceRow;
 import '../../settings/sync/cloud_sync_texts.dart' show fixedSyncDate;
+import '../../ui/component/lane_presence.dart';
 import '../../ui/component/media_artwork.dart';
+import '../../ui/component/spring_placement.dart';
 import '../inbox_strings.dart';
 import '../inbox_texts.dart';
 import 'inbox_image_page.dart';
@@ -82,29 +85,79 @@ final class ScrapLean {
 }
 
 /// The scrapbook's lanes (Android's LazyVerticalStaggeredGrid): two on a phone, else as many as fit at least
-/// [laneMin] wide; each piece goes into the lane that ends highest (the first such), so the lanes stay even.
-class ScrapLanes extends StatelessWidget {
-  const ScrapLanes({super.key, required this.children});
+/// [laneMin] wide; each piece goes into the lane that ends highest (the first such), so the lanes stay even. A
+/// [fullLine] piece spans them all under the lowest, the lanes going on under it. Pieces fade in and out by their
+/// keys, and travel to a new place under a [SpringPlacement].
+class ScrapLanes extends StatefulWidget {
+  const ScrapLanes({super.key, required this.children, this.fullLine = const {}});
 
+  /// Each with its key.
   final List<Widget> children;
+
+  /// The keys of the pieces across all the lanes.
+  final Set<Key> fullLine;
 
   /// Android ScrapLaneMin.
   static const laneMin = 210.0;
   static const spacing = 4.0;
 
   /// Two lanes below 600 (a phone, Android's Compact), else Adaptive([laneMin]).
-  static int lanesFor(double width) =>
-      width < 600 ? 2 : math.max(2, ((width + spacing) / (laneMin + spacing)).floor());
+  static int lanesFor(double width) => width < 600 ? 2 : math.max(2, ((width + spacing) / (laneMin + spacing)).floor());
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, c) => _Masonry(
-      lanes: lanesFor(c.maxWidth),
-      spacing: spacing,
-      rtl: Directionality.of(context) == TextDirection.rtl,
-      children: children,
-    ),
+  State<ScrapLanes> createState() => _ScrapLanesState();
+}
+
+class _ScrapLanesState extends State<ScrapLanes> {
+  late final _presence = LanePresenceBook(
+    // A piece undone back into place starts at rest, not swiped off.
+    freshOnReturn: true,
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
   );
+
+  @override
+  Widget build(BuildContext context) {
+    final pieces = _presence.layOut([for (final child in widget.children) PresenceRow(child.key!, child)]);
+    return LayoutBuilder(
+      builder: (context, c) => _Masonry(
+        lanes: ScrapLanes.lanesFor(c.maxWidth),
+        spacing: ScrapLanes.spacing,
+        rtl: Directionality.of(context) == TextDirection.rtl,
+        children: [
+          for (final p in pieces)
+            _ScrapSpan(
+              key: p.key,
+              fullLine: !p.leaving && widget.fullLine.contains(p.rowKey),
+              leaving: p.leaving,
+              child: SpringPlaced(key: p.key, child: p.child),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// How a piece sits in the lanes: across them all, or on its way out where it was.
+class _ScrapSpan extends ParentDataWidget<_MasonryData> {
+  const _ScrapSpan({super.key, required this.fullLine, required this.leaving, required super.child});
+
+  final bool fullLine;
+  final bool leaving;
+
+  @override
+  void applyParentData(RenderObject renderObject) {
+    final data = renderObject.parentData! as _MasonryData;
+    if (data.fullLine == fullLine && data.leaving == leaving) return;
+    data
+      ..fullLine = fullLine
+      ..leaving = leaving;
+    renderObject.parent?.markNeedsLayout();
+  }
+
+  @override
+  Type get debugTypicalAncestorWidgetClass => _Masonry;
 }
 
 class _Masonry extends MultiChildRenderObjectWidget {
@@ -126,7 +179,10 @@ class _Masonry extends MultiChildRenderObjectWidget {
   }
 }
 
-class _MasonryData extends ContainerBoxParentData<RenderBox> {}
+class _MasonryData extends ContainerBoxParentData<RenderBox> {
+  bool fullLine = false;
+  bool leaving = false;
+}
 
 class _RenderMasonry extends RenderBox
     with ContainerRenderObjectMixin<RenderBox, _MasonryData>, RenderBoxContainerDefaultsMixin<RenderBox, _MasonryData> {
@@ -165,12 +221,26 @@ class _RenderMasonry extends RenderBox
     final ends = List<double>.filled(_lanes, 0);
     var child = firstChild;
     while (child != null) {
+      final data = child.parentData! as _MasonryData;
+      if (data.leaving && child.hasSize) {
+        // Where and as wide as it was, taking no room.
+        child.layout(child.constraints, parentUsesSize: true);
+        child = data.nextSibling;
+        continue;
+      }
+      if (data.fullLine) {
+        final y = ends.reduce(math.max);
+        child.layout(BoxConstraints.tightFor(width: width), parentUsesSize: true);
+        data.offset = Offset(0, y);
+        ends.fillRange(0, _lanes, y + child.size.height);
+        child = data.nextSibling;
+        continue;
+      }
       var lane = 0;
       for (var i = 1; i < _lanes; i++) {
         if (ends[i] < ends[lane]) lane = i;
       }
       child.layout(BoxConstraints.tightFor(width: laneWidth), parentUsesSize: true);
-      final data = child.parentData! as _MasonryData;
       final x = lane * (laneWidth + _spacing);
       data.offset = Offset(_rtl ? width - x - laneWidth : x, ends[lane]);
       ends[lane] += child.size.height;
@@ -263,7 +333,10 @@ class _DropPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = FilledButton.styleFrom(minimumSize: const Size(0, 48), padding: const EdgeInsets.symmetric(horizontal: 16));
+    final style = FilledButton.styleFrom(
+      minimumSize: const Size(0, 48),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+    );
     final child = Text(label, maxLines: 1);
     return primary
         ? FilledButton.icon(onPressed: onTap, style: style, icon: Icon(icon, size: 18), label: child)
@@ -367,11 +440,17 @@ class InboxImagePiece extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final lean = ScrapLean.of(entry.id, first: first);
     final reading = readingOf(image);
-    final songs = [for (final x in image.songList) if (!x.dismissed) x];
+    final songs = [
+      for (final x in image.songList)
+        if (!x.dismissed) x,
+    ];
     final stickers = [
       for (final x in songs)
         if (x.isFound)
-          InboxSticker(x.title ?? x.candidateTitle, inboxImageCoverUrl(x.coverKey, x.profileId, activeProfileId, source, size: 128)),
+          InboxSticker(
+            x.title ?? x.candidateTitle,
+            inboxImageCoverUrl(x.coverKey, x.profileId, activeProfileId, source, size: 128),
+          ),
     ];
     final reviewCount = songs.where((x) => x.state == ImageSong.review).length;
     final polaroid = reading == InboxImageReading.noText || !image.screenshot;
@@ -439,7 +518,11 @@ class InboxImagePiece extends StatelessWidget {
                 child: Center(child: _Tape(seed: entry.id)),
               ),
             if (stickers.isNotEmpty)
-              PositionedDirectional(top: -8, end: -8, child: _Stickers(stickers: stickers, paper: paper)),
+              PositionedDirectional(
+                top: -8,
+                end: -8,
+                child: _Stickers(stickers: stickers, paper: paper),
+              ),
           ],
         ),
       ),
@@ -450,6 +533,8 @@ class InboxImagePiece extends StatelessWidget {
           ? DismissDirection.endToStart
           : DismissDirection.startToEnd,
       onDismissed: (_) => onArchive(),
+      // No fold of its own: once it is off, the pieces around travel into its room.
+      resizeDuration: null,
       child: Transform.translate(offset: Offset(0, -lean.tuck), child: piece),
     );
   }
@@ -466,7 +551,13 @@ class InboxImagePiece extends StatelessWidget {
 }
 
 class _Caption extends StatelessWidget {
-  const _Caption({required this.image, required this.name, required this.age, required this.state, required this.found});
+  const _Caption({
+    required this.image,
+    required this.name,
+    required this.age,
+    required this.state,
+    required this.found,
+  });
 
   final InboxImage image;
   final String name;
@@ -486,7 +577,11 @@ class _Caption extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(image.screenshot ? YoinSymbols.smartphone : YoinSymbols.image, size: 14, color: colors.onSurfaceVariant),
+              Icon(
+                image.screenshot ? YoinSymbols.smartphone : YoinSymbols.image,
+                size: 14,
+                color: colors.onSurfaceVariant,
+              ),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
@@ -566,8 +661,16 @@ class _Stickers extends StatelessWidget {
                   width: 44,
                   height: 44,
                   padding: const EdgeInsets.all(2),
-                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: paper, width: 2)),
-                  child: MediaArtwork(url: shown[i].coverUrl, fallbackIcon: YoinSymbols.musicNote, radius: 20, circle: true),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: paper, width: 2),
+                  ),
+                  child: MediaArtwork(
+                    url: shown[i].coverUrl,
+                    fallbackIcon: YoinSymbols.musicNote,
+                    radius: 20,
+                    circle: true,
+                  ),
                 ),
               ),
             ),

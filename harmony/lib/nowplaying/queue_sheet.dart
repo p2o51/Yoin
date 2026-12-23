@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../data/model/model.dart';
+import '../detail/playlist_row_presence.dart';
 import '../playback/now_playing_state.dart';
 import '../playback/playback_context.dart';
 import '../playback/playback_controller.dart';
@@ -10,6 +12,7 @@ import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/component_strings.dart';
 import '../ui/component/cover_art.dart';
+import '../ui/component/spring_placement.dart';
 import '../ui/component/swipe_to_remove.dart';
 import 'haptics.dart';
 import 'nowplaying_strings.dart';
@@ -99,6 +102,9 @@ double? reorderShift({required int position, required int dragging, required int
 /// slot it hovers, how far it has travelled, and the order a drop asked for.
 class _ReorderModel extends ChangeNotifier {
   int dragging = -1;
+
+  /// The held row's entry (a row folding away still has its old position).
+  String? held;
   int target = -1;
   double offset = 0;
   List<String>? pendingOrder;
@@ -106,10 +112,12 @@ class _ReorderModel extends ChangeNotifier {
 
   bool get active => dragging >= 0;
 
-  void start(int position) {
+  /// [from]: where the row is shown (caught again on its way to rest), against its slot.
+  void start(int position, String entryId, {double from = 0}) {
+    held = entryId;
     dragging = position;
     target = position;
-    offset = 0;
+    offset = from;
     notifyListeners();
   }
 
@@ -123,7 +131,28 @@ class _ReorderModel extends ChangeNotifier {
     return moved;
   }
 
-  void end() {
+  /// How far a row is shown from the slot this drop gives it, told to the rows as [end] lands: where they were
+  /// ([shown], against their old slots) less the way their slots go.
+  double landingGap({required int position, required double shown}) {
+    if (!_landed) return shown;
+    final travelled = position == dragging
+        ? (target - dragging) * SheetTokens.queueRowHeight
+        : reorderShift(position: position, dragging: dragging, target: target)!;
+    return shown - travelled;
+  }
+
+  bool _landed = false;
+
+  /// True while [end] tells the rows to settle.
+  bool settling = false;
+
+  /// Let go: [landed] when the new order comes in the same frame, else every row goes back.
+  void end({required bool landed}) {
+    _landed = landed;
+    settling = true;
+    notifyListeners();
+    settling = false;
+    held = null;
     dragging = -1;
     target = -1;
     offset = 0;
@@ -148,6 +177,36 @@ class QueueSheet extends ConsumerStatefulWidget {
 class _QueueSheetState extends ConsumerState<QueueSheet> {
   final _queuedModel = _ReorderModel();
   final _nextModel = _ReorderModel();
+
+  /// Rows and labels folding away as they leave and opening as they come.
+  late RowPresenceBook _presence = _newPresence();
+
+  /// More rows at once than this is another queue: it is simply there (rows opening from nothing would all be built).
+  static const _maxOpening = 24;
+
+  List<Key> _shownKeys = const [];
+
+  /// Goes up when rows moved, but not for a drop: its rows settle from where the finger left them.
+  int _arrangement = 0;
+  bool _dropped = false;
+
+  RowPresenceBook _newPresence() => RowPresenceBook(
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
+
+  /// The list's children, with what the change since the last build asks of them.
+  List<Widget> _arrange(List<PresenceRow> rows) {
+    final keys = [for (final r in rows) r.key];
+    if (!listEquals(keys, _shownKeys)) {
+      if (!_dropped) _arrangement++;
+      if (keys.toSet().difference(_shownKeys.toSet()).length > _maxOpening) _presence = _newPresence();
+      _shownKeys = keys;
+    }
+    _dropped = false;
+    return _presence.layOut(rows);
+  }
 
   @override
   void dispose() {
@@ -187,18 +246,23 @@ class _QueueSheetState extends ConsumerState<QueueSheet> {
     final canMove = !state.shuffle;
     final navBottom = MediaQuery.paddingOf(context).bottom;
 
-    List<Widget> section(String label, List<QueueRow> rows, _ReorderModel model, {VoidCallback? onClear}) {
+    PresenceRow item(String id, Widget child) =>
+        PresenceRow(ValueKey(id), SpringPlaced(key: ValueKey('placed-$id'), child: child));
+
+    List<PresenceRow> section(
+      String id,
+      String label,
+      List<QueueRow> rows,
+      _ReorderModel model, {
+      VoidCallback? onClear,
+    }) {
       final shown = rowsWithPendingOrder(rows, model.pendingOrder);
       return [
-        SliverToBoxAdapter(
-          child: _SectionLabel(text: label, actionLabel: cstrings.queueClear, onAction: onClear),
-        ),
-        SliverList.builder(
-          itemCount: shown.length,
-          itemBuilder: (context, i) {
-            final row = shown[i];
-            return _EditableQueueRow(
-              key: ValueKey(row.entryId),
+        item('queue-label-$id', _SectionLabel(text: label, actionLabel: cstrings.queueClear, onAction: onClear)),
+        for (final (i, row) in shown.indexed)
+          item(
+            row.entryId,
+            _EditableQueueRow(
               row: row,
               position: i,
               count: shown.length,
@@ -209,65 +273,79 @@ class _QueueSheetState extends ConsumerState<QueueSheet> {
               onDrop: (from, to) {
                 final order = [for (final r in shown) r.entryId];
                 order.insert(to, order.removeAt(from));
-                model.pendingOrder = order;
+                setState(() {
+                  model.pendingOrder = order;
+                  _dropped = true;
+                });
                 controller.moveQueueItem(shown[from].index, shown[to].index);
               },
-            );
-          },
-        ),
+            ),
+          ),
       ];
     }
 
-    return CustomScrollView(
-      shrinkWrap: true,
-      slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 4, 24, 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (name == null)
-                  Text(strings.queueTitle, style: text.titleLarge, maxLines: 1, overflow: TextOverflow.ellipsis)
-                else ...[
-                  Text(strings.queuePlayingFrom, style: text.labelMedium!.copyWith(color: colors.onSurfaceVariant)),
-                  Text(name, style: text.titleLarge, maxLines: 1, overflow: TextOverflow.ellipsis),
-                ],
-                // Shuffle can flip while the sheet is open: the line comes and goes with it.
-                _SpringReveal(
-                  visible: state.shuffle,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      cstrings.queueHintShuffle,
-                      style: text.bodySmall!.copyWith(color: colors.onSurfaceVariant),
+    // One list, labels included, so a row keeps its own as it goes from part to part (next to now playing).
+    final rows = _arrange([
+      if (sections.now case final now?) ...[
+        item('queue-label-now', _SectionLabel(text: strings.queueSectionNow)),
+        item(now.entryId, _QueueRowContent(track: now.track, current: true, playing: state.playWhenReady, onTap: null)),
+      ],
+      if (sections.queued.isNotEmpty)
+        ...section(
+          'queued',
+          strings.queueSectionQueued,
+          sections.queued,
+          _queuedModel,
+          onClear: () {
+            YoinHaptics.confirm();
+            controller.clearUserQueue();
+          },
+        ),
+      if (sections.next.isNotEmpty)
+        ...section('next', name == null ? strings.queueNextUp : strings.queueNextFrom(name), sections.next, _nextModel),
+    ]);
+    final places = {for (final (i, row) in rows.indexed) row.key!: i};
+
+    return SpringPlacement(
+      orderKey: _arrangement,
+      child: CustomScrollView(
+        shrinkWrap: true,
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (name == null)
+                    Text(strings.queueTitle, style: text.titleLarge, maxLines: 1, overflow: TextOverflow.ellipsis)
+                  else ...[
+                    Text(strings.queuePlayingFrom, style: text.labelMedium!.copyWith(color: colors.onSurfaceVariant)),
+                    Text(name, style: text.titleLarge, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ],
+                  // Shuffle can flip while the sheet is open: the line comes and goes with it.
+                  _SpringReveal(
+                    visible: state.shuffle,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        cstrings.queueHintShuffle,
+                        style: text.bodySmall!.copyWith(color: colors.onSurfaceVariant),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-        if (sections.now case final now?) ...[
-          SliverToBoxAdapter(child: _SectionLabel(text: strings.queueSectionNow)),
-          SliverToBoxAdapter(
-            child: _QueueRowContent(track: now.track, current: true, playing: state.playWhenReady, onTap: null),
+          SliverList.builder(
+            itemCount: rows.length,
+            findChildIndexCallback: (key) => places[key],
+            itemBuilder: (context, i) => rows[i],
           ),
+          SliverToBoxAdapter(child: SizedBox(height: 16 + navBottom)),
         ],
-        if (sections.queued.isNotEmpty)
-          ...section(
-            strings.queueSectionQueued,
-            sections.queued,
-            _queuedModel,
-            onClear: () {
-              YoinHaptics.confirm();
-              controller.clearUserQueue();
-            },
-          ),
-        if (sections.next.isNotEmpty)
-          ...section(name == null ? strings.queueNextUp : strings.queueNextFrom(name), sections.next, _nextModel),
-        SliverToBoxAdapter(child: SizedBox(height: 16 + navBottom)),
-      ],
+      ),
     );
   }
 }
@@ -361,12 +439,12 @@ class _SectionLabel extends StatelessWidget {
 }
 
 /// A row that can move and leave. Its neighbours make way (spatial spring)
-/// while a row of its part is held, and snap at the drop so the new order
-/// lands in the same frame. The held row rides above the list in an overlay
-/// (it must paint over the rows below it), lifted onto the brighter container.
+/// while a row of its part is held; at the drop the new order lands in the same
+/// frame and each row springs into its slot from where it was shown. The held
+/// row rides above the list in an overlay (it must paint over the rows below
+/// it), lifted onto the brighter container, until it is at rest.
 class _EditableQueueRow extends StatefulWidget {
   const _EditableQueueRow({
-    super.key,
     required this.row,
     required this.position,
     required this.count,
@@ -392,6 +470,10 @@ class _EditableQueueRow extends StatefulWidget {
 
 class _EditableQueueRowState extends State<_EditableQueueRow> with TickerProviderStateMixin {
   late final SpringValue _shift = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial);
+
+  /// The let-go row's way from the finger to its slot, and its lift (the brighter container).
+  late final SpringValue _settle = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial);
+  late final SpringValue _lift = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultEffects);
   final _link = LayerLink();
   final _portal = OverlayPortalController();
   double _width = 0;
@@ -399,6 +481,9 @@ class _EditableQueueRowState extends State<_EditableQueueRow> with TickerProvide
   @override
   void initState() {
     super.initState();
+    _shift;
+    _settle.animation.addStatusListener(_onSettled);
+    _lift.animation.addStatusListener(_onSettled);
     widget.model.addListener(_onModel);
   }
 
@@ -415,31 +500,47 @@ class _EditableQueueRowState extends State<_EditableQueueRow> with TickerProvide
   void dispose() {
     widget.model.removeListener(_onModel);
     _shift.dispose();
+    _settle.dispose();
+    _lift.dispose();
     super.dispose();
   }
 
-  bool get _held => widget.model.dragging == widget.position;
+  bool get _held => widget.model.held == widget.row.entryId;
 
   void _onModel() {
     final m = widget.model;
-    final shift = reorderShift(position: widget.position, dragging: m.dragging, target: m.target);
-    // The drop (no drag any more) snaps: the new order lands in the same frame.
-    if (shift == null || MediaQuery.disableAnimationsOf(context)) {
-      _shift.snapTo(shift ?? 0);
-    } else {
-      _shift.animateTo(shift);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    if (m.settling) {
+      // Let go: the slots change this frame, the rows go on from where they are shown.
+      final value = _held ? _settle : _shift;
+      final gap = m.landingGap(position: widget.position, shown: _held ? m.offset : _shift.value);
+      value.snapTo(reduce ? 0 : gap);
+      value.animateTo(0);
+      if (_held) reduce ? _lift.snapTo(0) : _lift.animateTo(0);
+      return;
     }
-    if (_held && !_portal.isShowing) {
-      _portal.show();
-    } else if (!_held && _portal.isShowing) {
+    final shift = reorderShift(position: widget.position, dragging: m.dragging, target: m.target);
+    if (shift != null) reduce ? _shift.snapTo(shift) : _shift.animateTo(shift);
+    if (_held && !_portal.isShowing) _portal.show();
+    if (_held) {
+      reduce ? _lift.snapTo(1) : _lift.animateTo(1);
+    } else if (reduce && _portal.isShowing) {
       _portal.hide();
     }
     setState(() {});
   }
 
+  /// At rest in its slot: the row in the list takes over from the copy above it.
+  void _onSettled(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !mounted || _held || !_portal.isShowing) return;
+    if (_settle.animation.isAnimating || _lift.animation.isAnimating) return;
+    setState(_portal.hide);
+  }
+
   void _onDragStart(DragStartDetails _) {
     YoinHaptics.tick();
-    widget.model.start(widget.position);
+    widget.model.start(widget.position, widget.row.entryId, from: _settle.value);
+    _settle.snapTo(0);
   }
 
   void _onDragUpdate(DragUpdateDetails d) {
@@ -449,10 +550,13 @@ class _EditableQueueRowState extends State<_EditableQueueRow> with TickerProvide
 
   void _onDragEnd({required bool commit}) {
     final m = widget.model;
+    if (!_held) return;
     final from = m.dragging;
     final to = m.target;
-    if (commit && from >= 0 && to >= 0 && from != to) widget.onDrop(from, to);
-    m.end();
+    final landed = commit && to >= 0 && from != to;
+    // The rows' own places first, then the order: both land in this frame.
+    m.end(landed: landed);
+    if (landed) widget.onDrop(from, to);
   }
 
   @override
@@ -496,30 +600,40 @@ class _EditableQueueRowState extends State<_EditableQueueRow> with TickerProvide
             overlayChildBuilder: (context) => CompositedTransformFollower(
               link: _link,
               showWhenUnlinked: false,
-              child: ListenableBuilder(
-                listenable: widget.model,
-                builder: (context, child) => Transform.translate(offset: Offset(0, widget.model.offset), child: child),
-                child: Align(
-                  alignment: Alignment.topLeft,
-                  child: SizedBox(
-                    width: _width,
-                    height: SheetTokens.queueRowHeight,
-                    child: Material(
-                      // Held, it takes the brighter container, never a shadow (YOI-97).
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ShapeTokens.panel)),
-                      clipBehavior: Clip.antiAlias,
-                      color: colors.surfaceContainerHighest,
-                      child: content(lifted: true),
+              child: AnimatedBuilder(
+                animation: Listenable.merge([widget.model, _settle.animation, _lift.animation]),
+                // Held or on its way to rest, touches reach the row in the list below.
+                builder: (context, child) => IgnorePointer(
+                  child: Transform.translate(
+                    offset: Offset(0, _held ? widget.model.offset : _settle.value),
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        width: _width,
+                        height: SheetTokens.queueRowHeight,
+                        child: Material(
+                          // Held, it takes the brighter container, never a shadow (YOI-97).
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ShapeTokens.panel)),
+                          clipBehavior: Clip.antiAlias,
+                          color: Color.lerp(
+                            colors.surfaceContainer,
+                            colors.surfaceContainerHighest,
+                            _lift.value.clamp(0.0, 1.0),
+                          ),
+                          child: child,
+                        ),
+                      ),
                     ),
                   ),
                 ),
+                child: content(lifted: true),
               ),
             ),
             child: CompositedTransformTarget(
               link: _link,
               child: Opacity(
-                opacity: _held ? 0 : 1,
+                opacity: _held || _portal.isShowing ? 0 : 1,
                 child: SwipeToRemove(
                   enabled: !widget.model.active,
                   semanticLabel: strings.queueCdRemove,
@@ -620,7 +734,8 @@ class _QueueRowContent extends StatelessWidget {
       ),
     );
     return Material(
-      color: lifted ? colors.surfaceContainerHighest : colors.surfaceContainer,
+      // Lifted, the copy's own container shows.
+      color: lifted ? Colors.transparent : colors.surfaceContainer,
       child: handle == null
           ? body
           : Row(

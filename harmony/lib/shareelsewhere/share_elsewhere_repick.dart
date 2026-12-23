@@ -10,6 +10,7 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 import '../data/openin/music_link.dart';
 import '../data/shareelsewhere/share_elsewhere_models.dart';
 import '../nowplaying/haptics.dart';
+import '../settings/ai_settings_screen.dart' show AiSpringSwap;
 import '../theme/tokens.dart';
 import '../ui/brand/service_logos.dart';
 import 'share_elsewhere_parts.dart';
@@ -44,6 +45,9 @@ class RepickContent extends StatefulWidget {
 class _RepickContentState extends State<RepickContent> {
   late final TextEditingController _query = TextEditingController(text: widget.state.queryFor(widget.service));
 
+  /// Each phase keeps its State (the list's scroll) while it fades out.
+  final _phases = <Object, GlobalKey>{};
+
   @override
   void dispose() {
     _query.dispose();
@@ -59,6 +63,11 @@ class _RepickContentState extends State<RepickContent> {
     if (slot == null) return const SizedBox.shrink();
     final shown = widget.state.shown(widget.service);
     final bottom = widget.bottomPadding;
+    // A new search's results are a list of their own, even when they come while the old ones still fade.
+    final phase = switch (slot.result) {
+      ServiceFound() => (ServiceFound, widget.state.queryFor(widget.service)),
+      final other => (other.runtimeType, ''),
+    };
     final body = switch (slot.result) {
       ServiceLoading() => Padding(
         padding: const EdgeInsets.all(ShareElsewhereTokens.inset),
@@ -199,7 +208,10 @@ class _RepickContentState extends State<RepickContent> {
             ),
           ),
         ),
-        body,
+        AiSpringSwap(
+          childKey: phase,
+          child: KeyedSubtree(key: _phases.putIfAbsent(phase, GlobalKey.new), child: body),
+        ),
         const SizedBox(height: 4),
       ],
     );

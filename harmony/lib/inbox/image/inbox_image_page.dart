@@ -33,6 +33,7 @@ import '../../data/inbox/inbox_providers.dart';
 import '../../data/model/model.dart';
 import '../../data/profile/profile.dart';
 import '../../data/source/music_source.dart';
+import '../../home/widgets/spring_height.dart';
 import '../../library/library_search.dart';
 import '../../platform/browser/url_opener.dart';
 import '../../platform/inbox/inbox_host.dart';
@@ -42,6 +43,7 @@ import '../../settings/account_switch.dart';
 import '../../shell/bar_suppression.dart';
 import '../../shell/chrome_back.dart';
 import '../../shell/desktop_shortcuts.dart' show openLibrarySearchShortcut;
+import '../../theme/motion.dart';
 import '../../ui/component/media_artwork.dart';
 import '../../ui/component/yoin_loading_indicator.dart';
 import '../../ui/navigation/yoin_push_route.dart';
@@ -591,6 +593,7 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
       onOpen: _openBigBang,
       onLens: () => unawaited(_lens()),
       picker: _bigBang == null ? null : _pickerOpen(context, s),
+      pickerKey: (_bigBang?.characters, _bigBang?.tiles.length, _pickField.text.trim().isEmpty),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -936,6 +939,7 @@ class _ImageToolRow extends StatelessWidget {
     required this.onOpen,
     required this.onLens,
     required this.picker,
+    required this.pickerKey,
   });
 
   final bool hasWords;
@@ -945,6 +949,9 @@ class _ImageToolRow extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback onLens;
   final Widget? picker;
+
+  /// What the picker's height follows while it is open.
+  final Object pickerKey;
 
   static const _pickHeight = 56.0;
 
@@ -964,15 +971,11 @@ class _ImageToolRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeOutCubic,
-            decoration: BoxDecoration(color: container, borderRadius: BorderRadius.circular(open ? 24 : _pickHeight / 2)),
-            clipBehavior: Clip.antiAlias,
-            child: AnimatedSize(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
+          child: _PickSurface(
+            color: container,
+            radius: open ? 24 : _pickHeight / 2,
+            child: SpringHeight(
+              heightKey: (open, pickerKey),
               child: open && picker != null
                   ? picker!
                   : InkWell(
@@ -1010,6 +1013,72 @@ class _ImageToolRow extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 选词's surface: a new corner on the spatial spring, a new colour on the effects spring.
+class _PickSurface extends StatefulWidget {
+  const _PickSurface({required this.color, required this.radius, required this.child});
+
+  final Color color;
+  final double radius;
+  final Widget child;
+
+  @override
+  State<_PickSurface> createState() => _PickSurfaceState();
+}
+
+class _PickSurfaceState extends State<_PickSurface> with TickerProviderStateMixin {
+  late final SpringValue _radius = SpringValue(
+    vsync: this,
+    initial: widget.radius,
+    spring: YoinSprings.defaultSpatial,
+  );
+  late final SpringValue _fill = SpringValue(vsync: this, initial: 1, spring: YoinSprings.defaultEffects);
+
+  /// The colour it leaves as [_fill] goes from 0 to 1.
+  late Color _from = widget.color;
+
+  Color _shown(Color to) => Color.lerp(_from, to, _fill.value.clamp(0.0, 1.0))!;
+
+  @override
+  void initState() {
+    super.initState();
+    // Eagerly: a lazy field first read in dispose() would build a ticker on a dead element.
+    _radius;
+    _fill;
+  }
+
+  @override
+  void didUpdateWidget(_PickSurface old) {
+    super.didUpdateWidget(old);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    reduce ? _radius.snapTo(widget.radius) : _radius.animateTo(widget.radius);
+    if (old.color == widget.color) return;
+    _from = _shown(old.color);
+    _fill.snapTo(reduce ? 1 : 0);
+    _fill.animateTo(1);
+  }
+
+  @override
+  void dispose() {
+    _radius.dispose();
+    _fill.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: Listenable.merge([_radius.animation, _fill.animation]),
+    child: widget.child,
+    builder: (context, child) => Container(
+      decoration: BoxDecoration(
+        color: _shown(widget.color),
+        borderRadius: BorderRadius.circular(_radius.value.clamp(0.0, double.infinity)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    ),
+  );
 }
 
 class _ToolPill extends StatelessWidget {

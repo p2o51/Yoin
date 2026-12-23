@@ -27,6 +27,7 @@ import 'package:yoin/data/inbox/inbox_models.dart';
 import 'package:yoin/data/inbox/inbox_providers.dart';
 import 'package:yoin/data/inbox/inbox_repository.dart';
 import 'package:yoin/data/model/model.dart';
+import 'package:yoin/home/widgets/spring_height.dart';
 import 'package:yoin/inbox/image/inbox_image_page.dart';
 import 'package:yoin/inbox/inbox_pane.dart';
 import 'package:yoin/library/library_search.dart';
@@ -248,6 +249,27 @@ void main() {
     expect(find.text('晴天'), findsWidgets);
     final google = tester.widget<FilledButton>(find.byKey(const ValueKey('inbox-image-google')));
     expect(google.onPressed, isNull, reason: 'nothing picked yet');
+  });
+
+  testWidgets('should_springThePickerOpen_when_pickWordsIsTapped', (tester) async {
+    final (repository, found) = (await tester.runAsync(() => _fill(dir)))!;
+    tester.view.physicalSize = _phone * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_app(repository, InboxImagePage(entryId: found), lang: 'zh'));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('选词'), 200, scrollable: find.byType(Scrollable).first);
+    await settle(tester, 5);
+    final surface = find.ancestor(of: find.text('选词'), matching: find.byType(SpringHeight)).first;
+    expect(tester.getSize(surface).height, 56);
+    await tester.tap(find.text('选词'));
+    await tester.pump();
+    expect(tester.getSize(surface).height, closeTo(56, 0.5));
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 48));
+    final between = tester.getSize(surface).height;
+    await settle(tester);
+    expect(between, inExclusiveRange(56, tester.getSize(surface).height));
   });
 
   testWidgets('should_confirmALikelySong_onToTheWall', (tester) async {

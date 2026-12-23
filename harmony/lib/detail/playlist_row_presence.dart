@@ -1,3 +1,4 @@
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../theme/motion.dart';
@@ -27,6 +28,12 @@ final class RowPresenceBook {
 
   List<_Placed> _placed = const [];
   final _gone = <Key>{};
+
+  /// The rows built now: in a lazy list, one that leaves out of sight just goes.
+  final _built = <Key>{};
+
+  /// New this frame: they open in; one a scroll builds later is simply there.
+  final _fresh = <Key>{};
   bool _first = true;
 
   /// The children for [rows] (in order), with the rows that left since the
@@ -42,24 +49,26 @@ final class RowPresenceBook {
     for (final p in _placed) {
       if (current.contains(p.row.key)) {
         anchor = p.row.key;
-      } else if (!_gone.contains(p.row.key)) {
-        (leavingAfter[anchor] ??= []).add(_Placed(p.row, present: false, appear: false));
+      } else if (!_gone.contains(p.row.key) && _built.contains(p.row.key)) {
+        (leavingAfter[anchor] ??= []).add(_Placed(p.row, present: false));
       }
     }
     final placed = <_Placed>[...?leavingAfter[null]];
     for (final r in rows) {
-      placed.add(_Placed(r, present: true, appear: !_first && !before.contains(r.key)));
+      placed.add(_Placed(r, present: true));
+      if (!_first && !before.contains(r.key)) _fresh.add(r.key);
       placed.addAll(leavingAfter[r.key] ?? const []);
     }
     _placed = placed;
     _first = false;
+    if (_fresh.isNotEmpty) SchedulerBinding.instance.addPostFrameCallback((_) => _fresh.clear());
     _gone.retainAll({for (final p in placed) p.row.key});
     return [
       for (final p in placed)
         _RowPresence(
           key: p.row.key,
           present: p.present,
-          appear: p.appear,
+          book: this,
           onGone: () {
             _gone.add(p.row.key);
             onChanged();
@@ -71,25 +80,22 @@ final class RowPresenceBook {
 }
 
 final class _Placed {
-  const _Placed(this.row, {required this.present, required this.appear});
+  const _Placed(this.row, {required this.present});
   final PresenceRow row;
   final bool present;
-  final bool appear;
 }
 
 class _RowPresence extends StatefulWidget {
   const _RowPresence({
-    super.key,
+    required Key super.key,
+    required this.book,
     required this.present,
-    required this.appear,
     required this.onGone,
     required this.child,
   });
 
+  final RowPresenceBook book;
   final bool present;
-
-  /// Opens from nothing as it first builds (a row new since the last layout).
-  final bool appear;
   final VoidCallback onGone;
   final Widget child;
 
@@ -98,14 +104,12 @@ class _RowPresence extends StatefulWidget {
 }
 
 class _RowPresenceState extends State<_RowPresence> with TickerProviderStateMixin {
-  late final SpringValue _size = SpringValue(
-    vsync: this,
-    initial: widget.appear ? 0 : 1,
-    spring: YoinSprings.defaultSpatial,
-  );
+  /// Opens from nothing as it first builds (a row new since the last layout).
+  late final bool _appear = widget.book._fresh.contains(widget.key);
+  late final SpringValue _size = SpringValue(vsync: this, initial: _appear ? 0 : 1, spring: YoinSprings.defaultSpatial);
   late final SpringValue _alpha = SpringValue(
     vsync: this,
-    initial: widget.appear ? 0 : 1,
+    initial: _appear ? 0 : 1,
     spring: YoinSprings.defaultEffects,
   );
   bool _reportedGone = false;
@@ -113,6 +117,7 @@ class _RowPresenceState extends State<_RowPresence> with TickerProviderStateMixi
   @override
   void initState() {
     super.initState();
+    widget.book._built.add(widget.key!);
     _size.animation.addStatusListener(_onStatus);
     _alpha.animation.addStatusListener(_onStatus);
   }
@@ -126,6 +131,10 @@ class _RowPresenceState extends State<_RowPresence> with TickerProviderStateMixi
   @override
   void didUpdateWidget(_RowPresence old) {
     super.didUpdateWidget(old);
+    if (old.book != widget.book) {
+      old.book._built.remove(widget.key);
+      widget.book._built.add(widget.key!);
+    }
     if (old.present != widget.present) {
       _reportedGone = false;
       _settleTowards(widget.present);
@@ -160,6 +169,7 @@ class _RowPresenceState extends State<_RowPresence> with TickerProviderStateMixi
 
   @override
   void dispose() {
+    widget.book._built.remove(widget.key);
     _size.dispose();
     _alpha.dispose();
     super.dispose();
@@ -174,7 +184,8 @@ class _RowPresenceState extends State<_RowPresence> with TickerProviderStateMixi
       builder: (context, child) {
         final size = _size.value;
         final alpha = _alpha.value.clamp(0.0, 1.0);
-        final settled = size >= 1 && alpha >= 1;
+        // The springs stop within a hair of 1.
+        final settled = size >= 0.999 && alpha >= 0.999;
         // One tree shape throughout, so the row never remounts.
         return ClipRect(
           clipBehavior: settled ? Clip.none : Clip.hardEdge,

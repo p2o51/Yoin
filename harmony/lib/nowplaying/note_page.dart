@@ -6,6 +6,7 @@ import 'package:flutter/physics.dart';
 
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
+import '../ui/component/spring_placement.dart';
 import 'haptics.dart';
 import 'note_controller.dart';
 import 'note_empty_doodle.dart';
@@ -243,15 +244,21 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
         NoteDeletedRow() => _DeletedLine(onUndo: _notes.undo),
         NoteDraftRow(:final anchorMs) => _DraftLine(anchorMs: anchorMs),
       };
-      return _RowSlot(
-        key: ValueKey(r.key),
-        appear: appearing.contains(r.key),
-        leaving: _leaving.containsKey(r.key),
-        onGone: () {
-          if (!mounted) return;
-          setState(() => _leaving.remove(r.key));
-        },
-        child: KeyedSubtree(key: key, child: child),
+      // The outer key is the row's place in the list, which [_seat] reads; the row may still be travelling there.
+      return KeyedSubtree(
+        key: key,
+        child: SpringPlaced(
+          key: ValueKey(r.key),
+          child: _RowSlot(
+            appear: appearing.contains(r.key),
+            leaving: _leaving.containsKey(r.key),
+            onGone: () {
+              if (!mounted) return;
+              setState(() => _leaving.remove(r.key));
+            },
+            child: child,
+          ),
+        ),
       );
     }
 
@@ -303,22 +310,26 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
                       1,
                     ],
                   ).createShader(rect),
-                  child: NotificationListener<ScrollNotification>(
-                    onNotification: _onScroll,
-                    child: SingleChildScrollView(
-                      controller: _scroll,
-                      physics: const BouncingScrollPhysics(),
-                      dragStartBehavior: DragStartBehavior.down,
-                      padding: const EdgeInsets.fromLTRB(
-                        NowPlayingTokens.columnPadding,
-                        _N.pageTopPadding,
-                        NowPlayingTokens.columnPadding,
-                        _N.pageBottomPadding,
-                      ),
-                      child: Column(
-                        key: _content,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [for (var i = 0; i < rows.length; i++) row(i, rows[i])],
+                  // The other order: every note travels to its new place (Android animateItem).
+                  child: SpringPlacement(
+                    orderKey: _notes.sortMode,
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: _onScroll,
+                      child: SingleChildScrollView(
+                        controller: _scroll,
+                        physics: const BouncingScrollPhysics(),
+                        dragStartBehavior: DragStartBehavior.down,
+                        padding: const EdgeInsets.fromLTRB(
+                          NowPlayingTokens.columnPadding,
+                          _N.pageTopPadding,
+                          NowPlayingTokens.columnPadding,
+                          _N.pageBottomPadding,
+                        ),
+                        child: Column(
+                          key: _content,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [for (var i = 0; i < rows.length; i++) row(i, rows[i])],
+                        ),
                       ),
                     ),
                   ),
@@ -336,7 +347,7 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
 /// the height, effects spring for the alpha); a collapsing undo row closes to
 /// nothing and is then dropped ([onGone]).
 class _RowSlot extends StatefulWidget {
-  const _RowSlot({super.key, required this.appear, required this.leaving, required this.onGone, required this.child});
+  const _RowSlot({required this.appear, required this.leaving, required this.onGone, required this.child});
 
   final bool appear;
   final bool leaving;
@@ -404,6 +415,8 @@ class _RowSlotState extends State<_RowSlot> with TickerProviderStateMixin {
       animation: Listenable.merge([_size.animation, _fade.animation]),
       child: widget.child,
       builder: (context, child) => ClipRect(
+        // At rest nothing is cut (a date fading out hangs below its row).
+        clipBehavior: _size.value >= 0.999 ? Clip.none : Clip.hardEdge,
         child: Align(
           alignment: Alignment.topCenter,
           heightFactor: _size.value.clamp(0.0, 1.0),

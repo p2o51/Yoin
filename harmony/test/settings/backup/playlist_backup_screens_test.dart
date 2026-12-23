@@ -272,6 +272,135 @@ void main() {
     });
   });
 
+  group('restore motion', () {
+    const target = RestoreTarget(profileId: 'am', displayName: 'Apple Music', provider: MediaId.providerAppleMusic);
+
+    Future<void> pumpStep(WidgetTester tester, RestoreUiState state, {int songs = 3}) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: PlaylistRestoreSheetContent(
+              state: state,
+              backup: _backup(unexported: 0).copyWith(
+                content: PlaylistBackupContent(
+                  tracks: [
+                    for (var i = 0; i < songs; i++)
+                      BackupTrack(title: 'Song $i', artists: const ['Someone'], sourceTrackId: 'subsonic:t$i'),
+                  ],
+                ),
+              ),
+              targets: const [target],
+              onChooseTarget: (_) {},
+              onCheck: (_, _) {},
+              onChoose: (_, _) {},
+              onOpenSearch: (_, _) {},
+              onCreate: () {},
+              onCancel: () {},
+              onDone: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    ReviewRow row(int position, ReviewStatus status) =>
+        ReviewRow(position: position, status: status, candidates: const [], chosen: 0, checked: false);
+
+    void sized(WidgetTester tester) {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
+
+    testWidgets('should_springTheHeight_when_theStepChanges', (tester) async {
+      sized(tester);
+      double height() => tester.getSize(find.byType(PlaylistRestoreSheetContent)).height;
+      await pumpStep(tester, const RestoreMatching(target, 1, 3));
+      await tester.pumpAndSettle();
+      final small = height();
+      final review = RestoreReviewing(target, [for (var i = 0; i < 3; i++) row(i, ReviewStatus.notFound)]);
+      await pumpStep(tester, review);
+      expect(height(), closeTo(small, 0.5));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 48));
+      final growing = height();
+      await tester.pumpAndSettle();
+      final large = height();
+      expect(growing, inExclusiveRange(small, large));
+      await pumpStep(tester, const RestoreFailed(target));
+      expect(height(), closeTo(large, 0.5));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 48));
+      final shrinking = height();
+      expect(find.text('Create playlist'), findsOneWidget, reason: 'the review fades on top');
+      await tester.pumpAndSettle();
+      expect(shrinking, inExclusiveRange(height(), large));
+      expect(find.text('Create playlist'), findsNothing);
+    });
+
+    testWidgets('should_keepTheReviewsScroll_when_itFadesOut', (tester) async {
+      sized(tester);
+      await pumpStep(tester, RestoreReviewing(target, [for (var i = 0; i < 40; i++) row(i, ReviewStatus.notFound)]), songs: 40);
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView), const Offset(0, -900));
+      await tester.pumpAndSettle();
+      final scrolled = tester.state<ScrollableState>(find.byType(Scrollable)).position.pixels;
+      expect(scrolled, greaterThan(0));
+      await pumpStep(tester, const RestoreFailed(target), songs: 40);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.state<ScrollableState>(find.byType(Scrollable)).position.pixels, scrolled);
+    });
+
+    testWidgets('should_slideTheRowsThatStay_when_theFilterChanges', (tester) async {
+      sized(tester);
+      await pumpStep(
+        tester,
+        RestoreReviewing(target, [
+          row(0, ReviewStatus.notFound),
+          row(1, ReviewStatus.notFound),
+          row(2, ReviewStatus.uncertain),
+        ]),
+      );
+      await tester.pumpAndSettle();
+      final song = find.text('Song 2');
+      final state = tester.element(song);
+      final from = tester.getTopLeft(song).dy;
+      await tester.tap(find.text('To check 1'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 48));
+      final between = tester.getTopLeft(song).dy;
+      expect(identical(tester.element(song), state), isTrue, reason: 'the row keeps its State');
+      await tester.pumpAndSettle();
+      expect(between, inExclusiveRange(tester.getTopLeft(song).dy, from));
+    });
+
+    testWidgets('should_leaveAsItWas_when_theReviewIsCancelled', (tester) async {
+      await tester.runAsync(() => store.save(_backup()));
+      await pump(tester, PlaylistBackupScreen(backupId: 'b1', now: now));
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Home').last);
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Create playlist'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.text('Create playlist'), findsOneWidget);
+      expect(find.text('Restore to'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.text('Create playlist'), findsNothing);
+      // Put away: Restore starts afresh.
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+      expect(find.text('Restore to'), findsOneWidget);
+    });
+  });
+
   testWidgets('should_showTheCounts_when_theRestoreIsDone', (tester) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;

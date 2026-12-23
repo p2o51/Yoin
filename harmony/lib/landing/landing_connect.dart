@@ -15,6 +15,7 @@ import '../theme/tokens.dart';
 import '../ui/component/expressive/expressive_shapes.dart';
 import '../ui/component/expressive/expressive_surface_button.dart';
 import '../ui/component/expressive_text_field.dart';
+import '../ui/component/spring_cross_fade.dart';
 import '../ui/component/yoin_loading_indicator.dart';
 import 'landing_models.dart';
 import 'landing_motion.dart';
@@ -135,7 +136,8 @@ class _ServiceHeader extends StatelessWidget {
 }
 
 /// The step's main button in the service's colour; spins while busy, settles
-/// into "Connected" (its colours spring from accent to container).
+/// into "Connected" (its colours spring from accent to container, its faces
+/// cross-fade).
 class _ServiceCta extends StatefulWidget {
   const _ServiceCta({
     required this.service,
@@ -228,7 +230,16 @@ class _ServiceCtaState extends State<_ServiceCta> with TickerProviderStateMixin 
                 FocusManager.instance.primaryFocus?.unfocus();
                 widget.onTap();
               },
-              child: ExcludeSemantics(child: Center(child: face)),
+              child: ExcludeSemantics(
+                child: Center(
+                  child: SpringCrossFade(
+                    childKey: widget.done ? 'done' : (busy != null ? 'busy' : 'idle'),
+                    fit: StackFit.loose,
+                    alignment: Alignment.center,
+                    child: face,
+                  ),
+                ),
+              ),
             );
           },
         ),

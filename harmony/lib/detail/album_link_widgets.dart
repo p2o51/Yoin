@@ -17,6 +17,7 @@ import '../data/model/model.dart';
 import '../nowplaying/haptics.dart';
 import '../playback/local_ratings.dart';
 import '../shell/bar_suppression.dart';
+import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/cover_art.dart';
 import '../ui/component/yoin_dropdown_menu.dart';
@@ -71,19 +72,16 @@ class ScrapLinkHintCard extends StatefulWidget {
   State<ScrapLinkHintCard> createState() => _ScrapLinkHintCardState();
 }
 
-class _ScrapLinkHintCardState extends State<ScrapLinkHintCard> with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 240),
-    reverseDuration: const Duration(milliseconds: 200),
-  );
+class _ScrapLinkHintCardState extends State<ScrapLinkHintCard> with TickerProviderStateMixin {
+  late final SpringValue _size = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial);
+  late final SpringValue _alpha = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultEffects);
   bool? _answer;
 
   @override
   void initState() {
     super.initState();
-    _controller.addStatusListener(_onStatus);
-    _controller.forward();
+    _size.animation.addStatusListener(_onStatus);
+    _open(1);
   }
 
   @override
@@ -91,12 +89,20 @@ class _ScrapLinkHintCardState extends State<ScrapLinkHintCard> with SingleTicker
     super.didUpdateWidget(oldWidget);
     if (oldWidget.piece.hint.albumId != widget.piece.hint.albumId) {
       _answer = null;
-      _controller.forward(from: 0);
+      _size.snapTo(0);
+      _alpha.snapTo(0);
+      _open(1);
     }
   }
 
+  void _open(double target) {
+    _size.animateTo(target);
+    _alpha.animateTo(target);
+  }
+
+  // Folded away: the answer goes out.
   void _onStatus(AnimationStatus status) {
-    if (status == AnimationStatus.dismissed && _answer != null) {
+    if (status == AnimationStatus.completed && _answer != null && _size.value.abs() <= 0.001) {
       final linked = _answer!;
       final id = widget.piece.hint.albumId;
       if (linked) {
@@ -123,13 +129,13 @@ class _ScrapLinkHintCardState extends State<ScrapLinkHintCard> with SingleTicker
       }
       return;
     }
-    _controller.reverse();
+    _open(0);
   }
 
   @override
   void dispose() {
-    _controller.removeStatusListener(_onStatus);
-    _controller.dispose();
+    _size.dispose();
+    _alpha.dispose();
     super.dispose();
   }
 
@@ -226,15 +232,17 @@ class _ScrapLinkHintCardState extends State<ScrapLinkHintCard> with SingleTicker
       ),
     );
 
-    final body = reduce
-        ? card
-        : SizeTransition(
-            sizeFactor: CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
-            // axisAlignment, not alignment: the HarmonyOS toolchain (Flutter 3.41-ohos) has no `alignment` yet.
-            axisAlignment: -1.0,
-            child: FadeTransition(opacity: _controller, child: card),
-          );
-    return Align(alignment: Alignment.topCenter, child: body);
+    return AnimatedBuilder(
+      animation: Listenable.merge([_size.animation, _alpha.animation]),
+      child: card,
+      builder: (context, child) => ClipRect(
+        child: Align(
+          alignment: Alignment.topCenter,
+          heightFactor: reduce ? 1 : _size.value.clamp(0.0, 1.0),
+          child: Opacity(opacity: reduce ? 1 : _alpha.value.clamp(0.0, 1.0), child: child),
+        ),
+      ),
+    );
   }
 }
 
