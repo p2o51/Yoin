@@ -651,8 +651,11 @@ class AppleMusicMedia3Player(
             for (i in (fromIndex until toIndex).reversed()) {
                 val queueId = order.upcomingQueueIds.getOrNull(i - order.currentIndex - 1) ?: continue
                 controller.removeQueueItemWithId(queueId)
-                val removed = catalogId(order.entries[i].second)
-                remaining.indexOfFirst { catalogId(it) == removed }.takeIf { it >= 0 }?.let(remaining::removeAt)
+                val removed = order.entries[i].second
+                // The very item first: the same song may be queued twice.
+                val at = remaining.indexOfFirst { it === removed }.takeIf { it >= 0 }
+                    ?: remaining.indexOfFirst { catalogId(it) == catalogId(removed) }
+                if (at >= 0) remaining.removeAt(at)
             }
             requestedItems = remaining
         }

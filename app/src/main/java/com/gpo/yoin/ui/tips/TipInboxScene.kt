@@ -38,7 +38,7 @@ import com.gpo.yoin.ui.inbox.InboxRowUi
 import com.gpo.yoin.ui.inbox.InboxSheetMode
 import com.gpo.yoin.ui.inbox.InboxSheetState
 import com.gpo.yoin.ui.inbox.InboxUiState
-import com.gpo.yoin.ui.inbox.rememberInboxSwipeStates
+import com.gpo.yoin.ui.component.rememberSwipePillStates
 import com.gpo.yoin.ui.library.LibraryContent
 import com.gpo.yoin.ui.library.LibraryInboxChip
 import com.gpo.yoin.ui.library.LibraryInboxSlot
@@ -73,7 +73,7 @@ internal fun InboxDemo(playing: Boolean) {
     var rows by remember { mutableStateOf(start) }
     var sheet by remember { mutableStateOf<InboxSheetState?>(null) }
     var expanded by remember { mutableStateOf<String?>(null) }
-    val swipes = rememberInboxSwipeStates()
+    val swipes = rememberSwipePillStates()
     val scope = rememberCoroutineScope()
     val slide = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
     val fold = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
