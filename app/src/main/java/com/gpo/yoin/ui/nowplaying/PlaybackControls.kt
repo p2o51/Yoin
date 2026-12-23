@@ -447,6 +447,10 @@ internal fun PlaybackControls(
 
                 }
                 val inkHost = LocalFocusInkHost.current
+                // Both times are one row over the room: they keep one colour.
+                val timesSpot = rememberInkSpot()
+                val timesInk = rememberRestingInk(timesSpot, MaterialTheme.colorScheme.onSurfaceVariant)
+                val restingInk = LocalRestingInk.current
                 val progressRow: @Composable () -> Unit = {
                     Box(
                         modifier = Modifier
@@ -465,6 +469,7 @@ internal fun PlaybackControls(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .then(if (labelsInline) Modifier.inkSpot(timesSpot, restingInk) else Modifier)
                                     // Short focus: the row shrinks to the progress bar's own height.
                                     .height(lerp(controlSize, ShortFocusProgressRowHeight, prevToTopRow)),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -477,6 +482,7 @@ internal fun PlaybackControls(
                                 if (labelsInline) {
                                     PlaybackTimeLabel(
                                         text = formatTrackDurationMs(positionMs),
+                                        ink = timesInk,
                                         modifier = Modifier
                                             // minWidth (not fixed width): fontScale>1 grows
                                             // instead of clipping; tabular figures keep the
@@ -520,6 +526,7 @@ internal fun PlaybackControls(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     PlaybackTimeLabel(
                                         text = "-${formatTrackDurationMs((durationMs - positionMs).coerceAtLeast(0L))}",
+                                        ink = timesInk,
                                         modifier = Modifier
                                             .defaultMinSize(minWidth = 52.dp)
                                             .offset(y = 6.dp),
@@ -531,12 +538,14 @@ internal fun PlaybackControls(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .inkSpot(timesSpot, restingInk)
                                         .padding(start = (controlSize + 8.dp) * (1f - prevToTopRow)),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    PlaybackTimeLabel(text = formatTrackDurationMs(positionMs))
+                                    PlaybackTimeLabel(text = formatTrackDurationMs(positionMs), ink = timesInk)
                                     PlaybackTimeLabel(
                                         text = "-${formatTrackDurationMs((durationMs - positionMs).coerceAtLeast(0L))}",
+                                        ink = timesInk,
                                         textAlign = androidx.compose.ui.text.style.TextAlign.End,
                                     )
                                 }
@@ -581,13 +590,14 @@ internal fun PlaybackControls(
 @Composable
 private fun PlaybackTimeLabel(
     text: String,
+    ink: Color,
     modifier: Modifier = Modifier,
     textAlign: androidx.compose.ui.text.style.TextAlign = androidx.compose.ui.text.style.TextAlign.Start,
 ) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge.withTabularFigures(),
-        color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true),
+        color = rememberFocusTextColor(ink, dim = true),
         textAlign = textAlign,
         maxLines = 1,
         softWrap = false,

@@ -638,6 +638,14 @@ fun NowPlayingScreen(
         if (bandLine >= 0) transportSignal.lyricLineChanged()
     }
 
+    val restingInk = rememberRestingInkHost(
+        coverField = LocalCoverField.current,
+        // (an older focus field is a room of its own; over Focus's pool the texts take the pool's ink)
+        resting = {
+            focusInkHost.poolActive || (stageProgress?.immersive ?: if (latestStageMode == NowPlayingStageMode.Immersive) 1f else 0f) < 0.5f
+        },
+    )
+
     ReportMotionPressure(
         tag = "now-playing",
         isHighPressure = uiState is NowPlayingUiState.Playing &&
@@ -650,6 +658,7 @@ fun NowPlayingScreen(
         LocalNowPlayingTransportSignal provides transportSignal,
         // [focusInk] off: the layouts get no host, so none makes the stage eligible and it stays out.
         LocalFocusInkHost provides focusInkHost.takeIf { focusInk },
+        LocalRestingInk provides restingInk,
         LocalNoteDeletion provides noteDeletion,
         LocalNoteMenuSave provides glowSaveNote,
         LocalNoteChecklistToggle provides onToggleNoteChecklist,
@@ -657,6 +666,7 @@ fun NowPlayingScreen(
         Box(
             modifier = modifier
                 .fillMaxSize()
+                .restingInkBox(restingInk)
                 .nowPlayingAuroraBackground(
                     background = background,
                     darkTop = scheme.surfaceContainer,
@@ -3430,6 +3440,7 @@ private fun TwoColumnPlayingContent(
             noteDraft = noteDraft,
             noteWriting = noteBar.open,
             lyricsFocus = focusNow,
+            lyricsOverRoom = true,
             // YOI-65 (Rebecca, build 43): in Focus the list under the ink is hidden; a pull-down over it
             // scrolled it to its top and turned following off, so the lyrics were stuck after Focus.
             lyricsScrollEnabled = !inFocus,
@@ -4645,15 +4656,19 @@ private fun WideTitleBlock(
     artistRoute: NowPlayingRouteInteraction?,
     modifier: Modifier = Modifier,
 ) {
+    val artistSpot = rememberInkSpot()
+    val restingInk = LocalRestingInk.current
+    val artistInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurfaceVariant)
+    val titleInk = rememberRestingTitle(artistSpot, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant)
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // A long artist scrolls rather than ending in "…" (YOI-71); hugs its text so the tags follow it.
             MarqueeText(
                 text = state.artist,
                 style = MaterialTheme.typography.titleMedium,
-                color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true),
+                color = rememberFocusTextColor(artistInk, dim = true),
                 running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
-                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute).width(IntrinsicSize.Max),
+                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute).width(IntrinsicSize.Max).inkSpot(artistSpot, restingInk),
             )
             NowPlayingFormatTags(state)
         }
@@ -4671,7 +4686,7 @@ private fun WideTitleBlock(
                 Text(
                     text = state.songTitle,
                     style = MaterialTheme.typography.headlineMedium,
-                    color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurface, dim = false),
+                    color = rememberFocusTextColor(titleInk, dim = false),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = titleModifier,
@@ -4682,7 +4697,7 @@ private fun WideTitleBlock(
                 text = state.songTitle,
                 explicit = state.isExplicit,
                 style = MaterialTheme.typography.headlineMedium,
-                color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurface, dim = false),
+                color = rememberFocusTextColor(titleInk, dim = false),
                 stretchScale = 1f,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -4708,6 +4723,10 @@ private fun DenseTitleBlock(
     titleScale: Float = 1f,
     second: Float = 0f,
 ) {
+    val artistSpot = rememberInkSpot()
+    val restingInk = LocalRestingInk.current
+    val artistInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurfaceVariant)
+    val titleInk = rememberRestingTitle(artistSpot, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant)
     val density = LocalDensity.current
     val titleHeight = MaterialTheme.typography.titleLarge.setLineDp(density)
     val artistHeight = MaterialTheme.typography.labelLarge.setLineDp(density) * (1f + second)
@@ -4716,7 +4735,7 @@ private fun DenseTitleBlock(
             text = state.songTitle,
             explicit = state.isExplicit,
             style = MaterialTheme.typography.titleLarge,
-            color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurface, dim = false),
+            color = rememberFocusTextColor(titleInk, dim = false),
             stretchScale = 1f,
             modifier = Modifier
                 .offset(y = artistHeight * titleLast)
@@ -4725,7 +4744,7 @@ private fun DenseTitleBlock(
         )
         // (the artist doesn't cross the title: gone by half way, it comes up over it)
         val artistStyle = MaterialTheme.typography.labelLarge
-        val artistColor = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true)
+        val artistColor = rememberFocusTextColor(artistInk, dim = true)
         FocusArtistLines(
             artist = state.artist,
             style = artistStyle,
@@ -4745,7 +4764,8 @@ private fun DenseTitleBlock(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .routeTap(artistRoute)
-                        .width(IntrinsicSize.Max),
+                        .width(IntrinsicSize.Max)
+                        .inkSpot(artistSpot, restingInk),
                 )
                 NowPlayingFormatTags(state)
             }
@@ -4761,12 +4781,16 @@ private fun HingeTitleBlock(
     artistRoute: NowPlayingRouteInteraction?,
     modifier: Modifier = Modifier,
 ) {
+    val artistSpot = rememberInkSpot()
+    val restingInk = LocalRestingInk.current
+    val artistInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurfaceVariant)
+    val titleInk = rememberRestingTitle(artistSpot, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant)
     Column(modifier = modifier) {
         NowPlayingMarqueeTitle(
             text = state.songTitle,
             explicit = state.isExplicit,
             style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = titleInk,
             stretchScale = 1f,
             modifier = Modifier
                 .fillMaxWidth()
@@ -4778,9 +4802,9 @@ private fun HingeTitleBlock(
             MarqueeText(
                 text = state.artist,
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = artistInk,
                 running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
-                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute).width(IntrinsicSize.Max),
+                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute).width(IntrinsicSize.Max).inkSpot(artistSpot, restingInk),
             )
             NowPlayingFormatTags(state)
         }
@@ -5839,6 +5863,8 @@ private fun ExpandedDetailPage(
     lyricsEndOverflow: Dp = 0.dp,
     // Two-column focus (0..1, draw phase): the lyrics print as halftone.
     lyricsFocus: () -> Float = { 0f },
+    // The two-column page, at rest beside the cover (LyricsFullscreenPane.overRestingRoom).
+    lyricsOverRoom: Boolean = false,
     // The About list's room past its last paragraph: the single column's Ask bar rides over the
     // page; the two-column page ends above its own action row.
     aboutBottomPadding: Dp = 96.dp,
@@ -5877,6 +5903,7 @@ private fun ExpandedDetailPage(
             onSeekToMs = onSeekToMs,
             endOverflow = lyricsEndOverflow,
             focus = lyricsFocus,
+            overRestingRoom = lyricsOverRoom,
             scrollEnabled = lyricsScrollEnabled,
             modifier = modifier,
         )
@@ -6143,8 +6170,12 @@ internal fun CompactBottomHero(
             val artistStyle = MaterialTheme.typography.titleMedium.copy(
                 fontSize = MaterialTheme.typography.titleMedium.fontSize * 0.9f,
             )
-            val artistColor = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true)
-            val titleColor = rememberFocusTextColor(MaterialTheme.colorScheme.onSurface, dim = false)
+            val artistSpot = rememberInkSpot()
+            val restingInk = LocalRestingInk.current
+            val artistInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurfaceVariant)
+            val titleInk = rememberRestingTitle(artistSpot, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant)
+            val artistColor = rememberFocusTextColor(artistInk, dim = true)
+            val titleColor = rememberFocusTextColor(titleInk, dim = false)
             val artistMarquee = LocalMotionProfile.current != MotionProfile.AdaptiveReduced
             val artistText: @Composable (Modifier) -> Unit = { textModifier ->
                 // A long artist scrolls rather than ending in "…" (YOI-71); it hugs its text, so the
@@ -6156,6 +6187,7 @@ internal fun CompactBottomHero(
                     running = artistMarquee,
                     modifier = textModifier
                         .width(IntrinsicSize.Max)
+                        .inkSpot(artistSpot, restingInk)
                         .graphicsLayer {
                             scaleX = artistStretchScale
                             transformOrigin = TransformOrigin(0f, 0.5f)

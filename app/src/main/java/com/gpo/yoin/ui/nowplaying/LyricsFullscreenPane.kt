@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -131,78 +132,86 @@ fun LyricsFullscreenPane(
     focus: () -> Float = { 0f },
     // YOI-65: false while the list is hidden under Focus's ink (no drag may scroll it).
     scrollEnabled: Boolean = true,
+    // The two-column player's lyrics, at rest beside the cover: in a pale room the lines take an ink that reads
+    // there (RestingInk.kt).
+    overRestingRoom: Boolean = false,
 ) {
     val followsPlayhead = autoScrollEnabled && !selecting
     val liveTrackKey by rememberUpdatedState(trackKey)
-    LyricsTrackTransition(
-        trackKey = trackKey,
-        data = FullscreenLyricsFrame(
-            trackKey, lyrics, loading, showTranslation, songTitle, artist, upNext, durationMs, followsPlayhead,
-        ),
-        queueIndex = queueIndex,
-        positionMs = positionMs,
-        // Rows carry their own inset so a selected line's container can reach
-        // past the text into the page margin; the pane escapes that much of the
-        // caller's padding, so the text itself stays on the page's edge line.
-        modifier = modifier.ignoreParentHorizontalPadding(
-            start = { LyricsRowInset },
-            end = { LyricsRowInset + endOverflow },
-        ),
-        continuesInto = { from, fromPositionMs, toKey -> from.handedOverTo(toKey, fromPositionMs) },
-    ) { frame, songPositionMs ->
-        // Loading → lyrics arriving: the lines rise into place (a short
-        // continuation of the song-change drift) while the spinner dissolves.
-        // Each side keeps its own snapshot; keyed on emptiness only, so a
-        // translation or lyrics swap on a loaded song stays in place. A list
-        // with a title card runs that arrival itself, under the card, so the
-        // card never moves (YOI-48): one side, always.
-        AnimatedContent(
-            targetState = frame,
-            // In-place swap: the outgoing list already shows exactly what the
-            // incoming one opens with. Drawn together on the swap frame, every
-            // half-transparent line doubled up (a one-frame darkening), so the
-            // outgoing side steps out at once. The live side only reads the key.
-            modifier = Modifier.graphicsLayer {
-                alpha = if (frame.trackKey != liveTrackKey && frame.handedOverTo(liveTrackKey, songPositionMs())) {
-                    0f
-                } else {
-                    1f
-                }
-            },
-            contentKey = { it.songTitle == null && it.lyrics.isEmpty() },
-            transitionSpec = {
-                (
-                    YoinMotion.slideInVertically(role = YoinMotionRole.Expressive) { it / 12 } +
-                        YoinMotion.fadeIn(role = YoinMotionRole.Standard)
-                    ) togetherWith YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-            },
-            label = "lyricsLoaded",
-        ) { shown ->
-            LyricsFullscreenList(
-                trackKey = shown.trackKey,
-                lyrics = shown.lyrics,
-                positionMs = songPositionMs,
-                loading = shown.loading,
-                showTranslation = shown.showTranslation,
-                autoScrollEnabled = followsPlayhead,
-                recenterRequestKey = recenterRequestKey,
-                // Browsing for lines in select mode isn't "stop following":
-                // leaving the mode glides back to the playhead.
-                onUserScroll = if (selecting) ({}) else onUserScroll,
-                onSeekToMs = onSeekToMs,
-                viewportGrowthPx = viewportGrowthPx,
-                viewportGrowthAbovePx = viewportGrowthAbovePx,
-                songTitle = shown.songTitle,
-                artist = shown.artist,
-                upNext = shown.upNext,
-                durationMs = shown.durationMs,
-                selecting = selecting,
-                selectedLines = selectedLines,
-                onToggleLine = onToggleLine,
-                endOverflow = endOverflow,
-                halftoneFocus = focus,
-                scrollEnabled = scrollEnabled,
-            )
+    val listSpot = rememberInkSpot()
+    val restingInk = LocalRestingInk.current.takeIf { overRestingRoom }
+    val lyricRoom = rememberLyricRoom(listSpot, MaterialTheme.colorScheme.onSurfaceVariant).takeIf { restingInk != null }
+    CompositionLocalProvider(LocalLyricRoom provides lyricRoom) {
+        LyricsTrackTransition(
+            trackKey = trackKey,
+            data = FullscreenLyricsFrame(
+                trackKey, lyrics, loading, showTranslation, songTitle, artist, upNext, durationMs, followsPlayhead,
+            ),
+            queueIndex = queueIndex,
+            positionMs = positionMs,
+            // Rows carry their own inset so a selected line's container can reach
+            // past the text into the page margin; the pane escapes that much of the
+            // caller's padding, so the text itself stays on the page's edge line.
+            modifier = modifier.ignoreParentHorizontalPadding(
+                start = { LyricsRowInset },
+                end = { LyricsRowInset + endOverflow },
+            ).inkSpot(listSpot, restingInk),
+            continuesInto = { from, fromPositionMs, toKey -> from.handedOverTo(toKey, fromPositionMs) },
+        ) { frame, songPositionMs ->
+            // Loading → lyrics arriving: the lines rise into place (a short
+            // continuation of the song-change drift) while the spinner dissolves.
+            // Each side keeps its own snapshot; keyed on emptiness only, so a
+            // translation or lyrics swap on a loaded song stays in place. A list
+            // with a title card runs that arrival itself, under the card, so the
+            // card never moves (YOI-48): one side, always.
+            AnimatedContent(
+                targetState = frame,
+                // In-place swap: the outgoing list already shows exactly what the
+                // incoming one opens with. Drawn together on the swap frame, every
+                // half-transparent line doubled up (a one-frame darkening), so the
+                // outgoing side steps out at once. The live side only reads the key.
+                modifier = Modifier.graphicsLayer {
+                    alpha = if (frame.trackKey != liveTrackKey && frame.handedOverTo(liveTrackKey, songPositionMs())) {
+                        0f
+                    } else {
+                        1f
+                    }
+                },
+                contentKey = { it.songTitle == null && it.lyrics.isEmpty() },
+                transitionSpec = {
+                    (
+                        YoinMotion.slideInVertically(role = YoinMotionRole.Expressive) { it / 12 } +
+                            YoinMotion.fadeIn(role = YoinMotionRole.Standard)
+                        ) togetherWith YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                },
+                label = "lyricsLoaded",
+            ) { shown ->
+                LyricsFullscreenList(
+                    trackKey = shown.trackKey,
+                    lyrics = shown.lyrics,
+                    positionMs = songPositionMs,
+                    loading = shown.loading,
+                    showTranslation = shown.showTranslation,
+                    autoScrollEnabled = followsPlayhead,
+                    recenterRequestKey = recenterRequestKey,
+                    // Browsing for lines in select mode isn't "stop following":
+                    // leaving the mode glides back to the playhead.
+                    onUserScroll = if (selecting) ({}) else onUserScroll,
+                    onSeekToMs = onSeekToMs,
+                    viewportGrowthPx = viewportGrowthPx,
+                    viewportGrowthAbovePx = viewportGrowthAbovePx,
+                    songTitle = shown.songTitle,
+                    artist = shown.artist,
+                    upNext = shown.upNext,
+                    durationMs = shown.durationMs,
+                    selecting = selecting,
+                    selectedLines = selectedLines,
+                    onToggleLine = onToggleLine,
+                    endOverflow = endOverflow,
+                    halftoneFocus = focus,
+                    scrollEnabled = scrollEnabled,
+                )
+            }
         }
     }
 }
@@ -1164,11 +1173,26 @@ private fun LyricRow(
         }
     }
     val emphasized = isActive || selected
+    // Gentle distance falloff (same idea as the compact window, lighter so
+    // the full view stays readable ahead): the eye lands on the active line
+    // and the page thins out around it.
+    val fade = when {
+        titleCard -> TitleCardAlpha
+        emphasized -> 1f
+        selectMode -> if (selectRole == LyricSelectionRole.Outside) OutsideLineAlpha else SelectModeLineAlpha
+        distance <= 1 -> 0.62f
+        distance == 2 -> 0.5f
+        else -> 0.4f
+    }
+    // In a pale room the line keeps its place in that fade, in an ink that reads there.
+    val spot = rememberInkSpot()
+    val faded = rememberFadedLine(spot, MaterialTheme.colorScheme.onSurfaceVariant, fade)
+    val current = rememberCurrentLine(spot, MaterialTheme.colorScheme.primary)
     val textColor by animateColorAsState(
         targetValue = when {
             selected -> MaterialTheme.colorScheme.onPrimaryContainer
-            isActive || playingInSelectMode -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.onSurfaceVariant
+            isActive || playingInSelectMode -> current
+            else -> faded?.color ?: MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = YoinMotion.effectsSpring(),
         label = "lyricColor",
@@ -1193,18 +1217,8 @@ private fun LyricRow(
         animationSpec = YoinMotion.fastSpatialSpec(role = YoinMotionRole.Standard),
         label = "lyricSelectionBottomCorner",
     )
-    // Gentle distance falloff (same idea as the compact window, lighter so
-    // the full view stays readable ahead): the eye lands on the active line
-    // and the page thins out around it.
     val alpha by animateFloatAsState(
-        targetValue = when {
-            titleCard -> TitleCardAlpha
-            emphasized -> 1f
-            selectMode -> if (selectRole == LyricSelectionRole.Outside) OutsideLineAlpha else SelectModeLineAlpha
-            distance <= 1 -> 0.62f
-            distance == 2 -> 0.5f
-            else -> 0.4f
-        },
+        targetValue = if (emphasized || playingInSelectMode) fade else faded?.alpha ?: fade,
         animationSpec = YoinMotion.effectsSpring(),
         label = "lyricAlpha",
     )
@@ -1277,6 +1291,7 @@ private fun LyricRow(
                 fontWeight = FontWeight.Medium,
             )
         }
+        val inkPlace = Modifier.inkSpot(spot, LocalRestingInk.current.takeIf { LocalLyricRoom.current != null })
         if (lastLineStretch != null) {
             // Held last line (I-2): the whole line widens at draw time on the
             // slow spatial spring and lets go on the default one — no relayout,
@@ -1286,12 +1301,14 @@ private fun LyricRow(
                 style = lineStyle,
                 color = textColor,
                 stretch = lastLineStretch,
+                modifier = inkPlace,
             )
         } else {
             Text(
                 text = text,
                 style = lineStyle,
                 color = textColor,
+                modifier = inkPlace,
             )
         }
         // Translation (or the artist, on the title card). The row's height

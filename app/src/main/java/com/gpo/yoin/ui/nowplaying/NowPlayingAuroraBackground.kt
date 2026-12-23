@@ -1092,7 +1092,7 @@ fun Modifier.nowPlayingAuroraBackground(
 }
 
 /** The rest wash's three colours, lifted toward the page (k1, k2, k3 in the lab). */
-private data class WashColors(val k1: Color, val k2: Color, val k3: Color, val aura: Color)
+internal data class WashColors(val k1: Color, val k2: Color, val k3: Color, val aura: Color)
 
 /**
  * Focus's colour journey as drawn: eases toward the playhead's progress
@@ -1122,7 +1122,7 @@ private const val JourneyEaseMs = 1_200f
 /** Longer than this between frames (focus left and re-entered): take the playhead as is. */
 private const val JourneySnapGapMs = 500f
 
-private fun restWashColors(field: CoverField?, dark: Boolean, fallback: List<Color>, aura: Color): WashColors {
+internal fun restWashColors(field: CoverField?, dark: Boolean, fallback: List<Color>, aura: Color): WashColors {
     val (a, b, c) = if (field != null) {
         Triple(Color(field.palette[0]), Color(field.palette[1]), Color(field.palette[2]))
     } else {
@@ -1219,6 +1219,28 @@ private fun DrawScope.drawRestWash(
     drawSoftDisk(RoomAmbient.AuraStops, colors.aura, a, center, RoomAmbient.Aura.outerRadius * k * fit)
 }
 
+/** One of the rest wash's points: its place and reach (shares of the window's width / height; of its WIDTH), and whose colour (k1, k2, k3). */
+internal class CoverPoint(val color: Int, val x: Float, val y: Float, val reach: Float)
+
+/** The rest wash's points, in the order they are laid ([RestingRoom] reads the same ones). */
+internal val CoverPoints = listOf(
+    CoverPoint(color = 0, x = 0.12f, y = 0.06f, reach = 0.85f),
+    CoverPoint(color = 2, x = 0.86f, y = 0.10f, reach = 0.70f),
+    CoverPoint(color = 1, x = 0.52f, y = 0.30f, reach = 0.75f),
+    CoverPoint(color = 0, x = 0.95f, y = 0.42f, reach = 0.50f),
+)
+
+internal const val CoverPointAlphaDark = 0.42f
+private const val CoverPointKnee = 0.6f
+private const val CoverPointKneeAlpha = 0.4f
+
+/** A point's strength (of its alpha) at [d] of its reach from its centre. */
+internal fun coverPointAlpha(d: Float): Float = when {
+    d >= 1f -> 0f
+    d <= CoverPointKnee -> 1f - (1f - CoverPointKneeAlpha) * d / CoverPointKnee
+    else -> CoverPointKneeAlpha * (1f - d) / (1f - CoverPointKnee)
+}
+
 /** Android's rest wash: four soft, static points of the cover's lifted colours. */
 private fun DrawScope.drawCoverPoints(
     colors: WashColors,
@@ -1230,14 +1252,14 @@ private fun DrawScope.drawCoverPoints(
 ) {
     val w = size.width
     val h = size.height
-    val a = (if (dark) 0.42f else 0.34f) * alpha.coerceIn(0f, 1f)
+    val a = (if (dark) CoverPointAlphaDark else 0.34f) * alpha.coerceIn(0f, 1f)
     fun point(color: Color, x: Float, y: Float, r: Float) {
         val center = Offset(x * w + dx, y * h + dy)
         val radius = r * w
         drawCircle(
             brush = Brush.radialGradient(
                 0f to color.copy(alpha = a),
-                0.6f to color.copy(alpha = a * 0.4f),
+                CoverPointKnee to color.copy(alpha = a * CoverPointKneeAlpha),
                 1f to color.copy(alpha = 0f),
                 center = center,
                 radius = radius,
@@ -1247,10 +1269,14 @@ private fun DrawScope.drawCoverPoints(
             blendMode = blend,
         )
     }
-    point(colors.k1, 0.12f, 0.06f, 0.85f)
-    point(colors.k3, 0.86f, 0.10f, 0.70f)
-    point(colors.k2, 0.52f, 0.30f, 0.75f)
-    point(colors.k1, 0.95f, 0.42f, 0.50f)
+    for (p in CoverPoints) {
+        val color = when (p.color) {
+            0 -> colors.k1
+            1 -> colors.k2
+            else -> colors.k3
+        }
+        point(color, p.x, p.y, p.reach)
+    }
 }
 
 /**
