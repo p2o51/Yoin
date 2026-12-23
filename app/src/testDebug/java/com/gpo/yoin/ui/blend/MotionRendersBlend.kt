@@ -289,6 +289,18 @@ class MotionRendersBlend {
         Shots("memories-open").untilStill()
     }
 
+    /** Under a status bar, the fill runs up behind it; then folded. */
+    @Test
+    @Config(qualifiers = "zh-rCN-w400dp-h720dp-notnight-mdpi")
+    fun memoriesUnderTheStatusBar() {
+        val hands = showDecember(topInset = 40)
+        hands.tapDeck(0)
+        val shots = Shots("memories-inset")
+        shots.next(count = 40)
+        rule.runOnUiThread { checkNotNull(back).onBackPressedDispatcher.onBackPressed() }
+        shots.untilStill()
+    }
+
     /** December opened at its last card, pulled up past the arm point and let go moving up. */
     @Test
     @Config(qualifiers = "zh-rCN-w400dp-h720dp-notnight-mdpi")
@@ -386,12 +398,12 @@ class MotionRendersBlend {
 
     private var back: OnBackPressedDispatcherOwner? = null
 
-    private fun showDecember(width: Int = 400, height: Int = 720): MemoryDecksHands {
+    private fun showDecember(width: Int = 400, height: Int = 720, topInset: Int = 0): MemoryDecksHands {
         val deck = MemoryCardSamples.deck(null, null)
         val hands = MemoryDecksHands()
         show(width, height) {
             back = LocalOnBackPressedDispatcherOwner.current
-            MemoryDecksPage(deck, onBack = {}, onOpenCard = {}, hands = hands)
+            MemoryDecksPage(deck, onBack = {}, onOpenCard = {}, hands = hands, topInset = topInset.dp)
         }
         return hands
     }

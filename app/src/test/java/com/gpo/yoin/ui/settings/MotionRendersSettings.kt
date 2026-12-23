@@ -156,11 +156,17 @@ class MotionRendersSettings {
     }
 
     /** The only account that did not sync starts to: its group goes whole, and it opens among the synced ones. */
-    @Test fun cloudStartSyncing() {
-        val before = CloudSyncSamples.proto(Now)
-        var state by mutableStateOf(before)
+    @Test fun cloudStartSyncing() = notSyncing("cloud-start-syncing", comes = false)
+
+    /** The other way round: the group opens. */
+    @Test fun cloudStopSyncing() = notSyncing("cloud-stop-syncing", comes = true)
+
+    private fun notSyncing(name: String, comes: Boolean) {
+        val with = CloudSyncSamples.proto(Now)
+        val without = with.copy(accounts = with.accounts.map { it.copy(status = SyncAccountStatus.Syncing) })
+        var state by mutableStateOf(if (comes) without else with)
         spot(
-            "cloud-start-syncing",
+            name,
             {
                 CloudSyncOnContent(
                     state = state,
@@ -175,7 +181,9 @@ class MotionRendersSettings {
                 )
             },
             before = { rule.onNodeWithText("Turn off on this device").performScrollTo() },
-        ) { state = before.copy(accounts = before.accounts.map { it.copy(status = SyncAccountStatus.Syncing) }) }
+            // Every frame: the label's words are only there for a few.
+            stepMs = 16L,
+        ) { state = if (comes) with else without }
     }
 
     @Test fun aiTier() {
@@ -188,6 +196,13 @@ class MotionRendersSettings {
         val state = mutableStateOf(AiSettingsState(AiProviderPrefs(provider = AiProvider.Gemini, tier = AiTier.Good), geminiKey = "AIza-sample", targetLanguage = "English"))
         val actions = AiSettingsStateActions(state)
         spot("ai-provider", { AiPage(state.value, actions) }) { actions.setProvider(AiProvider.Qwen) }
+    }
+
+    /** Back to a service with two tiers: the choice opens again. */
+    @Test fun aiProviderBack() {
+        val state = mutableStateOf(AiSettingsState(AiProviderPrefs(provider = AiProvider.Qwen, tier = AiTier.Good), geminiKey = "AIza-sample", targetLanguage = "English"))
+        val actions = AiSettingsStateActions(state)
+        spot("ai-provider-back", { AiPage(state.value, actions) }) { actions.setProvider(AiProvider.Gemini) }
     }
 
     @Test fun regionPicked() {
