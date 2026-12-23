@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -69,10 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
 import com.gpo.yoin.R
-import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.SeamTop
-import com.gpo.yoin.ui.component.SwipePill
-import com.gpo.yoin.ui.component.SwipePillAction
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.ui.component.seamDissolve
@@ -91,10 +89,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** The words under a piece start this far below its square; the pill's own inset past the lane's edge. */
+/** The words under a piece start this far below its square. */
 internal val WordsGap = 12.dp
-private val PillInset = 8.dp
-private val PillWordsOver = 20.dp
 
 /** What a piece of the wall does (its pull, its tap, TalkBack's actions). */
 internal class InboxPieceActions(
@@ -200,6 +196,8 @@ internal fun InboxWallPiece(
                     }
                 },
                 onDragStarted = {
+                    // Known before the first pixel: the line is a share of it.
+                    node.swipe.widthPx = node.k.value.coerceAtLeast(1f)
                     stage.wall.pulled = node
                     launch { node.lift.animateTo(1f, springs.quick) }
                 },
@@ -367,60 +365,6 @@ private fun InboxPieceWords(
 /** A large piece's words are titleLarge's size to the small ones' titleSmall. */
 internal fun wordsScale(big: Float): Float = 1f + big * (22f / 14f - 1f)
 
-/**
- * The pill a pull opens in the room the piece leaves, the app's own ([SwipePill], as the queue's): from the far edge
- * of the lane to the piece. It stays a moment after the piece has gone, says what was done, and folds.
- */
-@Composable
-internal fun InboxPill(node: InboxWallNode, lane: Dp, words: Dp) {
-    val scheme = MaterialTheme.colorScheme
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val toStart = SwipePillAction(
-        icon = YoinSymbols.LibraryAdd,
-        armedIcon = YoinSymbols.LibraryAdded,
-        label = stringResource(R.string.inbox_add_to_library),
-        doneLabel = stringResource(R.string.inbox_added_to_library),
-        container = scheme.secondaryContainer,
-        onContainer = scheme.onSecondaryContainer,
-        armedContainer = scheme.primary,
-        onArmedContainer = scheme.onPrimary,
-        onCommit = {},
-    )
-    val toEnd = SwipePillAction(
-        icon = YoinSymbols.Folder,
-        armedIcon = YoinSymbols.Check,
-        label = stringResource(R.string.inbox_archive),
-        doneLabel = stringResource(R.string.inbox_archived),
-        container = scheme.tertiaryContainer,
-        onContainer = scheme.onTertiaryContainer,
-        armedContainer = scheme.tertiary,
-        onArmedContainer = scheme.onTertiary,
-        onCommit = {},
-    )
-    Box(
-        Modifier
-            .layout { measurable, _ ->
-                val side = node.k.value
-                // The side the piece leaves open: a pull to the start opens the end's lane.
-                val opensRight = (node.swipe.offset.value < 0f) != rtl
-                val placeable = measurable.measure(
-                    Constraints.fixed((side + lane.toPx()).roundToInt(), (side + words.toPx()).roundToInt()),
-                )
-                node.swipe.widthPx = side.coerceAtLeast(1f)
-                layout(0, 0) {
-                    placeable.place(
-                        (node.x.value - if (opensRight) 0f else lane.toPx()).roundToInt(),
-                        node.y.value.roundToInt(),
-                    )
-                }
-            },
-    ) {
-        val reach = lane - PillInset
-        SwipePill(node.swipe, toStart, toStart = true, reach = reach, wordsOver = PillWordsOver, modifier = Modifier.matchParentSize())
-        SwipePill(node.swipe, toEnd, toStart = false, reach = reach, wordsOver = PillWordsOver, modifier = Modifier.matchParentSize())
-    }
-}
-
 /** The days' headings at their places: one that comes in fades in, one whose day is empty fades away. */
 @Composable
 internal fun InboxHeadings(plan: InboxWallPlan, counts: Map<Long, Int>, now: Long, springs: InboxSprings, edge: Dp) {
@@ -544,6 +488,7 @@ internal fun InboxWall(
             top = WallTop.toPx(),
             hero = roomy && open == null,
             rtl = rtl,
+            shift = if (rtl) (width - used).toPx() else 0f,
         )
     }
     // Opened with room beside or behind it, a piece leaves no hole: the wall closes up and opens again for it.
@@ -617,7 +562,7 @@ internal fun InboxWall(
             stage.depart(node, departure, { shelve(node, departure, springs, velocity) }, springs.close, pill)
         } else {
             val departure = InboxDeparture(null, from, turn, small = from.width * 0.12f) { on ->
-                on.fromWall(Offset(node.x.value + node.k.value / 2, node.y.value + (node.k.value + metrics.words) / 2))
+                on.fromWall(Offset(node.x.value + node.k.value / 2, node.y.value + node.k.value / 2))
             }
             stage.depart(node, departure, { sink(node, departure, springs) }, springs.close, pill)
         }
@@ -640,6 +585,7 @@ internal fun InboxWall(
         stage.leaveFromWall = { id, direction -> wall[id]?.let { currentLeave(it, direction, 0f) } }
         stage.pullOnWall = { id, share ->
             wall[id]?.takeUnless { it.leaving }?.let { node ->
+                node.swipe.widthPx = node.k.value.coerceAtLeast(1f)
                 wall.pulled = node
                 scope.launch {
                     node.swipe.offset.snapTo(share * node.k.value)
@@ -655,8 +601,17 @@ internal fun InboxWall(
         if (still || plan.height > long.value) long.snapTo(plan.height) else long.animateTo(plan.height, springs.place)
     }
     val foot = remember { Animatable(plan.height) }
+    val footless = remember { booleanArrayOf(plan.slots.isEmpty()) }
     LaunchedEffect(plan.height, still) {
-        if (still || foot.value == 0f) foot.snapTo(plan.height) else foot.to(plan.height, springs.place)
+        when {
+            // Nothing left over it: it fades where it is, and comes in where it belongs.
+            plan.slots.isEmpty() -> footless[0] = true
+            still || footless[0] -> {
+                footless[0] = false
+                foot.snapTo(plan.height)
+            }
+            else -> foot.to(plan.height, springs.place)
+        }
     }
     val phase = rememberInboxDissolvePhase()
     val inView by remember(plan) {
@@ -678,7 +633,9 @@ internal fun InboxWall(
     ) {
         extras.note?.invoke()
         Box(
-            Modifier
+            // The plan's places are the screen's own, mirrored already where the layout reads the other way.
+            contentAlignment = AbsoluteAlignment.TopLeft,
+            modifier = Modifier
                 .fillMaxWidth()
                 .layout { measurable, constraints ->
                     val h = long.value.roundToInt().coerceAtLeast(0)
@@ -701,7 +658,7 @@ internal fun InboxWall(
             }
             // Pills lie under every piece: a pulled one opens the room for its own.
             val pills = listOfNotNull(wall.pulled) + wall.leaving.filter { it !== wall.pulled }
-            pills.forEach { node -> key(node) { InboxPill(node, lane, words) } }
+            pills.forEach { node -> key(node) { InboxPill(node) } }
             val pieces = inView + wall.leaving.filter { it !in inView && !it.away }
             pieces.forEach { node ->
                 key(node) {
@@ -722,7 +679,7 @@ internal fun InboxWall(
             }
         }
         // The wall takes a longer length at once; what lies under it goes there on the pieces' own spring.
-        Box(Modifier.fillMaxWidth().graphicsLayer { translationY = foot.value - long.value.coerceAtLeast(foot.targetValue) }) {
+        Box(Modifier.fillMaxWidth().graphicsLayer { translationY = foot.value - long.value }) {
             Column { extras.foot?.invoke() }
         }
         Spacer(Modifier.height(bottom + WallSpare))

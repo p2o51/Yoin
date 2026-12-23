@@ -3,6 +3,7 @@
 package com.gpo.yoin.ui.inbox
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -13,7 +14,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -70,8 +70,8 @@ internal fun InboxEmptyArt(shown: Boolean, stage: InboxStage, springs: InboxSpri
     val turning = remember { Animatable(0f) }
     if (!still) {
         LaunchedEffect(Unit) {
-            val start = withFrameNanos { it }
-            while (true) withFrameNanos { time = StillTime + (it - start) / 1e9f }
+            val start = withInfiniteAnimationFrameNanos { it }
+            while (true) withInfiniteAnimationFrameNanos { time = StillTime + (it - start) / 1e9f }
         }
         LaunchedEffect(Unit) {
             while (true) {

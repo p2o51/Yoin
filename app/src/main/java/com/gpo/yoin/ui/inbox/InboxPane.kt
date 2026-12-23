@@ -284,7 +284,7 @@ internal fun InboxPane(
 
     val bottom = floatingBottomGroupContentPadding()
     val empty = state.loaded && state.isEmpty
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(modifier.onGloballyPositioned { stage.pageAt = it }) {
         val width = maxWidth
         val height = maxHeight
         SideEffect { stage.beside = width >= InboxBesideWidth }

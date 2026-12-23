@@ -28,6 +28,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,8 +85,11 @@ import kotlinx.coroutines.launch
 internal fun InboxOverlay(stage: InboxStage, springs: InboxSprings) {
     val density = LocalDensity.current
     val top = WindowInsets.topBars.getTop(density).toFloat()
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val room = InboxCardRoom(Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()), top, stage.beside)
+    // Everything here is laid by its place on the screen, whichever way the layout reads.
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+        // With no wash over them the chips stay in use: nothing lies on them then.
+        val clear = if (stage.beside) stage.convert(stage.pageAt, Offset.Zero)?.y?.coerceAtLeast(top) else null
+        val room = InboxCardRoom(Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()), clear ?: top, stage.beside)
         InboxOverlayLayers(stage, room, springs)
     }
 }
@@ -389,7 +393,8 @@ private fun InboxPrintView(card: InboxCard, stage: InboxStage, room: InboxCardRo
     }
     val fling = with(density) { 500.dp.toPx() }
     Box(
-        Modifier
+        contentAlignment = AbsoluteAlignment.TopLeft,
+        modifier = Modifier
             .fillMaxSize()
             .semantics { paneTitle = name },
     ) {

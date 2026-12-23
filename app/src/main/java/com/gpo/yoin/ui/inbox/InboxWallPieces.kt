@@ -246,12 +246,15 @@ private fun rememberCoverRead(url: String?, px: Int): Boolean {
         withTimeoutOrNull(CoverWaitMs) {
             SingletonImageLoader.get(context).execute(ImageRequest.Builder(context).data(url).size(px).build())
         }
+        // The cover itself is read alongside and fades up: it is whole by the time it grows out.
+        delay(CoverFadeMs)
         read = true
     }
     return read
 }
 
 private const val CoverWaitMs = 8_000L
+private const val CoverFadeMs = 180L
 
 /** 1 while [there], 0 while not; it grows in on the quick spring when that changes, never when it starts out there. */
 @Composable

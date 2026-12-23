@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,6 +85,7 @@ import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.tips.demoTarget
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -369,7 +371,8 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
     }
     val fling = with(density) { 500.dp.toPx() }
     Box(
-        Modifier
+        contentAlignment = AbsoluteAlignment.TopLeft,
+        modifier = Modifier
             .fillMaxSize()
             .semantics { paneTitle = title }
             .drawWithContent {
@@ -720,6 +723,7 @@ private fun InboxCardMoreKey(row: InboxRowUi, card: InboxCard, ink: Color, modif
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
+            .demoTarget("inboxCardMore")
             .clip(androidx.compose.foundation.shape.CircleShape)
             .handPointer()
             .noRippleClickable(remember { MutableInteractionSource() }, enabled = !card.closing, onClick = onClick)
@@ -770,41 +774,42 @@ private fun InboxCardMore(
                     .translate(0f, lifted() + (1f - card.more.value) * rise)
             }
             .graphicsLayer { alpha = step(0.25f, 0.9f, card.more.value) }
-            .verticalScroll(rememberScrollState())
-            .onSizeChanged { tall = it.height },
+            .verticalScroll(rememberScrollState()),
     ) {
-        val ink = inboxInkOn(rememberInboxColor(row.coverUrl, row.kind, row.title))
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { InboxMarkLine(row, host.now, ink) }
-        val original = row.original
-        if (original != null) {
-            InboxOriginalPanel(
-                row = row,
-                original = original,
-                startInset = 8.dp,
-                endInset = 8.dp,
-                onPlayOriginal = { host.actions.playOriginal(row.id) },
-                onRename = { title, artist -> host.actions.rename(row.id, title, artist) },
-                onDownload = { host.actions.download(row.id) },
-                onPlayOn = { profileId -> host.actions.playOn(row.id, profileId) },
-                onAdd = onAdd,
-                onPlayPlaylist = { profileId -> host.playPlaylist(row.id, profileId) },
-                onArchive = null,
-                onOpenLink = { host.actions.openLink(row.id) }.takeIf { original.type == InboxOriginal.Type.NavidromeShare },
-                onOpenTracks = { host.open(row.id) }.takeIf { row.opensTrackList },
-                onRecognize = host.actions.recognize?.takeIf { original.type == InboxOriginal.Type.File }?.let { recognize -> { recognize(row.id) } },
-                recognition = host.actions.recognition(row.id),
-            )
-        } else {
-            InboxMatchPanel(
-                accounts = row.accounts,
-                playlistAccounts = row.playlistAccounts,
-                onAdd = onAdd,
-                onResearch = { account -> host.research(row.id, account.profileId) },
-                onPlayPlaylist = { profileId -> host.playPlaylist(row.id, profileId) },
-                onSavePlaylist = { profileId -> host.savePlaylist(row.id, profileId) },
-                onArchive = null,
-                onOpen = { host.open(row.id) }.takeIf { row.linkUrl != null || row.artistId != null || row.playlistAccounts.isNotEmpty() },
-            )
+        Column(Modifier.onSizeChanged { tall = it.height }) {
+            val ink = inboxInkOn(rememberInboxColor(row.coverUrl, row.kind, row.title))
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { InboxMarkLine(row, host.now, ink) }
+            val original = row.original
+            if (original != null) {
+                InboxOriginalPanel(
+                    row = row,
+                    original = original,
+                    startInset = 8.dp,
+                    endInset = 8.dp,
+                    onPlayOriginal = { host.actions.playOriginal(row.id) },
+                    onRename = { title, artist -> host.actions.rename(row.id, title, artist) },
+                    onDownload = { host.actions.download(row.id) },
+                    onPlayOn = { profileId -> host.actions.playOn(row.id, profileId) },
+                    onAdd = onAdd,
+                    onPlayPlaylist = { profileId -> host.playPlaylist(row.id, profileId) },
+                    onArchive = null,
+                    onOpenLink = { host.actions.openLink(row.id) }.takeIf { original.type == InboxOriginal.Type.NavidromeShare },
+                    onOpenTracks = { host.open(row.id) }.takeIf { row.opensTrackList },
+                    onRecognize = host.actions.recognize?.takeIf { original.type == InboxOriginal.Type.File }?.let { recognize -> { recognize(row.id) } },
+                    recognition = host.actions.recognition(row.id),
+                )
+            } else {
+                InboxMatchPanel(
+                    accounts = row.accounts,
+                    playlistAccounts = row.playlistAccounts,
+                    onAdd = onAdd,
+                    onResearch = { account -> host.research(row.id, account.profileId) },
+                    onPlayPlaylist = { profileId -> host.playPlaylist(row.id, profileId) },
+                    onSavePlaylist = { profileId -> host.savePlaylist(row.id, profileId) },
+                    onArchive = null,
+                    onOpen = { host.open(row.id) }.takeIf { row.linkUrl != null || row.artistId != null || row.playlistAccounts.isNotEmpty() },
+                )
+            }
         }
     }
 }

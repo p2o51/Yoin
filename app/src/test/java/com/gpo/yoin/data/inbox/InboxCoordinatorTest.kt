@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
@@ -363,9 +364,8 @@ class InboxCoordinatorTest {
         assertTrue(addEveryTrack(emptyList<Int>()) { Result.success(LibraryMembership.Added) }.isFailure)
     }
 
-    /** Room answers off the test scheduler: run the scheduler and poll on the clock until [ok]. */
-    /** The same without letting the clock run: an undo's time doesn't pass. */
-    private suspend fun TestScope.soon(ok: suspend () -> Boolean) = withContext(Dispatchers.Default) {
+    /** Like [waitFor] without letting the clock run (it blocks, or [runTest] would run ahead): an undo's time doesn't pass. */
+    private fun TestScope.soon(ok: suspend () -> Boolean) = runBlocking {
         withTimeout(5_000) {
             while (true) {
                 runCurrent()
@@ -375,6 +375,7 @@ class InboxCoordinatorTest {
         }
     }
 
+    /** Room answers off the test scheduler: run the scheduler and poll on the clock until [ok]. */
     private suspend fun TestScope.waitFor(ok: suspend () -> Boolean) = withContext(Dispatchers.Default) {
         withTimeout(5_000) {
             while (true) {

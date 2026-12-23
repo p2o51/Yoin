@@ -70,6 +70,9 @@ internal class InboxStage(
     var buttonAt by mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy())
     var scroll: ScrollState? = null
 
+    /** The page under the search field and the chips: what opens beside the wall stays below them. */
+    var pageAt by mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy())
+
     /** Opened pieces: the one open and any still on its way back. */
     val cards = mutableStateListOf<InboxCard>()
 

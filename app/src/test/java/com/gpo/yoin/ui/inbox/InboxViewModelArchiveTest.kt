@@ -7,24 +7,26 @@ import com.gpo.yoin.data.inbox.InboxCoordinator
 import com.gpo.yoin.data.inbox.InboxDraft
 import com.gpo.yoin.data.inbox.InboxEntitlement
 import com.gpo.yoin.data.inbox.InboxKind
+import com.gpo.yoin.data.inbox.InboxKnownMatch
 import com.gpo.yoin.data.inbox.InboxLibraryWriter
+import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.local.YoinDatabase
+import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.testutil.MainDispatcherRule
 import com.gpo.yoin.ui.common.AppNotices
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -47,6 +49,8 @@ class InboxViewModelArchiveTest {
     private val unlimited = MutableStateFlow(false)
     private var noteSeen = false
     private val notices = AppNotices()
+    private var account: String? = null
+    private val writes = mutableListOf<String>()
 
     @Before
     fun setUp() {
@@ -73,16 +77,19 @@ class InboxViewModelArchiveTest {
             repository = repository,
             accounts = object : InboxAccounts {
                 override suspend fun profiles(): List<Profile> = emptyList()
-                override fun activeProfileId(): String? = null
+                override fun activeProfileId(): String? = account
                 override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? = null
             },
             matcher = InboxMatcher(),
-            writer = InboxLibraryWriter { _, _, _ -> Result.success(Unit) },
+            writer = InboxLibraryWriter { _, _, id ->
+                writes += id.rawId
+                Result.success(Unit)
+            },
         )
         val vm = InboxViewModel(
             coordinator = coordinator,
             profiles = flowOf(emptyList()),
-            activeProfileId = MutableStateFlow(null),
+            activeProfileId = MutableStateFlow(account),
             activeSource = MutableStateFlow(null),
             barcodeLookup = { null },
             notices = notices,
@@ -92,14 +99,17 @@ class InboxViewModelArchiveTest {
         return vm to repository
     }
 
-    /** Room answers off the test scheduler: poll on the clock, running the scheduler's due work (the search debounce) each turn. */
-    private suspend fun <T> TestScope.eventually(read: suspend () -> T, ok: (T) -> Boolean): T = withContext(Dispatchers.Default) {
+    /**
+     * Room answers off the test scheduler: poll, its clock going no faster than the real one. It blocks, or [runTest]
+     * would run ahead to the end of the undo's five seconds meanwhile.
+     */
+    private fun <T> TestScope.eventually(read: suspend () -> T, ok: (T) -> Boolean): T = runBlocking {
         withTimeout(5_000) {
             var value = read()
             while (!ok(value)) {
-                testScheduler.advanceUntilIdle()
-                mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
-                delay(20)
+                testScheduler.advanceTimeBy(POLL_MS)
+                mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(POLL_MS)
+                delay(POLL_MS)
                 value = read()
             }
             value
@@ -112,6 +122,7 @@ class InboxViewModelArchiveTest {
         backgroundScope.launch { vm.state.collect {} }
         val first = repository.add(InboxDraft(InboxKind.Song, "Ajala", "Ezra Collective", origin = InboxOrigin.Searched))
         repository.add(InboxDraft(InboxKind.Song, "Image", "Magdalena Bay", origin = InboxOrigin.Searched))
+        eventually({ vm.state.value.rows.size }) { it == 2 }
 
         vm.archive(first.entryId)
         val undo = eventually({ vm.undo.value }) { it != null }!!
@@ -132,6 +143,44 @@ class InboxViewModelArchiveTest {
         vm.archive(first.entryId)
         eventually({ vm.state.value.rows.size }) { it == 1 }
         assertFalse(vm.state.value.archiveNote)
+    }
+
+    private fun found(title: String, id: String) = InboxDraft(
+        InboxKind.Song, title, "Ezra Collective", origin = InboxOrigin.Searched,
+        known = InboxKnownMatch("sp", InboxMatch(MediaId.PROVIDER_SPOTIFY, InboxMatch.State.Found(id, title, null))),
+    )
+
+    @Test
+    fun should_tellTheAccountNothing_when_anAddIsTakenBack() = runTest {
+        account = "sp"
+        val (vm, repository) = viewModel(backgroundScope)
+        backgroundScope.launch { vm.state.collect {} }
+        val ajala = repository.add(found("Ajala", "t1"))
+        eventually({ vm.state.value.rows.size }) { it == 1 }
+
+        vm.addToLibrary(ajala.entryId)
+        assertTrue(vm.undo.value!!.added)
+        vm.undoLast()
+
+        assertNull(vm.undo.value)
+        eventually({ vm.state.value.rows.map { it.title } }) { it == listOf("Ajala") }
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test
+    fun should_tellTheAccount_when_somethingElseLeaves_beforeTheTimeIsUp() = runTest {
+        account = "sp"
+        val (vm, repository) = viewModel(backgroundScope)
+        backgroundScope.launch { vm.state.collect {} }
+        val ajala = repository.add(found("Ajala", "t1"))
+        val image = repository.add(found("Image", "t2"))
+        eventually({ vm.state.value.rows.size }) { it == 2 }
+
+        vm.addToLibrary(ajala.entryId)
+        vm.archive(image.entryId)
+
+        eventually({ writes.toList() }) { it == listOf("t1") }
+        assertEquals(0, eventually({ repository.items.first().size }) { it == 0 })
     }
 
     @Test
@@ -156,5 +205,9 @@ class InboxViewModelArchiveTest {
             eventually({ repository.items.first().map { it.entry.title } }) { it == listOf("Blue Rev") }
         }
         assertEquals("state ${database.inboxDao().all().map { it.state }}", listOf("Blue Rev"), rows.getOrNull())
+    }
+
+    private companion object {
+        const val POLL_MS = 20L
     }
 }

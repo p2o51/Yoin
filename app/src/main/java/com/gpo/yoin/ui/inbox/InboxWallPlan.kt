@@ -25,6 +25,8 @@ internal data class InboxWallMetrics(
     /** The newest piece of today may be two squares by two. */
     val hero: Boolean,
     val rtl: Boolean = false,
+    /** Reading from the right, the wall lies at the right of what it leaves free for an opened piece. */
+    val shift: Float = 0f,
 ) {
     val row: Float get() = cell + words + rowGap
     val heroSide: Float get() = cell * 2 + lane
@@ -72,17 +74,17 @@ internal data class InboxWallPlan(
 
 /**
  * The columns remember their pieces: one that comes in pushes its own column down, one that leaves lets its own close
- * up, and nothing jumps from a row to another. Kept per number of columns, so turning a tablet and back finds every
- * piece where it was.
+ * up, and nothing jumps from a row to another. Kept per number of columns, and apart for a wall with a large piece, so
+ * turning a tablet or opening a piece and coming back finds every piece where it was.
  */
 internal class InboxShelves {
-    private val columns = HashMap<Int, HashMap<String, Int>>()
+    private val columns = HashMap<Pair<Int, Boolean>, HashMap<String, Int>>()
 
     fun forget(id: String) = columns.values.forEach { it.remove(id) }
 
     /** Column and row of each of [ids]; with [hero], the first takes the first two columns' first two rows. */
     fun place(ids: List<String>, count: Int, hero: Boolean): List<Pair<Int, Int>> {
-        val memory = columns.getOrPut(count) { HashMap() }
+        val memory = columns.getOrPut(count to hero) { HashMap() }
         val taken = { c: Int -> if (hero && c < 2) 2 else 0 }
         val length = IntArray(count, taken)
         val column = IntArray(ids.size) { i ->
@@ -155,7 +157,7 @@ internal fun inboxWallPlan(
             val left = metrics.edge + column * (metrics.cell + metrics.lane)
             slots += InboxSlot(
                 id = id,
-                x = if (metrics.rtl) metrics.width - left - k else left,
+                x = if (metrics.rtl) metrics.shift + metrics.width - left - k else left,
                 y = y + row * metrics.row,
                 k = k,
                 hero = big,

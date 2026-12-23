@@ -33,6 +33,7 @@ import coil3.SingletonImageLoader
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.ui.component.YoinButtonGroup
+import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
@@ -126,6 +127,13 @@ class InboxWallRenders {
         start(width, height, font, rtl, reduced)
         again(wall())
         save("wall-$frame")
+        // Pulled a little, to just before the line, and past it: to each side.
+        for ((share, name) in listOf(-0.2f to "add-little", -0.34f to "add-before", -0.6f to "add-past", 0.34f to "archive-before", 0.6f to "archive-past")) {
+            again(wall())
+            rule.runOnIdle { stage!!.pullOnWall!!.invoke(if (share < 0) "e1" else "e2", share) }
+            settle()
+            save("pill-$name-$frame")
+        }
         openOnce("img-weibo", "print-$frame")
         openOnce("e2", "card-$frame")
         openOnce("e6", "card-nothing-$frame")
@@ -158,7 +166,7 @@ class InboxWallRenders {
         for (direction in listOf(-1, 1)) {
             val what = if (direction < 0) "add" else "archive"
             again(wall())
-            pull("swipe-$what-$frame", if (direction * (if (rtl) -1 else 1) < 0) "e1" else "img-weibo", if (rtl) -direction else direction)
+            pull("swipe-$what-$frame", if (direction < 0) "e1" else "img-weibo", if (rtl) -direction else direction)
             strip("undo-$frame-$what", 900) { pressUndo(rtl) }
         }
         again(wall().take(1))
@@ -214,7 +222,7 @@ class InboxWallRenders {
         repeat(12) { i ->
             rule.onRoot().performTouchInput { moveBy(Offset(step, 0f)) }
             rule.mainClock.advanceTimeBy(16)
-            if (i % 2 == 1) save("$name/a%04d".format(i * 16), folder)
+            if (i % 2 == 1) save("$name/a" + (i * 16).toString().padStart(4, '0'), folder)
         }
         rule.onRoot().performTouchInput { up() }
         frames(name, folder, 1_500)
@@ -236,7 +244,7 @@ class InboxWallRenders {
             val step = if (at < 480) 48 else 96
             rule.mainClock.advanceTimeBy(step.toLong())
             at += step
-            save("$name/b%04d".format(at), folder)
+            save("$name/b" + at.toString().padStart(4, '0'), folder)
         }
     }
 
@@ -369,19 +377,22 @@ class InboxWallRenders {
                     )
                 },
             )
-            YoinButtonGroup(
-                selectedSection = YoinSection.LIBRARY,
-                currentTrackId = null,
-                currentTrackTitle = null,
-                currentTrackArtist = null,
-                currentTrackCoverArtUrl = null,
-                isPlaybackReady = false,
-                connectionErrorMessage = null,
-                onHomeClick = {},
-                onNowPlayingClick = {},
-                onLibraryClick = {},
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
+            // A short window has its bar at the left edge: only its room is shown here.
+            if (!LocalYoinWindowInfo.current.isCompactHeight) {
+                YoinButtonGroup(
+                    selectedSection = YoinSection.LIBRARY,
+                    currentTrackId = null,
+                    currentTrackTitle = null,
+                    currentTrackArtist = null,
+                    currentTrackCoverArtUrl = null,
+                    isPlaybackReady = false,
+                    connectionErrorMessage = null,
+                    onHomeClick = {},
+                    onNowPlayingClick = {},
+                    onLibraryClick = {},
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
         }
     }
 

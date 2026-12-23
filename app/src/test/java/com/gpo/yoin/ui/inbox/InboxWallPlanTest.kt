@@ -76,6 +76,16 @@ class InboxWallPlanTest {
     }
 
     @Test
+    fun should_readInOrder_when_theLargePieceTurnsSmall_andFindThePlacesAgain() {
+        val shelves = InboxShelves()
+        val days = listOf(0L to ids(4))
+        val before = inboxWallPlan(metrics(3, hero = true), days, today = 0L, shelves)
+        val small = inboxWallPlan(metrics(3), days, today = 0L, shelves)
+        assertEquals(listOf(0 to 0, 1 to 0, 2 to 0, 0 to 1), small.slots.map { it.column to it.row })
+        assertEquals(before.byId, inboxWallPlan(metrics(3, hero = true), days, today = 0L, shelves).byId)
+    }
+
+    @Test
     fun should_keepTheColumnsWithinOnePieceOfEachOther() {
         val shelves = InboxShelves()
         inboxWallPlan(metrics(2), listOf(0L to ids(8)), today = 0L, shelves)

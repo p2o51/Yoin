@@ -38,6 +38,7 @@ import com.gpo.yoin.ui.inbox.InboxRowUi
 import com.gpo.yoin.ui.inbox.InboxSheetMode
 import com.gpo.yoin.ui.inbox.InboxSheetState
 import com.gpo.yoin.ui.inbox.InboxUiState
+import com.gpo.yoin.ui.inbox.rememberInboxSprings
 import com.gpo.yoin.ui.inbox.rememberInboxStage
 import com.gpo.yoin.ui.library.LibraryContent
 import com.gpo.yoin.ui.library.LibraryInboxChip
@@ -57,7 +58,7 @@ import kotlinx.coroutines.launch
  *
  * 1. Library at rest, then a tap on 收件箱: the list.
  * 2. 添加 → the sheet; 粘贴链接: the copied link kept (its receipt), the album on top of the list.
- * 3. A piece opened.
+ * 3. A piece opened, and turned over to the accounts that have it.
  * 4. A piece pulled to the start: 加入资料库, its cover flies into its category.
  * 5. A piece pulled to the end: 归档.
  */
@@ -73,6 +74,7 @@ internal fun InboxDemo(playing: Boolean) {
     var expanded by remember { mutableStateOf<String?>(null) }
     val stage = rememberInboxStage()
     val scope = rememberCoroutineScope()
+    val springs = rememberInboxSprings()
     val added = remember(covers) { demoInboxAdded(covers) }
     val kept = remember(covers, added) { demoInboxKept(covers, added) }
     val library = remember(albums) {
@@ -135,7 +137,14 @@ internal fun InboxDemo(playing: Boolean) {
             moveTo("inboxRow-${start[0].id}", fx = 0.4f)
             delay(250)
             tap { expanded = start[0].id }
-            delay(2_600)
+            delay(1_000)
+            // Turned over: where it was found.
+            moveTo("inboxCardMore")
+            delay(200)
+            tap { stage.open?.let { card -> scope.launch { card.more.animateTo(1f, springs.place) } } }
+            delay(1_700)
+            // The close key stands where the add button did.
+            moveTo("inboxAdd")
             tap { expanded = null }
             delay(700)
             // 4. Pull to the start: 加入资料库.
