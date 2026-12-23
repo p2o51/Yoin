@@ -57,8 +57,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Review renders of Memories' deck turn, the pull past a deck's end and Home's bubble folding back, as frame
- * sequences (not a check: skipped unless YOIN_RENDER_OUT names a folder). Every 2nd 60 Hz frame, a folder per
- * spot: `<YOIN_RENDER_OUT>/<spot>/<spot>-NN.png`.
+ * sequences (not a check: skipped unless YOIN_RENDER_OUT names a folder). Every 2nd 60 Hz frame (every one
+ * where the bar text rides a turn), a folder per spot: `<YOIN_RENDER_OUT>/<spot>/<spot>-NN.png`.
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*MotionRendersFilmMemories'`
  */
@@ -76,13 +76,21 @@ class MotionRendersFilmMemories {
 
     @Test fun deckBackward() = deck("deck-backward") { turn(1, Backward) }
 
-    @Test fun deckDiary() = deck("deck-diary", diaryOpen = true) { turn(1, Forward) }
+    @Test fun deckDiary() = deck("deck-diary", diaryOpen = true, everyFrame = true) { turn(1, Forward) }
+
+    @Test fun deckDiaryBackward() =
+        deck("deck-diary-backward", diaryOpen = true, everyFrame = true) { turn(1, Backward) }
 
     @Test fun deckReduced() = deck("deck-reduced", reduced = true) { turn(1, Forward) }
 
     @Test
     @Config(qualifiers = "w1280dp-h800dp-notnight-mdpi")
-    fun deckSpread() = deck("deck-spread", MemoriesDeckStage(1280, 800)) { turn(1, Forward) }
+    fun deckSpread() = deck("deck-spread", MemoriesDeckStage(1280, 800), everyFrame = true) { turn(1, Forward) }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-notnight-mdpi")
+    fun deckSpreadBackward() =
+        deck("deck-spread-backward", MemoriesDeckStage(1280, 800), everyFrame = true) { turn(1, Backward) }
 
     @Test
     @Config(qualifiers = "w800dp-h1280dp-notnight-mdpi")
@@ -144,13 +152,14 @@ class MotionRendersFilmMemories {
         stage: MemoriesDeckStage = MemoriesDeckStage(400, 800),
         diaryOpen: Boolean = false,
         reduced: Boolean = false,
+        everyFrame: Boolean = false,
         change: MemoriesDeckStage.() -> Unit,
     ) {
         val shots = shots(spot)
         open(stage, diaryOpen, reduced)
         shots.take()
         rule.runOnIdle { stage.change() }
-        shots.frames(18)
+        if (everyFrame) shots.frames(32, step = 1) else shots.frames(18)
     }
 
     private fun open(stage: MemoriesDeckStage, diaryOpen: Boolean = false, reduced: Boolean = false): MemoriesDeckStage {
@@ -257,9 +266,9 @@ class MotionRendersFilmMemories {
             Goldens.saveRender(rule.rootBitmap(), File(File(out, spot), name), golden = null)
         }
 
-        /** [count] shots, two frames apart. */
-        fun frames(count: Int) = repeat(count) {
-            repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        /** [count] shots, [step] frames apart. */
+        fun frames(count: Int, step: Int = 2) = repeat(count) {
+            repeat(step) { rule.mainClock.advanceTimeByFrame() }
             take()
         }
     }
