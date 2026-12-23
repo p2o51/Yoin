@@ -8,6 +8,7 @@ import android.graphics.Matrix
 import android.graphics.Rect
 import android.util.Rational
 import android.util.Size
+import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.camera.compose.CameraXViewfinder
 import androidx.camera.core.CameraSelector
@@ -117,7 +118,7 @@ internal fun interface InboxFinder {
 private fun Viewfinder(state: InboxViewfinderState, aspect: Float, modifier: Modifier, onPhoto: (InboxPhoto?) -> Unit, onUnavailable: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val rotation = LocalView.current.display?.rotation ?: 0
+    val rotation = LocalView.current.display?.rotation ?: Surface.ROTATION_0
     val photoNow by rememberUpdatedState(onPhoto)
     val unavailableNow by rememberUpdatedState(onUnavailable)
     var request by remember { mutableStateOf<SurfaceRequest?>(null) }
