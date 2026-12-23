@@ -53,6 +53,8 @@ class HomeGreetingAccountTest {
     private val afternoon = 1_800_000_000_000L + 6 * HOUR
 
     private var now = afternoon
+    private var zone = ZoneOffset.UTC
+    private var locale = Locale.SIMPLIFIED_CHINESE
 
     private val profileId = MutableStateFlow<String?>("spotify-1")
     private val providerId = MutableStateFlow<String?>(MediaId.PROVIDER_SPOTIFY)
@@ -98,13 +100,16 @@ class HomeGreetingAccountTest {
     @Before
     fun freshStore() {
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { clear() }
-        store = HomeGreetingStore(
-            context = app,
-            clock = { now },
-            zoneId = { ZoneOffset.UTC },
-            localeProvider = { Locale.SIMPLIFIED_CHINESE },
-        ).also { it.clear() }
+        store = openStore().also { it.clear() }
     }
+
+    /** The store as a new process reads it. */
+    private fun openStore() = HomeGreetingStore(
+        context = app,
+        clock = { now },
+        zoneId = { zone },
+        localeProvider = { locale },
+    )
 
     private fun TestScope.processor(model: FakeModel, playHistoryDao: PlayHistoryDao? = null): LyricHighlightProcessor =
         LyricHighlightProcessor(
@@ -325,11 +330,185 @@ class HomeGreetingAccountTest {
                 "greetings unusable · afternoon · applemusic · 1 of 3 lines passed",
                 "greetings skipped: no tries left for now · afternoon · applemusic",
                 "greetings generated · evening · applemusic · 3 of 3 lines passed",
+                "greetings next day generated · evening · applemusic · 3 of 3 lines passed",
                 "greetings skipped: already written · evening · applemusic",
+                "greetings next day skipped: already written · evening · applemusic",
                 "greetings skipped: switch off · evening · applemusic",
             ),
             traced,
         )
+    }
+
+    // ── the next day's lines, written in the evening ────────────────────────────────────────────────────
+
+    private fun TestScope.visit(processor: LyricHighlightProcessor, ms: Long = 60_000L) {
+        processor.onForeground()
+        advanceTimeBy(ms)
+        processor.onBackground()
+        runCurrent()
+    }
+
+    @Test
+    fun should_haveALineAtTheNextDaysFirstOpening_when_theEveningBeforeWroteIt() = runTest {
+        now = EVENING
+        val model = FakeModel()
+        visit(processor(model))
+
+        assertEquals("today's own first, then the next day's", 2, model.prompts.size)
+        assertTrue(model.prompts[0], "输入：一月 · 周五" in model.prompts[0])
+        assertTrue(model.prompts[1], "输入：一月 · 周六" in model.prompts[1])
+        assertTrue("today's lines are not to be repeated", "夜里第1句歌词 / 午后第1句歌词 / 早上第1句歌词" in model.prompts[1])
+        assertEquals("夜里第1句歌词", line("spotify-1", HomeGreetingSlot.EVENING))
+
+        // A new process the next morning: the line is there before any visit, and nothing new was heard, so none asks.
+        now = EVENING + 13 * HOUR
+        store = openStore()
+        assertEquals("早上第2句歌词", line("spotify-1", HomeGreetingSlot.MORNING))
+        visit(processor(model))
+        assertEquals(2, model.prompts.size)
+        assertEquals("午后第2句歌词", line("spotify-1"))
+
+        // The day after that it is past.
+        now += 24 * HOUR
+        HomeGreetingSlot.entries.forEach { assertNull(line("spotify-1", it)) }
+    }
+
+    @Test
+    fun should_writeNothingAhead_when_itIsDaytimeOrPastMidnight() = runTest {
+        val model = FakeModel()
+        visit(processor(model))
+        assertEquals("afternoon: today's only", 1, model.prompts.size)
+        now = EVENING + 6 * HOUR // 01:00
+        visit(processor(model))
+        assertEquals("01:00: the new day's own, not the one after", 2, model.prompts.size)
+        assertTrue(model.prompts[1], "周六" in model.prompts[1])
+        assertTrue(traced.none { "next day" in it })
+    }
+
+    @Test
+    fun should_showOnlyTheRightDaysLine_when_theZoneTheLanguageOrTheAccountChanges() = runTest {
+        now = EVENING
+        val model = FakeModel()
+        visit(processor(model))
+        // 09:00 on Saturday in UTC is still Friday 21:00 at UTC-12, and Saturday 23:00 at UTC+14.
+        now = EVENING + 14 * HOUR
+        zone = ZoneOffset.ofHours(-12)
+        assertEquals("夜里第1句歌词", line("spotify-1", HomeGreetingSlot.EVENING))
+        zone = ZoneOffset.ofHours(14)
+        assertEquals("夜里第2句歌词", line("spotify-1", HomeGreetingSlot.EVENING))
+        now += 2 * HOUR // Sunday there.
+        assertNull(line("spotify-1", HomeGreetingSlot.EVENING))
+
+        now = EVENING + 14 * HOUR
+        zone = ZoneOffset.UTC
+        assertNotNull(line("spotify-1", HomeGreetingSlot.MORNING))
+        assertNull(line(APPLE, HomeGreetingSlot.MORNING))
+        locale = Locale.ENGLISH
+        assertNull(line("spotify-1", HomeGreetingSlot.MORNING))
+    }
+
+    @Test
+    fun should_keepWaitingForTodaysLine_when_theAnswerWasThrownAway() = runTest {
+        now = EVENING
+        val model = FakeModel()
+        val good = model.reply
+        model.reply = { NanoAnswer.Text("放松一下") }
+        val processor = processor(model)
+        visit(processor)
+        assertEquals("today's retry comes before the next day", 1, model.prompts.size)
+        repeat(5) { visit(processor) }
+        assertEquals("today's ask and retry, then the next day's", 4, model.prompts.size)
+        assertEquals(
+            listOf(
+                "greetings unusable · evening · spotify · 0 of 3 lines passed",
+                "greetings next day skipped: today's line comes first · evening · spotify",
+                "greetings unusable · evening · spotify · 0 of 3 lines passed",
+                "greetings next day unusable · evening · spotify · 0 of 3 lines passed",
+                "greetings skipped: no tries left for now · evening · spotify",
+                "greetings next day unusable · evening · spotify · 0 of 3 lines passed",
+                "greetings skipped: no tries left for now · evening · spotify",
+                "greetings next day skipped: no tries left for now · evening · spotify",
+            ),
+            traced.take(8),
+        )
+
+        // Nothing was written ahead: the next day goes as it always did.
+        now = EVENING + 13 * HOUR
+        assertNull(line("spotify-1", HomeGreetingSlot.MORNING))
+        model.reply = good
+        visit(processor)
+        assertNotNull(line("spotify-1", HomeGreetingSlot.MORNING))
+    }
+
+    @Test
+    fun should_showTheLineWrittenAhead_when_todayNeverGotOne() = runTest {
+        now = EVENING
+        val model = FakeModel()
+        val good = model.reply
+        model.reply = { n -> if (n <= 2) NanoAnswer.Text("放松一下") else good(n) }
+        val processor = processor(model)
+        repeat(2) { visit(processor) }
+        assertNull(line("spotify-1", HomeGreetingSlot.EVENING))
+        now = EVENING + 13 * HOUR
+        store = openStore()
+        assertEquals("早上第3句歌词", line("spotify-1", HomeGreetingSlot.MORNING))
+    }
+
+    @Test
+    fun should_leaveTheLastAnswersToTodaysLines_when_theBudgetIsNearlySpent() = runTest {
+        now = EVENING
+        val today = NanoBudget.dayOf(now, java.util.TimeZone.getDefault().getOffset(now))
+        spend(today, NanoBudget.NEXT_DAY_LIMIT - 1)
+        val model = FakeModel()
+        visit(processor(model))
+        switchToAppleMusic()
+        visit(processor(model))
+        assertNotNull(line("spotify-1", HomeGreetingSlot.EVENING))
+        assertNotNull(line(APPLE, HomeGreetingSlot.EVENING))
+        assertEquals("both accounts' today, neither's tomorrow", 2, model.prompts.size)
+        assertEquals(
+            "greetings next day skipped: today's budget is spent or AICore asked to wait · evening · applemusic",
+            traced.last(),
+        )
+    }
+
+    @Test
+    fun should_writeAheadForTheAccountInUse_when_itChangesDuringTheAsk() = runTest {
+        now = EVENING
+        val model = FakeModel(callMs = 5_000L)
+        val processor = processor(model)
+        processor.onForeground()
+        // 10 s, today's 5 s, the 8 s gap, then the next day's ask is at work.
+        advanceTimeBy(25_000L)
+        assertEquals(2, model.prompts.size)
+        assertEquals(1, model.running)
+        switchToAppleMusic()
+        advanceTimeBy(60_000L)
+        processor.onBackground()
+        assertTrue("greetings next day stopped while the model wrote · evening · applemusic" in traced)
+        assertEquals(1, model.mostAtOnce)
+
+        now = EVENING + 13 * HOUR
+        assertNull("the dropped answer is nobody's", line("spotify-1", HomeGreetingSlot.MORNING))
+        assertEquals("早上第4句歌词", line(APPLE, HomeGreetingSlot.MORNING))
+    }
+
+    @Test
+    fun should_notWriteAhead_when_theSwitchGoesOffAfterTodaysLines() = runTest {
+        now = EVENING
+        val model = FakeModel()
+        val processor = processor(model)
+        // Lyric cards stay on, so the visit itself goes on.
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("opted_in", true) }
+        val cards = processor(model)
+        cards.onForeground()
+        advanceTimeBy(LyricHighlightProcessor.START_DELAY_MS + 2_000L)
+        assertEquals(1, model.prompts.size)
+        cards.setGreetingsEnabled(false)
+        advanceTimeBy(60_000L)
+        assertEquals(1, model.prompts.size)
+        cards.onBackground()
+        processor.onBackground()
     }
 
     // ── what the account reads and shows ────────────────────────────────────────────────────────────────
@@ -402,11 +581,11 @@ class HomeGreetingAccountTest {
     }
 
     /**
-     * Not changed by YOI-156: on a cold start the greeting steps aside for the Memories bubble before any visit has
-     * written a line, so an account's first opening of the day always says the plain greeting.
+     * Why an evening visit writes the next day's lines: on a cold start the greeting steps aside for the Memories
+     * bubble before any visit has written a line, so what that first opening says must already be there.
      */
     @Test
-    fun should_haveSaidThePlainGreeting_when_theFirstOpeningOfTheDayIsStillWaiting() {
+    fun should_haveStoodAside_when_theFirstOpeningsVisitIsStillWaiting() {
         assertTrue(memoryBubbleIdleRange(greetingUp = true).last < LyricHighlightProcessor.START_DELAY_MS)
     }
 
@@ -414,5 +593,8 @@ class HomeGreetingAccountTest {
         const val APPLE = "apple-1"
         const val PREFS = "lyric_highlights"
         const val HOUR = 3_600_000L
+
+        /** The same Friday, 19:00. */
+        const val EVENING = 1_800_000_000_000L + 11 * HOUR
     }
 }

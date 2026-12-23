@@ -31,6 +31,11 @@ class NanoBudgetTest {
         assertFalse(budget.allowsLyrics(now, today))
         assertTrue(budget.allows(now, today))
         assertFalse(NanoBudget().afterQuotaExhausted(today).allows(now, today))
+        // Writing ahead stops before today's own greetings do.
+        assertTrue(budget.allowsNextDay(now, today))
+        repeat(NanoBudget.NEXT_DAY_LIMIT - NanoBudget.LYRICS_DAILY_LIMIT) { budget = budget.afterSuccess(today) }
+        assertFalse(budget.allowsNextDay(now, today))
+        assertTrue(budget.allows(now, today))
     }
 
     @Test

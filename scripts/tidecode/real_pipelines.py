@@ -588,7 +588,8 @@ def main():
     ap.add_argument("--only", default="", help="comma-separated pipeline name prefixes")
     a = ap.parse_args()
     rows = list(csv.DictReader(open(os.path.join(a.root, "cards", "manifest.csv"))))
-    big = {r["case"]: r for r in rows if r["file"].split("--")[1:2] == ["h22"]}
+    # The code a code-less image stands in for: its case's 22 dp code (a card) or 28 dp one (a story's backdrop).
+    big = {r["case"]: r for r in rows if r["file"].split("--")[1:2] in (["h22"], ["h28"])}
     for r in rows:
         if r["id"] == "-1":
             r.update({k: big[r["case"]][k] for k in ("codeX", "codeY", "codeW", "codeHeightPx")})

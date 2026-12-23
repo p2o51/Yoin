@@ -8,6 +8,7 @@ import com.gpo.yoin.shared.ondevice.HomeGreetingPrompt
 import com.gpo.yoin.shared.ondevice.HomeGreetingSchedule
 import com.gpo.yoin.util.runSuspendCatching
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   background generation refreshes ONLY upcoming slots (never flickering the currently displayed slot), capped
  *   at [MAX_DAILY_REFRESHES] per day.
  * - **7-day rolling phrase dedup**: tracks phrases shown over the last 7 days per language to keep copy fresh.
+ * - **The next day's lines** (YOI-156): an evening visit also writes the next day's three ([generateNextDay]), kept
+ *   beside today's and used once that day is today, so its first opening already has a line.
  *
  * The decisions (slots, when to generate, the merge, the history, the cue picks) are :shared's
  * [HomeGreetingSchedule] since parity p5 (2026-11-27), so iOS's store decides the same; this class keeps the
@@ -45,6 +48,10 @@ class HomeGreetingStore(
 
     private val _greetings = MutableStateFlow(loadAllCached())
 
+    /** The sets written the evening before, by profile; each counts only on its own day ([HomeGreetingSchedule.setFor]). */
+    @Volatile
+    private var ahead: Map<String, DailyHomeGreetings> = loadAllCached(NEXT)
+
     /** Cached daily greetings keyed by profileId; read synchronously at startup, updated after generation. */
     val greetings: StateFlow<Map<String, DailyHomeGreetings>> = _greetings.asStateFlow()
 
@@ -60,12 +67,16 @@ class HomeGreetingStore(
         profileId: String?,
         isNoon: Boolean = false,
     ): String? {
-        val expectedProfile = profileId.orEmpty()
-        val current = _greetings.value[expectedProfile] ?: return null
-        val now = clock()
-        val lang = HomeGreetingPrompt.normalizeLocale(localeProvider().toLanguageTag())
-        return HomeGreetingSchedule.cachedText(current, slot, dayOf(now), lang, isNoon)
+        val today = dayOf(clock())
+        val lang = lang()
+        return HomeGreetingSchedule.cachedText(setFor(profileId.orEmpty(), today, lang), slot, today, lang, isNoon)
     }
+
+    private fun lang(): String = HomeGreetingPrompt.normalizeLocale(localeProvider().toLanguageTag())
+
+    /** What [profileId] holds for [day]: written that day, or the evening before. */
+    private fun setFor(profileId: String, day: Long, lang: String): DailyHomeGreetings? =
+        HomeGreetingSchedule.setFor(_greetings.value[profileId], ahead[profileId], day, lang)
 
     /**
      * True when [profileId] either needs initial generation today, still misses a line it may ask for again, or may
@@ -74,9 +85,9 @@ class HomeGreetingStore(
     fun needsGeneration(profileId: String): Boolean {
         val now = clock()
         val today = dayOf(now)
-        val lang = HomeGreetingPrompt.normalizeLocale(localeProvider().toLanguageTag())
+        val lang = lang()
         return HomeGreetingSchedule.needsAsk(
-            cached = _greetings.value[profileId],
+            cached = setFor(profileId, today, lang),
             today = today,
             lang = lang,
             currentSlot = currentSlotAt(now),
@@ -99,9 +110,23 @@ class HomeGreetingStore(
     /** Why a visit has nothing to ask for [profileId] ([HomeGreetingSchedule.idleReason]). */
     fun idleReason(profileId: String): String {
         val now = clock()
-        val lang = HomeGreetingPrompt.normalizeLocale(localeProvider().toLanguageTag())
-        return HomeGreetingSchedule.idleReason(_greetings.value[profileId], dayOf(now), lang, currentSlotAt(now))
+        val today = dayOf(now)
+        val lang = lang()
+        return HomeGreetingSchedule.idleReason(setFor(profileId, today, lang), today, lang, currentSlotAt(now))
     }
+
+    /** True in the evening, when a visit also writes the next day's lines. */
+    fun writesNextDay(): Boolean = clock().let { HomeGreetingSchedule.nextDayAt(dayOf(it), hourOf(it)) } != null
+
+    /** Why a visit doesn't ask for [profileId]'s next day, or null to ask ([HomeGreetingSchedule.nextDaySkip]). */
+    fun nextDaySkip(profileId: String): String? = HomeGreetingSchedule.nextDaySkip(
+        cached = _greetings.value[profileId],
+        ahead = ahead[profileId],
+        today = dayOf(clock()),
+        lang = lang(),
+        misses = prefs.getString(missesKey(profileId), null),
+        nextTries = prefs.getString(nextTriesKey(profileId), null),
+    )
 
     /**
      * Generates (or refreshes upcoming slots of) today's 3 daily greetings using only local listening history.
@@ -117,10 +142,9 @@ class HomeGreetingStore(
         lastErrorCode = null
         val now = clock()
         val today = dayOf(now)
-        val lang = HomeGreetingPrompt.normalizeLocale(localeProvider().toLanguageTag())
+        val lang = lang()
         val currentSlot = currentSlotAt(now)
-        val cached = _greetings.value[profileId]
-        val existing = HomeGreetingSchedule.todays(cached, today, lang)
+        val existing = setFor(profileId, today, lang)
 
         val cues = loadSlotCues(profileId, provider, playHistoryDao, now)
         val cuesFp = cues.fingerprint()
@@ -128,7 +152,7 @@ class HomeGreetingStore(
 
         val misses = prefs.getString(missesKey(profileId), null)
         val generate = HomeGreetingSchedule.shouldAsk(
-            cached = cached,
+            cached = existing,
             today = today,
             lang = lang,
             currentSlot = currentSlot,
@@ -138,10 +162,84 @@ class HomeGreetingStore(
         )
         if (!generate) return GenerationOutcome.ALREADY_READY
 
-        val avoidRecent = loadRecentHistory(lang, today)
-        val zoned = Instant.ofEpochMilli(now).atZone(zoneId())
-        val dayOfWeek = zoned.dayOfWeek
-        val month = zoned.month
+        val answer = ask(model, profileId, today, lang, cues, loadRecentHistory(lang, today))
+        answer.refusal?.let { return it }
+
+        // The slot on screen as the answer lands: the hour may have turned while the model wrote.
+        val slotNow = currentSlotAt(clock())
+        // Lines already there for past slots and the one on screen stay; upcoming ones refresh, missing ones fill.
+        val finalGreetings = answer.lines?.let { HomeGreetingSchedule.merged(existing, it, slotNow, cuesFp) }
+        prefs.edit {
+            putString(attemptedKey(profileId), attemptVal)
+            putString(
+                missesKey(profileId),
+                HomeGreetingSchedule.missesAfter(misses, finalGreetings ?: existing, today, lang, slotNow),
+            )
+        }
+        if (finalGreetings == null) return GenerationOutcome.UNUSABLE
+        saveProfileGreetings(finalGreetings)
+        recordRecentHistory(
+            lang = lang,
+            today = today,
+            phrases = listOfNotNull(finalGreetings.morning, finalGreetings.afternoon, finalGreetings.evening),
+        )
+        return GenerationOutcome.GENERATED
+    }
+
+    /**
+     * Writes tomorrow's three lines, in the evening and once today's own are settled ([nextDaySkip]; else
+     * [GenerationOutcome.ALREADY_READY] with no AICore call): tomorrow's weekday, the cues as they will stand by then,
+     * and nothing today's lines already say.
+     */
+    suspend fun generateNextDay(
+        profileId: String,
+        provider: String,
+        playHistoryDao: PlayHistoryDao?,
+        model: LyricHighlightModel,
+    ): GenerationOutcome {
+        lastPassed = null
+        lastErrorCode = null
+        val now = clock()
+        val today = dayOf(now)
+        val lang = lang()
+        val nextDay = HomeGreetingSchedule.nextDayAt(today, hourOf(now))
+        if (nextDay == null || nextDaySkip(profileId) != null) return GenerationOutcome.ALREADY_READY
+
+        val cues = loadSlotCues(profileId, provider, playHistoryDao, now + HomeGreetingSchedule.DAY_MS).forNextDay()
+        val avoidRecent = HomeGreetingSchedule.nextDayAvoid(prefs.getString(historyKey(lang), null).orEmpty(), today)
+        val answer = ask(model, profileId, nextDay, lang, cues, avoidRecent)
+        answer.refusal?.let { return it }
+        val lines = answer.lines
+        if (lines == null) {
+            val misses = prefs.getString(missesKey(profileId), null)
+            val tries = prefs.getString(nextTriesKey(profileId), null)
+            prefs.edit {
+                putString(missesKey(profileId), HomeGreetingSchedule.missesAfterNextDay(misses, today, lang))
+                putString(nextTriesKey(profileId), HomeGreetingSchedule.nextTriesAfter(tries, nextDay, lang))
+            }
+            return GenerationOutcome.UNUSABLE
+        }
+        persist(lines, NEXT)
+        ahead = ahead + (profileId to lines)
+        recordRecentHistory(lang, nextDay, listOfNotNull(lines.morning, lines.afternoon, lines.evening))
+        return GenerationOutcome.GENERATED
+    }
+
+    /** What the model said: [refusal] when it didn't answer, else [lines] (null when they weren't usable). */
+    private class Answer(val refusal: GenerationOutcome? = null, val lines: DailyHomeGreetings? = null)
+
+    /** One ask for the lines of [day] (its weekday and month go with it), checked. */
+    private suspend fun ask(
+        model: LyricHighlightModel,
+        profileId: String,
+        day: Long,
+        lang: String,
+        cues: HomeGreetingPrompt.SlotCues,
+        avoidRecent: List<String>,
+    ): Answer {
+        val date = LocalDate.ofEpochDay(day)
+        val dayOfWeek = date.dayOfWeek
+        val month = date.month
 
         val typed = model.answerTyped(
             schema = HomeGreetingSchema::class,
@@ -155,6 +253,7 @@ class HomeGreetingStore(
             systemInstruction = HomeGreetingPrompt.systemInstruction(
                 hasAnyCue = cues.hasAny(),
                 localeTag = lang,
+                nextDay = cues.nextDay,
             ),
             maxOutputTokens = HomeGreetingPrompt.MAX_OUTPUT_TOKENS,
             temperature = TEMPERATURE,
@@ -169,7 +268,7 @@ class HomeGreetingStore(
                     morning = typed.value.morning,
                     afternoon = typed.value.afternoon,
                     evening = typed.value.evening,
-                    day = today,
+                    day = day,
                     localeTag = lang,
                     profileId = profileId,
                     cues = cues,
@@ -197,56 +296,38 @@ class HomeGreetingStore(
                         lastPassed = HomeGreetingPrompt.passed(slots, lang, cues, avoidRecent)
                         HomeGreetingPrompt.parse(
                             answer = answer.text,
-                            day = today,
+                            day = day,
                             localeTag = lang,
                             profileId = profileId,
                             cues = cues,
                             avoidRecent = avoidRecent,
                         )
                     }
-                    NanoAnswer.Busy -> return GenerationOutcome.BUSY
-                    NanoAnswer.QuotaExhausted -> return GenerationOutcome.QUOTA_EXHAUSTED
-                    NanoAnswer.NotForeground -> return GenerationOutcome.NOT_FOREGROUND
+                    NanoAnswer.Busy -> return Answer(GenerationOutcome.BUSY)
+                    NanoAnswer.QuotaExhausted -> return Answer(GenerationOutcome.QUOTA_EXHAUSTED)
+                    NanoAnswer.NotForeground -> return Answer(GenerationOutcome.NOT_FOREGROUND)
                     is NanoAnswer.Failed -> {
                         lastErrorCode = answer.code
-                        return GenerationOutcome.FAILED
+                        return Answer(GenerationOutcome.FAILED)
                     }
                 }
             }
-            NanoTypedAnswer.Busy -> return GenerationOutcome.BUSY
-            NanoTypedAnswer.QuotaExhausted -> return GenerationOutcome.QUOTA_EXHAUSTED
-            NanoTypedAnswer.NotForeground -> return GenerationOutcome.NOT_FOREGROUND
+            NanoTypedAnswer.Busy -> return Answer(GenerationOutcome.BUSY)
+            NanoTypedAnswer.QuotaExhausted -> return Answer(GenerationOutcome.QUOTA_EXHAUSTED)
+            NanoTypedAnswer.NotForeground -> return Answer(GenerationOutcome.NOT_FOREGROUND)
             is NanoTypedAnswer.Failed -> {
                 lastErrorCode = typed.code
-                return GenerationOutcome.FAILED
+                return Answer(GenerationOutcome.FAILED)
             }
         }
-
-        // The slot on screen as the answer lands: the hour may have turned while the model wrote.
-        val slotNow = currentSlotAt(clock())
-        // Lines already there for past slots and the one on screen stay; upcoming ones refresh, missing ones fill.
-        val finalGreetings = candidate?.let { HomeGreetingSchedule.merged(existing, it, slotNow, cuesFp) }
-        prefs.edit {
-            putString(attemptedKey(profileId), attemptVal)
-            putString(
-                missesKey(profileId),
-                HomeGreetingSchedule.missesAfter(misses, finalGreetings ?: existing, today, lang, slotNow),
-            )
-        }
-        if (finalGreetings == null) return GenerationOutcome.UNUSABLE
-        saveProfileGreetings(finalGreetings)
-        recordRecentHistory(
-            lang = lang,
-            today = today,
-            phrases = listOfNotNull(finalGreetings.morning, finalGreetings.afternoon, finalGreetings.evening),
-        )
-        return GenerationOutcome.GENERATED
+        return Answer(lines = candidate)
     }
 
     /** Clears all cached greetings and 7-day dedup history (used in tests or data reset). */
     fun clear() {
         prefs.edit { clear() }
         _greetings.value = emptyMap()
+        ahead = emptyMap()
     }
 
     private suspend fun loadSlotCues(
@@ -284,8 +365,14 @@ class HomeGreetingStore(
     }
 
     private fun saveProfileGreetings(greetings: DailyHomeGreetings) {
+        persist(greetings)
+        _greetings.value = _greetings.value + (greetings.profileId to greetings)
+    }
+
+    /** [kind]: today's row, or [NEXT] for the one written ahead. */
+    private fun persist(greetings: DailyHomeGreetings, kind: String = "") {
         val id = greetings.profileId
-        val prefix = profilePrefix(id)
+        val prefix = profilePrefix(id) + kind
         val knownProfiles = prefs.getStringSet(KEY_PROFILES, emptySet()).orEmpty().toMutableSet()
         knownProfiles += id
         prefs.edit {
@@ -298,14 +385,13 @@ class HomeGreetingStore(
             putString(prefix + SUFFIX_CUES_FP, greetings.cuesFingerprint)
             putInt(prefix + SUFFIX_REFRESH_COUNT, greetings.refreshCount)
         }
-        _greetings.value = _greetings.value + (id to greetings)
     }
 
-    private fun loadAllCached(): Map<String, DailyHomeGreetings> {
+    private fun loadAllCached(kind: String = ""): Map<String, DailyHomeGreetings> {
         val out = LinkedHashMap<String, DailyHomeGreetings>()
         val profiles = prefs.getStringSet(KEY_PROFILES, emptySet()).orEmpty()
         for (id in profiles) {
-            val prefix = profilePrefix(id)
+            val prefix = profilePrefix(id) + kind
             val day = prefs.getLong(prefix + SUFFIX_DAY, -1L)
             if (day < 0L) continue
             val locale = prefs.getString(prefix + SUFFIX_LOCALE, null) ?: continue
@@ -341,9 +427,9 @@ class HomeGreetingStore(
         prefs.edit { putString(historyKey(lang), compacted) }
     }
 
-    private fun currentSlotAt(now: Long): HomeGreetingSlot {
-        return HomeGreetingSchedule.slotAtHour(Instant.ofEpochMilli(now).atZone(zoneId()).hour)
-    }
+    private fun currentSlotAt(now: Long): HomeGreetingSlot = HomeGreetingSchedule.slotAtHour(hourOf(now))
+
+    private fun hourOf(now: Long): Int = Instant.ofEpochMilli(now).atZone(zoneId()).hour
 
     private fun dayOf(now: Long): Long {
         val offsetMs = zoneId().rules.getOffset(Instant.ofEpochMilli(now)).totalSeconds * 1_000
@@ -353,11 +439,15 @@ class HomeGreetingStore(
     private fun profilePrefix(profileId: String): String = "p_${profileId.hashCode().toUInt().toString(16)}_"
     private fun attemptedKey(profileId: String): String = profilePrefix(profileId) + SUFFIX_ATTEMPTED
     private fun missesKey(profileId: String): String = profilePrefix(profileId) + SUFFIX_MISSES
+    private fun nextTriesKey(profileId: String): String = profilePrefix(profileId) + NEXT + SUFFIX_MISSES
     private fun historyKey(lang: String): String = "recent_history_$lang"
 
     companion object {
         private const val PREFS = "on_device_home_greetings"
         private const val KEY_PROFILES = "cached_profiles"
+
+        /** Before the suffixes of the row written the evening before. */
+        private const val NEXT = "next_"
         private const val SUFFIX_DAY = "day"
         private const val SUFFIX_LOCALE = "locale"
         private const val SUFFIX_MORNING = "morning"
