@@ -1,0 +1,100 @@
+package com.gpo.yoin.ui.component
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.gpo.yoin.ui.theme.YoinTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** A sheet closed from anywhere but its own scrim, swipe or back still slides down before it is gone. */
+@OptIn(ExperimentalMaterial3Api::class)
+@RunWith(RobolectricTestRunner::class)
+class SheetPresenceTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private var picked by mutableStateOf<String?>("Lantern")
+    private var taps = 0
+
+    private fun open() {
+        rule.setContent {
+            YoinTheme {
+                SheetPresence(picked) { name ->
+                    YoinModalBottomSheet(onDismissRequest = { picked = null }) {
+                        Text(
+                            text = name,
+                            modifier = Modifier.fillMaxWidth().height(200.dp).clickable {
+                                taps++
+                                picked = null
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    private fun top() = rule.onNodeWithText("Lantern").getUnclippedBoundsInRoot().top
+
+    @Test
+    fun a_row_tap_slides_the_sheet_down_before_it_goes() {
+        open()
+        val rest = top()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Lantern").performClick()
+        val tops = List(8) {
+            rule.mainClock.advanceTimeByFrame()
+            top()
+        }
+        assertTrue("it still shows what it was about, on its way down: $rest $tops", tops.last() > rest)
+        assertEquals("it only goes down: $tops", tops.sorted(), tops)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Lantern").assertCountEquals(0)
+    }
+
+    @Test
+    fun a_second_tap_on_the_way_down_does_nothing() {
+        open()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Lantern").performClick()
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        rule.onNodeWithText("Lantern").performClick()
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(1, taps)
+    }
+
+    @Test
+    fun asked_for_again_on_the_way_down_it_comes_back_up() {
+        open()
+        val rest = top()
+        rule.mainClock.autoAdvance = false
+        picked = null
+        repeat(6) { rule.mainClock.advanceTimeByFrame() }
+        picked = "Lantern"
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(rest, top())
+    }
+}

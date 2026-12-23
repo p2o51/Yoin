@@ -21,6 +21,8 @@ import com.gpo.yoin.ui.notes.editor.windowTapSource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.core.view.WindowCompat
@@ -38,6 +40,9 @@ import com.gpo.yoin.ui.navigation.back.rememberSheetBackBridge
  * The status bar icons stay as the page left them: M3 picks them from the sheet's content colour,
  * which turns them dark over an album's docked spectrum bar (dark under the scrim) in light theme.
  *
+ * A sheet that anything but the scrim, a swipe or back can close goes inside a [SheetPresence], or it
+ * vanishes in one frame.
+ *
  * No @Preview: a sheet is its own dialog window, which previews don't render.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -54,6 +59,7 @@ fun YoinModalBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val back = rememberSheetBackBridge()
+    val leaving = rememberSheetLeaving(sheetState)
     val view = LocalView.current
     val lightNavigationBars = contentColorFor(containerColor).let { it != Color.Transparent && it.luminance() <= 0.5f }
     // A light / dark switch reads the page's icons again (the Activity has set the new theme's by then).
@@ -75,20 +81,32 @@ fun YoinModalBottomSheet(
     // size at the window's top, and over that band it took the taps the scrim needs to close the sheet.
     val sheetTaps = remember { WindowTaps() }
     ProvideSheetBack(back) {
-      CompositionLocalProvider(LocalWindowTaps provides sheetTaps) {
+      CompositionLocalProvider(LocalWindowTaps provides sheetTaps, LocalSheetPresence provides null) {
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
             modifier = modifier,
             sheetState = sheetState,
             sheetMaxWidth = sheetMaxWidth,
+            sheetGesturesEnabled = !leaving,
             containerColor = containerColor,
             contentWindowInsets = contentWindowInsets,
             properties = properties,
             dragHandle = dragHandle,
         ) {
             SheetWindowBackInput(back)
-            Column(modifier = Modifier.fillMaxWidth().windowTapSource(sheetTaps), content = content)
+            Column(modifier = Modifier.fillMaxWidth().windowTapSource(sheetTaps).ignoreTouches(leaving), content = content)
         }
       }
+    }
+}
+
+/** While [ignored], nothing under the finger hears it: a row tapped twice would run twice. */
+private fun Modifier.ignoreTouches(ignored: Boolean): Modifier = if (!ignored) {
+    this
+} else {
+    pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
     }
 }

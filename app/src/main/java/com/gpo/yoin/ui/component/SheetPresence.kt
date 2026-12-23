@@ -1,0 +1,113 @@
+package com.gpo.yoin.ui.component
+
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+/**
+ * A sheet that slides away before it is gone, whoever closes it. Write `SheetPresence(open) { FooSheet(…) }`
+ * where `if (open) FooSheet(…)` would drop the sheet's window in one frame: a tap on one of its rows, a
+ * view model that is done, a page behind it that changes. The [YoinModalBottomSheet] inside hides first and
+ * takes no more touches while it does; the call sites only ever flip their own state.
+ *
+ * Closing by the scrim, a swipe or system back stays M3's own: the sheet is already down when the state flips.
+ */
+@Composable
+fun SheetPresence(visible: Boolean, content: @Composable () -> Unit) {
+    SheetPresence(target = if (visible) Unit else null) { content() }
+}
+
+/** [SheetPresence] for a sheet about something: [content] keeps the last non-null [target] while it leaves. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun <T : Any> SheetPresence(target: T?, content: @Composable (T) -> Unit) {
+    val presence = remember { SheetPresenceState<T>() }
+    if (target != null) presence.last = target
+    val shown = presence.last ?: return
+    val leaving = target == null
+    presence.leaving = leaving
+    CompositionLocalProvider(LocalSheetPresence provides presence) { content(shown) }
+    LaunchedEffect(leaving) {
+        if (!leaving) {
+            // Asked for again while it was going down: back up. A first opening is the sheet's own.
+            if (presence.hiding) presence.sheets.toList().forEach { it.show() }
+            presence.hiding = false
+            return@LaunchedEffect
+        }
+        presence.hiding = true
+        presence.sheets.toList().forEach { it.hideFully() }
+        presence.hiding = false
+        presence.last = null
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Stable
+internal class SheetPresenceState<T : Any> : SheetLeaving {
+    var last by mutableStateOf<T?>(null)
+    override var leaving by mutableStateOf(false)
+    var hiding = false
+    val sheets = mutableListOf<SheetState>()
+
+    override fun attach(sheet: SheetState) {
+        sheets += sheet
+    }
+
+    override fun detach(sheet: SheetState) {
+        sheets -= sheet
+    }
+}
+
+/** What a [YoinModalBottomSheet] hears from the [SheetPresence] around it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Stable
+internal interface SheetLeaving {
+    val leaving: Boolean
+
+    fun attach(sheet: SheetState)
+
+    fun detach(sheet: SheetState)
+}
+
+/** The nearest [SheetPresence]; a sheet's own content starts over with null, so a sheet on a sheet is its own. */
+internal val LocalSheetPresence = staticCompositionLocalOf<SheetLeaving?> { null }
+
+/** Registers [sheetState] with the [SheetPresence] around the sheet; true while the sheet is on its way out. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun rememberSheetLeaving(sheetState: SheetState): Boolean {
+    val presence = LocalSheetPresence.current
+    DisposableEffect(presence, sheetState) {
+        presence?.attach(sheetState)
+        onDispose { presence?.detach(sheetState) }
+    }
+    return presence?.leaving == true
+}
+
+/** Down all the way: a finger already on the sheet cancels a hide, so it starts again once that lets go. */
+@OptIn(ExperimentalMaterial3Api::class)
+private suspend fun SheetState.hideFully() {
+    // The target too: closed in the middle of its rise it is not "visible" yet, and would drop.
+    while (isVisible || targetValue != SheetValue.Hidden) {
+        try {
+            hide()
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            withFrameNanos { }
+        }
+    }
+}
