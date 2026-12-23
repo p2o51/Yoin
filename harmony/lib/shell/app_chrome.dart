@@ -21,6 +21,7 @@ import '../nowplaying/now_playing_screen.dart' show heroRestScale, showNowPlayin
 import '../nowplaying/now_playing_view_model.dart' show isPlaybackUnavailable;
 import '../nowplaying/overlay_controller.dart';
 import '../nowplaying/player_snapshot.dart';
+import '../nowplaying/rating_and_heart.dart' show formatRating;
 import '../playback/keep_screen_on.dart';
 import '../playback/local_ratings.dart';
 import '../playback/playback_controller.dart';
@@ -34,6 +35,7 @@ import '../ui/adaptive/yoin_window_info.dart';
 import '../ui/component/seam/seam_field.dart' show SeamBarField, SeamBarFieldScope, SeamBarSlot;
 import '../ui/navigation/pane/detail_pane.dart';
 import '../ui/navigation/pane/pane_split.dart';
+import '../ui/shapes/cookie_unit.dart';
 import 'app_messages.dart';
 import 'bar_edit_pose.dart';
 import 'bar_scroll_hide.dart';
@@ -891,7 +893,15 @@ class _PlaybackSnackbarHostState extends ConsumerState<PlaybackSnackbarHost> {
     if (message == null) return _showNext();
     final text = notice is TextNotice ? notice : null;
     setState(
-      () => _shown.add(_ShownSnackbar(++_seq, message, actionLabel: text?.actionLabel, onAction: text?.onAction)),
+      () => _shown.add(
+        _ShownSnackbar(
+          ++_seq,
+          message,
+          actionLabel: text?.actionLabel,
+          onAction: text?.onAction,
+          scoreBadge: text?.scoreBadge,
+        ),
+      ),
     );
     _timer = Timer(
       text?.duration ?? ((text?.long ?? false) ? snackbarLongDuration : snackbarShortDuration),
@@ -949,6 +959,7 @@ class _PlaybackSnackbarHostState extends ConsumerState<PlaybackSnackbarHost> {
               YoinSnackbar(
                 key: ValueKey(s.id),
                 message: s.message,
+                scoreBadge: s.scoreBadge,
                 actionLabel: s.actionLabel,
                 onAction: s.onAction == null || s.leaving ? null : () => _act(s),
                 leaving: s.leaving,
@@ -964,11 +975,12 @@ class _PlaybackSnackbarHostState extends ConsumerState<PlaybackSnackbarHost> {
 }
 
 class _ShownSnackbar {
-  _ShownSnackbar(this.id, this.message, {this.actionLabel, this.onAction});
+  _ShownSnackbar(this.id, this.message, {this.actionLabel, this.onAction, this.scoreBadge});
   final int id;
   final String message;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final SnackbarScoreBadge? scoreBadge;
   bool leaving = false;
 }
 
@@ -985,10 +997,15 @@ abstract final class SnackbarTokens {
   static const double elevation = 6;
   static const double minHeight = 56;
   static const double paddingStart = 24;
+  static const double paddingStartBadge = 12;
   static const double paddingEnd = 24;
 
   /// The end padding when an action button ends the row.
   static const double paddingEndAction = 8;
+
+  /// Between the score badge and the message (desktopApp Toasts.kt).
+  static const double badgeSize = 32;
+  static const double badgeGap = 12;
 
   /// Between the message and the action.
   static const double actionGap = 8;
@@ -1008,6 +1025,7 @@ class YoinSnackbar extends StatefulWidget {
   const YoinSnackbar({
     super.key,
     required this.message,
+    this.scoreBadge,
     this.actionLabel,
     this.onAction,
     this.leaving = false,
@@ -1017,6 +1035,9 @@ class YoinSnackbar extends StatefulWidget {
   });
 
   final String message;
+
+  /// Optional leading score cookie badge (D8 desktop rating confirmation).
+  final SnackbarScoreBadge? scoreBadge;
 
   /// The text button at the row's end (inversePrimary, bold label), and what it does.
   final String? actionLabel;
@@ -1103,7 +1124,7 @@ class _YoinSnackbarState extends State<YoinSnackbar> with TickerProviderStateMix
             constraints: const BoxConstraints(minHeight: SnackbarTokens.minHeight),
             child: Padding(
               padding: EdgeInsetsDirectional.only(
-                start: SnackbarTokens.paddingStart,
+                start: widget.scoreBadge != null ? SnackbarTokens.paddingStartBadge : SnackbarTokens.paddingStart,
                 end: widget.actionLabel != null ? SnackbarTokens.paddingEndAction : SnackbarTokens.paddingEnd,
                 top: SnackbarTokens.paddingVertical,
                 bottom: SnackbarTokens.paddingVertical,
@@ -1111,6 +1132,10 @@ class _YoinSnackbarState extends State<YoinSnackbar> with TickerProviderStateMix
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (widget.scoreBadge case final badge?) ...[
+                    _SnackbarScoreCookie(badge: badge),
+                    const SizedBox(width: SnackbarTokens.badgeGap),
+                  ],
                   Flexible(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: SnackbarTokens.textVertical),
@@ -1172,4 +1197,60 @@ class _YoinSnackbarState extends State<YoinSnackbar> with TickerProviderStateMix
       ),
     );
   }
+}
+
+/// 12-sided score cookie rendered at the start of [YoinSnackbar] (desktopApp
+/// `Toasts.kt` / `RatingBar.kt` `ScoreCookie`), with [badge.semanticsLabel]
+/// exposed for screen readers.
+class _SnackbarScoreCookie extends StatelessWidget {
+  const _SnackbarScoreCookie({required this.badge});
+
+  final SnackbarScoreBadge badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    const size = SnackbarTokens.badgeSize;
+    return Semantics(
+      container: true,
+      label: badge.semanticsLabel,
+      excludeSemantics: true,
+      child: SizedBox.square(
+        key: const ValueKey('snackbar-score-badge'),
+        dimension: size,
+        child: CustomPaint(
+          painter: _ScoreCookiePainter(color: scheme.primaryContainer),
+          child: Center(
+            child: Text(
+              formatRating(badge.score),
+              style: text.labelMedium!.copyWith(
+                color: scheme.onPrimaryContainer,
+                fontSize: size * 0.34,
+                fontWeight: FontWeight.w600,
+                fontVariations: const [FontVariation.weight(600)],
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScoreCookiePainter extends CustomPainter {
+  const _ScoreCookiePainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = math.min(size.width, size.height) / 2;
+    canvas.drawPath(CookieUnit.at(center, radius), Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_ScoreCookiePainter oldDelegate) => oldDelegate.color != color;
 }
