@@ -602,6 +602,9 @@ class _TitleRow extends ConsumerWidget {
     final accountTitle = home is HomeContent ? home.accountTitle : null;
     final greeting = HomeStrings.of(context).greeting(ref.watch(homeGreetingProvider));
     final onShell = history.stageDepth == 0;
+    ref.listen(homeAccountsProvider.select((all) => all.value?.where((a) => a.isActive).firstOrNull?.id), (last, now) {
+      if (last != null && now != null && last != now) history.forgetForward();
+    });
     return DesktopTitleRow(
       state: DesktopTitleRowState(
         canGoBack: history.canGoBack,
@@ -624,6 +627,8 @@ class _TitleRow extends ConsumerWidget {
           : HomeAccountButton(
               fallbackTitle: accountTitle,
               fallback: AccountMonogram(name: accountTitle),
+              // The page on show is the last account's (the Mac goes Home too).
+              onSwitch: onHome,
               onEditHome: () {
                 onHome();
                 ref.read(homeEditProvider.notifier).enter();

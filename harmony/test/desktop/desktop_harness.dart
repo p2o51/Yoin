@@ -25,6 +25,7 @@ import 'package:yoin/platform/window/window_caption.dart';
 import 'package:yoin/playback/now_playing_state.dart';
 import 'package:yoin/playback/playback_context.dart';
 import 'package:yoin/playback/playback_controller.dart';
+import 'package:yoin/settings/account_switch.dart' show accountSwitchPrepareProvider;
 import 'package:yoin/shell/app_chrome.dart';
 import 'package:yoin/shell/shell_screen.dart';
 import 'package:yoin/shell/shell_state.dart';
@@ -192,6 +193,7 @@ Future<DesktopApp> pumpDesktopApp(
   int frames = 40,
   bool playlistWrites = false,
   PlaybackEngine? engine,
+  Future<void> Function()? onSwitchPrepare,
 }) async {
   DesktopHistory.instance.reset();
   HomeViewModel.clearProcessCache();
@@ -241,6 +243,7 @@ Future<DesktopApp> pumpDesktopApp(
       homeActivityDebounceProvider.overrideWithValue(const Duration(milliseconds: 5)),
       playbackControllerProvider.overrideWith(() => player),
       coverColorLoaderProvider.overrideWithValue(NowPlayingFakeColorLoader()),
+      if (onSwitchPrepare != null) accountSwitchPrepareProvider.overrideWithValue(onSwitchPrepare),
     ],
   );
   await container
