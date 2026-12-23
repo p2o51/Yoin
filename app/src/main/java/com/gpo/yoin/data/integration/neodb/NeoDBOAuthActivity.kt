@@ -6,6 +6,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.lifecycle.lifecycleScope
+import com.gpo.yoin.MainActivity
+import com.gpo.yoin.YoinApplication
+import com.gpo.yoin.data.local.NeoDBConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -24,6 +27,10 @@ import java.util.concurrent.TimeUnit
  *  3. The browser lands on `yoin://auth/neodb/callback` ([NeoDBOAuthCallbackActivity], exported), which passes
  *     the redirect of the sign-in in progress on to here
  *  4. Exchange code for access token and return it to the caller
+ *
+ * If the process was killed behind the browser, the page that asked can be gone with it (Activity embedding drops
+ * the Settings pages): the redirect then starts this Activity with nobody to return to, and it stores the sign-in
+ * itself.
  */
 class NeoDBOAuthActivity : ComponentActivity() {
     private val pending by lazy { NeoDBPendingSignIn(this) }
@@ -152,6 +159,7 @@ class NeoDBOAuthActivity : ComponentActivity() {
                         redirectUri = NeoDBPendingSignIn.CALLBACK_URI,
                     )
                 }
+                if (callingActivity == null) storeSignIn(signIn.instance, token.accessToken)
                 finishWithSuccess(
                     instance = signIn.instance,
                     accessToken = token.accessToken,
@@ -162,6 +170,19 @@ class NeoDBOAuthActivity : ComponentActivity() {
                 finishWithFailure(t.message ?: "NeoDB token exchange failed", signIn.instance)
             }
         }
+    }
+
+    private suspend fun storeSignIn(instance: String, accessToken: String) {
+        val container = (application as YoinApplication).container
+        withContext(Dispatchers.IO) {
+            container.database.neoDbConfigDao().upsert(NeoDBConfig(instance = instance))
+            container.neoDbTokenStore.writeToken(accessToken.trim())
+        }
+        // Yoin's first page, over the browser tab the sign-in left behind.
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
     }
 
     private fun finishWithSuccess(instance: String, accessToken: String) {
