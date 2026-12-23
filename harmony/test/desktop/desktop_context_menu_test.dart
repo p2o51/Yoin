@@ -32,6 +32,19 @@ Future<void> _rightClick(WidgetTester tester, Offset at) async {
 void main() {
   setUp(ContextMenuOrigin.reset);
 
+  testWidgets('should_drawNoFocusRing_when_theMenuHoldsTheKeys', (tester) async {
+    await pumpDesktopApp(tester);
+    await _openAlbum(tester);
+    // The keyboard was used last, as after Tab or a shortcut.
+    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
+    addTearDown(() => FocusManager.instance.highlightStrategy = FocusHighlightStrategy.automatic);
+    final ring = find.byWidgetPredicate((w) => w is CustomPaint && w.painter.runtimeType.toString() == '_RingPainter');
+    await _rightClick(tester, tester.getCenter(find.text('Copper Wire').first));
+    expect(_menu, findsOneWidget);
+    // The window's own ring layer paints over everything, so it comes last (a rating ring has a painter too).
+    expect(ring.last, isNot(paints..rrect(style: PaintingStyle.stroke)), reason: 'a frame round the whole menu');
+  });
+
   testWidgets('should_openMenuAtThePointer_when_songRightClickedInDesktopShell', (tester) async {
     final app = await pumpDesktopApp(tester);
     await _openAlbum(tester);
