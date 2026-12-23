@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -325,6 +326,9 @@ fun SettingsContent(
     // Settings › Storage › Cloud sync; null in previews/tests that have no app container.
     cloudSyncRow: (@Composable () -> Unit)? = null,
     cloudSyncSelected: Boolean = false,
+    // The Tips demo opens the list scrolled and goes to its back button.
+    scrollState: ScrollState = rememberScrollState(),
+    backModifier: Modifier = Modifier,
     // Settings › About › Spotoolfy recap: the account in use's newest import, null when it has none (D15).
 ) {
     // Large title → app-bar title handoff (Pixel's collapsing header): the
@@ -352,7 +356,7 @@ fun SettingsContent(
                                     },
                                 )
                             },
-                            navigationIcon = { SettingsBackButton(onClick = onBackClick) },
+                            navigationIcon = { SettingsBackButton(onClick = onBackClick, modifier = backModifier) },
                             colors = TopAppBarDefaults.topAppBarColors(
                                 containerColor = Color.Transparent,
                                 titleContentColor = MaterialTheme.colorScheme.onSurface,
@@ -363,7 +367,6 @@ fun SettingsContent(
                     snackbarHost = { YoinSnackbarHost(snackbarHostState) },
                 ) { innerPadding ->
                     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    val scrollState = rememberScrollState()
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -568,12 +571,12 @@ internal fun handoffProgress(
  * same 24dp line as the large title and the group labels.
  */
 @Composable
-internal fun SettingsBackButton(onClick: () -> Unit) {
+internal fun SettingsBackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     DetailBackButton(
         onClick = onClick,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
         // End air so the handed-off bar title clears the filled circle.
-        modifier = Modifier.padding(start = 20.dp, end = 14.dp),
+        modifier = modifier.padding(start = 20.dp, end = 14.dp),
     )
 }
 
@@ -1742,6 +1745,7 @@ internal fun SettingsFeaturePageFrame(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    scrollState: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val viewportTop = remember { mutableFloatStateOf(0f) }
@@ -1775,7 +1779,6 @@ internal fun SettingsFeaturePageFrame(
                 snackbarHost = { YoinSnackbarHost(snackbarHostState) },
             ) { innerPadding ->
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                val scrollState = rememberScrollState()
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1834,23 +1837,27 @@ private fun AppearanceItem(
     )
 }
 
-/** The Appearance page (v4): inline Scroll edge live preview cards, Desktop layout, then the Screen corners row. */
+/**
+ * The Appearance page (v4): inline Scroll edge live preview cards, Desktop layout, then the Screen corners row.
+ * [demoDesktopLayout]: the Tips demo's own Desktop layout section; the page's other rows then change and open nothing.
+ */
 @Composable
-internal fun AppearancePageContent() {
+internal fun AppearancePageContent(demoDesktopLayout: (@Composable () -> Unit)? = null) {
+    val demo = demoDesktopLayout != null
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SettingsGroupLabel(title = stringResource(R.string.settings_motion_scroll_edge))
-            ScrollEdgeCardsSection()
+            ScrollEdgeCardsSection(onSelect = if (demo) { _ -> } else null)
         }
-        DesktopLayoutSection()
+        if (demoDesktopLayout != null) demoDesktopLayout() else DesktopLayoutSection()
         SettingsSegments {
             item(key = SettingsFeature.ScreenCorners) {
                 ScreenCornersItem(
                     listDetail = false,
                     selected = false,
                     onOpenPage = {
-                        context.startActivity(SettingsFeatureActivity.intent(context, SettingsFeature.ScreenCorners))
+                        if (!demo) context.startActivity(SettingsFeatureActivity.intent(context, SettingsFeature.ScreenCorners))
                     },
                 )
             }
@@ -1863,7 +1870,7 @@ internal fun AppearancePageContent() {
                     summary = stringResource(R.string.settings_motion_nav3_transitions_summary),
                     onClick = {
                         haptics.performContextClick()
-                        com.gpo.yoin.ui.navigation.DetailNav3Transitions.setEnabled(context, !enabled)
+                        if (!demo) com.gpo.yoin.ui.navigation.DetailNav3Transitions.setEnabled(context, !enabled)
                     },
                     checked = enabled,
                     trailing = {

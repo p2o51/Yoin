@@ -256,7 +256,6 @@
     <string name="tip_library_collection_step_4">Use the sort row toggle to switch to a list</string>
     <string name="tip_library_collection_step_5">Tap ✕ to show all — your layout stays</string>
     <string name="home_tip_magic_sharing_title">Magic sharing</string>
-    <string name="home_tip_magic_sharing">Hold Share to send a link for your friend\'s music app — and open links they send you right in Yoin</string>
     <string name="tip_magic_sharing_step_1">Hold Share in a song\'s menu</string>
     <string name="tip_magic_sharing_step_2">One universal link on top, one tile per app below</string>
     <string name="tip_magic_sharing_step_3">Tap Share on a tile to send that app\'s link</string>
@@ -266,8 +265,6 @@
     <!-- Copy: Rebecca, 2026-11-29. -->
     <string name="home_tip_search_by_link_title">Search by link</string>
     <string name="home_tip_search_by_link">Paste a music link into search and press enter to turn it into the song and artist</string>
-    <string name="home_tip_open_in_yoin_title">Open in Yoin</string>
-    <string name="home_tip_open_in_yoin">Share a link from another music app or copy it to open or search it in Yoin</string>
     <string name="home_tip_album_links_title">Link duplicate albums</string>
     <string name="home_tip_album_links">Use Link to… in the album menu to share notes and ratings across releases of the same album</string>
     <string name="home_tip_share_cards_title">Share as cards</string>

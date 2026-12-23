@@ -130,6 +130,7 @@ import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import android.graphics.Bitmap
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -938,7 +939,8 @@ internal fun BoxScope.DemoSongSheet(
             shape = BottomSheetDefaults.ExpandedShape,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             // M3's modal sheet stops under the status bar.
-            modifier = Modifier.fillMaxWidth().topBarsPadding().padding(top = SheetTopGap),
+            // M3's widest, for a screen wider than a phone.
+            modifier = Modifier.widthIn(max = BottomSheetDefaults.SheetMaxWidth).fillMaxWidth().topBarsPadding().padding(top = SheetTopGap),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 BottomSheetDefaults.DragHandle()

@@ -202,14 +202,14 @@ internal fun MagicSharingDemo(playing: Boolean) {
             delay(700)
             card = true
             delay(1_300)
-            moveTo("openInCard", fx = OpenButtonFx, fy = OpenButtonFy)
+            moveTo("openInOpen")
             delay(300)
             tap {
                 card = false
                 opened = true
             }
             lift()
-            delay(2_600)
+            delay(1_500)
         }) {
             DemoAlbumPage(album = album, cover = cover, onLongPressRow = { sheet.value = true })
             DemoSongSheet(

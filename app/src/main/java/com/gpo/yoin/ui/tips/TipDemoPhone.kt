@@ -199,8 +199,8 @@ internal class DemoFinger(
         }
     }
 
-    /** Holds for the long-press timeout (the ring fills), then [action]; [pressed] is told down and up. */
-    suspend fun hold(pressed: (Boolean) -> Unit = {}, action: () -> Unit) {
+    /** Holds for the long-press timeout (the ring fills), then [action]; [pressed] is told down and up. [keepDown]: a drag follows. */
+    suspend fun hold(pressed: (Boolean) -> Unit = {}, keepDown: Boolean = false, action: () -> Unit) {
         press.animateTo(1f, tween(90))
         pressed(true)
         ring.snapTo(0f)
@@ -209,7 +209,7 @@ internal class DemoFinger(
         action()
         ring.snapTo(0f)
         pressed(false)
-        press.animateTo(0f, spring)
+        if (!keepDown) press.animateTo(0f, spring)
     }
 
     /** Down where it is, slide to ([fx], [fy]) over [ms]; [onProgress] gets 0..1 every frame. */
@@ -325,6 +325,7 @@ internal fun DemoPhone(
             delay(LoopGapMs)
         }
     }
+    val shape = if (wide) WidePhoneShape else PhoneShape
     LaunchedEffect(lastTouch) {
         if (lastTouch == 0L) return@LaunchedEffect
         delay(TakeoverIdleMs)
@@ -333,7 +334,7 @@ internal fun DemoPhone(
     Box(
         modifier = Modifier
             .size(phoneWidth * grow, phoneHeight * grow)
-            .clip(PhoneShape)
+            .clip(shape)
             .background(colors.surface)
             // Watch (never consume) the user's touches: the phone becomes theirs.
             .pointerInput(Unit) {
@@ -345,7 +346,7 @@ internal fun DemoPhone(
             },
     ) {
         DemoScreen(targets = targets, phoneWidth = phoneWidth, phoneHeight = phoneHeight, screenWidth = screenWidth, content = content)
-        Box(modifier = Modifier.fillMaxSize().border(1.5.dp, colors.outlineVariant, PhoneShape))
+        Box(modifier = Modifier.fillMaxSize().border(1.5.dp, colors.outlineVariant, shape))
         Canvas(modifier = Modifier.fillMaxSize()) {
             val a = finger.alpha.value
             if (a <= 0f) return@Canvas
@@ -467,7 +468,11 @@ private val TallScreenWidth: Dp = 412.dp
 
 /** Height over width of a `wide` [DemoPhone] frame (a 16:10 tablet on its side), and its screen's layout width (Expanded). */
 private const val WideAspect = 10f / 16f
-private val WideScreenWidth: Dp = 880.dp
+private val WideScreenWidth: Dp = 960.dp
+
+/** A tablet's corner is a smaller part of its screen: the desktop layout keeps its account and cover in the corners. */
+private val WidePhoneShape = RoundedCornerShape(12.dp)
+
 /** The demo phone's own corner, on the page (not scaled with its screen). */
 internal val DemoPhoneCorner: Dp = 24.dp
 private val PhoneShape = RoundedCornerShape(DemoPhoneCorner)
