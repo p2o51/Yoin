@@ -34,6 +34,10 @@ struct QueueSheet: View {
     /// Bumps when Yoin comes back to the front (a change made in the Spotify app shows then).
     @State private var spotifyQueueForeground = 0
     @State private var menuTarget: QueueMenuTarget?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How rows go to their places when the song changes under the open sheet.
+    private var rowsMotion: Animation { reduceMotion ? Yoin.effects : Yoin.spatial }
 
     /// Spotify plays a song that isn't the queue's: the sheet shows Spotify's queue, not Yoin's parked one.
     private var spotifysOwn: PlayableTrack? {
@@ -87,7 +91,8 @@ struct QueueSheet: View {
                 .listRowSeparator(.hidden)
             if let current = engine.currentItem {
                 sectionLabel(String(localized: "Now playing"))
-                row(current, index: engine.currentIndex ?? 0, current: true)
+                // By its id: the next song comes in as itself, not as the last one's words swapped.
+                ForEach([current], id: \.id) { row($0, index: engine.currentIndex ?? 0, current: true) }
             }
             if !queued.isEmpty {
                 sectionLabel(String(localized: "Next in queue")) {
@@ -120,6 +125,7 @@ struct QueueSheet: View {
             YoinDrag.queue(items, model: model)
             return true
         }
+        .animation(rowsMotion, value: [engine.currentItem?.id] + upcoming.map(\.item.id))
         .modifier(SheetChrome())
     }
 
@@ -150,8 +156,10 @@ struct QueueSheet: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             sectionLabel(String(localized: "Now playing"))
-            spotifyRow(title: own.title, artist: own.artist, cover: own.coverURL, current: true)
-                .onSecondaryClick { openMenu(for: own, current: true) }
+            ForEach([own], id: \.id) { own in
+                spotifyRow(title: own.title, artist: own.artist, cover: own.coverURL, current: true)
+                    .onSecondaryClick { openMenu(for: own, current: true) }
+            }
             if let parked = engine.currentItem {
                 // The parked song and what follows it: a tap plays the queue again from there.
                 let start = (engine.currentIndex ?? -1) + 1
@@ -166,8 +174,7 @@ struct QueueSheet: View {
                 EmptyView()
             case .loaded(let entries) where !entries.isEmpty:
                 sectionLabel(String(localized: "Next in Spotify"))
-                // A song can be queued twice: a row is its place and its song.
-                ForEach(entries, id: \.rowKey) { e in
+                ForEach(Array(zip(SpotifyQueueRead.rowKeys(entries), entries)), id: \.0) { _, e in
                     spotifyRow(title: e.title, artist: e.artist, cover: e.coverURL, current: false)
                         .onSecondaryClick { openMenu(for: e) }
                 }
@@ -177,6 +184,8 @@ struct QueueSheet: View {
                 failedLabel
             }
         }
+        .animation(rowsMotion, value: own.id)
+        .animation(rowsMotion, value: spotifyQueue)
         .modifier(SheetChrome())
         // No timed re-read while the sheet is open (see spotifyQueue): reads again when Spotify moves to
         // another song, after an Add to queue, on Retry, and when Yoin returns to the front.
@@ -184,7 +193,7 @@ struct QueueSheet: View {
                                   foreground: spotifyQueueForeground)) {
             if spotifyQueueSong != own.id {
                 spotifyQueueSong = own.id
-                spotifyQueue = .loading
+                spotifyQueue = spotifyQueue.moved(to: own.id)
             }
             await readSpotifyQueue()
         }
@@ -450,6 +459,25 @@ enum SpotifyQueueRead: Equatable {
         if case .loaded = self { return self }
         return .failed
     }
+
+    /// Spotify went on to [trackId]: what followed it in the list shown stays while the queue is read again, so the
+    /// list moves up instead of emptying. A song that wasn't in it, or its last: nothing to keep.
+    func moved(to trackId: String) -> SpotifyQueueRead {
+        guard case .loaded(let entries) = self,
+              let at = entries.firstIndex(where: { $0.uri == "spotify:track:\(trackId)" }),
+              at + 1 < entries.count else { return .loading }
+        return .loaded(Array(entries[(at + 1)...]))
+    }
+
+    /// Each row's name: its song, and which of its copies counted from the end (a song can be queued twice), so
+    /// the rows left keep theirs when the first ones play.
+    static func rowKeys(_ entries: [SpotifySource.QueueEntry]) -> [String] {
+        var seen: [String: Int] = [:]
+        return entries.reversed().map { e in
+            seen[e.uri, default: 0] += 1
+            return "\(e.uri)|\(seen[e.uri] ?? 0)"
+        }.reversed()
+    }
 }
 
 /// When the sheet reads Spotify's queue again.
@@ -458,10 +486,4 @@ private struct SpotifyQueueKey: Equatable {
     var revision: Int
     var retry: Int
     var foreground: Int
-}
-
-extension SpotifySource.QueueEntry {
-    /// Its place and its song: the same song queued twice is two rows, and a list that moved on doesn't
-    /// keep a row for a song that left it.
-    var rowKey: String { "\(id):\(uri)" }
 }

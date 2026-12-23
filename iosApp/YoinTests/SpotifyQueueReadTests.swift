@@ -15,12 +15,25 @@ final class SpotifyQueueReadTests: XCTestCase {
         XCTAssertEqual(SpotifyQueueRead.loaded([]).afterFailedRead, .loaded([]))
     }
 
-    func test_should_keyRows_by_placeAndSong() {
-        var again = entry
-        again.id = 1
-        XCTAssertNotEqual(entry.rowKey, again.rowKey, "the same song queued twice is two rows")
-        var other = entry
-        other.uri = "spotify:track:b"
-        XCTAssertNotEqual(entry.rowKey, other.rowKey)
+    private func queue(_ ids: String...) -> [SpotifySource.QueueEntry] {
+        ids.enumerated().map { .init(id: $0, uri: "spotify:track:\($1)", title: $1, artist: "", coverURL: nil) }
+    }
+
+    func test_should_keyRows_by_songAndCopy() {
+        let keys = SpotifyQueueRead.rowKeys(queue("a", "b", "a"))
+        XCTAssertEqual(Set(keys).count, 3, "the same song queued twice is two rows")
+    }
+
+    func test_should_keepTheRowsLeft_when_spotifyGoesOnToTheNext() {
+        let all = queue("a", "b", "a", "c")
+        guard case .loaded(let left) = SpotifyQueueRead.loaded(all).moved(to: "a") else { return XCTFail("emptied") }
+        XCTAssertEqual(left.map(\.title), ["b", "a", "c"])
+        XCTAssertEqual(SpotifyQueueRead.rowKeys(left), Array(SpotifyQueueRead.rowKeys(all).dropFirst()), "each is still its own row")
+    }
+
+    func test_should_startOver_when_spotifyGoesToASongNotInTheList() {
+        XCTAssertEqual(SpotifyQueueRead.loaded(queue("a", "b")).moved(to: "z"), .loading)
+        XCTAssertEqual(SpotifyQueueRead.loaded(queue("a", "b")).moved(to: "b"), .loading, "nothing left of it")
+        XCTAssertEqual(SpotifyQueueRead.failed.moved(to: "a"), .loading)
     }
 }
