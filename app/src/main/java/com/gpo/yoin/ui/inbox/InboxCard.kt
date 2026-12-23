@@ -59,7 +59,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
@@ -130,14 +132,16 @@ internal class InboxCard(
     var away by mutableStateOf(false)
     var motion: Job? = null
 
-    /** What is drawn: the springs, drawn back a little toward the wall by a back gesture. */
-    val openness: Float get() = open.value * (1f - BackShare * back.value)
-    val coverness: Float get() = cover.value * (1f - BackShare * back.value)
+    val openness: Float get() = open.value
+    val coverness: Float get() = cover.value
+
+    /** A back gesture makes all of it smaller, the close key too, into the corner where the button is. */
+    val held: Float get() = 1f - BackShare * back.value
 
     companion object {
         const val MaxKeys = 3
         const val MaxSongs = 6
-        private const val BackShare = 0.14f
+        private const val BackShare = 0.1f
     }
 }
 
@@ -396,6 +400,8 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
         Box(
             Modifier
                 .laidAt(groundRest)
+                // Not a button to TalkBack (cleared ahead of the click, or its click would still be read).
+                .clearAndSetSemantics { }
                 .draggable(
                     state = drag,
                     orientation = Orientation.Vertical,
@@ -410,8 +416,7 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
                         }
                     },
                 )
-                .noRippleClickable(remember { MutableInteractionSource() }, enabled = !card.closing) {}
-                .clearAndSetSemantics { },
+                .noRippleClickable(remember { MutableInteractionSource() }, enabled = !card.closing) {},
         )
         if (hasMore) {
             InboxCardMore(row, card, host, places, room, springs, { groundNow().top - groundRest().top + dropped() }) { account ->
@@ -475,7 +480,7 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
     }
 
     fun wordsNow(line: Int): WordsAt {
-        val t = card.text.value * (1f - 0.14f * card.back.value)
+        val t = card.text.value
         val rest = wordsRest()
         val top = rest.top + dropped() + (rest.height - block) / 2 + if (line == 0) 0f else titleLine + with(density) { 4.dp.toPx() }
         val square = fromSquare()
@@ -544,7 +549,7 @@ private fun CardLine(text: String, style: TextStyle, color: () -> Color, rtl: Bo
         color = { color() },
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.layout { measurable, _ ->
+        modifier = Modifier.layout { measurable, _ ->
             val width = at().width.roundToInt().coerceAtLeast(1)
             val placeable = measurable.measure(Constraints(minWidth = width, maxWidth = width))
             layout(0, 0) {
@@ -558,7 +563,7 @@ private fun CardLine(text: String, style: TextStyle, color: () -> Color, rtl: Bo
                     alpha = now.alpha
                 }
             }
-        },
+        }.then(modifier), // Inside: what is outside the layout has no size, and TalkBack would pass it over.
     )
 }
 
@@ -720,6 +725,11 @@ private class KeyShape(private val first: Boolean, private val last: Boolean, pr
 @Composable
 private fun InboxCardMoreKey(row: InboxRowUi, card: InboxCard, ink: Color, modifier: Modifier, onClick: () -> Unit) {
     val label = stringResource(R.string.inbox_matches_header)
+    val turned = card.more.targetValue > 0.5f
+    val turn = {
+        onClick()
+        true
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -730,6 +740,7 @@ private fun InboxCardMoreKey(row: InboxRowUi, card: InboxCard, ink: Color, modif
             .semantics {
                 role = Role.Button
                 contentDescription = label
+                if (turned) collapse(action = turn) else expand(action = turn)
             }
             .padding(12.dp),
     ) {
@@ -773,7 +784,10 @@ private fun InboxCardMore(
                 Rect(places.ground.left, top, places.ground.right, places.keysTop - gap)
                     .translate(0f, lifted() + (1f - card.more.value) * rise)
             }
-            .graphicsLayer { alpha = step(0.25f, 0.9f, card.more.value) }
+            .graphicsLayer {
+                // Closing, it goes first: the cover and the words come back over where it was.
+                alpha = step(0.25f, 0.9f, card.more.value) * if (card.closing) step(0.8f, 1f, card.openness) else 1f
+            }
             .verticalScroll(rememberScrollState()),
     ) {
         Column(Modifier.onSizeChanged { tall = it.height }) {

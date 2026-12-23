@@ -79,6 +79,14 @@ internal class InboxFlight(from: InboxSeen, to: InboxSeen) {
 
     val scale: Float get() = exp(zoom.value)
 
+    /** Within a few px of its place. */
+    val close: Boolean get() = hypot(dx.value, dy.value) < 8f && abs(zoom.value) < 0.03f
+
+    /** At its place and at rest to the eye, well before its springs are done. */
+    val settled: Boolean
+        get() = hypot(dx.value, dy.value) < 0.75f && hypot(dx.velocity, dy.velocity) < 40f &&
+            abs(zoom.value) < 0.003f && abs(zoom.velocity) < 0.1f && abs(lean.value) < 0.1f
+
     /** The corner on the way: the one it set out with, turning into the place's own ([own]). */
     fun cornerPx(own: Float): Float {
         val t = if (abs(zoomAt) < 0.001f) left else zoom.value / zoomAt

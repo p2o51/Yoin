@@ -98,6 +98,7 @@ internal fun InboxOverlay(stage: InboxStage, springs: InboxSprings) {
 private fun InboxOverlayLayers(stage: InboxStage, room: InboxCardRoom, springs: InboxSprings) {
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberYoinHaptics()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val open = stage.open
     val last = stage.cards.lastOrNull()
     if (last != null && !room.beside) {
@@ -106,19 +107,30 @@ private fun InboxOverlayLayers(stage: InboxStage, room: InboxCardRoom, springs: 
             Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    val shown = stage.cards.maxOfOrNull { it.openness.coerceIn(0f, 1f) } ?: 0f
+                    val shown = stage.cards.maxOfOrNull { it.openness.coerceIn(0f, 1f) * (1f - 0.2f * it.back.value) } ?: 0f
                     drawRect(scheme.surfaceContainerLow, alpha = deep * shown)
                 }
+                .clearAndSetSemantics { }
                 .noRippleClickable(remember { MutableInteractionSource() }, enabled = open != null) {
                     haptics.performTick()
                     open?.let { stage.close(it, springs) }
-                }
-                .clearAndSetSemantics { },
+                },
         )
     }
     stage.cards.toList().forEach { card ->
         key(card) {
-            if (card.picture) InboxPrintView(card, stage, room, springs) else InboxCardView(card, stage, room, springs)
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    val corner = stage.button
+                    if (corner != null && size.minDimension > 0f) {
+                        transformOrigin = TransformOrigin((if (rtl) corner.left else corner.right) / size.width, corner.bottom / size.height)
+                    }
+                    scaleX = card.held
+                    scaleY = card.held
+                },
+            ) {
+                if (card.picture) InboxPrintView(card, stage, room, springs) else InboxCardView(card, stage, room, springs)
+            }
         }
     }
     stage.flying.toList().forEach { node -> key(node) { InboxInTheAir(node, stage) } }
@@ -212,6 +224,7 @@ private fun InboxInTheAir(node: InboxWallNode, stage: InboxStage) {
 @Composable
 private fun InboxCloseKey(stage: InboxStage, card: InboxCard?, springs: InboxSprings) {
     val button = stage.button ?: return
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberYoinHaptics()
     val press = remember { MutableInteractionSource() }
@@ -228,7 +241,8 @@ private fun InboxCloseKey(stage: InboxStage, card: InboxCard?, springs: InboxSpr
         modifier = Modifier
             .laidAt { button.translate(0f, stage.open?.pull?.value ?: 0f) }
             .graphicsLayer {
-                val s = 1f - 0.04f * squeeze.value
+                val s = (1f - 0.04f * squeeze.value) * (card?.held ?: 1f)
+                transformOrigin = TransformOrigin(if (rtl) 0f else 1f, 1f)
                 scaleX = s
                 scaleY = s
             }

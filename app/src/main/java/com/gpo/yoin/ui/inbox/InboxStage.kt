@@ -162,12 +162,20 @@ internal class InboxStage(
                 delay(WordsAfterMs)
                 node.words.animateTo(1f, springs.place)
             }
-            moves.forEach { it.join() }
+            // Over to the wall as soon as nobody can tell, or as it goes under the bars with the wall it is all but on.
+            snapshotFlow { flight.settled || flight.close && underTheBars(node) }.first { it }
+            moves.forEach { it.cancel() }
             if (node.flight === flight) {
                 node.flight = null
                 flying.remove(node)
             }
         }
+    }
+
+    private fun underTheBars(node: InboxWallNode): Boolean {
+        val top = convert(pageAt, Offset.Zero)?.y ?: return false
+        val at = place(node)
+        return at.center.y - at.width / 2 < top
     }
 
     /**
@@ -312,16 +320,11 @@ internal class InboxStage(
         if (card.closing) return
         card.motion?.cancel()
         card.away = away
-        // A back gesture held it part of the way already: it goes on from there.
-        val held = card.back.value
         card.closing = true
         if (open == null) scope.launch { key.animateTo(0f, springs.place) }
         scope.launch {
-            if (held > 0f) {
-                card.open.snapTo(card.openness)
-                card.cover.snapTo(card.coverness)
-                card.back.snapTo(0f)
-            }
+            // A back gesture held it smaller already: it goes on from there.
+            launch { card.back.animateTo(0f, springs.place) }
             (card.keys + card.words).forEach { launch { it.animateTo(0f, springs.close) } }
             card.songs.forEach { launch { it.animateTo(0f, springs.place) } }
             launch { card.more.animateTo(0f, springs.place) }
