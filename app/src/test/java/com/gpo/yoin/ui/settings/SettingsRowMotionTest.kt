@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,14 +18,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -198,6 +204,36 @@ class SettingsRowMotionTest {
         finish()
         assertEquals(202.dp, groupHeight())
         rule.onAllNodesWithText("b").assertCountEquals(1)
+    }
+
+    /** A label's words are out of sight before the closing edge is at them. */
+    @Test
+    fun a_fold_is_out_of_sight_with_so_much_of_it_still_open() {
+        var visible by mutableStateOf(true)
+        rule.setContent {
+            YoinTheme {
+                Box(Modifier.fillMaxWidth().height(200.dp).background(Color.White)) {
+                    SettingsFold(visible = visible, modifier = Modifier.testTag("fold"), goneAt = 0.7f) {
+                        Box(Modifier.fillMaxWidth().height(100.dp).background(Color.Black))
+                    }
+                }
+            }
+        }
+        ready(settle = true)
+        visible = false
+        var gone = 0
+        repeat(12) {
+            rule.mainClock.advanceTimeByFrame()
+            val fold = rule.onAllNodesWithTag("fold").fetchSemanticsNodes().firstOrNull()?.size?.height ?: 0
+            val ink = 1f - rule.onRoot().captureToImage().toPixelMap()[10, 2].red
+            if (fold in 1..70) {
+                gone++
+                assertEquals("ink with $fold open", 0f, ink, 0.02f)
+            } else if (fold in 80..99) {
+                assertTrue("still seen with $fold open", ink > 0.2f)
+            }
+        }
+        assertTrue("frames under it: $gone", gone >= 3)
     }
 
     @Test

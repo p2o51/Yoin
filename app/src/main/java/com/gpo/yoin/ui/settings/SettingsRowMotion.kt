@@ -119,9 +119,15 @@ internal fun UnfoldEffect(unfold: Unfold, onGone: () -> Unit = {}) {
 /**
  * Draws as much of this as [unfold] has open; on its way out it takes no taps and TalkBack no longer finds it.
  * [line]: this is a line of a row that stays, so a tap on it is still the row's. [clip] false, for a text with
- * nothing under it: it runs on to the edge of the row, not cut in the open.
+ * nothing under it: it runs on to the edge of the row, not cut in the open. [goneAt]: with so much of it still open
+ * it is already out of sight, for a text the closing edge would cut through.
  */
-internal fun Modifier.unfolding(unfold: Unfold, clip: Boolean = true, line: SettingsRowLine? = null): Modifier {
+internal fun Modifier.unfolding(
+    unfold: Unfold,
+    clip: Boolean = true,
+    line: SettingsRowLine? = null,
+    goneAt: Float = 0f,
+): Modifier {
     if (!unfold.moving) return this
     val leaving = when {
         unfold.shown -> Modifier
@@ -138,7 +144,7 @@ internal fun Modifier.unfolding(unfold: Unfold, clip: Boolean = true, line: Sett
         .then(leaving)
         .then(if (clip) Modifier.clipToBounds() else Modifier)
         .graphicsLayer {
-            alpha = unfold.fraction
+            alpha = ((unfold.fraction - goneAt) / (1f - goneAt)).coerceAtLeast(0f)
             // The layer a plain alpha draws into ends at these bounds.
             if (!clip) compositingStrategy = CompositingStrategy.ModulateAlpha
         }
@@ -153,15 +159,15 @@ internal fun Modifier.unfolding(unfold: Unfold, clip: Boolean = true, line: Sett
 
 /**
  * A gap or a label that comes and goes with the rows next to it. Not for a card: this cuts straight across, a row
- * of [SettingsSegments] keeps its corners.
+ * of [SettingsSegments] keeps its corners. [goneAt] as in [unfolding].
  */
 @Composable
-internal fun SettingsFold(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun SettingsFold(visible: Boolean, modifier: Modifier = Modifier, goneAt: Float = 0f, content: @Composable () -> Unit) {
     val rows = rememberSettingsRows()
     val unfold = remember { Unfold(visible) }
     unfold.turn(visible, animate = rows.animates)
     UnfoldEffect(unfold)
-    if (unfold.shown || unfold.moving) Box(modifier = modifier.unfolding(unfold)) { content() }
+    if (unfold.shown || unfold.moving) Box(modifier = modifier.unfolding(unfold, goneAt = goneAt)) { content() }
 }
 
 /** One row of a [SettingsSegments]: what it shows, kept while it leaves. */
