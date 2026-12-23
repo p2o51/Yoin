@@ -43,6 +43,8 @@ import com.gpo.yoin.data.recognition.SongRecognizer
 import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.shared.openin.YoinMusicLink
+import com.gpo.yoin.shared.openin.YoinMusicLinkKind
+import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.shared.openin.YoinTextSongListParser
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.AppNotices
@@ -133,6 +135,12 @@ class InboxViewModel internal constructor(
     private val keepAudio: ((InboxAudioFiles.SharedAudio) -> StateFlow<ShareToInboxState>)? = null,
     /** 识别 on an entry's own audio file; null where the build has no recognizer for files. */
     private val fileRecognizer: AudioFileRecognizer? = null,
+    /** The songs on a photo not kept yet ([InboxImages.look]); null: they are looked for once it is kept. */
+    private val lookAtPicture: (suspend (InboxImages.SharedImage) -> InboxImages.Look)? = null,
+    /** 保存 on that photo, with what was read off it already. */
+    private val keepPhoto: (suspend (InboxImages.SharedImage, InboxOrigin, InboxImages.Look?) -> InboxImages.Imported)? = null,
+    /** What a music link names, read before it is kept (a QR code in the viewfinder). */
+    private val readLink: suspend (String) -> MusicLinkMetadata? = { null },
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -165,6 +173,13 @@ class InboxViewModel internal constructor(
         searchInYoin = container.openInCoordinator::searchLibrary,
         keepAudio = { audio -> container.shareToInbox.shareFiles(listOf(audio), appName = null, label = null) },
         fileRecognizer = container.songRecognition?.file,
+        lookAtPicture = { picture -> container.inboxImages.look(picture) },
+        keepPhoto = { photo, origin, look -> container.inboxImages.import(photo, origin, appName = null, look = look) },
+        readLink = { text ->
+            YoinMusicLinkParser.findFirst(text)
+                ?.let { container.musicLinkLookup.resolve(it) }
+                ?.let { container.musicLinkLookup.metadata(it) }
+        },
         sweepFiles = { delayMs ->
             container.backgroundScope.launch {
                 delay(delayMs)
@@ -318,6 +333,7 @@ class InboxViewModel internal constructor(
             text = (sheet.text as? InboxTextState.Found)
                 ?.let { found -> found.copy(hits = found.hits.map { it.copy(inInbox = it.draftKey() in keys) }) }
                 ?: sheet.text,
+            shot = sheet.shot?.let { shot -> shot.copy(hits = shot.hits.map { it.copy(inInbox = it.draftKey() in keys) }) },
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, InboxSheetState())
 
@@ -325,6 +341,10 @@ class InboxViewModel internal constructor(
     private var textJob: Job? = null
     private var pictureJob: Job? = null
     private var barcodeJob: Job? = null
+    private var sightJob: Job? = null
+
+    /** The entry an audio file became, opened once the panel has gone ([keepAudioFile]). */
+    private var revealAfter: String? = null
     private var recognizeJob: Job? = null
     private var recognizer: SongRecognizer? = null
     private var availabilityJob: Job? = null
@@ -519,6 +539,7 @@ class InboxViewModel internal constructor(
     fun openSheet(mode: InboxSheetMode = InboxSheetMode.Pick) {
         val canRecognize = _sheet.value.canRecognize
         _sheet.value = InboxSheetState(open = true, mode = mode, canRecognize = canRecognize)
+        added.clear()
         checkRecognition()
     }
 
@@ -528,10 +549,23 @@ class InboxViewModel internal constructor(
         textJob?.cancel()
         pictureJob?.cancel()
         barcodeJob?.cancel()
+        sightJob?.cancel()
         stopListening()
         // Dismissed mid-flight: the row shows its cover at once rather than waiting for a flight that won't come.
         _landing.update { if (it != null && !it.landed) it.copy(landed = true) else it }
-        _sheet.update { it.copy(open = false, leaving = false, recognize = InboxRecognizeState.Idle, quietHint = false) }
+        _sheet.value.shot?.takeUnless { it.image === saving }?.discard()
+        _sheet.update {
+            it.copy(open = false, leaving = false, recognize = InboxRecognizeState.Idle, quietHint = false, sight = InboxSight.None, shot = null)
+        }
+        revealAfter?.let(::reveal)
+        revealAfter = null
+    }
+
+    /** [entryId] is in, from [hit]'s place in the panel: the panel shrinks back while it flies to its own. */
+    private fun leaveWith(entryId: String, hit: InboxHitUi) {
+        if (!_sheet.value.open) return
+        _landing.value = InboxLanding(entryId = entryId, hit = hit)
+        leaveSheet()
     }
 
     /** The sheet's work is done (a picture kept, a file in): it sinks, then [closeSheet] once it has gone. */
@@ -712,7 +746,7 @@ class InboxViewModel internal constructor(
         _sheet.update { it.copy(mode = InboxSheetMode.Pick, text = InboxTextState.Idle) }
     }
 
-    private fun typedHit(song: ImageSong, active: String?, source: MusicSource?): InboxHitUi {
+    private fun typedHit(song: ImageSong, active: String?, source: MusicSource?, origin: InboxOrigin = InboxOrigin.Typed): InboxHitUi {
         val title = song.title ?: song.candidateTitle
         val artist = song.artist ?: song.candidateArtist.orEmpty()
         val profileId = song.profileId
@@ -727,7 +761,7 @@ class InboxViewModel internal constructor(
             coverKey = song.coverKey?.takeIf { CoverRef.fromStorageKey(it) !is CoverRef.Url },
             coverProfileId = profileId,
             durationSec = song.durationSec,
-            origin = InboxOrigin.Typed,
+            origin = origin,
             originProvider = provider,
             originId = mediaId,
             known = if (profileId != null && provider != null && mediaId != null && song.found) {
@@ -763,7 +797,7 @@ class InboxViewModel internal constructor(
             leaveSheet()
             return
         }
-        _sheet.update { it.copy(mode = InboxSheetMode.Picture) }
+        _sheet.update { it.copy(mode = InboxSheetMode.Picture, shot = InboxShot(single, single.uri, origin)) }
         pictureJob = viewModelScope.launch {
             val code = try {
                 pictureCodes.read(single)
@@ -777,11 +811,7 @@ class InboxViewModel internal constructor(
                 // A QR code with a music link is that link pasted.
                 is InboxPictureCode.Link -> pasteLink(code.text)
                 // Nothing says yet what a tide code stands for: kept as a picture.
-                is InboxPictureCode.Tide, null -> {
-                    keepPictures(images, origin)
-                    _sheet.update { if (it.mode == InboxSheetMode.Picture) it.copy(mode = InboxSheetMode.Pick) else it }
-                    leaveSheet()
-                }
+                is InboxPictureCode.Tide, null -> saveShot()
             }
         }
     }
@@ -792,14 +822,18 @@ class InboxViewModel internal constructor(
      */
     fun keepAudioFile(audio: InboxAudioFiles.SharedAudio) {
         val keep = keepAudio ?: return
+        _sheet.update { it.copy(mode = InboxSheetMode.File) }
         viewModelScope.launch {
             val kept = keep(audio).first { it !is ShareToInboxState.Saving }
             when (kept) {
                 is ShareToInboxState.Kept -> {
-                    leaveSheet()
-                    reveal(kept.entryId)
+                    revealAfter = kept.entryId
+                    if (_sheet.value.open) leaveWith(kept.entryId, kept.asHit()) else closeSheet()
                 }
-                else -> notices.post(AppNotice(UiText.Res(R.string.inbox_add_file_failed)))
+                else -> {
+                    _sheet.update { if (it.mode == InboxSheetMode.File) it.copy(mode = InboxSheetMode.Pick) else it }
+                    notices.post(AppNotice(UiText.Res(R.string.inbox_add_file_failed)))
+                }
             }
         }
     }
@@ -845,9 +879,224 @@ class InboxViewModel internal constructor(
         }
     }
 
-    /** Adds a barcode result (the sheet stays, the result reading 已在收件箱). */
+    /**
+     * Adds [hit] to the Inbox: a found song's or album's plus (the row then reads 已在收件箱). Once everything the panel
+     * found is in, it closes on its own, the last one flying to its place.
+     */
     fun add(hit: InboxHitUi) {
-        viewModelScope.launch { coordinator.add(hit.draft) }
+        viewModelScope.launch {
+            val entryId = coordinator.add(hit.draft).entryId
+            val sheet = _sheet.value
+            val hits = when (sheet.mode) {
+                InboxSheetMode.Barcode -> listOfNotNull((sheet.barcode as? InboxBarcodeState.Found)?.hit)
+                InboxSheetMode.Text -> (sheet.text as? InboxTextState.Found)?.hits.orEmpty()
+                InboxSheetMode.Shot -> sheet.shot?.takeUnless { it.looking }?.hits.orEmpty()
+                else -> emptyList()
+            }
+            added += hit.draftKey()
+            if (hits.isEmpty() || hits.any { it.draftKey() !in added && it.draftKey() !in listedKeys.value }) return@launch
+            delay(ALL_IN_MS)
+            if (_sheet.value.mode == sheet.mode && !_sheet.value.leaving) leaveWith(entryId, hit)
+        }
+    }
+
+    /** What the panel put in since it opened ([listedKeys] follows a moment later). */
+    private val added = HashSet<String>()
+
+    // ── 拍照 (Inbox v3) ─────────────────────────────────────────────────────────────────────────────
+
+    /** The viewfinder opens in the panel, or says why it can't ([access]: Android's answer). */
+    fun openCamera(access: InboxCameraAccess) {
+        sightJob?.cancel()
+        known.clear()
+        _sheet.update { it.copy(mode = InboxSheetMode.Camera, camera = access, sight = InboxSight.None) }
+    }
+
+    /** What the look-ups of this viewfinder came to, so a code seen again shows at once. */
+    private val known = HashMap<InboxPictureCode, InboxSight>()
+
+    /** [code] is what the viewfinder rests on now (null: nothing): what it names is looked up, and the shutter follows. */
+    fun onSight(code: InboxPictureCode?) {
+        val sheet = _sheet.value
+        if (sheet.mode != InboxSheetMode.Camera || sheet.leaving) return
+        sightJob?.cancel()
+        if (code == null) {
+            _sheet.update { it.copy(sight = InboxSight.None) }
+            return
+        }
+        known[code]?.let { before ->
+            _sheet.update { it.copy(sight = before) }
+            return
+        }
+        if (code is InboxPictureCode.Tide) {
+            _sheet.update { it.copy(sight = InboxSight.Seen(code)) }
+            return
+        }
+        _sheet.update { it.copy(sight = InboxSight.Looking(code)) }
+        sightJob = viewModelScope.launch {
+            val hit = try {
+                hitFor(code)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                _sheet.update { it.copy(sight = InboxSight.Failed(code)) }
+                return@launch
+            }
+            val sight = if (hit == null) InboxSight.Seen(code) else InboxSight.Found(code, hit)
+            known[code] = sight
+            _sheet.update { it.copy(sight = sight) }
+        }
+    }
+
+    /** What [code] names, to add; null for nothing. Throws when it couldn't be looked up. */
+    private suspend fun hitFor(code: InboxPictureCode): InboxHitUi? = when (code) {
+        is InboxPictureCode.Barcode -> barcodeLookup(code.code)?.let { barcodeHit(code.code, it) }
+        is InboxPictureCode.Link -> linkHit(code.text, readLink(code.text))
+        is InboxPictureCode.Tide -> null
+    }
+
+    /** The shutter while the viewfinder holds something: its album or song goes in and flies to its place, or 重试. */
+    fun takeSight() {
+        when (val sight = _sheet.value.sight) {
+            is InboxSight.Failed -> onSight(sight.code)
+            is InboxSight.Found -> {
+                if (_sheet.value.leaving) return
+                viewModelScope.launch {
+                    val link = sight.hit.link
+                    if (link == null) {
+                        leaveWith(coordinator.add(sight.hit.draft).entryId, sight.hit)
+                    } else {
+                        // As pasting it does: kept first, its title filled in by the share's own read.
+                        when (val kept = shareLink(link).first { it !is ShareToInboxState.Saving }) {
+                            is ShareToInboxState.Kept -> leaveWith(kept.entryId, sight.hit)
+                            else -> pasteLink(link)
+                        }
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    /** A photo taken in the viewfinder: it stays on the panel, the songs and albums on it looked for meanwhile. */
+    fun onPhoto(photo: InboxImages.SharedImage, model: Any?, discard: () -> Unit = {}) {
+        sightJob?.cancel()
+        _sheet.update {
+            it.copy(mode = InboxSheetMode.Shot, sight = InboxSight.None, shot = InboxShot(photo, model, InboxOrigin.Camera, looking = true, discard = discard))
+        }
+        lookAtShot()
+    }
+
+    /** 重试 when the names on the photo couldn't be looked for. */
+    fun retryShot() {
+        if (_sheet.value.shot?.failed != true) return
+        _sheet.update { it.copy(shot = it.shot?.copy(looking = true, failed = false)) }
+        lookAtShot()
+    }
+
+    private fun lookAtShot() {
+        val shot = _sheet.value.shot ?: return
+        pictureJob?.cancel()
+        pictureJob = viewModelScope.launch {
+            fun show(change: (InboxShot) -> InboxShot) = _sheet.update { sheet ->
+                sheet.shot?.takeIf { it.image === shot.image }?.let { sheet.copy(shot = change(it)) } ?: sheet
+            }
+            suspend fun <T> tried(read: suspend () -> T): T? = try {
+                read()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                null
+            }
+            val coded = tried { pictureCodes.read(shot.image) }?.let { code -> tried { hitFor(code) } }
+            if (coded != null) show { it.copy(hits = listOf(coded)) }
+            val look = lookAtPicture?.let { read -> tried { read(shot.image) } }
+            val active = activeProfileId.value
+            val source = activeSource.value
+            val songs = look?.songs.orEmpty().filter { it.found }.take(MAX_TEXT_HITS).map { typedHit(it, active, source, shot.origin) }
+            show { it.copy(hits = listOfNotNull(coded) + songs, looking = false, failed = coded == null && look?.unreached == true, look = look) }
+        }
+    }
+
+    /** → beside 保存: the photo as a print with what was found under it. It is not kept by this. */
+    fun openShotPage() = _sheet.update { it.copy(shot = it.shot?.copy(page = true)) }
+
+    /** 保存 (or a picked picture with no code): the picture goes in, with the songs found so far, and flies to its place. */
+    fun saveShot() {
+        val shot = _sheet.value.shot ?: return
+        if (_sheet.value.leaving) return
+        pictureJob?.cancel()
+        saving = shot.image
+        leaveSheet()
+        viewModelScope.launch {
+            val kept = try {
+                keepPhoto?.invoke(shot.image, shot.origin, shot.look) ?: keepImages?.invoke(listOf(shot.image), shot.origin)?.firstOrNull()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                null
+            }
+            shot.discard()
+            val waiting = _sheet.value.leaving && _sheet.value.shot?.image === shot.image
+            if (kept is InboxImages.Imported.Kept) {
+                if (waiting) _landing.value = InboxLanding(kept.entryId, pictureHit(kept))
+            } else {
+                notices.post(AppNotice(UiText.Res(R.string.inbox_drop_kept_failed)))
+                if (waiting) closeSheet()
+            }
+        }
+    }
+
+    /** The photo on its way in: its file goes once it is copied, not when the panel closes. */
+    private var saving: InboxImages.SharedImage? = null
+
+    private fun pictureHit(kept: InboxImages.Imported.Kept) = InboxHitUi(
+        key = PICTURE_KEY,
+        kind = InboxKind.Image,
+        title = "",
+        line = "",
+        coverUrl = kept.filePath,
+        inInbox = false,
+        draft = InboxDraft(kind = InboxKind.Image, title = "", artist = "", origin = InboxOrigin.Picked),
+    )
+
+    private fun ShareToInboxState.Kept.asHit() = InboxHitUi(
+        key = KEPT_KEY,
+        kind = kind,
+        title = title.orEmpty(),
+        line = artist.orEmpty(),
+        coverUrl = artworkUrl,
+        inInbox = alreadyListed,
+        draft = InboxDraft(kind = kind, title = title.orEmpty(), artist = artist.orEmpty(), origin = InboxOrigin.Link),
+    )
+
+    /** The pasted link has shown what it is: it flies to its place. */
+    fun leaveWithLink() {
+        val sheet = _sheet.value
+        val kept = sheet.shared as? ShareToInboxState.Kept ?: return
+        if (sheet.mode == InboxSheetMode.Link && !sheet.leaving) leaveWith(kept.entryId, kept.asHit())
+    }
+
+    /** A link in a QR code: what it names, or (its page not read) the link itself, which is read again once kept. */
+    private fun linkHit(text: String, metadata: MusicLinkMetadata?): InboxHitUi {
+        val link = YoinMusicLinkParser.findFirst(text)
+        val kind = when (metadata?.kind ?: link?.kind) {
+            YoinMusicLinkKind.Album -> InboxKind.Album
+            YoinMusicLinkKind.Artist -> InboxKind.Artist
+            YoinMusicLinkKind.Playlist -> InboxKind.Playlist
+            else -> InboxKind.Song
+        }
+        val title = metadata?.title?.takeIf(String::isNotBlank) ?: link?.canonicalUrl ?: text
+        return InboxHitUi(
+            key = "link:$text",
+            kind = kind,
+            title = title.removePrefix("https://"),
+            line = metadata?.artist.orEmpty(),
+            coverUrl = metadata?.artworkUrl,
+            inInbox = false,
+            draft = InboxDraft(kind = kind, title = title, artist = metadata?.artist.orEmpty(), origin = InboxOrigin.Link),
+            link = text,
+        )
     }
 
     /**
@@ -1047,7 +1296,8 @@ class InboxViewModel internal constructor(
         if (_landing.value?.landed == true) return
         _landing.update { it?.copy(landed = true) }
         _recognizeEvents.tryEmit(InboxRecognizeEvent.Landed)
-        closeSheet()
+        // Opened again while it flew: that one stays.
+        if (_sheet.value.leaving || _sheet.value.recognize is InboxRecognizeState.Adding) closeSheet()
     }
 
     /** The landed row has shown its words: the list is itself again. */
@@ -1141,6 +1391,13 @@ class InboxViewModel internal constructor(
 
         /** At most this many of the songs typed words name are listed. */
         const val MAX_TEXT_HITS = 5
+
+        /** The last plus turns into its check before the panel goes. */
+        const val ALL_IN_MS = 420L
+
+        /** [InboxHitUi.key] of a kept picture, and of a kept link or file: where in the panel it flies from. */
+        const val PICTURE_KEY = "picture"
+        const val KEPT_KEY = "kept"
 
         /** How long typing rests before the pictures' words are asked. */
         const val SEARCH_SETTLE_MS = 150L

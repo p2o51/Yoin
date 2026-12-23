@@ -68,6 +68,8 @@ class InboxImages(
         val name: String?,
         val mimeType: String?,
         val sizeBytes: Long?,
+        /** Where it is, to draw it before it is kept; null when only [open] can tell. */
+        val uri: android.net.Uri? = null,
         val open: () -> InputStream?,
     )
 
@@ -92,7 +94,10 @@ class InboxImages(
         internal val text: OcrText?,
         internal val names: ImageNameReader.Read?,
         val songs: List<ImageSong>?,
-    )
+    ) {
+        /** There were names on it, but no account could be asked about them. */
+        val unreached: Boolean get() = songs == null && names != null
+    }
 
     private val work = Channel<Unit>(Channel.CONFLATED)
 

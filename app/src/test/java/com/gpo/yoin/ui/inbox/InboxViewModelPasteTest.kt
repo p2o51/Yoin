@@ -117,7 +117,7 @@ class InboxViewModelPasteTest {
             },
             keepImages = { images, origin ->
                 kept += images.size to origin
-                emptyList()
+                images.map { InboxImages.Imported.Kept(entryId = "p", wasListed = false, filePath = "/kept/${it.name}", screenshot = false) }
             },
             songsInText = songsInText,
             pictureCodes = InboxPictureCodeReader { pictureCode },

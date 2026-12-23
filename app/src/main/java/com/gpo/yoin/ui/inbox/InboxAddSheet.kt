@@ -460,6 +460,7 @@ internal fun InboxAddSheetContent(
                         onTakePhoto?.let { BarcodeAgain(YoinSymbols.Camera, R.string.inbox_add_take_again, it) }
                     },
                 )
+                InboxSheetMode.Camera, InboxSheetMode.Shot, InboxSheetMode.File -> Unit
                 InboxSheetMode.Recognize -> InboxRecognizeContent(
                     state = state.recognize,
                     visuals = visuals ?: rememberRecognizeVisuals(),

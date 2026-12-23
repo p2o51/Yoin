@@ -308,9 +308,10 @@ data class InboxUiState(
 /**
  * Where the "+" sheet is: its ways in ([Pick]), a photographed barcode's album, 听歌识曲, a pasted link kept in the
  * Inbox ([Link]: the share sheet's receipt, YOI-63), a song list to confirm, the songs typed words name ([Text],
- * YOI-146), or a photo being read for a code ([Picture], YOI-146).
+ * YOI-146), a picked picture being read for a code ([Picture], YOI-146), the viewfinder ([Camera]), a photo just taken
+ * and the songs on it ([Shot]), or an audio file being copied in ([File]).
  */
-enum class InboxSheetMode { Pick, Barcode, Recognize, Link, TextList, Text, Picture }
+enum class InboxSheetMode { Pick, Camera, Shot, Barcode, Recognize, Link, TextList, Text, Picture, File }
 
 /**
  * What words typed or pasted into the sheet's field came to when they were no link and no song list (YOI-146): the
@@ -403,6 +404,8 @@ data class InboxHitUi(
     val coverUrl: String?,
     val inInbox: Boolean,
     val draft: InboxDraft,
+    /** A QR code's music link: added as the link pasted is ([ShareToInbox]), not by [draft]. */
+    val link: String? = null,
 )
 
 sealed interface InboxBarcodeState {
@@ -444,6 +447,10 @@ data class InboxSheetState(
     val text: InboxTextState = InboxTextState.Idle,
     /** The sheet is done (a picture kept, a file in): it sinks, then closes. */
     val leaving: Boolean = false,
+    /** 拍照: whether the viewfinder may show, what it holds on to, and the photo (or the picked picture) in hand. */
+    val camera: InboxCameraAccess = InboxCameraAccess.Granted,
+    val sight: InboxSight = InboxSight.None,
+    val shot: InboxShot? = null,
 )
 
 /** Where 识别 on an entry's own audio file is (YOI-146). */
