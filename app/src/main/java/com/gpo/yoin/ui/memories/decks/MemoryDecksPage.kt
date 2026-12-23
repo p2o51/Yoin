@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -123,7 +124,10 @@ internal fun MemoryDecksPage(
 
         // the cards changed under an open deck (a write elsewhere, an account gone): back to the list. (The snap's
         // spring overshoots the last card by a hair: that is not a card gone.)
-        if (open != null && (open!! >= all.size || position.roundToInt() > all[open!!].cards.lastIndex)) {
+        val cardGone by remember(all) {
+            derivedStateOf { open?.let { it >= all.size || position.roundToInt() > all[it].cards.lastIndex } == true }
+        }
+        if (cardGone) {
             open = null
             t = 0f
             position = 0f
@@ -355,7 +359,11 @@ internal fun MemoryDecksPage(
             }
         }
 
-        val motion = MemoryDeckMotion(t = t, position = position, pull = pull.dp, closing = closing, back = backShrink.value)
+        // read where it is used, in the layout and draw passes: a frame of the flight composes nothing
+        val motion = remember {
+            { MemoryDeckMotion(t = t, position = position, pull = pull.dp, closing = closing, back = backShrink.value) }
+        }
+        val lifted by remember { derivedStateOf { t > 0f } }
         val actions = remember(all, onBack, onOpenCard) {
             MemoryDecksActions(
                 back = onBack,
@@ -366,15 +374,14 @@ internal fun MemoryDecksPage(
         }
         Box(Modifier.fillMaxSize().then(if (open == null) listModifier else streamModifier)) {
             // the open deck's fill runs on up behind the status bar (the frame draws the rest of it)
-            open?.let(all::getOrNull)?.takeIf { t > 0f }?.let { m ->
+            open?.let(all::getOrNull)?.takeIf { lifted }?.let { m ->
                 val fill = stageColors(deck.art(m.cards.first()).palette, dark, MaterialTheme.colorScheme).page
-                val grow = fillGrow(motion, m.cards.size)
                 Box(
                     Modifier
                         .offset(y = -topInset)
                         .fillMaxWidth()
                         .height(topInset)
-                        .graphicsLayer { alpha = grow }
+                        .graphicsLayer { alpha = fillGrow(motion(), m.cards.size) }
                         .background(fill),
                 )
             }
