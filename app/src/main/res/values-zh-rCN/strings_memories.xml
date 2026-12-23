@@ -19,7 +19,7 @@
     <string name="mem_diary_go_album">前往专辑</string>
     <string name="mem_spread_go_album">前往专辑</string>
     <string name="mem_album_fallback">专辑</string>
-    <string name="mem_card_excerpt_quote">“%1$s”</string>
+    <string name="mem_card_excerpt_quote">「%1$s」</string>
     <string name="mem_review_today">今天</string>
     <string name="mem_review_yours">你的评论</string>
     <string name="mem_note_yours">你的笔记</string>

@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkLayout
 import com.gpo.yoin.ui.nowplaying.focusink.focusCoverReach
 import com.gpo.yoin.ui.nowplaying.focusink.focusFloatingLayout
+import com.gpo.yoin.ui.nowplaying.focusink.focusSoloEdges
 import com.gpo.yoin.ui.nowplaying.focusink.focusTapOnControls
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,8 +16,10 @@ import org.junit.Test
 class FocusFirstNotesTest {
 
     @Test
-    fun previewKeepsHiddenControlsOffTheInkUntilCommit() {
-        assertEquals(1f, focusIdleAmount(1f, 0.768f), 1e-5f)
+    fun hiddenControlsComeBackWithTheCoverOnTheWayOut() {
+        // (a back preview leaves the pose at 1: it moves the finished picture)
+        assertEquals(1f, focusIdleAmount(1f, 1f), 0f)
+        assertEquals(0.4f, focusIdleAmount(1f, 0.4f), 0f)
         assertEquals(0f, focusIdleAmount(0f, 0.9f), 0f)
         assertEquals(0f, focusIdleAmount(1f, 0f), 0f)
     }
@@ -80,13 +83,18 @@ class FocusFirstNotesTest {
     }
 
     @Test
-    fun should_onlyBleedLeftAndRight_whenTheCoverFillsTheHeight() {
+    fun should_onlyDissolveTowardTheText_whenTheCoverStandsInTheWindowsEdge() {
         val base = FocusInkLayout.wide(345f, 915f, 412f)
-        val full = focusFloatingLayout(base, 1f, fullHeight = 1f)
-        assertTrue(full.edges.contentEquals(floatArrayOf(1f, 0f, 1f, 0f)))
-        assertTrue(full.far.contentEquals(floatArrayOf(0f, 1f, 0f, 1f)))
-        assertEquals(.5f, focusFloatingLayout(base, 1f, fullHeight = .5f).edges[3], .001f)
-        assertEquals(base, focusFloatingLayout(base, 0f, fullHeight = 1f))
+        val right = focusFloatingLayout(base, 1f, focusSoloEdges(side = 0f, short = false))
+        assertTrue(right.edges.contentEquals(floatArrayOf(1f, 0f, 0f, 0f)))
+        assertTrue(right.far.contentEquals(floatArrayOf(0f, 1f, 1f, 1f)))
+        val left = focusFloatingLayout(base, 1f, focusSoloEdges(side = 1f, short = false))
+        assertTrue(left.edges.contentEquals(floatArrayOf(0f, 0f, 1f, 0f)))
+        // on its way across neither side is a hard edge
+        assertTrue(focusSoloEdges(side = 0.5f, short = false).contentEquals(floatArrayOf(1f, 0f, 1f, 0f)))
+        // less than the window's height: its foot goes into the ink too
+        assertEquals(1f, focusSoloEdges(side = 0f, short = true)[3], 0f)
+        assertEquals(base, focusFloatingLayout(base, 0f, focusSoloEdges(side = 0f, short = false)))
     }
 
     @Test

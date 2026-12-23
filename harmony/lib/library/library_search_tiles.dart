@@ -90,7 +90,6 @@ class SearchAllTiles extends StatefulWidget {
     required this.actions,
     required this.controller,
     required this.columns,
-    this.providerName,
     this.bottom = SearchTokens.resultsBottomReserve,
   });
 
@@ -100,8 +99,6 @@ class SearchAllTiles extends StatefulWidget {
   final ScrollController controller;
   final int columns;
 
-  /// The service's name for "N less relevant from Spotify"; null hides that line.
-  final String? providerName;
   final double bottom;
 
   @override
@@ -143,15 +140,6 @@ class _SearchAllTilesState extends State<SearchAllTiles> {
                 entering(
                   'row-${section.section.name}-${row.key}',
                   _TileRow(row: row, cell: cell, query: _query, actions: widget.actions),
-                ),
-              if (section.folded > 0 && widget.providerName != null)
-                entering(
-                  'folded-${section.section.name}',
-                  _FoldedNote(
-                    text: strings.searchFolded(section.folded, widget.providerName!),
-                    showAll: strings.searchShowAll,
-                    onTap: () => widget.actions.onShowAll(section.section),
-                  ),
                 ),
             ],
         ];
@@ -341,52 +329,6 @@ class _SectionHeader extends StatelessWidget {
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-/// "7 less relevant from Spotify": the service's rows the query doesn't appear in, behind the section's chip.
-class _FoldedNote extends StatelessWidget {
-  const _FoldedNote({required this.text, required this.showAll, required this.onTap});
-
-  final String text;
-  final String showAll;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(
-        start: SearchTokens.tilePageSide,
-        end: SearchTokens.tilePageSide,
-        top: SearchTokens.foldedTop,
-      ),
-      child: Material(
-        color: theme.colorScheme.surfaceContainer,
-        shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(SearchTokens.foldedCorner)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: SearchTokens.foldedPaddingH,
-              vertical: SearchTokens.foldedPaddingV,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    text,
-                    style: theme.textTheme.bodyMedium!.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                  ),
-                ),
-                Text(showAll, style: theme.textTheme.labelLarge!.copyWith(color: theme.colorScheme.primary)),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

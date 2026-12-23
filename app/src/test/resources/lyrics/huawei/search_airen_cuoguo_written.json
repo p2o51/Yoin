@@ -1,0 +1,56 @@
+{
+  "result": {
+    "resultCode": "000000",
+    "resultMessage": "Success!"
+  },
+  "songSimpleInfos": [
+    {
+      "contentID": "74953270",
+      "contentName": "愛人錯過",
+      "artistName": "浮玲",
+      "albumName": "愛人錯過",
+      "lyricAddress": "https://music-pics-drcn.dbankcdn.cn/6bb61e3b7bce0931da574d19d1d82c88/a8bee24dbdeae6c1e309e54ac4d86af1/bfbc542f-b661-4da5-b329-831b8bff7b16_lyric.txt",
+      "contentExInfo": "{\"lyrics\": \"{\\\"lineByLineLyric\\\": \\\"https://music-pics-drcn.dbankcdn.cn/6bb61e3b7bce0931da574d19d1d82c88/a8bee24dbdeae6c1e309e54ac4d86af1/bfbc542f-b661-4da5-b329-831b8bff7b16_lyric.txt\\\", \\\"lineByLineLyric_subType\\\": \\\"scrolling\\\"}\"}"
+    },
+    {
+      "contentID": "97485238",
+      "contentName": "愛人錯過(cover: Piano Mood 钢琴心情)",
+      "artistName": "野生音",
+      "albumName": "cover集",
+      "lyricAddress": "https://lyric.tingmall.com/lyric/97/485/97485238-LRC-LRC.lrc?t=1778144616000",
+      "contentExInfo": "{\"lyrics\": \"{\\\"lineByLineLyric\\\": \\\"https://lyric.tingmall.com/lyric/97/485/97485238-LRC-LRC.lrc?t=1778144616000\\\", \\\"lineByLineLyric_subType\\\": \\\"scrolling\\\"}\"}"
+    },
+    {
+      "contentID": "99351340",
+      "contentName": "錯過的愛人",
+      "artistName": "说唱叶",
+      "albumName": "錯過的愛人",
+      "lyricAddress": "https://lyric.tingmall.com/lyric/99/351/99351340-LRC-LRC.lrc?t=1765509789000",
+      "contentExInfo": "{\"lyrics\": \"{\\\"lineByLineLyric\\\": \\\"https://lyric.tingmall.com/lyric/99/351/99351340-LRC-LRC.lrc?t=1765509789000\\\", \\\"lineByLineLyric_subType\\\": \\\"scrolling\\\"}\"}"
+    },
+    {
+      "contentID": "21211778",
+      "contentName": "爱人错过",
+      "artistName": "告五人",
+      "albumName": "我肯定在几百年前就说过爱你",
+      "lyricAddress": "https://music-pics-drcn.dbankcdn.cn/8b6b766d60613c257e190f14c3bc7fcc/fccc85b2037b9d71f82f28a3a433384d/3925ad6a-7c7e-4d45-9d3d-5cda1bbb243f.lrc",
+      "contentExInfo": "{\"lyrics\": \"{\\\"lineByLineLyric\\\": \\\"https://music-pics-drcn.dbankcdn.cn/8b6b766d60613c257e190f14c3bc7fcc/fccc85b2037b9d71f82f28a3a433384d/3925ad6a-7c7e-4d45-9d3d-5cda1bbb243f.lrc\\\", \\\"lineByLineLyric_subType\\\": \\\"scrolling\\\"}\"}"
+    },
+    {
+      "contentID": "O3r0qFvOu4ZAmcdDH",
+      "contentName": "没有错过的人",
+      "artistName": "GXBLTE",
+      "albumName": "廉价的付出",
+      "lyricAddress": "https://music-pics-drcn.dbankcdn.cn/8ca4d43cc395fa6722cb7f8096eca399/6926105840799/HKE022267286_478918cd-6deb-4d67-b767-37211cec5a33.lrc",
+      "contentExInfo": "{\"lyrics\": \"{\\\"lineByLineLyric\\\": \\\"https://music-pics-drcn.dbankcdn.cn/8ca4d43cc395fa6722cb7f8096eca399/6926105840799/HKE022267286_478918cd-6deb-4d67-b767-37211cec5a33.lrc\\\", \\\"lineByLineLyric_subType\\\": \\\"scrolling\\\"}\"}"
+    },
+    {
+      "contentID": "61106107",
+      "contentName": "给你一瓶魔法药水",
+      "artistName": "告五人",
+      "albumName": "玫瑰凭证",
+      "lyricAddress": "https://music-pics-drcn.dbankcdn.cn/56db120ecd3e9c6de78a1323a5bd7362/5c66ab055dcbc6d5e4f789a2c459c15a/e9c714c4-a567-4a92-bc83-84bf895bcb00.lrc",
+      "contentExInfo": "{\"lyrics\": \"{\\\"lineByLineLyric\\\": \\\"https://music-pics-drcn.dbankcdn.cn/56db120ecd3e9c6de78a1323a5bd7362/5c66ab055dcbc6d5e4f789a2c459c15a/e9c714c4-a567-4a92-bc83-84bf895bcb00.lrc\\\", \\\"lineByLineLyric_subType\\\": \\\"scrolling\\\"}\"}"
+    }
+  ]
+}

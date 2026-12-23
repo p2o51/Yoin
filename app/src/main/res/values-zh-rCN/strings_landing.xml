@@ -56,8 +56,8 @@
     <string name="landing_apple_own_body">需要 Apple 开发者计划会员资格</string>
     <string name="landing_apple_need">需要 Apple Music 订阅</string>
 
-    <string name="landing_home_rows_note">之后长按首页，可以改每个分区显示几行。</string>
-    <string name="landing_home_drag">调整“%1$s”的顺序</string>
+    <string name="landing_home_rows_note">之后长按首页的标题或空白处，可以改每个分区显示几行。</string>
+    <string name="landing_home_drag">调整「%1$s」的顺序</string>
 
     <string name="landing_edge_tide_short">内容沉入两道柔和的波浪之下。</string>
     <string name="landing_edge_dots_short">封面散成细密的网点。</string>

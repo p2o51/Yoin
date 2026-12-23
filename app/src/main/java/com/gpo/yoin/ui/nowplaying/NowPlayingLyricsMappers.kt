@@ -78,6 +78,10 @@ internal fun Track.toLyricsRequest(): LyricsRequest = LyricsRequest(
     album = album,
 )
 
+/** What lyrics search starts with for this song. */
+internal fun Track.lyricsQuery(): String =
+    listOf(title.orEmpty(), artist.orEmpty()).map(String::trim).filter(String::isNotEmpty).joinToString(" ")
+
 internal fun SourceLyrics.toUiLyrics(): List<LyricLine> = when (this) {
     is SourceLyrics.Synced -> lines.map { syncedLine ->
         LyricLine(
@@ -104,7 +108,7 @@ internal fun YoinRepository.LyricsSearchProviderSection.toUi(): LyricsSearchProv
     LyricsSearchProviderUi(
         providerName = providerName,
         results = candidates.map { it.toUi() },
-        errorMessage = errorMessage,
+        errorMessage = errorMessage?.let { UiText.Res(R.string.np_msg_couldnt_search) },
     )
 
 internal fun lyricsAppliedFrom(providerName: String): UiText = when (providerName) {

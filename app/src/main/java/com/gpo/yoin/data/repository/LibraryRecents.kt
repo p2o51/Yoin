@@ -20,7 +20,9 @@ import kotlinx.coroutines.flow.flowOf
 data class LibraryRecents(
     val albums: Map<String, Long> = emptyMap(),
     val artists: Map<String, Long> = emptyMap(),
-    val playlists: Map<String, Long> = emptyMap()
+    val playlists: Map<String, Long> = emptyMap(),
+    /** The listener's Blends by their own ids: they belong to no provider. */
+    val blends: Map<String, Long> = emptyMap()
 ) {
     /** Both records in one: the later time of each entity. */
     fun latestWith(other: LibraryRecents): LibraryRecents = when {
@@ -29,7 +31,8 @@ data class LibraryRecents(
         else -> LibraryRecents(
             albums = albums.latestWith(other.albums),
             artists = artists.latestWith(other.artists),
-            playlists = playlists.latestWith(other.playlists)
+            playlists = playlists.latestWith(other.playlists),
+            blends = blends.latestWith(other.blends)
         )
     }
 

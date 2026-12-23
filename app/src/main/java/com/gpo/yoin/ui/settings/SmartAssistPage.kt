@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -71,6 +72,8 @@ internal data class SmartAssistState(
     val greetingsOn: Boolean = false,
     val followUpsOn: Boolean = false,
     val singModel: SingModelOverview? = null,
+    /** The automatic lyrics sources (provider ids), in the order they are asked. */
+    val lyricsSources: List<String> = emptyList(),
 ) {
     val ai: AiSettings get() = AiSettings(aiPrefs, geminiKey = geminiKey)
     val nanoHere: Boolean get() = nano != null && nano != NanoStatus.UNAVAILABLE
@@ -87,6 +90,7 @@ internal interface SmartAssistActions {
     fun checkNano() = Unit
     fun downloadSing() = Unit
     fun removeSing() = Unit
+    fun setLyricsSources(names: List<String>) = Unit
     fun open(feature: SettingsFeature) = Unit
 }
 
@@ -109,6 +113,9 @@ private fun rememberSmartAssist(): Pair<SmartAssistState, SmartAssistActions> {
     val greetingsOn by processor.greetingsEnabled.collectAsState()
     val followUpsOn by processor.aboutFollowUpsEnabled.collectAsState()
     val singModel by singManager.state.collectAsState()
+    val lyricsRegistry = container.lyricsProviderRegistry
+    val sourceOrder by lyricsRegistry.sourceOrder.collectAsState()
+    val lyricsSources = remember(lyricsRegistry, sourceOrder) { lyricsRegistry.automaticNames }
     LaunchedEffect(processor, singManager) {
         processor.checkNow()
         singManager.refresh()
@@ -125,6 +132,7 @@ private fun rememberSmartAssist(): Pair<SmartAssistState, SmartAssistActions> {
         greetingsOn = greetingsOn,
         followUpsOn = followUpsOn,
         singModel = singModel,
+        lyricsSources = lyricsSources,
     )
     val actions = object : SmartAssistActions {
         override fun setClipboard(on: Boolean) = openIn.setClipboardDetectionEnabled(on)
@@ -136,6 +144,7 @@ private fun rememberSmartAssist(): Pair<SmartAssistState, SmartAssistActions> {
         override fun checkNano() = processor.checkNow()
         override fun downloadSing() = singManager.downloadNow()
         override fun removeSing() = singManager.removeModel()
+        override fun setLyricsSources(names: List<String>) = lyricsRegistry.reorder(names)
         override fun open(feature: SettingsFeature) {
             context.startActivity(SettingsFeatureActivity.intent(context, feature))
         }
@@ -341,7 +350,7 @@ private fun AssistRow(icon: ImageVector, title: String, lead: String, onClick: (
 
 // ── Sub-pages ─────────────────────────────────────────────────────────
 
-/** Lyrics: translation and finding lyrics (the AI service, plain rows), and Sing's on-device model. */
+/** Lyrics: translation and finding lyrics (the AI service, plain rows), the sources' order, and Sing's on-device model. */
 @Composable
 internal fun AssistLyricsPageBody(state: SmartAssistState, actions: SmartAssistActions, modifier: Modifier = Modifier) {
     val provider = aiProviderName(state.ai.provider)
@@ -359,6 +368,9 @@ internal fun AssistLyricsPageBody(state: SmartAssistState, actions: SmartAssistA
                 title = stringResource(R.string.assist_lyrics_find_title),
                 body = YoinAlbumAbout.tightenCjkSpaces(stringResource(R.string.assist_lyrics_find_body, provider)),
             )
+        }
+        if (state.lyricsSources.isNotEmpty()) {
+            LyricsSourceOrderGroup(sources = state.lyricsSources, onReorder = actions::setLyricsSources)
         }
         state.singModel?.let { overview ->
             SettingsGroup(title = stringResource(R.string.np_sing)) {

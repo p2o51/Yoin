@@ -1,15 +1,19 @@
 /// How a search query meets a piece of text (docs/search.md, "What matches";
 /// :shared search/SearchMatch.kt, ported against
-/// shared/src/commonTest/resources/golden/memory-search.json): case-, width-
-/// and accent-insensitive, the same fold on both sides, and a strength saying
-/// how well it met. Local only: the services rank their own rows; this ranks
-/// the sections around them and the ledger's hits. Offsets are UTF-16 code
-/// units, as in Kotlin.
+/// shared/src/commonTest/resources/golden/memory-search.json): case, width,
+/// accents, simplified / traditional Chinese and apostrophes don't matter, the
+/// same fold on both sides, and a strength saying how well it met. One text is
+/// met by the whole query as typed; a result row of several names by its words
+/// in any order (search_row_match.dart). Local only: the services rank their
+/// own rows; this ranks the sections around them and the ledger's hits.
+/// Offsets are UTF-16 code units, as in Kotlin.
 library;
 
+import '../lyrics/traditional_simplified_table.dart';
 import '../notes/note_markup.dart' as markup show isBlank;
 import '../notes/note_markup.dart' show isLetterOrDigit, isWhitespace, trimKotlin;
 import 'search_nfkd.dart';
+import 'search_row_match.dart' show wordsText;
 
 /// How well a query met one field, weakest first, so a larger index is a better hit.
 enum MatchStrength {
@@ -106,7 +110,9 @@ final class SearchRange {
 /// [original] folded for matching, with each folded unit's source index so a
 /// hit can be shown in the original text. Folding: compatibility forms
 /// (full-width Ｙ, half-width ｶ) to their plain forms, lowercase, Latin accents
-/// dropped (Björk = Bjork), runs of whitespace to one space, ends trimmed.
+/// dropped (Björk = Bjork, đ = d), traditional Chinese to simplified (倫 = 伦),
+/// apostrophes dropped (don’t = don't = dont), other punctuation's variants to
+/// one form (– = -, “ = "), runs of whitespace to one space, ends trimmed.
 /// Kana keep their voicing marks: が is not か.
 final class FoldedText {
   FoldedText._(this.original, this.text, this._origins);
@@ -157,18 +163,53 @@ final class FoldedText {
   // Decomposed, so a code point folds the same alone as inside a word: ｶﾞ and
   // ガ both become カ + ゛. Hangul syllables stay whole, or 가 would match inside 각.
   static String _foldCodePoint(String alone) {
-    if (alone.length == 1 && alone.codeUnitAt(0) >= 0xAC00 && alone.codeUnitAt(0) <= 0xD7A3) return alone;
+    if (alone.length == 1) {
+      final c = alone.codeUnitAt(0);
+      final plain = _equated[c] ?? c;
+      if (plain == _dropped) return '';
+      if (plain < 0x80) return plain >= 0x41 && plain <= 0x5A ? String.fromCharCode(plain + 32) : String.fromCharCode(plain);
+      if (plain != c) return String.fromCharCode(plain);
+      if (c >= 0xAC00 && c <= 0xD7A3) return alone;
+      // Unified ideographs have no decomposition and no case.
+      if (c >= 0x4E00 && c <= 0x9FFF) return _simplified[c] ?? alone;
+    }
     final decomposed = nfkdCodePoint(alone).toLowerCase();
-    for (var k = 0; k < decomposed.length; k++) {
-      if (!_isLatinLike(decomposed.codeUnitAt(k))) return decomposed;
+    var latin = true;
+    for (var k = 0; k < decomposed.length && latin; k++) {
+      latin = _isLatinLike(decomposed.codeUnitAt(k));
     }
     final kept = StringBuffer();
     for (var k = 0; k < decomposed.length; k++) {
       final c = decomposed.codeUnitAt(k);
-      if (!isNonSpacingMark(c)) kept.writeCharCode(c);
+      if (latin && isNonSpacingMark(c)) continue;
+      kept.write(_simplified[c] ?? String.fromCharCode(_unstroked[c] ?? c));
     }
     return kept.toString();
   }
+
+  /// Traditional characters' simplified forms (:shared HanFold, the same table).
+  static final Map<int, String> _simplified = () {
+    final from = traditionalToSimplifiedFrom.runes.toList();
+    final to = traditionalToSimplifiedTo.runes.toList();
+    return {for (var i = 0; i < from.length; i++) from[i]: String.fromCharCode(to[i])};
+  }();
+
+  /// Letters whose stroke isn't an accent to Unicode, though people type them without it.
+  static final Map<int, int> _unstroked = {
+    for (final (from, to) in const [('đ', 'd'), ('ø', 'o'), ('ł', 'l'), ('ħ', 'h')]) from.codeUnitAt(0): to.codeUnitAt(0),
+  };
+
+  static const _dropped = 0;
+
+  /// Punctuation typed one way and stored another, as one form; an apostrophe is nothing ([_dropped]).
+  static final Map<int, int> _equated = {
+    _dropped: _dropped,
+    for (final c in "'’‘‛ʼʻ′＇`´".codeUnits) c: _dropped,
+    for (final c in '‐‑‒–—―−'.codeUnits) c: 0x2D,
+    for (final c in '“”„‟″'.codeUnits) c: 0x22,
+    0x301C: 0x7E,
+    for (final c in '·•‧∙⋅･'.codeUnits) c: 0x30FB,
+  };
 
   // Latin, Greek, Cyrillic and their combining marks: where dropping an accent
   // is what people expect. Kana voicing marks (U+3099, U+309A) are outside it.
@@ -236,33 +277,20 @@ final class SearchQuery {
 
   final String folded;
 
+  /// The words typed, one space between them: what a row's names are met by (search_row_match.dart).
+  late final String words = wordsText(folded);
+
+  late final List<String> wordList = words.split(' ');
+
   bool get isBlank => folded.isEmpty;
 
   FieldMatch match(String? text) {
     if (isBlank || text == null || markup.isBlank(text)) return FieldMatch.none;
     final field = FoldedText.of(text);
-    final haystack = field.text;
-    var first = -1;
-    var from = 0;
-    while (true) {
-      final at = haystack.indexOf(folded, from);
-      if (at < 0) break;
-      from = at + 1;
-      // A hit that stops inside a decomposed char (か before the ゛ of が) is no hit.
-      final end = at + folded.length;
-      if (end < haystack.length && isNonSpacingMark(haystack.codeUnitAt(end))) continue;
-      if (at == 0 && end == haystack.length) {
-        return FieldMatch(MatchStrength.exact, field, start: 0, length: folded.length);
-      }
-      if (at == 0) return FieldMatch(MatchStrength.prefix, field, start: 0, length: folded.length);
-      if (!isLetterOrDigit(haystack.codeUnitAt(at - 1)) && isLetterOrDigit(haystack.codeUnitAt(at))) {
-        return FieldMatch(MatchStrength.wordPrefix, field, start: at, length: folded.length);
-      }
-      if (first < 0) first = at;
-    }
-    return first >= 0
-        ? FieldMatch(MatchStrength.contains, field, start: first, length: folded.length)
-        : FieldMatch.none;
+    final at = locate(field.text, folded);
+    return at < 0
+        ? FieldMatch.none
+        : FieldMatch(strengthAt(field.text, at, folded.length), field, start: at, length: folded.length);
   }
 
   SearchScore score(String? text, MatchTier tier) => SearchScore(tier, match(text).strength);
@@ -313,6 +341,31 @@ final class SearchQuery {
     return SearchFragment('$lead$body$tail', from <= to ? SearchRange(from, to + 1) : SearchRange.empty);
   }
 }
+
+/// Where [needle] is best met in [haystack] (both folded): its start, else a word's, else anywhere; -1 for nowhere.
+int locate(String haystack, String needle) {
+  var first = -1;
+  var from = 0;
+  while (true) {
+    final at = haystack.indexOf(needle, from);
+    if (at < 0) return first;
+    from = at + 1;
+    // A hit that stops inside a decomposed char (か before the ゛ of が) is no hit.
+    final end = at + needle.length;
+    if (end < haystack.length && isNonSpacingMark(haystack.codeUnitAt(end))) continue;
+    if (at == 0 || _startsWord(haystack, at)) return at;
+    if (first < 0) first = at;
+  }
+}
+
+/// The strength of a hit [locate] found at [at].
+MatchStrength strengthAt(String haystack, int at, int length) {
+  if (at == 0) return length == haystack.length ? MatchStrength.exact : MatchStrength.prefix;
+  return _startsWord(haystack, at) ? MatchStrength.wordPrefix : MatchStrength.contains;
+}
+
+bool _startsWord(String text, int at) =>
+    !isLetterOrDigit(text.codeUnitAt(at - 1)) && isLetterOrDigit(text.codeUnitAt(at));
 
 String _trimEnd(String s) {
   var end = s.length;

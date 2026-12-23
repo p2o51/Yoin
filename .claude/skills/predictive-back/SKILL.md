@@ -413,11 +413,16 @@ Layered back, all gated on `expanded` (+ layout mode):
   shares one visual channel with drag-to-dismiss via
   `dismissFraction = max(dragProgress, backProgress)` — one controller, per
   doctrine.
-- **Focus (the ink stage, YOI-47) → the resting player**: the gesture
-  holds Focus's own exit at `FocusBackScrubDepth` × eased progress
-  (`FocusInkHandoff.step(scrub = …)`); the depth is 0.2, the owner's 20%
-  rule (it shipped at 0.85 in 0.6.5 (43); fixed in YOI-65). Release runs the
-  rest of the exit; cancel settles back in.
+- **Focus (the ink stage, YOI-47) → the resting player**: the same stage
+  preview as Expanded → Compact (`StageBackPreview.follow`), applied to the
+  ink, the lyrics and the controls as one card with the screen's corners
+  over Now Playing's own room. The finger never scrubs the exit, so no
+  half-dissolved cover or double lyric shows. Release hands the finger's
+  speed to the preview's spring and runs the exit on
+  `YoinMotion.stageSettleSpring()` (`FocusInkHandoff`), the spring the other
+  stages collapse on; 3-button back and the cover tap use the same exit.
+  Cancel springs the card home. (It scrubbed the exit at 0.2 until 2026-12,
+  then ran on two clocks at about half the speed: "too sticky".)
 - Matching plain `BackHandler`s carry the same two-step semantics for
   button-back.
 

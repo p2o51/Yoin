@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
 import com.gpo.yoin.data.integration.neodb.NeoDBOAuthResult
+import com.gpo.yoin.data.integration.neodb.neoDbSignInInstance
 import com.gpo.yoin.data.integration.neodb.NeoDbTokenStore
 import com.gpo.yoin.data.local.GeminiConfig
 import com.gpo.yoin.data.local.GeminiConfigDao
@@ -300,6 +301,11 @@ class SettingsViewModel internal constructor(
     fun openNeoDbSignIn(instance: String) {
         viewModelScope.launch {
             val normalizedInstance = normalizeNeoDbInstance(instance) ?: return@launch
+            // Checked before it is stored, so an address the sign-in refuses leaves the account in use alone.
+            if (neoDbSignInInstance(normalizedInstance) == null) {
+                emitEvent(SettingsOneShotEvent.ShowError(UiText.Res(R.string.settings_neodb_invalid_url)))
+                return@launch
+            }
             neoDbConfigDao.upsert(NeoDBConfig(instance = normalizedInstance))
             emitEvent(SettingsOneShotEvent.LaunchNeoDbOAuth(normalizedInstance))
         }

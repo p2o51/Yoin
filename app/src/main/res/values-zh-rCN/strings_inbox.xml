@@ -61,7 +61,7 @@
     <string name="inbox_footnote_count">%1$d/%2$d</string>
     <string name="inbox_footnote_count_cd">收件箱里有 %1$d 首，可以放 %2$d 首</string>
     <string name="inbox_footnote_learn">了解 Yoin 收件箱容量</string>
-    <string name="inbox_add_failed">未能加入资料库</string>
+    <string name="inbox_add_failed">无法加入资料库</string>
     <string name="inbox_archive">归档</string>
     <string name="inbox_archived">已归档</string>
     <string name="inbox_unarchive">移回收件箱</string>
@@ -84,10 +84,10 @@
     <string name="inbox_identify_failed_unavailable">听歌识曲暂时不可用。</string>
     <string name="inbox_identify_failed_microphone">麦克风无法使用，可能正被其他 App 占用。</string>
     <string name="inbox_identify_mic_title">使用麦克风？</string>
-    <string name="inbox_identify_mic_body">识别歌曲时，Yoin 会听最多 %1$d 秒，由 Apple 的 ShazamKit 匹配听到的内容，录音不会被保存。</string>
+    <string name="inbox_identify_mic_body">听歌识曲时，Yoin 会听最多 %1$d 秒，由 Apple 的 ShazamKit 匹配听到的内容，录音不会被保存。</string>
     <string name="inbox_identify_mic_continue">继续</string>
     <string name="inbox_identify_mic_not_now">暂不</string>
-    <string name="inbox_identify_mic_denied">识别歌曲需要使用麦克风。</string>
+    <string name="inbox_identify_mic_denied">听歌识曲需要使用麦克风。</string>
     <string name="inbox_identify_mic_allow">允许使用麦克风</string>
     <string name="inbox_identify_mic_settings">打开设置</string>
 
@@ -109,10 +109,10 @@
     <string name="inbox_playlist_none_found">暂未找到可播歌曲</string>
     <string name="inbox_playlist_play">播放</string>
     <string name="inbox_playlist_play_all">播放全部</string>
-    <string name="inbox_playlist_save">存成歌单</string>
+    <string name="inbox_playlist_save">保存为歌单</string>
     <string name="inbox_playlist_view">查看歌单</string>
     <string name="inbox_playlist_saved">已在 %1$s 创建「%2$s」（%3$d 首）</string>
-    <string name="inbox_playlist_save_failed">未能创建歌单，请稍后再试</string>
+    <string name="inbox_playlist_save_failed">无法创建歌单，请稍后再试</string>
     <string name="inbox_playlist_play_failed">暂时无法在此账号播放</string>
     <string name="inbox_playlist_continue_match">继续匹配剩余 %1$d 首</string>
     <string name="inbox_playlist_matched_section">已匹配（%1$d 首）</string>
@@ -120,7 +120,7 @@
     <string name="inbox_playlist_replace">搜索替换</string>
     <string name="inbox_playlist_remove">删除</string>
     <string name="inbox_playlist_search_title">搜索替换歌曲</string>
-    <string name="inbox_playlist_search_hint">搜索歌曲名或艺人</string>
+    <string name="inbox_playlist_search_hint">搜索歌曲名或艺术家</string>
     <string name="inbox_playlist_search_empty">没有找到匹配的歌曲</string>
     <string name="inbox_playlist_picked_tag">手动替换</string>
     <!-- 收件箱第一期：粘贴或分享进来的文字拆成歌单（#yoin:#120） -->
@@ -128,13 +128,13 @@
     <string name="inbox_text_list_name">歌单名</string>
     <string name="inbox_text_list_default_name">文本歌单（%1$s）</string>
     <string name="inbox_text_list_picked">已选 %1$d / %2$d 首</string>
-    <string name="inbox_text_list_swap_all">全部互换歌名和歌手</string>
-    <string name="inbox_text_list_swap">互换歌名和歌手</string>
-    <string name="inbox_text_list_no_artist">没写歌手</string>
+    <string name="inbox_text_list_swap_all">全部互换歌名和艺术家</string>
+    <string name="inbox_text_list_swap">互换歌名和艺术家</string>
+    <string name="inbox_text_list_no_artist">未填写艺术家</string>
     <string name="inbox_text_list_artists_two">%1$s、%2$s</string>
     <string name="inbox_text_list_artists_more">%1$s、%2$s 等</string>
     <plurals name="inbox_text_list_save">
-        <item quantity="other">存入收件箱（%1$d 首）</item>
+        <item quantity="other">加入收件箱（%1$d 首）</item>
     </plurals>
     <string name="inbox_source_text">来自文本</string>
 </resources>

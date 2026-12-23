@@ -6,6 +6,7 @@ package com.gpo.yoin.ui.blend
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -39,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -137,7 +139,7 @@ internal fun BlendPickerSheet(
 }
 
 @Composable
-private fun BlendPickerSheetBody(
+internal fun BlendPickerSheetBody(
     state: BlendPickerUiState,
     accountCards: List<ProfileCard>,
     onSelectAccount: (String) -> Unit,
@@ -320,9 +322,11 @@ private fun BlendPickerPhaseBody(
             YoinLoadingIndicator()
         }
 
+        // Scrolls, so Retry is in reach when the sheet is short (a phone on its side).
         BlendPickerPhase.Error -> Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 32.dp, vertical = 40.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
