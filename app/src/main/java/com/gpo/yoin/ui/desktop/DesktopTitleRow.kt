@@ -3,6 +3,7 @@
 package com.gpo.yoin.ui.desktop
 
 import android.os.Build
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,11 +29,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -47,7 +48,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.SelectionFillIcon
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 
 /** What the title row shows and does. */
 @Immutable
@@ -116,13 +120,15 @@ internal fun DesktopTitleRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             TitleKey(
-                icon = if (state.homeSelected) YoinSymbols.HomeFilled else YoinSymbols.Home,
+                icon = YoinSymbols.Home,
+                selectedIcon = YoinSymbols.HomeFilled,
                 label = stringResource(R.string.cmp_bar_cd_home),
                 selected = state.homeSelected,
                 onClick = onHome,
             )
             TitleKey(
-                icon = if (state.librarySelected) YoinSymbols.LibraryFilled else YoinSymbols.Library,
+                icon = YoinSymbols.Library,
+                selectedIcon = YoinSymbols.LibraryFilled,
                 label = stringResource(R.string.cmp_bar_cd_library),
                 selected = state.librarySelected,
                 onClick = onLibrary,
@@ -171,6 +177,7 @@ internal fun DesktopTitleRow(
     }
 }
 
+/** One key. A destination's ([selectedIcon]) icon, container and ink turn together as it is [selected]. */
 @Composable
 private fun TitleKey(
     icon: ImageVector,
@@ -178,8 +185,19 @@ private fun TitleKey(
     onClick: () -> Unit,
     enabled: Boolean = true,
     selected: Boolean = false,
+    selectedIcon: ImageVector? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val selection = if (selectedIcon == null) {
+        0f
+    } else {
+        val shown by animateFloatAsState(
+            targetValue = if (selected) 1f else 0f,
+            animationSpec = YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard),
+            label = "titleKeySelection",
+        )
+        shown.coerceIn(0f, 1f)
+    }
     IconButton(
         onClick = onClick,
         enabled = enabled,
@@ -188,12 +206,27 @@ private fun TitleKey(
             .captionInteractive()
             .handPointer(enabled),
         colors = IconButtonDefaults.iconButtonColors(
-            containerColor = if (selected) scheme.secondaryContainer else Color.Transparent,
-            contentColor = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
+            // Its own colour from the first frame, only thinner: Transparent is a black one.
+            containerColor = scheme.secondaryContainer.copy(alpha = selection),
+            contentColor = when (selection) {
+                0f -> scheme.onSurface
+                1f -> scheme.onSecondaryContainer
+                else -> lerp(scheme.onSurface, scheme.onSecondaryContainer, selection)
+            },
             disabledContentColor = scheme.onSurface.copy(alpha = 0.32f),
         ),
     ) {
-        Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(22.dp))
+        if (selectedIcon == null) {
+            Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(22.dp))
+        } else {
+            SelectionFillIcon(
+                outline = icon,
+                filled = selectedIcon,
+                progress = { selection },
+                contentDescription = label,
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }
 

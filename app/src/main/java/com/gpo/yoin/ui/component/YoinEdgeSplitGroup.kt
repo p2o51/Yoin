@@ -312,12 +312,10 @@ private fun UpperCapsuleContent(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (editSwap < 0.99f) {
-                            Icon(
-                                imageVector = if (selectedSection == YoinSection.HOME) {
-                                    YoinSymbols.HomeFilled
-                                } else {
-                                    YoinSymbols.Home
-                                },
+                            SelectionFillIcon(
+                                outline = YoinSymbols.Home,
+                                filled = YoinSymbols.HomeFilled,
+                                progress = { homeSelection },
                                 contentDescription = if (editing) null else homeDescription,
                                 modifier = Modifier
                                     .size(EdgeNavIconSize)
@@ -380,12 +378,10 @@ private fun UpperCapsuleContent(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (editSwap < 0.99f) {
-                            Icon(
-                                imageVector = if (selectedSection == YoinSection.LIBRARY) {
-                                    YoinSymbols.LibraryFilled
-                                } else {
-                                    YoinSymbols.Library
-                                },
+                            SelectionFillIcon(
+                                outline = YoinSymbols.Library,
+                                filled = YoinSymbols.LibraryFilled,
+                                progress = { 1f - homeSelection },
                                 contentDescription = if (editing) null else libraryDescription,
                                 modifier = Modifier
                                     .size(EdgeNavIconSize)
