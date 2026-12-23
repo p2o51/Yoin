@@ -19,11 +19,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.album.AlbumScrapbookAboutRef
 import com.gpo.yoin.data.album.aboutRef
@@ -173,6 +175,50 @@ class MotionRendersFilmNotes {
         record("ask-answer-second-on-the-way", from = 4)
     }
 
+    @Test fun askAnswerInterruptedWithoutReview() {
+        about(listOf(lyricist, older))
+        entries = listOf(lyricist, new, older)
+        record("ask-answer-second-no-review", frames = 4, last = false)
+        entries = listOf(lyricist, newer, new, older)
+        record("ask-answer-second-no-review", from = 4)
+    }
+
+    @Test fun longAnswerWrittenAgain() {
+        val long = new.copy(answerText = List(3) { new.answerText }.joinToString(" "))
+        about(listOf(lyricist, long, older))
+        regenerating.value = setOf(new.aboutRef())
+        record("long-answer-written-again-starts", frames = 30)
+        entries = listOf(lyricist, long.copy(answerText = long.answerText + " It ends there."), older)
+        regenerating.value = emptySet()
+        record("long-answer-written-again-arrives")
+    }
+
+    @Test fun longAnswerTurnedRound() {
+        val long = new.copy(answerText = List(3) { new.answerText }.joinToString(" "))
+        about(listOf(lyricist, long, older))
+        regenerating.value = setOf(new.aboutRef())
+        record("long-answer-turned-round", frames = 4, last = false)
+        regenerating.value = emptySet()
+        record("long-answer-turned-round", from = 4)
+    }
+
+    /** The generate button, tapped, and a short answer. */
+    @Test fun offerHandsOver() {
+        var state by mutableStateOf<AboutUiState>(AboutUiState.OnRequest)
+        scene {
+            AboutFullscreenPane(
+                aboutUiState = state,
+                onRetryCanonical = { state = AboutUiState.Loading },
+                contentBottomPadding = 24.dp,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        tapText("Generate with Gemini")
+        settle()
+        state = AboutUiState.Ready(listOf(lyricist, review.copy(answerText = "Written in one evening.")))
+        record("offer-hands-over")
+    }
+
     @Test fun creditsMore() {
         about(listOf(lyricist, review), credits)
         tapText("4 more")
@@ -195,7 +241,7 @@ class MotionRendersFilmNotes {
     private var notes by mutableStateOf(emptyList<SongNote>())
 
     /** The Note page over its write bar, the bar in a slot that follows its height (as every host's does). */
-    private fun notePage(bar: NoteWriteBarState = NoteWriteBarState(NoteDraftState()), first: List<SongNote> = lines) {
+    private fun notePage(bar: NoteWriteBarState = NoteWriteBarState(NoteDraftState()), first: List<SongNote> = lines, inline: Boolean = false) {
         notes = first
         scene {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -217,6 +263,7 @@ class MotionRendersFilmNotes {
                     positionMs = { playhead },
                     onSave = { request -> notes = notes + note("saved", request.anchorMs ?: 0L, request.content) },
                     filledAtRest = true,
+                    inline = inline,
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp).noteWriteBarSlot(bar),
                 )
             }
@@ -248,6 +295,14 @@ class MotionRendersFilmNotes {
         record("note-bar-opens")
         closeBar()
         record("note-bar-closes")
+    }
+
+    @Test fun inlineNoteBarOpensAndCloses() {
+        notePage(inline = true)
+        openBar()
+        record("note-inline-bar-opens")
+        closeBar()
+        record("note-inline-bar-closes")
     }
 
     @Test fun noteBarReopenedOnTheWay() {
@@ -331,6 +386,29 @@ class MotionRendersFilmNotes {
         record("note-glance-turned-round", frames = 3, last = false)
         current = 1
         record("note-glance-turned-round", from = 3)
+    }
+
+    @Config(qualifiers = "w400dp-h200dp-notnight-xhdpi")
+    @Test fun glanceLineChangesRightToLeft() {
+        var current by mutableStateOf(0)
+        scene(heightDp = 200) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Column {
+                    lines.forEachIndexed { i, line ->
+                        NoteLine(
+                            stamp = listOf("0:12", "0:48", "1:23")[i],
+                            text = line.content,
+                            isActive = i == current,
+                            emphasis = NoteLineEmphasis.Glance,
+                            distance = abs(i - current),
+                            interactive = false,
+                        )
+                    }
+                }
+            }
+        }
+        current = 1
+        record("note-glance-line-rtl")
     }
 
     // ── The rating's clear button ────────────────────────────────────────
