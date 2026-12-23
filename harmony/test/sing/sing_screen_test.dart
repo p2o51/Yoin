@@ -346,6 +346,20 @@ void main() {
     await singFrames(tester);
     expect(tester.getSize(_capsule).width, closeTo(124, 0.5));
   });
+
+  testWidgets('should_fitTheKeyTheLevelAndTheMenuRow_when_textIsLarge', (tester) async {
+    final app = await pumpSingPlayer(tester, textScale: 1.75, lang: 'zh');
+    await singOn(tester, app.engine);
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(_capsule).width, 124);
+    await app.stepBack();
+    await tester.longPress(find.byKey(const ValueKey('np-stage-cover')));
+    await singFrames(tester);
+    expect(tester.takeException(), isNull);
+    final row = tester.getRect(find.byKey(const ValueKey('track-menu-sing')));
+    final word = tester.getRect(find.descendant(of: find.byKey(const ValueKey('track-menu-sing')), matching: find.text('唱歌')));
+    expect(row.contains(word.topLeft) && row.contains(word.bottomRight), isTrue);
+  });
 }
 
 class _Haptics implements HapticsHost {
