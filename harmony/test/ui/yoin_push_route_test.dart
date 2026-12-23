@@ -56,12 +56,24 @@ void main() {
 
   testWidgets('should_coverTheGapBesideIt_when_aPageWithItsOwnGroundSlidesIn', (tester) async {
     const ground = Color(0xFF123456);
-    await tester.pumpWidget(
-      const Center(child: SizedBox(width: 200, height: 100, child: PushedPageGround(color: ground, child: SizedBox.expand()))),
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(MaterialApp(navigatorKey: navigator, home: const Text('root')));
+    navigator.currentState!.push(
+      YoinPushRoute<void>(builder: (_) => const PushedPageGround(color: ground, child: SizedBox.expand())),
     );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    const page = Rect.fromLTWH(0, 0, 800, 600);
+    const past = YoinPushRoute.travel;
     expect(
       find.byType(PushedPageGround),
-      paints..rect(rect: const Rect.fromLTRB(-YoinPushRoute.travel, 0, 200 + YoinPushRoute.travel, 100), color: ground),
+      paints..rect(rect: Rect.fromLTRB(-past, 0, page.right + past, page.bottom), color: ground),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byType(PushedPageGround),
+      paints..rect(rect: page, color: ground),
+      reason: 'at rest it ends where the page does',
     );
   });
 }

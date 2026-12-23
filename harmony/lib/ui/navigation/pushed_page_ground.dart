@@ -2,29 +2,47 @@ import 'package:flutter/material.dart';
 
 import 'yoin_push_route.dart';
 
-/// The ground of a pushed page with a colour of its own, running on past the page's sides: while [YoinPushRoute]
-/// slides the page in, no strip of what is under it (the desktop shell's stage, the page below) shows beside it.
+/// The ground of a page with a [color] or top-to-bottom [gradient] of its own. While its route's transition slides it
+/// ([YoinPushRoute]) the ground runs on past the page's sides, so no strip of what is under it (the desktop shell's
+/// stage, the page below) shows beside it; at rest it ends where the page does.
 class PushedPageGround extends StatelessWidget {
-  const PushedPageGround({super.key, required this.color, required this.child});
+  const PushedPageGround({super.key, this.color, this.gradient, this.child}) : assert(color != null || gradient != null);
 
-  final Color color;
-  final Widget child;
+  final Color? color;
+  final Gradient? gradient;
+  final Widget? child;
 
   @override
-  Widget build(BuildContext context) => CustomPaint(painter: _GroundPainter(color), child: child);
+  Widget build(BuildContext context) {
+    final route = ModalRoute.of(context);
+    return CustomPaint(
+      painter: _GroundPainter(color, gradient, route?.animation, route?.secondaryAnimation),
+      size: child == null ? Size.infinite : Size.zero,
+      child: child,
+    );
+  }
 }
 
 class _GroundPainter extends CustomPainter {
-  const _GroundPainter(this.color);
+  _GroundPainter(this.color, this.gradient, this.enter, this.cover)
+    : super(repaint: Listenable.merge([enter, cover]));
 
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) => canvas.drawRect(
-    Rect.fromLTRB(-YoinPushRoute.travel, 0, size.width + YoinPushRoute.travel, size.height),
-    Paint()..color = color,
-  );
+  final Color? color;
+  final Gradient? gradient;
+  final Animation<double>? enter;
+  final Animation<double>? cover;
 
   @override
-  bool shouldRepaint(_GroundPainter old) => old.color != color;
+  void paint(Canvas canvas, Size size) {
+    final sliding = (enter?.isAnimating ?? false) || (cover?.isAnimating ?? false);
+    final past = sliding ? YoinPushRoute.travel : 0.0;
+    final paint = Paint();
+    if (color case final color?) paint.color = color;
+    if (gradient case final gradient?) paint.shader = gradient.createShader(Offset.zero & size);
+    canvas.drawRect(Rect.fromLTRB(-past, 0, size.width + past, size.height), paint);
+  }
+
+  @override
+  bool shouldRepaint(_GroundPainter old) =>
+      old.color != color || old.gradient != gradient || old.enter != enter || old.cover != cover;
 }
