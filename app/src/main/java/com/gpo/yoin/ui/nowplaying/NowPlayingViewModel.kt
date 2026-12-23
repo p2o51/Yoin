@@ -528,7 +528,8 @@ class NowPlayingViewModel(
 
     fun moveQueueItem(from: Int, to: Int) = playbackManager.moveQueueItem(from, to)
 
-    fun removeQueueItem(index: Int) = playbackManager.removeQueueItem(index)
+    fun removeQueueItem(index: Int, item: QueueItem) =
+        playbackManager.removeQueueItem(index, entryId = item.entryId, songId = item.songId)
 
     fun clearUserQueue() = playbackManager.clearUserQueue()
 

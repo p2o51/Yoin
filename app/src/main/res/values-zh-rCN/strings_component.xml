@@ -35,6 +35,7 @@
     <string name="cmp_queue_hint_remove_only">左滑一首歌可以移除。Apple Music 的队列不能调整顺序。</string>
     <string name="cmp_queue_hint_shuffle">随机播放已开启：关掉随机后才能调整顺序。</string>
     <string name="cmp_queue_cd_remove">从队列移除</string>
+    <string name="cmp_queue_removed">已移除</string>
     <string name="cmp_queue_cd_playing">正在播放</string>
     <string name="cmp_queue_cd_paused">已暂停</string>
     <string name="cmp_queue_cd_move">移动 %1$s</string>
