@@ -101,6 +101,9 @@ final class SingState {
   int get hashCode => Object.hash(supported, enabled, phase, progress, block, failure, failures, position);
 }
 
+/// One step of the level, by an arrow key or a screen reader.
+const singLevelStep = 0.05;
+
 /// Leaving with the slider here or above (the drag past the top that turns Sing off) forgets the level.
 const singResetPosition = 0.995;
 
@@ -188,6 +191,18 @@ class SingController extends Notifier<SingState> {
     if (next == state.position) return;
     state = state.copyWith(position: next);
     if (state.enabled) await _player?.setSingGain(state.gain);
+  }
+
+  /// One step of the level, up (1) or down (-1). A step the snap would take back goes on to the next one, so stepping
+  /// always gets past the default (the Mac's stepVocalLevel).
+  Future<void> step(int direction) => setPosition(steppedFrom(state.position, direction));
+
+  static double steppedFrom(double position, int direction) {
+    var to = position;
+    for (var n = 1; to == position && n * singLevelStep <= 1; n++) {
+      to = SingGainCurve.snap(position + direction * singLevelStep * n);
+    }
+    return to;
   }
 }
 

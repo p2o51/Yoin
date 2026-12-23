@@ -27,6 +27,8 @@ import '../../nowplaying/nowplaying_strings.dart';
 import '../../playback/local_ratings.dart';
 import '../../playback/playback_controller.dart';
 import '../../playback/song_links.dart';
+import '../../sing/sing_controller.dart';
+import '../../sing/sing_strings.dart';
 import '../../theme/tokens.dart';
 import 'audio_format_tags.dart';
 import 'component_strings.dart';
@@ -147,11 +149,12 @@ List<TrackMenuRow> goToArtistRows(Track track, ValueChanged<MediaId>? go, Compon
 /// playlist. [onRemoveFromPlaylist] is the playlist page's own: last and on
 /// its own, it takes this row's entry out of its playlist (null leaves it
 /// out). [onMessage] shows the queue confirmations and failures (the
-/// caller's snackbar).
+/// caller's snackbar). [onSing]: Sing's row (Now Playing's cover alone).
 Future<void> showTrackMenuSheet(
   BuildContext context, {
   required Track track,
   bool nowPlaying = false,
+  VoidCallback? onSing,
   ValueChanged<MediaId>? onGoToAlbum,
   ValueChanged<MediaId>? onGoToArtist,
   ValueChanged<MediaId>? onViewInScrapbook,
@@ -168,6 +171,7 @@ Future<void> showTrackMenuSheet(
       builder: (_) => TrackMenuSheet(
         track: track,
         nowPlaying: nowPlaying,
+        onSing: onSing,
         desktop: true,
         navigator: navigator,
         onGoToAlbum: onGoToAlbum,
@@ -190,6 +194,7 @@ Future<void> showTrackMenuSheet(
       child: TrackMenuSheet(
         track: track,
         nowPlaying: nowPlaying,
+        onSing: onSing,
         onGoToAlbum: onGoToAlbum,
         onGoToArtist: onGoToArtist,
         onViewInScrapbook: onViewInScrapbook,
@@ -208,6 +213,7 @@ class TrackMenuSheet extends ConsumerStatefulWidget {
     required this.track,
     required this.onMessage,
     this.nowPlaying = false,
+    this.onSing,
     this.onGoToAlbum,
     this.onGoToArtist,
     this.onViewInScrapbook,
@@ -219,6 +225,10 @@ class TrackMenuSheet extends ConsumerStatefulWidget {
 
   final Track track;
   final bool nowPlaying;
+
+  /// Not null: the sheet can turn Sing on where the song can be sung, and does this once it has (Now Playing's
+  /// cover: its lyrics come up).
+  final VoidCallback? onSing;
 
   /// The desktop shell's right-click menu ([DesktopMenu]) instead of the sheet's body; a row closes the
   /// menu itself.
@@ -513,8 +523,29 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
         _close(row.onTap);
       },
       onLongPress: (hold) => _close(hold),
-      footer: widget.nowPlaying ? const _KeepScreenOnRow() : null,
+      footer: widget.nowPlaying ? _PlayerRows(sing: _sing(), onSing: _setSing) : null,
     );
+  }
+
+  /// Sing for the song this sheet is about, on or off; null: no row for it.
+  bool? _sing() {
+    if (widget.onSing == null) return null;
+    final (available, enabled) = ref.watch(singControllerProvider.select((s) => (s.available, s.enabled)));
+    return available ? enabled : null;
+  }
+
+  /// On: the sheet goes down and the lyrics come up, with the vocal level. Off: the sheet stays.
+  void _setSing(bool on) {
+    YoinHaptics.tick();
+    final sing = ref.read(singControllerProvider.notifier);
+    if (!on) {
+      unawaited(sing.exit());
+      return;
+    }
+    _close(() {
+      unawaited(sing.enter());
+      widget.onSing?.call();
+    });
   }
 
   /// The desktop shell's right-click menu (desktopApp Menus.kt trackMenu): play next / add to queue; add to
@@ -586,6 +617,17 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
         ],
         if (keepOn != null)
           [
+            if (_sing() case final on?)
+              DesktopMenuAction(
+                label: SingStrings.of(context).sing,
+                icon: YoinSymbols.mic,
+                checked: on,
+                onTap: () {
+                  final sing = container.read(singControllerProvider.notifier);
+                  unawaited(on ? sing.exit() : sing.enter());
+                  if (!on) widget.onSing?.call();
+                },
+              ),
             DesktopMenuAction(
               label: strings.keepScreenOn,
               icon: YoinSymbols.lightMode,
@@ -724,34 +766,89 @@ class TrackMenuContent extends StatelessWidget {
   }
 }
 
-/// Now Playing's player setting (Android NowPlayingCoverMenu): keep the
-/// screen on while the player is open and playing. A switch; the sheet stays.
-class _KeepScreenOnRow extends ConsumerWidget {
-  const _KeepScreenOnRow();
+/// Now Playing's player settings (Android NowPlayingCoverMenu): Sing, where the song can be sung, and Keep screen on
+/// while the player is open and playing.
+class _PlayerRows extends ConsumerWidget {
+  const _PlayerRows({required this.sing, required this.onSing});
+
+  /// null: this song, or this menu, has no Sing.
+  final bool? sing;
+  final ValueChanged<bool> onSing;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => KeepScreenOnRow(
-    on: ref.watch(keepScreenOnPreferenceProvider),
-    onChanged: (value) {
-      YoinHaptics.tick();
-      ref.read(keepScreenOnPreferenceProvider.notifier).set(value);
-    },
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sing = this.sing;
+    final count = sing == null ? 1 : 2;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (sing != null) ...[
+          _SwitchRow(
+            key: const ValueKey('track-menu-sing'),
+            icon: YoinSymbols.mic,
+            label: SingStrings.of(context).sing,
+            on: sing,
+            onChanged: onSing,
+            shape: _segmentShape(0, count),
+          ),
+          const SizedBox(height: SheetTokens.trackMenuRowGap),
+        ],
+        KeepScreenOnRow(
+          on: ref.watch(keepScreenOnPreferenceProvider),
+          onChanged: (value) {
+            YoinHaptics.tick();
+            ref.read(keepScreenOnPreferenceProvider.notifier).set(value);
+          },
+          index: count - 1,
+          count: count,
+        ),
+      ],
+    );
+  }
 }
 
-/// The Keep screen on row itself: a symbol, the label and a switch; a tap anywhere flips it.
+/// The Keep screen on row itself, [index] of the [count] rows in its group.
 class KeepScreenOnRow extends StatelessWidget {
-  const KeepScreenOnRow({super.key, required this.on, required this.onChanged});
+  const KeepScreenOnRow({super.key, required this.on, required this.onChanged, this.index = 0, this.count = 1});
 
   final bool on;
   final ValueChanged<bool> onChanged;
+  final int index;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => _SwitchRow(
+    icon: YoinSymbols.lightMode,
+    label: ComponentStrings.of(context).keepScreenOn,
+    on: on,
+    onChanged: onChanged,
+    shape: _segmentShape(index, count),
+  );
+}
+
+/// A symbol, a label and a switch; a tap anywhere flips it.
+class _SwitchRow extends StatelessWidget {
+  const _SwitchRow({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.on,
+    required this.onChanged,
+    required this.shape,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool on;
+  final ValueChanged<bool> onChanged;
+  final ShapeBorder shape;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Material(
       color: colors.surfaceContainerHigh,
-      shape: _segmentShape(0, 1),
+      shape: shape,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => onChanged(!on),
@@ -761,13 +858,10 @@ class KeepScreenOnRow extends StatelessWidget {
             padding: const EdgeInsets.only(left: SheetTokens.trackMenuRowPaddingH, right: 12),
             child: Row(
               children: [
-                Icon(YoinSymbols.lightMode, color: colors.onSurfaceVariant),
+                Icon(icon, color: colors.onSurfaceVariant),
                 const SizedBox(width: SheetTokens.trackMenuIconGap),
                 Expanded(
-                  child: Text(
-                    ComponentStrings.of(context).keepScreenOn,
-                    style: Theme.of(context).textTheme.bodyLarge!.copyWith(color: colors.onSurface),
-                  ),
+                  child: Text(label, style: Theme.of(context).textTheme.bodyLarge!.copyWith(color: colors.onSurface)),
                 ),
                 Switch(value: on, onChanged: onChanged),
               ],
