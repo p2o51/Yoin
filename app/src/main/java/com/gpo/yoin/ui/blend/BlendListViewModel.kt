@@ -27,7 +27,6 @@ sealed interface BlendListUiState {
 class BlendListViewModel(
     private val blendRepository: BlendRepository,
     val coverResolver: BlendCoverResolver,
-    private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
     val uiState: StateFlow<BlendListUiState> = blendRepository.observeBlends()
@@ -40,8 +39,6 @@ class BlendListViewModel(
 
     private val _messages = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
     val messages: SharedFlow<UiText> = _messages.asSharedFlow()
-
-    fun nowMs(): Long = clock()
 
     fun createBlend(title: String, onCreated: ((String) -> Unit)? = null) {
         val trimmed = title.trim()

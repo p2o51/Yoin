@@ -19,6 +19,6 @@
     <string name="widget_preview_song">歌曲名</string>
     <string name="widget_preview_title">专辑名</string>
     <string name="widget_preview_from">从「专辑名」继续播放</string>
-    <string name="widget_preview_artist">艺人</string>
+    <string name="widget_preview_artist">艺术家</string>
     <string name="widget_preview_memory_title">一段你写下的 Memories</string>
 </resources>

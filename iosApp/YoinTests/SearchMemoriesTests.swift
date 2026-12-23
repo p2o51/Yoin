@@ -232,7 +232,7 @@ final class SearchMemoriesTests: XCTestCase {
     }
 
     private static func json(_ t: YoinSearchTile) -> Any {
-        ["kind": t.kind.name, "key": t.key, "index": t.index, "wide": t.wide, "relevant": t.relevant, "tier": t.tier.name,
+        ["kind": t.kind.name, "key": t.key, "index": t.index, "wide": t.wide, "tier": t.tier.name,
          "strength": t.strength.name, "note": o(t.note?.entryId), "memory": o(t.memory?.album.key),
          "attachment": o(t.attachment?.albumKey)]
     }
@@ -240,7 +240,7 @@ final class SearchMemoriesTests: XCTestCase {
     private static func json(_ p: YoinSearchPage) -> [String: Any] {
         ["best": p.best.map { ["kind": $0.kind.name, "index": $0.index] as Any } ?? NSNull(),
          "sections": p.sections.map { s -> [String: Any] in
-            ["section": s.section.name, "tier": s.tier.name, "strength": s.strength.name, "folded": s.folded,
+            ["section": s.section.name, "tier": s.tier.name, "strength": s.strength.name,
              "more": s.more, "tiles": s.tiles.map(json),
              "rows": s.rows.map { ["keys": $0.tiles.map(\.key), "wideAtEnd": $0.wideAtEnd] }]
         },

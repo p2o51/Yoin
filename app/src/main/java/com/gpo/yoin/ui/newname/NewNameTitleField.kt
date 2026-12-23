@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.newname
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicTextField
@@ -25,6 +27,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 
 /**
  * The name, typed straight onto the sheet: no box, no label, only the cursor (YOI-146 A). [placeholder] stands
@@ -71,13 +75,22 @@ internal fun NewNameTitleField(
             // The typed line sits where the placeholder does.
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
                 if (value.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        style = shown,
-                        color = scheme.onSurfaceVariant.copy(alpha = PlaceholderAlpha),
-                        maxLines = maxLines,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    // The kind chosen above the field changes it (YOI-162): the two cross-fade in place.
+                    AnimatedContent(
+                        targetState = placeholder,
+                        transitionSpec = {
+                            YoinMotion.fadeIn(YoinMotionRole.Standard) togetherWith YoinMotion.fadeOut(YoinMotionRole.Standard) using null
+                        },
+                        label = "newNamePlaceholder",
+                    ) { words ->
+                        Text(
+                            text = words,
+                            style = shown,
+                            color = scheme.onSurfaceVariant.copy(alpha = PlaceholderAlpha),
+                            maxLines = maxLines,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
                 inner()
             }
@@ -87,7 +100,7 @@ internal fun NewNameTitleField(
 
 private const val PlaceholderAlpha = 0.55f
 
-/** The placeholder / title of a new [kind]: 新建播放列表 / 新建 Blend. */
+/** The placeholder / title of a new [kind]: 新建播放列表 / 新建拼配. */
 internal val NewNameKind.titleRes: Int
     get() = when (this) {
         NewNameKind.Playlist -> com.gpo.yoin.R.string.library_playlist_dialog_title

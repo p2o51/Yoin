@@ -4,17 +4,11 @@ package com.gpo.yoin.ui.inbox
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,35 +43,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -106,11 +88,16 @@ import com.gpo.yoin.data.inbox.InboxOriginal
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.SwipePillAction
+import com.gpo.yoin.ui.component.SwipePillFrame
+import com.gpo.yoin.ui.component.SwipePillState
+import com.gpo.yoin.ui.component.SwipePillStates
 import com.gpo.yoin.ui.component.YoinExtendedFloatingActionButton
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.doodle.doodleSize
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.rememberSwipePillStates
 import com.gpo.yoin.ui.experience.LayoutMode
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -125,8 +112,6 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.tips.demoTarget
-import kotlin.math.roundToInt
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -149,16 +134,6 @@ internal class InboxOriginalActions(
     val recognition: (rowId: String) -> InboxFileRecognition? = { null },
 )
 
-/** How far a row is pulled (of its width) before letting go adds it; the haptic tick sits on the line. */
-private const val SwipeCommitFraction = 0.38f
-
-/** A fling this fast to the start adds it whatever the distance (px/s). */
-private const val SwipeCommitVelocity = 1_400f
-
-/** How far across the slide is when the fold may begin, and the beat the filled pill holds first. */
-private const val FoldStartFraction = 0.97f
-private const val FoldHoldMs = 120L
-
 private val RowCover = 64.dp
 
 /** An opened row's panel spans the row, inset as the row's cover is (YOI-97). */
@@ -166,101 +141,6 @@ private val PanelInset = 16.dp
 
 /** Wider windows lay the scrapbook's pieces out in lanes at least this wide. */
 private val ScrapLaneMin = 210.dp
-
-/**
- * A row's swipe: [offset] (px; < 0: pulled toward the start, 加入资料库; > 0: pulled toward the end, 归档) and
- * [collapse] (0 → 1: the row's height folding away once done). One model for the drag, the release and the
- * buttons, so all of them look the same; renders drive it directly.
- */
-@Stable
-internal class InboxSwipeState {
-    val offset = Animatable(0f)
-    val collapse = Animatable(0f)
-    var widthPx by mutableFloatStateOf(1f)
-
-    /** Whether the pull to the start (加入资料库) is open: the account in use has the entry. */
-    var allowAdd by mutableStateOf(true)
-
-    /** -1 once added (slid to the start), +1 once archived (slid to the end), 0 before. */
-    var committed by mutableIntStateOf(0)
-        private set
-
-    private val line: Float get() = widthPx * SwipeCommitFraction
-
-    /** The pull is past the line toward the start (加入资料库). */
-    val armedAdd: Boolean get() = committed < 0 || (committed == 0 && -offset.value >= line)
-
-    /** The pull is past the line toward the end (归档). */
-    val armedArchive: Boolean get() = committed > 0 || (committed == 0 && offset.value >= line)
-
-    val armed: Boolean get() = armedAdd || armedArchive
-
-    /** 0 at rest, 1 at the commit line, either way. */
-    val pull: Float get() = (kotlin.math.abs(offset.value) / line).coerceIn(0f, 1.6f)
-
-    suspend fun dragBy(delta: Float) {
-        if (committed != 0) return
-        offset.snapTo((offset.value + delta).coerceIn(if (allowAdd) -widthPx else 0f, widthPx))
-    }
-
-    /** Where a release at [velocity] goes: -1 adds, +1 archives, 0 springs back (a fling the row can't take). */
-    fun releaseDirection(velocity: Float): Int = when {
-        committed != 0 -> 0
-        allowAdd && (armedAdd || velocity < -SwipeCommitVelocity && offset.value < 0f) -> -1
-        armedArchive || velocity > SwipeCommitVelocity && offset.value > 0f -> 1
-        else -> 0
-    }
-
-    suspend fun settle(
-        velocity: Float,
-        slide: FiniteAnimationSpec<Float>,
-        fold: FiniteAnimationSpec<Float>,
-        onAdded: () -> Unit,
-        onArchived: () -> Unit,
-    ) {
-        when (releaseDirection(velocity)) {
-            -1 -> commit(-1, slide, fold, onAdded)
-            1 -> commit(1, slide, fold, onArchived)
-            else -> if (committed == 0) offset.animateTo(0f, slide)
-        }
-    }
-
-    /**
-     * The row slides off toward [direction] (-1 the start, +1 the end), its pill filling the row and saying so;
-     * the fold starts as the slide lands (not when its spring has fully settled), so the confirmation reads for a
-     * beat and no longer.
-     */
-    suspend fun commit(direction: Int, slide: FiniteAnimationSpec<Float>, fold: FiniteAnimationSpec<Float>, onDone: () -> Unit) {
-        // Once is enough: a second tap on the opened row's Add or Archive mid-slide does nothing.
-        if (committed != 0) return
-        committed = direction
-        coroutineScope {
-            launch { offset.animateTo(direction * widthPx, slide) }
-            snapshotFlow { kotlin.math.abs(offset.value) >= widthPx * FoldStartFraction }.first { it }
-            delay(FoldHoldMs)
-            collapse.animateTo(1f, fold)
-        }
-        onDone()
-    }
-}
-
-/**
- * Swipe states by entry id (so a row keeps its own while the list moves). A row that leaves the list drops its
- * state, so one that comes back (a library write that failed) starts at rest.
- */
-@Stable
-internal class InboxSwipeStates {
-    private val map = mutableStateMapOf<String, InboxSwipeState>()
-
-    operator fun get(id: String): InboxSwipeState = map.getOrPut(id) { InboxSwipeState() }
-
-    fun retain(ids: Set<String>) {
-        map.keys.retainAll(ids)
-    }
-}
-
-@Composable
-internal fun rememberInboxSwipeStates(): InboxSwipeStates = remember { InboxSwipeStates() }
 
 /** Now, a minute at a time: the rows' "12 分钟前". */
 @Composable
@@ -301,7 +181,7 @@ internal fun InboxPane(
     actions: InboxOriginalActions = InboxOriginalActions(),
     now: Long = rememberInboxNow(),
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
-    swipeStates: InboxSwipeStates = rememberInboxSwipeStates(),
+    swipeStates: SwipePillStates = rememberSwipePillStates(),
     initiallyExpanded: String? = null,
     initiallyArchiveOpen: Boolean = false,
     // The opened entry held outside (the tip page's demo opens one on cue); null = the pane keeps its own.
@@ -478,7 +358,7 @@ private fun InboxList(
     expandedId: String?,
     gridState: LazyStaggeredGridState,
     bottomPadding: androidx.compose.ui.unit.Dp,
-    swipeStates: InboxSwipeStates,
+    swipeStates: SwipePillStates,
     onToggle: (String) -> Unit,
     onAddToLibrary: (String, String?) -> Unit,
     onResearch: (String, String) -> Unit,
@@ -847,7 +727,7 @@ internal fun InboxRow(
     expanded: Boolean,
     rollsOffNext: Boolean,
     dissolvePhase: () -> Float,
-    swipe: InboxSwipeState,
+    swipe: SwipePillState,
     onToggle: () -> Unit,
     onAddToLibrary: (profileId: String?) -> Unit,
     onResearch: (profileId: String) -> Unit,
@@ -1068,87 +948,47 @@ internal fun InboxRowAction(
 }
 
 /**
- * A row's (or a scrapbook piece's) swipe: the pills behind it, the pull, the fold once done, and the pulls as
- * TalkBack actions. [content] gets the add and the archive to run from its own buttons, so they look the same as
- * the pulls. [canAdd]: the pull to the start (加入资料库) is open.
+ * A row's (or a scrapbook piece's) swipe: toward the start 加入资料库 ([canAdd]: it is open), toward the end 归档.
+ * [content] gets the add and the archive to run from its own buttons, so they look the same as the pulls.
  */
 @Composable
 internal fun InboxSwipeFrame(
-    swipe: InboxSwipeState,
+    swipe: SwipePillState,
     canAdd: Boolean,
     onAdded: () -> Unit,
     onArchived: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable (commitAdd: () -> Unit, commitArchive: () -> Unit) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val haptics = rememberYoinHaptics()
-    val slide = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
-    val fold = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
-    SideEffect { swipe.allowAdd = canAdd }
-    LaunchedEffect(swipe) {
-        // A tick as the pull crosses the line, either way, in either direction.
-        var was = swipe.armed
-        snapshotFlow { swipe.armed }.collect { now ->
-            if (now != was && swipe.committed == 0) haptics.performTick()
-            was = now
-        }
-    }
-    val commit: () -> Unit = {
-        haptics.performConfirm()
-        scope.launch { swipe.commit(-1, slide, fold, onAdded) }
-    }
-    val archive: () -> Unit = {
-        haptics.performConfirm()
-        scope.launch { swipe.commit(1, slide, fold, onArchived) }
-    }
-    val addLabel = stringResource(R.string.inbox_add_to_library)
-    val archiveLabel = stringResource(R.string.inbox_archive)
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .onSizeChanged { swipe.widthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .clipToBounds()
-            .layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints)
-                val height = (placeable.height * (1f - swipe.collapse.value)).roundToInt()
-                layout(placeable.width, height) { placeable.place(0, 0) }
-            },
-    ) {
-        InboxSwipePill(swipe, toStart = true, modifier = Modifier.matchParentSize())
-        InboxSwipePill(swipe, toStart = false, modifier = Modifier.matchParentSize())
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(swipe.offset.value.roundToInt(), 0) }
-                // The pulls, as actions for TalkBack and switch access.
-                .semantics {
-                    customActions = listOfNotNull(
-                        CustomAccessibilityAction(addLabel) {
-                            commit()
-                            true
-                        }.takeIf { canAdd },
-                        CustomAccessibilityAction(archiveLabel) {
-                            archive()
-                            true
-                        },
-                    )
-                }
-                .draggable(
-                    orientation = Orientation.Horizontal,
-                    state = rememberDraggableState { delta -> scope.launch { swipe.dragBy(delta) } },
-                    onDragStopped = { velocity ->
-                        scope.launch {
-                            // The confirm only for a release that goes through (a fling to add on a row that can't
-                            // be added springs back, silent).
-                            if (swipe.releaseDirection(velocity) != 0) haptics.performConfirm()
-                            swipe.settle(velocity, slide, fold, onAdded = onAdded, onArchived = onArchived)
-                        }
-                    },
-                ),
-        ) {
-            content(commit, archive)
-        }
-    }
+    val scheme = MaterialTheme.colorScheme
+    SwipePillFrame(
+        swipe = swipe,
+        toStart = SwipePillAction(
+            icon = YoinSymbols.LibraryAdd,
+            armedIcon = YoinSymbols.LibraryAdded,
+            label = stringResource(R.string.inbox_add_to_library),
+            doneLabel = stringResource(R.string.inbox_added_to_library),
+            container = scheme.secondaryContainer,
+            onContainer = scheme.onSecondaryContainer,
+            armedContainer = scheme.primary,
+            onArmedContainer = scheme.onPrimary,
+            enabled = canAdd,
+            onCommit = onAdded,
+        ),
+        toEnd = SwipePillAction(
+            icon = YoinSymbols.Folder,
+            armedIcon = YoinSymbols.Check,
+            label = stringResource(R.string.inbox_archive),
+            doneLabel = stringResource(R.string.inbox_archived),
+            container = scheme.tertiaryContainer,
+            onContainer = scheme.onTertiaryContainer,
+            armedContainer = scheme.tertiary,
+            onArmedContainer = scheme.onTertiary,
+            onCommit = onArchived,
+        ),
+        modifier = modifier,
+        content = content,
+    )
 }
 
 /** The row's title; a link not read yet is named by its service ("Spotify link"). */
@@ -1593,105 +1433,6 @@ private fun foundLine(found: InboxAccountState.Found): String {
         listOfNotNull(found.title, found.detail)
     }
     return parts.filter(String::isNotBlank).joinToString(" · ")
-}
-
-/**
- * The pill a row's pull opens behind it: as wide as the pull, tonal until the line, then the accent with the
- * done mark (an effects spring for the colour, the icon popping on the expressive spring). Committed, it fills
- * the row and says so, and fades as the row folds. [toStart]: the pull toward the start (加入资料库, the pill at
- * the end, primary); otherwise the pull toward the end (归档, the pill at the start, tertiary).
- */
-@Composable
-private fun InboxSwipePill(swipe: InboxSwipeState, toStart: Boolean, modifier: Modifier = Modifier) {
-    val density = LocalDensity.current
-    val armed = if (toStart) swipe.armedAdd else swipe.armedArchive
-    val scheme = MaterialTheme.colorScheme
-    val container by animateColorAsState(
-        targetValue = when {
-            toStart && armed -> scheme.primary
-            toStart -> scheme.secondaryContainer
-            armed -> scheme.tertiary
-            else -> scheme.tertiaryContainer
-        },
-        animationSpec = YoinMotion.effectsSpring(),
-        label = "inboxPill",
-    )
-    val content by animateColorAsState(
-        targetValue = when {
-            toStart && armed -> scheme.onPrimary
-            toStart -> scheme.onSecondaryContainer
-            armed -> scheme.onTertiary
-            else -> scheme.onTertiaryContainer
-        },
-        animationSpec = YoinMotion.effectsSpring(),
-        label = "inboxPillContent",
-    )
-    Box(modifier, contentAlignment = if (toStart) Alignment.CenterEnd else Alignment.CenterStart) {
-        val pulled = if (toStart) -swipe.offset.value else swipe.offset.value
-        if (pulled <= 0.5f) return@Box
-        val gap = with(density) { 8.dp.toPx() }
-        val widthDp = with(density) { (pulled - gap).coerceAtLeast(0f).toDp() }
-        Box(
-            modifier = Modifier
-                .padding(vertical = 6.dp)
-                .padding(start = if (toStart) 0.dp else 8.dp, end = if (toStart) 8.dp else 0.dp)
-                .width(widthDp)
-                .fillMaxHeight()
-                .graphicsLayer {
-                    val c = swipe.collapse.value
-                    alpha = 1f - c
-                    scaleY = 1f - c * 0.3f
-                }
-                .background(container, YoinShapeTokens.Full),
-            contentAlignment = Alignment.Center,
-        ) {
-            val iconScale = (0.6f + 0.4f * swipe.pull).coerceAtMost(1.15f)
-            val committed = if (toStart) swipe.committed < 0 else swipe.committed > 0
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AnimatedContent(
-                    targetState = armed,
-                    transitionSpec = {
-                        YoinMotion.scaleIn(role = YoinMotionRole.Expressive, initialScale = 0.4f) +
-                            YoinMotion.fadeIn(role = YoinMotionRole.Expressive) togetherWith
-                            YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                    },
-                    label = "inboxPillIcon",
-                ) { on ->
-                    Icon(
-                        imageVector = when {
-                            !toStart && on -> YoinSymbols.Check
-                            !toStart -> YoinSymbols.Folder
-                            on -> YoinSymbols.LibraryAdded
-                            else -> YoinSymbols.LibraryAdd
-                        },
-                        contentDescription = null,
-                        tint = content,
-                        modifier = Modifier.size(24.dp).graphicsLayer {
-                            scaleX = iconScale
-                            scaleY = iconScale
-                        },
-                    )
-                }
-                val labelAlpha = if (armed) ((widthDp - 150.dp) / 60.dp).coerceIn(0f, 1f) else 0f
-                if (labelAlpha > 0f) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(
-                            when {
-                                toStart && committed -> R.string.inbox_added_to_library
-                                toStart -> R.string.inbox_add_to_library
-                                committed -> R.string.inbox_archived
-                                else -> R.string.inbox_archive
-                            },
-                        ),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = content.copy(alpha = content.alpha * labelAlpha),
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable

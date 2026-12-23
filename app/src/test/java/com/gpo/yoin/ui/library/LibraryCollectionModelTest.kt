@@ -108,6 +108,21 @@ class LibraryCollectionModelTest {
     }
 
     @Test
+    fun should_putThePinnedFirstInTheirGroup_when_favoritesIsOn() {
+        val other = album("d", ReleaseType.Album)
+        val state = state(LibraryTab.Favorites).copy(
+            favorites = Starred(artists = listOf(artist), albums = listOf(album, single, other), tracks = listOf(song)),
+            pins = LibraryPins(listOf("album:${other.id}")),
+        )
+        val pinnedFirst = listOf(other, album, single).map(LibraryCell::AlbumCell)
+        val cells = libraryCollection(state, emptyList(), ReleaseKindFilter.All).cells
+        assertEquals(pinnedFirst, cells.filterIsInstance<LibraryCell.AlbumCell>())
+        assertEquals(LibraryCell.Section(LibraryFavoritesSection.Albums), cells[cells.indexOf(pinnedFirst.first()) - 1])
+        val albumsAlone = libraryCollection(state, emptyList(), ReleaseKindFilter.All, LibraryFavoritesSection.Albums).cells
+        assertEquals(pinnedFirst, albumsAlone.drop(1))
+    }
+
+    @Test
     fun should_listOnlyTheGroupPicked_when_favoritesIsNarrowed() {
         val state = state(LibraryTab.Favorites)
         assertEquals(listOf(LibraryFavoritesSection.Artists, LibraryFavoritesSection.Songs), favoritesSectionsOffered(state.favorites))

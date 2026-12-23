@@ -57,8 +57,6 @@ struct SearchAllTiles: View {
     var query: String
     var results: SearchResultSet
     var memories: SearchMemories
-    /// "N less relevant from Spotify"; nil hides that line (a library the service doesn't rank).
-    var providerName: String?
     var width: CGFloat
     var columns: Int
     var scheme: CoverScheme
@@ -83,12 +81,6 @@ struct SearchAllTiles: View {
                         SearchTileRowView(row: row, cell: cell, query: query, results: results, memories: memories,
                                           scheme: scheme, actions: actions, gate: gate)
                             .padding(.bottom, SearchTileMetrics.rowGap)
-                    }
-                    if section.folded > 0, let providerName {
-                        SearchFoldedNote(count: Int(section.folded), providerName: providerName, scheme: scheme) {
-                            actions.onShowAll(section.section)
-                        }
-                        .padding(.top, -4)
                     }
                 }
             }
@@ -179,34 +171,6 @@ private struct SearchTileHeader: View {
         .frame(minHeight: 20)
         .padding(.top, Tokens.search.SECTION_HEADER_TOP.cg)
         .padding(.bottom, Tokens.search.SECTION_HEADER_BOTTOM.cg)
-    }
-}
-
-/// "7 less relevant from Spotify": the service's rows the query doesn't appear in, behind the section's chip.
-private struct SearchFoldedNote: View {
-    var count: Int
-    var providerName: String
-    var scheme: CoverScheme
-    var onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 8) {
-                Text("\(count) less relevant from \(providerName)")
-                    .yoinRole(Tokens.type.bodyMedium)
-                    .foregroundStyle(scheme.onSurfaceVariant)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text("Show all")
-                    .yoinRole(Tokens.type.labelLarge)
-                    .foregroundStyle(scheme.primary)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(scheme.surfaceContainer, in: .rect(cornerRadius: 16, style: .continuous))
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain).pointerHighlight()
-        .padding(.bottom, SearchTileMetrics.rowGap)
     }
 }
 

@@ -49,6 +49,9 @@ data class EchoCard(
     /** `profileId|provider|albumId`, for the cover and the tap. */
     val albumKey: String?,
     val coverKey: String?,
+    /** The artist and the album on their own, for the card's menu. */
+    val artist: String? = null,
+    val albumName: String? = null,
 ) {
     val album: EchoAlbumRef? get() = EchoAlbumRef.parse(albumKey)
 
@@ -133,6 +136,8 @@ private class EchoesWords(private val res: Resources) {
                 songKey = w.songKey,
                 albumKey = w.albumKey,
                 coverKey = w.coverKey,
+                artist = artist,
+                albumName = w.albumName?.takeIf { it.isNotBlank() },
             )
         }
         EchoPickKind.Anniversary -> {
@@ -156,6 +161,8 @@ private class EchoesWords(private val res: Resources) {
                 songKey = null,
                 albumKey = a.release.albumKey,
                 coverKey = a.release.coverKey,
+                artist = a.release.artist,
+                albumName = a.release.albumName,
             )
         }
         EchoPickKind.Listen -> {
@@ -178,6 +185,8 @@ private class EchoesWords(private val res: Resources) {
                 songKey = null,
                 albumKey = l.albumKey,
                 coverKey = l.coverKey,
+                artist = l.artist,
+                albumName = l.albumName,
             )
         }
     }

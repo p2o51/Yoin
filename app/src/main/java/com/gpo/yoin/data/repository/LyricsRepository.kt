@@ -10,7 +10,8 @@ import com.gpo.yoin.data.lyrics.LyricPayload
 import com.gpo.yoin.data.lyrics.LyricsCacheBudget
 import com.gpo.yoin.data.lyrics.LyricsCachePolicy
 import com.gpo.yoin.data.lyrics.LyricsProviderRegistry
-import com.gpo.yoin.data.lyrics.isChineseTargetLanguage
+import com.gpo.yoin.data.lyrics.LyricsSearchSong
+import com.gpo.yoin.data.lyrics.appearToAlreadyBeTargetLanguage
 import com.gpo.yoin.data.model.LyricLine
 import com.gpo.yoin.data.model.Lyrics
 import com.gpo.yoin.data.model.MediaId
@@ -20,6 +21,15 @@ import com.gpo.yoin.data.source.TrackNames
 import com.gpo.yoin.util.runSuspendCatching
 import java.security.MessageDigest
 import java.util.LinkedHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -35,12 +45,13 @@ internal class LyricsRepository(
     private val lyricsProviderRegistry: LyricsProviderRegistry,
     private val geminiService: GeminiService,
     private val aiSettings: AiSettingsResolver,
-    private val isrcReleaseNames: suspend (isrc: String, durationMs: Long?) -> TrackNames?,
+    isrcReleaseNames: suspend (isrc: String, durationMs: Long?) -> TrackNames?,
     private val clock: () -> Long = System::currentTimeMillis,
     /** A track's cached lyrics were replaced outside an automatic load (a manual pick, a translation source switch). */
     private val onLyricsReplaced: (MediaId) -> Unit = {},
 ) {
     private val lyricsCacheBudget = LyricsCacheBudget(lyricsCacheDao)
+    private val otherNames = OtherTrackNames(isrcReleaseNames)
 
     /** Per-run LRU cache of AI-resolved release names so each track is queried at most once. */
     private val releaseNamesByTrack = object : LinkedHashMap<MediaId, TrackNames?>(16, 0.75f, true) {
@@ -59,6 +70,9 @@ internal class LyricsRepository(
      * Resolves lyrics in priority order: user-chosen local cache -> Subsonic server lyrics (when
      * Subsonic is active) -> fresh automatic cache -> [LyricsProviderRegistry] lookup (with
      * alternate/native/ISRC and optional [askAi] release-name fallback).
+     *
+     * An automatic row found under an older source order is looked up again, and still served when
+     * that finds nothing (offline). [anyOrder] takes it as it is: background readers don't refetch.
      */
     suspend fun getLoadedLyrics(
         trackId: MediaId,
@@ -67,6 +81,7 @@ internal class LyricsRepository(
         durationMs: Long? = null,
         album: String? = null,
         askAi: Boolean = false,
+        anyOrder: Boolean = false,
     ): YoinRepository.LoadedLyrics? {
         val source = requireSource()
         val now = clock()
@@ -77,35 +92,97 @@ internal class LyricsRepository(
             }
             return cached.toLoadedLyrics()
         }
-        // A temporary track (an Inbox entry's own audio) isn't the server's: its lyrics are looked up publicly.
-        if (source.id == MediaId.PROVIDER_SUBSONIC && trackId.provider != MediaId.PROVIDER_INBOX) {
-            return source.metadata().getLyrics(trackId)?.let { lyrics ->
-                YoinRepository.LoadedLyrics(
-                    lyrics = lyrics,
-                    providerName = MediaId.PROVIDER_SUBSONIC,
-                    providerSongId = trackId.rawId,
-                )
-            }
-        }
-        if (cached != null && LyricsCachePolicy.isUsable(cached, now)) {
-            return cached.toLoadedLyrics()
-        }
+        if (usesServerLyrics(source, trackId)) return serverLyrics(source, trackId)
+        val usable = cached?.takeIf { LyricsCachePolicy.isUsable(it, now) }
+        if (usable != null && (anyOrder || !usable.isFromOlderOrder(now))) return usable.toLoadedLyrics()
 
+        // This load is what fills memory; it replaces nothing anyone holds.
+        return matchLyrics(source, trackId, title, artist, durationMs, album, askAi, replaced = false)
+            ?: usable?.toLoadedLyrics()
+    }
+
+    /**
+     * The track's cached automatic lyrics when they were found under an older source order: what to
+     * show while [getLoadedLyrics] looks them up again. Null when it won't.
+     */
+    suspend fun lyricsFromOlderOrder(trackId: MediaId): YoinRepository.LoadedLyrics? {
+        if (lyricsProviderRegistry.sourceOrder.value.changedAt == null) return null
+        if (usesServerLyrics(requireSource(), trackId)) return null
+        val now = clock()
+        return lyricsCacheDao.get(trackId.provider, trackId.rawId)
+            ?.takeIf { LyricsCachePolicy.isUsable(it, now) && it.isFromOlderOrder(now) }
+            ?.toLoadedLyrics()
+    }
+
+    private fun LyricsCache.isFromOlderOrder(now: Long): Boolean = !LyricsCachePolicy.isUserChosen(this) &&
+        lyricsProviderRegistry.isFromOlderOrder(lyricsProvider, cachedAt, now)
+
+    /**
+     * Drops the user's pick for [trackId] and goes back to the lyrics it gets on its own: the
+     * server's for Subsonic, a fresh automatic match elsewhere. The original is looked up first,
+     * so the pick stays when there is none to go back to or the lookup fails.
+     */
+    suspend fun restoreOriginalLyrics(
+        trackId: MediaId,
+        title: String?,
+        artist: String?,
+        durationMs: Long? = null,
+        album: String? = null,
+    ): Result<YoinRepository.LoadedLyrics> = runSuspendCatching {
+        val source = requireSource()
+        if (usesServerLyrics(source, trackId)) {
+            val original = serverLyrics(source, trackId) ?: throw NoSuchElementException("No lyrics found")
+            lyricsCacheDao.get(trackId.provider, trackId.rawId)
+                ?.let { lyricsCacheDao.deleteIfUnchanged(it.trackProvider, it.trackRawId, it.cachedAt) }
+            onLyricsReplaced(trackId)
+            original
+        } else {
+            matchLyrics(source, trackId, title, artist, durationMs, album, askAi = true, replaced = true)
+                ?: throw NoSuchElementException("No lyrics found")
+        }
+    }
+
+    /** A temporary track (an Inbox entry's own audio) isn't the server's: its lyrics are looked up publicly. */
+    private fun usesServerLyrics(source: MusicSource, trackId: MediaId): Boolean =
+        source.id == MediaId.PROVIDER_SUBSONIC && trackId.provider != MediaId.PROVIDER_INBOX
+
+    private suspend fun serverLyrics(source: MusicSource, trackId: MediaId): YoinRepository.LoadedLyrics? =
+        source.metadata().getLyrics(trackId)?.let { YoinRepository.LoadedLyrics(it, source.id, trackId.rawId) }
+
+    /** The automatic match, stored as the track's automatic row. */
+    private suspend fun matchLyrics(
+        source: MusicSource,
+        trackId: MediaId,
+        title: String?,
+        artist: String?,
+        durationMs: Long?,
+        album: String?,
+        askAi: Boolean,
+        replaced: Boolean,
+    ): YoinRepository.LoadedLyrics? {
         val t = title?.trim().orEmpty()
         val a = artist?.trim().orEmpty()
         if (t.isEmpty() || a.isEmpty()) return null
 
+        // The row is dated from here: a source order changed while this runs makes it an older order's.
+        val startedAt = clock()
         val hit = lyricsProviderRegistry.fetchLyric(t, a, durationMs)
             ?: fetchLyricUnderOtherNames(source, trackId, t, a, durationMs, album, askAi)
             ?: return null
+        if (!replaced) {
+            // Picked by hand while this ran: the pick stands.
+            lyricsCacheDao.get(trackId.provider, trackId.rawId)
+                ?.takeIf(LyricsCachePolicy::isUserChosen)
+                ?.let { return it.toLoadedLyrics() }
+        }
         writeLyricsCache(
             trackId = trackId,
             lyricsProvider = hit.providerName,
             lyricsProviderSongId = hit.providerSongId,
             lrc = hit.lrc,
             userChosen = false,
-            // This load is what fills memory; it replaces nothing anyone holds.
-            replaced = false,
+            replaced = replaced,
+            cachedAt = startedAt,
         )
         return YoinRepository.LoadedLyrics(
             lyrics = LrcParser.parse(hit.lrc),
@@ -115,11 +192,8 @@ internal class LyricsRepository(
     }
 
     /**
-     * Fallback lookup when displayed (often localized) track names find no lyrics:
-     * 1. Source English/alternate names when non-Latin letters are shown.
-     * 2. Source native-language names.
-     * 3. ISRC release names via [isrcReleaseNames] when localization is suspected.
-     * 4. Online AI release-name resolution when [askAi] is true.
+     * Fallback lookup when the displayed (often localized) names find no lyrics: the song's [otherNames] one by
+     * one, then, with [askAi], online AI release-name resolution.
      */
     private suspend fun fetchLyricUnderOtherNames(
         source: MusicSource,
@@ -133,27 +207,17 @@ internal class LyricsRepository(
         if (trackId.provider != source.id) return null
         val shown = TrackNames(title, artist)
         val tried = mutableSetOf(shown)
-        suspend fun tryNames(names: TrackNames): LyricsProviderRegistry.Hit? {
-            if (names.title.isBlank() || names.artist.isBlank() || !tried.add(names)) return null
-            return lyricsProviderRegistry.fetchLyric(names.title, names.artist, durationMs)
-        }
-        val metadata = source.metadata()
-        val nonLatinShown = hasNonLatinLetter(title) || hasNonLatinLetter(artist)
-        if (nonLatinShown) {
-            runSuspendCatching { metadata.alternateNames(trackId) }.getOrNull()
-                ?.let { names -> tryNames(names)?.let { return it } }
-        }
-        val native = runSuspendCatching { metadata.nativeNames(trackId) }.getOrNull()
-            .orEmpty()
-            .filter { it != shown }
-        for (names in native) tryNames(names)?.let { return it }
-        if (!nonLatinShown && native.isEmpty()) return null
-        val isrc = runSuspendCatching { metadata.isrc(trackId) }.getOrNull()
-        val released = isrc?.let { code -> runSuspendCatching { isrcReleaseNames(code, durationMs) }.getOrNull() }
-        if (released != null) tryNames(released)?.let { return it }
-        if (!askAi) return null
+        val native = mutableListOf<TrackNames>()
+        suspend fun tryNames(names: TrackNames): LyricsProviderRegistry.Hit? =
+            if (tried.add(names)) lyricsProviderRegistry.fetchLyric(names.title, names.artist, durationMs) else null
+        otherNames.of(source, trackId, shown, durationMs)
+            .onEach { if (it.native) native += it.names }
+            .mapNotNull { tryNames(it.names) }
+            .firstOrNull()
+            ?.let { return it }
+        if (!askAi || (native.isEmpty() && !OtherTrackNames.hasNonLatinLetter(shown))) return null
         val named = resolveReleaseNamesWithAi(trackId, shown, album, durationMs, native) ?: return null
-        return tryNames(named)
+        return named.takeIf { it.title.isNotBlank() && it.artist.isNotBlank() }?.let { tryNames(it) }
     }
 
     private suspend fun resolveReleaseNamesWithAi(
@@ -180,10 +244,6 @@ internal class LyricsRepository(
         val names = answer?.let { (t, a) -> TrackNames(t, a) }
         synchronized(releaseNamesByTrack) { releaseNamesByTrack[trackId] = names }
         return names
-    }
-
-    private fun hasNonLatinLetter(text: String): Boolean = text.codePoints().anyMatch { cp ->
-        Character.isLetter(cp) && Character.UnicodeScript.of(cp) != Character.UnicodeScript.LATIN
     }
 
     suspend fun searchAndApplyLyrics(
@@ -218,30 +278,36 @@ internal class LyricsRepository(
 
     fun lyricsProviderNames(): List<String> = lyricsProviderRegistry.providerNames
 
-    suspend fun searchLyricsProviderSections(
+    /**
+     * Manual search, growing as answers arrive; done when the flow completes. [song] is the playing song while
+     * [query] is still its own: it is then searched under its other names too, without asking AI for any.
+     */
+    fun searchLyrics(
         query: String,
-    ): Result<List<YoinRepository.LyricsSearchProviderSection>> = runSuspendCatching {
+        song: LyricsRequest?,
+    ): Flow<List<YoinRepository.LyricsSearchProviderSection>> = flow {
         val q = query.trim()
         require(q.isNotEmpty()) { "Search query is empty" }
-
-        lyricsProviderRegistry.searchByProvider(
-            title = q,
-            artist = "",
-            limitPerProvider = 3,
-        ).map { providerResult ->
+        emitAll(lyricsProviderRegistry.searchManually(q, song?.let(::searchSongOf)))
+    }.map { results ->
+        results.map { result ->
             YoinRepository.LyricsSearchProviderSection(
-                providerName = providerResult.providerName,
-                candidates = providerResult.matches.map { match ->
-                    YoinRepository.LyricsSearchCandidate(
-                        providerName = providerResult.providerName,
-                        songId = match.songId,
-                        title = match.title,
-                        artist = match.artist,
-                    )
+                providerName = result.providerName,
+                candidates = result.matches.map { match ->
+                    YoinRepository.LyricsSearchCandidate(result.providerName, match.songId, match.title, match.artist)
                 },
-                errorMessage = providerResult.errorMessage,
+                errorMessage = result.errorMessage,
             )
         }
+    }.flowOn(Dispatchers.Default)
+
+    private fun searchSongOf(request: LyricsRequest): LyricsSearchSong? {
+        val title = request.title?.trim().orEmpty()
+        val artist = request.artist?.trim().orEmpty()
+        if (title.isEmpty() || artist.isEmpty()) return null
+        val shown = TrackNames(title, artist)
+        val others = otherNames.of(requireSource(), request.trackId, shown, request.durationMs)
+        return LyricsSearchSong(shown, request.durationMs, others.map { it.names })
     }
 
     suspend fun applyLyricsSearchResult(
@@ -292,6 +358,7 @@ internal class LyricsRepository(
         lrc: String,
         userChosen: Boolean,
         replaced: Boolean = true,
+        cachedAt: Long = clock(),
     ) {
         lyricsCacheDao.upsert(
             LyricsCachePolicy.entry(
@@ -300,7 +367,7 @@ internal class LyricsRepository(
                 lyricsProvider = lyricsProvider,
                 lyricsProviderSongId = lyricsProviderSongId,
                 lrc = lrc,
-                cachedAt = clock(),
+                cachedAt = cachedAt,
                 userChosen = userChosen,
             ),
         )
@@ -312,6 +379,7 @@ internal class LyricsRepository(
         lyrics = LrcParser.parse(lrc),
         providerName = lyricsProvider,
         providerSongId = LyricsCachePolicy.providerSongId(this),
+        userChosen = LyricsCachePolicy.isUserChosen(this),
     )
 
     suspend fun translateLyrics(
@@ -326,7 +394,7 @@ internal class LyricsRepository(
         val a = artist?.trim().orEmpty()
         val sourceLines = lines.map(String::trim).filter(String::isNotEmpty)
         if (sourceLines.isEmpty()) {
-            return YoinRepository.LyricsTranslationResult.Error("No lyrics to translate")
+            return YoinRepository.LyricsTranslationResult.NothingToTranslate
         }
         val config = aiSettings.currentConfig()
         val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
@@ -422,6 +490,7 @@ internal class LyricsRepository(
         val currentProvider = currentLyricsProviderName
             ?.takeIf { lyricsProviderRegistry.servesNativeTranslation(it, targetLanguage) }
             ?: return null
+        val foundUnderThisOrder = foundUnderThisOrder(trackId)
         val current = fetchProviderTranslation(
             providerName = currentProvider,
             providerSongId = currentLyricsProviderSongId,
@@ -441,7 +510,9 @@ internal class LyricsRepository(
             )
         }
 
-        for (candidate in lyricsProviderRegistry.translationSwitchCandidates(currentProvider, targetLanguage)) {
+        val candidates =
+            lyricsProviderRegistry.translationSwitchCandidates(currentProvider, targetLanguage, foundUnderThisOrder)
+        for (candidate in candidates) {
             val offered = fetchProviderTranslation(
                 providerName = candidate,
                 providerSongId = null,
@@ -463,6 +534,16 @@ internal class LyricsRepository(
             )
         }
         return null
+    }
+
+    /**
+     * Whether the sources ahead of the track's lyrics were tried (or passed over by the user) in today's
+     * order. A pick's `cachedAt` moves on reads, so after any change of order a pick can't tell.
+     */
+    private suspend fun foundUnderThisOrder(trackId: MediaId): Boolean {
+        if (lyricsProviderRegistry.sourceOrder.value.changedAt == null) return true
+        val row = lyricsCacheDao.get(trackId.provider, trackId.rawId) ?: return false
+        return !LyricsCachePolicy.isUserChosen(row) && !row.isFromOlderOrder(clock())
     }
 
     private suspend fun fetchProviderTranslation(
@@ -487,6 +568,7 @@ internal class LyricsRepository(
         val lyrics = LrcParser.parse(hit.lrc)
         if (persistLyrics) {
             val existing = lyricsCacheDao.get(trackId.provider, trackId.rawId)
+            val now = clock()
             writeLyricsCache(
                 trackId = trackId,
                 lyricsProvider = hit.providerName,
@@ -495,6 +577,8 @@ internal class LyricsRepository(
                 userChosen = existing != null &&
                     existing.lyricsProvider == hit.providerName &&
                     LyricsCachePolicy.isUserChosen(existing),
+                // Still an older order's lyrics: a translation doesn't stop them being looked up again.
+                cachedAt = existing?.takeIf { it.isFromOlderOrder(now) }?.cachedAt ?: now,
             )
         }
         val providerSourceLines = lyrics.lineTexts().ifEmpty { sourceLinesForFallbackCache }
@@ -617,71 +701,6 @@ private fun Lyrics.lineTexts(): List<String> = when (this) {
         .filter(String::isNotEmpty)
         .toList()
 }
-
-private fun List<String>.appearToAlreadyBeTargetLanguage(targetLanguage: String): Boolean =
-    targetLanguage.isChineseTargetLanguage() && appearsMostlyChinese()
-
-private fun List<String>.appearsMostlyChinese(): Boolean {
-    var han = 0
-    var kana = 0
-    var hangul = 0
-    var latin = 0
-    for (line in this) {
-        for (char in line) {
-            when {
-                char.isHanIdeograph() -> han += 1
-                char.isJapaneseKana() -> kana += 1
-                char.isHangul() -> hangul += 1
-                char.isLatinLetter() -> latin += 1
-            }
-        }
-    }
-    val meaningful = han + kana + hangul + latin
-    if (han < 8 || meaningful < 12) return false
-    if (kana > 0 || hangul > 0) return false
-    val hanRatio = han.toFloat() / meaningful.toFloat()
-    return hanRatio >= 0.72f || (han >= 20 && hanRatio >= 0.60f)
-}
-
-/**
- * Classifies Han ideographs by fixed Unicode code-point ranges rather than `Character.UnicodeBlock`
- * Extension E-H constants (which require API 34/36 and throw `NoSuchFieldError` below those APIs).
- */
-private fun Char.isHanIdeograph(): Boolean = when (code) {
-    in 0x4E00..0x9FFF,
-    in 0x3400..0x4DBF,
-    in 0x20000..0x2A6DF,
-    in 0x2A700..0x2B73F,
-    in 0x2B740..0x2B81F,
-    in 0x2B820..0x2CEAF,
-    in 0x2CEB0..0x2EBEF,
-    in 0x30000..0x3134F,
-    in 0x31350..0x323AF,
-    in 0xF900..0xFAFF,
-    in 0x2F800..0x2FA1F,
-    -> true
-
-    else -> false
-}
-
-private fun Char.isJapaneseKana(): Boolean {
-    val block = Character.UnicodeBlock.of(this)
-    return block == Character.UnicodeBlock.HIRAGANA ||
-        block == Character.UnicodeBlock.KATAKANA ||
-        block == Character.UnicodeBlock.KATAKANA_PHONETIC_EXTENSIONS
-}
-
-private fun Char.isHangul(): Boolean {
-    val block = Character.UnicodeBlock.of(this)
-    return block == Character.UnicodeBlock.HANGUL_SYLLABLES ||
-        block == Character.UnicodeBlock.HANGUL_JAMO ||
-        block == Character.UnicodeBlock.HANGUL_COMPATIBILITY_JAMO ||
-        block == Character.UnicodeBlock.HANGUL_JAMO_EXTENDED_A ||
-        block == Character.UnicodeBlock.HANGUL_JAMO_EXTENDED_B
-}
-
-private fun Char.isLatinLetter(): Boolean =
-    (this in 'A'..'Z') || (this in 'a'..'z')
 
 private fun buildLyricsTranslationSourceHash(
     title: String,

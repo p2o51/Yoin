@@ -367,7 +367,7 @@ private fun MemoryLedgerUnits(
                             coverUrl = state.coverUrls[album.key],
                             extractBackdropColors = extractBackdropColors,
                             onClick = { onAlbumClick(album) },
-                            modifier = Modifier.homeEditCard(cell.index),
+                            modifier = Modifier.homeEditCard(cell.index, album.cardMenu(state.coverUrls[album.key])),
                         )
                     }
                 }

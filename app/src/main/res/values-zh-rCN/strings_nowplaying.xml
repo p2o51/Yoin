@@ -44,7 +44,7 @@
     <string name="np_from_album">播放自专辑</string>
     <string name="np_from_playlist">播放自播放列表</string>
     <string name="np_from_artist">播放自艺术家</string>
-    <string name="np_from_blend">播放自 Blend</string>
+    <string name="np_from_blend">播放自拼配</string>
     <string name="np_from_now_playing">正在播放</string>
 
 
@@ -57,7 +57,7 @@
     <string name="np_about_producer">制作人</string>
     <!-- The one-line ticker of the spine's facts (two-column player, short window): its TalkBack action. -->
     <string name="np_ticker_open_about">打开关于</string>
-    <string name="np_shelf_hint">点击此处以展开关于/笔记</string>
+    <string name="np_shelf_hint">轻点这里以展开关于/笔记</string>
     <string name="np_spine_quality">音质</string>
     <string name="np_spine_server_rating">服务器评分</string>
     <string name="np_spine_genre">流派</string>
@@ -96,6 +96,7 @@
     <string name="np_lyrics_none_found">未找到歌词。</string>
     <string name="np_lyrics_searching">正在搜索…</string>
     <string name="np_lyrics_no_results">无结果</string>
+    <string name="np_lyrics_restore_original">用回自动歌词</string>
     <string name="np_lyrics_apply_title">应用歌词</string>
     <string name="np_lyrics_field_placeholder">歌词</string>
     <string name="np_lyrics_apply">应用</string>
@@ -180,6 +181,7 @@
     <string name="np_msg_lyrics_applied_from">已应用来自 %1$s 的歌词</string>
     <string name="np_msg_couldnt_apply">无法应用歌词</string>
     <string name="np_msg_lyrics_applied">已应用歌词</string>
+    <string name="np_msg_lyrics_original_restored">已用回自动歌词</string>
     <string name="np_msg_already_language">歌词似乎已经是 %1$s</string>
     <string name="np_msg_lyrics_translated">已翻译歌词</string>
     <string name="np_msg_lyrics_translated_qq">已使用 QQ 音乐翻译</string>
@@ -215,7 +217,7 @@
     <string name="np_msg_couldnt_remove_from">无法从 %1$s 移除</string>
     <string name="np_msg_couldnt_update_playlists">无法更新 %1$s</string>
     <string name="np_msg_list_join">%1$s、%2$s</string>
-    <string name="np_msg_couldnt_create">无法创建“%1$s”</string>
+    <string name="np_msg_couldnt_create">无法创建「%1$s」</string>
     <string name="np_msg_created_but_failed">已创建 %1$s，但无法添加曲目</string>
     <string name="np_msg_translation_qq">有可用的 QQ 音乐翻译</string>
     <string name="np_msg_translation_netease">有可用的网易云翻译</string>

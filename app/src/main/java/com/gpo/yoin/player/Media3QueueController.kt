@@ -254,10 +254,25 @@ internal class Media3QueueController(
         }
     }
 
-    fun removeQueueItem(index: Int) = executeOrQueue { player ->
-        if (index in 0 until player.mediaItemCount && index != player.currentMediaItemIndex) {
-            player.removeMediaItem(index)
+    fun removeQueueItem(index: Int, entryId: String? = null, songId: String? = null) = executeOrQueue { player ->
+        val at = if (entryId == null) index else player.queueIndexOf(index, entryId, songId)
+        if (at in 0 until player.mediaItemCount && at != player.currentMediaItemIndex) {
+            player.removeMediaItem(at)
         }
+    }
+
+    /**
+     * Where [entryId] is now, looked for at [index] first; -1 once it has left. An entry without an id of its own
+     * is known by its place alone ("i3"), so there the song has to be [songId] too.
+     */
+    private fun Player.queueIndexOf(index: Int, entryId: String, songId: String?): Int {
+        fun matches(i: Int): Boolean {
+            val item = getMediaItemAt(i)
+            if (item.queueEntryId(i) != entryId) return false
+            return entryId != "i$i" || songId == null || item.toTrack().id.toString() == songId
+        }
+        val indices = 0 until mediaItemCount
+        return if (index in indices && matches(index)) index else indices.firstOrNull(::matches) ?: -1
     }
 
     fun clearUserQueue() = executeOrQueue { player ->

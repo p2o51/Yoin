@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -307,6 +308,76 @@ class LyricsLoadCoordinatorTest {
         advanceUntilIdle()
 
         assertEquals(listOf("b" to false, "c" to false), fake.calls)
+    }
+
+    // ── Source order ─────────────────────────────────────────────────────────
+
+    @Test
+    fun should_keepShowingButLookUpAgain_when_theSourceOrderChanges() = runTest {
+        val fake = FakeFetch()
+        val loader = coordinator(fake)
+        loader.load(a, askAi = true)
+        fake.answer = { loaded(it).copy(providerName = "lrclib") }
+
+        loader.onSourceOrderChanged { it.providerName == "qq" }
+
+        assertEquals("still there to show", loaded("a"), loader.peek(a.trackId))
+        assertFalse(loader.isCurrent(a.trackId))
+        assertEquals("nothing is fetched by the change itself", 1, fake.callsFor("a"))
+        assertEquals("lrclib", loader.load(a, askAi = true).loaded?.providerName)
+        assertTrue(loader.isCurrent(a.trackId))
+        assertEquals(LyricsLoadCoordinator.Source.Memory, loader.load(a, askAi = true).source)
+    }
+
+    @Test
+    fun should_leaveLyricsAlone_when_theyDontDependOnTheOrder() = runTest {
+        val fake = FakeFetch()
+        fake.answer = { loaded(it).copy(userChosen = true) }
+        val loader = coordinator(fake)
+        loader.load(a, askAi = true)
+
+        loader.onSourceOrderChanged { !it.userChosen }
+
+        assertTrue(loader.isCurrent(a.trackId))
+        loader.load(a, askAi = true)
+        assertEquals(1, fake.callsFor("a"))
+    }
+
+    @Test
+    fun should_startTheLookupOver_when_theOrderChangesWhileItRuns() = runTest {
+        val fake = FakeFetch()
+        fake.gates["a"] = CompletableDeferred()
+        val loader = coordinator(fake)
+        val waiting = async { loader.load(a, askAi = true) }
+        runCurrent()
+        assertEquals(1, fake.callsFor("a"))
+        fake.gates.clear()
+
+        loader.onSourceOrderChanged { true }
+        advanceUntilIdle()
+
+        assertEquals("the old lookup is stopped", listOf("a"), fake.cancelled)
+        assertEquals(loaded("a"), waiting.await().loaded)
+        assertEquals(2, fake.callsFor("a"))
+        assertTrue(loader.isCurrent(a.trackId))
+    }
+
+    @Test
+    fun should_prefetchTheUpcomingSongsAgain_when_theOrderChanges() = runTest {
+        val fake = FakeFetch()
+        val loader = coordinator(fake)
+        loader.prefetch(listOf(b, c), current = a.trackId)
+        advanceUntilIdle()
+        fake.answer = { loaded(it).copy(providerName = "lrclib") }
+
+        // Two drops in a row are one round of lookups: the settle pause holds the first.
+        loader.onSourceOrderChanged { true }
+        loader.onSourceOrderChanged { true }
+        advanceUntilIdle()
+
+        assertEquals("lrclib", loader.peek(b.trackId)?.providerName)
+        assertEquals("lrclib", loader.peek(c.trackId)?.providerName)
+        assertEquals("the next two only", listOf("b", "c", "b", "c"), fake.calls.map { it.first })
     }
 
     private companion object {

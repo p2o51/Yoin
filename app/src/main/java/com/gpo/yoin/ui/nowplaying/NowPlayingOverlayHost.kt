@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.nowplaying
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
@@ -8,6 +9,7 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
@@ -78,10 +80,10 @@ import com.gpo.yoin.ui.navigation.back.OverlayPlayerVisibility
 import com.gpo.yoin.ui.theme.ScreenCorners
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
@@ -239,10 +241,16 @@ fun NowPlayingOverlayHost(
     NowPlayingReopenEffect(expanded) {
         viewModel.resetFocusForOpen()
         viewModel.resetShelfHintForOpen()
+        viewModel.openingTags.onOpen()
     }
+    OpeningFormatTagsEffect(
+        tags = viewModel.openingTags,
+        state = nowPlayingUiState as? NowPlayingUiState.Playing,
+        expanded = expanded,
+        focus = stageMode == NowPlayingStageMode.Immersive,
+    )
     val expandedNow by rememberUpdatedState(expanded)
     var dismissDragPx by remember { mutableStateOf(0f) }
-    var predictiveBackProgress by remember { mutableStateOf(0f) }
     // Expanded-collapse predictive back drives a
     // uniform SCALE-down preview (below) instead of scrubbing a layout
     // reshape — a partial reshape freezes a half-built, truncated stage; a
@@ -250,8 +258,8 @@ fun NowPlayingOverlayHost(
     // The stage's back preview pose: snapped from the finger on every back
     // event, sprung home only on release (StageBackPreview).
     val stageBack = remember { StageBackPreview() }
-    // Focus v15's stage host, shared with the screen: the stage's back gesture is driven from here (YOI-47)
-    val focusBack = remember(focusInkHost) { Animatable(0f) }
+    // Focus's own: the ink and what the app draws over it take the pose as one card (NowPlayingScreen)
+    val focusBack = remember { StageBackPreview() }
     // Moving the whole live layer first keeps the expensive change to the mini player off
     // the release frame. A fresh open always owns a fresh translation, even on reversal.
     val inkDeparture = remember(focusInkHost) { Animatable(0f).apply { updateBounds(0f, 1f) } }
@@ -259,10 +267,11 @@ fun NowPlayingOverlayHost(
     val stageBackScope = rememberCoroutineScope()
     val stageProgress = key(focusInkHost) { rememberNowPlayingStageProgress(initialMode = stageMode) }
     val dragResetSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
+    val closePreview = remember { ClosePreview(stageBackScope) }
     // A re-open during the exit takes the dismiss pose back on the drag-reset spring.
     LaunchedEffect(expanded) {
         if (expanded) {
-            predictiveBackProgress = 0f
+            closePreview.release(dragResetSpec)
             if (dismissDragPx != 0f) {
                 animate(dismissDragPx, 0f, animationSpec = dragResetSpec) { value, _ -> dismissDragPx = value }
             }
@@ -276,17 +285,13 @@ fun NowPlayingOverlayHost(
     // The close preview only shows the start of the exit (the owner's 20% rule, YOI-65): a fifth of the
     // window's height at full progress, never the old flat 1200px (nearly half a tablet; PAUSE went off-screen).
     val windowHeightPx = LocalWindowInfo.current.containerSize.height.toFloat()
-    val overlayOffsetPx by animateFloatAsState(
-        targetValue = nowPlayingBackPreviewTravelPx(predictiveBackProgress, windowHeightPx),
-        animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
-        label = "overlayOffsetPx",
-    )
+    val overlayOffsetPx = { nowPlayingBackPreviewTravelPx(closePreview.progress, windowHeightPx) }
     // The release spring that takes the preview home (commit or cancel). The
     // gesture itself snaps — the old chase (a spring restarted on every back
     // event) kept the stage trailing the finger: "不跟手" (owner, 2026-10-07).
     val stageBackSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
-    fun releaseStageBack() {
-        stageBackScope.launch { stageBack.progress.animateTo(0f, stageBackSpec) }
+    fun releaseStageBack(preview: StageBackPreview, velocity: Float) {
+        stageBackScope.launch { preview.progress.animateTo(0f, stageBackSpec, initialVelocity = velocity) }
     }
 
     // YOI-62 (51): ONE back controller for the expanded page (lyrics, About, Note) — the top bar's arrow, the
@@ -378,10 +383,11 @@ fun NowPlayingOverlayHost(
 
     val closeNowPlaying = {
         dismissDragPx = 0f
-        predictiveBackProgress = 0f
+        closePreview.release(dragResetSpec)
         collapseTap[0]?.cancel()
         stageBackScope.launch {
             stageBack.progress.snapTo(0f)
+            focusBack.progress.snapTo(0f)
             stageBack.collapseArrow.snapTo(0f)
         }
         viewModel.setStageMode(NowPlayingStageMode.Compact)
@@ -416,57 +422,29 @@ fun NowPlayingOverlayHost(
     // fully expanded (detail = 1, held there by the gesture-gated reconcile).
     // COMMIT runs the real detail 1→0 reshape and the scale springs back to 1;
     // CANCEL just springs the scale back, detail stays 1.
+    // (StageBackPreview.follow collects the events; lint only looks in here)
+    //noinspection NoCollectCallFound
     PredictiveBackHandler(enabled = stageBackLevel) { progress ->
-        // YOI-47 (51): Focus drawn by the ink stage scrubs its own exit with the finger instead of the stage
-        // peek — the stage (and the app's pose, on its clock) runs the exit's curve backwards; let go, Focus
-        // leaves from there (the scrub holds until the exit request reaches the stage); cancelled, it settles
-        // back in. Older systems: a plain back (no progress comes, the exit runs as before).
-        if (stageMode == NowPlayingStageMode.Immersive && focusInkHost.drivesFocus) {
-            var committed = false
-            try {
-                progress.collect { event ->
-                    val amount = YoinMotion.backGestureEasing.transform(event.progress)
-                    focusInkHost.backScrub = amount
-                    focusBack.snapTo(amount)
-                }
-                committed = true
-                focusInkHost.backCommitted = true
-                viewModel.stepBackStage()
-            } finally {
-                // The same spring returns the frame, corners and artwork together on cancel.
-                // On commit the stage keeps the last preview until it sees the new mode.
-                stageBackScope.launch {
-                    focusBack.animateTo(0f, stageBackSpec) {
-                        if (!committed) focusInkHost.backScrub = value.coerceIn(0f, 1f)
-                    }
-                    if (!committed) focusInkHost.backScrub = Float.NaN
-                }
-            }
-            return@PredictiveBackHandler
-        }
+        // Focus drawn by the ink stage takes the same preview, the whole stage at once ([focusBack]): the ink
+        // stays as it is under the finger, and its exit plays after the release.
+        val preview = if (stageMode == NowPlayingStageMode.Immersive && focusInkHost.drivesFocus) focusBack else stageBack
         stageProgress.beginGesture()
         try {
-            var startY = Float.NaN
-            progress.collect { event ->
-                // Peek the whole stage; detail is NOT scrubbed (stays 1). The
-                // pose follows the finger directly (snap), AOSP-style.
-                if (startY.isNaN()) startY = event.touchY
-                stageBack.swipeEdge = event.swipeEdge
-                stageBack.touchYDelta = event.touchY - startY
-                val eased = YoinMotion.backGestureEasing.transform(event.progress)
-                stageBack.progress.snapTo(eased)
+            // Peek the whole stage; detail is NOT scrubbed (stays 1).
+            val moved = preview.follow(progress, SystemClock::uptimeMillis) { eased ->
                 // YOI-62: the top bar's arrow turns with the finger (a fifth of its turn at most).
-                stageBack.collapseArrow.snapTo(eased)
+                if (preview === stageBack) stageBack.collapseArrow.snapTo(eased)
             }
             // COMMIT: run the real reshape (detail 1→0) via the reconcile; the
             // scale springs back to 1 (below) as the stage un-scales into Compact.
             // No progress came (3-button / a11y back): the tap's path, preview turn then collapse.
-            if (startY.isNaN()) collapseStage() else viewModel.stepBackStage()
+            if (moved) viewModel.stepBackStage() else collapseStage()
         } catch (e: CancellationException) {
             throw e
         } finally {
             stageProgress.endGesture()
-            releaseStageBack()
+            // Focus goes on at the finger's speed, whichever way the release goes.
+            releaseStageBack(preview, if (preview === focusBack) preview.releaseSpeed else 0f)
         }
     }
 
@@ -474,15 +452,13 @@ fun NowPlayingOverlayHost(
     // channel as the drag-to-dismiss.
     PredictiveBackHandler(enabled = closeBackLevel) { progress ->
         try {
-            progress.collectLatest { event ->
-                predictiveBackProgress = event.progress
-            }
+            progress.collect { event -> closePreview.follow(event.progress) }
             // Commit: the exit continues from the previewed pose — the player
             // never jumps back first. The pose
             // resets once the player is gone (the content's DisposableEffect).
             onExpandedChange(false)
         } catch (e: CancellationException) {
-            predictiveBackProgress = 0f
+            closePreview.release(dragResetSpec)
             throw e
         }
     }
@@ -559,7 +535,7 @@ fun NowPlayingOverlayHost(
         DisposableEffect(Unit) {
             onDispose {
                 dismissDragPx = 0f
-                predictiveBackProgress = 0f
+                closePreview.clear()
                 if (!expandedNow) {
                     viewModel.resetFocusForOpen()
                 }
@@ -616,7 +592,7 @@ fun NowPlayingOverlayHost(
                 // The committed flight owns the gesture until the player is off screen.
             } else if (dismissDragPx > 240f || velocity > 800f) {
                 // The exit continues from the dragged pose.
-                predictiveBackProgress = 0f
+                closePreview.release(dragResetSpec)
                 if (focusPull) {
                     // Aim just beyond the bound so the spring stops at the edge instead of
                     // waiting for its invisible tail. Do not move or fade the cover separately.
@@ -722,6 +698,8 @@ fun NowPlayingOverlayHost(
                         NowPlayingTemporaryActions(onKeep = viewModel::openKeep, onLockedHint = viewModel::showLockedHint)
                     },
                     LocalFocusInkHost provides focusInkHost,
+                    LocalOpeningFormatTags provides viewModel.openingTags,
+                    LocalPlayingFormat provides (nowPlayingUiState as? NowPlayingUiState.Playing)?.playingFormat(),
                     LocalNowPlayingQueueSheet provides
                         NowPlayingQueueSheetHost(queueSheetOpen, viewModel::setQueueSheetOpen),
                 ) {
@@ -754,6 +732,7 @@ fun NowPlayingOverlayHost(
                         onLyricsSearchQueryChange = viewModel::updateLyricsSearchQuery,
                         onSearchLyrics = viewModel::searchLyrics,
                         onApplyLyricsSearchResult = viewModel::applyLyricsSearchResult,
+                        onRestoreOriginalLyrics = viewModel::restoreOriginalLyrics,
                         onDismissLyricsSearch = viewModel::dismissLyricsSearch,
                         onTranslateLyrics = viewModel::translateLyrics,
                         onApplyLyrics = viewModel::applyLyrics,
@@ -784,7 +763,7 @@ fun NowPlayingOverlayHost(
                         } else {
                             {
                                 val dragProgress = (dismissDragPx / 240f).coerceIn(0f, 1f)
-                                maxOf(dragProgress, predictiveBackProgress).coerceIn(0f, 1f)
+                                maxOf(dragProgress, closePreview.progress).coerceIn(0f, 1f)
                             }
                         },
                         aboutUiState = aboutUiState,
@@ -820,6 +799,7 @@ fun NowPlayingOverlayHost(
                         // over the full-screen aurora) — NOT the whole overlay, which
                         // would reveal the host behind and read as the app shrinking.
                         backPreview = stageBack,
+                        focusBackPreview = focusBack,
                         skipDirection = skipDirection,
                         presentation = presentation,
                         // Built only where it is used (the enlarged phone).
@@ -843,7 +823,7 @@ fun NowPlayingOverlayHost(
                                 IntOffset(
                                     x = 0,
                                     y = (
-                                        overlayOffsetPx + if (focusPull) {
+                                        overlayOffsetPx() + if (focusPull) {
                                             focusPullTravel(dismissDragPx, playerTravel.closeTravelPx)
                                         } else {
                                             dismissDragPx
@@ -868,13 +848,10 @@ fun NowPlayingOverlayHost(
                             // square full-window container, so they take the same
                             // corners.
                             .graphicsLayer {
-                                val travel = playerTravel.px + abs(overlayOffsetPx + dismissDragPx)
-                                val peek = focusBack.value.coerceIn(0f, 1f)
+                                val travel = playerTravel.px + abs(overlayOffsetPx() + dismissDragPx)
                                 translationY = inkDeparture.value * (size.height - focusPullTravel(dismissDragPx, size.height))
-                                scaleX = 1f - 0.045f * peek
-                                scaleY = scaleX
                                 val radiusPx = playerCornerRadiusPx(
-                                    travelPx = maxOf(travel, PlayerCornerRamp.toPx() * peek * 2f),
+                                    travelPx = travel,
                                     rampPx = PlayerCornerRamp.toPx(),
                                     fullRadiusPx = ScreenCorners.radius.toPx(),
                                 )
@@ -938,6 +915,36 @@ private class PlayerTravel {
 
 /** How much of the window's height the close preview travels at full back progress (the 20% rule, YOI-65). */
 internal const val NowPlayingBackPreviewFraction = 0.2f
+
+/**
+ * How far the close gesture has pulled the player down (0..1): exactly where the finger puts it while it moves, home
+ * on a spring once it lets go. A spring chasing every back event kept the player behind the finger.
+ */
+@Stable
+internal class ClosePreview(private val scope: CoroutineScope) {
+    var progress by mutableFloatStateOf(0f)
+        private set
+    private var settling: Job? = null
+
+    fun follow(gesture: Float) {
+        settling?.cancel()
+        progress = gesture
+    }
+
+    fun release(spec: AnimationSpec<Float>) {
+        settling?.cancel()
+        if (progress == 0f) return
+        settling = scope.launch {
+            // In steps of a thousandth: a spring over 0..1 stops a hundredth short, a jump of several px here.
+            animate(progress * 1_000f, 0f, animationSpec = spec) { value, _ -> progress = value / 1_000f }
+        }
+    }
+
+    fun clear() {
+        settling?.cancel()
+        progress = 0f
+    }
+}
 
 /** The close preview's travel at most, whatever the window (the old flat chase). */
 internal const val NowPlayingBackPreviewMaxPx = 1200f

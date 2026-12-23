@@ -137,7 +137,7 @@ class HomeStrings {
   String echoesYearsAgo(int n) => _zh ? '$n 年前' : (n == 1 ? '$n year ago' : '$n years ago'); // echoes_years_ago
   String echoesAnniversary(int n) => _zh ? '$n 周年' : 'Turns $n'; // echoes_anniversary
   String get echoesKindNote => _zh ? '笔记' : 'Note'; // echoes_kind_note
-  String get echoesKindReview => _zh ? '乐评' : 'Review'; // echoes_kind_review
+  String get echoesKindReview => _zh ? '评论' : 'Review'; // echoes_kind_review
   String get echoesKindRating => _zh ? '打分' : 'Rated'; // echoes_kind_rating
   String get echoesReleasedToday => _zh ? '今天发行' : 'Released today'; // echoes_released_today
   String get echoesListened => _zh ? '这天听了什么' : 'Played that day'; // echoes_listened
@@ -205,7 +205,7 @@ class HomeStrings {
   String showSectionAction(String name) => _zh ? '显示 $name' : 'Show $name'; // home_action_show_section
   String get editAllHiddenTitle => _zh ? '首页是空的' : 'Home is empty'; // home_edit_all_hidden_title
   String hideSectionCd(String name) => _zh ? '隐藏 $name' : 'Hide $name'; // home_cd_hide_section
-  String reorderSectionCd(String name) => _zh ? '调整“$name”的顺序' : 'Reorder $name'; // landing_home_drag
+  String reorderSectionCd(String name) => _zh ? '调整「$name」的顺序' : 'Reorder $name'; // landing_home_drag
   String showSectionCd(String name) => _zh ? '显示 $name' : 'Show $name'; // home_cd_show_section
   String get editMoveUp => _zh ? '上移' : 'Move up'; // home_edit_move_up
   String get editMoveDown => _zh ? '下移' : 'Move down'; // home_edit_move_down

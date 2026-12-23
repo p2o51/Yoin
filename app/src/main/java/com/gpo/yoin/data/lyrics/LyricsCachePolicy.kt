@@ -7,13 +7,15 @@ import com.gpo.yoin.data.local.LyricsCache
  * 整个缓存按总大小封顶。
  *
  * 表里有两种行，不改 schema 就能区分：
- * - **自动行**：自动兜底链（QQ → 网易云 → LRCLIB）挑的。[AUTOMATIC_TTL_MS] 后重新匹配，这样更好的
- *   来源或者 matcher 的修正还能把它换掉。
+ * - **自动行**：自动兜底链（QQ → 网易云 → LRCLIB，或用户排的顺序）挑的。[AUTOMATIC_TTL_MS] 后重新匹配，
+ *   这样更好的来源或者 matcher 的修正还能把它换掉。用户改了歌词源顺序，之前存下的自动行在下次打开时
+ *   也重新匹配（[LyricsProviderRegistry.isFromOlderOrder]），找不到就继续用旧的。
  * - **用户选的行**：手写 / 粘贴（`lyricsProvider` = [MANUAL_PROVIDER]）、从歌词搜索面板应用的任何
  *   一家的结果、接受了的"整套切换到带译文的源"。非 manual 的这种行在 `lyricsProviderSongId` 前面
  *   带 [USER_CHOSEN_SONG_ID_PREFIX]，读出来用 [providerSongId] 去掉。它们不按天数过期；重新加载时
  *   压过自动歌词，也压过 Subsonic 服务端歌词；`cachedAt` 对它们表示"最近一次用到"，读的时候刷新
- *   （最多每 [RECENCY_REFRESH_MS] 写一次库）。换回自动：重新搜索 / 应用别的结果会覆盖它。
+ *   （最多每 [RECENCY_REFRESH_MS] 写一次库）。应用别的结果只会换成
+ *   另一行用户选的；换回自动要走 `LyricsRepository.restoreOriginalLyrics`（搜索面板里的“用回自动歌词”）。
  *
  * 大小预算：每首歌的占用 = 歌词行 `lrc` 的 UTF-8 字节 + 这首歌免费的 `provider:*` 译文行
  * `translationsJson` 的 UTF-8 字节（译文跟着歌词行走，一起计数、一起淘汰）。总量超过 [BUDGET_BYTES]

@@ -113,7 +113,6 @@ import com.gpo.yoin.ui.home.HomeAccountDeferredPick
 import com.gpo.yoin.ui.home.HomeAccountHold
 import com.gpo.yoin.ui.home.HomeAccountSwitcherHost
 import com.gpo.yoin.R
-import com.gpo.yoin.ui.blend.BlendListPane
 import com.gpo.yoin.ui.blend.BlendListViewModel
 import com.gpo.yoin.ui.inbox.InboxAddSheet
 import com.gpo.yoin.ui.inbox.InboxCapacityActivity
@@ -427,51 +426,7 @@ class LibraryInboxSlot(
     val content: @Composable (Modifier) -> Unit,
 )
 
-/** The Blend tab in Library (YOI-137): present only while Labs Blend is enabled. */
-@androidx.compose.runtime.Immutable
-class LibraryBlendSlot(
-    val chip: LibraryBlendChip,
-    // What Library search found among the Blends (YOI-146); null with no query.
-    val found: SearchBlendHits? = null,
-    val content: @Composable (Modifier) -> Unit,
-)
-
-private enum class LibraryBodySurface { Collection, Inbox, Blend }
-
-@Composable
-private fun rememberLibraryBlendSlot(
-    viewModel: BlendListViewModel?,
-    enabled: Boolean,
-    onBlendClick: (String) -> Unit,
-    onMessage: (String) -> Unit,
-    query: String = "",
-): LibraryBlendSlot? {
-    var selected by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(enabled) {
-        if (!enabled && selected) selected = false
-    }
-    if (!enabled || viewModel == null) return null
-    val chip = LibraryBlendChip(
-        selected = selected,
-        onSelectedChange = { selected = it },
-    )
-    // Library search looks in the Blends' names too (YOI-146).
-    val blendState by viewModel.uiState.collectAsState()
-    val blends = (blendState as? com.gpo.yoin.ui.blend.BlendListUiState.Ready)?.blends.orEmpty()
-    val foundRows = remember(query, blends) { blendSearch(query, blends) }
-    val currentOpen by rememberUpdatedState(onBlendClick)
-    val found = remember(query, foundRows, viewModel) {
-        foundRows?.let { rows -> SearchBlendHits(query, rows, viewModel.coverResolver) { id -> currentOpen(id) } }
-    }
-    return LibraryBlendSlot(chip, found = found) { modifier ->
-        BlendListPane(
-            viewModel = viewModel,
-            onBlendClick = onBlendClick,
-            onMessage = onMessage,
-            modifier = modifier,
-        )
-    }
-}
+private enum class LibraryBodySurface { Collection, Inbox }
 
 @Composable
 fun LibraryScreen(
@@ -555,7 +510,14 @@ fun LibraryScreen(
     val blend = rememberLibraryBlendSlot(
         viewModel = blendViewModel,
         enabled = blendEnabled,
-        onBlendClick = { id -> currentLeaveSearchAccount { onBlendClick(id) } },
+        selected = (uiState as? LibraryUiState.Content)?.selectedTab == LibraryTab.Blends,
+        onSelectedChange = { on -> viewModel.selectTab(if (on) LibraryTab.Blends else LibraryTab.All) },
+        onOpen = { id ->
+            currentLeaveSearchAccount {
+                viewModel.recordBlendOpened(id)
+                onBlendClick(id)
+            }
+        },
         onMessage = onBlendMessage,
         query = typedQuery,
     )
@@ -565,7 +527,12 @@ fun LibraryScreen(
     }
     entityMenu?.let { target ->
         appContainer?.let { container ->
-            LibraryEntityMenuSheet(target = target, container = container, onDismissRequest = { entityMenu = null })
+            LibraryEntityMenuSheet(
+                target = target,
+                container = container,
+                onDismissRequest = { entityMenu = null },
+                listed = (uiState as? LibraryUiState.Content)?.lists(target) == true,
+            )
         }
     }
     val notedSongIds by viewModel.notedSongIds.collectAsState()
@@ -1085,7 +1052,15 @@ private fun LibraryContentBody(
     // the typed query until its results land: typing doesn't throw the old
     // list back to the top a beat before it is replaced.
     val searchScrollMemory = remember { LibrarySearchScrollMemory() }
-    val searchResultsAnchor = remember(state.searchResults) { state.searchQuery to state.searchScope }
+    val searchResultsScope = remember(state.searchResults) { state.searchScope }
+    val searchRows = remember(
+        state.searchQuery, state.searchResultsQuery, state.searchResults,
+        state.searchResultsMemories, state.searchMemoriesQuery, state.searchMemories,
+    ) { state.searchRows() }
+    val searchMemoryRows = remember(
+        state.searchQuery, state.searchResultsQuery, state.searchResults,
+        state.searchResultsMemories, state.searchMemoriesQuery, state.searchMemories,
+    ) { state.searchMemoryRows() }
     // A blank query ends the search, and its positions with it.
     LaunchedEffect(state.searchQuery) { searchScrollMemory.onSearchQuery(state.searchQuery) }
 
@@ -1277,21 +1252,11 @@ private fun LibraryContentBody(
                     }
                 },
                 trailingIcon = {
-                    if (state.isSearching) {
-                        YoinLoadingIndicator(modifier = Modifier.size(18.dp), size = 18.dp)
-                    } else if (textFieldState.text.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                haptics.performTick()
-                                textFieldState.setTextAndPlaceCursorAtEnd("")
-                            },
-                            modifier = Modifier.handPointer(),
-                        ) {
-                            Icon(
-                                imageVector = YoinSymbols.Close,
-                                contentDescription = stringResource(R.string.library_cd_clear_search),
-                            )
-                        }
+                    if (textFieldState.text.isNotEmpty()) {
+                        SearchFieldEnd(
+                            searching = state.isSearching,
+                            onClear = { textFieldState.setTextAndPlaceCursorAtEnd("") },
+                        )
                     }
                 },
             )
@@ -1302,7 +1267,10 @@ private fun LibraryContentBody(
                     progress = rewriteProgress.value,
                     modifier = Modifier
                         .matchParentSize()
-                        .padding(start = 52.dp, end = 48.dp + if (avatarInCorner) SearchAvatarReserve else 0.dp),
+                        .padding(
+                            start = 52.dp,
+                            end = 48.dp + SearchFieldLoaderSize + if (avatarInCorner) SearchAvatarReserve else 0.dp,
+                        ),
                 )
             }
             if (avatarInCorner) {
@@ -1411,7 +1379,6 @@ private fun LibraryContentBody(
             // The Inbox chip on: its own view in the collection's place, cross-faded.
             val bodySurface = when {
                 inbox?.chip?.selected == true -> LibraryBodySurface.Inbox
-                blend?.chip?.selected == true -> LibraryBodySurface.Blend
                 else -> LibraryBodySurface.Collection
             }
             AnimatedContent(
@@ -1428,10 +1395,6 @@ private fun LibraryContentBody(
                         if (inbox != null) inbox.content(Modifier.fillMaxSize())
                     }
 
-                    LibraryBodySurface.Blend -> {
-                        if (blend != null) blend.content(Modifier.fillMaxSize())
-                    }
-
                     LibraryBodySurface.Collection -> {
                         YoinPullToRefreshBox(
                             isRefreshing = state.isRefreshing,
@@ -1439,7 +1402,8 @@ private fun LibraryContentBody(
                                 haptics.performTick()
                                 onRefresh?.invoke()
                             },
-                            enabled = onRefresh != null,
+                            // The Blends are this device's own: nothing to read again.
+                            enabled = onRefresh != null && state.selectedTab != LibraryTab.Blends,
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             // Spans the page gutter (overhangEnd) so the fast scroller's handle
@@ -1471,6 +1435,7 @@ private fun LibraryContentBody(
                                     onLoadMoreSongs = onLoadMoreSongs,
                                     onCreatePlaylist = onCreatePlaylist.takeIf { state.canCreatePlaylists },
                                     coverArtUrlBuilder = coverArtUrlBuilder,
+                                    blend = blend,
                                     kindFilter = kindFilter.value,
                                     favoritesSection = favoritesSection.value,
                                 )
@@ -1525,7 +1490,7 @@ private fun LibraryContentBody(
                     pendingHideKeyboard = false
                 }
             }
-            // Library's own chips and order (YOI-146): 收件箱, Blend, then the views, Memories last.
+            // Library's own chips and order (YOI-146): 收件箱, then the views with 拼配 after 播放列表, Memories last.
             LibrarySearchChipRow(
                 catalogScope = state.searchCatalogScope(),
                 selectedScope = state.searchScope,
@@ -1600,15 +1565,20 @@ private fun LibraryContentBody(
                         LocalLibraryEntityLongClick provides entityLongClick.takeUnless { otherAccount },
                     ) {
                     SearchResultsContent(
-                        searchResults = state.searchResults,
+                        searchResults = searchRows.results,
                         isSearching = state.isSearching,
                         searchError = state.searchError,
                         onRetrySearch = onRetrySearch,
-                        more = searchMoreFor(state.searchResults, state.searchFilter, state.searchPaging),
+                        // Rows waiting to be replaced read no further.
+                        more = if (state.isSearching) {
+                            LibrarySongsMore.None
+                        } else {
+                            searchMoreFor(state.searchResults, state.searchFilter, state.searchPaging)
+                        },
                         onLoadMore = onLoadMoreSearch,
                         filter = state.searchFilter,
-                        resultsQuery = searchResultsAnchor.first,
-                        resultsScope = searchResultsAnchor.second,
+                        resultsQuery = searchRows.query,
+                        resultsScope = searchResultsScope,
                         scrollMemory = searchScrollMemory,
                         activeSongId = activeSongId,
                         isPlaying = isPlaying,
@@ -1625,10 +1595,10 @@ private fun LibraryContentBody(
                         onSongLongClick = if (otherAccount) null else { song -> onSongLongClick(song, leaveSearch) },
                         onAddSongToLibrary = onAddSongToLibrary,
                         coverArtUrlBuilder = coverArtUrlBuilder,
-                        memories = state.searchMemories,
+                        memories = searchRows.memories,
+                        memoryRows = searchMemoryRows,
                         memoryAttachments = state.searchMemoryAttachments,
                         profileId = state.searchProfileId,
-                        providerName = state.searchProviderName,
                         pinnedBest = state.searchPinnedBest,
                         pinnedRelevantKeys = state.searchPinnedRelevantKeys,
                         onNoteClick = { note, track -> leaveSearch(); onSearchNoteClick(note, track) },
@@ -1638,7 +1608,8 @@ private fun LibraryContentBody(
                         },
                         onLedgerAlbumClick = { album -> leaveSearch(); onSearchLedgerAlbumClick(album) },
                         onShowAll = onSearchFilterSelected,
-                        inboxFound = inbox?.found,
+                        // The Inbox's answer lands on its own time: once the service's is in, an older query's hits go.
+                        inboxFound = inbox?.found?.takeIf { state.isSearching || it.query == state.searchQuery.trim() },
                         onInboxOpen = openInboxHit,
                         blendFound = blendHits,
                         onShowAllInbox = { searchExtra = LibrarySearchExtra.Inbox },
@@ -2095,10 +2066,10 @@ internal fun SearchResultsContent(
     modifier: Modifier = Modifier,
     // The listener's notes and memories the query met (#Yoin:#18): merged into All, listed under Memories.
     memories: MemorySearchMatches = MemorySearchMatches.Empty,
+    // The Memories chip's own rows, which can be a query ahead of [searchResults]; null = the same query's.
+    memoryRows: LibrarySearchRows? = null,
     memoryAttachments: Map<MediaId, MemoryAttachment> = emptyMap(),
     profileId: String? = null,
-    // The service's name, for "N less relevant from Spotify"; null hides that line.
-    providerName: String? = null,
     pinnedBest: SearchPageBest? = null,
     pinnedRelevantKeys: Set<String> = emptySet(),
     onNoteClick: (note: NoteSearchHit, track: Track?) -> Unit = { _, _ -> },
@@ -2114,55 +2085,12 @@ internal fun SearchResultsContent(
     onShowAllInbox: (() -> Unit)? = null,
     onShowAllBlend: () -> Unit = {},
 ) {
-    val haptics = rememberYoinHaptics()
     val inboxHits = inboxFound?.takeUnless { it.isEmpty }
     val blendHits = blendFound?.takeUnless { it.rows.isEmpty() }
-    // The ledger, the Inbox and Blend answer first: their hits show while the service is still searching.
-    if (isSearching && memories.isEmpty && inboxHits == null && blendHits == null) {
-        Box(
-            modifier = modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            YoinLoadingIndicator()
-        }
-        return
-    }
-
-    // A failed search is not "No results found" — surface the failure with a
-    // way back in (same message/Retry language as the page-level Error state).
-    if (searchError != null) {
-        EmptyDoodleColumn(
-            doodle = EmptyDoodle.Offline,
-            reserve = ErrorReserve,
-            modifier = modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp),
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = searchError.asString(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyLarge,
-                    textAlign = TextAlign.Center,
-                )
-                TextButton(
-                    onClick = {
-                        haptics.performReject()
-                        onRetrySearch()
-                    },
-                    modifier = Modifier.handPointer(),
-                ) {
-                    Text(stringResource(R.string.library_search_retry))
-                }
-            }
-        }
-        return
-    }
-
-    if (searchResults == null && memories.isEmpty && inboxHits == null && blendHits == null) return
+    // Nothing asked, nothing found: no page yet.
+    val nothing = searchResults == null && memories.isEmpty && memoryRows?.memories?.isEmpty != false &&
+        inboxHits == null && blendHits == null
+    if (nothing && !isSearching && searchError == null) return
     val results = searchResults ?: SearchResults()
 
     val songRow: @Composable (Track, Modifier) -> Unit = { song, rowModifier ->
@@ -2200,17 +2128,24 @@ internal fun SearchResultsContent(
         val shown = results.shownFor(shownFilter)
         // Only the type the chips show now reads more; one fading out keeps its foot still.
         val shownMore = if (shownFilter == filter) more else LibrarySongsMore.None
-        val query = remember(resultsQuery) { SearchQuery(resultsQuery) }
-        val page = remember(query, results, memories, memoryAttachments, profileId, pinnedBest, pinnedRelevantKeys) {
+        val rows = memoryRows?.takeIf { shownFilter == LibrarySearchFilter.Memories }
+            ?: LibrarySearchRows(resultsQuery, results, memories)
+        val query = remember(rows.query) { SearchQuery(rows.query) }
+        val page = remember(query, rows, memoryAttachments, profileId, pinnedBest, pinnedRelevantKeys) {
             buildSearchPage(
                 query = query,
-                results = results,
-                memories = memories,
+                results = rows.results,
+                memories = rows.memories,
                 attachments = memoryAttachments,
                 activeProfileId = profileId,
                 pinnedBest = pinnedBest,
                 pinnedRelevantKeys = pinnedRelevantKeys,
             )
+        }
+        val isEmpty = when (shownFilter) {
+            LibrarySearchFilter.Memories -> page.memories.isEmpty()
+            LibrarySearchFilter.All -> page.isEmpty && inboxHits == null && blendHits == null
+            else -> shown.isEmpty
         }
         val actions = remember(results, onSongClick, onAlbumClick, onMemoryAlbumClick, onLedgerAlbumClick, onNoteClick) {
             SearchTileActions(
@@ -2239,32 +2174,50 @@ internal fun SearchResultsContent(
             )
         }
         when {
-            shownFilter == LibrarySearchFilter.Memories -> SearchMemoriesList(
-                page = page,
-                query = query,
-                listState = scrollMemory.listState(resultsQuery, resultsScope, shownFilter),
-                actions = actions,
-                coverArtUrlBuilder = coverArtUrlBuilder,
-                bottomReserve = SearchResultsBottomReserve,
-            )
-            shownFilter == LibrarySearchFilter.All && page.isEmpty && inboxHits == null && blendHits == null ->
-                EmptyState(message = stringResource(R.string.library_empty_search), doodle = EmptyDoodle.NoResults)
-            shownFilter == LibrarySearchFilter.All -> SearchAllTiles(
-                page = page,
-                inbox = inboxHits,
-                onInboxOpen = onInboxOpen,
-                blend = blendHits,
-                onShowAllInbox = onShowAllInbox,
-                onShowAllBlend = onShowAllBlend,
-                query = query,
-                providerName = providerName,
-                listState = scrollMemory.listState(resultsQuery, resultsScope, shownFilter),
-                actions = actions,
-                coverArtUrlBuilder = coverArtUrlBuilder,
-                columns = searchTileColumns(),
-                bottomReserve = SearchResultsBottomReserve,
-            )
-            shown.isEmpty -> EmptyState(message = stringResource(R.string.library_empty_search), doodle = EmptyDoodle.NoResults)
+            // The Memories are on this device: "nothing found" waits for the typed words to be read, not for the
+            // service, and the service's failure takes nothing from them.
+            shownFilter == LibrarySearchFilter.Memories && isEmpty && !rows.answersTyped -> Unit
+            shownFilter == LibrarySearchFilter.Memories -> Column(modifier = Modifier.fillMaxSize()) {
+                val listState = scrollMemory.listState(rows.query, resultsScope, shownFilter)
+                StayAtTop(listState, page)
+                SearchFailureLine(error = searchError, onRetry = onRetrySearch)
+                SearchMemoriesList(
+                    page = page,
+                    query = query,
+                    listState = listState,
+                    actions = actions,
+                    coverArtUrlBuilder = coverArtUrlBuilder,
+                    modifier = Modifier.weight(1f),
+                    bottomReserve = SearchResultsBottomReserve,
+                )
+            }
+            // "Nothing found" is an answer: not said while one is still awaited.
+            isEmpty && isSearching -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                YoinLoadingIndicator()
+            }
+            isEmpty && searchError != null -> SearchFailedPage(error = searchError, onRetry = onRetrySearch)
+            isEmpty && searchResults == null -> Unit
+            isEmpty -> EmptyState(message = stringResource(R.string.library_empty_search), doodle = EmptyDoodle.NoResults)
+            shownFilter == LibrarySearchFilter.All -> Column(modifier = Modifier.fillMaxSize()) {
+                val listState = scrollMemory.listState(resultsQuery, resultsScope, shownFilter)
+                StayAtTop(listState, page)
+                SearchFailureLine(error = searchError, onRetry = onRetrySearch)
+                SearchAllTiles(
+                    page = page,
+                    inbox = inboxHits,
+                    onInboxOpen = onInboxOpen,
+                    blend = blendHits,
+                    onShowAllInbox = onShowAllInbox,
+                    onShowAllBlend = onShowAllBlend,
+                    query = query,
+                    listState = listState,
+                    actions = actions,
+                    coverArtUrlBuilder = coverArtUrlBuilder,
+                    modifier = Modifier.weight(1f),
+                    columns = searchTileColumns(),
+                    bottomReserve = SearchResultsBottomReserve,
+                )
+            }
             shownFilter == LibrarySearchFilter.Artists || shownFilter == LibrarySearchFilter.Albums ->
                 SearchResultsGrid(
                     results = shown,
@@ -2631,7 +2584,7 @@ internal fun EmptyState(
 private val EmptyLineReserve = 96.dp
 
 /** Room the error keeps for its message, buttons and diagnostics under the doodle. */
-private val ErrorReserve = 180.dp
+internal val ErrorReserve = 180.dp
 
 // ── Previews ────────────────────────────────────────────────────────────
 

@@ -463,10 +463,13 @@ class PlaybackManager(
         media3Controller.moveQueueItem(from, to)
     }
 
-    /** Removes queue entry [index] (other than the currently playing item) on local Media3 queues. */
-    fun removeQueueItem(index: Int) {
+    /**
+     * Removes queue entry [index] (other than the currently playing item) on local Media3 queues. With [entryId]
+     * (and its [songId]), that entry wherever it is by now: never another song that took its place.
+     */
+    fun removeQueueItem(index: Int, entryId: String? = null, songId: String? = null) {
         if (activeBackend == PlaybackBackend.SPOTIFY_REMOTE || activeBackend == PlaybackBackend.BLEND) return
-        media3Controller.removeQueueItem(index)
+        media3Controller.removeQueueItem(index, entryId, songId)
     }
 
     /** Clears all user-added queue entries other than the currently playing item. */

@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.library
 
 import androidx.compose.runtime.Immutable
+import com.gpo.yoin.data.blend.BlendSummary
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.Playlist
@@ -51,18 +52,23 @@ internal sealed interface LibraryCell {
     }
 
     data class ArtistCell(val artist: Artist) : LibraryCell {
-        override val key: Any get() = "artist:${artist.id}"
+        override val key: String get() = "artist:${artist.id}"
         override val contentType: Any get() = "artist"
     }
 
     data class AlbumCell(val album: Album) : LibraryCell {
-        override val key: Any get() = "album:${album.id}"
+        override val key: String get() = "album:${album.id}"
         override val contentType: Any get() = "album"
     }
 
     data class PlaylistCell(val playlist: Playlist) : LibraryCell {
-        override val key: Any get() = "playlist:${playlist.id}"
+        override val key: String get() = "playlist:${playlist.id}"
         override val contentType: Any get() = "playlist"
+    }
+
+    data class BlendCell(val blend: BlendSummary) : LibraryCell {
+        override val key: String get() = LibraryPinKey.blend(blend.id)
+        override val contentType: Any get() = "blend"
     }
 
     /**
@@ -112,26 +118,25 @@ internal fun libraryCollection(
     val activeSection = favoritesSection?.takeIf { it in favoritesSectionsOffered(state.favorites) }
     val leading = cells.size
     val items: List<LibraryCell>? = when (tab) {
-        LibraryTab.All -> state.allItems?.map { item ->
-            when (item) {
-                is LibraryItem.ArtistItem -> LibraryCell.ArtistCell(item.artist)
-                is LibraryItem.AlbumItem -> LibraryCell.AlbumCell(item.album)
-                is LibraryItem.PlaylistItem -> LibraryCell.PlaylistCell(item.playlist)
-            }
-        }
-        LibraryTab.Playlists -> shownPlaylists(state.playlists, state.playlistsByYou)?.map(LibraryCell::PlaylistCell)
+        LibraryTab.All -> state.allItems?.map(LibraryItem::cell)
+        LibraryTab.Playlists -> state.playlistItems?.let { shownPlaylistItems(it, state.playlistsByYou) }?.map(LibraryItem::cell)
+            ?: shownPlaylists(state.playlists, state.playlistsByYou)?.map(LibraryCell::PlaylistCell)
+        LibraryTab.Blends -> state.blends?.map(LibraryCell::BlendCell)
         LibraryTab.Artists -> state.artists?.map(LibraryCell::ArtistCell)
         LibraryTab.Albums -> state.albums
             ?.let { albums -> if (activeKind == ReleaseKindFilter.All) albums else albums.filter { activeKind.accepts(it.releaseType) } }
             ?.map(LibraryCell::AlbumCell)
         LibraryTab.Songs -> state.songs?.mapIndexed { index, track -> LibraryCell.SongCell(track, index, favorite = false) }
         LibraryTab.Favorites -> state.favorites?.let { starred ->
+            // The one view the sort pass doesn't order: its pinned ones come first in their own group.
+            val favoriteArtists = state.pins.first(starred.artists.map(LibraryCell::ArtistCell)) { it.key }
+            val favoriteAlbums = state.pins.first(starred.albums.map(LibraryCell::AlbumCell)) { it.key }
             buildList {
                 if (activeSection != null) {
                     // One group picked: its items alone, no heading over them.
                     when (activeSection) {
-                        LibraryFavoritesSection.Artists -> starred.artists.mapTo(this, LibraryCell::ArtistCell)
-                        LibraryFavoritesSection.Albums -> starred.albums.mapTo(this, LibraryCell::AlbumCell)
+                        LibraryFavoritesSection.Artists -> addAll(favoriteArtists)
+                        LibraryFavoritesSection.Albums -> addAll(favoriteAlbums)
                         LibraryFavoritesSection.Songs -> starred.tracks.forEachIndexed { index, track ->
                             add(LibraryCell.SongCell(track, index, favorite = true))
                         }
@@ -140,11 +145,11 @@ internal fun libraryCollection(
                 }
                 if (starred.artists.isNotEmpty()) {
                     add(LibraryCell.Section(LibraryFavoritesSection.Artists))
-                    starred.artists.mapTo(this, LibraryCell::ArtistCell)
+                    addAll(favoriteArtists)
                 }
                 if (starred.albums.isNotEmpty()) {
                     add(LibraryCell.Section(LibraryFavoritesSection.Albums))
-                    starred.albums.mapTo(this, LibraryCell::AlbumCell)
+                    addAll(favoriteAlbums)
                 }
                 if (starred.tracks.isNotEmpty()) {
                     add(LibraryCell.Section(LibraryFavoritesSection.Songs))
@@ -171,6 +176,13 @@ internal fun libraryCollection(
         itemCount = items?.size ?: 0,
         sections = sections,
     )
+}
+
+private fun LibraryItem.cell(): LibraryCell = when (this) {
+    is LibraryItem.ArtistItem -> LibraryCell.ArtistCell(artist)
+    is LibraryItem.AlbumItem -> LibraryCell.AlbumCell(album)
+    is LibraryItem.PlaylistItem -> LibraryCell.PlaylistCell(playlist)
+    is LibraryItem.BlendItem -> LibraryCell.BlendCell(blend)
 }
 
 /** Favorites' groups its split pill offers: those it holds, while it holds two or more (else none). */

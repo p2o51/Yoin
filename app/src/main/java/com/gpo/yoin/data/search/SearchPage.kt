@@ -47,9 +47,9 @@ sealed interface SearchTile {
 
     /**
      * A song the service returned. [note] = one of the listener's notes on it the query met: the tile
-     * shows it beside the cover. [relevant] = the query met the song itself or a note on it.
+     * shows it beside the cover.
      */
-    data class Song(val track: Track, val note: NoteSearchHit?, override val score: SearchScore, val relevant: Boolean) : SearchTile {
+    data class Song(val track: Track, val note: NoteSearchHit?, override val score: SearchScore) : SearchTile {
         override val key get() = "song:${track.id}"
         override val wide get() = note != null
     }
@@ -70,7 +70,6 @@ sealed interface SearchTile {
         val memory: MemoryAttachment?,
         val hit: MemorySearchHit?,
         override val score: SearchScore,
-        val relevant: Boolean,
     ) : SearchTile {
         override val key get() = "album:${album.id}"
         override val wide get() = hit != null
@@ -83,11 +82,11 @@ sealed interface SearchTile {
         override val wide get() = hit.field != MemoryHitField.Album
     }
 
-    data class ArtistRow(val artist: Artist, override val score: SearchScore, val relevant: Boolean) : SearchTile {
+    data class ArtistRow(val artist: Artist, override val score: SearchScore) : SearchTile {
         override val key get() = "artist:${artist.id}"
     }
 
-    data class PlaylistRow(val playlist: Playlist, override val score: SearchScore, val relevant: Boolean) : SearchTile {
+    data class PlaylistRow(val playlist: Playlist, override val score: SearchScore) : SearchTile {
         override val key get() = "playlist:${playlist.id}"
     }
 }
@@ -105,12 +104,10 @@ data class SearchTileRow(val tiles: List<SearchTile>, val wideAtEnd: Boolean = f
 
 data class SearchSectionPage(
     val section: SearchSection,
-    /** Every tile of the section, best first: what its own type chip lists (folded rows last). */
+    /** Every tile of the section: the service's rows in its order, then the ledger's. What its own type chip lists. */
     val tiles: List<SearchTile>,
     /** What All shows of it, packed into rows. */
     val allRows: List<SearchTileRow>,
-    /** The service's rows the query didn't meet at all, left out of All (they still list under the type). */
-    val folded: Int,
     /** Tiles the All page had no room for. */
     val more: Int,
     val score: SearchScore,
@@ -172,12 +169,12 @@ fun buildSearchPage(
         pinnedRelevantKeys = pinnedRelevantKeys,
     )
     fun tile(tile: SearchPageTile): SearchTile = when (tile.kind) {
-        SearchTileKind.Song -> SearchTile.Song(tracks[tile.index], tile.note, tile.score, tile.relevant)
+        SearchTileKind.Song -> SearchTile.Song(tracks[tile.index], tile.note, tile.score)
         SearchTileKind.Note -> SearchTile.Note(tile.note!!)
-        SearchTileKind.Album -> SearchTile.AlbumRow(albums[tile.index], tile.attachment, tile.hit, tile.score, tile.relevant)
+        SearchTileKind.Album -> SearchTile.AlbumRow(albums[tile.index], tile.attachment, tile.hit, tile.score)
         SearchTileKind.Memory -> SearchTile.Memory(tile.hit!!)
-        SearchTileKind.Artist -> SearchTile.ArtistRow(artists[tile.index], tile.score, tile.relevant)
-        SearchTileKind.Playlist -> SearchTile.PlaylistRow(playlists[tile.index], tile.score, tile.relevant)
+        SearchTileKind.Artist -> SearchTile.ArtistRow(artists[tile.index], tile.score)
+        SearchTileKind.Playlist -> SearchTile.PlaylistRow(playlists[tile.index], tile.score)
     }
     val best = layout.best?.let { best ->
         when (best.kind) {
@@ -194,7 +191,6 @@ fun buildSearchPage(
                 section = section.section,
                 tiles = section.tiles.map(::tile),
                 allRows = section.allRows.map { row -> SearchTileRow(row.tiles.map(::tile), row.wideAtEnd) },
-                folded = section.folded,
                 more = section.more,
                 score = section.score,
             )

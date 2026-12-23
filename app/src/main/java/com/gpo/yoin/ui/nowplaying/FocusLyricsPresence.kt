@@ -8,13 +8,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
-import com.gpo.yoin.ui.nowplaying.focusink.FocusBackScrubDepth
-import com.gpo.yoin.ui.nowplaying.focusink.focusExitPose
 import com.gpo.yoin.ui.theme.YoinMotion
 import kotlinx.coroutines.delay
 
 /**
- * Focus with or without lyrics (YOI-47): 1 lays Focus out around its lyrics, 0 is the centred composition
+ * Focus with or without lyrics (YOI-47): 1 lays Focus out around its lyrics, 0 is the layout without them
  * (the cover and the title, no empty lyric column). Lines decide at once. Loading holds the last layout
  * for [FocusLyricsLoadingHoldMs] (a quick fetch moves nothing), then counts as none. A song with no lyrics,
  * or none yet, is 0.
@@ -52,12 +50,24 @@ internal fun rememberFocusLyricsLaid(songId: String?, hasLines: Boolean, loading
 /** How long a fetch may take before Focus lays out the centred composition instead. */
 internal const val FocusLyricsLoadingHoldMs = 1_200L
 
-/** Portrait keeps its single column. Only its print shifts down when there are no timed lines. */
+/** Keep the artwork clear of the status bar while leaving more room for timed lines. */
 internal const val FocusPortraitInsetFraction = 0.08f
+internal const val FocusTimedPortraitInsetFraction = 0.05f
+
+internal fun focusPortraitInset(linePresence: Float): Float =
+    androidx.compose.ui.util.lerp(FocusPortraitInsetFraction, FocusTimedPortraitInsetFraction, linePresence)
 
 /** A preview should never wake the transport. After commit it returns with the cover. */
 internal fun focusIdleAmount(idle: Float, pose: Float): Float =
-    minOf(idle, pose / focusExitPose(1f - FocusBackScrubDepth)).coerceIn(0f, 1f)
+    minOf(idle, pose).coerceIn(0f, 1f)
+
+/**
+ * How much of the keys shows with the transport this far [away]: they come in once the lyrics have begun to make room,
+ * and are gone before those take it back, so a line and a key are never drawn over each other.
+ */
+internal fun focusKeysAlpha(away: Float): Float = ((1f - away - FocusKeysAfter) / (1f - FocusKeysAfter)).coerceIn(0f, 1f)
+
+private const val FocusKeysAfter = 0.3f
 
 private fun lerpD(a: Dp, b: Dp, t: Float): Dp = a + (b - a) * t
 

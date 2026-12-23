@@ -53,7 +53,7 @@ private val SearchChipOrder = listOf(
 /**
  * The search surface's chip row, made like Library's ([LibraryFilterRow], owner YOI-146: 搜索要和真实的资料库选项对齐,
  * UI 一样): the scope pair (catalog | library, only where the account searched has a catalog) and a hairline, then
- * Library's views in its order — 收件箱, Blend, 播放列表, 艺术家, 专辑, 歌曲 — and Memories. The same chips
+ * Library's views in its order — 收件箱, 播放列表, 拼配, 艺术家, 专辑, 歌曲 — and Memories. The same chips
  * ([LibraryTabChip]); none on is All, and a ✕ unfolds in front of the row while one is, as in Library. Tapping the
  * chip that is on turns it off again.
  *
@@ -172,7 +172,10 @@ internal fun LibrarySearchChipRow(
                         }
                     }
                     if (showInbox) extraChip(LibrarySearchExtra.Inbox, stringResource(R.string.inbox_tab))
-                    if (showBlend) extraChip(LibrarySearchExtra.Blend, stringResource(R.string.blend_tab))
+                    val blendChip: @Composable () -> Unit = {
+                        if (showBlend) extraChip(LibrarySearchExtra.Blend, stringResource(R.string.blend_tab))
+                    }
+                    if (LibrarySearchFilter.Playlists !in filters) blendChip()
                     SearchChipOrder.filter { it in filters }.forEach { filter ->
                         key(filter) {
                             val on = extra == null && filter == selectedFilter
@@ -189,6 +192,7 @@ internal fun LibrarySearchChipRow(
                                 restContainer = rest,
                             )
                         }
+                        if (filter == LibrarySearchFilter.Playlists) blendChip()
                     }
                 }
             }
