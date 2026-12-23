@@ -398,6 +398,7 @@ internal class LibraryTabDataLoader(
         selectedTab = content.selectedTab.takeUnless { it == LibraryTab.Blends && sorted.blends == null } ?: LibraryTab.All,
         allItems = sorted.all,
         scrollSections = sorted.sections,
+        pins = sorted.pins,
         playlistsByYou = PlaylistsByYou(available = sorted.playlistsMixed, selected = playlistsByYouSelected),
     )
 

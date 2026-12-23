@@ -19,4 +19,9 @@
     <string name="library_layout_show_grid">以网格显示</string>
     <string name="library_kind_artist">艺术家</string>
     <string name="library_kind_album">专辑</string>
+
+    <!-- An album's, artist's, playlist's or Blend's menu (YOI-162), and what its mark and the fast scroller call them. -->
+    <string name="library_menu_pin">置顶</string>
+    <string name="library_menu_unpin">取消置顶</string>
+    <string name="library_pinned">已置顶</string>
 </resources>

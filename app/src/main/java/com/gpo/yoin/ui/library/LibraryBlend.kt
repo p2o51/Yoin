@@ -119,6 +119,7 @@ internal fun rememberLibraryBlendSlot(
 @Composable
 internal fun BlendCell(
     blend: BlendSummary,
+    pinned: Boolean,
     inAll: Boolean,
     covers: BlendCoverResolver,
     requestSizePx: Int,
@@ -138,11 +139,13 @@ internal fun BlendCell(
         pluralStringResource(R.plurals.library_playlist_track_unit, blend.trackCount),
     )
     val countLine: @Composable (withKind: Boolean) -> Unit = { withKind ->
-        MetaLine(
-            groups = if (withKind) listOf(MetaGroup.Plain(kind), count) else listOf(count),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.seamFade(),
-        )
+        LibraryPinnedLine(pinned) {
+            MetaLine(
+                groups = if (withKind) listOf(MetaGroup.Plain(kind), count) else listOf(count),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.seamFade(),
+            )
+        }
     }
     // Four covers share the space of one: each is read at half its size.
     val coverPx = CoverSizes.bucketUp(if (blend.coverRefs.size >= 4) requestSizePx / 2 else requestSizePx)

@@ -110,7 +110,7 @@ sealed interface LibraryUiState {
          */
         val allItems: List<LibraryItem>? = null,
         /** The Playlists view: [playlists] with the Blends among them, in its sort's order. Null: [playlists] alone. */
-        val playlistItems: List<LibraryItem>? = null,
+        val playlistItems: List<LibraryItem>? = playlists?.map(LibraryItem::PlaylistItem),
         /** The listener's Blends in their own view's order; null while Labs' Blend is off, or before they're read. */
         val blends: List<BlendSummary>? = null,
         /** Each view's current order ([LibrarySortStore], per profile). */
@@ -127,6 +127,11 @@ sealed interface LibraryUiState {
          * sort pass.
          */
         val scrollSections: Map<LibraryTab, List<FastScrollSection>> = emptyMap(),
+        /**
+         * What is pinned (YOI-162): the lists above already have it first, and its cells wear the mark
+         * ([LibraryPinnedLine]). Read with its lists, as [scrollSections].
+         */
+        val pins: LibraryPins = LibraryPins.None,
         /**
          * Playlists' By You sub-chip. [playlists] stays the whole list; the
          * view lists [shownPlaylists].
@@ -156,6 +161,14 @@ sealed interface LibraryUiState {
     ) : LibraryUiState
 
     data class Error(val message: UiText, val diagnostics: String? = null) : LibraryUiState
+}
+
+/** Whether Library lists [target] now: what it shows can be pinned, whatever its service would say. */
+internal fun LibraryUiState.Content.lists(target: LibraryEntityMenuTarget): Boolean = when (target) {
+    is LibraryEntityMenuTarget.AlbumTarget -> albums.orEmpty().any { it.id == target.album.id }
+    is LibraryEntityMenuTarget.ArtistTarget -> artists.orEmpty().any { it.id == target.artist.id }
+    is LibraryEntityMenuTarget.PlaylistTarget -> playlists.orEmpty().any { it.id == target.playlist.id }
+    is LibraryEntityMenuTarget.BlendTarget -> blends.orEmpty().any { it.id == target.blend.id }
 }
 
 /**

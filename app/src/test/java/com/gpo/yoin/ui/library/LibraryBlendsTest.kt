@@ -79,7 +79,7 @@ class LibraryBlendsTest {
     fun should_keepOneKey_when_itShowsInThreeViews() {
         val state = content(blends = listOf(mix))
         listOf(LibraryTab.All, LibraryTab.Playlists, LibraryTab.Blends).forEach { tab ->
-            assertTrue("in $tab", blendCellKey("mix") in keys(state.copy(selectedTab = tab)))
+            assertTrue("in $tab", LibraryPinKey.blend("mix") in keys(state.copy(selectedTab = tab)))
         }
     }
 
@@ -89,7 +89,7 @@ class LibraryBlendsTest {
             selectedTab = LibraryTab.Playlists,
             playlistsByYou = PlaylistsByYou(available = true, selected = true),
         )
-        assertEquals(listOf("playlist:${zed.id}", blendCellKey("mix")), keys(state).drop(1))
+        assertEquals(listOf("playlist:${zed.id}", LibraryPinKey.blend("mix")), keys(state).drop(1))
     }
 
     @Test
@@ -151,6 +151,47 @@ class LibraryBlendsTest {
         val state = viewModel.content()
         assertEquals(LibraryTab.All, state.selectedTab)
         assertTrue(state.allItems.orEmpty().none { it is LibraryItem.BlendItem })
+    }
+
+    @Test
+    fun should_standWithTheOtherPins_when_pinned() {
+        val other = blend("other", createdAt = parseLibraryDate("2023-01-01T00:00:00Z")!!)
+        val inputs = LibraryListInputs(
+            playlists = listOf(zed, ann),
+            blends = listOf(other, mix),
+            allSettled = true,
+            allHoldsPlaylists = true,
+            pins = LibraryPins(listOf("playlist:${ann.id}", LibraryPinKey.blend("mix"), "playlist:${zed.id}")),
+        )
+        for (sort in LibrarySort.entries) {
+            val lists = pipeline().sortLists(inputs.copy(sorts = LibraryTab.entries.associateWith { sort })).lists
+            // In the order pinned, whatever they are; the Blend that isn't comes after them.
+            val order = listOf("ann", "mix", "zed", "other")
+            assertEquals("$sort in All", order, lists.all.orEmpty().map { it.name })
+            assertEquals("$sort in Playlists", order, lists.playlistItems.orEmpty().map { it.name })
+            assertEquals("$sort in Blends", listOf(mix, other), lists.blends)
+        }
+    }
+
+    @Test
+    fun should_moveForEveryAccount_when_aBlendIsPinned() = runTest {
+        val pins = LibraryPinStore.InMemory()
+        val viewModel = libraryViewModel(MutableStateFlow(listOf(mix)), pins = pins)
+        advanceUntilIdle()
+        viewModel.ensureSelectedTabLoaded()
+        advanceUntilIdle()
+        assertEquals("zed", viewModel.content().playlistItems.orEmpty().first().name)
+
+        // Pinned while another account was in use.
+        val target = LibraryEntityMenuTarget.BlendTarget(mix, LibraryBlendSlot(LibraryBlendChip(selected = false) {}))
+        pins.setPinned("another-profile", target.pinKey, pinned = true)
+        advanceUntilIdle()
+
+        val state = viewModel.content()
+        assertEquals("mix", state.playlistItems.orEmpty().first().name)
+        assertEquals("mix", state.allItems.orEmpty().first().name)
+        assertTrue(target.pinKey in state.pins)
+        assertTrue(state.lists(target))
     }
 
     @Test
@@ -235,6 +276,7 @@ class LibraryBlendsTest {
         sortStore = LibrarySortStore.InMemory(),
         recentsSource = com.gpo.yoin.data.repository.LibraryRecentsSource.None,
         openStore = LibraryOpenStore.InMemory(),
+        pinStore = LibraryPinStore.InMemory(),
         clock = { 0L },
         sortDispatcher = mainDispatcherRule.dispatcher,
         nameOrder = { String.CASE_INSENSITIVE_ORDER },
@@ -249,10 +291,12 @@ class LibraryBlendsTest {
     private fun libraryViewModel(
         blends: MutableStateFlow<List<BlendSummary>?>,
         opens: LibraryOpenStore = LibraryOpenStore.InMemory(),
+        pins: LibraryPinStore = LibraryPinStore.InMemory(),
     ) = viewModels.track {
         LibraryViewModel(
             repository = subsonicLibrary(listOf(zed, ann)),
             openStore = opens,
+            pinStore = pins,
             clock = { 77L },
             sortDispatcher = mainDispatcherRule.dispatcher,
             nameOrder = { String.CASE_INSENSITIVE_ORDER },

@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -62,22 +63,34 @@ import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What an album's or artist's long-press in Library is about (YOI-63): the item as the cell or tile has it. */
 @Immutable
 sealed interface LibraryEntityMenuTarget {
     val coverUrl: String?
 
-    data class AlbumTarget(val album: Album, override val coverUrl: String?) : LibraryEntityMenuTarget
+    /** The key Library lists it under, which a pin holds on to ([LibraryPins]). */
+    val pinKey: String
 
-    data class ArtistTarget(val artist: Artist, override val coverUrl: String?) : LibraryEntityMenuTarget
+    data class AlbumTarget(val album: Album, override val coverUrl: String?) : LibraryEntityMenuTarget {
+        override val pinKey: String get() = LibraryItem.AlbumItem(album).key
+    }
 
-    data class PlaylistTarget(val playlist: Playlist, override val coverUrl: String?) : LibraryEntityMenuTarget
+    data class ArtistTarget(val artist: Artist, override val coverUrl: String?) : LibraryEntityMenuTarget {
+        override val pinKey: String get() = LibraryItem.ArtistItem(artist).key
+    }
+
+    data class PlaylistTarget(val playlist: Playlist, override val coverUrl: String?) : LibraryEntityMenuTarget {
+        override val pinKey: String get() = LibraryItem.PlaylistItem(playlist).key
+    }
 
     /** A Blend (YOI-162), its covers and what its rows do from Library's [slot]. */
     data class BlendTarget(val blend: BlendSummary, val slot: LibraryBlendSlot) : LibraryEntityMenuTarget {
         override val coverUrl: String? get() = null
+        override val pinKey: String get() = LibraryPinKey.blend(blend.id)
     }
 }
 
@@ -89,20 +102,29 @@ internal val LocalLibraryEntityLongClick = staticCompositionLocalOf<((LibraryEnt
 
 /**
  * An album's or artist's long-press sheet, as a song's is ([com.gpo.yoin.ui.detail.TrackMenuSheet]): the item,
- * then 加入收件箱 — so something found by Library's search goes into the Inbox from where it was found — then Share
+ * then 置顶 for what is in the library (YOI-162), 加入收件箱 — so something found by Library's search goes into the Inbox from where it was found — then Share
  * and Open in Spotify / Apple Music where the service has a link. A tap opens the page as before.
+ *
+ * [listed]: the caller shows it from Library's own lists. Otherwise the library is asked as the menu opens
+ * ([com.gpo.yoin.data.repository.YoinRepository.isInLibrary]; on this device, no service call), and what isn't in it
+ * (a catalog result, another account's) has no 置顶: a pin only orders Library. One that is pinned can always be
+ * unpinned.
  */
 @Composable
 internal fun LibraryEntityMenuSheet(
     target: LibraryEntityMenuTarget,
     container: AppContainer,
     onDismissRequest: () -> Unit,
+    listed: Boolean = false,
 ) {
     val haptics = rememberYoinHaptics()
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val close: () -> Unit = {
-        scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismissRequest() }
+    val close: (after: () -> Unit) -> Unit = { after ->
+        scope.launch { sheetState.hide() }.invokeOnCompletion {
+            after()
+            if (!sheetState.isVisible) onDismissRequest()
+        }
     }
     val (kind, id, title, subtitle) = when (target) {
         is LibraryEntityMenuTarget.AlbumTarget -> Quad(WebLinkKind.Album, target.album.id, target.album.name, target.album.artist)
@@ -131,7 +153,18 @@ internal fun LibraryEntityMenuSheet(
     val context = LocalContext.current
     val openIn = openInLabel(link, context.resources)
     val blendEnabled by container.blendLabsStore.enabled.collectAsState()
+    val pin = rememberLibraryPinRow(container, target.pinKey)
+    val pinnable by produceState(initialValue = true.takeIf { listed || pin.pinned }, target) {
+        if (value == null) {
+            value = withTimeoutOrNull(IN_LIBRARY_WAIT_MS) {
+                runSuspendCatching { id != null && container.repository.isInLibrary(kind, id) }.getOrDefault(false)
+            } ?: false
+        }
+    }
+    // The sheet waits the moment that takes, so no row joins it once it is up.
+    val canPin = pinnable ?: return
     val rows = listOfNotNull(
+        pin.row.takeIf { canPin },
         (target as? LibraryEntityMenuTarget.PlaylistTarget)
             ?.takeIf { canAddToBlend(blendEnabled, it.playlist.id.provider) }
             ?.let { playlistTarget ->
@@ -189,8 +222,12 @@ internal fun LibraryEntityMenuSheet(
             rows = rows,
             onRowClick = { row ->
                 haptics.performContextClick()
-                row.onClick()
-                close()
+                if (row.afterClose) {
+                    close(row.onClick)
+                } else {
+                    row.onClick()
+                    close {}
+                }
             },
             modifier = Modifier.padding(bottom = 16.dp + navBottom),
         )
@@ -263,6 +300,15 @@ internal fun LibraryEntityMenuBody(
     }
 }
 
-internal class EntityRow(val label: String, val icon: ImageVector, val onClick: () -> Unit)
+/** One row; [afterClose]: it acts once the sheet is away, for what is to be seen behind it. */
+internal class EntityRow(
+    val label: String,
+    val icon: ImageVector,
+    val afterClose: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/** The most the sheet waits for the library's answer: a read of this device's own copy, a few ms. */
+private const val IN_LIBRARY_WAIT_MS = 300L
 
 private data class Quad(val kind: WebLinkKind, val id: MediaId?, val title: String, val subtitle: String?)

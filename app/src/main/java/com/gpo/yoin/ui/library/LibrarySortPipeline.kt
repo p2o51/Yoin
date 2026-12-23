@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
 /**
  * Off-main-thread sorting, fast-scroll indexing, and Recents integration for Library views.
  *
- * All changes to cached lists, selected sorts, ignored articles, or recents flow through
+ * All changes to cached lists, selected sorts, ignored articles, recents, or pins flow through
  * [listInputs], and [observeSortedLists] is the sole writer of sorted Artists, Albums, Playlists,
  * and All results. A newer input cancels any in-flight pass (`collectLatest`), while each view
  * reuses its previous [LibrarySortPass] entry whenever its own [LibraryViewSortKey] is unchanged.
@@ -53,6 +53,7 @@ internal class LibrarySortPipeline(
     private val sortStore: LibrarySortStore,
     private val recentsSource: LibraryRecentsSource,
     private val openStore: LibraryOpenStore,
+    private val pinStore: LibraryPinStore,
     private val clock: () -> Long,
     private val sortDispatcher: CoroutineDispatcher,
     private val nameOrder: () -> Comparator<String>,
@@ -78,6 +79,7 @@ internal class LibrarySortPipeline(
         private set
 
     fun start() {
+        observePins()
         observeSortedLists()
         observeRecents()
     }
@@ -215,6 +217,16 @@ internal class LibrarySortPipeline(
         }
     }
 
+    /** The account's pins, live: a pin or an unpin moves its item at once, whatever the order. */
+    private fun observePins() {
+        scope.launch {
+            currentProfileIdFlow
+                .distinctUntilChanged()
+                .flatMapLatest(pinStore::observe)
+                .collect { pins -> listInputs.update { it.copy(pins = pins) } }
+        }
+    }
+
     /**
      * Reads Yoin's visit/play recents merged with Library open records once per profile activation
      * and again only when Library comes back into view (debounced). Between appearances no query
@@ -259,12 +271,17 @@ internal class LibrarySortPipeline(
         val sorter by lazy { LibrarySorter(nameOrder(), inputs.recents, inputs.ignoredArticles) }
         val indexer by lazy { LibraryScrollIndexer(scrollIndex(), inputs.ignoredArticles, inputs.recents, clock()) }
         fun sortOf(view: LibraryTab) = inputs.sorts[view] ?: LibrarySort.Recents
-        fun keyOf(view: LibraryTab, vararg made: Any?): LibraryViewSortKey {
+        val artistPins = inputs.pins.ofKind("artist:")
+        val albumPins = inputs.pins.ofKind("album:")
+        val playlistPins = inputs.pins.ofKind("playlist:", LibraryPinKey.BLEND_PREFIX)
+        val blendPins = inputs.pins.ofKind(LibraryPinKey.BLEND_PREFIX)
+        fun keyOf(view: LibraryTab, pins: LibraryPins, vararg made: Any?): LibraryViewSortKey {
             val sort = sortOf(view)
             val byRecents = sort == LibrarySort.Recents
             return LibraryViewSortKey(
                 made = made.toList(),
                 sort = sort,
+                pins = pins,
                 ignoredArticles = inputs.ignoredArticles,
                 recents = inputs.recents.takeIf { byRecents },
                 day = inputs.day.takeIf { byRecents },
@@ -276,37 +293,52 @@ internal class LibrarySortPipeline(
             sort: () -> LibraryIndex.Sorted<T>?,
         ): LibrarySortedView<T> = last?.takeIf { it.key == key } ?: LibrarySortedView(key, sort())
 
-        val artists = view(keyOf(LibraryTab.Artists, inputs.artists), previous?.artists) {
+        val artists = view(keyOf(LibraryTab.Artists, artistPins, inputs.artists), previous?.artists) {
             val sort = sortOf(LibraryTab.Artists)
-            inputs.artists?.let { list -> indexedOrPlain(sorter.artists(list, sort)) { indexer.artists(it, sort) } }
+            inputs.artists?.let { list ->
+                artistPins.pinnedFirst(sorter.artists(list, sort), { LibraryItem.ArtistItem(it).key }) { rest ->
+                    indexedOrPlain(rest) { indexer.artists(it, sort) }
+                }
+            }
         }
-        val albums = view(keyOf(LibraryTab.Albums, inputs.albums), previous?.albums) {
+        val albums = view(keyOf(LibraryTab.Albums, albumPins, inputs.albums), previous?.albums) {
             val sort = sortOf(LibraryTab.Albums)
-            inputs.albums?.let { list -> indexedOrPlain(sorter.albums(list, sort)) { indexer.albums(it, sort) } }
+            inputs.albums?.let { list ->
+                albumPins.pinnedFirst(sorter.albums(list, sort), { LibraryItem.AlbumItem(it).key }) { rest ->
+                    indexedOrPlain(rest) { indexer.albums(it, sort) }
+                }
+            }
         }
         // The name the listener's playlists carry, for Blends to stand with them by creator.
         val owner = inputs.playlists?.firstOrNull { it.ownedByMe == true }?.owner
         val blendItems = inputs.blends?.map { LibraryItem.BlendItem(it, owner) }
-        val playlists = view(keyOf(LibraryTab.Playlists, inputs.playlists, blendItems), previous?.playlists) {
+        val playlists = view(keyOf(LibraryTab.Playlists, playlistPins, inputs.playlists, blendItems), previous?.playlists) {
             val sort = sortOf(LibraryTab.Playlists)
             inputs.playlists?.let { list ->
-                indexedOrPlain(sorter.playlistItems(list, blendItems.orEmpty(), sort)) {
-                    indexer.playlistItems(it, sort)
+                val sorted = sorter.playlistItems(list, blendItems.orEmpty(), sort)
+                playlistPins.pinnedFirst(sorted, LibraryItem::key) { rest ->
+                    indexedOrPlain(rest) { indexer.playlistItems(it, sort) }
                 }
             }
         }
-        val blends = view(keyOf(LibraryTab.Blends, blendItems), previous?.blends) {
+        val blends = view(keyOf(LibraryTab.Blends, blendPins, blendItems), previous?.blends) {
             val sort = sortOf(LibraryTab.Blends)
-            blendItems?.let { list -> indexedOrPlain(sorter.blends(list, sort)) { indexer.playlistItems(it, sort) } }
+            blendItems?.let { list ->
+                blendPins.pinnedFirst(sorter.blends(list, sort), LibraryItem::key) { rest ->
+                    indexedOrPlain(rest) { indexer.playlistItems(it, sort) }
+                }
+            }
         }
         val allPlaylists = inputs.playlists.takeIf { inputs.allHoldsPlaylists }
         val all = view(
-            keyOf(LibraryTab.All, inputs.artists, inputs.albums, allPlaylists, blendItems, inputs.allSettled),
+            keyOf(LibraryTab.All, inputs.pins, inputs.artists, inputs.albums, allPlaylists, blendItems, inputs.allSettled),
             previous?.all,
         ) {
             val sort = sortOf(LibraryTab.All)
             allOf(sorter, inputs, blendItems.orEmpty(), sort)?.let { list ->
-                indexedOrPlain(list) { indexer.all(it, sort, albums = inputs.albums.orEmpty()) }
+                inputs.pins.pinnedFirst(list, LibraryItem::key) { rest ->
+                    indexedOrPlain(rest) { indexer.all(it, sort, albums = inputs.albums.orEmpty()) }
+                }
             }
         }
         val sections = buildMap {
@@ -330,6 +362,7 @@ internal class LibrarySortPipeline(
                 all = all.sorted?.items,
                 sections = sections,
                 playlistsMixed = inputs.playlists?.hasMixedOwnership() == true,
+                pins = inputs.pins,
             ),
         )
     }
@@ -394,6 +427,7 @@ internal data class LibraryListInputs(
     val allHoldsPlaylists: Boolean = false,
     val sorts: Map<LibraryTab, LibrarySort> = emptyMap(),
     val recents: LibraryRecents = LibraryRecents.None,
+    val pins: LibraryPins = LibraryPins.None,
     val ignoredArticles: List<String> = emptyList(),
     /** Local epoch day when Library last became visible, used to cut Recents sections. */
     val day: Long = 0L,
@@ -403,6 +437,7 @@ internal data class LibraryListInputs(
 internal data class LibraryViewSortKey(
     val made: List<Any?>,
     val sort: LibrarySort,
+    val pins: LibraryPins,
     val ignoredArticles: List<String>,
     val recents: LibraryRecents?,
     val day: Long?,
@@ -434,6 +469,8 @@ internal class SortedLibraryLists(
     val sections: Map<LibraryTab, List<FastScrollSection>>,
     /** True when Playlists contains both user-owned and third-party playlists. */
     val playlistsMixed: Boolean,
+    /** What the lists were pinned by: the marks and the order land together. */
+    val pins: LibraryPins = LibraryPins.None,
 )
 
 internal class LibrarySortSettings(

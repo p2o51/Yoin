@@ -57,6 +57,7 @@ class LibraryViewModel(
     private val sortStore: LibrarySortStore = LibrarySortStore.InMemory(),
     private val recentsSource: LibraryRecentsSource = LibraryRecentsSource.None,
     private val openStore: LibraryOpenStore = LibraryOpenStore.InMemory(),
+    private val pinStore: LibraryPinStore = LibraryPinStore.InMemory(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val sortDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val nameOrder: () -> Comparator<String> = { libraryNameOrder() },
@@ -88,6 +89,7 @@ class LibraryViewModel(
         sortStore = sortStore,
         recentsSource = recentsSource,
         openStore = openStore,
+        pinStore = pinStore,
         clock = clock,
         sortDispatcher = sortDispatcher,
         nameOrder = nameOrder,
@@ -363,6 +365,7 @@ class LibraryViewModel(
                 sortStore = container.librarySortStore,
                 recentsSource = container.libraryRecentsSource,
                 openStore = container.libraryOpenStore,
+                pinStore = container.libraryPinStore,
                 playlistDeletions = container.playlistDeletions.state,
                 memorySearch = MemorySearchSource(
                     dao = container.database.memoryLedgerDao(),

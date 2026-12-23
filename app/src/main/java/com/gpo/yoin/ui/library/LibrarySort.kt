@@ -58,12 +58,9 @@ sealed interface LibraryItem {
      * Blends are only ever theirs, and Creator puts them with the playlists they made.
      */
     data class BlendItem(val blend: BlendSummary, val owner: String? = null) : LibraryItem {
-        override val key: String get() = blendCellKey(blend.id)
+        override val key: String get() = LibraryPinKey.blend(blend.id)
     }
 }
-
-/** A Blend's grid key, in every view that lists it. */
-internal fun blendCellKey(blendId: String): String = "blend:$blendId"
 
 /**
  * The orders [view] offers on this service, the default first. Only what the
