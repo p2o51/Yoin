@@ -447,7 +447,8 @@ class _MentionPickerState extends State<MentionPicker> {
     final colors = Theme.of(context).colorScheme;
     final shown = _shown;
     final account = _account;
-    final blank = shown.query.isEmpty && _field.text.trim().isEmpty;
+    // What is listed, not what is typed: the songs played lately stay until the first words have their answer.
+    final blank = shown.query.isEmpty;
     final results = shown.results;
     // Played lately has no best match to lead with: All lists its songs.
     final filter = blank && _filter == LibrarySearchFilter.all ? LibrarySearchFilter.songs : _filter;
