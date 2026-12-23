@@ -27,8 +27,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
@@ -54,12 +52,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -83,12 +86,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.media3.common.Player
 import com.gpo.yoin.R
 import com.gpo.yoin.player.PlayMode
@@ -679,9 +684,6 @@ internal fun PlayModeButton(
     val width = lerp(height, splitWidth, f)
     val gap = PlayModeSegmentGap * f
     val segment = (width - gap) / 2
-    val outer = height / 2
-    // Square inner edges at rest, so the two halves close into one circle.
-    val inner = height * PlayModeInnerCornerRatio * f
     val glyphSplit = minOf(iconSize, (splitWidth - PlayModeSegmentGap) / 2 - PlayModeGlyphInset)
     val glyph = lerp(iconSize, glyphSplit, f)
 
@@ -711,8 +713,9 @@ internal fun PlayModeButton(
         animationSpec = YoinMotion.defaultEffectsSpec(),
         label = "playModeRepeatOff",
     )
-    val leftShape = RoundedCornerShape(topStart = outer, bottomStart = outer, topEnd = inner, bottomEnd = inner)
-    val rightShape = RoundedCornerShape(topStart = inner, bottomStart = inner, topEnd = outer, bottomEnd = outer)
+    // In one piece, the button's own clip rounds the ends.
+    val leftShape = PlayModePartShape(height, f, outerStart = split, outerEnd = false)
+    val rightShape = PlayModePartShape(height, f, outerStart = false, outerEnd = split)
     val merge = {
         haptics.performLongPress()
         split = false
@@ -728,7 +731,8 @@ internal fun PlayModeButton(
                     Modifier
                 } else {
                     Modifier
-                        .clip(CircleShape)
+                        // The circle; merging, the pill's own ends on their way back to it.
+                        .clip(PlayModePartShape(height, f, outerStart = true, outerEnd = true))
                         .handPointer()
                         .combinedClickable(
                             role = Role.Button,
@@ -760,10 +764,12 @@ internal fun PlayModeButton(
             ),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxHeight()) {
+            // Closing, the halves share out the whole width: each rounded on its own, they left the end cut flat.
+            val halfWidth = if (split) Modifier.width(segment) else Modifier.weight(1f)
             PlayModeHalf(
                 color = leftColors.first,
                 shape = leftShape,
-                width = segment,
+                modifier = halfWidth,
                 split = split,
                 label = shuffleLabel,
                 on = playMode.shuffle,
@@ -779,7 +785,7 @@ internal fun PlayModeButton(
             PlayModeHalf(
                 color = rightColors.first,
                 shape = rightShape,
-                width = segment,
+                modifier = halfWidth,
                 split = split,
                 label = repeatLabel,
                 on = !playMode.repeatOff,
@@ -843,6 +849,34 @@ internal fun Modifier.repeatOffSlash(progress: Float, color: Color, gap: Color):
 }
 
 /**
+ * The outline of the play-mode button, [height] tall, [split] of the way from the circle to the pill: the ends
+ * ([outerStart], [outerEnd]) go from the circle's arc to the split segments' own corners, the inner edges from
+ * straight, so the two halves close into one circle, to a small corner. RoundedCornerShape can't draw it: it caps a
+ * corner at half the shorter side, which squares off a half circle.
+ */
+internal data class PlayModePartShape(
+    val height: Dp,
+    val split: Float,
+    val outerStart: Boolean,
+    val outerEnd: Boolean,
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val f = split.coerceIn(0f, 1f)
+        // The whole button, or one of its two segments: a segment at rest is narrower than it is tall.
+        val segment = if (outerStart && outerEnd) size.width / 2 else size.width
+        val full = with(density) { height.toPx() }
+        val outer = lerp(size.height / 2, minOf(segment, size.height, full) / 2, f)
+        val inner = full * PlayModeInnerCornerRatio * f
+        val start = CornerRadius(if (outerStart) outer else inner)
+        val end = CornerRadius(if (outerEnd) outer else inner)
+        val (left, right) = if (layoutDirection == LayoutDirection.Ltr) start to end else end to start
+        return Outline.Rounded(
+            RoundRect(size.toRect(), topLeft = left, bottomLeft = left, topRight = right, bottomRight = right),
+        )
+    }
+}
+
+/**
  * One half of the play-mode button; split, it is its own control (a tap steps it, a long-press
  * merges). Shuffle is a switch; repeat, three states, is a button that reads its [state].
  */
@@ -851,17 +885,16 @@ internal fun Modifier.repeatOffSlash(progress: Float, color: Color, gap: Color):
 private fun PlayModeHalf(
     color: Color,
     shape: Shape,
-    width: Dp,
     split: Boolean,
     label: String,
     on: Boolean,
     onToggle: () -> Unit,
     onMerge: () -> Unit,
+    modifier: Modifier = Modifier,
     state: String? = null,
 ) {
     Box(
-        modifier = Modifier
-            .width(width)
+        modifier = modifier
             .fillMaxHeight()
             .background(color, shape)
             .then(
