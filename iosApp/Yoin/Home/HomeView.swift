@@ -303,37 +303,26 @@ struct HomeView: View {
         model.openAccountCard(avatarTarget: accountFrameBox.rect, reduced: reduceMotion) { edit.enter() }
     }
 
+    /// What is under the header: one takes another's place with a fade, never in a frame.
+    private enum BodyState { case feed, connect, failed, loading }
+    private var bodyState: BodyState {
+        if feed != nil { return .feed }
+        if !model.store.isReal { return .connect }
+        return model.store.homePhase == .failed ? .failed : .loading
+    }
+
     private var feedScroll: some View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 header
                 if let feed {
-                    let shown = edit.order.filter { edit.isEditing || hasContent($0, feed) }
-                    if density.wide {
-                        twoColumnRows(shown, feed)
-                    } else {
-                        ForEach(Array(shown.enumerated()), id: \.element) { i, section in
-                            HomeEditBlock(edit: edit, section: section, index: i, covers: covers(section, feed),
-                                          rows: rowsHandle(section, feed, .feed(density)),
-                                          // Whenever the block shows anything, the Beta intro alone included
-                                          // (Android HomeEditBlock: every block that isn't a placeholder).
-                                          lyricCount: section == .lyricHighlight && hasContent(section, feed),
-                                          count: shown.count) {
-                                sectionView(section, feed, .feed(density))
-                            }
-                        }
-                    }
-                    if edit.isEditing || edit.progress > 0 {
-                        HomeEditTray(edit: edit)
-                            .modifier(EditFade(edit: edit, from: 0.3, to: 1))
-                            .padding(.top, 6)
-                    } else if shown.isEmpty && !feed.isEmpty {
-                        Text("Home is empty").homeType(Tokens.type.titleMedium, .semibold).foregroundStyle(scheme.onSurfaceVariant)
-                    }
-                    if !edit.isEditing { editFooter }
+                    feedSections(feed)
+                        // Android's entrance: the feed fades in and lifts 16 as it takes the placeholder's place.
+                        .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 16)), removal: .opacity))
                 } else if !model.store.isReal {
                     HomeConnectPrompt(scheme: scheme, hasAccount: model.profiles.active != nil) { model.openSettings() }
+                        .transition(.opacity)
                 } else if model.store.homePhase == .failed {
                     RetryRow(
                         scheme: scheme,
@@ -341,10 +330,13 @@ struct HomeView: View {
                         details: model.store.failureReports["home"],
                         doodle: true
                     ) { Task { await model.store.loadHome(force: true) } }
+                        .transition(.opacity)
                 } else {
                     HomeSkeleton(width: contentWidth, scheme: scheme)
+                        .transition(.opacity)
                 }
             }
+            .animation(Yoin.effects, value: bodyState)
             .padding(.horizontal, density.margin)
             .coordinateSpace(.named(HomeEditController.feedSpace))
             // Edit mode's gestures (the shared machine) and the drag's host; a lifted block holds the pan off.
@@ -404,6 +396,35 @@ struct HomeView: View {
             model.homeScrolledUnder = false
             model.barScrollHide.showUnseen()
             marqueeScrollGate.scrolling = false
+        }
+    }
+
+    /// Home's sections and what ends them, as one block.
+    private func feedSections(_ feed: HomeFeed) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            let shown = edit.order.filter { edit.isEditing || hasContent($0, feed) }
+            if density.wide {
+                twoColumnRows(shown, feed)
+            } else {
+                ForEach(Array(shown.enumerated()), id: \.element) { i, section in
+                    HomeEditBlock(edit: edit, section: section, index: i, covers: covers(section, feed),
+                                  rows: rowsHandle(section, feed, .feed(density)),
+                                  // Whenever the block shows anything, the Beta intro alone included
+                                  // (Android HomeEditBlock: every block that isn't a placeholder).
+                                  lyricCount: section == .lyricHighlight && hasContent(section, feed),
+                                  count: shown.count) {
+                        sectionView(section, feed, .feed(density))
+                    }
+                }
+            }
+            if edit.isEditing || edit.progress > 0 {
+                HomeEditTray(edit: edit)
+                    .modifier(EditFade(edit: edit, from: 0.3, to: 1))
+                    .padding(.top, 6)
+            } else if shown.isEmpty && !feed.isEmpty {
+                Text("Home is empty").homeType(Tokens.type.titleMedium, .semibold).foregroundStyle(scheme.onSurfaceVariant)
+            }
+            if !edit.isEditing { editFooter }
         }
     }
 
