@@ -3,37 +3,73 @@ package com.gpo.yoin.data.inbox.image
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.gpo.yoin.shared.openin.YoinMusicLinkParser
+import com.gpo.yoin.shared.openin.YoinNavidromeShareParser
+import com.gpo.yoin.shared.tidecode.TideCode
+import com.gpo.yoin.shared.tidecode.TideGray
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 /**
- * A code read off a photo or a picked picture (YOI-146), before its text is: the Inbox's "+" reads a picture in this
- * order — a Yoin tide code, then an album's barcode, then (once kept) the song names in it ([InboxImages]).
+ * A code read off a photo, a picked picture or the viewfinder (YOI-146), before a picture's text is: a Yoin tide code,
+ * then an album's barcode, then a QR code holding a music link, then (once kept) the song names in it ([InboxImages]).
  */
 sealed interface InboxPictureCode {
-    /** A Yoin tide code (潮汐码) on a share card: the short id it carries. */
+    /**
+     * A Yoin tide code (潮汐码) on a share card: the short id it carries. There is no service that says what an id
+     * stands for yet, so nothing in Yoin opens one.
+     */
     data class Tide(val id: String) : InboxPictureCode
 
     /** An album's EAN / UPC, looked up on MusicBrainz as the old scanner's was. */
     data class Barcode(val code: String) : InboxPictureCode
+
+    /** A QR code with a music link in it ([text]: all it says), kept as the link pasted would be. */
+    data class Link(val text: String) : InboxPictureCode
+
+    companion object {
+        /**
+         * The code among [values] (what the scanner read, and whether each was a QR code) that Yoin has a use for: an
+         * album's barcode, else a QR code with a link Yoin keeps. A QR code that says anything else is no code.
+         */
+        fun of(values: List<Pair<String, Boolean>>): InboxPictureCode? =
+            values.firstNotNullOfOrNull { (value, qr) ->
+                value.filter(Char::isDigit).takeIf { !qr && InboxPictureCodes.looksLikeAlbumCode(it) }
+            }?.let(::Barcode)
+                ?: values.firstOrNull { (value, qr) -> qr && holdsMusicLink(value) }?.let { Link(it.first.trim()) }
+
+        private fun holdsMusicLink(text: String): Boolean =
+            YoinMusicLinkParser.containsLink(text) || YoinNavidromeShareParser.findFirst(text) != null
+    }
 }
 
-/**
- * Reads a tide code off a picture: the hook for the tide code prototype (draft PR #673, `:shared` `tidecode`), which
- * isn't on main yet. [None] until it is; a reader then decodes [bitmap] (upright, at most [InboxPictureCodes.MAX_SIDE]
- * on its long side) and returns the id it holds, or null.
- */
+/** Reads a tide code off a picture (upright, at most [InboxPictureCodes.MAX_SIDE] on its long side): its id, or null. */
 fun interface TideCodeReader {
     fun read(bitmap: Bitmap): String?
 
     companion object {
-        val None = TideCodeReader { null }
+        /** The reader in `:shared` ([TideCode.decode]): any place in the picture, codes from 14 px tall. */
+        val Shared = TideCodeReader { bitmap -> TideCode.decode(grayOf(bitmap))?.id?.toString() }
+
+        private fun grayOf(bitmap: Bitmap): TideGray {
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            return TideGray(
+                bitmap.width,
+                bitmap.height,
+                ByteArray(pixels.size) { i ->
+                    val c = pixels[i]
+                    ((Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000).toByte()
+                },
+            )
+        }
     }
 }
 
@@ -47,21 +83,15 @@ fun interface InboxPictureCodeReader {
 }
 
 /**
- * The codes in a still picture, read on the device: a tide code ([tide]) first, then an album barcode through ML Kit's
- * barcode model (EAN-13 / EAN-8 / UPC-A / UPC-E only; the model comes from Play services). A picture that can't be
+ * The codes in a still picture, read on the device: a tide code ([tide]) first, then an album barcode (EAN-13 / EAN-8 /
+ * UPC-A / UPC-E) or a QR code with a music link, through ML Kit's barcode model (it comes from Play services). A picture that can't be
  * opened, or a scanner that isn't ready, reads as no code: the picture is kept as a picture.
  */
 class InboxPictureCodes(
     private val context: Context,
-    private val tide: TideCodeReader = TideCodeReader.None,
+    private val tide: TideCodeReader = TideCodeReader.Shared,
 ) : InboxPictureCodeReader {
-    private val scanner by lazy {
-        BarcodeScanning.getClient(
-            BarcodeScannerOptions.Builder()
-                .setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E)
-                .build(),
-        )
-    }
+    private val scanner by lazy { BarcodeScanning.getClient(scannerOptions()) }
 
     override suspend fun read(image: InboxImages.SharedImage): InboxPictureCode? {
         val bitmap = withContext(Dispatchers.IO) { decode(image) } ?: return null
@@ -74,8 +104,7 @@ class InboxPictureCodes(
             } catch (_: Exception) {
                 return null
             }
-            return codes.firstNotNullOfOrNull { it.rawValue?.filter(Char::isDigit)?.takeIf(::looksLikeAlbumCode) }
-                ?.let(InboxPictureCode::Barcode)
+            return InboxPictureCode.of(codes.mapNotNull { code -> code.rawValue?.let { it to (code.format == Barcode.FORMAT_QR_CODE) } })
         } finally {
             bitmap.recycle()
         }
@@ -95,6 +124,17 @@ class InboxPictureCodes(
 
     companion object {
         const val MAX_SIDE = 1600
+
+        /** What the scanner looks for, in a picture and in the viewfinder: albums' barcodes and QR codes. */
+        fun scannerOptions(): BarcodeScannerOptions = BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(
+                Barcode.FORMAT_EAN_13,
+                Barcode.FORMAT_EAN_8,
+                Barcode.FORMAT_UPC_A,
+                Barcode.FORMAT_UPC_E,
+                Barcode.FORMAT_QR_CODE,
+            )
+            .build()
 
         /** EAN-13, EAN-8, UPC-A and UPC-E are 8, 12 or 13 digits (UPC-E reads as its 8). */
         fun looksLikeAlbumCode(digits: String): Boolean = digits.length == 8 || digits.length == 12 || digits.length == 13

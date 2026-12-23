@@ -17,14 +17,19 @@
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <!-- Inbox song recognition (ShazamKit / YOI-8, requested at runtime only on user tap). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- The Inbox "+" panel's viewfinder (requested at runtime only when 拍照 is tapped). -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- CHANGE_WIFI_MULTICAST_STATE implies android.hardware.wifi, RECORD_AUDIO implies
-         android.hardware.microphone, and Apple MusicKit's bundled auth activities declare
-         screenOrientation="portrait"; keep all three optional so tablets, desktop,
+         android.hardware.microphone, CAMERA implies android.hardware.camera and its autofocus, and Apple MusicKit's bundled auth activities declare
+         screenOrientation="portrait"; keep them all optional so tablets, desktop,
          Chromebook and Android XR devices remain eligible on Google Play. -->
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
 
     <queries>

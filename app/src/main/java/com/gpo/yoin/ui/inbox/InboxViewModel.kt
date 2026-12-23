@@ -774,7 +774,9 @@ class InboxViewModel internal constructor(
             }
             when (code) {
                 is InboxPictureCode.Barcode -> onBarcode(code.code, origin)
-                // The tide code's look-up isn't on main yet (draft PR #673): kept as a picture meanwhile.
+                // A QR code with a music link is that link pasted.
+                is InboxPictureCode.Link -> pasteLink(code.text)
+                // Nothing says yet what a tide code stands for: kept as a picture.
                 is InboxPictureCode.Tide, null -> {
                     keepPictures(images, origin)
                     _sheet.update { if (it.mode == InboxSheetMode.Picture) it.copy(mode = InboxSheetMode.Pick) else it }

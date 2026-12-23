@@ -84,10 +84,54 @@ class InboxImages(
         data object Failed : Imported
     }
 
+    /**
+     * What a photo not kept yet says ([look]): the text read and the songs it names ([songs]; null when they couldn't
+     * be looked for: no text recognizer yet, no account answered). Handed to [import], it isn't worked out twice.
+     */
+    class Look internal constructor(
+        internal val text: OcrText?,
+        internal val names: ImageNameReader.Read?,
+        val songs: List<ImageSong>?,
+    )
+
     private val work = Channel<Unit>(Channel.CONFLATED)
 
-    /** Copies [image] in and keeps it; [appName] is the app it came from as it names itself. */
-    suspend fun import(image: SharedImage, origin: InboxOrigin, appName: String?): Imported = withContext(Dispatchers.IO) {
+    /**
+     * Reads [image] without keeping it (the "+" panel's photo, its songs shown under it before 保存): its text on the
+     * device, the names in it and those looked for in every account, exactly as a kept picture's are.
+     */
+    suspend fun look(image: SharedImage): Look = withContext(Dispatchers.IO) {
+        dir.mkdirs()
+        val stem = "look-" + UUID.randomUUID()
+        val part = File(dir, "$stem.part")
+        var file: File? = null
+        try {
+            val copied = image.open()?.use { input -> copyHashing(input, part, MAX_INPUT_BYTES) } != null
+            file = if (copied) normalize(part, File(dir, stem))?.file else null
+            val read = file?.let { reader.read(it) } ?: return@withContext Look(null, null, null)
+            // Some recognizers still on their way: what is here is shown, and the kept picture is read again in full.
+            val text = read.text.takeUnless { read.partial }
+            if (read.text.isEmpty) return@withContext Look(text, null, if (read.partial) null else emptyList())
+            val names = names.read(read.text.dashesNormalized()) ?: return@withContext Look(text, null, null)
+            if (names.candidates.isEmpty()) return@withContext Look(text, names, emptyList())
+            Look(text, names, withTimeoutOrNull(lookupTimeoutMs) { finder.find(names.candidates, read.text.text) })
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: OutOfMemoryError) {
+            Look(null, null, null)
+        } catch (_: Exception) {
+            Look(null, null, null)
+        } finally {
+            part.delete()
+            file?.delete()
+        }
+    }
+
+    /**
+     * Copies [image] in and keeps it; [appName] is the app it came from as it names itself. [look]: what was already
+     * read off it ([look]), kept with it.
+     */
+    suspend fun import(image: SharedImage, origin: InboxOrigin, appName: String?, look: Look? = null): Imported = withContext(Dispatchers.IO) {
         val type = image.mimeType?.lowercase(Locale.ROOT)?.substringBefore(';')?.trim()
         if (type != null && !type.startsWith("image/") && type !in GENERIC_TYPES) return@withContext Imported.NotImage
         if ((image.sizeBytes ?: 0L) > MAX_INPUT_BYTES) return@withContext Imported.TooLarge
@@ -142,7 +186,7 @@ class InboxImages(
                     songsState = InboxImageRow.SONGS_PENDING,
                     songsJson = null,
                     checkedAt = null,
-                )
+                ).with(look)
             },
             copyExists = { File(it.filePath).exists() },
         )
@@ -154,6 +198,24 @@ class InboxImages(
             wasListed = result.result.wasListed,
             filePath = row?.filePath ?: kept.file.absolutePath,
             screenshot = row?.screenshot ?: screenshot,
+        )
+    }
+
+    /** A new row with what [look] already read; the worker picks up from there (a row without it, from the start). */
+    private fun InboxImageRow.with(look: Look?): InboxImageRow {
+        val text = look?.text ?: return this
+        val now = clock()
+        if (text.isEmpty) return copy(textState = InboxImageRow.TEXT_NONE, readAt = now)
+        return copy(
+            textState = InboxImageRow.TEXT_READ,
+            text = text.text,
+            linesJson = OcrText.encode(text.lines),
+            readAt = now,
+            namesBy = look.names?.by?.code,
+            namesJson = look.names?.let { ImageName.encode(it.candidates) },
+            songsState = if (look.songs != null) InboxImageRow.SONGS_CHECKED else InboxImageRow.SONGS_PENDING,
+            songsJson = look.songs?.let(ImageSong::encode),
+            checkedAt = look.songs?.let { now },
         )
     }
 

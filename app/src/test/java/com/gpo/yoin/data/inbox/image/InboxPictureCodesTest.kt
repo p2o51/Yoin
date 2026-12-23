@@ -1,8 +1,18 @@
 package com.gpo.yoin.data.inbox.image
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import androidx.core.graphics.PathParser
 import androidx.test.core.app.ApplicationProvider
+import com.gpo.yoin.shared.tidecode.TideCode
+import com.gpo.yoin.shared.tidecode.TideMark
 import com.gpo.yoin.testutil.pngBytes
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -48,5 +58,53 @@ class InboxPictureCodesTest {
 
         assertNull(codes.read(image(null)))
         assertEquals(false, called)
+    }
+
+    @Test
+    fun `an album's barcode comes before a QR code, whatever the order`() {
+        val values = listOf("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC" to true, "0602445789011" to false)
+        assertEquals(InboxPictureCode.Barcode("0602445789011"), InboxPictureCode.of(values))
+    }
+
+    @Test
+    fun `a QR code is only its music link, anything else in one is no code`() {
+        val link = "Listen: https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=1"
+        assertEquals(InboxPictureCode.Link(link), InboxPictureCode.of(listOf(link to true)))
+        assertNull(InboxPictureCode.of(listOf("https://example.com/menu" to true)))
+        assertNull(InboxPictureCode.of(listOf("WIFI:S:cafe;T:WPA;P:x;;" to true)))
+        assertNull("digits in a QR code are no album", InboxPictureCode.of(listOf("0602445789011" to true)))
+        assertNull(InboxPictureCode.of(emptyList()))
+    }
+
+    @Test
+    fun `a tide code printed on a picture is read`() = runBlocking {
+        val id = 123_456_789L
+        val codes = InboxPictureCodes(ApplicationProvider.getApplicationContext())
+        assertEquals(InboxPictureCode.Tide(id.toString()), codes.read(image(tideCodePng(id))))
+    }
+
+    /** The code as a share card prints it, dark on light. */
+    private fun tideCodePng(id: Long): ByteArray {
+        val layout = TideCode.encode(id)
+        val scale = 6.0
+        val pad = 60
+        val bitmap = Bitmap.createBitmap((layout.width * scale).toInt() + 2 * pad, (layout.height * scale).toInt() + 2 * pad, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap).apply { drawColor(AndroidColor.WHITE) }
+        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.BLACK }
+        layout.dots.forEach { canvas.drawCircle((pad + it.x * scale).toFloat(), (pad + it.y * scale).toFloat(), (it.diameter * scale / 2).toFloat(), ink) }
+        layout.mark?.let { box ->
+            val path = PathParser.createPathFromPathData(TideMark.PATH)
+            path.fillType = Path.FillType.EVEN_ODD
+            val k = (TideMark.scale(box.size) * scale).toFloat()
+            path.transform(
+                Matrix().apply {
+                    setTranslate(-TideMark.ORIGIN_X.toFloat(), -TideMark.ORIGIN_Y.toFloat())
+                    postScale(k, k)
+                    postTranslate((pad + box.x * scale).toFloat(), (pad + box.y * scale).toFloat())
+                },
+            )
+            canvas.drawPath(path, ink)
+        }
+        return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 }
