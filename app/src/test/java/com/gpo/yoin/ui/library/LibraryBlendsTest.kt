@@ -51,7 +51,7 @@ class LibraryBlendsTest {
     fun should_takeItsPlaceAmongPlaylists_when_sortedAnyWay() {
         val blends = listOf(LibraryItem.BlendItem(mix, owner = "me"))
         fun order(sort: LibrarySort, by: LibrarySorter = sorter) =
-            by.playlistItems(listOf(zed, ann), blends, sort).map(LibraryItem::name)
+            by.playlistItems(listOf(zed, ann), blends, sort).map { it.name }
 
         assertEquals(listOf("ann", "mix", "zed"), order(LibrarySort.Alphabetical))
         assertEquals(listOf("zed", "mix", "ann"), order(LibrarySort.RecentlyAdded))
@@ -113,7 +113,7 @@ class LibraryBlendsTest {
 
         val state = viewModel.content()
         assertEquals(1, state.allItems.orEmpty().count { it is LibraryItem.BlendItem })
-        assertEquals(listOf("zed", "mix", "ann"), state.playlistItems.orEmpty().map(LibraryItem::name))
+        assertEquals(listOf("zed", "mix", "ann"), state.playlistItems.orEmpty().map { it.name })
         // The plain playlists (search, pickers) stay playlists alone.
         assertEquals(listOf("zed", "ann"), state.playlists.orEmpty().map(Playlist::name))
         assertEquals("me", state.playlistItems.orEmpty().filterIsInstance<LibraryItem.BlendItem>().single().owner)
@@ -132,7 +132,7 @@ class LibraryBlendsTest {
         assertEquals(LibraryTab.All, state.selectedTab)
         assertNull(state.blends)
         assertTrue(state.allItems.orEmpty().none { it is LibraryItem.BlendItem })
-        assertEquals(listOf("zed", "ann"), state.playlistItems.orEmpty().map(LibraryItem::name))
+        assertEquals(listOf("zed", "ann"), state.playlistItems.orEmpty().map { it.name })
     }
 
     @Test
@@ -216,7 +216,7 @@ class LibraryBlendsTest {
         providers = emptySet(),
         createdAt = createdAt,
         updatedAt = createdAt,
-        lastRefreshedAt = null,
+        lastRefreshedAt = 0L,
     )
 
     private fun playlist(id: String, added: String, owner: String = "me", ownedByMe: Boolean = true) = Playlist(

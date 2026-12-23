@@ -210,7 +210,7 @@ class LibraryBlendRenders {
         providers = setOf(MediaId.PROVIDER_SUBSONIC),
         createdAt = 0L,
         updatedAt = 0L,
-        lastRefreshedAt = null,
+        lastRefreshedAt = 0L,
     )
 
     @Composable

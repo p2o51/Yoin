@@ -87,7 +87,8 @@ internal fun NewNameCover(
 private fun CoverFace(letter: String, kind: NewNameKind, faceColor: Color, inkColor: Color, modifier: Modifier) {
     Box(modifier = modifier.clip(YoinArtworkShapes.Cover).background(faceColor)) {
         AnimatedContent(
-            targetState = letter to kind,
+            // The kind only shows as the glyph: with a letter up, the face stays put as the kind changes.
+            targetState = letter to kind.takeIf { letter.isEmpty() },
             transitionSpec = { YoinMotion.fadeIn(YoinMotionRole.Standard) togetherWith YoinMotion.fadeOut(YoinMotionRole.Standard) },
             label = "newNameLetter",
         ) { (shown, shownKind) ->

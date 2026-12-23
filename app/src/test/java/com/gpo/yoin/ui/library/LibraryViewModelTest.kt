@@ -2369,6 +2369,7 @@ class LibraryViewModelTest {
             when (item) {
                 is LibraryItem.ArtistItem -> item.artist.name
                 is LibraryItem.AlbumItem -> item.album.name
+                is LibraryItem.BlendItem -> item.blend.title
                 is LibraryItem.PlaylistItem -> item.playlist.name
             }
         }
