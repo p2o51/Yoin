@@ -504,12 +504,17 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
   }
 
   /// The translations were shown or hidden: a ripple outward from the current line (the top of the page while the
-  /// reader is elsewhere), which keeps its place.
+  /// reader is elsewhere, the next song's card once it has taken over), which keeps its place.
   void _startWave() {
     if (widget.sheet.rows.isEmpty) return;
-    final following = _following && widget.sheet.isSynced && !_handingOver && _rowTop(_focus) != null;
-    _waveOrigin = following ? _focus : _firstVisibleRow();
-    _hold(_waveOrigin);
+    if (_handingOver) {
+      _waveOrigin = widget.sheet.rows.length;
+      _hold(_upNextHeader);
+    } else {
+      final following = _following && widget.sheet.isSynced && _rowTop(_focus) != null;
+      _waveOrigin = following ? _focus : _firstVisibleRow();
+      _hold(_waveOrigin);
+    }
     _waveSeatOwed = _glide.isAnimating || _pendingReseat;
     _pendingReseat = false;
     _wave.forward(from: 0);
@@ -973,8 +978,12 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
     // Select mode: the page holds still under the reader's taps.
     if (_selecting) return;
     if (_wave.isAnimating) {
-      // Another line took over on the way: it is the one that holds now.
-      if (!_handingOver && _focus != -2) _hold(_focus);
+      // Another line, or the next song, took over on the way: it is the one that holds now.
+      if (_handingOver) {
+        _hold(_upNextHeader);
+      } else if (_focus != -2) {
+        _hold(_focus);
+      }
       _waveSeatOwed = true;
     }
     final position = _scroll.position;
@@ -1026,6 +1035,12 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
     return false;
   }
 
+  /// The status under the card: at least [height] tall, taller where a large text size needs it.
+  Widget _statusBox(double height, Widget status) => ConstrainedBox(
+    constraints: BoxConstraints(minHeight: height),
+    child: status,
+  );
+
   Widget _arriving(List<Widget> lines, double statusHeight) => AnimatedBuilder(
     animation: Listenable.merge([_arrive.animation, _arriveRise.animation]),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: lines),
@@ -1043,9 +1058,10 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
               left: 0,
               right: 0,
               top: 0,
-              height: statusHeight,
               child: IgnorePointer(
-                child: ExcludeSemantics(child: Opacity(opacity: 1 - here, child: leaving)),
+                child: ExcludeSemantics(
+                  child: Opacity(opacity: 1 - here, child: _statusBox(statusHeight, leaving)),
+                ),
               ),
             ),
         ],
@@ -1280,7 +1296,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
             ? [
                 ...card,
                 if (status != null)
-                  SizedBox(height: statusHeight, child: status)
+                  _statusBox(statusHeight, status)
                 else
                   _arriving(spaced(lines), statusHeight),
               ]

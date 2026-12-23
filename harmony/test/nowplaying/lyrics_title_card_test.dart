@@ -22,8 +22,10 @@ const _faint = 0.5;
 const _lineMs = 4000;
 const _durationMs = 30 * _lineMs + 10000;
 
-LyricSheet _sheet(String prefix) =>
-    LyricSheet([for (var i = 0; i < 30; i++) LyricRow('$prefix line $i', startMs: (i + 1) * _lineMs)]);
+LyricSheet _sheet(String prefix, {bool translated = false}) => LyricSheet([
+  for (var i = 0; i < 30; i++)
+    LyricRow('$prefix line $i', startMs: (i + 1) * _lineMs, translation: translated ? '$prefix said $i' : null),
+]);
 
 class _Host {
   _Host(this.tester) : clock = PlayheadClock(now: () => 0) {
@@ -47,6 +49,9 @@ class _Host {
     String? title = 'This song',
     LyricsState? lyrics,
     UpNextLyrics? upNext,
+    bool translation = false,
+    Widget? emptyKeys,
+    double emptyKeysReserve = 0,
   }) => MaterialApp(
     home: Material(
       child: LyricToolsScope(
@@ -62,6 +67,9 @@ class _Host {
           onSeek: seeks.add,
           durationMs: _durationMs,
           upNext: upNext,
+          showTranslation: translation,
+          emptyKeys: emptyKeys,
+          emptyKeysReserve: emptyKeysReserve,
         ),
       ),
     ),
@@ -180,6 +188,94 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
     });
+  }
+
+  // The line, its keys and its doodle in a large text size: the block under the card grows, the page scrolls.
+  for (final (size, keys) in const [
+    (Size(360, 420), false),
+    (Size(500, 220), false),
+    (Size(380, 500), true),
+    (Size(280, 600), true),
+  ]) {
+    testWidgets('should_growUnderTheCard_when_textIsLarge_$size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final host = _Host(tester)..at(0);
+      final session = !keys
+          ? null
+          : Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonal(onPressed: () {}, child: const Text('Search lyrics')),
+                TextButton(onPressed: () {}, child: const Text('Add lyrics')),
+              ],
+            );
+      Widget none(LyricsState lyrics) =>
+          host.view(lyrics: lyrics, emptyKeys: session, emptyKeysReserve: keys ? 60 : 0);
+      await tester.pumpWidget(none(const LyricsReady(LyricSheet.empty)));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(host.top('No lyrics available'), greaterThan(tester.getRect(find.text('Someone')).bottom - 0.5));
+      if (keys) {
+        await tester.ensureVisible(find.text('Add lyrics'));
+        await tester.pumpAndSettle();
+        expect(find.text('Add lyrics').hitTestable(), findsOneWidget);
+      }
+      // Lyrics found: the block fades out under them, in no less room.
+      await tester.pumpWidget(none(LyricsReady(_sheet('this'))));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.text('No lyrics available'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpAndSettle();
+      expect(find.text('No lyrics available'), findsNothing);
+    });
+  }
+
+  for (final showing in [true, false]) {
+    for (final late in [true, false]) {
+      final when = late ? 'afterItParked' : 'asItParks';
+      testWidgets('should_swapInPlace_when_translations${showing ? 'Shown' : 'Hidden'}_$when', (tester) async {
+        final host = _Host(tester);
+        final next = UpNextLyrics(songKey: 'b', title: 'Next song', artist: 'Someone else', sheet: _sheet('next'));
+        final handoff = upNextTimingFor(_sheet('this').rows, next, _durationMs)!.handoffAtMs;
+        Widget view(bool translation) => host.view(
+          lyrics: LyricsReady(_sheet('this', translated: true)),
+          upNext: next,
+          translation: translation,
+        );
+        host.at(handoff - 3000);
+        await tester.pumpWidget(view(!showing));
+        await tester.pumpAndSettle();
+        if (late) {
+          host.at(handoff + 50);
+          await tester.pumpAndSettle();
+          final parked = host.top('Next song');
+          await tester.pumpWidget(view(showing));
+          for (var i = 0; i < 130; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            expect(host.top('Next song'), closeTo(parked, 0.5), reason: 'frame $i');
+          }
+        } else {
+          // The song's last line hands over while its translations are still moving.
+          await tester.pumpWidget(view(showing));
+          await tester.pump(const Duration(milliseconds: 48));
+          host.at(handoff + 50);
+          // The time left of the song.
+          for (var i = 0; i < 80; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+        final left = host.top('Next song');
+        host.at(0);
+        await tester.pumpWidget(host.view(song: 'b', title: 'Next song', lyrics: LyricsReady(_sheet('next'))));
+        await tester.pumpAndSettle();
+        expect(left, closeTo(host.top('Next song'), 1));
+      });
+    }
   }
 
   for (final (name, size, expand) in const [
