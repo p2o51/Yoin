@@ -189,7 +189,8 @@ internal fun AddPanelButton(
                 state.button = AddRect(at.x, at.y, ButtonSize, ButtonSize, ButtonCorner).let { if (rtl) it.mirrored(width) else it }
             }
             .graphicsLayer {
-                alpha = if (away) 0f else 1f
+                // Under reduced motion the panel fades where the button is: they cross, so the corner is never empty.
+                alpha = if (hidden() || (state.shown && !state.reduced)) 0f else if (state.shown) 1f - state.veil.value.coerceIn(0f, 1f) else 1f
                 val scale = 1f - .07f * state.buttonPressed.value
                 scaleX = scale
                 scaleY = scale
@@ -322,6 +323,11 @@ internal fun AddPanelFrame(
 
     SideEffect { state.lay(layout) }
     LaunchedEffect(open, layout.stage, grown, act, split, hushed, shutter, state.keysFit) {
+        if (state.reduced && !open) {
+            // Nothing shrinks: the panel fades as it is, and is put back in the button once it can't be seen.
+            state.fade(state.veil, 0f, AddSprings.fade())
+            return@LaunchedEffect
+        }
         val at = layout.stage
         val keys = open && (state.keysFit || grown != null) &&
             (at == AddStage.Menu || at == AddStage.Camera || at == AddStage.Shot || at == AddStage.Listen || at == AddStage.Print)
@@ -350,9 +356,12 @@ internal fun AddPanelFrame(
     val flying by rememberUpdatedState(busy)
     LaunchedEffect(open) {
         if (open) return@LaunchedEffect
-        snapshotFlow { !flying && state.atRest && state.open.value < .01f }.first { it }
+        snapshotFlow { !flying && state.atRest && (if (state.reduced) state.veil.value else state.open.value) < .01f }.first { it }
+        if (state.reduced) state.gone()
+        // From the results page the panel closed on its ✕: the round key takes the button's shape before it is the button.
+        state.to(state.shrunk, 0f, AddSprings.fast())
+        snapshotFlow { state.shrunk.value == 0f && !state.shrunk.isRunning }.first { it }
         state.hush.snapTo(0f)
-        state.shrunk.snapTo(0f)
         state.taken = null
         closed()
         host?.hide(state)

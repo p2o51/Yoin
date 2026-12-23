@@ -534,19 +534,22 @@ private fun Half(state: AddPanelState, action: AddAction, enabled: Boolean, wide
         contentAlignment = Alignment.Center,
     ) {
         val tint = if (wide) colors.onPrimary else colors.onButton
+        // At the largest fonts the word takes the air around it.
+        val large = LocalDensity.current.fontScale >= 1.6f
+        val word = MaterialTheme.typography.titleMedium
         Row(
-            Modifier.graphicsLayer { alpha = ramp(.45f, .95f, state.split.value) }.padding(horizontal = if (wide) 24.dp else 0.dp),
+            Modifier.graphicsLayer { alpha = ramp(.45f, .95f, state.split.value) }.padding(horizontal = if (!wide) 0.dp else if (large) 14.dp else 24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(action.icon, contentDescription = action.label.takeUnless { wide }, tint = tint, modifier = Modifier.size(24.dp))
             if (wide) {
                 Text(
                     action.label,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = if (large) word.copy(fontSize = word.fontSize * .88f) else word,
                     color = tint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 8.dp),
+                    modifier = Modifier.padding(start = if (large) 4.dp else 8.dp),
                 )
             }
         }

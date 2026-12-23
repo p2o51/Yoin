@@ -340,6 +340,7 @@ internal fun InboxAddPanel(
             rows = rows.size * rowHeight,
             note = note,
             keys = keys,
+            words = if (asks) 320f * density.fontScale.coerceIn(1f, 1.4f) else 0f,
         ),
         onClose = actions.close,
         faces = faces(actions, onIdentify = { actions.identify(micGranted()) }),

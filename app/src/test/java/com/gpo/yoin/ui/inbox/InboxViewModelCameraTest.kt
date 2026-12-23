@@ -1,0 +1,297 @@
+package com.gpo.yoin.ui.inbox
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.gpo.yoin.data.inbox.InboxAccounts
+import com.gpo.yoin.data.inbox.InboxCoordinator
+import com.gpo.yoin.data.inbox.InboxKind
+import com.gpo.yoin.data.inbox.InboxLibraryWriter
+import com.gpo.yoin.data.inbox.InboxMatcher
+import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.InboxRepository
+import com.gpo.yoin.data.inbox.ShareToInboxState
+import com.gpo.yoin.data.inbox.image.ImageSong
+import com.gpo.yoin.data.inbox.image.InboxImages
+import com.gpo.yoin.data.inbox.image.InboxPictureCode
+import com.gpo.yoin.data.inbox.image.InboxPictureCodeReader
+import com.gpo.yoin.data.local.Profile
+import com.gpo.yoin.data.local.YoinDatabase
+import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
+import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.testutil.MainDispatcherRule
+import com.gpo.yoin.ui.common.AppNotices
+import java.io.ByteArrayInputStream
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * 拍照 in the add panel (Inbox v3): what the viewfinder rests on is looked up without a press and the press adds it; a
+ * photo stays, its songs under it, and is kept only by 保存; nothing goes in before it is said.
+ */
+@RunWith(RobolectricTestRunner::class)
+class InboxViewModelCameraTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private lateinit var database: YoinDatabase
+
+    @Before
+    fun setUp() {
+        database = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), YoinDatabase::class.java)
+            .allowMainThreadQueries()
+            .setQueryExecutor(Runnable::run)
+            .setTransactionExecutor(Runnable::run)
+            .build()
+    }
+
+    @After
+    fun tearDown() = database.close()
+
+    private val asked = mutableListOf<String>()
+    private var release: suspend (String) -> BarcodeRelease? = { BarcodeRelease("Blue Rev", "Alvvays", 2022, 14, null) }
+    private var look: suspend () -> InboxImages.Look = { InboxImages.Look(null, null, emptyList()) }
+    private var codeOnPhoto: InboxPictureCode? = null
+    private val keptWith = mutableListOf<InboxImages.Look?>()
+    private val shared = mutableListOf<String>()
+    private var discarded = 0
+
+    private fun viewModel(scope: CoroutineScope): InboxViewModel {
+        val coordinator = InboxCoordinator(
+            scope = scope,
+            repository = InboxRepository(database),
+            accounts = object : InboxAccounts {
+                override suspend fun profiles(): List<Profile> = emptyList()
+                override fun activeProfileId(): String? = null
+                override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? = null
+            },
+            matcher = InboxMatcher(),
+            writer = InboxLibraryWriter { _, _, _ -> Result.success(Unit) },
+        )
+        return InboxViewModel(
+            coordinator = coordinator,
+            profiles = flowOf(emptyList()),
+            activeProfileId = MutableStateFlow(null),
+            activeSource = MutableStateFlow(null),
+            barcodeLookup = { code ->
+                asked += code
+                release(code)
+            },
+            notices = AppNotices(),
+            shareLink = { text ->
+                shared += text
+                MutableStateFlow(ShareToInboxState.Kept("link", link = null, kind = InboxKind.Song, title = "Ajala", resolving = false))
+            },
+            pictureCodes = InboxPictureCodeReader { codeOnPhoto },
+            lookAtPicture = { look() },
+            keepPhoto = { image, _, read ->
+                keptWith += read
+                InboxImages.Imported.Kept(entryId = "photo", wasListed = false, filePath = "/kept/${image.name}", screenshot = false)
+            },
+        ).also { vm ->
+            scope.launch { vm.sheet.collect {} }
+            scope.launch { vm.landing.collect {} }
+            vm.openSheet()
+            vm.openCamera(InboxCameraAccess.Granted)
+        }
+    }
+
+    /** The coordinator writes in the background scope, which [advanceUntilIdle] alone leaves waiting. */
+    private fun TestScope.settle(there: () -> Boolean = { true }) {
+        repeat(300) {
+            runCurrent()
+            advanceUntilIdle()
+            if (there()) return
+            Thread.sleep(10)
+        }
+    }
+
+    private suspend fun listed() = InboxRepository(database).items.first().map { it.entry.title }
+
+    private val photo = InboxImages.SharedImage("photo.jpg", "image/jpeg", 3L) { ByteArrayInputStream(byteArrayOf(1, 2, 3)) }
+    private fun song(key: String, title: String) =
+        ImageSong(key, title, "Ezra Collective", ImageSong.FOUND, profileId = "p1", provider = "subsonic", mediaId = key, title = title, artist = "Ezra Collective")
+
+    private val barcode = InboxPictureCode.Barcode("0602445789011")
+
+    // ── the viewfinder ──
+
+    @Test
+    fun should_showTheAlbumWithoutAPress_and_addItOnlyOnOne() = runTest {
+        val answer = CompletableDeferred<BarcodeRelease?>()
+        release = { answer.await() }
+        val vm = viewModel(backgroundScope)
+        vm.onSight(barcode)
+        assertEquals(InboxSight.Looking(barcode), vm.sheet.value.sight)
+        answer.complete(BarcodeRelease("Blue Rev", "Alvvays", 2022, 14, null))
+        advanceUntilIdle()
+        assertEquals("Blue Rev", (vm.sheet.value.sight as InboxSight.Found).hit.title)
+        assertTrue("nothing in before the press", listed().isEmpty())
+
+        vm.takeSight()
+        settle { vm.sheet.value.leaving }
+        assertEquals(listOf("Blue Rev"), listed())
+        assertTrue(vm.sheet.value.leaving)
+        assertEquals("Blue Rev", vm.landing.value?.hit?.title)
+    }
+
+    @Test
+    fun should_letGo_and_notAskTwice_when_theCodeIsSeenAgain() = runTest {
+        val vm = viewModel(backgroundScope)
+        vm.onSight(barcode)
+        advanceUntilIdle()
+        vm.onSight(null)
+        assertEquals(InboxSight.None, vm.sheet.value.sight)
+        vm.onSight(barcode)
+        assertTrue(vm.sheet.value.sight is InboxSight.Found)
+        assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun should_onlyRecognise_aTideCode_withNothingToPress() = runTest {
+        val vm = viewModel(backgroundScope)
+        val tide = InboxPictureCode.Tide("ab12")
+        vm.onSight(tide)
+        assertEquals(InboxSight.Seen(tide), vm.sheet.value.sight)
+        vm.takeSight()
+        advanceUntilIdle()
+        assertTrue(listed().isEmpty())
+        assertFalse(vm.sheet.value.leaving)
+    }
+
+    @Test
+    fun should_stayAShutter_when_noAlbumHasTheBarcode() = runTest {
+        release = { null }
+        val vm = viewModel(backgroundScope)
+        vm.onSight(barcode)
+        advanceUntilIdle()
+        assertEquals(InboxSight.Seen(barcode), vm.sheet.value.sight)
+    }
+
+    @Test
+    fun should_askAgain_onAPress_when_theLookUpDidntGoThrough() = runTest {
+        release = { throw IOException("503") }
+        val vm = viewModel(backgroundScope)
+        vm.onSight(barcode)
+        advanceUntilIdle()
+        assertEquals(InboxSight.Failed(barcode), vm.sheet.value.sight)
+        release = { BarcodeRelease("Blue Rev", "Alvvays", 2022, 14, null) }
+        vm.takeSight()
+        advanceUntilIdle()
+        assertTrue(vm.sheet.value.sight is InboxSight.Found)
+        assertTrue(listed().isEmpty())
+    }
+
+    @Test
+    fun should_keepAQrCodesLink_asPastingItDoes() = runTest {
+        val vm = viewModel(backgroundScope)
+        val text = "https://open.spotify.com/track/2374M0fQpWi3dLnB54qaLX"
+        vm.onSight(InboxPictureCode.Link(text))
+        advanceUntilIdle()
+        assertTrue(shared.isEmpty())
+        vm.takeSight()
+        advanceUntilIdle()
+        assertEquals(listOf(text), shared)
+        assertEquals("link", vm.landing.value?.entryId)
+        assertTrue(vm.sheet.value.leaving)
+    }
+
+    // ── the photo ──
+
+    @Test
+    fun should_stayOnThePhoto_showWhatIsOnIt_and_keepNothing() = runTest {
+        val read = CompletableDeferred<InboxImages.Look>()
+        look = { read.await() }
+        val vm = viewModel(backgroundScope)
+        vm.onPhoto(photo, null) { discarded++ }
+        assertEquals(InboxSheetMode.Shot, vm.sheet.value.mode)
+        assertTrue(vm.sheet.value.shot!!.looking)
+        read.complete(InboxImages.Look(null, null, listOf(song("a", "Ajala"), ImageSong("b", "Nope", null, ImageSong.NOT_FOUND))))
+        advanceUntilIdle()
+        val shot = vm.sheet.value.shot!!
+        assertEquals(listOf("Ajala"), shot.hits.map { it.title })
+        assertFalse(shot.looking)
+
+        vm.openShotPage()
+        assertTrue(vm.sheet.value.shot!!.page)
+        vm.closeShotPage()
+        assertFalse(vm.sheet.value.shot!!.page)
+        assertTrue("the results keep nothing", keptWith.isEmpty() && listed().isEmpty())
+
+        vm.closeSheet()
+        assertEquals("the photo's file is gone with the panel", 1, discarded)
+    }
+
+    @Test
+    fun should_saveWithoutWaiting_forWhatIsOnThePhoto() = runTest {
+        val never = CompletableDeferred<InboxImages.Look>()
+        look = { never.await() }
+        val vm = viewModel(backgroundScope)
+        vm.onPhoto(photo, null) { discarded++ }
+        advanceUntilIdle()
+        vm.saveShot()
+        advanceUntilIdle()
+        assertEquals(listOf<InboxImages.Look?>(null), keptWith)
+        assertEquals("photo", vm.landing.value?.entryId)
+        assertTrue(vm.sheet.value.leaving)
+        assertEquals(1, discarded)
+    }
+
+    @Test
+    fun should_close_once_everythingFoundIsIn() = runTest {
+        look = { InboxImages.Look(null, null, listOf(song("a", "Ajala"), song("b", "Victory Dance"))) }
+        val vm = viewModel(backgroundScope)
+        vm.onPhoto(photo, null)
+        advanceUntilIdle()
+        val (one, two) = vm.sheet.value.shot!!.hits
+        vm.add(one)
+        settle()
+        runCurrent()
+        advanceUntilIdle()
+        assertFalse("one still to go", vm.sheet.value.leaving)
+        vm.add(two)
+        settle { vm.sheet.value.leaving }
+        assertTrue(vm.sheet.value.leaving)
+        assertEquals("Victory Dance", vm.landing.value?.hit?.title)
+        assertTrue("the photo itself wasn't asked for", keptWith.isEmpty())
+    }
+
+    @Test
+    fun should_throwAwayAPhoto_thatComesAfterThePanelClosed() = runTest {
+        val vm = viewModel(backgroundScope)
+        vm.closeSheet()
+        vm.onPhoto(photo, null) { discarded++ }
+        advanceUntilIdle()
+        assertEquals(1, discarded)
+        assertNull(vm.sheet.value.shot)
+    }
+
+    @Test
+    fun should_flyAPastedPicture_toItsPlace() = runTest {
+        val vm = viewModel(backgroundScope)
+        vm.backToPick()
+        vm.pastePicture(photo)
+        advanceUntilIdle()
+        assertEquals("photo", vm.landing.value?.entryId)
+        assertTrue(vm.sheet.value.leaving)
+    }
+}

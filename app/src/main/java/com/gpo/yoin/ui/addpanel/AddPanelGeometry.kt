@@ -175,7 +175,8 @@ internal fun placeAddPanel(button: AddRect, space: AddSpace, layout: AddLayout):
     val keysY = barY - PanelPad - note - all
     val leftX = x + PanelPad
     val rightX = leftX + leftW + PanelPad
-    val round = min(rightW, max(48f, all - PanelPad - 88f))
+    // 音频 is the smaller one, however little height there is.
+    val round = min(rightW, max(48f, min(all - PanelPad - 88f, (all - PanelPad) * .45f)))
     val camera = AddKey.Camera in layout.keys
     val photos = AddKey.Photos in layout.keys
     val listen = AddKey.Listen in layout.keys

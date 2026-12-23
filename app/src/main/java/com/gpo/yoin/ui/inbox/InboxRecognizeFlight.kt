@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -158,7 +159,7 @@ internal fun BoxScope.InboxAddFlight(flight: InboxFlight, target: () -> Rect?, l
         fallbackBaseColor = scheme.secondaryContainer,
         fallbackAccentColor = scheme.tertiaryContainer,
     )
-    Box(Modifier.matchParentSize().clearAndSetSemantics {}.onGloballyPositioned { root = it }) {
+    Box(Modifier.matchParentSize().clearAndSetSemantics {}.onGloballyPositioned { root = it }, contentAlignment = AbsoluteAlignment.TopLeft) {
         /** Laid over [part] of the window (px on screen). */
         fun Modifier.over(part: () -> Rect): Modifier = layout { measurable, _ ->
             val at = part()

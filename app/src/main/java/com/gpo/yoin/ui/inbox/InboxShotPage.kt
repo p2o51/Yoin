@@ -31,6 +31,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -103,11 +104,10 @@ internal fun placeShotPage(places: AddPlaces, space: AddSpace, count: Int, words
     val right = places.button.x - 16f
     val left = max(space.start + 16f, right - 24f - s - 320f)
     val top = space.top + (space.floor - space.top - s) / 2
-    return ShotPagePlaces(
-        AddRect(left, top, s, s, 6f),
-        AddRect(left + s + 24f, space.top + (space.floor - space.top - cover - words) / 2, right - left - s - 24f, cover + words, 0f),
-        cover,
-    )
+    val y = space.top + (space.floor - space.top - cover - words) / 2
+    // As far as the ✕'s own edge where they end above it.
+    val end = if (y + cover + words <= places.button.y - 8f) places.button.right else right
+    return ShotPagePlaces(AddRect(left, top, s, s, 6f), AddRect(left + s + 24f, y, end - left - s - 24f, cover + words, 0f), cover)
 }
 
 /** The print's border against its side. */
@@ -153,7 +153,7 @@ internal fun BoxScope.InboxShotPage(
     }
     if (!taken) {
         Box(
-            with(state) { Modifier.flightStart(InboxViewModel.PICTURE_KEY) }
+            with(state) { Modifier.align(AbsoluteAlignment.TopLeft).flightStart(InboxViewModel.PICTURE_KEY) }
                 .layout { measurable, _ ->
                     val at = print()?.let(state::facing) ?: return@layout layout(0, 0) {}
                     val w = (at.w * this.density).roundToInt().coerceAtLeast(1)
@@ -175,7 +175,7 @@ internal fun BoxScope.InboxShotPage(
 
     val scroll = rememberScrollState()
     Box(
-        Modifier.layout { measurable, _ ->
+        Modifier.align(AbsoluteAlignment.TopLeft).layout { measurable, _ ->
             val at = places()?.tiles?.let(state::facing) ?: return@layout layout(0, 0) {}
             val w = (at.w * this.density).roundToInt().coerceAtLeast(1)
             val placeable = measurable.measure(Constraints(minWidth = w, maxWidth = w, maxHeight = (at.h * 1.6f * this.density).roundToInt().coerceAtLeast(1)))

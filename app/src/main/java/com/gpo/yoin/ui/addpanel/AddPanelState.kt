@@ -208,6 +208,13 @@ internal class AddPanelState(private val scope: CoroutineScope) {
         scope.launch { value.animateTo(target, spec) }
     }
 
+    /** Faded out under reduced motion: everything back in the button at once. */
+    suspend fun gone() {
+        open.snapTo(0f)
+        tone.snapTo(0f)
+        wash.snapTo(0f)
+    }
+
     val atRest: Boolean get() = !open.isRunning && !veil.isRunning && !wash.isRunning && !drag.isRunning
 
     // ── where things that fly off start ─────────────────────────────────────────────────────────────

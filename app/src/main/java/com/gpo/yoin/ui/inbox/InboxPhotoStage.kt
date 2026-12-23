@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -394,7 +395,8 @@ internal fun BoxScope.InboxShutter(state: AddPanelState, sight: InboxSight, enab
                     .clearAndSetSemantics {},
             ) {
                 Text(title, style = MaterialTheme.typography.titleSmall, color = colors.onButton, maxLines = if (last == null) 2 else 1, overflow = TextOverflow.Ellipsis)
-                last?.line?.takeIf(String::isNotBlank)?.let {
+                // Its line only where the bar holds two.
+                last?.line?.takeIf { it.isNotBlank() && LocalDensity.current.fontScale < 1.6f }?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onButton.copy(alpha = .78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

@@ -193,6 +193,27 @@ class InboxAddPanelRenders {
         still("listen", listening)
         still("listen-found", heard)
         name("new-blend-$frame", NewNameKind.Blend, "深夜通勤")
+        if (direction == LayoutDirection.Rtl) {
+            val steps = listOf(0, 34, 67, 100, 150, 220, 320, 500, 800)
+            sheet = menu
+            typed = ""
+            next()
+            settle()
+            strip("camera-rtl", steps) { sheet = camera }
+            sheet = heard
+            next()
+            settle()
+            strip("heard-add-rtl", steps) {
+                val hit = (sheet.recognize as InboxRecognizeState.Found).hit
+                sheet = sheet.copy(recognize = InboxRecognizeState.Adding(hit), leaving = true)
+                landing = InboxLanding("e2", hit)
+            }
+            landing = null
+            sheet = shot(3, page = true)
+            next()
+            settle()
+            strip("results-close-rtl", steps) { sheet = sheet.copy(open = false) }
+        }
         if (few) return
         still("menu-typed", menu, text = "米津玄師 さよーならまたいつか")
         still("menu-paste", menu.copy(pasteField = true, pasteProblem = InboxPasteProblem.NeedsPublicShare))
