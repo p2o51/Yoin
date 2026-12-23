@@ -178,8 +178,6 @@ class _PartsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final style = Theme.of(context).textTheme.labelLarge;
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: _partsInset),
       child: Row(
@@ -205,33 +203,54 @@ class _PartsRow extends StatelessWidget {
                       alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
                     );
                   },
-                  child: Container(
-                    height: _partHeight,
-                    padding: EdgeInsetsDirectional.only(start: i == parts.selected ? 8 : 16, end: 16),
-                    decoration: i == parts.selected
-                        ? ShapeDecoration(color: colors.primary, shape: const StadiumBorder())
-                        : null,
-                    alignment: Alignment.center,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (i == parts.selected) ...[
-                          Icon(YoinSymbols.check, size: 18, color: colors.onPrimary),
-                          const SizedBox(width: 8),
-                        ],
-                        Text(
-                          label,
-                          maxLines: 1,
-                          style: style?.copyWith(color: i == parts.selected ? colors.onPrimary : ink),
-                        ),
-                      ],
-                    ),
-                  ),
+                  child: _Part(label: label, on: i == parts.selected, ink: ink),
                 ),
               ),
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// One part: the one in use fills with the ink and its check unfolds before the name, pushing the ones after it along.
+class _Part extends StatelessWidget {
+  const _Part({required this.label, required this.on, required this.ink});
+
+  static const _check = 18.0;
+  static const _checkGap = 8.0;
+
+  final String label;
+  final bool on;
+  final Color ink;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final style = Theme.of(context).textTheme.labelLarge;
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final check = Padding(
+      padding: const EdgeInsetsDirectional.only(end: _checkGap),
+      child: Icon(YoinSymbols.check, size: _check, color: colors.onPrimary),
+    );
+    return SpringColorBuilder(
+      color: on ? colors.primary : colors.primary.withValues(alpha: 0),
+      builder: (fill) => Container(
+        height: _partHeight,
+        padding: const EdgeInsetsDirectional.only(start: 8, end: 16),
+        decoration: ShapeDecoration(color: fill, shape: const StadiumBorder()),
+        alignment: Alignment.center,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (reduce) ...[if (on) check else const SizedBox(width: 8)] else ...[
+              HorizontalSpringReveal(visible: !on, child: const SizedBox(width: 8)),
+              HorizontalSpringReveal(visible: on, child: check),
+            ],
+            Text(label, maxLines: 1, style: style?.copyWith(color: Color.lerp(ink, colors.onPrimary, fill.a))),
+          ],
+        ),
       ),
     );
   }

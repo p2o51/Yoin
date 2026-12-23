@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/library/library_tab_chip.dart';
 import 'package:yoin/theme/theme.dart';
+import 'package:yoin_symbols/yoin_symbols.dart';
 
 void main() {
   testWidgets('should_unfoldThePartsFromNothing_when_theyComeWithTheFirstTap', (tester) async {
@@ -45,5 +46,42 @@ void main() {
     expect(width(), greaterThan(folded), reason: 'it folds away too');
     await tester.pumpAndSettle();
     expect(width(), closeTo(folded, 0.5));
+  });
+
+  testWidgets('should_unfoldTheCheck_when_anotherPartIsPicked', (tester) async {
+    var picked = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: yoinTheme(Brightness.light),
+        home: Scaffold(
+          body: Center(
+            child: StatefulBuilder(
+              builder: (context, setState) => LibraryTabChip(
+                label: 'Inbox',
+                selected: true,
+                onTap: () {},
+                parts: LibraryTabParts(
+                  labels: const ['All', 'Songs', 'Images'],
+                  selected: picked,
+                  onSelect: (i) => setState(() => picked = i),
+                  keys: const [],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    double songs() => tester.getTopLeft(find.text('Songs')).dx - tester.getTopLeft(find.byType(LibraryTabChip)).dx;
+    final before = songs();
+    await tester.tap(find.text('Songs'));
+    await tester.pump();
+    expect(songs(), closeTo(before, 1), reason: 'the names do not jump');
+    // Both checks show on the way: one folds, one unfolds.
+    await tester.pump(const Duration(milliseconds: 32));
+    expect(find.byIcon(YoinSymbols.check), findsNWidgets(2));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(YoinSymbols.check), findsOneWidget);
+    expect(picked, 1);
   });
 }
