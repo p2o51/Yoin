@@ -113,6 +113,7 @@ internal fun CloudExportTransferDemo(playing: Boolean) {
         moveTo("saveFile")
         delay(250)
         tap { save() }
+        lift()
         delay(SheetGoneMs + 900)
         moveTo("syncPrimary")
         delay(150)
