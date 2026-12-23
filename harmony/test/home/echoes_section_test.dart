@@ -123,7 +123,7 @@ void main() {
       final copy = EchoesCopy.of(_writtenDay(), const HomeStrings.forLanguage(chinese: true));
       expect(copy.cards.first.eyebrow, '1 年前的今天 · 你写下');
       expect(copy.cards.first.footer, '笔记 · 2025 年');
-      expect(copy.cards.last.footer, '乐评 · 2024 年');
+      expect(copy.cards.last.footer, '评论 · 2024 年');
       expect(copy.row.firstWhere((c) => c.kind == EchoPickKind.anniversary).band, '10 周年');
       const zh = HomeStrings.forLanguage(chinese: true);
       expect(zh.echoesName, '回响');
