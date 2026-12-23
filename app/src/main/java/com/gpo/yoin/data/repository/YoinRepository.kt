@@ -695,8 +695,8 @@ class YoinRepository(
     }
 
     fun lyricsProviderNames(): List<String> = lyricsRepository.lyricsProviderNames()
-    suspend fun searchLyricsProviderSections(query: String): Result<List<LyricsSearchProviderSection>> =
-        lyricsRepository.searchLyricsProviderSections(query)
+    fun searchLyrics(query: String, song: LyricsRequest?): Flow<List<LyricsSearchProviderSection>> =
+        lyricsRepository.searchLyrics(query, song)
 
     suspend fun applyLyricsSearchResult(
         trackId: MediaId,

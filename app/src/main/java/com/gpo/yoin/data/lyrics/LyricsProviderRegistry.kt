@@ -3,8 +3,8 @@ package com.gpo.yoin.data.lyrics
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -150,38 +150,9 @@ class LyricsProviderRegistry(
 
     private class Answer(val match: SongMatch?)
 
-    suspend fun search(
-        title: String,
-        artist: String,
-        limitPerProvider: Int = 3,
-    ): List<SearchResult> = searchByProvider(
-        title = title,
-        artist = artist,
-        limitPerProvider = limitPerProvider,
-    ).flatMap { providerResult ->
-        providerResult.matches.map { match ->
-            SearchResult(providerName = providerResult.providerName, match = match)
-        }
-    }
-
-    suspend fun searchByProvider(
-        title: String,
-        artist: String,
-        limitPerProvider: Int = 3,
-    ): List<ProviderSearchResult> = coroutineScope {
-        ordered().map { provider ->
-            async {
-                val result = runSuspendCatching {
-                    provider.searchMultiple(title, artist, limit = limitPerProvider)
-                }
-                ProviderSearchResult(
-                    providerName = provider.name,
-                    matches = result.getOrDefault(emptyList()),
-                    errorMessage = result.exceptionOrNull()?.message,
-                )
-            }
-        }.awaitAll()
-    }
+    /** Manual search over every provider, in priority order; see [LyricsManualSearch]. */
+    internal fun searchManually(query: String, song: LyricsSearchSong? = null): Flow<List<ProviderSearchResult>> =
+        LyricsManualSearch(ordered()).results(query, song)
 
     fun canFetch(providerName: String, songId: String): Boolean {
         val provider = providerNamed(providerName) ?: return false
@@ -248,11 +219,6 @@ class LyricsProviderRegistry(
         val translatedLrc: String?,
         val providerName: String,
         val providerSongId: String,
-    )
-
-    data class SearchResult(
-        val providerName: String,
-        val match: SongMatch,
     )
 
     data class ProviderSearchResult(

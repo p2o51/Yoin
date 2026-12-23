@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
 import com.gpo.yoin.R
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -31,6 +32,7 @@ class LyricsSearchRestoreRowTest {
 
     private var state by mutableStateOf(LyricsSearchState(isOpen = true, query = "Harbour Lights"))
     private var restores = 0
+    private val picked = mutableListOf<String>()
     private val results = listOf("qq", "netease").map { provider ->
         LyricsSearchProviderUi(
             providerName = provider,
@@ -90,6 +92,24 @@ class LyricsSearchRestoreRowTest {
         rule.onNodeWithText("Couldn't apply lyrics").assertIsDisplayed()
     }
 
+    @Test
+    fun should_keepTheRowUnderTheFinger_when_betterRowsArriveDuringATap() {
+        fun found(vararg titles: String) = listOf(
+            LyricsSearchProviderUi("qq", titles.map { LyricsSearchResultUi("qq", it, it, "Night Band") }),
+        )
+        state = state.copy(providers = found("Harbour"))
+        show()
+
+        rule.onNodeWithText("Harbour").performTouchInput { down(center) }
+        rule.runOnIdle { state = state.copy(providers = found("Harbour at Night", "Harbour")) }
+        rule.onNodeWithText("Harbour at Night").assertDoesNotExist()
+        rule.onNodeWithText("Harbour").performTouchInput { up() }
+        rule.waitForIdle()
+
+        assertEquals(listOf("Harbour"), picked)
+        rule.onNodeWithText("Harbour at Night").assertIsDisplayed()
+    }
+
     private fun show() {
         rule.setContent {
             YoinTheme {
@@ -97,7 +117,7 @@ class LyricsSearchRestoreRowTest {
                     state = state,
                     onQueryChange = {},
                     onSearch = {},
-                    onSelect = {},
+                    onSelect = { picked += it.title },
                     onRestoreOriginal = { restores++ },
                     onDismiss = {},
                 )
