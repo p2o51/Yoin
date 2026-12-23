@@ -1,25 +1,20 @@
 package com.gpo.yoin.ui.component
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector2D
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,32 +29,36 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.input.pointer.util.VelocityTracker1D
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.round
-import androidx.compose.ui.zIndex
 import com.gpo.yoin.R
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
 import kotlinx.coroutines.Job
@@ -68,12 +67,21 @@ import kotlinx.coroutines.launch
 /** Between two rows: the segmented list's gap. */
 private val ReorderRowGap = 2.dp
 
+/** The fastest a let-go row leaves the finger: the most its spring turns round without swinging far past the slot. */
+private val MaxReleaseSpeed = 1000.dp
+
+/** A finger still for this long before it lifts lets go without speed (as VelocityTracker has it). */
+private const val FingerRestedMs = 40L
+
+/** Shifts glide in units of this many px, so the spring's own threshold (.01) ends them under half a pixel. */
+private const val GlideUnitPx = 50f
+
 /**
  * A short list whose rows are dragged into order: the landing's Home step and Settings' lyrics sources. Drag a
  * row by its handle, or long-press it anywhere. The same haptics as Home's edit mode (haptic-feedback.md §F):
  * lift = DRAG_START, every slot passed = SEGMENT_TICK, a drop that changed the order = CONFIRM. The rows make
- * way, and a dropped row settles, on the spatial spring. TalkBack moves a row with Move up / Move down; a
- * keyboard with ↑ / ↓ on its focused handle.
+ * way, and a dropped row settles from the finger's speed, on the spatial spring. TalkBack moves a row with
+ * Move up / Move down; a keyboard with ↑ / ↓ on its focused handle.
  *
  * [onMove] is every single step, while the row is still held; [onReordered] comes once the order is decided (the
  * drop, or each TalkBack or keyboard step). [row] puts its `modifier` on the row ([ReorderSegment]) and its
@@ -89,8 +97,9 @@ internal fun <K : Any> ReorderColumn(
 ) {
     val haptics = rememberYoinHaptics()
     val heights = remember { mutableStateMapOf<K, Int>() }
-    var dragging by remember { mutableStateOf<K?>(null) }
-    var dragOffset by remember { mutableFloatStateOf(0f) }
+    // The row under the finger: it alone is lifted. The row let go last stays above the others until it is in its slot.
+    var held by remember { mutableStateOf<RowShift?>(null) }
+    var landing by remember { mutableStateOf<RowShift?>(null) }
     // The order as the drag sees it: moved here at once, so two moves inside one frame never read a list that
     // hasn't recomposed yet.
     val liveOrder = remember { mutableListOf<K>() }
@@ -98,19 +107,36 @@ internal fun <K : Any> ReorderColumn(
     val currentKeys by rememberUpdatedState(keys)
     val currentOnMove by rememberUpdatedState(onMove)
     val currentOnReordered by rememberUpdatedState(onReordered)
-    val gapPx = with(LocalDensity.current) { ReorderRowGap.toPx() }
 
-    // The settle of the row dropped last. A new lift ends it, or it would go on moving (and then drop) the row now held.
-    var settle by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val glideSpec by rememberUpdatedState(if (reduced) snap<Float>() else YoinMotion.defaultSpatialSpec<Float>())
 
-    fun lift(key: K) {
-        settle?.cancel()
-        dragging = key
-        dragOffset = 0f
+    /** Takes a row to its slot from where it is drawn, at the speed it has. */
+    fun glide(shift: RowShift) {
+        shift.job?.cancel()
+        shift.job = scope.launch {
+            animate(shift.px / GlideUnitPx, 0f, shift.speed / GlideUnitPx, glideSpec) { value, speed ->
+                shift.px = value * GlideUnitPx
+                shift.speed = speed * GlideUnitPx
+            }
+            shift.speed = 0f
+            if (landing === shift) landing = null
+        }
+    }
+
+    /** Picks a row up where it is drawn, in its slot or still on its way there. False: another finger holds one. */
+    fun lift(shift: RowShift): Boolean {
+        if (held != null) return false
+        shift.job?.cancel()
+        shift.speed = 0f
+        if (landing === shift) landing = null
+        held = shift
         orderAtLift = currentKeys
         liveOrder.clear()
         liveOrder.addAll(orderAtLift)
         haptics.performDragStart()
+        return true
     }
 
     fun move(from: Int, to: Int) {
@@ -119,39 +145,59 @@ internal fun <K : Any> ReorderColumn(
         haptics.performSegmentTick()
     }
 
-    fun dragBy(dy: Float) {
-        val held = dragging ?: return
-        dragOffset += dy
-        val index = liveOrder.indexOf(held)
+    /** Passes one neighbour: the row's slot moves [by] and the row itself stays under the finger. */
+    fun pass(shift: RowShift, from: Int, to: Int, by: Float) {
+        move(from, to)
+        shift.px -= by
+        shift.slot += by
+    }
+
+    fun dragBy(key: K, shift: RowShift, dy: Float, gapPx: Int) {
+        shift.px += dy
+        val index = liveOrder.indexOf(key)
         if (index < 0) return
         // Pass a neighbour once the dragged row's centre crosses the neighbour's centre.
-        if (dragOffset > 0 && index < liveOrder.lastIndex) {
-            val step = (heights[liveOrder[index + 1]] ?: 0) + gapPx
-            if (dragOffset > step / 2f) {
-                move(index, index + 1)
-                dragOffset -= step
-            }
-        } else if (dragOffset < 0 && index > 0) {
-            val step = (heights[liveOrder[index - 1]] ?: 0) + gapPx
-            if (-dragOffset > step / 2f) {
-                move(index, index - 1)
-                dragOffset += step
-            }
+        if (shift.px > 0 && index < liveOrder.lastIndex) {
+            val step = ((heights[liveOrder[index + 1]] ?: 0) + gapPx).toFloat()
+            if (shift.px > step / 2f) pass(shift, index, index + 1, step)
+        } else if (shift.px < 0 && index > 0) {
+            val step = ((heights[liveOrder[index - 1]] ?: 0) + gapPx).toFloat()
+            if (-shift.px > step / 2f) pass(shift, index, index - 1, -step)
         }
     }
 
-    // The released row settles into its slot on the spatial spring, then lands.
-    val scope = rememberCoroutineScope()
-    val settleSpec = YoinMotion.defaultSpatialSpec<Float>()
-    fun drop() {
-        if (dragging == null) return
+    fun drop(shift: RowShift, speed: Float) {
         if (liveOrder != orderAtLift) {
             haptics.performConfirm()
             currentOnReordered()
         }
-        settle = scope.launch {
-            animate(dragOffset, 0f, animationSpec = settleSpec) { value, _ -> dragOffset = value }
-            dragging = null
+        shift.speed = speed
+        landing = shift
+        held = null
+        glide(shift)
+    }
+
+    /** Holds the row from now until [pointer] lifts; [over]: what the finger moved past the touch slop. */
+    suspend fun AwaitPointerEventScope.dragRow(key: K, shift: RowShift, pointer: PointerId, over: Float = 0f) {
+        if (!lift(shift)) return
+        val gapPx = ReorderRowGap.roundToPx()
+        val tracker = VelocityTracker1D(isDataDifferential = true)
+        var movedAt = 0L
+        try {
+            if (over != 0f) dragBy(key, shift, over, gapPx)
+            drag(pointer) { change ->
+                val dy = change.positionChange().y
+                movedAt = change.uptimeMillis
+                tracker.addDataPoint(movedAt, dy)
+                dragBy(key, shift, dy, gapPx)
+                change.consume()
+            }
+            // The release belongs to the drag: it isn't a tap on the row.
+            currentEvent.changes.forEach { if (it.changedToUp()) it.consume() }
+        } finally {
+            val now = currentEvent.changes.firstOrNull { it.id == pointer }?.uptimeMillis ?: movedAt
+            val limit = MaxReleaseSpeed.toPx()
+            drop(shift, if (now - movedAt > FingerRestedMs) 0f else tracker.calculateVelocity().coerceIn(-limit, limit))
         }
     }
 
@@ -159,7 +205,7 @@ internal fun <K : Any> ReorderColumn(
     fun step(key: K, by: Int): Boolean {
         val from = currentKeys.indexOf(key)
         val to = from + by
-        if (dragging != null || from < 0 || to !in currentKeys.indices) return false
+        if (held != null || from < 0 || to !in currentKeys.indices) return false
         currentOnMove(from, to)
         haptics.performSegmentTick()
         currentOnReordered()
@@ -168,39 +214,28 @@ internal fun <K : Any> ReorderColumn(
 
     val moveUp = stringResource(R.string.home_edit_move_up)
     val moveDown = stringResource(R.string.home_edit_move_down)
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(ReorderRowGap)) {
+    val rows = @Composable {
         keys.forEachIndexed { index, item ->
-            val lifted = dragging == item
             // Keyed: the row under the finger must stay the same composable (and the same gesture) as it moves.
             key(item) {
                 // A finger on the handle is the handle's: the row's own long press leaves it alone.
                 val press = remember { HandlePress() }
                 val interaction = remember { MutableInteractionSource() }
+                val shift = remember { RowShift() }
                 row(
                     index,
-                    lifted,
+                    held === shift,
                     Modifier
+                        .layoutId(shift)
                         .onSizeChanged { heights[item] = it.height }
-                        .zIndex(if (lifted) 1f else 0f)
-                        .then(if (lifted) Modifier.graphicsLayer { translationY = dragOffset } else Modifier.animatePlacement())
                         .pointerInput(item) {
                             // Not detectDragGesturesAfterLongPress: once its timeout is up it takes every move, so a
                             // finger that rests on the handle first could no longer drag it.
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 if (press.onHandle) return@awaitEachGesture
-                                val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-                                lift(item)
-                                try {
-                                    drag(held.id) { change ->
-                                        dragBy(change.positionChange().y)
-                                        change.consume()
-                                    }
-                                    // The release belongs to the drag: it isn't a tap on the row.
-                                    currentEvent.changes.forEach { if (it.changedToUp()) it.consume() }
-                                } finally {
-                                    drop()
-                                }
+                                val pressed = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                                dragRow(item, shift, pressed.id)
                             }
                         }
                         .semantics {
@@ -222,15 +257,15 @@ internal fun <K : Any> ReorderColumn(
                             }
                         }
                         .pointerInput(item) {
-                            detectDragGestures(
-                                onDragStart = { lift(item) },
-                                onDrag = { change, amount ->
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                var over = 0f
+                                val start = awaitTouchSlopOrCancellation(down.id) { change, overSlop ->
                                     change.consume()
-                                    dragBy(amount.y)
-                                },
-                                onDragEnd = { drop() },
-                                onDragCancel = { drop() },
-                            )
+                                    over = overSlop.y
+                                } ?: return@awaitEachGesture
+                                dragRow(item, shift, start.id, over)
+                            }
                         }
                         .onKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
@@ -246,6 +281,51 @@ internal fun <K : Any> ReorderColumn(
                 )
             }
         }
+    }
+    // A Column, but one that knows when it gives a row another slot: the row is drawn where it was in that same frame.
+    Layout(content = rows, modifier = modifier) { measurables, constraints ->
+        val gap = ReorderRowGap.roundToPx()
+        var used = 0
+        val placeables = measurables.map { segment ->
+            val room = if (constraints.hasBoundedHeight) (constraints.maxHeight - used).coerceAtLeast(0) else Constraints.Infinity
+            segment.measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = room)).also { used += it.height + gap }
+        }
+        val width = constraints.constrainWidth(placeables.maxOfOrNull { it.width } ?: 0)
+        layout(width, constraints.constrainHeight((used - gap).coerceAtLeast(0))) {
+            var y = 0
+            placeables.forEachIndexed { index, segment ->
+                val shift = measurables[index].layoutId as RowShift
+                if (shift.placeAt(y) && shift !== held) glide(shift)
+                segment.placeWithLayer(0, y, zIndex = if (shift === held) 1f else if (shift === landing) 0.5f else 0f) {
+                    translationY = shift.px
+                }
+                y += segment.height + gap
+            }
+        }
+    }
+}
+
+/**
+ * How far off its slot a row is drawn ([px], read by its layer alone), and the spring that takes it there. The
+ * finger moves [px] of the row it holds; every other row gets it from a change of slot.
+ */
+private class RowShift {
+    var px by mutableFloatStateOf(0f)
+
+    /** Where the row's slot is, from the list's top; NaN before it is first placed. */
+    var slot = Float.NaN
+
+    /** px per second. */
+    var speed = 0f
+    var job: Job? = null
+
+    /** The row's slot is at [y] now: it stays where it is drawn. True when the slot moved. */
+    fun placeAt(y: Int): Boolean {
+        val moved = if (slot.isNaN()) 0f else slot - y
+        slot = y.toFloat()
+        // Unobserved: [px] is the layer's, a glide must not place the rows again.
+        if (moved != 0f) Snapshot.withoutReadObservation { px += moved }
+        return moved != 0f
     }
 }
 
@@ -274,6 +354,8 @@ internal fun ReorderSegment(
     Surface(
         shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
         color = color,
+        // Named, or it would be looked up by a colour on its way between two: black for as long as that lasts.
+        contentColor = scheme.onSurface,
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
@@ -282,22 +364,4 @@ internal fun ReorderSegment(
             },
         content = content,
     )
-}
-
-/**
- * Moves a row to its new slot on the spatial spring whenever the list reorders under it (a Column has no item
- * animation of its own). The offset is applied in placement, never in composition.
- */
-private fun Modifier.animatePlacement(): Modifier = composed {
-    val scope = rememberCoroutineScope()
-    var target by remember { mutableStateOf(IntOffset.Zero) }
-    var animatable by remember { mutableStateOf<Animatable<IntOffset, AnimationVector2D>?>(null) }
-    val spec = YoinMotion.defaultSpatialSpec<IntOffset>()
-    this
-        .onPlaced { target = it.positionInParent().round() }
-        .offset {
-            val anim = animatable ?: Animatable(target, IntOffset.VectorConverter).also { animatable = it }
-            if (anim.targetValue != target) scope.launch { anim.animateTo(target, spec) }
-            anim.value - target
-        }
 }
