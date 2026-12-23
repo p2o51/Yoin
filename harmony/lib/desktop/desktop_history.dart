@@ -49,6 +49,9 @@ class DesktopHistory extends NavigatorObserver with ChangeNotifier {
   /// full-screen Library (the Inbox's add sheet, Paste, a song's sheet) must not bring the panel back behind it.
   int get stageDepth => _stack.skip(1).where((route) => route is! PopupRoute).length;
 
+  /// A sheet, dialog or picker is on top of the pages.
+  bool get sheetOnTop => _stack.isNotEmpty && _stack.last is PopupRoute;
+
   /// The top route is a detail page (album, artist, playlist).
   bool get detailOnTop => _stack.isNotEmpty && _stack.last.settings.name == detailRouteName;
 

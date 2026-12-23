@@ -23,6 +23,9 @@ class SpringPlacement extends StatefulWidget {
 class _SpringPlacementState extends State<SpringPlacement> {
   final _rows = <_SpringPlacedState>{};
 
+  /// The frame the order changes in: a row first built now is new to the list, not scrolled into it.
+  bool _reordering = false;
+
   RenderBox? get _box => context.findRenderObject() as RenderBox?;
 
   @override
@@ -31,12 +34,14 @@ class _SpringPlacementState extends State<SpringPlacement> {
     if (old.orderKey == widget.orderKey || (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) return;
     final box = _box;
     if (box == null || !box.hasSize) return;
+    _reordering = true;
     // Still the last frame's layout: where every row is shown now.
     for (final row in _rows) {
       row._capture(box);
     }
     // A row built but out of sight doesn't paint this frame: it must not carry its old place into a later scroll.
     SchedulerBinding.instance.addPostFrameCallback((_) {
+      _reordering = false;
       for (final row in _rows) {
         row._forget();
       }
@@ -60,9 +65,13 @@ class _PlacementScope extends InheritedWidget {
 
 /// One keyed row of the nearest [SpringPlacement]; without one it is just its child.
 class SpringPlaced extends StatefulWidget {
-  const SpringPlaced({required super.key, required this.child});
+  const SpringPlaced({required super.key, required this.child, this.fadeIn = false});
 
   final Widget child;
+
+  /// A row the new order brings fades in where it lands (animateItem's fadeInSpec), under the ones still on their
+  /// way. For lists whose rows have no way in of their own.
+  final bool fadeIn;
 
   @override
   State<SpringPlaced> createState() => _SpringPlacedState();
@@ -71,7 +80,9 @@ class SpringPlaced extends StatefulWidget {
 class _SpringPlacedState extends State<SpringPlaced> with TickerProviderStateMixin {
   late final SpringValue _dx = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial);
   late final SpringValue _dy = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial);
+  late final SpringValue _alpha = SpringValue(vsync: this, initial: 1, spring: YoinSprings.defaultEffects);
   _SpringPlacementState? _scope;
+  bool _placed = false;
 
   @override
   void initState() {
@@ -79,12 +90,18 @@ class _SpringPlacedState extends State<SpringPlaced> with TickerProviderStateMix
     // Eagerly: a lazy field first read in dispose() would build a ticker on a dead element.
     _dx;
     _dy;
+    _alpha;
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scope = context.dependOnInheritedWidgetOfExactType<_PlacementScope>()?.state;
+    if (!_placed && widget.fadeIn && (scope?._reordering ?? false)) {
+      _alpha.snapTo(0);
+      _alpha.animateTo(1);
+    }
+    _placed = true;
     if (identical(scope, _scope)) return;
     _scope?._rows.remove(this);
     _scope = scope?.._rows.add(this);
@@ -112,12 +129,17 @@ class _SpringPlacedState extends State<SpringPlaced> with TickerProviderStateMix
     _scope?._rows.remove(this);
     _dx.dispose();
     _dy.dispose();
+    _alpha.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) =>
-      _PlacedBox(dx: _dx.animation, dy: _dy.animation, onSeed: _seed, child: widget.child);
+  Widget build(BuildContext context) => _PlacedBox(
+    dx: _dx.animation,
+    dy: _dy.animation,
+    onSeed: _seed,
+    child: widget.fadeIn ? FadeTransition(opacity: _alpha.animation, child: widget.child) : widget.child,
+  );
 }
 
 class _PlacedBox extends SingleChildRenderObjectWidget {

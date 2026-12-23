@@ -7,10 +7,12 @@ import '../data/model/model.dart';
 import '../data/search/search_match.dart';
 import '../data/search/search_row_match.dart';
 import '../home/home_ui_state.dart';
+import '../settings/settings_components.dart' show SpringReveal;
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/cover_art.dart';
 import '../ui/component/desktop_context_menu.dart' show ContextMenuOrigin;
+import '../ui/component/song_list_item.dart' show HorizontalSpringReveal, SpringColorBuilder;
 import '../ui/component/spring_placement.dart';
 import 'desktop_strings.dart';
 import 'desktop_title_row.dart';
@@ -188,6 +190,7 @@ class DesktopRail extends StatelessWidget {
               final item = items[i];
               return SpringPlaced(
                 key: ValueKey(item.key),
+                fadeIn: true,
                 child: _RailCover(
                   item: item,
                   open: item.key == openKey,
@@ -283,6 +286,8 @@ class _DesktopLibraryPanelState extends State<DesktopLibraryPanel> {
       });
     } else {
       _query.clear();
+      // The field is still there while it folds away.
+      _field.unfocus();
     }
   }
 
@@ -348,20 +353,26 @@ class _DesktopLibraryPanelState extends State<DesktopLibraryPanel> {
             ],
           ),
         ),
-        if (_searching)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(
-              start: DesktopShellTokens.librarySearchInset,
-              end: DesktopShellTokens.librarySearchInset,
-              top: DesktopShellTokens.gap,
-            ),
-            child: _PanelSearchField(
-              controller: _query,
-              focusNode: _field,
-              hint: strings.librarySearch,
-              onEscape: _closeSearch,
+        // The field unfolds under the header, the chips and rows moving down with it.
+        IgnorePointer(
+          ignoring: !_searching,
+          child: SpringReveal(
+            visible: _searching,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(
+                start: DesktopShellTokens.librarySearchInset,
+                end: DesktopShellTokens.librarySearchInset,
+                top: DesktopShellTokens.gap,
+              ),
+              child: _PanelSearchField(
+                controller: _query,
+                focusNode: _field,
+                hint: strings.librarySearch,
+                onEscape: _closeSearch,
+              ),
             ),
           ),
+        ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsetsDirectional.only(
@@ -414,6 +425,7 @@ class _DesktopLibraryPanelState extends State<DesktopLibraryPanel> {
                           final item = rows[i];
                           return SpringPlaced(
                             key: ValueKey(item.key),
+                            fadeIn: true,
                             child: _RailCover(
                               key: ValueKey(('desktop-library-row', item.key)),
                               item: item,
@@ -508,31 +520,45 @@ class _PanelChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final ink = selected ? colors.onSecondaryContainer : colors.onSurfaceVariant;
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final check = Padding(
+      padding: const EdgeInsetsDirectional.only(end: DesktopShellTokens.libraryChipCheckGap),
+      child: Icon(YoinSymbols.check, size: DesktopShellTokens.libraryChipCheck, color: colors.onSecondaryContainer),
+    );
+    // Without the check, the rest of the wider start padding.
+    const plain = SizedBox(width: DesktopShellTokens.libraryChipPadding - DesktopShellTokens.libraryChipCheckPadding);
     return Semantics(
       selected: selected,
       button: true,
-      child: Material(
-        color: selected ? colors.secondaryContainer : Colors.transparent,
-        shape: StadiumBorder(side: selected ? BorderSide.none : BorderSide(color: colors.outlineVariant)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            height: DesktopShellTokens.libraryChipHeight,
-            padding: EdgeInsetsDirectional.only(
-              start: selected ? DesktopShellTokens.libraryChipCheckPadding : DesktopShellTokens.libraryChipPadding,
-              end: DesktopShellTokens.libraryChipPadding,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (selected) ...[
-                  Icon(YoinSymbols.check, size: DesktopShellTokens.libraryChipCheck, color: ink),
-                  const SizedBox(width: DesktopShellTokens.libraryChipCheckGap),
+      child: SpringColorBuilder(
+        color: selected ? colors.secondaryContainer : colors.secondaryContainer.withValues(alpha: 0),
+        builder: (fill) => Material(
+          color: fill,
+          shape: StadiumBorder(side: BorderSide(color: Color.lerp(colors.outlineVariant, fill, fill.a)!)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Container(
+              height: DesktopShellTokens.libraryChipHeight,
+              padding: const EdgeInsetsDirectional.only(
+                start: DesktopShellTokens.libraryChipCheckPadding,
+                end: DesktopShellTokens.libraryChipPadding,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (reduce) ...[if (selected) check else plain] else ...[
+                    HorizontalSpringReveal(visible: !selected, child: plain),
+                    HorizontalSpringReveal(visible: selected, child: check),
+                  ],
+                  Text(
+                    label,
+                    style: theme.textTheme.labelLarge!.copyWith(
+                      color: Color.lerp(colors.onSurfaceVariant, colors.onSecondaryContainer, fill.a),
+                    ),
+                  ),
                 ],
-                Text(label, style: theme.textTheme.labelLarge!.copyWith(color: ink)),
-              ],
+              ),
             ),
           ),
         ),

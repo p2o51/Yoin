@@ -17,6 +17,8 @@
 /// - The same cover asked for at another size (its cell growing with the
 ///   window) is no change: the image in hand stays, scaled, until the size has
 ///   rested, and the sharper one then takes its place without a reveal.
+/// - A cover shown anew (its page laid out again) at a size not in memory shows
+///   the copy that is ([ArtworkImages.standInFor]) until its own is decoded.
 library;
 
 import 'dart:async';
@@ -104,11 +106,6 @@ class ArtworkSwapLayers {
     bool revealFirstLoad = false,
   }) => !revealFirstLoad && (!hasBase || (reveal == ArtworkReveal.crossfade && synchronous));
 }
-
-/// The cover [url] names, whatever size it is asked for at: Subsonic's `size` and Apple Music's `300x300` left out.
-String artworkCoverOf(String url) => coverCacheKey(url).replaceAll(_urlSize, '');
-
-final _urlSize = RegExp(r'(?<=[?&])size=\d+|(?<=/)\d+x\d+(?=[a-z.-])');
 
 @immutable
 class ArtworkSwapLayer {
@@ -213,6 +210,11 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
   @override
   void initState() {
     super.initState();
+    final standIn = ArtworkImages.standInFor(
+      widget.url,
+      artworkImageProvider(widget.url, cacheWidth: widget.decodeWidth),
+    );
+    if (standIn != null) _push(standIn);
     _push();
   }
 
@@ -260,7 +262,7 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
       if (++_rested >= _restFrames) {
         _resting = false;
         // An image already in memory is there at once: paint it.
-        setState(_push);
+        setState(() => _push());
         return;
       }
       _awaitRest();
@@ -277,9 +279,12 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
     super.dispose();
   }
 
-  void _push() {
+  /// Puts the cover asked for on top, or first a [standIn] for it.
+  void _push([CachedArtworkImage? standIn]) {
     final previousTop = _model.top;
-    final (:layer, :dropped) = _model.push(_keyOf(widget.url, widget.decodeWidth));
+    final (:layer, :dropped) = _model.push(
+      standIn == null ? _keyOf(widget.url, widget.decodeWidth) : _keyOf(standIn.url, standIn.width),
+    );
     for (final l in dropped) {
       _live.remove(l.id)?.dispose();
     }
@@ -317,7 +322,8 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
     live.progress.animation.addListener(() {
       if (live.progress.value >= _revealedAt) _onRevealed(layer.id);
     });
-    final stream = artworkImageProvider(widget.url, cacheWidth: widget.decodeWidth).resolve(ImageConfiguration.empty);
+    final image = standIn ?? artworkImageProvider(widget.url, cacheWidth: widget.decodeWidth);
+    final stream = image.resolve(ImageConfiguration.empty);
     final listener = ImageStreamListener(
       (info, synchronous) => _onImage(layer.id, info, synchronous),
       onError: (error, _) => _onError(layer.id, error),

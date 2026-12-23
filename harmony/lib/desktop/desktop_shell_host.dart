@@ -172,20 +172,23 @@ class DesktopShellControls extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Esc / system back: Focus first, then the panel. True when it took the back.
+  /// Esc / system back: Focus first, then the panel. True when it took the back. A sheet or dialog over the stage is
+  /// newer than the panel beside it: the back is the sheet's.
   bool back() {
     if (_focusOpen) {
       focusOpen = false;
       return true;
     }
-    if (_panelOpen) {
+    if (_panelOpen && !_sheetUp) {
       panelOpen = false;
       return true;
     }
     return false;
   }
 
-  bool get ownsBack => _focusOpen || _panelOpen;
+  bool get ownsBack => _focusOpen || (_panelOpen && !_sheetUp);
+
+  static bool get _sheetUp => DesktopHistory.instance.sheetOnTop;
 }
 
 /// Keeps the Library panel's open state and width in [store] (the Mac's settings `railExpanded` and
@@ -390,6 +393,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
     final navigator = _navigatorContext;
     if (navigator == null) return;
     _controls.focusOpen = false;
+    _closeSheet();
     ref.read(homeEditProvider.notifier).exit();
     openSettings(navigator);
   }
@@ -398,6 +402,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
     final navigator = _navigatorContext;
     if (navigator == null) return;
     _controls.focusOpen = false;
+    _closeSheet();
     if (_history.detailOnTopId == item.key) return;
     openHomeTarget(navigator, ref, item.target);
   }
@@ -429,21 +434,41 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
     );
   }
 
-  void _queue() {
+  /// The sheet or dialog one of the window's own keys (Queue, Devices, Keyboard shortcuts) has up over the stage.
+  String? _sheet;
+
+  /// The keys stay in reach beside the stage's scrim: a key puts its own sheet away again, and takes the place of
+  /// another's. Focus covers the stage, so it leaves first.
+  void _toggleSheet(String key, Future<void> Function(BuildContext navigator) show) {
     final navigator = _navigatorContext;
     if (navigator == null) return;
-    showQueueSheet(navigator, onSkip: ref.read(nowPlayingViewModelProvider.notifier).skipTo);
+    _controls.focusOpen = false;
+    final open = _sheet;
+    _closeSheet();
+    if (open == key) return;
+    _sheet = key;
+    unawaited(
+      show(navigator).whenComplete(() {
+        if (_sheet == key) _sheet = null;
+      }),
+    );
   }
 
-  void _devices() {
-    final navigator = _navigatorContext;
-    if (navigator != null) showDevicesSheet(navigator);
+  void _closeSheet() {
+    if (_sheet == null) return;
+    _sheet = null;
+    // With what was opened from it (a song's sheet over the queue).
+    _navigator?.popUntil((route) => route is! PopupRoute);
   }
 
-  void _shortcuts() {
-    final navigator = _navigatorContext;
-    if (navigator != null) showDesktopShortcuts(navigator);
-  }
+  void _queue() => _toggleSheet(
+    'queue',
+    (navigator) => showQueueSheet(navigator, onSkip: ref.read(nowPlayingViewModelProvider.notifier).skipTo),
+  );
+
+  void _devices() => _toggleSheet('devices', showDevicesSheet);
+
+  void _shortcuts() => _toggleSheet('shortcuts', showDesktopShortcuts);
 
   @override
   Widget build(BuildContext context) {

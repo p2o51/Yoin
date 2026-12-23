@@ -322,4 +322,67 @@ void main() {
     expect(tester.widgetList(_rows()).length, playlists);
     await finishDesktopApp(tester, app);
   });
+
+  testWidgets('should_unfoldTheSearchFieldAndMoveTheRowsWithIt_when_searchToggled', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    await _openPanel(tester);
+    final key = find.byKey(const ValueKey('desktop-library-search'));
+    final chip = find.byKey(const ValueKey(('desktop-library-chip', DesktopPanelFilter.all)));
+    final shut = tester.getTopLeft(chip).dy;
+    await tester.tap(key);
+    final down = [shut];
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      down.add(tester.getTopLeft(chip).dy);
+    }
+    final open = down.last;
+    expect(open, greaterThan(shut + 20));
+    for (var i = 1; i < down.length; i++) {
+      expect(down[i] - down[i - 1], lessThan((open - shut) / 2), reason: 'frame $i');
+    }
+    final field = find.byKey(const ValueKey('desktop-library-search-field'));
+    expect(field, findsOneWidget);
+    // Put away: it folds, and holds the keys no longer.
+    await tester.tap(key);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 32));
+    expect(tester.getTopLeft(chip).dy, inExclusiveRange(shut, open));
+    expect(FocusManager.instance.primaryFocus?.debugLabel, isNot('library panel search'));
+    await desktopFrames(tester, 60);
+    expect(field, findsNothing);
+    expect(tester.getTopLeft(chip).dy, shut);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_growTheChipAndFadeInNewRows_when_filterPicked', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    await _openPanel(tester);
+    Finder chip(DesktopPanelFilter f) => find.byKey(ValueKey(('desktop-library-chip', f)));
+    final all = tester.widgetList(_rows()).length;
+    final plain = tester.getSize(chip(DesktopPanelFilter.playlists)).width;
+    await tester.tap(chip(DesktopPanelFilter.playlists));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 32));
+    final under = tester.getSize(chip(DesktopPanelFilter.playlists)).width;
+    await desktopFrames(tester, 60);
+    final picked = tester.getSize(chip(DesktopPanelFilter.playlists)).width;
+    expect(picked, greaterThan(plain + 10));
+    expect(under, inExclusiveRange(plain, picked));
+    final kept = tester.widgetList(_rows()).map((w) => w.key).toSet();
+    await tester.tap(chip(DesktopPanelFilter.all));
+    await tester.pump();
+    double shown(Key key) => tester
+        .widget<FadeTransition>(find.ancestor(of: find.byKey(key), matching: find.byType(FadeTransition)).first)
+        .opacity
+        .value;
+    for (final row in tester.widgetList(_rows())) {
+      expect(shown(row.key!), kept.contains(row.key) ? 1 : lessThan(0.5), reason: '${row.key}');
+    }
+    await desktopFrames(tester, 60);
+    expect(tester.widgetList(_rows()).length, all);
+    for (final row in tester.widgetList(_rows())) {
+      expect(shown(row.key!), closeTo(1, 0.01));
+    }
+    await finishDesktopApp(tester, app);
+  });
 }
