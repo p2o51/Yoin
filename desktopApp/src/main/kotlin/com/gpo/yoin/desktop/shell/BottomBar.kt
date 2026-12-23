@@ -769,7 +769,7 @@ private fun HoldRing(
     val click by rememberUpdatedState(onClick)
     val release by rememberUpdatedState(onRelease)
     val isRated by rememberUpdatedState(score != null)
-    val label = stringResource(if (score != null) Res.string.bar_score else Res.string.bar_not_rated, ratingLabel(score).orEmpty())
+    val label = stringResource(if (score != null) Res.string.bar_score else Res.string.bar_not_rated, ratingLabel(score).orEmpty()).replace('\n', ' ')
     Box(
         Modifier.testTag(BarTags.RING).size(RateGeometry.RING.dp)
             .semantics { contentDescription = label }

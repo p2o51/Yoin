@@ -96,7 +96,8 @@ class LibraryInboxChip(
 )
 
 /**
- * The Blend chip in Library's row (YOI-137): present only when Labs Blend is enabled.
+ * The Blend chip in Library's row (YOI-137): present only when Labs Blend is enabled. It turns on
+ * [LibraryTab.Blends], a view of the collection as the other chips' are.
  */
 @androidx.compose.runtime.Immutable
 class LibraryBlendChip(
@@ -143,7 +144,7 @@ internal fun LibraryFilterRow(
     blend: LibraryBlendChip? = null,
 ) {
     val chips = remember(tabs) { tabs.filter { it != LibraryTab.All } }
-    // The Inbox and Blend chips are views of their own: the regular view chips read off, the ✕ turns them off.
+    // The Inbox chip is a view of its own: the regular view chips read off, the ✕ turns it off.
     val inboxOn = inbox?.selected == true
     val blendOn = !inboxOn && blend?.selected == true
     val filtered = selectedTab != LibraryTab.All || inboxOn || blendOn
@@ -183,7 +184,6 @@ internal fun LibraryFilterRow(
                     haptics.performTick()
                     onClear()
                     if (inboxOn) inbox?.onSelectedChange?.invoke(false)
-                    if (blendOn) blend?.onSelectedChange?.invoke(false)
                     onTabSelected(LibraryTab.All)
                 },
                 modifier = Modifier.padding(start = horizontalPadding).demoTarget("libraryClearChip")
@@ -202,8 +202,9 @@ internal fun LibraryFilterRow(
             val order = remember(chips, inbox != null, blend != null, onEntry) {
                 val all = buildList {
                     if (inbox != null) add(RowEntryInbox)
-                    if (blend != null) add(RowEntryBlend)
                     chips.forEach { add(it.name) }
+                    // Beside the playlists it is made like (YOI-162).
+                    if (blend != null) add(indexOf(LibraryTab.Playlists.name).takeIf { it >= 0 }?.plus(1) ?: if (inbox != null) 1 else 0, RowEntryBlend)
                 }
                 if (onEntry != null && onEntry in all) listOf(onEntry) + (all - onEntry) else all
             }
@@ -228,7 +229,6 @@ internal fun LibraryFilterRow(
                                 onClick = {
                                     haptics.performTick()
                                     if (!inboxOn && selectedTab != LibraryTab.All) onTabSelected(LibraryTab.All)
-                                    if (!inboxOn && blendOn) blend?.onSelectedChange?.invoke(false)
                                     inbox.onSelectedChange(!inboxOn)
                                 },
                                 onFullClick = {
@@ -254,7 +254,6 @@ internal fun LibraryFilterRow(
                                 selected = blendOn,
                                 onClick = {
                                     haptics.performTick()
-                                    if (!blendOn && selectedTab != LibraryTab.All) onTabSelected(LibraryTab.All)
                                     if (!blendOn && inboxOn) inbox?.onSelectedChange?.invoke(false)
                                     blend.onSelectedChange(!blendOn)
                                 },
@@ -283,7 +282,6 @@ internal fun LibraryFilterRow(
                                 onClick = {
                                     haptics.performTick()
                                     if (inboxOn) inbox?.onSelectedChange?.invoke(false)
-                                    if (blendOn) blend?.onSelectedChange?.invoke(false)
                                     onTabSelected(if (selected) LibraryTab.All else tab)
                                 },
                                 parts = tabParts,

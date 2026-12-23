@@ -18,11 +18,10 @@ import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.data.blend.BlendCoverRef
 import com.gpo.yoin.data.blend.BlendSummary
 import com.gpo.yoin.ui.blend.BlendCoverResolver
-import com.gpo.yoin.ui.blend.BlendListContent
-import com.gpo.yoin.ui.blend.BlendListUiState
 import com.gpo.yoin.ui.library.LibraryBlendChip
 import com.gpo.yoin.ui.library.LibraryBlendSlot
 import com.gpo.yoin.ui.library.LibraryContent
+import com.gpo.yoin.ui.library.LibraryItem
 import com.gpo.yoin.shared.playlist.PlaylistPicks
 import com.gpo.yoin.ui.nowplaying.PickerLikedKind
 import com.gpo.yoin.ui.nowplaying.PlaylistPickerActions
@@ -53,8 +52,8 @@ import java.util.Locale
  *   adb shell am start -n com.gpo.yoin/com.gpo.yoin.debug.LibraryScreenshotActivity --es tab Albums
  * Chips, the ✕ and the sort menu work on the fake data (no network), so the
  * reorder springs can be watched.
- * YOI-146: New playlist (sheet A) adds a fake playlist here (no account is written). "blend" true adds the
- * Blend chip, on, with fake Blends whose New Blend (the same sheet) adds one here too. "picker" true opens a fake 加入播放列表 sheet over Library, whose New
+ * YOI-146: New playlist (sheet A) adds a fake playlist here (no account is written). "blend" true lists
+ * fake Blends as Labs' Blend does (YOI-162): their chip ("tab" Blends opens it), New making either kind. "picker" true opens a fake 加入播放列表 sheet over Library, whose New
  * playlist stages the new playlist with the song, as the real one does (closing it writes nothing):
  *   adb shell am start -n com.gpo.yoin/com.gpo.yoin.debug.LibraryScreenshotActivity --es tab Playlists --ez picker true
  */
@@ -71,26 +70,25 @@ class LibraryScreenshotActivity : ComponentActivity() {
         setContent {
             // 对齐生产环境：QA 台也提供窗口信息，Medium/Wide 分支才可验。
             val windowInfo = rememberYoinWindowInfo()
-            var state by remember { mutableStateOf(initial.sorted()) }
-            var blends by remember { mutableStateOf(fakeBlends()) }
-            var blendOn by remember { mutableStateOf(withBlend) }
+            var state by remember { mutableStateOf(initial.copy(blends = if (withBlend) fakeBlends() else null).sorted()) }
             var picker by remember { mutableStateOf(if (withPicker) fakePicker() else null) }
             val blendResolver = remember { BlendCoverResolver { _, ref, _ -> (ref as? CoverRef.Url)?.url } }
             val blendSlot = if (!withBlend) {
                 null
             } else {
-                LibraryBlendSlot(LibraryBlendChip(selected = blendOn, onSelectedChange = { blendOn = it })) { modifier ->
-                    BlendListContent(
-                        state = BlendListUiState.Ready(blends),
-                        coverResolver = blendResolver,
-                        nowMs = System.currentTimeMillis(),
-                        onBlendClick = {},
-                        onCreateBlend = { title -> blends = listOf(fakeBlend("new-${blends.size}", title, 0)) + blends },
-                        onRenameBlend = { _, _ -> },
-                        onDeleteBlend = { _, _ -> },
-                        modifier = modifier,
-                    )
-                }
+                LibraryBlendSlot(
+                    chip = LibraryBlendChip(
+                        selected = state.selectedTab == LibraryTab.Blends,
+                        onSelectedChange = { on ->
+                            state = state.copy(selectedTab = if (on) LibraryTab.Blends else LibraryTab.All)
+                        },
+                    ),
+                    covers = blendResolver,
+                    onCreate = { title ->
+                        val held = state.blends.orEmpty()
+                        state = state.copy(blends = listOf(fakeBlend("new-${held.size}", title, 0)) + held).sorted()
+                    },
+                )
             }
             CompositionLocalProvider(LocalYoinWindowInfo provides windowInfo) {
                 YoinTheme {
@@ -174,11 +172,15 @@ class LibraryScreenshotActivity : ComponentActivity() {
         val artists = artists.orEmpty()
         val albums = albums.orEmpty()
         val playlists = playlists.orEmpty()
+        val blendItems = blends?.map { LibraryItem.BlendItem(it) }.orEmpty()
         return copy(
             artists = sorter.artists(artists, sortOf(LibraryTab.Artists)),
             albums = sorter.albums(albums, sortOf(LibraryTab.Albums)),
             playlists = sorter.playlists(playlists, sortOf(LibraryTab.Playlists)),
-            allItems = sorter.all(artists, albums, playlists, sortOf(LibraryTab.All))
+            playlistItems = sorter.playlistItems(playlists, blendItems, sortOf(LibraryTab.Playlists)),
+            blends = blends?.let { sorter.blends(blendItems, sortOf(LibraryTab.Blends)) }
+                ?.mapNotNull { (it as? LibraryItem.BlendItem)?.blend },
+            allItems = sorter.all(artists, albums, playlists, sortOf(LibraryTab.All), blendItems)
         )
     }
 

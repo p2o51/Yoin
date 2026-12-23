@@ -175,6 +175,7 @@ private fun CoverMenuSheet(songId: String, menu: CoverMenuState, host: TrackMenu
         onDismissRequest = { menu.open = false },
         host = host,
         nowPlaying = true,
+        playing = LocalPlayingFormat.current,
         playerSection = {
             TrackMenuGroup(count = if (showSingRow) 2 else 1) { index, shape ->
                 if (sing != null && showSingRow && index == 0) {

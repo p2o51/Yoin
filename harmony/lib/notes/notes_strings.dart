@@ -31,7 +31,7 @@ class NotesStrings {
   String backlinksCount(int n) => zh ? '$n 处' : (n == 1 ? '$n place' : '$n places'); // notes_backlinks_count
   String get backlinkKindNote => zh ? '笔记' : 'Note'; // notes_backlink_kind_note
   String get backlinkKindAlbumNote => zh ? '专辑笔记' : 'Album note'; // notes_backlink_kind_album_note
-  String get backlinkKindReview => zh ? '乐评' : 'Review'; // notes_backlink_kind_review
+  String get backlinkKindReview => zh ? '评论' : 'Review'; // notes_backlink_kind_review
 
   /// notes_backlink_cd: "%1$s, %2$s: %3$s" (the source's name, its meta line, the snippet).
   String backlinkCd(String name, String meta, String snippet) => zh ? '$name，$meta：$snippet' : '$name, $meta: $snippet';

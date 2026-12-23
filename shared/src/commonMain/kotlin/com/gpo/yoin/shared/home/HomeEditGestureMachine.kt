@@ -13,6 +13,7 @@ import com.gpo.yoin.shared.home.HomeEditGestureAction.ExitBlank
 import com.gpo.yoin.shared.home.HomeEditGestureAction.LatchPlate
 import com.gpo.yoin.shared.home.HomeEditGestureAction.Lift
 import com.gpo.yoin.shared.home.HomeEditGestureAction.LongPressHaptic
+import com.gpo.yoin.shared.home.HomeEditGestureAction.OpenCardMenu
 import com.gpo.yoin.shared.home.HomeEditGestureAction.OpenPlaceholders
 import com.gpo.yoin.shared.home.HomeEditGestureAction.PinchBy
 import com.gpo.yoin.shared.home.HomeEditGestureAction.PinchEnd
@@ -45,7 +46,8 @@ import kotlin.math.sqrt
 // and Size: fed one finger's events (pointer-event uptimes, ms) and its timers, it answers with actions the
 // platform applies in order. Body hold = max(150ms, T/2); a press that stops a fling never lifts; moves
 // stamped before a timer that arrive late undo the lift; a second finger before any lift starts a pinch; a
-// mouse's secondary click enters edit mode. [HomeEditGestureTimeline] runs the timers on the events' own
+// mouse's secondary click enters edit mode, or opens the menu of the card under it ([HomeEditHit.Card], as a
+// long press there does). [HomeEditGestureTimeline] runs the timers on the events' own
 // clock. Android's pointer modifier, iOS's touch recognizer and HarmonyOS's recognizer all drive it; the
 // golden timelines are shared/src/commonTest/resources/golden/home-edit-gestures.json.
 
@@ -90,6 +92,12 @@ sealed interface HomeEditHit {
     /** Inside [section]'s band. [local] is in block-content px; [size] is the block content's. */
     data class Block(val section: HomeSection, val local: HomePoint, val size: HomeSize = HomeSize.Zero) : HomeEditHit
 
+    /**
+     * A card of [section] with a menu of its own, outside edit mode: a long press opens the menu instead of
+     * entering edit mode. [local] as for [Block].
+     */
+    data class Card(val section: HomeSection, val local: HomePoint) : HomeEditHit
+
     /** Off every block. [nearest] is the closest visible section, the entry ripple's origin. */
     data class Blank(val nearest: HomeSection?) : HomeEditHit
 }
@@ -131,7 +139,7 @@ enum class HomeEditTimer {
     /** T/2: the press charge starts (blocks only). */
     HalfT,
 
-    /** T: enter edit mode. */
+    /** T: enter edit mode, or open the pressed card's menu. */
     LongPress,
 
     /** Edit mode, max(150ms, T/2) on a block body: lift. */
@@ -202,6 +210,9 @@ sealed interface HomeEditGestureAction {
 
     data class Enter(val origin: HomeSection?, val lifted: Boolean) : HomeEditGestureAction
 
+    /** The menu of the card at [local] in [section]. */
+    data class OpenCardMenu(val section: HomeSection, val local: HomePoint) : HomeEditGestureAction
+
     /** The entry plate's start, from the charge read before it is released. */
     data class LatchPlate(val section: HomeSection, val local: HomePoint, val size: HomeSize) : HomeEditGestureAction
 
@@ -268,6 +279,9 @@ class HomeEditGestureMachine(private val longPressMs: Long, private val slopPx: 
 
     // The finger belongs to an edit session: its up restarts the idle window and opens placeholders.
     private var editGesture = false
+
+    // The press is on a card with its own menu (normal mode only): the threshold opens it.
+    private var card = false
     private var charging = false
     private var flingStop = false
     private var blankHeld = false
@@ -319,6 +333,10 @@ class HomeEditGestureMachine(private val longPressMs: Long, private val slopPx: 
         when (hit) {
             is HomeEditHit.Block -> target(hit.section, hit.local, hit.size)
             is HomeEditHit.Handle -> target(hit.section, hit.local, hit.size)
+            is HomeEditHit.Card -> {
+                target(hit.section, hit.local, HomeSize.Zero)
+                card = true
+            }
             is HomeEditHit.Blank -> nearest = hit.nearest
             HomeEditHit.Excluded -> Unit
         }
@@ -353,13 +371,19 @@ class HomeEditGestureMachine(private val longPressMs: Long, private val slopPx: 
         if (event.hit == HomeEditHit.Excluded) return emptyList()
         // A press that stops a fling is the scroll's, not a long press: left to the page untouched.
         if (event.flingInProgress && !event.secondaryClick) return emptyList()
+        val section = section
+        if (event.secondaryClick && card && section != null) {
+            state = Done
+            return listOf(OpenCardMenu(section, local), ConsumeRest)
+        }
         if (event.secondaryClick) {
             editGesture = true
             state = Done
             return listOf(Enter(section ?: nearest, lifted = false), ConsumeRest, PointerDown(true))
         }
         state = Pressing
-        if (section != null) timers += HomeEditTimerAt(HomeEditTimer.HalfT, event.t + longPressMs / 2)
+        // The charge announces edit mode, so a card with a menu has none.
+        if (section != null && !card) timers += HomeEditTimerAt(HomeEditTimer.HalfT, event.t + longPressMs / 2)
         timers += HomeEditTimerAt(HomeEditTimer.LongPress, event.t + longPressMs)
         return emptyList()
     }
@@ -472,6 +496,10 @@ class HomeEditGestureMachine(private val longPressMs: Long, private val slopPx: 
     private fun threshold(section: HomeSection?): List<HomeEditGestureAction> {
         timers.clear()
         charging = false
+        if (card && section != null) {
+            state = Done
+            return listOf(LongPressHaptic, OpenCardMenu(section, local), ConsumeRest)
+        }
         editGesture = true
         if (section == null) {
             state = Done
@@ -537,6 +565,7 @@ class HomeEditGestureMachine(private val longPressMs: Long, private val slopPx: 
         size = HomeSize.Zero
         nearest = null
         editGesture = false
+        card = false
         charging = false
         flingStop = false
         blankHeld = false

@@ -1,7 +1,10 @@
 package com.gpo.yoin.data.lyrics
 
+import com.gpo.yoin.data.source.TrackNames
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -444,6 +447,71 @@ class LyricCandidateMatcherTest {
             1,
             matcher.pick(candidates, title = "I Knew You Were Trouble", artist = "テイラー・スウィフト", durationMs = 219_000),
         )
+    }
+
+    // ── bestFirst ────────────────────────────────────────────────────────────
+
+    @Test
+    fun should_orderByTitleAndArtistThenTitle_when_rankingTypedText() {
+        val rows = listOf(
+            c("Yellow Submarine", "The Beatles"),
+            c("Yellow", "Someone Else"),
+            c("Yellow (Live)", "Coldplay"),
+            c("Yellow", "Coldplay"),
+            c("Yellow", "Another One"),
+        )
+        val expected = listOf(rows[3], rows[2], rows[1], rows[4], rows[0])
+
+        for (typed in listOf("Yellow Coldplay", "coldplay  yellow")) {
+            assertEquals(typed, expected, matcher.bestFirstForText(rows, typed) { it })
+        }
+        assertEquals(expected, matcher.bestFirst(rows, listOf(TrackNames("Yellow", "Coldplay")), null) { it })
+    }
+
+    @Test
+    fun should_keepTheGivenOrder_when_nothingFitsBetter() {
+        val rows = listOf(c("Up", "A"), c("Upside Down", "B"), c("Down", "C"))
+
+        assertEquals(rows, matcher.bestFirstForText(rows, "Something Else Entirely") { it })
+        assertEquals(rows, matcher.bestFirstForText(rows, "…") { it })
+    }
+
+    @Test
+    fun should_leadWithTheRightLengthThenTheShownName_when_severalNamesMatch() {
+        val names = listOf(TrackNames("车站", "竹内玛莉亚"), TrackNames("駅", "竹内まりや"))
+        val rows = listOf(
+            c("车站", "李翊君", seconds = 288),
+            c("駅", "竹内まりや", seconds = 350),
+            c("駅", "竹内まりや", seconds = 290),
+            c("駅 (Live)", "竹内まりや", seconds = 289),
+            c("车站", "竹内玛莉亚", seconds = 290),
+            c("车票", "竹内玛莉亚", seconds = 290),
+        )
+
+        assertEquals(
+            listOf(rows[4], rows[2], rows[3], rows[1], rows[0], rows[5]),
+            matcher.bestFirst(rows, names, durationMs = 290_000) { it },
+        )
+    }
+
+    /** Real rows (NetEase, QQ): Teresa Teng sang both, and her Japanese song is filed under her Chinese name. */
+    @Test
+    fun should_leadWithTheShownSong_when_anotherNameIsTheSingersOtherLanguageVersion() {
+        val names = listOf(TrackNames("時の流れに身をまかせ", "テレサ・テン"), TrackNames("我只在乎你", "邓丽君"))
+        val rows = listOf(c("我只在乎你", "邓丽君"), c("時の流れに身をまかせ", "邓丽君"), c("時の流れに身をまかせ", "某翻唱"))
+
+        assertEquals(listOf(rows[1], rows[0], rows[2]), matcher.bestFirst(rows, names, durationMs = null) { it })
+    }
+
+    @Test
+    fun should_beExactOnlyForTheOriginalTitleByTheArtist() {
+        fun exact(candidate: LyricCandidateMatcher.Candidate) = matcher.isExact(candidate, "Yellow", "Coldplay")
+
+        assertTrue(exact(c("Yellow", "Coldplay")))
+        assertTrue(exact(c("Yellow (2020 Remaster)", "Coldplay")))
+        assertFalse(exact(c("Yellow (Live)", "Coldplay")))
+        assertFalse(exact(c("Yellow", "Someone Else")))
+        assertFalse(exact(c("Yellow", "酷玩乐队")))
     }
 
     private fun c(title: String, vararg artists: String, album: String? = null) =

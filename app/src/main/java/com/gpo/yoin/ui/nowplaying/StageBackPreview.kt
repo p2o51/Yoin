@@ -9,10 +9,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.util.VelocityTracker1D
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.navigation.back.BackMotionTokens
+import com.gpo.yoin.ui.theme.YoinMotion
+import kotlinx.coroutines.flow.Flow
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -41,6 +49,39 @@ class StageBackPreview {
      */
     internal val collapseArrow = Animatable(0f)
 
+    /** The finger's speed (preview / s) when it let go, either way; 0 once it has rested. */
+    internal var releaseSpeed = 0f
+        private set
+
+    /**
+     * Follows one back gesture: the pose snaps to every event (AOSP: no chase), going on from where it is when it
+     * was caught on its way home. False: no progress came (3-button and TalkBack back). [onPose] gets the eased
+     * progress.
+     */
+    internal suspend fun follow(events: Flow<BackEventCompat>, uptimeMs: () -> Long, onPose: suspend (Float) -> Unit = {}): Boolean {
+        val from = progress.value.coerceIn(0f, 1f)
+        val speed = VelocityTracker1D(isDataDifferential = false)
+        var startY = Float.NaN
+        var last = 0L
+        releaseSpeed = 0f
+        try {
+            events.collect { event ->
+                if (startY.isNaN()) startY = event.touchY
+                swipeEdge = event.swipeEdge
+                touchYDelta = event.touchY - startY
+                val eased = YoinMotion.backGestureEasing.transform(event.progress)
+                val pose = from + (1f - from) * eased
+                last = uptimeMs()
+                speed.addDataPoint(last, pose)
+                progress.snapTo(pose)
+                onPose(eased)
+            }
+        } finally {
+            if (uptimeMs() - last <= FingerRestMs) releaseSpeed = focusBackReleaseVelocity(speed.calculateVelocity())
+        }
+        return !startY.isNaN()
+    }
+
     companion object {
         /** No preview (previews, the layouts that never take one). */
         val Rest = StageBackPreview()
@@ -53,8 +94,10 @@ class StageBackPreview {
  * every onGloballyPositioned below it. Drawn, the layout never moves: each frame re-records only the outer layer
  * (a transform and the inner layer), and the inner layer keeps the content's display list. Hit testing stays
  * unmoved for the small preview, which no finger can reach mid-gesture.
+ *
+ * [corner]: a full-bleed stage (Focus's ink) is a card while it shrinks, its corners growing to this.
  */
-internal fun Modifier.backPreviewTransform(preview: StageBackPreview): Modifier = this
+internal fun Modifier.backPreviewTransform(preview: StageBackPreview, corner: () -> Dp = { 0.dp }): Modifier = this
     .graphicsLayer()
     .drawWithContent {
         val p = preview.progress.value
@@ -83,12 +126,25 @@ internal fun Modifier.backPreviewTransform(preview: StageBackPreview): Modifier 
         } else {
             0f
         }
+        val radius = corner().toPx() * p.coerceAtMost(1f)
         withTransform({
             translate(dx, dy)
             scale(scale, scale, pivot = Offset(size.width / 2f, size.height / 2f))
+            if (radius > 0f) clipPath(Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(radius))) })
         }) { this@drawWithContent.drawContent() }
     }
     .graphicsLayer()
+
+/**
+ * The speed (preview / s) a released back gesture hands to the spring that takes the preview home: the finger's,
+ * short of throwing the card far past the preview's own depth.
+ */
+internal fun focusBackReleaseVelocity(finger: Float): Float = if (finger.isFinite()) finger.coerceIn(-MaxReleaseSpeed, MaxReleaseSpeed) else 0f
+
+private const val MaxReleaseSpeed = 10f
+
+/** No back event for this long: the finger is resting, and the release starts from standstill. */
+private const val FingerRestMs = 60L
 
 /**
  * The share of the arrow's left → down turn a back preview shows (YOI-62): the owner's 20% rule — the finger (or

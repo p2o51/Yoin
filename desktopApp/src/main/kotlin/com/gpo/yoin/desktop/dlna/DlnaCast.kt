@@ -5,6 +5,7 @@ import com.gpo.yoin.desktop.player.DesktopPlayer
 import com.gpo.yoin.shared.dlna.DlnaCommandException
 import com.gpo.yoin.shared.dlna.DlnaDevice
 import com.gpo.yoin.shared.dlna.DlnaGroupException
+import com.gpo.yoin.shared.dlna.DlnaLan
 import com.gpo.yoin.shared.dlna.DlnaSsdp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -65,12 +66,17 @@ class DlnaCast(
      * (a process macOS hasn't granted Local Network access can still reach loopback).
      */
     private val discovery: suspend () -> List<DlnaDevice> = {
-        val loopback = if (System.getProperty("yoin.dev.dlnaLoopback") == "1") {
+        val onLoopback = System.getProperty("yoin.dev.dlnaLoopback") == "1"
+        val loopback = if (onLoopback) {
             listOfNotNull(java.net.NetworkInterface.getByInetAddress(java.net.InetAddress.getLoopbackAddress()))
         } else {
             emptyList()
         }
-        DlnaSsdp.describeAll(DlnaSsdp.search(interfaces = DlnaSsdp.lanInterfaces() + loopback), client::describe)
+        val locations = DlnaSsdp.search(
+            interfaces = DlnaSsdp.lanInterfaces() + loopback,
+            accepts = { DlnaLan.isLanAddress(it) || (onLoopback && it.isLoopbackAddress) },
+        )
+        DlnaSsdp.describeAll(locations, client::describe)
     },
     /** Resolves a Sonos member to its group's coordinator (a plain renderer is itself). */
     private val resolve: suspend (DlnaDevice) -> DlnaDevice = client::resolveCoordinator,

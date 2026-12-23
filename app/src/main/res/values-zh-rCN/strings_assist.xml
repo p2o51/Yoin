@@ -30,6 +30,8 @@
     <string name="assist_lyrics_translation_body">在歌词页轻点「翻译」，由 %1$s 译成%2$s</string>
     <string name="assist_lyrics_find_title">找歌词</string>
     <string name="assist_lyrics_find_body">歌名对不上时，%1$s 会查原版发行名来找歌词</string>
+    <string name="assist_lyrics_source_order">歌词源顺序</string>
+    <string name="assist_lyrics_source_position">第 %1$d 个，共 %2$d 个</string>
     <string name="assist_about_info_title">歌曲与专辑「关于」</string>
     <string name="assist_about_info_body">由 %1$s 整理歌曲与专辑背景</string>
     <string name="assist_about_ask_body">随时询问正在播放的这首歌</string>

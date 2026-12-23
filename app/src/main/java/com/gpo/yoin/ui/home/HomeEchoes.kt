@@ -85,6 +85,7 @@ import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.shared.home.homeGridCoverDp
 import com.gpo.yoin.ui.home.edit.LocalHomeEditCardScope
 import com.gpo.yoin.ui.home.edit.homeEditCard
+import com.gpo.yoin.ui.home.edit.homeEditCardFace
 import com.gpo.yoin.ui.home.edit.homeEditInteractive
 import com.gpo.yoin.ui.home.edit.homeEditShelfClip
 import com.gpo.yoin.ui.memories.MemoryScoreKind
@@ -139,6 +140,8 @@ internal data class EchoTileModel(
     val song: Boolean,
     val score: Float?,
     val scoreKind: ScoreEmblemKind,
+    /** Its long press's menu; null when it is another account's. */
+    val menu: HomeCardMenu? = null,
 )
 
 @Composable
@@ -179,7 +182,7 @@ internal fun EchoesSection(
         )
         EchoesHomeMode.Row -> {
             val day = requireNotNull(echoes)
-            val tiles = remember(day) { day.copy.row.map { it.tile(day.coverUrls[it.key]) } }
+            val tiles = remember(day) { day.copy.row.map { it.tile(day.coverUrls[it.key], day.activeProfileId) } }
             val byKey = remember(day) { day.copy.row.associateBy { it.key } }
             Column(modifier = modifier) {
                 EchoesTitleRow(title = title, date = date)
@@ -269,7 +272,7 @@ private fun EchoesCardsLayout(
             } else {
                 Spacer(Modifier.height(HomeGridTokens.Gap))
             }
-            val tiles = remember(echoes) { row.map { it.tile(echoes.coverUrls[it.key]) } }
+            val tiles = remember(echoes) { row.map { it.tile(echoes.coverUrls[it.key], echoes.activeProfileId) } }
             val byKey = remember(echoes) { row.associateBy { it.key } }
             EchoesRow(
                 tiles = tiles,
@@ -433,6 +436,8 @@ private fun EchoesPager(
                     extractBackdropColors = extractBackdropColors,
                     onClick = { onCardClick(card) },
                     modifier = Modifier
+                        // The pager wiggles as one card; each page has its own menu.
+                        .homeEditCard(0, card.cardMenu(echoes.activeProfileId, echoes.coverUrls[card.key]), wiggles = false)
                         .fillMaxWidth()
                         .then(if (form == EchoCardForm.Compact) Modifier.height(HomeGridTokens.Unit) else Modifier),
                 )
@@ -492,7 +497,7 @@ private fun EchoBigCard(
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
     ) {
-        val clickable = Modifier.noRippleClickable(
+        val clickable = Modifier.homeEditCardFace().noRippleClickable(
             interactionSource = interaction,
             enabled = homeEditInteractive(),
             onClick = onClick,
@@ -750,7 +755,7 @@ private fun EchoesRow(
                     size = size,
                     extractBackdropColors = extractBackdropColors,
                     onClick = { click(tile) },
-                    modifier = Modifier.homeEditCard(firstIndex + index),
+                    modifier = Modifier.homeEditCard(firstIndex + index, tile.menu),
                 )
             }
         }
@@ -893,7 +898,7 @@ private fun EchoBandLabel(text: String, shape: Color, stickerRoom: Dp, modifier:
 
 // ── Tiles from echoes and from Rediscover's picks ─────────────────────────
 
-private fun EchoCard.tile(coverUrl: String?): EchoTileModel = EchoTileModel(
+private fun EchoCard.tile(coverUrl: String?, activeProfileId: String?): EchoTileModel = EchoTileModel(
     key = key,
     title = title,
     subtitle = subtitle,
@@ -902,6 +907,7 @@ private fun EchoCard.tile(coverUrl: String?): EchoTileModel = EchoTileModel(
     song = song,
     score = score,
     scoreKind = ScoreEmblemKind.Album,
+    menu = cardMenu(activeProfileId, coverUrl),
 )
 
 /**
@@ -922,4 +928,5 @@ internal fun HomeRediscoverItem.echoTile(nowMillis: Long, resources: android.con
         song = song != null,
         score = score,
         scoreKind = if (scoreKind == MemoryScoreKind.AVERAGE_TRACK_RATING) ScoreEmblemKind.Average else ScoreEmblemKind.Album,
+        menu = cardMenu(),
     )

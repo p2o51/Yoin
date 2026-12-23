@@ -157,6 +157,9 @@ class NowPlayingTransportSignal {
     internal var scrubMark by mutableStateOf<ScrubMark?>(null)
     private var scrubReleasedAtMs = 0L
 
+    /** The release's seek has landed: the live time shows from here on, also once the song has played past it. */
+    private var scrubLanded = false
+
     internal fun scrubPreview(ms: Long?) {
         // The bar clears its own preview 650 ms after a release; a seek still landing (a slow Spotify App Remote)
         // keeps its hold rather than flashing back to the old time (Codex review on #556). A cancel (the ×) comes
@@ -166,18 +169,24 @@ class NowPlayingTransportSignal {
         scrubReleasedAtMs = 0L
     }
 
+    /** The finger is on the bar right now (not the hold after its release). */
+    internal val scrubbing: Boolean get() = scrubPreviewMs != null && scrubReleasedAtMs == 0L
+
     internal fun scrubReleased(ms: Long) {
         scrubPreviewMs = ms
         scrubReleasedAtMs = SystemClock.uptimeMillis()
+        scrubLanded = false
     }
 
     /** What Now Playing shows as the song's time: the drag's while one runs or its seek is landing, else [liveMs]. */
     internal fun shownPositionMs(liveMs: Long): Long {
         val preview = scrubPreviewMs ?: return liveMs
         if (scrubReleasedAtMs == 0L) return preview
-        val landed = kotlin.math.abs(liveMs - preview) < ScrubLandedMs ||
-            SystemClock.uptimeMillis() - scrubReleasedAtMs > ScrubHoldMaxMs
-        return if (landed) liveMs else preview
+        if (!scrubLanded) {
+            scrubLanded = kotlin.math.abs(liveMs - preview) < ScrubLandedMs ||
+                SystemClock.uptimeMillis() - scrubReleasedAtMs > ScrubHoldMaxMs
+        }
+        return if (scrubLanded) liveMs else preview
     }
 
     /** Something is being fetched for the lyrics (a translation): the slow sweep runs. */

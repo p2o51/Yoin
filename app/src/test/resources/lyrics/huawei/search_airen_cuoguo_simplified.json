@@ -1,0 +1,56 @@
+{
+  "result": {
+    "resultCode": "000000",
+    "resultMessage": "Success!"
+  },
+  "songSimpleInfos": [
+    {
+      "contentID": "21211778",
+      "contentName": "爱人错过",
+      "artistName": "告五人",
+      "albumName": "我肯定在几百年前就说过爱你",
+      "lyricAddress": "https://music-pics-drcn.dbankcdn.cn/8b6b766d60613c257e190f14c3bc7fcc/fccc85b2037b9d71f82f28a3a433384d/3925ad6a-7c7e-4d45-9d3d-5cda1bbb243f.lrc",
+      "contentExInfo": "{\"lyrics\": \"{\\\"lineByLineLyric\\\": \\\"https://music-pics-drcn.dbankcdn.cn/8b6b766d60613c257e190f14c3bc7fcc/fccc85b2037b9d71f82f28a3a433384d/3925ad6a-7c7e-4d45-9d3d-5cda1bbb243f.lrc\\\", \\\"lineByLineLyric_subType\\\": \\\"scrolling\\\"}\"}"
+    },
+    {
+      "contentID": "99763165",
+      "contentName": "爱人错过(cover: 告五人)",
+      "artistName": "冉曦Chloe",
+      "albumName": "冉曦Chloe翻唱集",
+      "lyricAddress": "https://lyric.tingmall.com/lyric/99/763/99763165-LRC-LRC.lrc?t=1766907792000",
+      "contentExInfo": "{\"lyrics\": \"{\\\"lineByLineLyric\\\": \\\"https://lyric.tingmall.com/lyric/99/763/99763165-LRC-LRC.lrc?t=1766907792000\\\", \\\"lineByLineLyric_subType\\\": \\\"scrolling\\\"}\"}"
+    },
+    {
+      "contentID": "99385248",
+      "contentName": "爱人错过(翻奏: 告五人)(Live)",
+      "artistName": "漫鱼好困",
+      "albumName": "思绪万千",
+      "lyricAddress": "https://lyric.tingmall.com/lyric/99/385/99385248-LRC-LRC.lrc?t=1765763245000",
+      "contentExInfo": "{\"lyrics\": \"{\\\"lineByLineLyric\\\": \\\"https://lyric.tingmall.com/lyric/99/385/99385248-LRC-LRC.lrc?t=1765763245000\\\", \\\"lineByLineLyric_subType\\\": \\\"abs\\\"}\"}"
+    },
+    {
+      "contentID": "98102537",
+      "contentName": "爱人错过",
+      "artistName": "钰汐音",
+      "albumName": "爱人错过",
+      "lyricAddress": "https://lyric.tingmall.com/lyric/98/102/98102537-LRC-LRC.lrc?t=1760336373000",
+      "contentExInfo": "{\"lyrics\": \"{\\\"lineByLineLyric\\\": \\\"https://lyric.tingmall.com/lyric/98/102/98102537-LRC-LRC.lrc?t=1760336373000\\\", \\\"lineByLineLyric_subType\\\": \\\"scrolling\\\"}\"}"
+    },
+    {
+      "contentID": "36753932",
+      "contentName": "爱人错过",
+      "artistName": "无孟子",
+      "albumName": "爱人错过",
+      "lyricAddress": "https://music-pics-drcn.dbankcdn.cn/79ef656084233c0f7f408c5eb5ce4823/fccc85b2037b9d71f82f28a3a433384d/77338946-f59a-4897-a3d2-792bfa2a1e6e.lrc",
+      "contentExInfo": "{\"lyrics\": \"{\\\"lineByLineLyric\\\": \\\"https://music-pics-drcn.dbankcdn.cn/79ef656084233c0f7f408c5eb5ce4823/fccc85b2037b9d71f82f28a3a433384d/77338946-f59a-4897-a3d2-792bfa2a1e6e.lrc\\\", \\\"lineByLineLyric_subType\\\": \\\"scrolling\\\"}\"}"
+    },
+    {
+      "contentID": "NbrB2BX4f4u5pYfN3",
+      "contentName": "爱人错过(Remix)",
+      "artistName": "木.易",
+      "albumName": "",
+      "lyricAddress": "https://music-pics-drcn.dbankcdn.cn/4dc39d1e23d0a6c3ec366c906757b596/fccc85b2037b9d71f82f28a3a433384d/52d131a9-87ac-4b91-b97a-a3b1d124c7ea.lrc",
+      "contentExInfo": "{\"lyrics\": \"{\\\"lineByLineLyric\\\": \\\"https://music-pics-drcn.dbankcdn.cn/4dc39d1e23d0a6c3ec366c906757b596/fccc85b2037b9d71f82f28a3a433384d/52d131a9-87ac-4b91-b97a-a3b1d124c7ea.lrc\\\", \\\"lineByLineLyric_subType\\\": \\\"scrolling\\\"}\"}"
+    }
+  ]
+}

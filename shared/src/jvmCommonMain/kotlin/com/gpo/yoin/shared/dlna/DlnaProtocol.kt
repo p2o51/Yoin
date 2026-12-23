@@ -1,6 +1,6 @@
 /*
  * DLNA / UPnP AV for the two JVMs (Android's DlnaManager, the desktop's DlnaCast): device descriptions, SOAP
- * envelopes and replies, DIDL-Lite and UPnP times. Moved unchanged from Android's player/dlna/DlnaProtocol.kt.
+ * envelopes and replies, DIDL-Lite and UPnP times. Moved from Android's player/dlna/DlnaProtocol.kt.
  */
 package com.gpo.yoin.shared.dlna
 
@@ -65,9 +65,14 @@ object DlnaProtocol {
         }
     }
 
+    /**
+     * The renderers a description read from [location] lists. Their control URLs stay on [location]'s host (any
+     * port): a URLBase on another host is ignored, as if it were missing, and a service on another host is left out.
+     */
     fun devices(xml: String, location: URI): List<DlnaDevice> {
         val root = parse(xml)
-        val base = root.childText("URLBase").takeIf(String::isNotBlank)?.let(::httpUri) ?: location
+        val base = root.childText("URLBase").takeIf(String::isNotBlank)?.let(::httpUri)
+            ?.takeIf { DlnaLan.sameHost(it, location) } ?: location
         val rootDevice = root.child("device")
         val sonosRoomName = rootDevice?.takeIf {
             it.childText("manufacturer").contains("Sonos", true)
@@ -75,16 +80,15 @@ object DlnaProtocol {
         val topology = root.descendants("service").firstOrNull {
             it.childText("serviceType").startsWith("urn:schemas-upnp-org:service:ZoneGroupTopology:")
         }?.let { service ->
-            runCatching { base.resolve(service.childText("controlURL")) }.getOrNull()
-                ?.let { httpUri(it.toString()) }?.let { DlnaService(service.childText("serviceType"), it) }
+            controlUrl(base, service.childText("controlURL"), location)
+                ?.let { DlnaService(service.childText("serviceType"), it) }
         }
         return root.descendants("device").mapNotNull { device ->
             val services = device.child("serviceList")?.children("service").orEmpty().mapNotNull { service ->
                 val type = service.childText("serviceType")
                 val path = service.childText("controlURL")
                 if (type.isBlank() || path.isBlank()) return@mapNotNull null
-                val control = runCatching { base.resolve(path) }.getOrNull()?.let { httpUri(it.toString()) }
-                    ?: return@mapNotNull null
+                val control = controlUrl(base, path, location) ?: return@mapNotNull null
                 DlnaService(type, control)
             }
             // Sonos ZonePlayer devices also publish AVTransport without a MediaRenderer device type.
@@ -105,7 +109,14 @@ object DlnaProtocol {
         }.distinctBy(DlnaDevice::id)
     }
 
-    /** Sonos groups accept AVTransport commands at their coordinator; never regroup a household. */
+    private fun controlUrl(base: URI, path: String, location: URI): URI? =
+        runCatching { base.resolve(path) }.getOrNull()?.let { httpUri(it.toString()) }
+            ?.takeIf { DlnaLan.sameHost(it, location) }
+
+    /**
+     * Sonos groups accept AVTransport commands at their coordinator; never regroup a household. The coordinator is
+     * another speaker, so its host differs from the one asked, but it is on the LAN like any renderer.
+     */
     fun coordinatorLocation(xml: String, rendererId: String): URI? {
         val uuid = rendererId.removePrefix("uuid:").removeSuffix("_MR")
         val groups = parse(xml).descendants("ZoneGroup")
@@ -115,7 +126,9 @@ object DlnaProtocol {
         val coordinator = group.getAttribute("Coordinator").takeIf(String::isNotBlank) ?: throw DlnaGroupException()
         if (coordinator == uuid) return null
         return group.descendants("ZoneGroupMember").firstOrNull { it.getAttribute("UUID") == coordinator }
-            ?.getAttribute("Location")?.let(::httpUri) ?: throw DlnaGroupException()
+            ?.getAttribute("Location")?.let(::httpUri)
+            ?.takeIf { location -> DlnaLan.literalHost(location)?.let(DlnaLan::isLanAddress) == true }
+            ?: throw DlnaGroupException()
     }
 
     fun envelope(service: DlnaService, action: String, arguments: Map<String, String>): String {

@@ -27,6 +27,12 @@ abstract class LyricProvider {
     /** [fetchLyricWithTranslation] 会带回哪种语言的自带译文；null = 从不带译文。 */
     open val nativeTranslation: NativeTranslation? = null
 
+    /** 同一个查询用繁体和用简体，搜出来的不一样，所以两种都问；见 [LyricsManualSearch]。 */
+    open val tellsSpellingsApart: Boolean = false
+
+    /** 能按歌名、艺人两个字段搜，比整句（手动搜索的默认查询）准，所以手动搜索时也这么问一遍。 */
+    open val searchesByField: Boolean = false
+
     /**
      * 平台内搜索，返回第一条匹配；找不到返回 null。[durationMs] 是正在播的这首的时长（毫秒，
      * 不知道就是 null）：同名、同艺人的几条录音里，用它挑长度对得上的那条，见
@@ -40,6 +46,12 @@ abstract class LyricProvider {
         artist: String,
         limit: Int = 3,
     ): List<SongMatch> = search(title, artist)?.let(::listOf).orEmpty().take(limit)
+
+    /** [searchMultiple]，外加 [LyricCandidateMatcher] 排序要看的东西（全部艺人、专辑、时长）。 */
+    internal open suspend fun searchSongs(title: String, artist: String, limit: Int): List<FoundSong> =
+        searchMultiple(title, artist, limit).map { FoundSong(it, it.toCandidate()) }
+
+    private fun SongMatch.toCandidate() = LyricCandidateMatcher.Candidate(title, listOf(artist))
 
     /** 这个平台 id 能不能直接拿去取词。过期缓存里的旧 QQ mid 应返回 false。 */
     open fun canFetch(songId: String): Boolean = true
@@ -105,6 +117,8 @@ data class SongMatch(
     val title: String,
     val artist: String,
 )
+
+internal class FoundSong(val match: SongMatch, val candidate: LyricCandidateMatcher.Candidate)
 
 /**
  * Provider 原始歌词 payload。翻译歌词同样应是 LRC 形态，与原文同时间轴；某一行没有
