@@ -41,6 +41,9 @@ struct ShareSheetView: View {
     @State private var ticks = 0
     @State private var saved = 0
     @State private var failed = 0
+    /// A save found photo access off: the way to Settings.
+    @State private var photosDenied = false
+    @Environment(\.openURL) private var openURL
 
     init(item: ShareSheetItem, scheme: CoverScheme, store: ShareLayoutStore = ShareLayoutStore(),
          window: CGSize? = nil, initialFormat: ShareFormat = .card, initialTone: ShareTone? = nil,
@@ -89,10 +92,24 @@ struct ShareSheetView: View {
         .sensoryFeedback(.selection, trigger: demoPick == nil ? ticks : 0)
         .sensoryFeedback(.success, trigger: saved)
         .sensoryFeedback(.error, trigger: failed)
+        .alert("Photo access is off for Yoin", isPresented: $photosDenied) {
+            Button("Cancel", role: .cancel) {}
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+        } message: {
+            Text("Yoin needs it to save the image to Photos.")
+        }
         .task { await loadCovers() }
         #if DEBUG
-        // `-shareSaveDemo failed`: the Save button as a failed save leaves it (screenshots).
-        .task { if UserDefaults.standard.string(forKey: "shareSaveDemo") == "failed" { saveStatus = .failed } }
+        // `-shareSaveDemo failed|denied`: the Save button as a failed save leaves it, or photo access off (screenshots).
+        .task {
+            switch UserDefaults.standard.string(forKey: "shareSaveDemo") {
+            case "failed": saveStatus = .failed
+            case "denied": photosDenied = true
+            default: break
+            }
+        }
         #endif
         .onChange(of: demoPick, initial: true) { _, p in
             guard let p else { return }
@@ -432,9 +449,20 @@ struct ShareSheetView: View {
         guard demoPick == nil, saveStatus != .saving, saveStatus != .saved, let image = exportImage else { return }
         saveStatus = .saving
         Task {
-            let ok = await ShareExport.save(image, title: render.song.title)
-            saveStatus = ok ? .saved : .failed
-            if ok { saved += 1; keep() } else { failed += 1 }
+            switch await ShareExport.save(image, title: render.song.title) {
+            case .saved:
+                saveStatus = .saved
+                saved += 1
+                keep()
+            case .failed:
+                saveStatus = .failed
+                failed += 1
+            case .denied:
+                // Trying again can't help: only Settings can.
+                saveStatus = .idle
+                failed += 1
+                photosDenied = true
+            }
         }
     }
 
