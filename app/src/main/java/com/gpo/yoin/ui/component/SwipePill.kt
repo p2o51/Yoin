@@ -22,10 +22,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -215,9 +217,22 @@ internal class SwipePillStates {
 @Composable
 internal fun rememberSwipePillStates(): SwipePillStates = remember { SwipePillStates() }
 
+/** The pulls of the row around, as actions; [swipePillActions] puts them where TalkBack lands. */
+private val LocalSwipePillActions = compositionLocalOf<List<CustomAccessibilityAction>> { emptyList() }
+
+/**
+ * On a swiping row's own clickable: TalkBack's focus lands there, not on the frame around it (a clickable never merges
+ * into its parent), and reads the actions of the node it is on.
+ */
+@Composable
+internal fun Modifier.swipePillActions(): Modifier {
+    val actions = LocalSwipePillActions.current
+    return if (actions.isEmpty()) this else semantics { customActions = actions }
+}
+
 /**
  * A row that swipes, as every one in Yoin does (YOI-164): the pills behind it, the pull, the fold once done, and
- * the pulls as TalkBack actions. [toStart] and [toEnd] are what each way does (null: nothing that way). [content]
+ * the pulls as TalkBack actions (a clickable row takes them with [swipePillActions]). [toStart] and [toEnd] are what each way does (null: nothing that way). [content]
  * gets both commits to run from its own buttons, so they look the same as the pulls.
  *
  * [gesturesEnabled] false pauses the pull without touching the row's structure (a gesture inside it goes on).
@@ -265,6 +280,21 @@ internal fun SwipePillFrame(
         haptics.performConfirm()
         scope.launch { swipe.commit(1, slide, fold) { toEnd?.onCommit?.invoke() } }
     }
+    // The pulls, as actions for TalkBack and switch access.
+    val pullActions = listOfNotNull(
+        toStart?.takeIf { canStart }?.let { action ->
+            CustomAccessibilityAction(action.label) {
+                commitStart()
+                true
+            }
+        },
+        toEnd?.takeIf { canEnd }?.let { action ->
+            CustomAccessibilityAction(action.label) {
+                commitEnd()
+                true
+            }
+        },
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -282,23 +312,7 @@ internal fun SwipePillFrame(
         Box(
             modifier = Modifier
                 .offset { IntOffset(swipe.offset.value.roundToInt(), 0) }
-                // The pulls, as actions for TalkBack and switch access.
-                .semantics {
-                    customActions = listOfNotNull(
-                        toStart?.takeIf { canStart }?.let { action ->
-                            CustomAccessibilityAction(action.label) {
-                                commitStart()
-                                true
-                            }
-                        },
-                        toEnd?.takeIf { canEnd }?.let { action ->
-                            CustomAccessibilityAction(action.label) {
-                                commitEnd()
-                                true
-                            }
-                        },
-                    )
-                }
+                .semantics { customActions = pullActions }
                 .draggable(
                     orientation = Orientation.Horizontal,
                     enabled = gesturesEnabled && (canStart || canEnd),
@@ -325,7 +339,7 @@ internal fun SwipePillFrame(
                     },
                 ),
         ) {
-            content(commitStart, commitEnd)
+            CompositionLocalProvider(LocalSwipePillActions provides pullActions) { content(commitStart, commitEnd) }
         }
     }
 }
