@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.library
 
+import com.gpo.yoin.data.blend.BlendSummary
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.MediaId
@@ -35,9 +36,9 @@ enum class LibrarySort {
     Creator
 }
 
-/** One cell of the All view: an artist, an album or a playlist. Never a song. */
+/** One cell of the All view: an artist, an album, a playlist or a Blend. Never a song. */
 sealed interface LibraryItem {
-    /** Unique across the three kinds (two kinds may share a raw id): the grid key. */
+    /** Unique across the kinds (two kinds may share a raw id): the grid key. */
     val key: String
 
     data class ArtistItem(val artist: Artist) : LibraryItem {
@@ -51,7 +52,18 @@ sealed interface LibraryItem {
     data class PlaylistItem(val playlist: Playlist) : LibraryItem {
         override val key: String get() = "playlist:${playlist.id}"
     }
+
+    /**
+     * A Blend, listed as a playlist is (YOI-162). [owner] is what the listener's own playlists name them:
+     * Blends are only ever theirs, and Creator puts them with the playlists they made.
+     */
+    data class BlendItem(val blend: BlendSummary, val owner: String? = null) : LibraryItem {
+        override val key: String get() = blendCellKey(blend.id)
+    }
 }
+
+/** A Blend's grid key, in every view that lists it. */
+internal fun blendCellKey(blendId: String): String = "blend:$blendId"
 
 /**
  * The orders [view] offers on this service, the default first. Only what the
@@ -84,6 +96,8 @@ fun librarySortOptions(view: LibraryTab, features: ServiceFeatures): List<Librar
             // By owner, as All already orders them (Q12/Q13's four sorts).
             LibrarySort.Creator
         )
+        // Yoin dates its own Blends, on every service; each is the listener's own.
+        LibraryTab.Blends -> listOf(LibrarySort.Recents, LibrarySort.RecentlyAdded, LibrarySort.Alphabetical)
         LibraryTab.Songs, LibraryTab.Favorites -> emptyList()
     }
 }
@@ -111,10 +125,19 @@ class LibrarySorter(
         sorted(albums.map(LibraryItem::AlbumItem), sort).map { (it as LibraryItem.AlbumItem).album }
 
     fun playlists(playlists: List<Playlist>, sort: LibrarySort): List<Playlist> =
-        sorted(playlists.map(LibraryItem::PlaylistItem), sort).map { (it as LibraryItem.PlaylistItem).playlist }
+        playlistItems(playlists, emptyList(), sort).map { (it as LibraryItem.PlaylistItem).playlist }
+
+    /** The Playlists view: [playlists] and the listener's [blends] in one order. */
+    fun playlistItems(
+        playlists: List<Playlist>,
+        blends: List<LibraryItem.BlendItem>,
+        sort: LibrarySort
+    ): List<LibraryItem> = sorted(playlists.map(LibraryItem::PlaylistItem) + blends, sort)
+
+    fun blends(blends: List<LibraryItem.BlendItem>, sort: LibrarySort): List<LibraryItem> = sorted(blends, sort)
 
     /**
-     * The All view: the three kinds in one order. No service dates its
+     * The All view: the kinds in one order. No service dates its
      * artists, so here an artist takes the date of its newest album in
      * [albums] (by artist id, else by name): Recently added, and Recents'
      * fallback, then mix the kinds instead of trailing every artist after the
@@ -126,11 +149,13 @@ class LibrarySorter(
         artists: List<Artist>,
         albums: List<Album>,
         playlists: List<Playlist>,
-        sort: LibrarySort
+        sort: LibrarySort,
+        blends: List<LibraryItem.BlendItem> = emptyList()
     ): List<LibraryItem> = sorted(
         artists.map(LibraryItem::ArtistItem) +
             albums.map(LibraryItem::AlbumItem) +
-            playlists.map(LibraryItem::PlaylistItem),
+            playlists.map(LibraryItem::PlaylistItem) +
+            blends,
         sort,
         artistAddedAt = artistDatesFrom(albums)
     )
@@ -181,6 +206,14 @@ class LibrarySorter(
             creator = item.playlist.owner?.takeIf(String::isNotBlank)?.let(::sortName),
             addedAtMs = parseLibraryDate(item.playlist.libraryAddedAt),
             lastSeenMs = recents.playlists[item.playlist.id.rawId]
+        )
+        is LibraryItem.BlendItem -> Entry(
+            item = item,
+            position = position,
+            name = sortName(item.blend.title),
+            creator = item.owner?.takeIf(String::isNotBlank)?.let(::sortName),
+            addedAtMs = item.blend.createdAt,
+            lastSeenMs = recents.blends[item.blend.id]
         )
     }
 

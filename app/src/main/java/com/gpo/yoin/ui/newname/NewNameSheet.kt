@@ -51,14 +51,16 @@ import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import kotlinx.coroutines.launch
 
-/** What is being named: a playlist (Library's 新建播放列表, 加入播放列表's 新建) or a Blend (Blend's 新建). */
+/** What is being named: a playlist (Library's 新建, 加入播放列表's 新建) or a Blend (Library's 新建, with Labs' Blend on). */
 enum class NewNameKind { Playlist, Blend }
 
 /**
  * A (YOI-146; 51 picked it for playlists and Blends): naming in a sheet that rises like Yoin's other sheets.
- * The name is the sheet's title, typed in large borderless type (its placeholder, 新建播放列表 / 新建 Blend, is
+ * The name is the sheet's title, typed in large borderless type (its placeholder, 新建播放列表 / 新建拼配, is
  * the only heading); under it the cover the name makes ([NewNameCover]) and 创建. The keyboard opens with the
  * sheet; Done creates as the button does; Esc, a tap on the scrim, back and a drag down close it.
+ * [choices]: two kinds or more put the choice between them on top (YOI-162), [onKindChange] hearing the pick; the
+ * placeholder and the cover change with it and what is typed stays. One or none: no choice.
  * [initialName]: what the field starts with (加入播放列表 passes what was typed in its search).
  *
  * Focus: a key typed on a hardware keyboard takes every window out of touch mode, and a window that leaves
@@ -75,6 +77,8 @@ internal fun NewNameSheet(
     onCreate: (name: String) -> Unit,
     initialName: String = "",
     returnFocus: FocusRequester? = null,
+    choices: List<NewNameKind> = emptyList(),
+    onKindChange: (NewNameKind) -> Unit = {},
 ) {
     // Read in the window that opened the sheet (the sheet's own content is a window of its own). Under 加入播放列表
     // there are two: the picker's and, under it, the page's (Library's search).
@@ -133,6 +137,7 @@ internal fun NewNameSheet(
                 .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 20.dp + navBottom),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
+            if (choices.size > 1) NewNameKindChoice(kind = kind, choices = choices, onKindChange = onKindChange)
             NewNameTitleField(
                 value = name,
                 onValueChange = { name = it },

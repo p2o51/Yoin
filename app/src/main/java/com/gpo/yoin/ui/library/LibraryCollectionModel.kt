@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.library
 
 import androidx.compose.runtime.Immutable
+import com.gpo.yoin.data.blend.BlendSummary
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.Playlist
@@ -65,6 +66,11 @@ internal sealed interface LibraryCell {
         override val contentType: Any get() = "playlist"
     }
 
+    data class BlendCell(val blend: BlendSummary) : LibraryCell {
+        override val key: Any get() = blendCellKey(blend.id)
+        override val contentType: Any get() = "blend"
+    }
+
     /**
      * A song, at [index] in the list it plays on from: Songs' rows, or
      * Favorites' songs ([favorite]).
@@ -112,14 +118,10 @@ internal fun libraryCollection(
     val activeSection = favoritesSection?.takeIf { it in favoritesSectionsOffered(state.favorites) }
     val leading = cells.size
     val items: List<LibraryCell>? = when (tab) {
-        LibraryTab.All -> state.allItems?.map { item ->
-            when (item) {
-                is LibraryItem.ArtistItem -> LibraryCell.ArtistCell(item.artist)
-                is LibraryItem.AlbumItem -> LibraryCell.AlbumCell(item.album)
-                is LibraryItem.PlaylistItem -> LibraryCell.PlaylistCell(item.playlist)
-            }
-        }
-        LibraryTab.Playlists -> shownPlaylists(state.playlists, state.playlistsByYou)?.map(LibraryCell::PlaylistCell)
+        LibraryTab.All -> state.allItems?.map(LibraryItem::cell)
+        LibraryTab.Playlists -> state.playlistItems?.let { shownPlaylistItems(it, state.playlistsByYou) }?.map(LibraryItem::cell)
+            ?: shownPlaylists(state.playlists, state.playlistsByYou)?.map(LibraryCell::PlaylistCell)
+        LibraryTab.Blends -> state.blends?.map(LibraryCell::BlendCell)
         LibraryTab.Artists -> state.artists?.map(LibraryCell::ArtistCell)
         LibraryTab.Albums -> state.albums
             ?.let { albums -> if (activeKind == ReleaseKindFilter.All) albums else albums.filter { activeKind.accepts(it.releaseType) } }
@@ -171,6 +173,13 @@ internal fun libraryCollection(
         itemCount = items?.size ?: 0,
         sections = sections,
     )
+}
+
+private fun LibraryItem.cell(): LibraryCell = when (this) {
+    is LibraryItem.ArtistItem -> LibraryCell.ArtistCell(artist)
+    is LibraryItem.AlbumItem -> LibraryCell.AlbumCell(album)
+    is LibraryItem.PlaylistItem -> LibraryCell.PlaylistCell(playlist)
+    is LibraryItem.BlendItem -> LibraryCell.BlendCell(blend)
 }
 
 /** Favorites' groups its split pill offers: those it holds, while it holds two or more (else none). */

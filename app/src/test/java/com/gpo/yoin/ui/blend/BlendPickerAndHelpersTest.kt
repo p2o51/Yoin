@@ -258,7 +258,6 @@ class BlendPickerAndHelpersTest {
         val vm = BlendListViewModel(
             blendRepository = repo,
             coverResolver = BlendCoverResolver.DirectOnly,
-            clock = { 5_000L },
         )
 
         val collector = launch { vm.uiState.collect {} }

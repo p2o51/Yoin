@@ -168,7 +168,12 @@ internal class LibraryTabDataLoader(
     /** Selects [tab] and loads its payload if not already cached. */
     fun selectTab(tab: LibraryTab) {
         val current = uiState.value as? LibraryUiState.Content ?: return
-        if (tab != LibraryTab.All && tab !in current.availableTabs) return
+        val offered = when (tab) {
+            LibraryTab.All -> true
+            LibraryTab.Blends -> current.blends != null
+            else -> tab in current.availableTabs
+        }
+        if (!offered) return
         val previousTab = current.selectedTab
         tabLoadJob?.cancel()
         val loadGeneration = ++tabLoadGeneration
@@ -226,6 +231,8 @@ internal class LibraryTabDataLoader(
                         if (!isCurrent()) return@launch
                         updateCachedFavorites(favorites)
                     }
+                    // Read from this device all along ([LibrarySortPipeline.updateBlends]).
+                    LibraryTab.Blends -> Unit
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -263,6 +270,7 @@ internal class LibraryTabDataLoader(
             LibraryTab.Songs -> cachedSongs != null && !songsAreKept
             LibraryTab.Playlists -> cachedPlaylists != null
             LibraryTab.Favorites -> cachedFavorites != null
+            LibraryTab.Blends -> true
         }
         if (!loaded) selectTab(current.selectedTab)
     }
@@ -384,6 +392,10 @@ internal class LibraryTabDataLoader(
         artists = sorted.artists,
         albums = sorted.albums,
         playlists = sorted.playlists,
+        playlistItems = sorted.playlistItems,
+        blends = sorted.blends,
+        // Labs' Blend turned off on its own view: there is nothing left to list there.
+        selectedTab = content.selectedTab.takeUnless { it == LibraryTab.Blends && sorted.blends == null } ?: LibraryTab.All,
         allItems = sorted.all,
         scrollSections = sorted.sections,
         playlistsByYou = PlaylistsByYou(available = sorted.playlistsMixed, selected = playlistsByYouSelected),
@@ -835,6 +847,7 @@ internal class LibraryTabDataLoader(
         LibraryTab.Songs -> !cachedSongs.isNullOrEmpty()
         LibraryTab.Playlists -> !cachedPlaylists.isNullOrEmpty()
         LibraryTab.Favorites -> cachedFavorites != null
+        LibraryTab.Blends -> true
     }
 
     private inline fun updateContent(

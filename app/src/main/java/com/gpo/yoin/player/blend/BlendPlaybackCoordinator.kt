@@ -36,6 +36,8 @@ class BlendPlaybackCoordinator internal constructor(
     private val driver: BlendBackendDriver,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     random: Random = Random.Default,
+    /** What the player says when nothing in the Blend can play, in the app's language. */
+    private val noPlayableMessage: () -> String = { "No playable songs" },
 ) {
     internal interface StateListener {
         fun onBlendStatePublished(state: PlaybackState)
@@ -317,7 +319,7 @@ class BlendPlaybackCoordinator internal constructor(
         driver.stopAndQuiesce("blend_all_unavailable")
         needsFullBarrier = true
         wantsPlay = false
-        failureMessage = "No playable tracks available in this Blend"
+        failureMessage = noPlayableMessage()
     }
 
     private fun launchOperation(
