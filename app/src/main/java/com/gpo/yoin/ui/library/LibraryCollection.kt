@@ -37,6 +37,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -205,6 +206,9 @@ internal fun LibraryCollection(
     }
     val metrics = remember { LibraryMorphMetrics() }
     val progress: () -> Float = remember(morph) { { morph.value } }
+    // The titles turn into the list's (cut) or the grid's (scrolling) while they are hidden mid-morph:
+    // on the tap itself a scrolled title jumped back to its start. Read inside the title only.
+    val titlesAsList = remember(morph) { derivedStateOf { morph.value >= TitleSwap } }
 
     val readColors = libraryColorGate(gridState)
     val anchor = KeepGridAnchorAcrossWidthChanges(gridState)
@@ -250,12 +254,15 @@ internal fun LibraryCollection(
         } else {
             320.dp
         }
-        val effects = YoinMotion.effectsSpring<Float>()
+        val effects = YoinMotion.fastEffectsSpec<Float>()
         val placement = YoinMotion.spatialSpring<IntOffset>()
         // One layout's grid: [shown] laid out over [state], its cells at [cellProgress] (0 grid, 1 list).
         val collectionGrid: @Composable (shown: LibraryLayout, lazyState: LazyGridState, cellProgress: () -> Float) -> Unit =
             { shown, lazyState, cellProgress ->
             val shownList = shown == LibraryLayout.List
+            val titleMarquee: () -> Boolean = remember(shownList, titlesAsList) {
+                { !(if (LibraryLayoutMorph) titlesAsList.value else shownList) }
+            }
             val columns = if (shownList) {
                 libraryListCells(compact = windowInfo.layoutMode == LayoutMode.Compact && !windowInfo.isCompactHeight)
             } else {
@@ -285,7 +292,8 @@ internal fun LibraryCollection(
                     val itemModifier = Modifier.animateItem(
                         // A cell coming in (the first page, the next page as the grid scrolls on, a
                         // filter) is simply there: fading in, its cover and colours came up see-through
-                        // (YOI-74). Moving and leaving keep their springs.
+                        // (YOI-74). Moving and leaving keep their springs, the leaving one the faster:
+                        // no name is read over the one taking its slot.
                         fadeInSpec = null,
                         placementSpec = if (reducedMotion) null else placement,
                         fadeOutSpec = effects,
@@ -344,6 +352,7 @@ internal fun LibraryCollection(
                             progress = cellProgress,
                             list = shownList,
                             metrics = metrics,
+                            titleMarquee = titleMarquee,
                             onClick = { onArtistClick(cell.artist.id.toString()) },
                             onLongClick = entityLongClick?.let { open ->
                                 {
@@ -369,6 +378,7 @@ internal fun LibraryCollection(
                             progress = cellProgress,
                             list = shownList,
                             metrics = metrics,
+                            titleMarquee = titleMarquee,
                             onClick = { onAlbumClick(cell.album.id.toString()) },
                             onLongClick = entityLongClick?.let { open ->
                                 {
@@ -394,6 +404,7 @@ internal fun LibraryCollection(
                             progress = cellProgress,
                             list = shownList,
                             metrics = metrics,
+                            titleMarquee = titleMarquee,
                             onClick = { onPlaylistClick(cell.playlist.id.toString()) },
                             onLongClick = entityLongClick?.let { open ->
                                 {
@@ -421,7 +432,7 @@ internal fun LibraryCollection(
                             onLongClick = entityLongClick?.takeIf { blend != null }?.let { open ->
                                 { blend?.let { open(LibraryEntityMenuTarget.BlendTarget(cell.blend, it)) } }
                             },
-                            title = { CellTitle(cell.blend.title, marquee = !shownList) },
+                            title = { CellTitle(cell.blend.title, marquee = titleMarquee()) },
                             modifier = itemModifier,
                         )
                         is LibraryCell.SongCell -> SongCell(
@@ -673,6 +684,7 @@ private fun ArtistCell(
     progress: () -> Float,
     list: Boolean,
     metrics: LibraryMorphMetrics,
+    titleMarquee: () -> Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
@@ -698,7 +710,7 @@ private fun ArtistCell(
             )
         },
         // Its own width only: the card centres it over its line.
-        title = { CellTitle(artist.name, marquee = !list, fillWidth = false) },
+        title = { CellTitle(artist.name, marquee = titleMarquee(), fillWidth = false) },
         gridSubtitle = {
             CellPinnedLine(
                 pinned = pinned,
@@ -748,6 +760,7 @@ private fun AlbumCell(
     progress: () -> Float,
     list: Boolean,
     metrics: LibraryMorphMetrics,
+    titleMarquee: () -> Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
@@ -778,7 +791,7 @@ private fun AlbumCell(
             )
         },
         // The name alone: the kind, the version and the "E" are marks of their own.
-        title = { CellTitle(nameWithoutKindSuffix(albumNameWithoutVersion(album.name, album.version), album.releaseType), marquee = !list) },
+        title = { CellTitle(nameWithoutKindSuffix(albumNameWithoutVersion(album.name, album.version), album.releaseType), marquee = titleMarquee()) },
         gridSubtitle = {
             CellPinnedLine(
                 pinned = pinned,
@@ -825,6 +838,7 @@ private fun PlaylistCell(
     progress: () -> Float,
     list: Boolean,
     metrics: LibraryMorphMetrics,
+    titleMarquee: () -> Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -850,7 +864,7 @@ private fun PlaylistCell(
                 pressMorph = false,
             )
         },
-        title = { CellTitle(playlist.name, marquee = !list) },
+        title = { CellTitle(playlist.name, marquee = titleMarquee()) },
         gridSubtitle = { LibraryPinnedLine(pinned) { CellSubtitle(owner ?: fallback) } },
         listSubtitle = {
             LibraryPinnedLine(pinned) {

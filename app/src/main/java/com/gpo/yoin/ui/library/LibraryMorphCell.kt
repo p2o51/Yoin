@@ -52,6 +52,9 @@ internal fun listOnlyAlpha(progress: Float): Float = ((progress - (1f - Subtitle
 private const val TextLeave = 0.3f
 private const val SubtitleLeave = 0.25f
 
+/** Where the title turns from the grid's into the list's (its width, its marquee): inside the hidden middle. */
+internal const val TitleSwap = 0.5f
+
 /** A list row's artwork: the row's height. */
 internal val LibraryListThumb = 56.dp
 
@@ -164,11 +167,13 @@ internal fun LibraryMorphCell(
         val endPlaceable = endMeasurables.firstOrNull()?.measure(Constraints(maxWidth = row / 2))
         val endWidth = endPlaceable?.width?.takeIf { it > 0 }?.let { it + ListTrailingGap.roundToPx() } ?: 0
         val listTextWidth = (row - thumb - ListTextGap.roundToPx() - endWidth).coerceAtLeast(0)
-        val textWidth = lerp(grid.toFloat(), listTextWidth.toFloat(), p).roundToInt().coerceAtLeast(0)
-        val textConstraints = Constraints(maxWidth = textWidth)
-        val titlePlaceable = titleMeasurables.firstOrNull()?.measure(textConstraints)
-        val gridSubPlaceable = gridSubMeasurables.firstOrNull()?.measure(textConstraints)
-        val listSubPlaceable = listSubMeasurables.firstOrNull()?.measure(textConstraints)
+        // Each label keeps the width of the layout it is seen in: following p, every visible cell laid its
+        // text out again on each frame and the ellipsis crept while it faded. The title changes over at
+        // half way, where it is hidden (titleAlpha).
+        val titleWidth = if (p < TitleSwap) grid else listTextWidth
+        val titlePlaceable = titleMeasurables.firstOrNull()?.measure(Constraints(maxWidth = titleWidth))
+        val gridSubPlaceable = gridSubMeasurables.firstOrNull()?.measure(Constraints(maxWidth = grid))
+        val listSubPlaceable = listSubMeasurables.firstOrNull()?.measure(Constraints(maxWidth = listTextWidth))
         val titleHeight = titlePlaceable?.height ?: 0
 
         val gridTextTop = grid + GridTextGap.roundToPx()
@@ -180,7 +185,7 @@ internal fun LibraryMorphCell(
         val textX = lerp(0f, (thumb + ListTextGap.roundToPx()).toFloat(), p).roundToInt()
         val textY = lerp(gridTextTop.toFloat(), listTextTop.toFloat(), p).roundToInt()
         fun centring(width: Int): Int =
-            if (centered) lerp(((textWidth - width) / 2).toFloat(), 0f, p).roundToInt() else 0
+            if (centered) lerp(((grid - width) / 2).coerceAtLeast(0).toFloat(), 0f, p).roundToInt() else 0
 
         layout(own, if (list) thumb else gridHeight) {
             artPlaceable?.placeRelative(0, 0)
