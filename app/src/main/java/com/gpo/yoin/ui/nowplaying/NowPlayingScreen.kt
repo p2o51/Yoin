@@ -2715,7 +2715,10 @@ private fun CompactPlayingContent(
                         // consumed), and the IME inset spans it: lift by the
                         // keyboard minus the bar, or the bar counts twice.
                         modifier = Modifier.windowInsetsPadding(
-                            imeAboveNavigationBarInsets(WindowInsets.ime, WindowInsets.navigationBars),
+                            imeAboveNavigationBarInsets(
+                                LocalAskAttachDemo.current?.keyboard ?: WindowInsets.ime,
+                                WindowInsets.navigationBars,
+                            ),
                         ),
                     ) {
                         // Everything in it stands on the slot's foot, so while the slot eases between its two

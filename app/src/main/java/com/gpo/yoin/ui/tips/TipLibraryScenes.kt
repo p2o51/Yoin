@@ -88,6 +88,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -1166,14 +1167,21 @@ internal fun SearchByLinkDemo(playing: Boolean) {
 }
 
 /**
- * The system keyboard under Library's search, as a phone shows it: the clipboard chip in its top strip (a
- * link just copied), three rows of letters and the bottom row whose action key is Search.
+ * The system keyboard under Library's search (or the Ask card), as a phone shows it: the clipboard chip in its
+ * top strip (a link just copied), three rows of letters and the bottom row whose action key is [action].
  */
 @Composable
-private fun DemoKeyboard(clip: String, clipShown: Boolean, onClip: () -> Unit, onSearch: () -> Unit) {
+internal fun DemoKeyboard(
+    clip: String,
+    clipShown: Boolean,
+    onClip: () -> Unit,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+    action: ImageVector = YoinSymbols.Search,
+) {
     val scheme = MaterialTheme.colorScheme
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .background(scheme.surfaceContainerHigh)
             .navigationBarsPadding()
@@ -1225,7 +1233,7 @@ private fun DemoKeyboard(clip: String, clipShown: Boolean, onClip: () -> Unit, o
                 modifier = Modifier.weight(1.6f).height(DemoKeyHeight).demoTarget("searchKey").handPointer(),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(imageVector = YoinSymbols.Search, contentDescription = null, modifier = Modifier.size(22.dp))
+                    Icon(imageVector = action, contentDescription = null, modifier = Modifier.size(22.dp))
                 }
             }
         }

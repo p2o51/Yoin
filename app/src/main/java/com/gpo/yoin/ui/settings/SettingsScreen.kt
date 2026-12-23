@@ -325,6 +325,8 @@ fun SettingsContent(
     // Settings › Storage › Cloud sync; null in previews/tests that have no app container.
     cloudSyncRow: (@Composable () -> Unit)? = null,
     cloudSyncSelected: Boolean = false,
+    // The Yoin Labs row's modifier: the Tips demo finds the row by it.
+    labsRowModifier: Modifier = Modifier,
     // Settings › About › Spotoolfy recap: the account in use's newest import, null when it has none (D15).
 ) {
     // Large title → app-bar title handoff (Pixel's collapsing header): the
@@ -434,6 +436,7 @@ fun SettingsContent(
                                                 listDetail = listDetail,
                                                 selected = openFeature == SettingsFeature.Labs,
                                                 onOpenPage = { onOpenFeature(SettingsFeature.Labs) },
+                                                modifier = labsRowModifier,
                                             )
                                         }
                                         item(key = SettingsFeature.Appearance, paintsOwnSegment = listDetail) {
@@ -1338,6 +1341,7 @@ private fun LabsItem(
     listDetail: Boolean,
     selected: Boolean,
     onOpenPage: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     FeaturePageRow(
         icon = YoinSymbols.Insights,
@@ -1346,6 +1350,7 @@ private fun LabsItem(
         selected = selected,
         onClick = onOpenPage,
         listDetail = listDetail,
+        modifier = modifier,
     )
 }
 
@@ -1479,13 +1484,22 @@ private fun FeaturePageRow(
     onClick: () -> Unit,
     listDetail: Boolean = true,
     summaryContent: (@Composable ColumnScope.() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     if (!listDetail) {
-        SettingsItem(icon = icon, title = title, summary = summary, summaryContent = summaryContent, onClick = onClick)
+        SettingsItem(
+            icon = icon,
+            title = title,
+            summary = summary,
+            summaryContent = summaryContent,
+            onClick = onClick,
+            modifier = modifier,
+        )
         return
     }
     SelectableSegment(selected = selected) {
         SettingsItem(
+            modifier = modifier,
             icon = icon,
             title = title,
             summary = summary,
