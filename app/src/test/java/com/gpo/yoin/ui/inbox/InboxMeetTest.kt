@@ -15,10 +15,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -240,6 +243,31 @@ class InboxMeetTest {
 
         rule.onNodeWithTag(InboxEmptyTag).assertDoesNotExist()
         assertWhole("new")
+    }
+
+    @Test
+    fun should_showTheFootnoteOnlyOnceTheDrawingHasLeft_when_theFirstThingLands() {
+        show(emptyList())
+        rule.runOnIdle { sheet = words("New") }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread {
+            rows = listOf(row("new", "New", Now))
+            landing = InboxLanding("new", hit("New"))
+            sheet = sheet.copy(leaving = true)
+        }
+        fun there(matcher: SemanticsMatcher) = rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+        val footnote = hasText("1/10")
+        var together = 0
+        repeat(180) {
+            rule.waitForIdle()
+            if (there(footnote) && there(hasTestTag(InboxEmptyTag))) together++
+            rule.mainClock.advanceTimeByFrame()
+        }
+        rule.waitForIdle()
+        assertEquals("frames with both", 0, together)
+        assertTrue("the footnote comes after all", there(footnote))
+        rule.mainClock.autoAdvance = true
     }
 
     // ── what makes way for the panel ──

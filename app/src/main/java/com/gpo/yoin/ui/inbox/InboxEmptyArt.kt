@@ -13,7 +13,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -37,29 +39,39 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** The empty Inbox's drawing ([InboxEmptyArt]). */
 internal const val InboxEmptyTag = "inboxEmpty"
 
 /**
  * An empty Inbox: one cover with nobody's name on it, a sun over slow water, on a shape that keeps turning into the
- * next kind's. No words. It grows out of where the last piece was, and turns into the first that comes.
+ * next kind's. No words. It grows out of where the last piece was, and turns into the first that comes. [onSeen]: whether
+ * any of it is still there to see; what belongs under the wall waits for that.
  */
 @Composable
-internal fun InboxEmptyArt(shown: Boolean, stage: InboxStage, springs: InboxSprings, modifier: Modifier = Modifier) {
+internal fun InboxEmptyArt(shown: Boolean, stage: InboxStage, springs: InboxSprings, modifier: Modifier = Modifier, onSeen: (Boolean) -> Unit = {}) {
+    val seen by rememberUpdatedState(onSeen)
     val there = remember { Animatable(if (shown) 1f else 0f) }
     var drawn by remember { mutableStateOf(shown) }
     LaunchedEffect(shown) {
         if (shown) {
             drawn = true
+            seen(true)
             if (there.value < 1f) {
                 delay(AfterLastMs)
                 there.animateTo(1f, springs.slow)
             }
         } else {
-            there.to(0f, springs.slow)
+            val leaving = launch { there.to(0f, springs.slow) }
+            snapshotFlow { there.value }.first { it < Unseen }
+            leaving.cancelAndJoin()
+            there.snapTo(0f)
             drawn = false
+            seen(false)
         }
     }
     if (!drawn) return
@@ -105,7 +117,7 @@ internal fun InboxEmptyArt(shown: Boolean, stage: InboxStage, springs: InboxSpri
     }
     Canvas(modifier.testTag(InboxEmptyTag)) {
         val p = there.value
-        if (p < 0.004f) return@Canvas
+        if (p < Unseen) return@Canvas
         val full = min(if (size.width >= 600.dp.toPx()) 320.dp.toPx() else 248.dp.toPx(), min(size.width, size.height) * 0.72f)
         val rest = Offset(size.width / 2, size.height * 0.46f)
         // The first piece that comes takes it over: it draws back into that place.
@@ -156,6 +168,8 @@ private fun swell(box: Rect, unit: Float, y: Float, height: Float, length: Float
 }
 
 private val Kinds = listOf(InboxKind.Song, InboxKind.Album, InboxKind.Playlist)
+/** So small that nothing of it is drawn. */
+private const val Unseen = 0.004f
 private const val AfterLastMs = 260L
 private const val TurnMs = 4_200L
 

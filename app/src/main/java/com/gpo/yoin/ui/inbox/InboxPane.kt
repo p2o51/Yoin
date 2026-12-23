@@ -247,8 +247,8 @@ internal fun InboxPane(
         snapshotFlow { stage.open?.let { card -> card.song?.entryId ?: card.id } }.drop(1).collect { openId = it }
     }
     val onLeft: (InboxWallNode, Int) -> Unit = { node, direction -> if (direction < 0) onAddToLibrary(node.id, null) else onArchive(node.id) }
-    // The panel asked for from outside (拍照 on the launcher's shortcut) while a piece is open: the piece goes back first,
-    // and its close key is the add button again before that grows into the panel.
+    // Only from outside (the launcher's shortcuts, Quick Settings) is the panel asked for while a piece is open: the piece
+    // goes back first, and its close key is the add button again before that grows into the panel.
     LaunchedEffect(addOpen) { if (addOpen) stage.open?.let { stage.close(it, springs) } }
     val keyed by remember(stage) { derivedStateOf { stage.key.value > 0.02f } }
     var panelOut by remember { mutableStateOf(false) }
@@ -288,12 +288,20 @@ internal fun InboxPane(
 
     val bottom = floatingBottomGroupContentPadding()
     val empty = state.loaded && state.isEmpty
+    // The empty Inbox's drawing is still to be seen: the footnote comes once it has gone.
+    var drawing by remember { mutableStateOf(empty) }
     BoxWithConstraints(modifier.onGloballyPositioned { stage.pageAt = it }) {
         val width = maxWidth
         val height = maxHeight
         SideEffect { stage.beside = width >= InboxBesideWidth }
         // Under the wall: the first piece that comes lands on it as it draws back.
-        InboxEmptyArt(shown = empty, stage = stage, springs = springs, modifier = Modifier.fillMaxSize().padding(bottom = bottom / 2))
+        InboxEmptyArt(
+            shown = empty,
+            stage = stage,
+            springs = springs,
+            modifier = Modifier.fillMaxSize().padding(bottom = bottom / 2),
+            onSeen = { drawing = it },
+        )
         if (state.loaded) {
             InboxWall(
                 rows = rows,
@@ -335,7 +343,7 @@ internal fun InboxPane(
                     },
                     foot = {
                         AnimatedVisibility(
-                            visible = (state.limit != null || debugCapacityLink) && rows.isNotEmpty(),
+                            visible = (state.limit != null || debugCapacityLink) && rows.isNotEmpty() && !drawing,
                             enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
                             exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard),
                         ) {

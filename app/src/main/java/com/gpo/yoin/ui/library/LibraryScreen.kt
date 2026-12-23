@@ -296,14 +296,12 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { viewModel.settleUndo() }
     val landingTarget = remember { com.gpo.yoin.ui.inbox.InboxLandingTarget() }
     var selected by rememberSaveable { mutableStateOf(false) }
-    // The kind picked in the chip's split pill (YOI-92), kept for the session; one no longer held reads as All.
-    var kind by rememberSaveable { mutableStateOf<com.gpo.yoin.data.inbox.InboxKind?>(null) }
+    // One no longer held reads as All.
+    var kind by rememberInboxKind(landing)
     val kinds = remember(state.rows, state.archived) {
         inboxKindsOffered(state.rows.mapTo(HashSet()) { it.kind } + state.archived.map { it.kind })
     }
     val shownKind = kind?.takeIf { it in kinds }
-    // What was just added is another kind than the one shown: every kind, or it would land nowhere.
-    LaunchedEffect(landing?.entryId) { landing?.let { if (it.hit.kind != shownKind) kind = null } }
     // 听歌识曲's haptics (the found confirm is the sheet's own, timed to its cover): out here, so the landing's tick
     // still plays once the sheet has gone.
     val haptics = com.gpo.yoin.ui.experience.rememberYoinHaptics()
