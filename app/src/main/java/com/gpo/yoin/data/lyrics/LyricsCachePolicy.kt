@@ -13,7 +13,8 @@ import com.gpo.yoin.data.local.LyricsCache
  *   一家的结果、接受了的"整套切换到带译文的源"。非 manual 的这种行在 `lyricsProviderSongId` 前面
  *   带 [USER_CHOSEN_SONG_ID_PREFIX]，读出来用 [providerSongId] 去掉。它们不按天数过期；重新加载时
  *   压过自动歌词，也压过 Subsonic 服务端歌词；`cachedAt` 对它们表示"最近一次用到"，读的时候刷新
- *   （最多每 [RECENCY_REFRESH_MS] 写一次库）。换回自动：重新搜索 / 应用别的结果会覆盖它。
+ *   （最多每 [RECENCY_REFRESH_MS] 写一次库）。应用别的结果只会换成
+ *   另一行用户选的；换回自动要走 `LyricsRepository.restoreOriginalLyrics`（搜索面板里的“恢复原来的歌词”）。
  *
  * 大小预算：每首歌的占用 = 歌词行 `lrc` 的 UTF-8 字节 + 这首歌免费的 `provider:*` 译文行
  * `translationsJson` 的 UTF-8 字节（译文跟着歌词行走，一起计数、一起淘汰）。总量超过 [BUDGET_BYTES]

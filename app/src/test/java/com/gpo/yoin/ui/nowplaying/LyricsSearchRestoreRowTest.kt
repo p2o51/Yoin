@@ -1,0 +1,78 @@
+package com.gpo.yoin.ui.nowplaying
+
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.gpo.yoin.ui.theme.YoinTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** YOI-159: a song on the user's own lyrics pick has a way back to its original lyrics in the search list. */
+@OptIn(ExperimentalMaterial3Api::class)
+@RunWith(RobolectricTestRunner::class)
+class LyricsSearchRestoreRowTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private var state by mutableStateOf(LyricsSearchState(isOpen = true, query = "Harbour Lights"))
+    private var restores = 0
+
+    @Test
+    fun should_restoreOnTap_when_theLyricsAreAPick() {
+        state = state.copy(canRestoreOriginal = true)
+        show()
+
+        rule.onNodeWithText(ROW).assertIsEnabled().performClick()
+        rule.waitForIdle()
+
+        assertEquals(1, restores)
+    }
+
+    @Test
+    fun should_stayDisabled_when_aRestoreIsRunning() {
+        state = state.copy(
+            canRestoreOriginal = true,
+            applyingCandidateKey = LyricsSearchState.RESTORE_ORIGINAL_KEY,
+        )
+        show()
+
+        rule.onNodeWithText(ROW).assertIsNotEnabled()
+    }
+
+    @Test
+    fun should_notShowTheRow_when_theLyricsAreAlreadyTheOriginal() {
+        show()
+
+        rule.onNodeWithText(ROW).assertDoesNotExist()
+    }
+
+    private fun show() {
+        rule.setContent {
+            YoinTheme {
+                LyricsSearchSheet(
+                    state = state,
+                    onQueryChange = {},
+                    onSearch = {},
+                    onSelect = {},
+                    onRestoreOriginal = { restores++ },
+                    onDismiss = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    private companion object {
+        const val ROW = "Restore original lyrics"
+    }
+}

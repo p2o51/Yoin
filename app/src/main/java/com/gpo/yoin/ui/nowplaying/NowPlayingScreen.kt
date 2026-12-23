@@ -309,6 +309,7 @@ fun NowPlayingScreen(
     onLyricsSearchQueryChange: (String) -> Unit = {},
     onSearchLyrics: (String) -> Unit = {},
     onApplyLyricsSearchResult: (LyricsSearchResultUi) -> Unit = {},
+    onRestoreOriginalLyrics: () -> Unit = {},
     onDismissLyricsSearch: () -> Unit = {},
     onTranslateLyrics: () -> Unit = {},
     onApplyLyrics: (String) -> Unit = {},
@@ -489,6 +490,7 @@ fun NowPlayingScreen(
     val latestCurrentSongId by rememberUpdatedState(playingState?.songId)
     val latestOnSelectDevice by rememberUpdatedState(onSelectDevice)
     val latestOnApplySearchResult by rememberUpdatedState(onApplyLyricsSearchResult)
+    val latestOnRestoreOriginalLyrics by rememberUpdatedState(onRestoreOriginalLyrics)
     val latestOnApplyLyrics by rememberUpdatedState(onApplyLyrics)
     val latestRequestNoteDelete by rememberUpdatedState(requestNoteDelete)
     val glowSaveNote: (NoteSaveRequest) -> Unit = remember(transportSignal) {
@@ -540,6 +542,12 @@ fun NowPlayingScreen(
         { result ->
             lyricsRevealOwedAt = SystemClock.uptimeMillis()
             latestOnApplySearchResult(result)
+        }
+    }
+    val glowRestoreOriginalLyrics: () -> Unit = remember {
+        {
+            lyricsRevealOwedAt = SystemClock.uptimeMillis()
+            latestOnRestoreOriginalLyrics()
         }
     }
     val glowApplyLyrics: (String) -> Unit = remember {
@@ -765,6 +773,7 @@ fun NowPlayingScreen(
                     onLyricsSearchQueryChange = onLyricsSearchQueryChange,
                     onSearchLyrics = onSearchLyrics,
                     onApplyLyricsSearchResult = glowApplySearchResult,
+                    onRestoreOriginalLyrics = glowRestoreOriginalLyrics,
                     onDismissLyricsSearch = onDismissLyricsSearch,
                     onTranslateLyrics = onTranslateLyrics,
                     onApplyLyrics = glowApplyLyrics,
@@ -1101,6 +1110,7 @@ private data class NowPlayingLyricsActions(
     val onLyricsSearchQueryChange: (String) -> Unit,
     val onSearchLyrics: (String) -> Unit,
     val onApplyLyricsSearchResult: (LyricsSearchResultUi) -> Unit,
+    val onRestoreOriginalLyrics: () -> Unit,
     val onDismissLyricsSearch: () -> Unit,
     val onTranslateLyrics: () -> Unit,
     val onApplyLyrics: (String) -> Unit,
@@ -1146,6 +1156,7 @@ private fun PlayingContent(
     onLyricsSearchQueryChange: (String) -> Unit = {},
     onSearchLyrics: (String) -> Unit = {},
     onApplyLyricsSearchResult: (LyricsSearchResultUi) -> Unit = {},
+    onRestoreOriginalLyrics: () -> Unit = {},
     onDismissLyricsSearch: () -> Unit = {},
     onTranslateLyrics: () -> Unit = {},
     onApplyLyrics: (String) -> Unit = {},
@@ -1275,6 +1286,7 @@ private fun PlayingContent(
             onLyricsSearchQueryChange = onLyricsSearchQueryChange,
             onSearchLyrics = onSearchLyrics,
             onApplyLyricsSearchResult = onApplyLyricsSearchResult,
+            onRestoreOriginalLyrics = onRestoreOriginalLyrics,
             onDismissLyricsSearch = onDismissLyricsSearch,
             onTranslateLyrics = onTranslateLyrics,
             onApplyLyrics = onApplyLyrics,
@@ -1339,6 +1351,7 @@ private fun PlayingContent(
             onLyricsSearchQueryChange = onLyricsSearchQueryChange,
             onSearchLyrics = onSearchLyrics,
             onApplyLyricsSearchResult = onApplyLyricsSearchResult,
+            onRestoreOriginalLyrics = onRestoreOriginalLyrics,
             onDismissLyricsSearch = onDismissLyricsSearch,
             onTranslateLyrics = onTranslateLyrics,
             onApplyLyrics = onApplyLyrics,
@@ -1433,6 +1446,7 @@ private fun CompactPlayingContent(
     onLyricsSearchQueryChange: (String) -> Unit = {},
     onSearchLyrics: (String) -> Unit = {},
     onApplyLyricsSearchResult: (LyricsSearchResultUi) -> Unit = {},
+    onRestoreOriginalLyrics: () -> Unit = {},
     onDismissLyricsSearch: () -> Unit = {},
     onTranslateLyrics: () -> Unit = {},
     onApplyLyrics: (String) -> Unit = {},
@@ -1516,6 +1530,7 @@ private fun CompactPlayingContent(
         onLyricsSearchQueryChange = onLyricsSearchQueryChange,
         onSearchLyrics = onSearchLyrics,
         onApplyLyricsSearchResult = onApplyLyricsSearchResult,
+        onRestoreOriginalLyrics = onRestoreOriginalLyrics,
         onDismissLyricsSearch = onDismissLyricsSearch,
         onTranslateLyrics = onTranslateLyrics,
         onApplyLyrics = onApplyLyrics,
@@ -2719,6 +2734,7 @@ private fun CompactPlayingContent(
             onQueryChange = lyricsActions.onLyricsSearchQueryChange,
             onSearch = lyricsActions.onSearchLyrics,
             onSelect = lyricsActions.onApplyLyricsSearchResult,
+            onRestoreOriginal = lyricsActions.onRestoreOriginalLyrics,
             onDismiss = lyricsActions.onDismissLyricsSearch,
         )
 
@@ -2832,6 +2848,7 @@ private fun TwoColumnPlayingContent(
     onLyricsSearchQueryChange: (String) -> Unit = {},
     onSearchLyrics: (String) -> Unit = {},
     onApplyLyricsSearchResult: (LyricsSearchResultUi) -> Unit = {},
+    onRestoreOriginalLyrics: () -> Unit = {},
     onDismissLyricsSearch: () -> Unit = {},
     onTranslateLyrics: () -> Unit = {},
     onApplyLyrics: (String) -> Unit = {},
@@ -4069,6 +4086,7 @@ private fun TwoColumnPlayingContent(
         onLyricsSearchQueryChange = onLyricsSearchQueryChange,
         onSearchLyrics = onSearchLyrics,
         onApplyLyricsSearchResult = onApplyLyricsSearchResult,
+        onRestoreOriginalLyrics = onRestoreOriginalLyrics,
         onDismissLyricsSearch = onDismissLyricsSearch,
         showApplyDialog = showApplyDialog,
         onDismissApplyDialog = { showApplyDialog = false },
@@ -4095,6 +4113,7 @@ private fun TwoColumnSheets(
     onLyricsSearchQueryChange: (String) -> Unit,
     onSearchLyrics: (String) -> Unit,
     onApplyLyricsSearchResult: (LyricsSearchResultUi) -> Unit,
+    onRestoreOriginalLyrics: () -> Unit,
     onDismissLyricsSearch: () -> Unit,
     showApplyDialog: Boolean,
     onDismissApplyDialog: () -> Unit,
@@ -4115,6 +4134,7 @@ private fun TwoColumnSheets(
         onQueryChange = onLyricsSearchQueryChange,
         onSearch = onSearchLyrics,
         onSelect = onApplyLyricsSearchResult,
+        onRestoreOriginal = onRestoreOriginalLyrics,
         onDismiss = onDismissLyricsSearch,
     )
     if (showApplyDialog) {
