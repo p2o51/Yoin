@@ -173,7 +173,6 @@ final class LibrarySearchSection {
     required this.section,
     required this.tileCount,
     required this.rows,
-    required this.folded,
   });
 
   final SearchSection section;
@@ -183,9 +182,6 @@ final class LibrarySearchSection {
 
   /// What All shows of it.
   final List<LibrarySearchTileRow> rows;
-
-  /// The service's rows the query didn't meet, left out of All.
-  final int folded;
 
   int get shown => rows.fold(0, (sum, r) => sum + r.tiles.length);
 
@@ -279,7 +275,6 @@ LibrarySearchPage buildLibrarySearchPage(
           rows: [
             for (final r in s.allRows) LibrarySearchTileRow([for (final t in r.tiles) tile(t)], wideAtEnd: r.wideAtEnd),
           ],
-          folded: s.folded,
         ),
     ],
     best: best == null

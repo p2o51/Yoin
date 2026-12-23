@@ -90,7 +90,11 @@ import com.gpo.yoin.desktop.res.search_notes
 import com.gpo.yoin.desktop.res.search_inbox
 import com.gpo.yoin.desktop.res.search_no_memories
 import com.gpo.yoin.desktop.res.search_show_all
+import com.gpo.yoin.shared.search.MatchStrength
 import com.gpo.yoin.shared.search.SearchFilter
+import com.gpo.yoin.shared.search.SearchQuery
+import com.gpo.yoin.shared.search.holds
+import com.gpo.yoin.shared.search.leadingArtist
 import com.gpo.yoin.desktop.shell.FailedState
 import com.gpo.yoin.desktop.shell.Load
 import com.gpo.yoin.desktop.shell.LoadingState
@@ -354,27 +358,23 @@ internal fun highlight(text: String, q: String?) = buildAnnotatedString {
 /** Where [q] meets [text] (original indexes), through :shared [SearchQuery]; empty when it doesn't. */
 fun highlightRange(text: String, q: String?): IntRange {
     if (q.isNullOrBlank()) return IntRange.EMPTY
-    return com.gpo.yoin.shared.search.SearchQuery(q).match(text).originalRange
+    return SearchQuery(q).match(text).originalRange
 }
 
 /**
- * Library search's matching: :shared search's folding (case, accents, full width, spaces) so "bjork" finds Björk and
- * "ｙｏａｓｏｂｉ" finds YOASOBI. A plain-ASCII query against a plain-ASCII name skips the fold (YOI-61: the local
- * hits paint on the next frame).
+ * Library search's matching, by :shared's rule for a row ([holds]: every word typed, in any order, across what the row
+ * shows). A plain-ASCII query inside a plain-ASCII name skips the fold (YOI-61: the local hits paint on the next frame).
  */
 private class LocalMatch(raw: String) {
     private val s = raw.trim()
     private val ascii = s.all { it.code < 128 }
-    private val query = com.gpo.yoin.shared.search.SearchQuery(s)
+    private val query = SearchQuery(s)
 
     fun prefix(text: String): Boolean =
-        if (ascii && text.all { it.code < 128 }) text.startsWith(s, ignoreCase = true) else query.match(text).strength >= com.gpo.yoin.shared.search.MatchStrength.Prefix
+        (ascii && text.startsWith(s, ignoreCase = true)) || query.match(text).strength >= MatchStrength.Prefix
 
-    fun contains(text: String?): Boolean = when {
-        text == null -> false
-        ascii && text.all { it.code < 128 } -> text.contains(s, ignoreCase = true)
-        else -> query.match(text).strength != com.gpo.yoin.shared.search.MatchStrength.None
-    }
+    fun contains(vararg texts: String?): Boolean =
+        (ascii && texts.any { it != null && it.contains(s, ignoreCase = true) }) || query.holds(*texts)
 }
 
 /** How long Search waits after a keystroke before it asks the server (YOI-61: 250 → 120 ms; local hits render at 0 ms). */
@@ -395,7 +395,7 @@ fun localSearch(query: String, contents: LibraryContents?): SearchHits {
         for (it in items) {
             when {
                 m.prefix(it.title) -> prefix += it
-                m.contains(it.title) || m.contains(it.subtitle) -> contains += it
+                m.contains(it.title, it.subtitle) -> contains += it
             }
             if (prefix.size >= limit) break
         }
@@ -409,7 +409,7 @@ fun localSearch(query: String, contents: LibraryContents?): SearchHits {
             val tr = t.track
             when {
                 m.prefix(tr.title) -> prefix += t
-                m.contains(tr.title) || m.contains(tr.artist) || m.contains(tr.album) -> contains += t
+                m.contains(tr.title, tr.artist, tr.album) -> contains += t
             }
             if (prefix.size >= limit) break
         }
@@ -568,7 +568,10 @@ private fun SearchAll(
     inboxHits: List<com.gpo.yoin.desktop.data.InboxEntryRecord>,
     onShowAllMemories: () -> Unit,
 ) {
-    val best = r.albums.firstOrNull() ?: r.artists.firstOrNull()
+    // The artist typed in full leads (:shared's rule); the card has no form for a song, whose list is beside it.
+    val best = remember(r, trimmed) {
+        SearchQuery(trimmed).leadingArtist(r.serviceRows())?.let(r.artists::getOrNull) ?: r.albums.firstOrNull() ?: r.artists.firstOrNull()
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         best?.let { b ->
             val hover = remember { MutableInteractionSource() }

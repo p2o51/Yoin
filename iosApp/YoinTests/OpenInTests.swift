@@ -404,7 +404,7 @@ final class OpenInTests: XCTestCase {
             pinnedBest: ranked.pinnedBest, pinnedRelevantKeys: ranked.relevantKeys
         )
         XCTAssertEqual(page.best, YoinSearchBestMatch(kind: .song, index: 0))
-        XCTAssertEqual(page.sections.first?.folded, 0)
+        XCTAssertEqual(page.sections.first?.tiles.map(\.index), [0, 1])
     }
 
     @MainActor

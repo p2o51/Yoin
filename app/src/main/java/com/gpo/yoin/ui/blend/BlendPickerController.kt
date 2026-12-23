@@ -10,6 +10,8 @@ import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.shared.search.SearchQuery
+import com.gpo.yoin.shared.search.holds
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -302,12 +304,9 @@ internal fun filterPickerPlaylists(
     playlists: List<BlendPickerPlaylistItem>,
     query: String,
 ): List<BlendPickerPlaylistItem> {
-    val q = query.trim()
-    if (q.isEmpty()) return playlists
-    return playlists.filter { item ->
-        item.playlist.name.contains(q, ignoreCase = true) ||
-            item.playlist.owner?.contains(q, ignoreCase = true) == true
-    }
+    if (query.isBlank()) return playlists
+    val typed = SearchQuery(query)
+    return playlists.filter { item -> typed.holds(item.playlist.name, item.playlist.owner) }
 }
 
 private suspend fun fetchPickerSongs(source: MusicSource, query: String): List<Track> {
