@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
@@ -379,7 +380,10 @@ internal fun PrintPicture(
         contentDescription = null,
         contentScale = ContentScale.Crop,
         alignment = Alignment.TopCenter,
-        modifier = modifier.background(ground),
+        // A pixel inside the picture: leaning, the picture's soft edge would show it as a dark line on the white paper.
+        modifier = modifier.drawBehind {
+            if (size.minDimension > 2f) drawRect(ground, Offset(1f, 1f), Size(size.width - 2f, size.height - 2f))
+        },
     )
 }
 

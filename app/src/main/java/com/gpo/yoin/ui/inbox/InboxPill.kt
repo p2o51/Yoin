@@ -27,7 +27,6 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -37,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -62,8 +62,14 @@ import kotlin.math.roundToInt
 /** So much of the pill lies hidden under the piece that is pulled off it. */
 private val PillUnder = 44.dp
 
-/** The air its mark and words need at the sides, together: they come in once all of it is uncovered. */
-private val PillAir = 28.dp
+/**
+ * The words come in as soon as what is uncovered holds the mark and all of them: with this much air at the outer edge,
+ * and none on the piece's side (the pill goes on under it).
+ */
+private val PillAir = 8.dp
+
+/** Between the mark and the words. */
+private val PillGap = 6.dp
 
 /** What a pull to one side means: its mark and colours before the line and past it, its words before and after letting go. */
 @Immutable
@@ -154,6 +160,7 @@ private fun PillBody(node: InboxWallNode, look: InboxPillLook, opensRight: Boole
     val swipe = node.swipe
     val springs = rememberInboxSprings()
     val density = LocalDensity.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val armed by remember(node) { derivedStateOf { swipe.armed } }
     val ground = animateColorAsState(if (armed) look.armedContainer else look.container, YoinMotion.effectsSpring(), label = "inboxPill")
     val ink by animateColorAsState(if (armed) look.onArmedContainer else look.onContainer, YoinMotion.effectsSpring(), label = "inboxPillInk")
@@ -173,7 +180,12 @@ private fun PillBody(node: InboxWallNode, look: InboxPillLook, opensRight: Boole
                 val placeable = measurable.measure(Constraints(maxHeight = constraints.maxHeight))
                 layout(constraints.maxWidth, constraints.maxHeight) {
                     val room = constraints.maxWidth - covered
-                    placeable.place((if (opensRight) covered else 0) + (room - placeable.width) / 2, (constraints.maxHeight - placeable.height) / 2)
+                    // Only just room for the words: the air is all at the outer edge.
+                    val centred = (room - placeable.width) / 2
+                    val tight = min(centred, (room - placeable.width - PillAir.roundToPx()).coerceAtLeast(0))
+                    val near = centred + ((tight - centred) * words.value).roundToInt()
+                    val left = if (opensRight) covered + near else room - near - placeable.width
+                    placeable.place(left, (constraints.maxHeight - placeable.height) / 2)
                 }
             },
     ) {
@@ -207,14 +219,19 @@ private fun PillBody(node: InboxWallNode, look: InboxPillLook, opensRight: Boole
                 },
                 label = "inboxPillWords",
                 modifier = Modifier
-                    .clipToBounds()
-                    // The mark moves over for the words as they open.
+                    // The mark moves over for the words as they grow out from beside it; never cut.
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints.copy(minWidth = 0))
                         wordsWide = placeable.width
-                        layout((placeable.width * words.value.coerceAtLeast(0f)).roundToInt(), placeable.height) { placeable.place(0, 0) }
+                        layout((placeable.width * words.value.coerceAtLeast(0f)).roundToInt(), placeable.height) { placeable.placeRelative(0, 0) }
                     }
-                    .graphicsLayer { alpha = words.value.coerceIn(0f, 1f) },
+                    .graphicsLayer {
+                        val w = words.value
+                        alpha = ((w - 0.3f) / 0.6f).coerceIn(0f, 1f)
+                        scaleX = 0.6f + 0.4f * w
+                        scaleY = 0.6f + 0.4f * w
+                        transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f)
+                    },
             ) { done ->
                 Text(
                     if (done) look.doneLabel else look.label,
@@ -223,7 +240,7 @@ private fun PillBody(node: InboxWallNode, look: InboxPillLook, opensRight: Boole
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Clip,
-                    modifier = Modifier.padding(start = 8.dp),
+                    modifier = Modifier.padding(start = PillGap),
                 )
             }
         }
