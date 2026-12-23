@@ -11,7 +11,11 @@ import '../nowplaying/lyric_tools.dart';
 import '../nowplaying/lyrics_selection.dart';
 import '../nowplaying/now_playing_view_model.dart';
 import '../nowplaying/nowplaying_strings.dart';
+import '../nowplaying/sing_key.dart';
+import '../nowplaying/sing_scope.dart';
 import '../settings/settings_components.dart' show SpringReveal;
+import '../sing/sing_controller.dart';
+import '../sing/sing_strings.dart';
 import '../theme/motion.dart';
 import '../ui/component/desktop_context_menu.dart';
 import '../ui/component/translate_symbol.dart';
@@ -26,6 +30,8 @@ abstract final class DesktopLyricToolsMetrics {
   static const double panelKey = 36;
   static const double focusKey = 40;
   static const double icon = 20;
+  /// The open vocal level's width, in keys.
+  static const double singCapsule = 124 / 52;
   static const double pillPadding = 4;
   static const double keyGap = 2;
 
@@ -264,6 +270,7 @@ class DesktopLyricToolPill extends StatelessWidget {
     this.keySize = DesktopLyricToolsMetrics.panelKey,
     this.fillAlpha = 1,
     this.tipAbove = false,
+    this.singOnly = false,
   });
 
   final DesktopLyricSession session;
@@ -271,8 +278,13 @@ class DesktopLyricToolPill extends StatelessWidget {
   final double fillAlpha;
   final bool tipAbove;
 
+  /// The song has no lyrics: only the Sing key.
+  final bool singOnly;
+
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) => SingHost(child: Builder(builder: _pill));
+
+  Widget _pill(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([session, session.follow]),
     builder: (context, _) {
       final colors = Theme.of(context).colorScheme;
@@ -307,6 +319,31 @@ class DesktopLyricToolPill extends StatelessWidget {
     },
   );
 
+  /// Sing, before the lyric keys: a round key like them that opens into the vocal level (desktopApp SingControl).
+  Widget _sing(BuildContext context, SingUi sing) {
+    final colors = Theme.of(context).colorScheme;
+    final enabled = sing.state.enabled;
+    return SingOpening(
+      on: sing.on,
+      builder: (context, open) => DesktopTip(
+        label: singKeyLabel(sing, SingStrings.of(context)),
+        above: tipAbove,
+        child: SingKey(
+          ui: sing,
+          open: open,
+          width: keySize + (keySize * DesktopLyricToolsMetrics.singCapsule - keySize) * open,
+          size: keySize,
+          corner: 0.5,
+          iconSize: DesktopLyricToolsMetrics.icon,
+          color: enabled ? colors.secondaryContainer : colors.secondaryContainer.withValues(alpha: 0),
+          contentColor: enabled ? colors.onSecondaryContainer : colors.onSurface,
+          // The pill itself is surfaceContainerHighest.
+          trackColor: colors.surfaceContainerLow,
+        ),
+      ),
+    );
+  }
+
   DesktopRoundKey _key(
     String key,
     IconData icon,
@@ -335,7 +372,8 @@ class DesktopLyricToolPill extends StatelessWidget {
     final strings = NowPlayingStrings.of(context);
     final actions = session.tools.actions;
     const gap = SizedBox(width: DesktopLyricToolsMetrics.keyGap);
-    return Row(
+    final sing = SingScope.maybeOf(context)?.ui;
+    final keys = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Builder(
@@ -380,6 +418,25 @@ class DesktopLyricToolPill extends StatelessWidget {
           strings.cdSelectLyrics,
           session.tools.select,
           enabled: actions.hasLyrics && !actions.busy,
+        ),
+      ],
+    );
+    if (sing == null) return keys;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _sing(context, sing),
+        // Without lyrics Sing is all there is for the pill to do: the page offers the search and the editor.
+        ExcludeFocus(
+          excluding: singOnly,
+          child: ExcludeSemantics(
+            excluding: singOnly,
+            child: SpringReveal(
+              axis: Axis.horizontal,
+              visible: !singOnly,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [gap, keys]),
+            ),
+          ),
         ),
       ],
     );
@@ -498,25 +555,31 @@ class _CountState extends State<_Count> with SingleTickerProviderStateMixin {
   }
 }
 
-/// The panel's pill at the foot of the Lyrics page; away while the song has no lyrics (the page itself offers the
-/// search and the editor then).
-class DesktopPanelLyricTools extends StatelessWidget {
+/// The panel's pill at the foot of the Lyrics page; while the song has no lyrics only its Sing key, or nothing where
+/// the song can't be sung (the page itself offers the search and the editor then).
+class DesktopPanelLyricTools extends ConsumerWidget {
   const DesktopPanelLyricTools({super.key, required this.session});
 
   final DesktopLyricSession session;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context, WidgetRef ref) => ListenableBuilder(
     listenable: session,
-    child: Padding(
-      padding: const EdgeInsets.only(bottom: DesktopLyricToolsMetrics.panelBottom),
-      // A pick's bar in a large text size gives rather than leaving the panel.
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: DesktopLyricToolPill(session: session, tipAbove: true),
-      ),
-    ),
-    builder: (context, child) => DesktopFadeIn(visible: !session.noLyrics, child: child!),
+    builder: (context, _) {
+      final noLyrics = session.noLyrics;
+      final sings = ref.watch(singControllerProvider.select((s) => s.available));
+      return DesktopFadeIn(
+        visible: !noLyrics || sings,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: DesktopLyricToolsMetrics.panelBottom),
+          // A pick's bar in a large text size gives rather than leaving the panel.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: DesktopLyricToolPill(session: session, tipAbove: true, singOnly: noLyrics),
+          ),
+        ),
+      );
+    },
   );
 }
 
