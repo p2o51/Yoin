@@ -24,7 +24,7 @@ const Proto = {
     this.state.tall = q.get('tall') === '1';
     // the real catalogue (yoin-site's covers, by ?covers=<url>, default the sibling yoin-site checkout) swaps the data once
     this.covers = q.get('covers') || '../../../../yoin-site/public/img/music/';
-    if (this.state.catalog === 'real') useRealCatalog(this.state.lang, this.covers);
+    if (this.state.catalog === 'real') { useRealCatalog(this.state.lang, this.covers); if (opts.shelves) useRealShelves(this.covers); }
     document.body.insertAdjacentHTML('afterbegin', coverSprite() +
       `<div class="pbar" role="toolbar"><h1>${opts.title}<small>Yoin Hi-Fi · Android</small></h1>${ctl.map((c) =>
         `<div class="pgrp" data-k="${c.key}"><span>${c.label}</span><div class="seg">${c.options.map((o) => `<button type="button" data-v="${o[0]}">${o[1]}</button>`).join('')}</div></div>`).join('')}</div>
@@ -76,5 +76,8 @@ function sysIcons() {
   return '<svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 11.5 0.3 3.6A11 11 0 0 1 15.7 3.6Z"/></svg>' +
     '<svg width="24" height="12" viewBox="0 0 24 12"><rect x=".5" y=".5" width="20" height="11" rx="3" fill="none" stroke="currentColor" opacity=".5"/><rect x="2" y="2" width="15" height="8" rx="1.6" fill="currentColor"/><rect x="21.5" y="4" width="1.6" height="4" rx=".8" fill="currentColor" opacity=".5"/></svg>';
 }
+/** Names too long for their line: cut with … before 0.6.5 (48), then they scroll (shown at rest: clipped, with a soft edge;
+    the mini player's got its edge in 52). For .device[data-names]. */
+function longNames(ver) { return ver < 48 ? 'dots' : ver < 52 ? 'scroll bar-hard' : 'scroll'; }
 /** The app's words in the prototype's language: loc('Queue', '队列'). Chinese = values-zh-rCN. */
 function loc(en, zh) { return Proto.state.lang === 'zh' ? zh : en; }

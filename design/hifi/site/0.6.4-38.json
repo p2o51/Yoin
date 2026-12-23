@@ -1,0 +1,11 @@
+{
+  "about": "Changelog figure for Yoin 0.6.4 (Android 38) on yoin-site (public/changelog.html, section v0-6-4-android-38). '-was' = the same screen before it, for the figure's Before view.",
+  "out": "../../../../yoin-site/public/media/changelog/0.6.4-38",
+  "defaults": { "frame": "phone", "bezel": "none", "scale": 1.5, "format": "webp", "catalog": "real" },
+  "themes": ["light", "dark"],
+  "langs": ["en", "zh"],
+  "exports": [
+    { "name": "home-echoes", "page": "home", "state": "at=echoes&ver=47" },
+    { "name": "home-echoes-was", "page": "home", "state": "at=echoes&ver=37" }
+  ]
+}

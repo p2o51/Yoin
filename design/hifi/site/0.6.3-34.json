@@ -8,7 +8,7 @@
     { "name": "share-about", "page": "share-cards", "state": "kind=sheet&tab=about" },
     { "name": "share-note", "page": "share-cards", "state": "kind=sheet&tab=note&v=B" },
     { "name": "share-lyrics", "page": "share-cards", "state": "kind=sheet&tab=lyrics&v=B" },
-    { "name": "album-about", "page": "album", "state": "page=scrapbook" },
-    { "name": "album-about-was", "page": "album", "state": "page=scrapbook&about=was" }
+    { "name": "album-about", "page": "album", "state": "page=scrapbook&share=none" },
+    { "name": "album-about-was", "page": "album", "state": "page=scrapbook&about=was&share=none" }
   ]
 }
