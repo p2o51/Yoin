@@ -145,6 +145,7 @@ import kotlin.math.roundToInt
 import com.gpo.yoin.ui.component.nameWithoutKindSuffix
 import com.gpo.yoin.data.model.ReleaseType
 import com.gpo.yoin.ui.component.releaseKindLabel
+import com.gpo.yoin.ui.tips.demoTarget
 
 // Page 1 of the pager is the scrapbook (AlbumScrapbookPage). Requires a host passing `scrapbook`;
 // hosts that omit it remain single-page with the pager dots hidden. False disables it globally.
@@ -499,6 +500,16 @@ private fun AlbumDetailContent(
             desktopScrapbookOpen = true
         } else {
             pagerScope.launch { pagerState.animateScrollToPage(1, animationSpec = pageSpec) }
+        }
+    }
+    val desktopDemo = LocalAlbumDesktopDemo.current
+    LaunchedEffect(desktopDemo?.ask) {
+        val ask = desktopDemo?.ask ?: return@LaunchedEffect
+        if (ask.songId == null) {
+            desktopScrapbookOpen = false
+        } else {
+            scrapbookSelectedSongId = ask.songId
+            viewInScrapbook(ask.songId)
         }
     }
     val pageTrackMenu = remember(trackMenu, hasScrapbook) {
@@ -920,6 +931,8 @@ private fun AlbumDetailContent(
                                                 scrapbookFocusEdit = null
                                             },
                                             feeds = scrapFeeds,
+                                            backlinks = if (desktopDemo != null) emptyList() else null,
+                                            shareable = desktopDemo == null,
                                             modifier = scrapModifier,
                                         )
                                     },
@@ -1745,6 +1758,7 @@ internal fun AlbumTrackList(
             listState.animateScrollToItem(index = index, scrollOffset = -160)
         }
     }
+    val desktopDemo = LocalAlbumDesktopDemo.current
     // The song whose long-press sheet is up (null = none).
     var menuSongId by remember { mutableStateOf<String?>(null) }
     if (trackMenu != null) {
@@ -1806,10 +1820,15 @@ internal fun AlbumTrackList(
                     onClick = { onSongClick(song.id) },
                     onDoubleClick = onSongDoubleClick?.let { play -> { play(song.id) } },
                     // Long-press opens the song sheet; notes live on the Scrapbook page now.
-                    onLongClick = { if (trackMenu != null) menuSongId = song.id },
+                    onLongClick = {
+                        when {
+                            desktopDemo != null -> desktopDemo.onSongMenu(song.id)
+                            trackMenu != null -> menuSongId = song.id
+                        }
+                    },
                     onToggleStar = { onToggleStar(song.id) },
                     showArtist = song.artist.isNotBlank() && song.artist != content.artistName,
-                    modifier = Modifier.seamFade(),
+                    modifier = Modifier.demoTarget("albumRow-$index").seamFade(),
                 )
             }
         }

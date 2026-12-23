@@ -39,6 +39,7 @@ import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.ui.library.SearchLinkRewriteText
 import com.gpo.yoin.ui.openin.OpenInCard
+import com.gpo.yoin.ui.openin.OpenInCardInbox
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -157,55 +158,6 @@ internal fun SongMenuDemo(playing: Boolean) {
             open = open,
             onDismiss = { open = false },
             track = demoTrack(openRow, album, cover),
-            coverUrl = cover,
-            groups = demoSongSheetRows(withGoToAlbum = false),
-            quickActions = demoSongSheetQuickActions(nowPlaying = false),
-        )
-    }
-}
-
-/**
- * The desktop layout's album page (D8): a click selects a song (its scrapbook opens beside the list on the real
- * page), a double click plays it, a right click — a hold here — opens its menu.
- */
-@Composable
-internal fun DesktopAlbumClicksDemo(playing: Boolean) {
-    var open by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<Int?>(null) }
-    var nowPlaying by remember { mutableStateOf<Int?>(null) }
-    val album = DemoAlbums[1]
-    val cover = demoCoverUrl(album)
-    DemoPhone(playing = playing, script = {
-        open = false
-        selected = null
-        nowPlaying = null
-        delay(300)
-        moveTo("row1", fx = 0.45f)
-        tap { selected = 1 }
-        delay(900)
-        moveTo("row3", fx = 0.45f)
-        tap { selected = 3 }
-        tap { nowPlaying = 3 }
-        delay(1_100)
-        moveTo("row5", fx = 0.45f)
-        hold { open = true }
-        lift()
-        delay(1_800)
-        moveTo("row0", fx = 0.5f)
-        tap { open = false }
-        delay(500)
-    }) {
-        DemoAlbumPage(
-            album = album,
-            cover = cover,
-            onLongPressRow = { open = true },
-            selectedRow = selected,
-            playingRow = nowPlaying,
-        )
-        DemoSongSheet(
-            open = open,
-            onDismiss = { open = false },
-            track = demoTrack(5, album, cover),
             coverUrl = cover,
             groups = demoSongSheetRows(withGoToAlbum = false),
             quickActions = demoSongSheetQuickActions(nowPlaying = false),
@@ -751,8 +703,6 @@ internal fun BoxScope.DemoAlbumPage(
     album: DemoAlbum,
     cover: String,
     onLongPressRow: (Int) -> Unit,
-    selectedRow: Int? = null,
-    playingRow: Int? = null,
 ) {
     val accent = DemoAlbumAccent
     val songs = remember(album) {
@@ -806,14 +756,12 @@ internal fun BoxScope.DemoAlbumPage(
                         index = index,
                         song = song,
                         hasNote = index == 3,
-                        isNowPlaying = index == playingRow,
+                        isNowPlaying = false,
                         accent = accent,
                         onClick = {},
                         onLongClick = { onLongPressRow(index) },
                         onToggleStar = {},
                         showArtist = false,
-                        isPlaying = index == playingRow,
-                        isHighlighted = index == selectedRow,
                         modifier = Modifier.demoTarget("row$index"),
                     )
                 }
@@ -1270,44 +1218,6 @@ private fun linkSearchDemoPage(keyword: String, covers: List<String>): SearchPag
 }
 
 /**
- * Open in Yoin: a music link copied in another app (or shared to Yoin) comes up over Library as the Open in
- * Yoin card — the album's cover, title and artist, the account it opens on. A tap on Open in Yoin and the
- * album's own page comes in.
- */
-@Composable
-internal fun OpenInYoinDemo(playing: Boolean) {
-    var card by remember { mutableStateOf(false) }
-    var opened by remember { mutableStateOf(false) }
-    DemoPhone(playing = playing, script = {
-        card = false
-        opened = false
-        delay(900)
-        // The link was just copied: the card comes up.
-        card = true
-        delay(1_300)
-        moveTo("openInCard", fx = OpenButtonFx, fy = OpenButtonFy)
-        delay(300)
-        tap {
-            card = false
-            opened = true
-        }
-        lift()
-        delay(3_200)
-    }) {
-        DemoOpenInScene(
-            card = card,
-            opened = opened,
-            onOpen = {
-                card = false
-                opened = true
-            },
-            onDismiss = { card = false },
-            onBack = { opened = false },
-        )
-    }
-}
-
-/**
  * A music link just copied, over Library: the Open in Yoin card while [card] (the album's cover, title and
  * artist, the account it opens on), and the album's own page once [opened]. Open in Yoin's tap calls [onOpen].
  */
@@ -1348,17 +1258,24 @@ internal fun BoxScope.DemoOpenInScene(
             fromShare = false,
         )
     }
-    val page = remember(covers) { demoAlbumPageContent(0, covers[0], review = "") }
     DemoLibraryPage(gridState = rememberLazyGridState(), onSearch = {})
     OpenInCard(
         prompt = prompt.takeIf { card },
         onAccept = onOpen,
         onDismiss = onDismiss,
         currentProvider = MediaId.PROVIDER_SPOTIFY,
-        modifier = Modifier
-            .padding(LocalShellChromeInsets.current)
-            .demoTarget("openInCard"),
+        // Its Save to Inbox shows and does nothing here.
+        inbox = remember { OpenInCardInbox(added = null, canAdd = { true }, onAdd = { _, _ -> }, onUndo = {}) },
+        modifier = Modifier.padding(LocalShellChromeInsets.current),
     )
+    DemoOpenedAlbum(opened = opened, onBack = onBack)
+}
+
+/** The album a link names, on its own page as it comes in over what was there. */
+@Composable
+internal fun BoxScope.DemoOpenedAlbum(opened: Boolean, onBack: () -> Unit) {
+    val covers = demoCoverUrls()
+    val page = remember(covers) { demoAlbumPageContent(0, covers[0], review = "") }
     AnimatedVisibility(
         visible = opened,
         enter = YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { it / 3 } + YoinMotion.fadeIn(YoinMotionRole.Standard),
@@ -1381,8 +1298,4 @@ internal fun BoxScope.DemoOpenInScene(
     }
 }
 
-private const val DemoOpenInLink = "https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj"
-
-/** Open in Yoin on the card (the split button's wide half), as fractions of the card's box. */
-internal const val OpenButtonFx = 0.63f
-internal const val OpenButtonFy = 0.9f
+internal const val DemoOpenInLink = "https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj"

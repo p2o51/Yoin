@@ -66,7 +66,7 @@ internal fun TipIllustration(
             HomeBubbleTip.FocusGestures -> FocusGesturesDemo(playing)
             HomeBubbleTip.HeartToPlaylist -> HeartToPlaylistDemo(playing)
             HomeBubbleTip.AskAttach -> AskAttachDemo(playing)
-            HomeBubbleTip.DesktopAlbumClicks -> DesktopAlbumClicksDemo(playing)
+            HomeBubbleTip.DesktopLayout -> DesktopLayoutDemo(playing)
             HomeBubbleTip.MagicSharing -> MagicSharingDemo(playing)
             HomeBubbleTip.LibraryCollection -> LibraryCollectionDemo(playing)
             HomeBubbleTip.SearchByLink -> SearchByLinkDemo(playing)

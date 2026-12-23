@@ -60,14 +60,14 @@ internal enum class HomeBubbleTip(
     HeartToPlaylist(R.string.home_tip_heart_to_playlist_title, R.string.home_tip_heart_to_playlist, day(2026, 12, 23), { YoinSymbols.Playlist }),
     // 2026-12-23: the Ask card's @ (YOI-94).
     AskAttach(R.string.home_tip_ask_attach_title, R.string.home_tip_ask_attach, day(2026, 12, 23), { YoinSymbols.At }),
-    // 2026-12-17 (D8): the desktop layout's album page, the one-time hint's words (owner's copy). After the Inbox:
-    // a phone's bubble shouldn't lead with a desktop-only tip.
-    DesktopAlbumClicks(R.string.desktop_album_hint_tip_title, R.string.desktop_album_hint, day(2026, 12, 17), { YoinSymbols.Computer }),
+    // 2026-12-23: how to turn the desktop layout on, and its album page's clicks (D8's own tip until then). Last of
+    // the new ones: a phone's bubble shouldn't lead with a tip for large windows.
+    DesktopLayout(R.string.home_tip_desktop_layout_title, R.string.home_tip_desktop_layout, day(2026, 12, 23), { YoinSymbols.Computer }),
     // 2026-12-03: the Library redo (#436) and Magic sharing (#438); their copy is a draft pending review.
     MagicSharing(R.string.home_tip_magic_sharing_title, R.string.home_tip_magic_sharing, day(2026, 12, 3), { YoinSymbols.Share }),
     LibraryCollection(R.string.home_tip_library_collection_title, R.string.home_tip_library_collection, day(2026, 12, 3), { YoinSymbols.Library }),
     SearchByLink(R.string.home_tip_search_by_link_title, R.string.home_tip_search_by_link, day(2026, 11, 29), { YoinSymbols.Search }),
-    OpenInYoin(R.string.home_tip_open_in_yoin_title, R.string.home_tip_open_in_yoin, day(2026, 11, 29), { YoinSymbols.Link }),
+    OpenInYoin(R.string.home_tip_open_in_yoin_title, R.string.home_tip_open_in_yoin, day(2026, 12, 23), { YoinSymbols.Link }),
     AlbumLinks(R.string.home_tip_album_links_title, R.string.home_tip_album_links, day(2026, 11, 29), { YoinSymbols.Link }),
     ShareCards(R.string.home_tip_share_cards_title, R.string.home_tip_share_cards, day(2026, 11, 29), { YoinSymbols.Share }),
     LongPressNote(R.string.home_tip_long_press_note_title, R.string.home_tip_long_press_note, day(2026, 11, 29), { YoinSymbols.EditNote }),
@@ -88,7 +88,7 @@ internal enum class HomeBubbleTip(
     MemorySearch(R.string.home_tip_memory_search_title, R.string.home_tip_memory_search, day(2026, 11, 20), { YoinSymbols.Search }),
     KeyboardShortcuts(R.string.home_tip_keyboard_shortcuts_title, R.string.home_tip_keyboard_shortcuts, day(2026, 11, 13), { YoinSymbols.Keyboard }),
     VolumeLeveling(R.string.home_tip_volume_leveling_title, R.string.home_tip_volume_leveling, day(2026, 11, 13), { YoinSymbols.VolumeUp }),
-    HomeScreenWidgets(R.string.home_tip_widgets_title, R.string.home_tip_widgets, day(2026, 11, 13), { YoinSymbols.Library }),
+    HomeScreenWidgets(R.string.home_tip_widgets_title, R.string.home_tip_widgets, day(2026, 12, 23), { YoinSymbols.Library }),
     LibraryRefresh(R.string.home_tip_library_refresh_title, R.string.home_tip_library_refresh, day(2026, 11, 13), { YoinSymbols.Refresh }),
     MemoryLedger(R.string.home_tip_memory_ledger_title, R.string.home_tip_memory_ledger, day(2026, 12, 23), { YoinSymbols.Memory }),
     AiServices(R.string.home_tip_ai_services_title, R.string.home_tip_ai_services, day(2026, 11, 13), { YoinSymbols.Sparkle }),
