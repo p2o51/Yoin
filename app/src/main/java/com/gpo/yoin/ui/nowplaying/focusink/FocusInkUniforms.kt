@@ -73,7 +73,7 @@ data class FocusInkLayout(
     val flowTear: Float = 0f,
     /** The pool's readable zone: 0 by height (the phone), 1 by distance from the cover ([general]); eased between. */
     val layK: Float = if (general) 1f else 0f,
-    /** Where the cover's running ink ends at the right at the latest (dp): a near-square window's, at its lyrics. */
+    /** Where the cover's running ink ends at the right at the latest (dp): two columns', at their lyrics. */
     val inkEnd: Float = Float.POSITIVE_INFINITY,
 ) {
     companion object {
@@ -876,9 +876,8 @@ const val FocusCoverLyricGap = 24f
 /** How far a cover's dissolving edge runs on past its rect in two columns, as a share of its side. */
 private const val FocusCoverInkRun = 0.13f
 
-/** A near-square window's running ink is gone this far (dp) into the lyrics (all but gone at their first letters). */
+/** In two columns the cover's running ink is gone this far (dp) into the lyrics (all but gone at their first letters). */
 private const val FocusCoverInkEnd = 8f
-private const val FocusCoverInkFree = 2000f
 
 /** Match the single column hero's actual margins, including narrow and inset windows. */
 internal fun focusPortraitAbout(left: Float, top: Float, width: Float): FloatArray? {
@@ -988,7 +987,7 @@ fun focusStageGeometry(
                 bleedReach = TwoColumnBleedReach,
                 bleedSwirl = TwoColumnBleedSwirl,
                 flowTear = TwoColumnFlowTear,
-                inkEnd = lyricX + FocusCoverInkEnd + (1f - square) * FocusCoverInkFree,
+                inkEnd = lyricX + FocusCoverInkEnd,
             ),
             frame = FocusLyricFrame(
                 winTop = top,

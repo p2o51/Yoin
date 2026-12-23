@@ -7265,6 +7265,10 @@ internal fun rememberFocusTextColor(base: Color, dim: Boolean): Color {
     return androidx.compose.ui.graphics.lerp(base, tone, shown)
 }
 
+/** How far type over Focus's pool has taken its ink: 0 outside Focus, 1 in it. */
+@Composable
+internal fun focusTextShown(): Float = LocalFocusInkHost.current?.textShown() ?: 0f
+
 /** How far the app's own text and keys over the pool have taken its ink. */
 private fun FocusInkHost.textShown(): Float {
     // round 7c: continuous with the stage (a step and its own tween lagged 200 ms behind Focus's end)

@@ -1,6 +1,5 @@
 package com.gpo.yoin.ui.nowplaying.focusink
 
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -158,13 +157,7 @@ class FocusInkTransitionTest {
             val g = focusStageGeometry(w, h, true, left, width, Float.NaN, Float.NaN, 40f, h - 90f, 300f, 300f)
             assertTrue("$w x $h: ${g.coverFull[2]} to ${g.frame.lyricX}", g.coverFull[2] <= g.frame.lyricX - FocusCoverLyricGap + 0.01f)
             // (its ink runs on past its edge: that ends before them too)
-            if (w / h <= 1.3f) {
-                assertTrue("$w x $h: the ink of ${g.coverFull[2]}", g.coverFull[2] * 1.13f <= g.frame.lyricX - 11.9f)
-                val reach = focusCoverReach(g.coverFull, g.layout, 0.4f, 1f)
-                assertEquals("$w x $h: whatever the edge does", g.frame.lyricX + 8f, reach[0] + reach[2], 0.01f)
-                // without lyrics there is nothing to end at
-                assertTrue(focusFloatingLayout(g.layout, 1f, floatArrayOf(1f, 0f, 0f, 0f)).inkEnd > 2f * w)
-            }
+            if (w / h <= 1.3f) assertTrue("$w x $h: the ink of ${g.coverFull[2]}", g.coverFull[2] * 1.13f <= g.frame.lyricX - 11.9f)
         }
         // from near-square to a tablet's shape the cover grows without a step
         var wide = focusStageGeometry(1000f, 800f, true, 520f, 440f, Float.NaN, Float.NaN, 40f, 710f, 300f, 300f)
@@ -181,6 +174,23 @@ class FocusInkTransitionTest {
             val gap = g.frame.winTop - g.coverFull[3] - h * 0.05f
             assertTrue("$h: $gap", gap in FocusBigCoverLyricGap - 0.01f..FocusCoverLyricGap + 0.01f)
             last = g
+        }
+    }
+
+    @Test
+    fun should_endTheCoversInkAtTheLyrics_inEveryTwoColumns() {
+        for ((w, h, left, width) in listOf(
+            listOf(640f, 360f, 316f, 300f), listOf(780f, 360f, 316f, 440f), listOf(914f, 411f, 326f, 564f), listOf(841f, 701f, 438f, 355f),
+            listOf(1000f, 800f, 520f, 440f), listOf(1280f, 800f, 638f, 540f), listOf(1000f, 480f, 420f, 556f),
+        )) {
+            val g = focusStageGeometry(w, h, true, left, width, Float.NaN, Float.NaN, 40f, h - 90f, h * 0.6f, h * 0.6f)
+            for (fade in listOf(0.2f, 0.4f, 0.9f)) {
+                val reach = focusCoverReach(g.coverFull, g.layout, fade, 1f)
+                assertTrue("$w x $h: ink to ${reach[0] + reach[2]}, lyrics from ${g.frame.lyricX}", reach[0] + reach[2] <= g.frame.lyricX + 8.01f)
+                assertTrue("$w x $h: the cover itself is whole", reach[0] + reach[2] > g.coverFull[0] + g.coverFull[2])
+            }
+            // without lyrics there is nothing to end at
+            assertTrue(focusFloatingLayout(g.layout, 1f, floatArrayOf(1f, 0f, 0f, 0f)).inkEnd > 2f * w)
         }
     }
 
@@ -204,8 +214,6 @@ class FocusInkTransitionTest {
         assertEquals(724f, g.frame.lyricX, 0f)
         assertEquals(-1f, g.layout.dir, 0f)
         assertTrue(g.layout.general)
-        val natural = focusCoverReach(g.coverFull, g.layout.copy(inkEnd = Float.POSITIVE_INFINITY), 0.4f, 1f)
-        assertArrayEquals("a tablet's ink runs as it did", natural, focusCoverReach(g.coverFull, g.layout, 0.4f, 1f), 0.01f)
         // A narrower tablet ends the cover before the lyrics.
         val tight = focusStageGeometry(1000f, 800f, true, 520f, 440f, Float.NaN, Float.NaN, 150f, 716f, 700f, 700f)
         assertEquals((530f - FocusCoverLyricGap / 2f) / 1.13f, tight.coverFull[2], 0.01f)
