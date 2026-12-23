@@ -420,7 +420,7 @@ struct InboxPlaylistReplaceSheet: View {
     var onPick: (CatalogTrack) -> Void
 
     @State private var query = ""
-    @State private var search = InboxReplaceSearch()
+    @State var search = InboxReplaceSearch()
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -447,45 +447,51 @@ struct InboxPlaylistReplaceSheet: View {
             .frame(height: 52)
             .background(scheme.surfaceContainerHighest, in: .capsule)
             .padding(.horizontal, 16)
-            if search.failed {
-                SearchFailureLine(message: InboxRecognizeCopy.failedNetwork, scheme: scheme) {
-                    Task { await search.run(query, now: true, in: request.profileId) }
-                }
-                .padding(.horizontal, 24)
-                .padding(.top, 16)
-                .transition(.opacity.animation(Yoin.effects))
-            } else if search.loading && search.results.isEmpty {
-                ProgressView().frame(maxWidth: .infinity).padding(.top, 32)
-            } else if search.foundNothing {
-                Text(InboxPlaylistCopy.searchEmpty)
-                    .yoinRole(Tokens.type.bodyLarge)
-                    .foregroundStyle(scheme.onSurfaceVariant)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 32)
-            }
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(search.results, id: \.track.id) { hit in
-                        Button { onPick(hit) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(hit.track.title ?? "").yoinRole(Tokens.type.bodyLarge)
-                                    .foregroundStyle(scheme.onSurface).lineLimit(1)
-                                Text([hit.track.artist, hit.track.album].compactMap { $0 }.filter { !$0.isEmpty }
-                                    .joined(separator: "   "))
-                                    .yoinRole(Tokens.type.bodySmall)
-                                    .foregroundStyle(scheme.onSurfaceVariant).lineLimit(1)
+            // One place for the rows and what stands in for them: they fade over each other.
+            ZStack(alignment: .top) {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(search.results, id: \.track.id) { hit in
+                            Button { onPick(hit) } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(hit.track.title ?? "").yoinRole(Tokens.type.bodyLarge)
+                                        .foregroundStyle(scheme.onSurface).lineLimit(1)
+                                    Text([hit.track.artist, hit.track.album].compactMap { $0 }.filter { !$0.isEmpty }
+                                        .joined(separator: "   "))
+                                        .yoinRole(Tokens.type.bodySmall)
+                                        .foregroundStyle(scheme.onSurfaceVariant).lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 24)
+                                .padding(.vertical, 10)
+                                .contentShape(.rect)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 24)
-                            .padding(.vertical, 10)
-                            .contentShape(.rect)
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.top, 8)
+                    .animation(reduceMotion ? Yoin.effects : Yoin.spatial, value: search.results.map(\.track.id))
                 }
-                .padding(.top, 8)
-                .animation(reduceMotion ? Yoin.effects : Yoin.spatial, value: search.results.map(\.track.id))
+                if search.failed {
+                    SearchFailureLine(message: InboxRecognizeCopy.failedNetwork, scheme: scheme) {
+                        Task { await search.run(query, now: true, in: request.profileId) }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.top, 16)
+                    .transition(.opacity)
+                } else if search.loading && search.results.isEmpty {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 32)
+                        .transition(.opacity)
+                } else if search.foundNothing {
+                    Text(InboxPlaylistCopy.searchEmpty)
+                        .yoinRole(Tokens.type.bodyLarge)
+                        .foregroundStyle(scheme.onSurfaceVariant)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 32)
+                        .transition(.opacity)
+                }
             }
+            .animation(Yoin.effects, value: search.shows)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(scheme.surfaceContainerLow.ignoresSafeArea())
@@ -519,6 +525,14 @@ final class InboxReplaceSearch {
     init(pause: Duration = InboxReplaceSearch.pause, find: @escaping Search = InboxReplaceSearch.catalog) {
         self.pause = pause
         self.find = find
+    }
+
+    /// What the sheet shows under its field.
+    enum Shows { case rows, searching, nothing, failure }
+    var shows: Shows {
+        if failed { return .failure }
+        if loading && results.isEmpty { return .searching }
+        return foundNothing ? .nothing : .rows
     }
 
     var foundNothing: Bool { !answered.isEmpty && !loading && !failed && results.isEmpty }
