@@ -68,12 +68,12 @@ class AppearanceStrings {
   String get screenCornersFollow => _zh ? '跟随屏幕' : 'Match screen'; // screen_corners_follow
   String screenCornersValue(int dp) => '$dp dp'; // screen_corners_value
   String get screenCornersHint => _zh
-      ? '拖动这条，让屏幕边缘那圈线贴住屏幕的圆角。Now Playing、Memories 和返回手势都会用这个圆角。'
+      ? '拖动这条，让屏幕边缘那圈线贴住屏幕的圆角。正在播放、Memories 和返回手势都会用这个圆角。'
       : "Slide the bar until the line around the edge sits on your screen's corners. Now Playing, Memories and back gestures take this corner."; // screen_corners_hint
   String get screenCornersSliderCd => _zh ? '屏幕圆角半径' : 'Screen corner radius'; // screen_corners_slider_cd
   String get screenCornersPageHint =>
       _zh ? '拖动底下的条，直到四个角刚好看不到黑边。' : 'Slide the bar until no black shows in the corners.'; // screen_corners_page_hint
-  String get exampleNowPlaying => _zh ? '打开 Now Playing' : 'Now Playing opening'; // screen_corners_example_now_playing
+  String get exampleNowPlaying => _zh ? '打开正在播放' : 'Now Playing opening'; // screen_corners_example_now_playing
   String get exampleMemories => _zh ? '收起 Memories' : 'Memories closing'; // screen_corners_example_memories
   String get exampleBack => _zh ? '返回手势' : 'Back gesture'; // screen_corners_example_back
 

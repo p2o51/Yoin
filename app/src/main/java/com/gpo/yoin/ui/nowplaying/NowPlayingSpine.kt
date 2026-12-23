@@ -149,6 +149,10 @@ private val SpineCreditKeys = listOf(
     SongAboutEntry.CANON_PRODUCER,
 )
 
+/** The facts without the file's own (format, depth, rates): Focus leaves those out. */
+internal fun SpineSourceFacts.withoutQuality(): SpineSourceFacts =
+    copy(format = null, bitDepth = null, samplingRateHz = null, bitRateKbps = null)
+
 /** The labels the spine needs, so the item list stays a pure function. */
 internal interface SpineLabels {
     fun about(entryKey: String): String
@@ -390,9 +394,11 @@ private fun SpineLine(item: SpineItem, length: Dp, pan: Boolean, bandLines: Int,
     val lengthPx = with(density) { (length - SpineFadeEdge * 2).toPx() }
     // over Focus's pool the pool's own tone, continuous with the stage like the title's (YOI-47)
     val ink = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true)
+    // (over the pool the label takes the ink whole: a dark cover's foot leaves small type no room to stand back)
+    val quiet = 0.6f + 0.4f * focusTextShown()
     fun fact(separator: String) = buildAnnotatedString {
         if (item.label.isNotEmpty()) {
-            withStyle(SpanStyle(color = ink.copy(alpha = 0.6f), fontWeight = FontWeight.Normal)) {
+            withStyle(SpanStyle(color = ink.copy(alpha = quiet), fontWeight = FontWeight.Normal)) {
                 append(item.label)
             }
             append(separator)

@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.lyrics
 
 import android.util.Log
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToLong
@@ -20,7 +21,8 @@ import okhttp3.Request
 /**
  * LRCLIB 歌词源（https://lrclib.net）—— FOSS、无 key、无速率限制，LRC 同步歌词。
  * 两次 HTTP GET：
- * 1. 搜索：`/api/search?track_name=&artist_name=`，返回数组（LRCLIB 的搜索是模糊的）。
+ * 1. 搜索：`/api/search?track_name=&artist_name=`，返回数组（LRCLIB 的搜索是模糊的）；手动搜索
+ *    是用户自己打的一句话，歌名、艺人混在一起，走 `/api/search?q=`。
  *    自动匹配先去掉 `instrumental` 的条目，再交给 [LyricCandidateMatcher] 认标题、艺人、专辑，
  *    同档里挑长度对得上的——同一首歌在 LRCLIB 常有单曲、专辑、合辑好几条，第一条不一定是
  *    正在播的那个版本；长度只在认出来的条目里起作用，后排同长的伴奏、翻唱抢不走前排的原版。
@@ -39,25 +41,32 @@ class LrclibLyricsProvider(
 
     override val name: String = "lrclib"
 
+    override val searchesByField: Boolean = true
+
     private val matcher = LyricCandidateMatcher()
 
     override suspend fun search(title: String, artist: String, durationMs: Long?): SongMatch? {
-        val tracks = findTracks(title, artist, limit = SEARCH_PAGE_SIZE).filterNot(LrclibTrack::instrumental)
+        val tracks = findTracks(
+            query = mapOf("track_name" to title, "artist_name" to artist),
+            title = title,
+            artist = artist,
+            limit = SEARCH_PAGE_SIZE,
+        ).orEmpty().filterNot(LrclibTrack::instrumental)
         val picked = matcher.pick(
-            candidates = tracks.map { track ->
-                LyricCandidateMatcher.Candidate(
-                    title = track.match.title,
-                    artists = artistsOf(track.match.artist),
-                    album = track.album,
-                    durationMs = track.durationMs,
-                )
-            },
+            candidates = tracks.map(::candidateOf),
             title = title,
             artist = artist,
             durationMs = durationMs,
         )
         return (picked?.let(tracks::get) ?: tracks.firstOrNull())?.match
     }
+
+    private fun candidateOf(track: LrclibTrack) = LyricCandidateMatcher.Candidate(
+        title = track.match.title,
+        artists = artistsOf(track.match.artist),
+        album = track.album,
+        durationMs = track.durationMs,
+    )
 
     /** LRCLIB 的艺人是一整串（`Sam Smith, Kim Petras`）：整串和拆开的每一位都交给匹配器。 */
     private fun artistsOf(credit: String): List<String> =
@@ -70,16 +79,28 @@ class LrclibLyricsProvider(
         title: String,
         artist: String,
         limit: Int,
-    ): List<SongMatch> = findTracks(title, artist, limit).map(LrclibTrack::match)
+    ): List<SongMatch> = findByHand(title, artist, limit).map(LrclibTrack::match)
 
+    override suspend fun searchSongs(title: String, artist: String, limit: Int): List<FoundSong> =
+        findByHand(title, artist, limit).map { FoundSong(it.match, candidateOf(it)) }
+
+    /** 没给艺人时，[title] 就是手动搜索的整句话：交给 LRCLIB 的通用参数 `q`，不当歌名去比。 */
+    private suspend fun findByHand(title: String, artist: String, limit: Int): List<LrclibTrack> = findTracks(
+        query = if (artist.isBlank()) mapOf("q" to title) else mapOf("track_name" to title, "artist_name" to artist),
+        title = title,
+        artist = artist,
+        limit = limit,
+    ) ?: throw IOException(UNAVAILABLE_MESSAGE)
+
+    /** null = 没答上（网络、非 2xx、解析失败）；空列表是真实的"搜不到"。 */
     private suspend fun findTracks(
+        query: Map<String, String>,
         title: String,
         artist: String,
         limit: Int,
-    ): List<LrclibTrack> = withContext(Dispatchers.IO) {
+    ): List<LrclibTrack>? = withContext(Dispatchers.IO) {
         val url = "$baseUrl/api/search".toHttpUrl().newBuilder()
-            .addQueryParameter("track_name", title)
-            .addQueryParameter("artist_name", artist)
+            .apply { query.forEach { (name, value) -> addQueryParameter(name, value) } }
             .build()
         val request = Request.Builder().url(url).get().headers(HEADERS).build()
 
@@ -87,7 +108,7 @@ class LrclibLyricsProvider(
             client.awaitResponse(request).use { response ->
                 if (!response.isSuccessful) {
                     Log.w(TAG, "LRCLIB search failed: ${response.code}")
-                    return@use emptyList<LrclibTrack>()
+                    return@use null
                 }
                 val raw = response.body?.string().orEmpty()
                 val arr = json.parseToJsonElement(raw).jsonArray
@@ -109,7 +130,7 @@ class LrclibLyricsProvider(
         }.getOrElse { e ->
             if (e is CancellationException) throw e
             Log.w(TAG, "LRCLIB search error: ${e.message}")
-            emptyList()
+            null
         }
     }
 
@@ -145,6 +166,7 @@ class LrclibLyricsProvider(
     companion object {
         private const val TAG = "LrclibLyricsProvider"
         private const val DEFAULT_BASE_URL = "https://lrclib.net"
+        private const val UNAVAILABLE_MESSAGE = "LRCLIB is unavailable right now"
 
         /** 自动匹配看这么多条，在里面找长度对得上的。 */
         private const val SEARCH_PAGE_SIZE = 10

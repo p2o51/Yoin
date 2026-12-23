@@ -105,7 +105,7 @@ class SearchPinTest {
                     line("page", query, active, columns, maxRows, maxWide, results != null, page.isEmpty)
                     line("  best", page.bestMatch)
                     page.sections.forEach { section ->
-                        line("  section", section.section, section.score, section.folded, section.more)
+                        line("  section", section.section, section.score, section.more)
                         line("    tiles", section.tiles.map { it.key })
                         section.allRows.forEach { row -> line("    row", row.wideAtEnd, row.tiles.map { "${it.key}${if (it.wide) "[w]" else ""}" }) }
                         section.tiles.forEach { line("    tile", it) }
@@ -143,7 +143,7 @@ class SearchPinTest {
 
     // ── fixtures ─────────────────────────────────────────────────────
 
-    private fun singleTile(key: String) = SearchTile.ArtistRow(Artist(MediaId("subsonic", key), key, albumCount = null, coverArt = null), SearchScore.None, true)
+    private fun singleTile(key: String) = SearchTile.ArtistRow(Artist(MediaId("subsonic", key), key, albumCount = null, coverArt = null), SearchScore.None)
 
     private fun wideTile(key: String) = SearchTile.Note(
         NoteSearchHit(

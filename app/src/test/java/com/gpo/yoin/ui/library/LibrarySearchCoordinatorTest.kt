@@ -266,6 +266,7 @@ class LibrarySearchCoordinatorTest {
             contentState().copy(
                 searchQuery = "jazz",
                 searchResults = initial,
+                searchResultsQuery = "jazz",
                 searchFilter = LibrarySearchFilter.Songs,
             ),
         )
@@ -285,6 +286,99 @@ class LibrarySearchCoordinatorTest {
         assertNull(loaded.searchPaging[SearchResultType.Tracks])
         assertEquals(listOf(firstTrack, secondTrack), loaded.searchResults?.tracks)
         assertNull(loaded.searchError)
+    }
+
+    @Test
+    fun should_searchAgain_when_theSameWordsAreRetypedWithinTheTypingPause() = runTest {
+        val repository = mockRepository()
+        val expected = SearchResults(tracks = listOf(track("t1", "Radiohead")))
+        coEvery { repository.searchCurrentLibrary("radiohead") } returns expected
+        val uiState = MutableStateFlow<LibraryUiState>(contentState())
+        val coordinator = coordinator(repository = repository, uiState = uiState)
+        coordinator.start()
+        advanceUntilIdle()
+        coordinator.search("radiohead")
+        advanceUntilIdle()
+
+        coordinator.search("")
+        advanceTimeBy(LibrarySearchCoordinator.SEARCH_DEBOUNCE_MS / 2)
+        coordinator.search("radiohead")
+        advanceUntilIdle()
+
+        val state = uiState.value as LibraryUiState.Content
+        assertEquals(expected, state.searchResults)
+        assertFalse(state.isSearching)
+    }
+
+    @Test
+    fun should_searchAgain_when_aLetterIsAddedAndDeletedRightAfterAFailure() = runTest {
+        val repository = mockRepository()
+        coEvery { repository.searchCurrentLibrary("miles") } throws IllegalStateException("Server timeout")
+        val uiState = MutableStateFlow<LibraryUiState>(contentState())
+        val coordinator = coordinator(repository = repository, uiState = uiState)
+        coordinator.start()
+        advanceUntilIdle()
+        coordinator.search("miles")
+        advanceUntilIdle()
+
+        coordinator.search("miless")
+        advanceTimeBy(LibrarySearchCoordinator.SEARCH_DEBOUNCE_MS / 2)
+        coordinator.search("miles")
+        advanceUntilIdle()
+
+        val state = uiState.value as LibraryUiState.Content
+        assertNotNull(state.searchError)
+        assertFalse(state.isSearching)
+        coVerify(exactly = 2) { repository.searchCurrentLibrary("miles") }
+    }
+
+    @Test
+    fun should_finishSearching_when_theAnswerLandsWhileALetterIsAddedAndDeleted() = runTest {
+        val repository = mockRepository()
+        val expected = SearchResults(tracks = listOf(track("t1", "Radiohead")))
+        val gate = CompletableDeferred<SearchResults>()
+        coEvery { repository.searchCurrentLibrary("radiohead") } coAnswers { gate.await() }
+        val uiState = MutableStateFlow<LibraryUiState>(contentState())
+        val coordinator = coordinator(repository = repository, uiState = uiState)
+        coordinator.start()
+        advanceUntilIdle()
+        coordinator.search("radiohead")
+        advanceTimeBy(LibrarySearchCoordinator.SEARCH_DEBOUNCE_MS)
+        runCurrent()
+
+        coordinator.search("radioheads")
+        gate.complete(expected)
+        runCurrent()
+        coordinator.search("radiohead")
+        advanceUntilIdle()
+
+        val state = uiState.value as LibraryUiState.Content
+        assertEquals(expected, state.searchResults)
+        assertFalse(state.isSearching)
+    }
+
+    @Test
+    fun should_notReadMoreOfTheOldRows_when_theNewQueryHasNotAnswered() = runTest {
+        val repository = mockRepository()
+        coEvery { repository.searchCurrentLibrary("jazz") } returns
+            SearchResults(tracks = listOf(track("t1", "Jazz")), more = setOf(SearchResultType.Tracks))
+        coEvery { repository.searchCurrentLibrary("jazz trio") } coAnswers { CompletableDeferred<SearchResults>().await() }
+        val uiState = MutableStateFlow<LibraryUiState>(contentState())
+        val coordinator = coordinator(repository = repository, uiState = uiState)
+        coordinator.start()
+        advanceUntilIdle()
+        coordinator.search("jazz")
+        advanceUntilIdle()
+        coordinator.selectSearchFilter(LibrarySearchFilter.Songs)
+
+        // Just typed, then asked: the rows on show are still the old query's.
+        coordinator.search("jazz trio")
+        coordinator.loadMoreSearchResults()
+        advanceUntilIdle()
+        coordinator.loadMoreSearchResults()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { repository.searchMore(any(), any(), any()) }
     }
 
     private fun coordinator(

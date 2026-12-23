@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="blend_tab">Blend</string>
-    <string name="blend_new_button">New Blend</string>
-    <string name="blend_empty_title">Mix across your music libraries</string>
-    <string name="blend_empty_body">Combine playlists and tracks from Apple Music and Navidrome into one list without changing the source playlists.</string>
-    <string name="blend_empty_cta">Create first Blend</string>
 
     <string name="blend_create_title">New Blend</string>
     <string name="blend_rename_title">Rename Blend</string>
@@ -25,10 +21,6 @@
     <plurals name="blend_track_count">
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>
-    </plurals>
-    <plurals name="blend_block_count">
-        <item quantity="one">%1$d item</item>
-        <item quantity="other">%1$d items</item>
     </plurals>
     <plurals name="blend_source_count">
         <item quantity="one">%1$d source</item>

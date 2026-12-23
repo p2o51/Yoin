@@ -10,14 +10,18 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.gpo.yoin.data.integration.neodb.ElsewhereLinks
 import com.gpo.yoin.data.integration.neodb.ElsewhereSite
@@ -298,6 +302,26 @@ class NeoDbVoicesScreenTest {
         // The menu's row: the last node with the name (the main part may read the same).
         rule.onAllNodesWithText(site).run { get(fetchSemanticsNodes().size - 1) }.performClick()
         rule.waitForIdle()
+    }
+
+    @Test
+    fun should_growTheBarsOnce_when_theSpreadScrollsAwayAndBack() {
+        rule.mainClock.autoAdvance = false
+        show(content(voices = List(12) { voice(id = "$it", text = LONG_WORDS) }))
+        fun tallest() = rule.onNodeWithTag("${SpreadBarTag}5", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot().height.value
+        rule.mainClock.advanceTimeBy(5_000)
+        val full = tallest()
+        assertEquals(92f, full, 0.5f)
+
+        val list = rule.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(12)
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithTag("${SpreadBarTag}5", useUnmergedTree = true).assertDoesNotExist()
+        list.performScrollToIndex(0)
+        rule.mainClock.advanceTimeByFrame()
+
+        assertEquals(full, tallest(), 0.5f)
     }
 
     private fun content(voices: List<NeoDbVoice> = emptyList()) = NeoDbVoicesUiState.Content(

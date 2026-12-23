@@ -62,6 +62,7 @@ import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.ExpressivePageBackground
 import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
+import com.gpo.yoin.ui.detail.TrackMenuHost
 import com.gpo.yoin.ui.detail.awaitNextFrameCommit
 import com.gpo.yoin.ui.experience.ReportMotionPressure
 import com.gpo.yoin.ui.experience.RevealState
@@ -93,6 +94,7 @@ private val NoticeAlreadySeen = MutableStateFlow(true)
 private val NoSpotifyElsewhere = MutableStateFlow<SpotifyElsewhere?>(null)
 private val NoLyricIntro = MutableStateFlow<LyricHighlightIntro?>(null)
 private val NoLyricHighlights = MutableStateFlow<List<HomeLyricHighlight>>(emptyList())
+private val NoLyricSongs = MutableStateFlow(0)
 private val NoLyricHighlightDevice = MutableStateFlow(false)
 private val NoNanoTestLog = MutableStateFlow<List<String>>(emptyList())
 private val NoMemoryLedger = MutableStateFlow<MemoryLedgerState?>(null)
@@ -145,6 +147,8 @@ fun HomeScreen(
     madeForYou: MadeForYouViewModel? = null,
     // 回响 / Echoes (null = no section). Read only while the section is on.
     echoes: EchoesViewModel? = null,
+    // The shell's song sheet: a card's long press opens its menu (null = it edits Home).
+    cardMenus: TrackMenuHost? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val memoryLedgerState by (memoryLedger?.state ?: NoMemoryLedger).collectAsState()
@@ -218,71 +222,82 @@ fun HomeScreen(
         onNavigateToSettings = onNavigateToSettings,
         onEditHome = { editController?.enter(null, lifted = false) },
     ) { account ->
-        HomeContent(
-            uiState = uiState,
-            loadingReportsPressure = loadingReportsPressure,
-            sections = homeLayout.sections,
-            homeLayout = homeLayout,
-            editController = editController,
-            footerNewBadge = unseenNewSections.isNotEmpty(),
-            isPlaying = isPlaying,
-            activeSongId = activeSongId,
-            onNavigateToSettings = onNavigateToSettings,
-            activeAccount = account.account,
-            onOpenAccounts = account.onOpen,
-            accountButtonHidden = account.windowUp,
-            onAccountAnchor = account.onAnchor,
-            accountSwitchPending = account.switchPending,
-            accountAnchor = account.anchor,
-            accountHandedUp = account.landed,
-            accountNeedsReconnect = account.needsReconnect,
-            accountQuickSwitch = account.quickSwitch,
-            onNavigateToMemories = onNavigateToMemories,
-            onOpenMemoryFocus = onOpenMemoryFocus,
-            memoriesRevealState = memoriesRevealState,
-            onCommitMemoriesReveal = onCommitMemoriesReveal,
-            onAlbumClick = onAlbumClick,
-            onArtistClick = onArtistClick,
-            onPlaylistClick = onPlaylistClick,
-            onSongClick = onSongClick,
-            homeCovered = homeCovered,
-            onRetry = viewModel::refresh,
-            buildCoverArtUrl = buildCoverArtUrl,
-            sharedTransitionScope = sharedTransitionScope,
-            animatedVisibilityScope = animatedVisibilityScope,
-            modifier = modifier,
-            onActivityArtistsShown = viewModel::onActivityArtistsShown,
-            onFeedAtRestChanged = viewModel::onFeedAtRestChanged,
-            onHideJbiCard = viewModel::hideJbiCard,
-            spotifyElsewhere = spotifyElsewhere,
-            spotifyElsewhereUp = spotifyElsewhereUp,
-            onSpotifyElsewhereClick = { elsewhere ->
-                // Nothing plays in Yoin while the pill is up, so the switch
-                // stops nothing: no notice. Spotify's own playback is picked
-                // up by the account once it is in use.
-                otherProfiles?.dismissSpotifyElsewhere()
-                accountSwitcher?.switchTo(elsewhere.profileId)
+        val lyricSongs by (lyricHighlights?.songs ?: NoLyricSongs).collectAsState()
+        val lyricsShown = homeLayout.rowsOf(HomeSection.LyricHighlight).lyricCards.coerceAtMost(lyricHighlightCards.size)
+        HomeCardMenuHost(
+            host = cardMenus,
+            onHide = viewModel::hideJbiCard,
+            onAnotherLyric = lyricHighlights?.takeIf { lyricSongs > lyricsShown }?.let { lyrics ->
+                { card -> lyrics.another(card, lyricsShown) }
             },
-            otherProfileItems = otherProfileItems,
-            madeForYou = madeForYouItems,
-            echoes = echoesDay,
-            onOtherProfileItemClick = { item ->
-                if (otherProfilesNoticeSeen) {
-                    switchAndPlay(item)
-                } else {
-                    confirmingItem = item
-                }
-            },
-            lyricHighlights = lyricHighlightCards,
-            lyricHighlightAvailable = lyricHighlightAvailable,
-            nanoTestLog = nanoTestLog,
-            onLyricHighlightPlay = { card -> lyricHighlights?.play(card) },
-            lyricIntro = lyricIntro,
-            onLyricIntroOptIn = { lyricHighlights?.optIn() },
-            onLyricIntroDismiss = { lyricHighlights?.dismissIntro() },
-            memoryLedger = memoryLedgerState,
-            onOpenMemoryLedger = { context.startActivity(MemoryLedgerActivity.intent(context)) },
-        )
+            lyricCoverUrl = { it.coverUrl(buildCoverArtUrl) },
+        ) {
+            HomeContent(
+                uiState = uiState,
+                loadingReportsPressure = loadingReportsPressure,
+                sections = homeLayout.sections,
+                homeLayout = homeLayout,
+                editController = editController,
+                footerNewBadge = unseenNewSections.isNotEmpty(),
+                isPlaying = isPlaying,
+                activeSongId = activeSongId,
+                onNavigateToSettings = onNavigateToSettings,
+                activeAccount = account.account,
+                onOpenAccounts = account.onOpen,
+                accountButtonHidden = account.windowUp,
+                onAccountAnchor = account.onAnchor,
+                accountSwitchPending = account.switchPending,
+                accountAnchor = account.anchor,
+                accountHandedUp = account.landed,
+                accountNeedsReconnect = account.needsReconnect,
+                accountQuickSwitch = account.quickSwitch,
+                onNavigateToMemories = onNavigateToMemories,
+                onOpenMemoryFocus = onOpenMemoryFocus,
+                memoriesRevealState = memoriesRevealState,
+                onCommitMemoriesReveal = onCommitMemoriesReveal,
+                onAlbumClick = onAlbumClick,
+                onArtistClick = onArtistClick,
+                onPlaylistClick = onPlaylistClick,
+                onSongClick = onSongClick,
+                homeCovered = homeCovered,
+                onRetry = viewModel::refresh,
+                buildCoverArtUrl = buildCoverArtUrl,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                modifier = modifier,
+                onActivityArtistsShown = viewModel::onActivityArtistsShown,
+                onFeedAtRestChanged = viewModel::onFeedAtRestChanged,
+                onHideJbiCard = viewModel::hideJbiCard,
+                spotifyElsewhere = spotifyElsewhere,
+                spotifyElsewhereUp = spotifyElsewhereUp,
+                onSpotifyElsewhereClick = { elsewhere ->
+                    // Nothing plays in Yoin while the pill is up, so the switch
+                    // stops nothing: no notice. Spotify's own playback is picked
+                    // up by the account once it is in use.
+                    otherProfiles?.dismissSpotifyElsewhere()
+                    accountSwitcher?.switchTo(elsewhere.profileId)
+                },
+                otherProfileItems = otherProfileItems,
+                madeForYou = madeForYouItems,
+                echoes = echoesDay,
+                onOtherProfileItemClick = { item ->
+                    if (otherProfilesNoticeSeen) {
+                        switchAndPlay(item)
+                    } else {
+                        confirmingItem = item
+                    }
+                },
+                lyricHighlights = lyricHighlightCards,
+                lyricHighlightAvailable = lyricHighlightAvailable,
+                nanoTestLog = nanoTestLog,
+                onLyricHighlightPlay = { card -> lyricHighlights?.play(card) },
+                lyricIntro = lyricIntro,
+                onLyricIntroOptIn = { lyricHighlights?.optIn() },
+                onLyricIntroDismiss = { lyricHighlights?.dismissIntro() },
+                memoryLedger = memoryLedgerState,
+                onOpenMemoryLedger = { context.startActivity(MemoryLedgerActivity.intent(context)) },
+            )
+        }
     }
 }
 

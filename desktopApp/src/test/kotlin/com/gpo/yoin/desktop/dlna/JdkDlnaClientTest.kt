@@ -20,7 +20,7 @@ class JdkDlnaClientTest {
 
     @Test
     fun should_findRendererThroughSsdpAndDescription_when_searchReachesIt() = runBlocking<Unit> {
-        val locations = DlnaSsdp.search(destinations = listOf(renderer.ssdpAddress), windowMs = 800)
+        val locations = DlnaSsdp.search(destinations = listOf(renderer.ssdpAddress), windowMs = 800, accepts = { it.isLoopbackAddress })
         assertEquals(setOf(renderer.location), locations)
         assertTrue(renderer.searches.containsAll(DlnaSsdp.TARGETS), "searched for ${renderer.searches}")
         val devices = DlnaSsdp.describeAll(locations, JdkDlnaClient()::describe)
@@ -39,7 +39,7 @@ class JdkDlnaClientTest {
         assumeTrue("loopback has no multicast here", runCatching { loopback.isUp && loopback.supportsMulticast() }.getOrDefault(false))
         FakeDlnaRenderer(name = "Den", udn = "uuid:den", multicast = true, ssdpPort = 0).use { den ->
             assumeTrue("couldn't join the group on ${loopback.name}", loopback.name in den.joined)
-            val locations = DlnaSsdp.search(destinations = listOf(den.ssdpGroup), interfaces = listOf(loopback), windowMs = 1_500)
+            val locations = DlnaSsdp.search(destinations = listOf(den.ssdpGroup), interfaces = listOf(loopback), windowMs = 1_500, accepts = { it.isLoopbackAddress })
             assertTrue(den.location in locations, "found $locations")
             assertEquals(listOf("Den"), DlnaSsdp.describeAll(locations, JdkDlnaClient()::describe).map { it.name }.filter { it == "Den" })
         }
@@ -49,7 +49,7 @@ class JdkDlnaClientTest {
     fun should_sendUnicastByDefaultRoute_when_interfacesAreGiven() = runBlocking<Unit> {
         val elsewhere = java.net.NetworkInterface.getByInetAddress(java.net.InetAddress.getLoopbackAddress())
         assumeTrue("no loopback interface", elsewhere != null)
-        val locations = DlnaSsdp.search(destinations = listOf(renderer.ssdpAddress), interfaces = listOf(elsewhere), windowMs = 800)
+        val locations = DlnaSsdp.search(destinations = listOf(renderer.ssdpAddress), interfaces = listOf(elsewhere), windowMs = 800, accepts = { it.isLoopbackAddress })
         assertEquals(setOf(renderer.location), locations)
     }
 

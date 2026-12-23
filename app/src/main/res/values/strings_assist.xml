@@ -38,6 +38,10 @@
     <string name="assist_lyrics_translation_body">Tap Translate on the lyrics page. %1$s translates into %2$s</string>
     <string name="assist_lyrics_find_title">Finding lyrics</string>
     <string name="assist_lyrics_find_body">When a title doesn\'t match, %1$s looks up its original release name</string>
+    <!-- Lyrics page: the group of lyrics sources (QQ Music, NetEase, LRCLIB) the user drags into order; the first one with lyrics wins. -->
+    <string name="assist_lyrics_source_order">Lyrics source order</string>
+    <!-- TalkBack: a source's place in that list. %1$d: its place, from 1; %2$d: how many there are. -->
+    <string name="assist_lyrics_source_position">%1$d of %2$d</string>
     <!-- About and Ask page. -->
     <string name="assist_about_info_title">Song and album About</string>
     <string name="assist_about_info_body">%1$s writes song and album background</string>

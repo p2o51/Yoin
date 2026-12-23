@@ -248,6 +248,9 @@ class YoinRepository(
         data class ProviderSwitchAvailable(val offer: LyricsTranslationProviderSwitchOffer) : LyricsTranslationResult
         data class AlreadyTargetLanguage(val targetLanguage: String) : LyricsTranslationResult
         data object ApiKeyMissing : LyricsTranslationResult
+        data object NothingToTranslate : LyricsTranslationResult
+
+        /** The AI didn't answer; [message] is for developers, not for the screen. */
         data class Error(val message: String) : LyricsTranslationResult
     }
 
@@ -260,7 +263,14 @@ class YoinRepository(
     )
 
     data class LyricsApplyResult(val lyrics: Lyrics, val providerName: String, val providerSongId: String?)
-    data class LoadedLyrics(val lyrics: Lyrics, val providerName: String?, val providerSongId: String?)
+
+    /** [userChosen]: the user's own pick for the track, not what it gets on its own. */
+    data class LoadedLyrics(
+        val lyrics: Lyrics,
+        val providerName: String?,
+        val providerSongId: String?,
+        val userChosen: Boolean = false,
+    )
 
     data class LyricsSearchCandidate(
         val providerName: String,
@@ -332,6 +342,7 @@ class YoinRepository(
 
     suspend fun getArtists(): List<ArtistIndex> = libraryCatalog.getArtists()
     suspend fun readCachedFollowedArtists(): List<ArtistIndex>? = libraryCatalog.readCachedFollowedArtists()
+    suspend fun isInLibrary(kind: WebLinkKind, id: MediaId): Boolean = libraryCatalog.isInLibrary(kind, id)
     suspend fun getArtist(id: MediaId): ArtistDetail? =
         detailCache.getArtist(id) { libraryCatalog.requireSource().library().getArtist(id) }
 
@@ -665,7 +676,11 @@ class YoinRepository(
         durationMs: Long? = null,
         album: String? = null,
         askAi: Boolean = false,
-    ): LoadedLyrics? = lyricsRepository.getLoadedLyrics(trackId, title, artist, durationMs, album, askAi)
+        anyOrder: Boolean = false,
+    ): LoadedLyrics? = lyricsRepository.getLoadedLyrics(trackId, title, artist, durationMs, album, askAi, anyOrder)
+
+    /** The cached lyrics to show while [getLoadedLyrics] looks them up again under a new source order; else null. */
+    suspend fun lyricsFromOlderOrder(trackId: MediaId): LoadedLyrics? = lyricsRepository.lyricsFromOlderOrder(trackId)
 
     suspend fun searchAndApplyLyrics(
         trackId: MediaId,
@@ -684,8 +699,8 @@ class YoinRepository(
     }
 
     fun lyricsProviderNames(): List<String> = lyricsRepository.lyricsProviderNames()
-    suspend fun searchLyricsProviderSections(query: String): Result<List<LyricsSearchProviderSection>> =
-        lyricsRepository.searchLyricsProviderSections(query)
+    fun searchLyrics(query: String, song: LyricsRequest?): Flow<List<LyricsSearchProviderSection>> =
+        lyricsRepository.searchLyrics(query, song)
 
     suspend fun applyLyricsSearchResult(
         trackId: MediaId,
@@ -695,6 +710,14 @@ class YoinRepository(
 
     suspend fun applyLyrics(trackId: MediaId, rawLrc: String): Result<LyricsApplyResult> =
         lyricsRepository.applyLyrics(trackId, rawLrc)
+
+    suspend fun restoreOriginalLyrics(
+        trackId: MediaId,
+        title: String?,
+        artist: String?,
+        durationMs: Long? = null,
+        album: String? = null,
+    ): Result<LoadedLyrics> = lyricsRepository.restoreOriginalLyrics(trackId, title, artist, durationMs, album)
 
     suspend fun translateLyrics(
         trackId: MediaId,

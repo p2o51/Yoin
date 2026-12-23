@@ -1,8 +1,15 @@
 package com.gpo.yoin.ui.nowplaying.focusink
 
+import androidx.compose.animation.core.TargetBasedAnimation
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.material3.MotionScheme
+import com.gpo.yoin.ui.nowplaying.focusBackReleaseVelocity
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /**
  * The owner's back rule (YOI-65, `.claude/skills/predictive-back`): while the finger is down a surface
@@ -32,22 +39,10 @@ class FocusBackPreviewTest {
     }
 
     @Test
-    fun previewAndCancelKeepEvenTheLastTabletLinesIntact() {
-        val h = inFocus()
-        for (amount in listOf(0f, .55f, 1f, .3f, .8f, .1f, 0f)) {
-            h.step(1f, 1 / 60.0, false, null, 60f, scrub = amount)
-            val en = h.entry(false)
-            assertEquals(lines, focusEntryLines(lines, en, floatArrayOf(0f, 0f, 640f, 640f), 800f, -1f))
-            assertEquals(lines, focusReturnLines(lines, en.lyricReturnProgress()) { 320f + it * 42f })
-            assertEquals(1f, focusReturnInkShare(en.e), 0f)
-        }
-    }
-
-    @Test
     fun committedExitMovesTheBlockToTheMeasuredRowAndHandsItOffOnce() {
         var center = 136f
         var alpha = 1f
-        for (i in 80 downTo 0) {
+        for (i in 100 downTo 0) {
             val en = focusEntry(i / 100f, outward = true)
             val shifted = focusReturnLines(lines, en.lyricReturnProgress()) { 320f + it * 42f }
             val current = shifted.first { it.rel == 0 }
@@ -63,6 +58,22 @@ class FocusBackPreviewTest {
         assertEquals(0f, alpha, 0f)
     }
 
+    /**
+     * Tablet check at 640 x 360 dp: the list ended after the next line, Focus showed two more; its rows further
+     * apart, that next line slid over the one after it on the way back.
+     */
+    @Test
+    fun linesTheListHasNoRowForKeepTheirDistanceOnTheWayBack() {
+        val order = lines.sortedBy { it.rel }
+        val rows = order.map { it.rel }.filter { it in -1..1 }.associateWith { 180f + it * 84f }
+        for (step in 1..10) {
+            val shifted = focusReturnLines(lines, step / 10f) { rows[it] ?: Float.NaN }.sortedBy { it.rel }
+            for ((above, below) in shifted.zipWithNext()) {
+                assertTrue("rel ${below.rel} came too near at $step", below.yCenter - above.yCenter >= 42f - 0.001f)
+            }
+        }
+    }
+
     @Test
     fun theListTakesOverOnlyAfterTheLinesHaveLanded() {
         for (i in 100 downTo 0) {
@@ -71,54 +82,85 @@ class FocusBackPreviewTest {
         }
     }
 
-    @Test
-    fun aFullBackGesture_onlyPreviewsTheFirstFifthOfFocusExit() {
-        assertTrue(FocusBackScrubDepth <= 0.2f)
-        val h = inFocus()
-        repeat(60) { h.step(1f, 1 / 60.0, false, null, Float.NaN, scrub = 1f) }
-        assertTrue("held at ${h.e}", h.e >= 0.8f - 1e-3f)
-        assertEquals(1f - FocusBackScrubDepth, h.e, 0.01f)
+    private val dt = 1 / 60.0
+
+    private fun FocusInkHandoff.run(focus: Float, frames: Int, hz: Int = 60) =
+        List(frames) { step(focus, 1.0 / hz, false, null, Float.NaN) }
+
+    /** The spring the Expanded page collapses on ([YoinMotion.stageSettleSpring]), sampled per frame. */
+    private fun stageSpring(hz: Int = 60): List<Float> {
+        val a = TargetBasedAnimation(YoinMotion.stageSettleSpring(), Float.VectorConverter, 1f, 0f)
+        return (1..hz).map { a.getValueFromNanos(it * 1_000_000_000L / hz) }
     }
 
     @Test
-    fun releaseRunsTheRestOfTheExit() {
-        val h = inFocus()
-        repeat(60) { h.step(1f, 1 / 60.0, false, null, Float.NaN, scrub = 1f) }
-        repeat(90) { h.step(0f, 1 / 60.0, false, null, Float.NaN) }
-        assertEquals(0f, h.e, 1e-4f)
-    }
-
-    @Test
-    fun cancelledPreviewAndRegrabFollowTheSpringWithoutChangingPaths() {
-        val h = inFocus()
-        for (amount in listOf(0f, .2f, .8f, 1f, .7f, .4f, .8f, .3f, .05f, 0f)) {
-            h.step(1f, 1 / 60.0, false, null, Float.NaN, scrub = amount)
-            val pose = h.entry(false).geo
-            assertEquals(focusExitPose(1f - amount * FocusBackScrubDepth), pose, .001f)
-            assertTrue(pose >= .76f)
+    fun theExitRunsOnTheSpringTheExpandedPageCollapsesOn() {
+        for (hz in listOf(60, 90, 120)) {
+            val exit = inFocus().run(0f, hz / 2, hz)
+            for ((f, x) in exit.withIndex()) assertEquals("$hz Hz, frame $f", stageSpring(hz)[f].coerceAtLeast(0f), x, 0.02f)
+            assertEquals(0f, exit.last(), 0f)
         }
-        assertEquals(1f, h.step(1f, 1 / 60.0, false, null, Float.NaN), 0f)
     }
 
     @Test
-    fun catchingAnEntryDoesNotJumpToFullFocus() {
+    fun theExitMovesFromItsFirstFrame_andNeverJumps() {
+        val h = inFocus()
+        var last = h.entry(false).geo
+        val steps = List(30) {
+            h.step(0f, dt, false, null, Float.NaN)
+            (last - h.entry(false).geo).also { _ -> last = h.entry(false).geo }
+        }
+        assertTrue("first frame ${steps[0]}", steps[0] > 0.05f)
+        assertTrue("home in a third of a second, going one way", last == 0f && steps.all { it >= 0f })
+        assertTrue("largest step ${steps.max()}", steps.max() < 0.3f)
+        // the lyrics start with the cover, not after it
+        assertTrue(focusEntry(0.97f, outward = true).lyricReturnProgress() > 0f)
+    }
+
+    @Test
+    fun anEntryCaughtHalfWay_turnsRoundAtItsOwnSpeed() {
         for (hz in listOf(60, 90, 120)) {
             val h = FocusInkHandoff()
-            val dt = 1.0 / hz
-            repeat(hz / 4) { h.step(1f, dt, false, null, Float.NaN) }
-            val before = h.entry(false)
-            h.step(1f, dt, false, null, Float.NaN, scrub = 0f)
-            assertEquals(before.geo, h.entry(false).geo, .001f)
-            h.step(1f, dt, false, null, Float.NaN, scrub = .6f)
-            assertTrue(h.entry(false).geo < before.geo)
-            var last = h.entry(false).geo
-            repeat(hz) {
-                h.step(0f, dt, false, null, Float.NaN)
-                val pose = h.entry(false).geo
-                assertTrue(pose <= last && last - pose < 6f / hz)
-                last = pose
-            }
-            assertEquals(0f, last, 0f)
+            val inward = h.run(1f, hz / 4, hz)
+            val speed = inward.last() - inward[inward.size - 2]
+            val out = h.run(0f, hz, hz)
+            // at the turn the speed changes by no more than the spring's own pull over a frame
+            val turn = out[0] - inward.last()
+            assertTrue("$hz Hz: $speed then $turn", abs(turn - speed) < 0.6f * 60f / hz * 0.3f + 0.02f)
+            assertEquals(0f, out.last(), 0f)
         }
+    }
+
+    @Test
+    fun leavingCaughtHalfWay_comesBackInWithoutAJump() {
+        val h = inFocus()
+        h.run(0f, 6)
+        val back = h.run(1f, 60)
+        assertEquals(1f, back.last(), 0f)
+        assertTrue(back.zipWithNext().all { (a, b) -> abs(b - a) < 0.12f })
+    }
+
+    @Test
+    fun aFlickHandsItsSpeedOver_butOnlyWithinReason() {
+        assertEquals(3f, focusBackReleaseVelocity(3f), 0f)
+        assertEquals(-3f, focusBackReleaseVelocity(-3f), 0f)
+        assertEquals(0f, focusBackReleaseVelocity(Float.NaN), 0f)
+        // the card shrinks on at the finger's speed and turns home: never far past the preview's depth
+        for (v in listOf(4f, 200f)) {
+            val a = TargetBasedAnimation(YoinMotion.defaultSpatialSpec<Float>(YoinMotionRole.Standard, MotionScheme.expressive()), Float.VectorConverter, 0.9f, 0f, focusBackReleaseVelocity(v))
+            val path = listOf(0.9f) + (1..30).map { a.getValueFromNanos(it * 1_000_000_000L / 60) }
+            // no faster over the first frame than the finger went, and no jump the other way
+            assertTrue("$v: ${path[1] - path[0]}", path[1] - path[0] in -0.03f..focusBackReleaseVelocity(v) / 60f)
+            assertTrue("$v: at most ${path.max()}", path.max() < 1.15f)
+            assertEquals(0f, path.last(), 0.02f)
+        }
+    }
+
+    @Test
+    fun reducedMotion_crossFadesOverItsOwnTime() {
+        val h = inFocus()
+        val out = List(24) { h.step(0f, dt, true, null, Float.NaN) }
+        assertEquals(0f, out.last(), 0.01f)
+        assertTrue(out[10] > 0.4f)
     }
 }

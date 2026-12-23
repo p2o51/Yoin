@@ -46,7 +46,7 @@ class MemoriesStrings {
   String get switchConfirmAlbum => zh ? '切换并打开' : 'Switch and open'; // mem_switch_confirm_album
   String get switchCancel => zh ? '取消' : 'Cancel'; // home_other_profiles_switch_cancel
   String get albumFallback => zh ? '专辑' : 'Album'; // mem_album_fallback
-  String excerptQuote(String text) => '“$text”'; // mem_card_excerpt_quote
+  String excerptQuote(String text) => zh ? '「$text」' : '“$text”'; // mem_card_excerpt_quote
   String get reviewToday => zh ? '今天' : 'Today'; // mem_review_today
   String get reviewYours => zh ? '你的评论' : 'Your review'; // mem_review_yours
   String get noteYours => zh ? '你的笔记' : 'Your note'; // mem_note_yours

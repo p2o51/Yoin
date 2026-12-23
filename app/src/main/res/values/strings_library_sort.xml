@@ -22,4 +22,9 @@
     <string name="library_layout_show_grid">Show as grid</string>
     <string name="library_kind_artist">Artist</string>
     <string name="library_kind_album">Album</string>
+
+    <!-- An album's, artist's, playlist's or Blend's menu (YOI-162), and what its mark and the fast scroller call them. -->
+    <string name="library_menu_pin">Pin to top</string>
+    <string name="library_menu_unpin">Unpin</string>
+    <string name="library_pinned">Pinned</string>
 </resources>

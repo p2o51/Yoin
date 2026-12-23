@@ -5,7 +5,6 @@ import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
-import '../app/providers.dart';
 import '../data/model/model.dart';
 import '../data/search/memory_search.dart';
 import '../data/search/note_open_target.dart';
@@ -140,13 +139,6 @@ String librarySearchFilterLabel(LibraryStrings s, LibrarySearchFilter f) => swit
   LibrarySearchFilter.memories => s.searchFilterMemories,
   LibrarySearchFilter.artists => s.tabArtists,
   LibrarySearchFilter.playlists => s.tabPlaylists,
-};
-
-/// The service's name for "N less relevant from …" (Android searchProviderName); null hides it.
-String? librarySearchProviderName(String? provider) => switch (provider) {
-  MediaId.providerSpotify => 'Spotify',
-  MediaId.providerAppleMusic => 'Apple Music',
-  _ => null,
 };
 
 /// The search route's name: Esc in its field leaves the search (Android/Mac).
@@ -715,15 +707,13 @@ String librarySearchPhase(LibrarySearchState s) => _waiting(s)
 
 /// The search's results for [state]: the All page's tiles, the Memories list,
 /// the Songs list, the Artists and Albums grids, Playlists; the error line and
-/// the empty state. [taps] decide what a result does. [provider] names the
-/// searched service ("N less relevant from …"); null = the account in use's.
+/// the empty state. [taps] decide what a result does.
 class LibrarySearchResults extends ConsumerStatefulWidget {
   const LibrarySearchResults({
     super.key,
     required this.state,
     required this.taps,
     required this.scrollFor,
-    this.provider,
   });
 
   final LibrarySearchState state;
@@ -731,7 +721,6 @@ class LibrarySearchResults extends ConsumerStatefulWidget {
 
   /// The scroll of a scope's type; a [LibraryGridScrollController] for Artists and Albums.
   final ScrollController Function(LibrarySearchScope scope, LibrarySearchFilter filter) scrollFor;
-  final String? provider;
 
   @override
   ConsumerState<LibrarySearchResults> createState() => _LibrarySearchResultsState();
@@ -834,7 +823,6 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
           actions: widget.taps.actions(r),
           controller: controller,
           columns: columns,
-          providerName: librarySearchProviderName(widget.provider ?? ref.watch(activeSourceProvider).value?.provider),
           bottom: bottom,
         );
     }

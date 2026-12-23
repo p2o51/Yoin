@@ -19,10 +19,10 @@ class CloudSyncStrings {
   String get title => _zh ? '云同步' : 'Cloud sync'; // settings_sync_title
   String get lead => _zh ? '同步笔记、评分与翻译' : 'Sync notes, ratings and translations'; // settings_sync_lead
   String resetOnDevice(String device) => _zh
-      ? '已在 $device 上关闭云同步并删除 Drive 数据。再次开启将从此设备重新开始。'
+      ? '已在 $device 上关闭云同步并清除云端数据。重新开启后，会从当前设备重新开始同步。'
       : 'Cloud sync was turned off and its Drive data deleted on $device. Turn it on again to start fresh from this device.'; // settings_sync_reset_on_device
   String get resetOtherDevice => _zh
-      ? '已在另一台设备上关闭云同步并删除 Drive 数据。再次开启将从此设备重新开始。'
+      ? '已在另一台设备上关闭云同步并清除云端数据。重新开启后，会从当前设备重新开始同步。'
       : 'Cloud sync was turned off and its Drive data deleted on another device. Turn it on again to start fresh from this device.'; // settings_sync_reset_other_device
   String get sectionWhatYouGet => _zh ? '同步内容' : 'What you get'; // settings_sync_section_what_you_get
   String get benefitNotes => _zh ? '笔记、评分与评论' : 'Notes, ratings and reviews'; // settings_sync_benefit_notes
@@ -114,7 +114,7 @@ class CloudSyncStrings {
   String get deleteCancel => _zh ? '取消' : 'Cancel'; // settings_sync_delete_cancel
   String get freshTitle => _zh ? '以此账号重新开始？' : 'Start fresh as this account?'; // settings_sync_fresh_title
   String freshBody(String name) => _zh
-      ? '“$name”现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的 Drive 和其他设备仍保留旧数据。'
+      ? '「$name」现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的 Drive 和其他设备仍保留旧数据。'
       : '“$name” is now signed in as a different account. Notes and ratings it synced before are removed from this device, and it syncs as the new account from now on. Your Drive and your other devices keep the old ones.'; // settings_sync_fresh_body
   String get freshConfirm => _zh ? '重新开始' : 'Start fresh'; // settings_sync_fresh_confirm
   String get freshCancel => _zh ? '取消' : 'Cancel'; // settings_sync_fresh_cancel
@@ -208,13 +208,13 @@ class CloudSyncStrings {
   String get removeAction => _zh ? '从云端移除' : 'Remove from cloud'; // settings_sync_remove_action
   String browserReadonly(String where) =>
       _zh ? '$where 云端副本（只读）' : 'Cloud copy on $where (read-only)'; // settings_sync_browser_readonly
-  String get browserSearch => _zh ? '搜索笔记、乐评或歌名' : 'Search notes, reviews, or songs'; // settings_sync_browser_search
+  String get browserSearch => _zh ? '搜索笔记、评论或歌名' : 'Search notes, reviews, or songs'; // settings_sync_browser_search
   String get loading => _zh ? '正在读取…' : 'Loading…'; // settings_sync_loading
   String get filesFailed => _zh
       ? '无法读取云端文件，请检查网络后重试。'
       : "Couldn't read the cloud files. Check your connection and try again."; // settings_sync_files_failed
   String get tabNotes => _zh ? '笔记' : 'Notes'; // settings_sync_tab_notes
-  String get tabAlbums => _zh ? '专辑评分与乐评' : 'Album ratings & reviews'; // settings_sync_tab_albums
+  String get tabAlbums => _zh ? '专辑评分与评论' : 'Album ratings & reviews'; // settings_sync_tab_albums
   String get tabSongs => _zh ? '单曲评分' : 'Song ratings'; // settings_sync_tab_songs
   String get tabTitles => _zh ? 'Memories 标题' : 'Memories titles'; // settings_sync_tab_titles
   String get unknownSong => _zh ? '未知歌曲' : 'Unknown song'; // settings_sync_unknown_song
@@ -228,7 +228,7 @@ class CloudSyncStrings {
   // An account's counts: "128 notes" as value + unit (settings_sync_unit_*).
   String unitNotes(int n) => _zh ? '条笔记' : (n == 1 ? 'note' : 'notes'); // settings_sync_unit_notes
   String unitAlbums(int n) =>
-      _zh ? '条专辑评分与乐评' : (n == 1 ? 'album rating & review' : 'album ratings & reviews'); // settings_sync_unit_albums
+      _zh ? '条专辑评分与评论' : (n == 1 ? 'album rating & review' : 'album ratings & reviews'); // settings_sync_unit_albums
   String unitSongRatings(int n) =>
       _zh ? '条单曲评分' : (n == 1 ? 'song rating' : 'song ratings'); // settings_sync_unit_song_ratings
   String unitTitles(int n) =>
@@ -256,7 +256,7 @@ class CloudSyncStrings {
   String get removeAllData => _zh ? '全部数据' : 'all its data'; // settings_sync_remove_all_data
   String countNotes(int n) => _zh ? '$n 条笔记' : (n == 1 ? '$n note' : '$n notes'); // settings_sync_count_notes
   String countAlbums(int n) => _zh
-      ? '$n 条专辑评分与乐评'
+      ? '$n 条专辑评分与评论'
       : (n == 1 ? '$n album rating & review' : '$n album ratings & reviews'); // settings_sync_count_albums
   String countSongRatings(int n) =>
       _zh ? '$n 条单曲评分' : (n == 1 ? '$n song rating' : '$n song ratings'); // settings_sync_count_song_ratings

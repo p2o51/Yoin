@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.theme
 
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
@@ -444,6 +445,16 @@ object YoinMotion {
             speed = speed,
         ),
     )
+
+    /** One text after the other in the same place, in a crossfade's [durationMillis]: never both to be read at once. */
+    fun outThenIn(durationMillis: Int): ContentTransform {
+        val half = durationMillis / 2
+        return ContentTransform(
+            targetContentEnter = composeFadeIn(tween(half, delayMillis = half)),
+            initialContentExit = composeFadeOut(tween(half)),
+            sizeTransform = null,
+        )
+    }
 
     fun slideInHorizontally(
         role: YoinMotionRole,

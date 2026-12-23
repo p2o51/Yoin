@@ -91,6 +91,13 @@ void main() {
     expect(picks.sections(sorted, 'road'), const PickerSections([], ['a', 'c']));
   });
 
+  test('should_findAPlaylist_whateverTheWordOrderScriptOrPunctuation_whenSearching', () {
+    final sorted = [p('a', name: '周杰倫 精選'), p('b', name: 'Don’t Stop'), p('c', name: 'Night')];
+    const picks = PlaylistPicks();
+    expect(picks.sections(sorted, '精选 周杰伦').others, ['a']);
+    expect(picks.sections(sorted, "stop don't").others, ['b']);
+  });
+
   test('should_summarizeLikeTheMac', () {
     expect(PlaylistEditSummary.of(const [], const []), isNull);
     expect(PlaylistEditSummary.of(const ['A'], const []), const PlaylistEditSummaryAdded('A', 0));

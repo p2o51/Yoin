@@ -11,10 +11,11 @@ import com.gpo.yoin.shared.search.SearchQuery
  * FTS4, `inbox_image_words`) and asks it with [InboxWords.ftsMatch]; the desktop holds its few entries in memory and
  * asks [InboxWords.matches]. Both read the text the same way, so both find the same pictures.
  *
- * The words are folded as Library's search folds them ([FoldedText]: case, width, Latin accents). Chinese, Japanese
- * and Korean are written without spaces between words, so each of their characters is a word of its own and a query
- * in them is a phrase of characters side by side ("晴天" finds "周杰伦的晴天"). Other words are matched from their
- * start ("bohem" finds "Bohemian"), every word of the query somewhere in the text.
+ * The words are folded for case, width and Latin accents ([FoldedText.ofIndexed]; Library's search also equates
+ * simplified and traditional Chinese, which an index already stored can't). Chinese, Japanese and Korean are written
+ * without spaces between words, so each of their characters is a word of its own and a query in them is a phrase of
+ * characters side by side ("晴天" finds "周杰伦的晴天"). Other words are matched from their start ("bohem" finds
+ * "Bohemian"), every word of the query somewhere in the text.
  */
 object InboxWords {
 
@@ -149,7 +150,7 @@ object InboxWords {
     }
 
     private fun phrases(query: String): List<Phrase> =
-        FoldedText.of(query).text.split(' ').mapNotNull { piece ->
+        FoldedText.ofIndexed(query).text.split(' ').mapNotNull { piece ->
             val parts = tokens(piece)
             if (parts.isEmpty()) return@mapNotNull null
             Phrase(parts, prefix = !isSpaceless(parts.last().codePointAtStart()))
@@ -161,7 +162,7 @@ object InboxWords {
      * back word for word.
      */
     internal fun tokens(text: String): List<String> {
-        val folded = FoldedText.of(text).text
+        val folded = FoldedText.ofIndexed(text).text
         val words = ArrayList<String>()
         val word = StringBuilder()
         var lastWasSpaceless = false

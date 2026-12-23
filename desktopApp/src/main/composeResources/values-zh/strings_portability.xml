@@ -73,7 +73,7 @@
     <string name="port_xfer_summary_title">确认转移内容</string>
     <string name="port_xfer_skip_title">已跳过 %1$s 条已转移内容</string>
     <string name="port_xfer_skip_all">没有新增内容需要复制。</string>
-    <string name="port_xfer_what">将复制的内容</string>
+    <string name="port_xfer_what">待复制的内容</string>
     <string name="port_xfer_total">共 %1$s 条</string>
     <string name="port_xfer_row_notes">笔记</string>
     <string name="port_xfer_row_song_ratings">单曲评分</string>

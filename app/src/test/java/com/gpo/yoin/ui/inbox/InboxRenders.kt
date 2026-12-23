@@ -47,6 +47,8 @@ import com.gpo.yoin.data.openin.OpenInTarget
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
+import com.gpo.yoin.ui.component.SwipePillStates
+import com.gpo.yoin.ui.component.rememberSwipePillStates
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.library.LibraryContent
 import com.gpo.yoin.ui.library.LibraryInboxChip
@@ -191,7 +193,7 @@ class InboxRenders {
                 if (shown == Screen.Full || shown == Screen.ListEnd || shown == Screen.Archived) {
                     androidx.compose.runtime.LaunchedEffect(Unit) { grid.scrollToItem(state.rows.size + 4) }
                 }
-                val swipes = rememberInboxSwipeStates()
+                val swipes = rememberSwipePillStates()
                 val pull = when (shown) {
                     Screen.SwipeArchivePull -> 0.25f
                     Screen.SwipeArchiveArmed -> 0.6f
@@ -244,7 +246,7 @@ class InboxRenders {
         state: InboxUiState,
         cover: (String, Int) -> String,
         grid: LazyStaggeredGridState = remember { LazyStaggeredGridState() },
-        swipes: InboxSwipeStates = rememberInboxSwipeStates(),
+        swipes: SwipePillStates = rememberSwipePillStates(),
         expanded: String? = null,
         archiveOpen: Boolean = false,
         overlay: (@Composable () -> Unit)? = null,

@@ -116,7 +116,9 @@ internal fun MentionPicker(
         snapshotFlow { field.text.toString().trim() }
             .distinctUntilChanged()
             .collectLatest { query ->
-                shown = shown.copy(searching = query.isNotEmpty(), failed = false)
+                // The last results stay up while the next words are searched, but never under another account.
+                val kept = shown.takeIf { it.profileId == account } ?: MentionPickerResults(account, query)
+                shown = kept.copy(searching = query.isNotEmpty(), failed = false)
                 if (query.isNotEmpty()) delay(SearchDebounceMs)
                 shown = try {
                     MentionPickerResults(account, query, source.search(account, query))
