@@ -19,7 +19,7 @@ class ShareElsewhereStrings {
   String get entry => _zh ? '用其他平台的链接分享' : 'Share from another app'; // share_elsewhere_entry
   String sourceOn(String source) => _zh ? '当前在 $source' : 'On $source'; // share_elsewhere_source_on
   String get editSearch => _zh ? '修改搜索' : 'Edit search'; // share_elsewhere_edit_search
-  String get searchHint => _zh ? '歌名、专辑或歌手' : 'Song, album or artist'; // share_elsewhere_search_hint
+  String get searchHint => _zh ? '歌名、专辑或艺术家' : 'Song, album or artist'; // share_elsewhere_search_hint
   String get aggregateTitle => _zh ? '通用链接' : 'One link for every app'; // share_elsewhere_aggregate_title
   String get aggregateBody => _zh ? '每位朋友都用自己的 App 打开' : 'Friends open it in their own app'; // share_elsewhere_aggregate_body
   String get aggregateUnit => _zh ? '个平台' : 'apps'; // share_elsewhere_aggregate_unit
@@ -33,8 +33,8 @@ class ShareElsewhereStrings {
   String get noResults => _zh ? '未找到结果' : 'No results'; // share_elsewhere_no_results
   String get nothingTrack => _zh ? '未找到匹配曲目' : 'No matching songs'; // share_elsewhere_nothing_track
   String get nothingAlbum => _zh ? '未找到匹配专辑' : 'No matching albums'; // share_elsewhere_nothing_album
-  String get nothingArtist => _zh ? '未找到匹配艺人' : 'No matching artists'; // share_elsewhere_nothing_artist
-  String get shareTextOnly => _zh ? '仅分享歌名与歌手' : 'Share title and artist only'; // share_elsewhere_share_text
+  String get nothingArtist => _zh ? '未找到匹配艺术家' : 'No matching artists'; // share_elsewhere_nothing_artist
+  String get shareTextOnly => _zh ? '仅分享歌名与艺术家' : 'Share title and artist only'; // share_elsewhere_share_text
   String get copyLink => _zh ? '复制链接' : 'Copy link'; // share_elsewhere_copy_link
   String get openWeb => _zh ? '在浏览器打开' : 'Open in browser'; // share_elsewhere_open_web
   String get copied => _zh ? '已复制链接' : 'Link copied'; // share_elsewhere_copied

@@ -36,7 +36,7 @@ class SettingsStrings {
       _zh ? '小技巧已读 $read / $total' : '$read of $total tips read'; // settings_help_tips_read_count
   String get helpTipsAllRead => _zh ? '小技巧全部已读' : 'All tips read'; // settings_help_tips_all_read
   String get accountScopeSubsonic => _zh ? '音质与下载' : 'Quality and downloads'; // settings_account_scope_subsonic
-  String get accountScopeApple => _zh ? '歌曲与艺人名' : 'Song and artist names'; // settings_account_scope_apple
+  String get accountScopeApple => _zh ? '歌曲与艺术家名' : 'Song and artist names'; // settings_account_scope_apple
   String get accountPillManage => _zh ? '设置 ›' : 'Settings ›'; // settings_account_pill_manage
 
   // Settings › Smart assist (strings_assist assist_*, settings_assist_*): what was AI features.
@@ -225,7 +225,7 @@ class SettingsStrings {
       _zh ? '$name 的选项' : 'Options for $name'; // settings_cd_account_options_card
   String get removeTitle => _zh ? '移除此账号？' : 'Remove this account?'; // settings_remove_title
   String removeBody(String name) => _zh
-      ? '“$name”将从 Yoin 中移除。你的评分、笔记与播放记录会保留。'
+      ? '会从 Yoin 中移除「$name」，你的评分、笔记与播放记录仍会保留。'
       : '“$name” will be removed from Yoin. Your ratings, notes and history stay.'; // settings_remove_body
   String get removeConfirm => _zh ? '移除' : 'Remove'; // settings_remove_confirm
   String get removeCancel => _zh ? '取消' : 'Cancel'; // settings_remove_cancel
@@ -266,7 +266,7 @@ class SettingsStrings {
   String get sectionAccount => _zh ? '账号' : 'Account'; // settings_setup_section_account
 
   // An Apple Music account's song and artist names (AppleMusicNameRegionGroup).
-  String get appleNamesTitle => _zh ? '歌曲与艺人名' : 'Song and artist names'; // settings_apple_names_title
+  String get appleNamesTitle => _zh ? '歌曲与艺术家名' : 'Song and artist names'; // settings_apple_names_title
   String get appleNamesFoot => _zh
       ? '适用于这个账号里的歌曲和专辑。那个商店没有的歌，会保留现在的名字。'
       : "Songs and albums from this account. A song the other storefront doesn't carry keeps the name it has."; // settings_apple_names_foot
