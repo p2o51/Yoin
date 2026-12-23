@@ -253,7 +253,7 @@ internal class LibrarySearchCoordinator(
             searchError = null,
             searchUnresolvedUrl = null,
         ).withSearchFilters(searchCapabilities())
-        searchRequestFlow.value = searchRequest(current.searchQuery, effectiveScope)
+        searchRequestFlow.value = searchRequest(current.searchQuery, effectiveScope, attempt = nextSearchAttempt())
     }
 
     /** Narrows displayed search results to [filter] when offered in the active scope. */
@@ -269,6 +269,10 @@ internal class LibrarySearchCoordinator(
             ?.let(::normaliseSearchScope)
             ?: LibrarySearchScope.CurrentLibrary
         if (activeSearchMatchHint?.query != query) activeSearchMatchHint = null
+        val before = uiState.value as? LibraryUiState.Content
+        val typed = before != null && before.searchQuery != query
+        // Typed back to the words the rows on show answer: nothing to wait for.
+        val answered = before?.searchResults != null && before.searchResultsQuery == query
         updateContent {
             if (searchQuery == query) {
                 this
@@ -276,18 +280,21 @@ internal class LibrarySearchCoordinator(
                 copy(
                     searchQuery = query,
                     searchResults = searchResults.takeIf { query.isNotBlank() },
-                    isSearching = if (query.isBlank()) false else isSearching,
+                    // A new search starts from an empty page, not from the last one's notes.
+                    searchMemories = if (query.isBlank()) MemorySearchMatches.Empty else searchMemories,
+                    searchMemoriesQuery = if (query.isBlank()) "" else searchMemoriesQuery,
+                    isSearching = query.isNotBlank() && !answered,
                     searchError = null,
                     searchLinkRewrite = null,
-                    searchPinnedBest = null,
-                    searchPinnedRelevantKeys = emptySet(),
                     searchUnresolvedUrl = if (query.isNotBlank()) null else searchUnresolvedUrl,
                 )
             }
         }
         val currentRequest = searchRequestFlow.value
-        if (currentRequest.query == query && currentRequest.scope == scope) return
-        searchRequestFlow.value = searchRequest(query, scope)
+        if (!typed && currentRequest.query == query && currentRequest.scope == scope) return
+        // Unanswered words are asked again even if they were the last ones asked: cleared and retyped, or edited
+        // and restored after a failure, before the typing pause is over.
+        searchRequestFlow.value = searchRequest(query, scope, attempt = if (answered) 0 else nextSearchAttempt())
     }
 
     /**
@@ -342,6 +349,8 @@ internal class LibrarySearchCoordinator(
                 searchLinkRewrite = null,
                 searchFilter = LibrarySearchFilter.All,
                 searchPaging = emptyMap(),
+                searchMemories = MemorySearchMatches.Empty,
+                searchMemoriesQuery = "",
                 searchFocusRequestId = 0L,
                 searchHideKeyboardRequestId = 0L,
                 searchPinnedBest = null,
@@ -357,6 +366,8 @@ internal class LibrarySearchCoordinator(
      */
     fun loadMoreSearchResults() {
         val current = uiState.value as? LibraryUiState.Content ?: return
+        // The rows on show are another query's, or being read again: their next page would join the wrong ones.
+        if (current.isSearching || current.searchResultsQuery != current.searchQuery) return
         val filter = current.searchFilter
         val type = filter.resultType ?: return
         val results = current.searchResults ?: return
@@ -502,6 +513,7 @@ internal class LibrarySearchCoordinator(
                                 isSearching = false,
                                 searchError = null,
                                 searchMemories = MemorySearchMatches.Empty,
+                                searchMemoriesQuery = "",
                                 searchMemoryAttachments = emptyMap(),
                             )
                         }
@@ -528,11 +540,7 @@ internal class LibrarySearchCoordinator(
                     }
                     // Local ledger hits publish before the remote search finishes.
                     val memories = searchMemories(query, searchedProfileId)
-                    updateContent {
-                        copy(
-                            searchMemories = if (searchQuery == query) memories else searchMemories,
-                        )
-                    }
+                    updateContent { if (searchQuery == query) withMemories(memories) else this }
                     runSuspendCatching {
                         if (account != null) {
                             searchAccountWithScope(account, query, request.scope)
@@ -584,6 +592,8 @@ internal class LibrarySearchCoordinator(
                             } else {
                                 copy(
                                     searchResults = results,
+                                    searchResultsQuery = query,
+                                    searchResultsMemories = null,
                                     isSearching = false,
                                     searchError = null,
                                     searchMemoryAttachments = attachments,
@@ -881,11 +891,12 @@ internal class LibrarySearchCoordinator(
                         canSearchAppleMusicCatalog = canSearchAppleMusicCatalog,
                         searchScope = nextScope,
                         searchResults = current.searchResults.takeUnless { scopeChanged },
-                        isSearching = if (scopeChanged) false else current.isSearching,
+                        isSearching = if (scopeChanged) current.searchQuery.isNotBlank() else current.isSearching,
                         searchError = current.searchError.takeUnless { scopeChanged },
                     ).withSearchFilters(capabilities)
                     if (current.searchQuery.isNotBlank() && scopeChanged) {
-                        searchRequestFlow.value = searchRequest(current.searchQuery, nextScope)
+                        searchRequestFlow.value =
+                            searchRequest(current.searchQuery, nextScope, attempt = nextSearchAttempt())
                     }
                 }
         }
@@ -911,6 +922,12 @@ internal class LibrarySearchCoordinator(
                 }
             }
         }
+    }
+
+    /** A number no request had: the same words and scope are searched again. */
+    private fun nextSearchAttempt(): Int {
+        searchAttemptCounter += 1
+        return searchAttemptCounter
     }
 
     private fun nextSearchFocusRequestId(): Long {
@@ -965,6 +982,16 @@ private data class LibrarySearchRequest(
     val immediate: Boolean = false,
     /** The other account searched ([LibraryUiState.Content.searchAccount]); null: the account in use. */
     val accountId: String? = null,
+)
+
+/** [memories] answer the typed query; another query's rows still on show keep their own beside them. */
+private fun LibraryUiState.Content.withMemories(memories: MemorySearchMatches): LibraryUiState.Content = copy(
+    searchMemories = memories,
+    searchMemoriesQuery = searchQuery,
+    searchResultsMemories = when {
+        searchResults == null || searchResultsQuery == searchQuery -> null
+        else -> searchResultsMemories ?: searchMemories
+    },
 )
 
 /** Re-derives the available search filter chips for this scope and normalizes the active filter. */

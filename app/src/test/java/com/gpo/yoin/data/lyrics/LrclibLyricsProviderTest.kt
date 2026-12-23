@@ -148,6 +148,34 @@ class LrclibLyricsProviderTest {
     }
 
     @Test
+    fun should_sendTheWordsAsTheGeneralQuery_when_theyAreTypedByHand() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """[{"id":9,"trackName":"Blinding Lights","artistName":"The Weeknd"}]""",
+            ),
+        )
+
+        val matches = provider.searchMultiple("Blinding Lights The Weeknd", artist = "", limit = 3)
+
+        assertEquals(listOf(SongMatch("9", "Blinding Lights", "The Weeknd")), matches)
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("Blinding Lights The Weeknd", url.queryParameter("q"))
+        assertEquals(setOf("q"), url.queryParameterNames)
+    }
+
+    @Test
+    fun should_keepTitleAndArtistFields_when_matchingAutomatically() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+
+        provider.search("Blinding Lights", "The Weeknd", durationMs = 200_000)
+
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("Blinding Lights", url.queryParameter("track_name"))
+        assertEquals("The Weeknd", url.queryParameter("artist_name"))
+        assertEquals(setOf("track_name", "artist_name"), url.queryParameterNames)
+    }
+
+    @Test
     fun search_returns_null_on_empty_result() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
 

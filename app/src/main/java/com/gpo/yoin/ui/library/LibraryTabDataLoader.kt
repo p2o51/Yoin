@@ -470,6 +470,7 @@ internal class LibraryTabDataLoader(
             playlists = null,
             favorites = null,
             searchQuery = shortcut.query,
+            searchMemoriesQuery = "",
             searchResults = null,
             isSearching = shortcut.query.isNotBlank(),
             searchScope = shortcut.scope,

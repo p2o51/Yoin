@@ -245,11 +245,8 @@ internal class NowPlayingLyricsController(
         lyricsSearchJob = scope.launch {
             repository.searchLyricsProviderSections(trimmed)
                 .onSuccess { sections ->
-                    if (!_lyricsSearchState.value.isOpen ||
-                        _lyricsSearchState.value.query != trimmed
-                    ) {
-                        return@onSuccess
-                    }
+                    // An edit since doesn't stop this search (a newer one cancels it): what it found shows.
+                    if (!_lyricsSearchState.value.isOpen) return@onSuccess
                     _lyricsSearchState.value = _lyricsSearchState.value.copy(
                         loading = false,
                         providers = sections.map { it.toUi() },

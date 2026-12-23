@@ -394,13 +394,10 @@ internal class LibraryCopyResolver {
             ?: error.message?.takeIf { it.isNotBlank() && error !is AppleMusicApiException }
             ?: shown(id, english)
 
-    fun searchFailure(error: Throwable): UiText {
-        val resolved = shown(R.string.library_error_search, "Search failed.")
-        val message = error.toUserMessage(resolved)
-        return if (message == resolved) {
-            UiText.Res(R.string.library_error_search)
-        } else {
-            UiText.Raw(message)
-        }
-    }
+    /** The failure's own line, else [id]'s; unlike [snackbarOr], never the exception's raw message. */
+    fun failureOr(error: Throwable, id: Int, english: String): String =
+        error.toUserMessage(shown(id, english), resources)
+
+    fun searchFailure(error: Throwable): UiText =
+        error.toUserMessageText() ?: UiText.Res(R.string.library_error_search)
 }

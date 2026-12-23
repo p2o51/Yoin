@@ -118,6 +118,54 @@ class NowPlayingLyricsControllerTest {
     }
 
     @Test
+    fun should_showWhatTheSearchFound_when_theQueryIsEditedWhileItRuns() = runTest {
+        val searchGate = CompletableDeferred<Result<List<YoinRepository.LyricsSearchProviderSection>>>()
+        coEvery { repository.searchLyricsProviderSections("Harbour Lights Night Band") } coAnswers {
+            searchGate.await()
+        }
+        val controller = controller()
+        controller.openLyricsSearch()
+        runCurrent()
+
+        controller.updateLyricsSearchQuery("Harbour Lights Night Ban")
+        val candidate = YoinRepository.LyricsSearchCandidate("qq", "qq-42", "Harbour Lights", "Night Band")
+        searchGate.complete(
+            Result.success(listOf(YoinRepository.LyricsSearchProviderSection("qq", listOf(candidate), null))),
+        )
+        advanceUntilIdle()
+
+        val state = controller.lyricsSearchState.value
+        assertFalse(state.loading)
+        assertEquals("Harbour Lights Night Ban", state.query)
+        assertEquals("qq:qq-42", state.providers.single().results.single().stableKey)
+    }
+
+    @Test
+    fun should_showOnlyTheNewSearch_when_anotherIsStartedWhileOneRuns() = runTest {
+        val searchGate = CompletableDeferred<Result<List<YoinRepository.LyricsSearchProviderSection>>>()
+        coEvery { repository.searchLyricsProviderSections("Harbour Lights Night Band") } coAnswers {
+            searchGate.await()
+        }
+        coEvery { repository.searchLyricsProviderSections("Harbour") } returns
+            Result.success(listOf(YoinRepository.LyricsSearchProviderSection("netease", emptyList(), null)))
+        val controller = controller()
+        controller.openLyricsSearch()
+        runCurrent()
+
+        controller.updateLyricsSearchQuery("Harbour")
+        controller.searchLyrics("Harbour")
+        advanceUntilIdle()
+        searchGate.complete(
+            Result.success(listOf(YoinRepository.LyricsSearchProviderSection("qq", emptyList(), null))),
+        )
+        advanceUntilIdle()
+
+        val state = controller.lyricsSearchState.value
+        assertFalse(state.loading)
+        assertEquals(listOf("netease"), state.providers.map { it.providerName })
+    }
+
+    @Test
     fun should_emitNoticeWithoutOpeningSheet_when_trackHasNoTitleOrArtist() = runTest {
         playbackState.value = PlaybackState(currentTrack = track("blank", title = "  ", artist = ""))
         val controller = controller()
