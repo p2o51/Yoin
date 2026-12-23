@@ -235,10 +235,10 @@ void main() {
       );
       // Right, from the window's edge in: the cover (and its arrow), the title, the ring over the heart,
       // Note, Devices, Queue, Focus.
-      final focus = x(find.byTooltip('Focus  ·  Ctrl L'));
+      final focus = x(find.bySemanticsLabel('Focus'));
       final queue = x(find.byTooltip('Queue'));
       final devices = x(find.byTooltip('Devices'));
-      final note = x(find.byTooltip('Write a note  ·  Ctrl N'));
+      final note = x(find.bySemanticsLabel('Write a note'));
       final heart = x(find.byKey(const ValueKey('desktop-heart')));
       final title = x(find.byKey(const ValueKey('desktop-bar-title')));
       final cover = x(find.byKey(const ValueKey('desktop-bar-cover')));
@@ -267,7 +267,7 @@ void main() {
 
     testWidgets('should_openNotePanelWriting_when_noteKeyPressed', (tester) async {
       final app = await pumpDesktopApp(tester);
-      await tester.tap(find.byTooltip('Write a note  ·  Ctrl N'));
+      await tester.tap(find.bySemanticsLabel('Write a note'));
       await desktopFrames(tester, 30);
       expect(find.byType(DesktopNowPlayingPanel), findsOneWidget);
       expect(_controls(tester).page.name, 'note');

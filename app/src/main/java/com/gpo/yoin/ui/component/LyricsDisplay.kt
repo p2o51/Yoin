@@ -33,10 +33,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +58,8 @@ import com.gpo.yoin.ui.nowplaying.LyricDotsDevelopMs
 import com.gpo.yoin.ui.nowplaying.LyricDotsLoose
 import com.gpo.yoin.ui.nowplaying.LyricDotsSolid
 import com.gpo.yoin.ui.nowplaying.LyricLine
+import com.gpo.yoin.ui.nowplaying.LyricsListAnchorFraction
+import com.gpo.yoin.ui.nowplaying.LyricsWindowReshape
 import com.gpo.yoin.ui.nowplaying.UpNextHandoffTickSlackMs
 import com.gpo.yoin.ui.nowplaying.UpNextLyrics
 import com.gpo.yoin.ui.nowplaying.isReadableLyricLine
@@ -64,6 +68,7 @@ import com.gpo.yoin.ui.nowplaying.lastLineStretchScale
 import com.gpo.yoin.ui.nowplaying.lyricDotRadius
 import com.gpo.yoin.ui.nowplaying.lyricDotsRest
 import com.gpo.yoin.ui.nowplaying.lyricHalftone
+import com.gpo.yoin.ui.nowplaying.lyricsReshapeShiftPx
 import com.gpo.yoin.ui.nowplaying.outroProgress
 import com.gpo.yoin.ui.nowplaying.upNextHandedOver
 import com.gpo.yoin.ui.nowplaying.upNextTimingFor
@@ -99,7 +104,7 @@ import kotlinx.coroutines.flow.filter
  *  the text never cramps the line spacing
  */
 @Composable
-fun LyricsDisplay(
+internal fun LyricsDisplay(
     lyrics: List<LyricLine>,
     positionMs: () -> Long,
     modifier: Modifier = Modifier,
@@ -135,6 +140,8 @@ fun LyricsDisplay(
     // Focus: how many sung lines show above the current one (landscape
     // focus keeps two, owner 2026-11-06 「高亮歌词要往下一点」).
     focusLinesAbove: Int = 1,
+    // The stage reshape this window grows and shrinks with. Null: the window changes on its own.
+    reshape: LyricsWindowReshape? = null,
 ) {
     val liveTrackKey by rememberUpdatedState(trackKey)
     // Song change = the stream carries on (see LyricsTrackTransition);
@@ -178,6 +185,7 @@ fun LyricsDisplay(
                 coveredPx = coveredPx,
                 coveredShown = coveredShown,
                 focusLinesAbove = focusLinesAbove,
+                reshape = reshape,
                 durationMs = shown.durationMs,
                 upNext = shown.upNext,
                 endOverflow = endOverflow,
@@ -212,6 +220,7 @@ private fun LyricsDisplayContent(
     coveredPx: () -> Int,
     coveredShown: () -> Float,
     focusLinesAbove: Int = 1,
+    reshape: LyricsWindowReshape? = null,
     modifier: Modifier = Modifier.fillMaxSize(),
 ) {
     // The caller's lambdas capture per-frame values: read the latest.
@@ -384,7 +393,7 @@ private fun LyricsDisplayContent(
         }
             .filter { it.viewportPx > 0 }
             .collect { (viewportPx, focusNow, currentPx, coveredPx) ->
-                val anchor = 0.22f * (1f - focusNow)
+                val anchor = LyricsListAnchorFraction * (1f - focusNow)
                 // On the shortest windows the whole current line still clears
                 // the shown transport first: the sung row gives way.
                 val shownPx = (viewportPx - coveredPx).coerceAtLeast(0)
@@ -415,6 +424,31 @@ private fun LyricsDisplayContent(
             }
     }
 
+    // The stage reshape: from its first frame until it is back at rest the list keeps the expanded height.
+    var laidExpanded by remember { mutableStateOf(false) }
+    val windowPx = remember { intArrayOf(0) }
+    val expandedPx = remember { intArrayOf(0) }
+    val anchoredItem by rememberUpdatedState(if (currentIndex >= 0) currentIndex.coerceIn(0, lyrics.lastIndex) else -1)
+    LaunchedEffect(reshape, listState, isUnsynced) {
+        // By hand (untimed lyrics) the list has no anchor to move by.
+        if (reshape == null || isUnsynced) {
+            laidExpanded = false
+            return@LaunchedEffect
+        }
+        snapshotFlow { reshape.active() && (laidExpanded || !listState.isScrollInProgress) }.collect { active ->
+            if (active == laidExpanded) return@collect
+            // In one frame, before its layout: the new height and the anchor for it. A frame apart, the line
+            // would jump by the difference.
+            withFrameNanos {
+                val laidPx = if (active) expandedPx[0] else windowPx[0]
+                if (hasCentered && anchoredItem >= 0) {
+                    listState.requestScrollToItem(anchoredItem, -(laidPx * LyricsListAnchorFraction).toInt())
+                }
+                laidExpanded = active
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -423,93 +457,120 @@ private fun LyricsDisplayContent(
             // Kept modest so a short (3-line) collapsed box isn't eaten by the fade.
             .edgeFade(top = 16.dp, bottom = 24.dp),
     ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            // Synced lyrics are playhead-driven (ONE scroll owner: the anchor
-            // effect above); untimed lyrics scroll by hand.
-            userScrollEnabled = isUnsynced,
-            verticalArrangement = Arrangement.spacedBy(LyricItemGap),
-            contentPadding = PaddingValues(top = LyricListPadV, bottom = LyricListPadV, end = endOverflow),
+        // On a node of its own: the window's changing height never reaches the list. What reaches past the window
+        // is cut by the fade's offscreen layer.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layout { measurable, constraints ->
+                    if (reshape == null || !constraints.hasFixedHeight) {
+                        val placeable = measurable.measure(constraints)
+                        return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    }
+                    val window = constraints.maxHeight
+                    windowPx[0] = window
+                    // Held from the last layout at rest: read live, a pass can pair the new growth with the old
+                    // window, and one layout at a wrong height is enough to slip a list that sits at its end.
+                    val laid = if (laidExpanded) {
+                        expandedPx[0].coerceAtLeast(window)
+                    } else {
+                        expandedPx[0] = (window + reshape.growthPx()).coerceAtLeast(window)
+                        window
+                    }
+                    val placeable = measurable.measure(constraints.copy(minHeight = laid, maxHeight = laid))
+                    layout(placeable.width, window) {
+                        placeable.placeWithLayer(0, listState.layoutInfo.lyricsReshapeShiftPx(anchoredItem, window, laid))
+                    }
+                },
         ) {
-            itemsIndexed(lyrics, key = { i, _ -> i }) { index, line ->
-                val active = index == currentIndex && currentIndex >= 0 && !handingOver
-                // Under the transport: the line's middle lies in the covered run-on.
-                val covered by remember(index) {
-                    derivedStateOf {
-                        val px = coveredPxNow()
-                        if (px <= 0) return@derivedStateOf false
-                        val info = listState.layoutInfo
-                        val item = info.visibleItemsInfo.firstOrNull { it.index == index }
-                            ?: return@derivedStateOf false
-                        item.offset + item.size / 2 > info.viewportEndOffset - px
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                // Synced lyrics are playhead-driven (ONE scroll owner: the anchor
+                // effect above); untimed lyrics scroll by hand.
+                userScrollEnabled = isUnsynced,
+                verticalArrangement = Arrangement.spacedBy(LyricItemGap),
+                contentPadding = PaddingValues(top = LyricListPadV, bottom = LyricListPadV, end = endOverflow),
+            ) {
+                itemsIndexed(lyrics, key = { i, _ -> i }) { index, line ->
+                    val active = index == currentIndex && currentIndex >= 0 && !handingOver
+                    // Under the transport: the line's middle lies in the covered run-on.
+                    val covered by remember(index) {
+                        derivedStateOf {
+                            val px = coveredPxNow()
+                            if (px <= 0) return@derivedStateOf false
+                            val info = listState.layoutInfo
+                            val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+                                ?: return@derivedStateOf false
+                            item.offset + item.size / 2 > info.viewportEndOffset - px
+                        }
                     }
-                }
-                LyricLineItem(
-                    text = line.text,
-                    isActive = active,
-                    distance = if (currentIndex >= 0) abs(index - currentIndex) else 99,
-                    readable = isReadableLyricLine(index, currentIndex),
-                    fontScale = fontScale,
-                    focus = focus,
-                    // Held while it is the current line; the hand-over lets go.
-                    stretch = if (index == lastLineIndex && active) lastLineStretch else 0f,
-                    blockAlpha = { currentBlockAlpha },
-                    loosen = if (covered && !active) loosenCovered else NoLoosen,
-                )
-            }
-            if (shownUpNext != null && upNextLine != null) {
-                val rise: () -> Float = { upNextRisePx }
-                item(key = "upNextLabel") {
-                    // The label quiet, the song's title stronger: space between, no glyph.
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = UpNextLabelGap, bottom = 2.dp)
-                            .graphicsLayer {
-                                alpha = upNextAlpha * currentBlockAlpha
-                                translationY = rise()
-                            },
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.np_lyric_up_next),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = shownUpNext.title,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                    }
-                }
-                item(key = "upNextLine") {
-                    // As the next song's own list shows it before its first
-                    // line: inactive, far from any current line.
                     LyricLineItem(
-                        text = upNextLine.text,
-                        isActive = false,
-                        distance = 99,
+                        text = line.text,
+                        isActive = active,
+                        distance = if (currentIndex >= 0) abs(index - currentIndex) else 99,
+                        readable = isReadableLyricLine(index, currentIndex),
                         fontScale = fontScale,
                         focus = focus,
-                        stretch = 0f,
-                        blockAlpha = { upNextAlpha },
-                        blockOffsetY = rise,
+                        // Held while it is the current line; the hand-over lets go.
+                        stretch = if (index == lastLineIndex && active) lastLineStretch else 0f,
+                        blockAlpha = { currentBlockAlpha },
+                        loosen = if (covered && !active) loosenCovered else NoLoosen,
                     )
                 }
-                // Long enough that the hand-over can park the next line at the top.
-                item(key = "upNextTail") {
-                    Spacer(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillParentMaxHeight(),
-                    )
+                if (shownUpNext != null && upNextLine != null) {
+                    val rise: () -> Float = { upNextRisePx }
+                    item(key = "upNextLabel") {
+                        // The label quiet, the song's title stronger: space between, no glyph.
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = UpNextLabelGap, bottom = 2.dp)
+                                .graphicsLayer {
+                                    alpha = upNextAlpha * currentBlockAlpha
+                                    translationY = rise()
+                                },
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.np_lyric_up_next),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = shownUpNext.title,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                    }
+                    item(key = "upNextLine") {
+                        // As the next song's own list shows it before its first
+                        // line: inactive, far from any current line.
+                        LyricLineItem(
+                            text = upNextLine.text,
+                            isActive = false,
+                            distance = 99,
+                            fontScale = fontScale,
+                            focus = focus,
+                            stretch = 0f,
+                            blockAlpha = { upNextAlpha },
+                            blockOffsetY = rise,
+                        )
+                    }
+                    // Long enough that the hand-over can park the next line at the top.
+                    item(key = "upNextTail") {
+                        Spacer(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillParentMaxHeight(),
+                        )
+                    }
                 }
             }
         }

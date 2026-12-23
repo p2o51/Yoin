@@ -88,6 +88,7 @@ internal fun LyricsSearchSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     searchBarState: SearchBarState = rememberSearchBarState(),
+    onRestoreOriginal: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val textFieldState = rememberTextFieldState(state.query)
@@ -154,6 +155,11 @@ internal fun LyricsSearchSheet(
         ) {
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val resultsState = rememberLazyListState()
+            // The error goes in above the row the list is resting on, and the message behind this
+            // full-screen window can't be seen: bring it into view.
+            LaunchedEffect(state.errorMessage) {
+                if (state.errorMessage != null) resultsState.animateScrollToItem(0)
+            }
             LazyColumn(
                 state = resultsState,
                 modifier = Modifier
@@ -177,6 +183,18 @@ internal fun LyricsSearchSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                if (state.canRestoreOriginal) {
+                    item(key = LyricsSearchState.RESTORE_ORIGINAL_KEY) {
+                        LyricsSearchResultRow(
+                            title = stringResource(R.string.np_lyrics_restore_original),
+                            artist = null,
+                            applying = state.restoringOriginal,
+                            enabled = state.applyingCandidateKey == null,
+                            onClick = onRestoreOriginal,
                         )
                     }
                 }
@@ -236,7 +254,8 @@ internal fun LyricsSearchSheet(
                                         key = LyricsSearchResultUi::stableKey,
                                     ) { result ->
                                         LyricsSearchResultRow(
-                                            result = result,
+                                            title = result.title,
+                                            artist = result.artist,
                                             applying = state.applyingCandidateKey == result.stableKey,
                                             enabled = state.applyingCandidateKey == null,
                                             onClick = { onSelect(result) },
@@ -372,7 +391,8 @@ private fun LyricsProviderStatusRow(
 
 @Composable
 private fun LyricsSearchResultRow(
-    result: LyricsSearchResultUi,
+    title: String,
+    artist: String?,
     applying: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -384,24 +404,27 @@ private fun LyricsSearchResultRow(
             .clip(YoinContainerShapes.ListRow)
             .handPointer(enabled = enabled)
             .clickable(enabled = enabled, onClick = onClick)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = result.title,
+                text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = result.artist,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (artist != null) {
+                Text(
+                    text = artist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (applying) {
             CircularProgressIndicator(

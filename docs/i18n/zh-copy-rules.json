@@ -1,0 +1,226 @@
+{
+  "schemaVersion": 1,
+  "version": "1.0.0",
+  "sourceOfTruth": "docs/i18n/zh-glossary.md",
+  "description": "Shared Simplified Chinese copy guardrail rules for Yoin client platforms and website.",
+  "targets": [
+    {
+      "platform": "android",
+      "format": "android_xml",
+      "scope": "client",
+      "globs": [
+        "app/src/main/res/values-zh-rCN/strings*.xml"
+      ],
+      "minFiles": 1
+    },
+    {
+      "platform": "desktop",
+      "format": "android_xml",
+      "scope": "client",
+      "globs": [
+        "desktopApp/src/main/composeResources/values-zh/strings*.xml"
+      ],
+      "minFiles": 1
+    },
+    {
+      "platform": "wear",
+      "format": "android_xml",
+      "scope": "client",
+      "files": [
+        "wear/src/main/res/values-zh-rCN/strings.xml"
+      ],
+      "globs": [
+        "wear/src/main/res/values-zh-rCN/strings*.xml"
+      ],
+      "minFiles": 1
+    },
+    {
+      "platform": "ios",
+      "format": "xcstrings",
+      "scope": "client",
+      "files": [
+        "iosApp/Yoin/Localizable.xcstrings",
+        "iosApp/YoinShare/Share.xcstrings"
+      ]
+    },
+    {
+      "platform": "harmony",
+      "format": "dart_strings",
+      "scope": "client",
+      "files": [
+        "harmony/lib/desktop/desktop_strings.dart",
+        "harmony/lib/l10n/strings.dart",
+        "harmony/lib/home/home_bubble_tips.dart",
+        "harmony/lib/settings/service_intro.dart",
+        "harmony/lib/memories/copy/memory_copy.dart",
+        "harmony/lib/memories/copy/memory_voice.dart"
+      ],
+      "globs": [
+        "harmony/lib/**/*strings*.dart",
+        "harmony/lib/**/*texts*.dart",
+        "harmony/lib/tips/*.dart"
+      ],
+      "excludeFiles": [
+        "harmony/lib/tips/demo_world.dart"
+      ],
+      "minFiles": 1
+    }
+  ],
+  "rules": [
+    {
+      "id": "forbidden.nowledge_mem",
+      "category": "forbidden_term",
+      "scopes": ["client", "web"],
+      "pattern": "Nowledge\\s+Mem",
+      "flags": ["IGNORECASE"],
+      "message": "包含已废弃的外部名称「Nowledge Mem」",
+      "suggestion": "统一改为「Memories」"
+    },
+    {
+      "id": "forbidden.nmem",
+      "category": "forbidden_term",
+      "scopes": ["client", "web"],
+      "pattern": "\\bnmem\\b",
+      "flags": ["IGNORECASE"],
+      "message": "包含已废弃的缩写「nmem」",
+      "suggestion": "统一改为「Memories」"
+    },
+    {
+      "id": "forbidden.shouzhang",
+      "category": "forbidden_term",
+      "scopes": ["client", "web"],
+      "pattern": "手账",
+      "flags": [],
+      "message": "包含禁用词「手账」",
+      "suggestion": "指 Scrapbook 时改为「剪贴簿」，指单曲记录时改为「笔记」或「手记」"
+    },
+    {
+      "id": "forbidden.neice",
+      "category": "forbidden_term",
+      "scopes": ["client", "web"],
+      "pattern": "内测",
+      "flags": [],
+      "message": "包含禁用词「内测」",
+      "suggestion": "统一改为「封闭测试」"
+    },
+    {
+      "id": "forbidden.gongce",
+      "category": "forbidden_term",
+      "scopes": ["client", "web"],
+      "pattern": "公测",
+      "flags": [],
+      "message": "包含禁用词「公测」",
+      "suggestion": "统一改为「开放测试」"
+    },
+    {
+      "id": "forbidden.guonei_zhilian",
+      "category": "forbidden_term",
+      "scopes": ["client", "web"],
+      "pattern": "国内直连",
+      "flags": [],
+      "message": "包含禁用词「国内直连」",
+      "suggestion": "统一改为「中国直连」"
+    },
+    {
+      "id": "forbidden.zero_tracking",
+      "category": "forbidden_term",
+      "scopes": ["client", "web"],
+      "pattern": "零追踪|zero\\s+tracking",
+      "flags": ["IGNORECASE"],
+      "message": "包含违反事实边界的隐私表述「零追踪 / zero tracking」",
+      "suggestion": "改为准确表述（如「没有 Yoin 账号，没有广告，也没有第三方应用内统计分析」）"
+    },
+    {
+      "id": "forbidden.buzzwords",
+      "category": "forbidden_term",
+      "scopes": ["client", "web"],
+      "pattern": "一目了然|一站式|全方位|赋能|心智|抓手|点此|点击此处",
+      "flags": [],
+      "message": "包含无意义宣传套话或命令式引导词",
+      "suggestion": "删除营销套话或「点此/点击此处」，直接说明操作或内容"
+    },
+    {
+      "id": "forbidden.cliche_or_slang",
+      "category": "forbidden_term",
+      "scopes": ["client", "web"],
+      "pattern": "微澜|告罄|落灰多时|后方可|没存上|没洗开|半天没回话",
+      "flags": [],
+      "message": "包含生硬文言词或随意口语俚语",
+      "suggestion": "改用克制、直接、贴近英文原意的平实中文"
+    },
+    {
+      "id": "term.artist",
+      "category": "terminology",
+      "scopes": ["client", "web"],
+      "pattern": "艺人",
+      "flags": [],
+      "message": "使用了旧术语「艺人」",
+      "suggestion": "按术语表统一改为「艺术家」"
+    },
+    {
+      "id": "term.identify_song",
+      "category": "terminology",
+      "scopes": ["client", "web"],
+      "pattern": "识别歌曲",
+      "flags": [],
+      "message": "使用了旧术语「识别歌曲」",
+      "suggestion": "按术语表统一改为「听歌识曲」"
+    },
+    {
+      "id": "term.play_queue",
+      "category": "terminology",
+      "scopes": ["client", "web"],
+      "pattern": "播放队列",
+      "flags": [],
+      "message": "使用了旧术语「播放队列」",
+      "suggestion": "按术语表统一改为「队列」"
+    },
+    {
+      "id": "term.memories_huiyi",
+      "category": "terminology",
+      "scopes": ["client", "web"],
+      "pattern": "回忆",
+      "flags": [],
+      "message": "疑似将专有名词「Memories」译为「回忆」",
+      "suggestion": "指代 Memories 功能时保留英文「Memories」；若确为正常歌词或叙述语境，请在规则例外列表中登记"
+    },
+    {
+      "id": "format.glyph_separator",
+      "category": "mechanical_format",
+      "scopes": ["client", "web"],
+      "pattern": "\\s[·•|]\\s",
+      "excludePatterns": [
+        "^(?:笔记|专辑|播放列表|下一首|调试)\\s·\\s[^·•|]+$",
+        "^(?:%(?:\\d+\\$)?l*d|\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?)\\s*年前的今天\\s·\\s[^·•|]+$",
+        "^(?:%(?:\\d+\\$)?[s@]|\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?)\\s·\\s(?:%(?:\\d+\\$)?l*d|\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?)\\s*年$",
+        "^[¥$€£]\\d+(?:\\.\\d+)?\\s·\\s[^·•|]+$"
+      ],
+      "flags": [],
+      "message": "使用机械分隔符（· / • / |）拼接多段文案",
+      "suggestion": "改用自然中文句式，或在界面层使用独立的布局/元数据组件分隔"
+    },
+    {
+      "id": "format.rated_prefix",
+      "category": "mechanical_format",
+      "scopes": ["client", "web"],
+      "pattern": "已评\\s*(?:\\d|\\$|%|\\{)",
+      "excludePatterns": [
+        "已评\\s*(?:\\d+|%(?:\\d+\\$)?l*d|\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?)\\s*/\\s*(?:\\d+|%(?:\\d+\\$)?l*d|\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?)",
+        "已评\\s*(?:\\d+|%(?:\\d+\\$)?l*d|\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?)\\s*(?:首歌|首|张|条|个|项)"
+      ],
+      "flags": [],
+      "message": "使用了机械的「已评 + 数字/占位符」前缀",
+      "suggestion": "改用自然中文表达（例如「评分 %1$s / 10」「%1$d 首已评分」）"
+    },
+    {
+      "id": "punctuation.curly_quotes",
+      "category": "punctuation",
+      "scopes": ["client"],
+      "pattern": "[“”]",
+      "flags": [],
+      "message": "客户端中文界面文案混用了中文弯引号（“”）",
+      "suggestion": "客户端界面统一改用直角引号「」"
+    }
+  ],
+  "exceptions": []
+}
