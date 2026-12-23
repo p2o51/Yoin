@@ -42,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -78,6 +79,8 @@ import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
 import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -397,6 +400,12 @@ internal fun focusInkTier(context: Context): FocusInkTier {
     return if (power || lowRam) FocusInkTier.Low else FocusInkTier.Normal
 }
 
+/**
+ * The stage works on the composition's own dispatcher and draws by the layer route: no thread, no pool renderer, so
+ * its frames are the same from run to run. The tips' demo renders provide it; false in the app, demo phone included.
+ */
+internal val LocalFocusInkInline = staticCompositionLocalOf { false }
+
 private fun debugFlag(tag: String) = runCatching { Log.isLoggable(tag, Log.DEBUG) }.getOrDefault(false)
 
 /**
@@ -442,7 +451,9 @@ fun FocusInkStage(
     val reduced = remember(context) { animationsOff(context) }
     val tier = remember(context) { focusInkTier(context) }
     val perf = remember { FocusInkPerf.create() }
-    val state = remember { FocusInkStageState(perf, tier) }
+    val inline = LocalFocusInkInline.current
+    val work: CoroutineContext = if (inline) EmptyCoroutineContext else Dispatchers.Default
+    val state = remember { FocusInkStageState(perf, tier, inline) }
     SideEffect { host.lyricTapAt = state::lyricTapAt }
     val scope = rememberCoroutineScope()
     // The original Focus lyric type: the current line in GoogleSansFlexRounded SemiBold, the rest in
@@ -499,7 +510,7 @@ fun FocusInkStage(
         val pendingOther = state.pendingArt?.let { it !== state.art && it.coverKey != coverUrl } == true
         if (stillDark == null && coverUrl != null && state.art?.coverKey == coverUrl && !pendingOther) return@LaunchedEffect
         val widthPx = (screenWidthDp * density.density).roundToInt().coerceIn(256, 1600)
-        state.pendingArt = loadTrackArt(context, songId, key, coverUrl, widthPx, stillDark)
+        state.pendingArt = loadTrackArt(context, songId, key, coverUrl, widthPx, stillDark, work)
         state.requestDir = dir
     }
     // The lyrics: synced lines only, laid out at the current size, off the main thread — at rest.
@@ -509,7 +520,7 @@ fun FocusInkStage(
         state.lyricDir = if (skipDirection < 0) -1 else 1
     }
     LaunchedEffect(songId, synced, builder, lyricWidthDp) {
-        val laid = withContext(Dispatchers.Default) {
+        val laid = withContext(work) {
             FocusTrackLyrics.laidOut(
                 key = songId,
                 starts = DoubleArray(synced.size) { synced[it].startMs!! / 1000.0 },
@@ -570,7 +581,7 @@ fun FocusInkStage(
             if (state.atlasJob?.isActive != true && ask != state.lastAtlasAsk) {
                 state.lastAtlasAsk = ask
                 state.atlasJob = scope.launch {
-                    val built = withContext(Dispatchers.Default) {
+                    val built = withContext(work) {
                         val a0 = System.nanoTime()
                         Trace.beginSection("FocusInk.atlas")
                         try {
@@ -1093,7 +1104,7 @@ internal class FocusInkGpu private constructor(private val perf: FocusInkPerf) {
 }
 
 /** Everything the stage keeps between frames. */
-private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier) {
+private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier, inline: Boolean) {
     val tick = mutableLongStateOf(0L)
     val poolTick = mutableLongStateOf(0L)
 
@@ -1121,7 +1132,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     private var window = 0f to 0f
 
     /** The layer route: forced for A/B (`log.tag.FocusInkLayer`), or after the texture route failed. */
-    var layerRoute by mutableStateOf(debugFlag("FocusInkLayer"))
+    var layerRoute by mutableStateOf(inline || debugFlag("FocusInkLayer"))
     private val uncapped = debugFlag("FocusInk120")
 
     /** Where on [FocusInkLevels] this session is (the governor steps it down). */
@@ -2180,6 +2191,7 @@ private suspend fun loadTrackArt(
     url: String?,
     widthPx: Int,
     stillDark: Boolean?,
+    work: CoroutineContext,
 ): FocusTrackArt {
     val bitmap = url?.let {
         runCatching {
@@ -2187,7 +2199,7 @@ private suspend fun loadTrackArt(
             (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap()
         }.getOrNull()
     }
-    return withContext(Dispatchers.Default) {
+    return withContext(work) {
         val art = bitmap?.let { b ->
             if (b.config == Bitmap.Config.ARGB_8888) b else b.copy(Bitmap.Config.ARGB_8888, false)
         }

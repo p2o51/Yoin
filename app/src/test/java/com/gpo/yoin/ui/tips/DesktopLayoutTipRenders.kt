@@ -21,13 +21,13 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Review renders (not a check: skipped unless YOIN_RENDER_OUT names a folder) of D8's tip, the desktop layout's album
- * page, in Chinese: its page in Tips as the demo selects a song, plays one and opens a song's menu
- * (`d8-2-tip-<moment>-<theme>.png`).
+ * Review renders (not a check: skipped unless YOIN_RENDER_OUT names a folder) of the desktop layout's tip, in Chinese:
+ * its page in Tips as the demo turns the setting on, opens a song's scrapbook, plays one and opens a song's menu
+ * (`desktop-layout-tip-<moment>-<theme>.png`).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class DesktopAlbumClicksTipRenders {
+class DesktopLayoutTipRenders {
 
     @get:Rule
     val rule = createComposeRule()
@@ -49,20 +49,19 @@ class DesktopAlbumClicksTipRenders {
             YoinTheme {
                 ProvidePreviewWindow(widthDp = 412, heightDp = 915) {
                     CompositionLocalProvider(LocalTipReadStore provides InMemoryTipReadStore()) {
-                        TipScreen(startTip = HomeBubbleTip.DesktopAlbumClicks, onBackClick = {}, modifier = Modifier.fillMaxSize())
+                        TipScreen(startTip = HomeBubbleTip.DesktopLayout, onBackClick = {}, modifier = Modifier.fillMaxSize())
                     }
                 }
             }
         }
-        // The script: a click selects row 1, a double click plays row 3, a hold on row 5 opens its menu.
         var now = 0L
-        for ((at, moment) in listOf(1_700L to "selected", 3_600L to "played", 6_400L to "menu")) {
+        for ((at, moment) in listOf(2_500L to "on", 7_500L to "selected", 10_500L to "played", 14_000L to "menu")) {
             while (now < at) {
                 rule.mainClock.advanceTimeBy(100L)
                 now += 100L
             }
             val shot = rule.onRoot().captureToImage().asAndroidBitmap()
-            File(dir, "d8-2-tip-$moment-$theme.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            File(dir, "desktop-layout-tip-$moment-$theme.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
 }
