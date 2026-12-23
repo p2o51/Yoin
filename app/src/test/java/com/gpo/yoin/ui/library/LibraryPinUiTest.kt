@@ -10,6 +10,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.MediaId
@@ -69,6 +70,16 @@ class LibraryPinUiTest {
         pins = LibraryPins(listOf("artist:subsonic:Artist 11"))
         rule.waitForIdle()
         assertTrue("Artist" in cell("Artist 11").fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
+    }
+
+    @Test
+    fun should_centreTheNameOverItsLine_when_anArtistIsPinnedInTheGrid() {
+        pins = LibraryPins(listOf("artist:subsonic:Artist 11"))
+        show(LibraryTab.Artists)
+        val card = cell("Artist 11").fetchSemanticsNode().boundsInRoot
+        val name = rule.onNodeWithText("Artist 11", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("name ${name.width} in ${card.width}", name.width < card.width)
+        assertEquals(card.center.x, name.center.x, 1f)
     }
 
     @Test

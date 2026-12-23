@@ -569,7 +569,7 @@ private fun LibraryTab.emptyMessageRes(): Int = when (this) {
  * list rows, many to a screen, keep the cut.
  */
 @Composable
-private fun CellTitle(text: String, marquee: Boolean = false, modifier: Modifier = Modifier) {
+private fun CellTitle(text: String, marquee: Boolean = false, fillWidth: Boolean = true, modifier: Modifier = Modifier) {
     if (marquee) {
         MarqueeText(
             text = text,
@@ -577,6 +577,7 @@ private fun CellTitle(text: String, marquee: Boolean = false, modifier: Modifier
             color = MaterialTheme.colorScheme.onSurface,
             modifier = modifier.seamFade(),
             running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
+            fillWidth = fillWidth,
         )
         return
     }
@@ -660,7 +661,8 @@ private fun ArtistCell(
                 requestSizePx = requestSizePx,
             )
         },
-        title = { CellTitle(artist.name, marquee = !list) },
+        // Its own width only: the card centres it over its line.
+        title = { CellTitle(artist.name, marquee = !list, fillWidth = false) },
         gridSubtitle = {
             CellPinnedLine(
                 pinned = pinned,
