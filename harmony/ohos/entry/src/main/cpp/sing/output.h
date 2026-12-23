@@ -72,6 +72,9 @@ public:
     // Frames handed over since the start, silence included.
     int64_t written() const { return written_.load(std::memory_order_acquire); }
 
+    // Where in the output the feed in hand took over.
+    int64_t takenAt() const { return takenAt_.load(std::memory_order_acquire); }
+
     // The song frame that is `written` frames into the output, -1 before the first feed was taken up.
     int64_t SongFrameAt(int64_t written) const {
         const uint32_t end = noteCount_.load(std::memory_order_acquire);
@@ -125,6 +128,7 @@ public:
             if (!changed && (edge_ == 0 || feed == nullptr || ended)) {
                 // Silence (or the old song's end) reached: the new place starts here.
                 feed = pending;
+                takenAt_.store(base + i, std::memory_order_release);
                 current_.store(feed);
                 done = feed->done();
                 left = feed->Buffered();
@@ -243,6 +247,7 @@ private:
     std::atomic<bool> finished_{false};
     std::atomic<bool> engaged_{false};
     std::atomic<int64_t> written_{0};
+    std::atomic<int64_t> takenAt_{0};
     std::atomic<uint32_t> noteCount_{0};
     Note notes_[kNotes];
 

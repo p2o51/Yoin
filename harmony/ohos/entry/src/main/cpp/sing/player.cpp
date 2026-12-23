@@ -1,0 +1,571 @@
+#include "player.h"
+
+#include <ctime>
+#include <qos/qos.h>
+
+#include <algorithm>
+
+#include "log.h"
+#include "net_transport.h"
+
+namespace yoin::sing {
+
+namespace {
+
+using std::chrono::milliseconds;
+
+// Prepared ahead of what is heard.
+constexpr double kAheadSeconds = 6;
+constexpr milliseconds kTick{20};
+constexpr milliseconds kFullPause{100};
+// A seek plays the old place on for this long at most while the new one is prepared.
+constexpr milliseconds kSeekPatience{400};
+constexpr milliseconds kTimeEvery{100};
+constexpr milliseconds kFadeOutAtMost{600};
+constexpr int kMaxRendererFailures = 3;
+
+int64_t MsOf(int64_t frame) { return frame * 1000 / kRate; }
+int64_t FrameOf(int64_t ms) { return ms * kRate / 1000; }
+
+int64_t MonotonicNs() {
+    timespec t{};
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return static_cast<int64_t>(t.tv_sec) * 1000000000 + t.tv_nsec;
+}
+
+} // namespace
+
+Player::Player(PlayerSource source, OnEvent onEvent) : onEvent_(std::move(onEvent)), source_(std::move(source)) {
+    seekMs_ = std::max<int64_t>(0, source_.startMs);
+    positionMs_ = seekMs_;
+    lastMs_ = seekMs_;
+    feed_ = std::make_unique<Feed>(FrameOf(seekMs_), kAheadSeconds);
+    requested_ = feed_.get();
+    output_.SetFeed(feed_.get());
+    output_.SetLevel(source_.vocalGain, 0, RampCurve::kLinear, false);
+    worker_ = std::thread([this] { Work(); });
+    control_ = std::thread([this] { Control(); });
+}
+
+Player::~Player() {
+    {
+        const std::lock_guard<std::mutex> lock(m_);
+        stop_ = true;
+        wake_.notify_all();
+    }
+    control_.join();
+    {
+        const std::lock_guard<std::mutex> lock(workMutex_);
+        workStop_ = true;
+        if (bytes_ != nullptr) bytes_->Interrupt();
+        work_.notify_all();
+    }
+    worker_.join();
+}
+
+// ---- the caller's thread ----
+
+void Player::Post(Command command) {
+    const std::lock_guard<std::mutex> lock(m_);
+    if (command.kind == Command::Kind::kSeek) {
+        positionMs_ = command.a;
+        positionMoves_ = false;
+        seeksAhead_++;
+    }
+    commands_.push_back(command);
+    wake_.notify_all();
+}
+
+void Player::Play() { Post({Command::Kind::kPlay}); }
+void Player::Pause() { Post({Command::Kind::kPause}); }
+void Player::Seek(int64_t ms) { Post({Command::Kind::kSeek, std::max<int64_t>(0, ms)}); }
+
+int64_t Player::PositionMs() {
+    const std::lock_guard<std::mutex> lock(m_);
+    if (!positionMoves_) return positionMs_;
+    const auto since = std::chrono::duration_cast<milliseconds>(Clock::now() - positionAt_).count();
+    const int64_t at = positionMs_ + std::clamp<int64_t>(since, 0, 200);
+    return durationMs_ > 0 ? std::min(at, durationMs_) : at;
+}
+
+int64_t Player::DurationMs() {
+    const std::lock_guard<std::mutex> lock(m_);
+    return durationMs_;
+}
+
+// ---- the player's thread ----
+
+bool Player::Busy() const {
+    return state_ == State::kPlaying || state_ == State::kOpening || fading_ || (seeking_ && state_ != State::kFailed) ||
+        oldFeeds_.size() > (rendererRuns_ ? 0 : 1); // stopped, the output holds on to one
+}
+
+void Player::Control() {
+    OH_QoS_SetThreadQoS(QOS_USER_INITIATED);
+    while (true) {
+        std::deque<Command> commands;
+        {
+            std::unique_lock<std::mutex> lock(m_);
+            const auto woken = [this] { return stop_ || !commands_.empty() || poked_; };
+            if (Busy()) {
+                wake_.wait_for(lock, kTick, woken);
+            } else {
+                wake_.wait(lock, woken);
+            }
+            if (stop_) break;
+            poked_ = false;
+            commands.swap(commands_);
+        }
+        for (size_t i = 0; i < commands.size(); i++) {
+            const Command &command = commands[i];
+            if (command.kind == Command::Kind::kSeek) {
+                {
+                    const std::lock_guard<std::mutex> lock(m_);
+                    seeksAhead_--;
+                }
+                // Only the last of several places asked for at once is gone to.
+                const bool overtaken = std::any_of(commands.begin() + static_cast<long>(i) + 1, commands.end(),
+                    [](const Command &c) { return c.kind == Command::Kind::kSeek; });
+                if (overtaken) continue;
+            }
+            Do(command);
+        }
+        Tick();
+    }
+    CloseRenderer();
+}
+
+void Player::Do(const Command &command) {
+    if (state_ == State::kFailed) return;
+    switch (command.kind) {
+        case Command::Kind::kPlay:
+            wantPlay_ = true;
+            if (state_ != State::kOpening) StartPlaying();
+            break;
+        case Command::Kind::kPause:
+            wantPlay_ = false;
+            if (state_ == State::kPlaying) StopPlaying();
+            break;
+        case Command::Kind::kSeek:
+            GoTo(command.a);
+            break;
+        case Command::Kind::kInterrupt:
+            Emit(PlayerEvent::kInterrupt, command.a, command.b);
+            if (command.a == AUDIOSTREAM_INTERRUPT_FORCE &&
+                (command.b == AUDIOSTREAM_INTERRUPT_HINT_PAUSE || command.b == AUDIOSTREAM_INTERRUPT_HINT_STOP)) {
+                // The system has stopped the stream already.
+                wantPlay_ = false;
+                rendererRuns_ = false;
+                fading_ = false;
+                output_.SetPlaying(false);
+                if (state_ == State::kPlaying) {
+                    state_ = State::kPaused;
+                    Emit(PlayerEvent::kPaused);
+                }
+            }
+            break;
+        case Command::Kind::kDeviceGone:
+            Emit(PlayerEvent::kDeviceGone);
+            break;
+        case Command::Kind::kRendererError: {
+            SING_LOGW("output error %{public}d", static_cast<int>(command.a));
+            const bool ran = rendererRuns_;
+            CloseRenderer();
+            if (++rendererFailures_ > kMaxRendererFailures || !OpenRenderer()) {
+                Fail(command.a, "output");
+            } else if (ran && state_ == State::kPlaying) {
+                rendererRuns_ = OH_AudioRenderer_Start(renderer_) == AUDIOSTREAM_SUCCESS;
+                if (!rendererRuns_) StopPlaying();
+            }
+            break;
+        }
+    }
+}
+
+void Player::GoTo(int64_t ms) {
+    if (state_ == State::kCompleted) {
+        state_ = State::kPaused;
+        finishing_ = false;
+    }
+    auto feed = std::make_unique<Feed>(FrameOf(ms), kAheadSeconds);
+    seeking_ = true;
+    seekMs_ = ms;
+    lastMs_ = ms;
+    seekAt_ = Clock::now();
+    output_.SetFeed(feed.get());
+    oldFeeds_.emplace_back(std::move(feed_), output_.epoch());
+    feed_ = std::move(feed);
+    const std::lock_guard<std::mutex> lock(workMutex_);
+    requested_ = feed_.get();
+    failed_ = false;
+    // While the song is still being opened, that goes on: the worker takes the new place up right after.
+    if (opened_) bytes_->Interrupt();
+    work_.notify_all();
+}
+
+void Player::StartPlaying() {
+    if (state_ == State::kPlaying) return;
+    if (state_ == State::kCompleted) GoTo(0);
+    if (renderer_ == nullptr && !OpenRenderer()) {
+        Fail(-1, "output");
+        return;
+    }
+    fading_ = false;
+    output_.SetPlaying(true);
+    if (!rendererRuns_) {
+        const OH_AudioStream_Result r = OH_AudioRenderer_Start(renderer_);
+        if (r != AUDIOSTREAM_SUCCESS) {
+            // Somebody else has the output (a call).
+            SING_LOGW("output not started: %{public}d", r);
+            output_.SetPlaying(false);
+            wantPlay_ = false;
+            state_ = State::kPaused;
+            Emit(PlayerEvent::kPaused);
+            return;
+        }
+        rendererRuns_ = true;
+    }
+    state_ = State::kPlaying;
+    finishing_ = false;
+    Emit(PlayerEvent::kPlaying);
+}
+
+void Player::StopPlaying() {
+    output_.SetPlaying(false);
+    state_ = State::kPaused;
+    fading_ = true;
+    fadeAt_ = Clock::now();
+    Emit(PlayerEvent::kPaused);
+}
+
+void Player::Tick() {
+    FreeOldFeeds();
+    if (state_ == State::kFailed) return;
+    bool opened, failed, lost;
+    int64_t openedMs, endFrame, failure;
+    std::string failedAt;
+    {
+        const std::lock_guard<std::mutex> lock(workMutex_);
+        opened = opened_;
+        failed = failed_;
+        lost = vocalsLost_;
+        openedMs = openedMs_;
+        endFrame = endFrame_;
+        failure = failure_;
+        failedAt = failedAt_;
+    }
+    if (state_ == State::kOpening) {
+        if (failed) {
+            Fail(failure, failedAt);
+            return;
+        }
+        if (!opened) return;
+        {
+            const std::lock_guard<std::mutex> lock(m_);
+            durationMs_ = openedMs;
+        }
+        state_ = State::kReady;
+        Emit(PlayerEvent::kPrepared, openedMs);
+        if (wantPlay_) StartPlaying();
+    }
+    if (const int vocals = lost ? 0 : 1; vocals != vocals_) {
+        vocals_ = vocals;
+        Emit(PlayerEvent::kVocals, vocals);
+    }
+    if (endFrame >= 0 && MsOf(endFrame) != durationMs_) {
+        {
+            const std::lock_guard<std::mutex> lock(m_);
+            durationMs_ = MsOf(endFrame);
+        }
+        Emit(PlayerEvent::kDuration, MsOf(endFrame));
+    }
+
+    const Clock::time_point now = Clock::now();
+    const bool playing = state_ == State::kPlaying;
+    if (seeking_) {
+        const bool taken = output_.current() == feed_.get();
+        if (taken || (!playing && Output::Primed(feed_.get(), Output::kPrimedFrames))) {
+            seeking_ = false;
+            Emit(PlayerEvent::kSeekDone, seekMs_);
+        } else if (failed) {
+            Fail(failure, failedAt);
+            return;
+        } else if (now - seekAt_ > kSeekPatience) {
+            output_.CutOld();
+        }
+    }
+    const bool waiting = playing &&
+        (output_.current() == feed_.get() ? output_.starving() : now - seekAt_ > kSeekPatience);
+    if (waiting && failed) {
+        // All that was there has been heard.
+        Fail(failure, failedAt);
+        return;
+    }
+    if (waiting != buffering_) {
+        buffering_ = waiting;
+        Emit(PlayerEvent::kBuffering, waiting ? 1 : 0);
+    }
+
+    UpdatePosition();
+    if (fading_) {
+        const bool heard = output_.quiet() && HeardFrame() >= output_.written() - kRate / 50;
+        if (heard || now - fadeAt_ > kFadeOutAtMost) {
+            fading_ = false;
+            OH_AudioRenderer_Pause(renderer_);
+            rendererRuns_ = false;
+        }
+    }
+    if (playing && output_.finished() && output_.current() == feed_.get()) {
+        if (!finishing_) {
+            finishing_ = true;
+            finishedAt_ = now;
+            finishedFrame_ = output_.written();
+        }
+        if (HeardFrame() >= finishedFrame_ || now - finishedAt_ > std::chrono::seconds(1)) {
+            finishing_ = false;
+            wantPlay_ = false;
+            output_.SetPlaying(false);
+            OH_AudioRenderer_Pause(renderer_);
+            rendererRuns_ = false;
+            state_ = State::kCompleted;
+            UpdatePosition();
+            Emit(PlayerEvent::kCompleted);
+        }
+    }
+    if (playing && now - lastTime_ >= kTimeEvery && !seeking_) {
+        lastTime_ = now;
+        Emit(PlayerEvent::kTime, lastMs_);
+    }
+}
+
+// How much of what was written has left the speaker by now.
+int64_t Player::HeardFrame() {
+    const int64_t written = output_.written();
+    if (renderer_ == nullptr) return written;
+    int64_t frame = 0;
+    int64_t at = 0;
+    if (OH_AudioRenderer_GetAudioTimestampInfo(renderer_, &frame, &at) != AUDIOSTREAM_SUCCESS) return rendererBase_;
+    if (rendererRuns_) frame += std::max<int64_t>(0, MonotonicNs() - at) * kRate / 1000000000;
+    return std::clamp(rendererBase_ + frame, rendererBase_, written);
+}
+
+void Player::UpdatePosition() {
+    int64_t ms = seekMs_;
+    bool moves = false;
+    if (output_.current() == feed_.get()) {
+        const int64_t heard = HeardFrame();
+        if (heard >= output_.takenAt()) {
+            ms = MsOf(std::max(output_.SongFrameAt(heard), feed_->start()));
+            moves = state_ == State::kPlaying && !output_.starving() && !finishing_;
+        }
+    }
+    lastMs_ = std::max(lastMs_, ms);
+    const std::lock_guard<std::mutex> lock(m_);
+    if (seeksAhead_ > 0) return;
+    if (durationMs_ > 0) lastMs_ = std::min(lastMs_, durationMs_);
+    positionMs_ = lastMs_;
+    positionMoves_ = moves;
+    positionAt_ = Clock::now();
+}
+
+void Player::FreeOldFeeds() {
+    if (oldFeeds_.empty()) return;
+    Feed *filling;
+    {
+        const std::lock_guard<std::mutex> lock(workMutex_);
+        filling = filling_;
+    }
+    oldFeeds_.erase(std::remove_if(oldFeeds_.begin(), oldFeeds_.end(),
+                        [this, filling](const auto &old) {
+                            return old.first.get() != filling && old.first.get() != requested_ &&
+                                output_.Unused(old.first.get(), old.second);
+                        }),
+        oldFeeds_.end());
+}
+
+void Player::Emit(PlayerEvent event, int64_t a, int64_t b, const std::string &text) { onEvent_(event, a, b, text); }
+
+void Player::Fail(int64_t code, const std::string &text) {
+    state_ = State::kFailed;
+    fading_ = false;
+    output_.SetPlaying(false);
+    CloseRenderer();
+    SING_LOGW("failed: %{public}s, %{public}lld", text.c_str(), static_cast<long long>(code));
+    Emit(PlayerEvent::kError, code, 0, text);
+}
+
+// ---- the output ----
+
+bool Player::OpenRenderer() {
+    OH_AudioStreamBuilder *builder = nullptr;
+    if (OH_AudioStreamBuilder_Create(&builder, AUDIOSTREAM_TYPE_RENDERER) != AUDIOSTREAM_SUCCESS) return false;
+    OH_AudioStreamBuilder_SetSamplingRate(builder, kRate);
+    OH_AudioStreamBuilder_SetChannelCount(builder, 2);
+    OH_AudioStreamBuilder_SetSampleFormat(builder, AUDIOSTREAM_SAMPLE_F32LE);
+    OH_AudioStreamBuilder_SetEncodingType(builder, AUDIOSTREAM_ENCODING_TYPE_RAW);
+    OH_AudioStreamBuilder_SetLatencyMode(builder, AUDIOSTREAM_LATENCY_MODE_NORMAL);
+    OH_AudioStreamBuilder_SetRendererInfo(builder, AUDIOSTREAM_USAGE_MUSIC);
+    OH_AudioStreamBuilder_SetRendererWriteDataCallback(builder, OnWrite, this);
+    OH_AudioStreamBuilder_SetRendererInterruptCallback(builder, OnInterrupt, this);
+    OH_AudioStreamBuilder_SetRendererErrorCallback(builder, OnError, this);
+    OH_AudioStreamBuilder_SetRendererOutputDeviceChangeCallback(builder, OnDeviceChange, this);
+    rendererBase_ = output_.written();
+    const OH_AudioStream_Result r = OH_AudioStreamBuilder_GenerateRenderer(builder, &renderer_);
+    OH_AudioStreamBuilder_Destroy(builder);
+    if (r == AUDIOSTREAM_SUCCESS && renderer_ != nullptr) return true;
+    SING_LOGW("no output: %{public}d", r);
+    renderer_ = nullptr;
+    return false;
+}
+
+void Player::CloseRenderer() {
+    if (renderer_ == nullptr) return;
+    OH_AudioRenderer_Stop(renderer_);
+    OH_AudioRenderer_Release(renderer_);
+    renderer_ = nullptr;
+    rendererRuns_ = false;
+}
+
+OH_AudioData_Callback_Result Player::OnWrite(OH_AudioRenderer *, void *user, void *data, int32_t size) {
+    static_cast<Player *>(user)->output_.Render(
+        static_cast<float *>(data), size / static_cast<int32_t>(2 * sizeof(float)));
+    return AUDIO_DATA_CALLBACK_RESULT_VALID;
+}
+
+void Player::OnInterrupt(OH_AudioRenderer *, void *user, OH_AudioInterrupt_ForceType type,
+    OH_AudioInterrupt_Hint hint) {
+    static_cast<Player *>(user)->Post({Command::Kind::kInterrupt, type, hint});
+}
+
+void Player::OnError(OH_AudioRenderer *, void *user, OH_AudioStream_Result error) {
+    static_cast<Player *>(user)->Post({Command::Kind::kRendererError, error});
+}
+
+void Player::OnDeviceChange(OH_AudioRenderer *, void *user, OH_AudioStream_DeviceChangeReason reason) {
+    if (reason == REASON_OLD_DEVICE_UNAVAILABLE) static_cast<Player *>(user)->Post({Command::Kind::kDeviceGone});
+}
+
+// ---- the worker ----
+
+void Player::Poke() {
+    const std::lock_guard<std::mutex> lock(m_);
+    poked_ = true;
+    wake_.notify_all();
+}
+
+bool Player::OpenSong() {
+    std::unique_ptr<ByteSource> bytes;
+    if (source_.fd >= 0) {
+        bytes = std::make_unique<FileSource>(source_.fd);
+    } else if (TheTransport() != nullptr) {
+        bytes = std::make_unique<HttpSource>(
+            TheTransport(), source_.url, source_.headers, source_.cacheDir, HttpSource::Timing{});
+    } else {
+        WorkerFailed(-1, "no http");
+        return false;
+    }
+    {
+        const std::lock_guard<std::mutex> lock(workMutex_);
+        bytes_ = std::move(bytes);
+        if (workStop_) return false;
+    }
+    decoder_ = std::make_unique<Decoder>(bytes_.get());
+    const PcmSource::Read opened = decoder_->Open();
+    if (opened == PcmSource::Read::kData) return true;
+    if (opened != PcmSource::Read::kInterrupted) WorkerFailed(decoder_->error(), decoder_->what());
+    return false;
+}
+
+void Player::WorkerFailed(int64_t code, const std::string &where) {
+    {
+        const std::lock_guard<std::mutex> lock(workMutex_);
+        failed_ = true;
+        failure_ = code;
+        failedAt_ = where;
+    }
+    Poke();
+}
+
+void Player::Work() {
+    OH_QoS_SetThreadQoS(QOS_USER_INITIATED);
+    const bool ready = OpenSong();
+    SuiteSeparator separator;
+    std::unique_ptr<Pump> pump;
+    if (ready) {
+        pump = std::make_unique<Pump>(decoder_.get(), &separator);
+        {
+            const std::lock_guard<std::mutex> lock(workMutex_);
+            opened_ = true;
+            openedMs_ = decoder_->durationMs();
+        }
+        Poke();
+    }
+    bool active = false;
+    bool full = false;
+    bool lost = false;
+    while (true) {
+        bool begin = false;
+        {
+            std::unique_lock<std::mutex> lock(workMutex_);
+            const auto asked = [this, ready] { return workStop_ || (ready && requested_ != filling_); };
+            if (!active) {
+                work_.wait(lock, asked);
+            } else if (full) {
+                work_.wait_for(lock, kFullPause, asked);
+            }
+            if (workStop_) return;
+            if (requested_ != filling_) {
+                filling_ = requested_;
+                failed_ = false;
+                begin = true;
+                bytes_->Resume();
+            }
+        }
+        full = false;
+        if (begin && !pump->Begin(filling_)) {
+            active = false;
+            bool overtaken;
+            {
+                const std::lock_guard<std::mutex> lock(workMutex_);
+                overtaken = workStop_ || requested_ != filling_;
+            }
+            if (!overtaken) WorkerFailed(decoder_->error(), decoder_->what());
+            continue;
+        }
+        active = true;
+        switch (pump->Run()) {
+            case Pump::Step::kMore:
+                break;
+            case Pump::Step::kFull:
+                full = true;
+                break;
+            case Pump::Step::kDone: {
+                active = false;
+                {
+                    const std::lock_guard<std::mutex> lock(workMutex_);
+                    endFrame_ = pump->length();
+                }
+                Poke();
+                break;
+            }
+            case Pump::Step::kFailed:
+                active = false;
+                WorkerFailed(decoder_->error(), decoder_->what());
+                break;
+            case Pump::Step::kInterrupted:
+                // For a new place, or the end.
+                active = false;
+                break;
+        }
+        if (lost != pump->vocalsLost()) {
+            lost = !lost;
+            {
+                const std::lock_guard<std::mutex> lock(workMutex_);
+                vocalsLost_ = lost;
+            }
+            Poke();
+        }
+    }
+}
+
+} // namespace yoin::sing
