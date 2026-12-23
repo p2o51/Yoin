@@ -15,11 +15,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.album.AlbumScrapbookAboutRef
 import com.gpo.yoin.data.album.AlbumScrapbookAlbumNote
@@ -203,6 +205,13 @@ class MotionRendersDetail {
         }
     }
 
+    @Test
+    fun scrapStickyEdited() {
+        data = data.copy(albumNotes = listOf(AlbumScrapbookAlbumNote("an-1", "Side B is for 2 a.m.", 1L)))
+        stickies = StickyEditing(autoFocus = false)
+        page("scrap-sticky-edited") { rule.onNodeWithContentDescription("Side B is for 2 a.m.", substring = true).performClick() }
+    }
+
     // ── the sheets ──────────────────────────────────────────────────────────────────────────────────────
 
     private val gemini = MutableStateFlow(ScrapGemini())
@@ -214,10 +223,15 @@ class MotionRendersDetail {
         AlbumScrapbookAboutRef("song 3", "artist", "album", SongAboutEntry.KIND_ASK, question)
 
     @Composable
-    private fun TrackSheet(tab: ScrapSheetTab = ScrapSheetTab.About, lyrics: ScrapLyrics = ScrapLyrics.None) = ScrapTrackSheet(
+    private fun TrackSheet(
+        tab: ScrapSheetTab = ScrapSheetTab.About,
+        lyrics: ScrapLyrics = ScrapLyrics.None,
+        notes: List<ScrapNoteLine> = emptyList(),
+    ) = ScrapTrackSheet(
         target = ScrapTrackSheetTarget(
             track = ScrapTrack("subsonic:t3", "t3", 3, "Song 3", 200, 0, 8.5f, starred = false, heartTilt = 0f),
             about = ScrapAboutSheet(3, "Song 3", asks, facts = emptyList()),
+            notes = notes,
         ),
         colors = rememberScrapbookColors(MaterialTheme.colorScheme),
         onEdit = {},
@@ -255,6 +269,25 @@ class MotionRendersDetail {
         "track-sheet-lyrics",
         change = { rule.onNodeWithText("All lyrics").performClick() },
     ) { TrackSheet(ScrapSheetTab.Notes, ScrapLyrics(List(40) { ScrapLyricLine(it * 4_000L, "Line $it of the song") })) }
+
+    @Test
+    fun trackSheetNote() {
+        var notes by mutableStateOf(emptyList<ScrapNoteLine>())
+        render(
+            "track-sheet-note",
+            before = {
+                rule.onNodeWithText("New note").performClick()
+                still()
+                rule.onNode(hasSetTextAction()).performTextInput("The organ comes in")
+                still()
+            },
+            change = {
+                rule.onNodeWithText("Done").performClick()
+                rule.waitForIdle()
+                notes = listOf(ScrapNoteLine("n1", "subsonic:t3", null, "The organ comes in"))
+            },
+        ) { TrackSheet(ScrapSheetTab.Notes, notes = notes) }
+    }
 
     @Test
     fun aboutSheetAnswer() {
@@ -333,7 +366,7 @@ class MotionRendersDetail {
         }
     }
 
-    private fun render(spot: String, change: () -> Unit, content: @Composable () -> Unit) {
+    private fun render(spot: String, change: () -> Unit, before: () -> Unit = {}, content: @Composable () -> Unit) {
         assumeTrue("YOIN_RENDER_OUT not set", out != null)
         // Stopped first: the equalizer's bars never come to rest.
         rule.mainClock.autoAdvance = false
@@ -342,10 +375,8 @@ class MotionRendersDetail {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = 8.dp)) { content() }
             }
         }
-        repeat(200) {
-            rule.mainClock.advanceTimeByFrame()
-            rule.waitForIdle() // the clock stands still: this only hands changes over
-        }
+        still()
+        before()
         ShadowSystemClock.advanceBy(Duration.ofSeconds(1)) // the page has long loaded
         save(spot, 0)
         change()
@@ -356,6 +387,11 @@ class MotionRendersDetail {
             }
             save(spot, i + 1)
         }
+    }
+
+    private fun still() = repeat(200) {
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle() // the clock stands still: this only hands changes over
     }
 
     private fun save(spot: String, index: Int) {

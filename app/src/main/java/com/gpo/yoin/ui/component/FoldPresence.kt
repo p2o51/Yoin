@@ -25,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -34,18 +35,23 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -53,6 +59,9 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.modifier.modifierLocalConsumer
+import androidx.compose.ui.modifier.modifierLocalOf
+import androidx.compose.ui.modifier.modifierLocalProvider
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ParentDataModifierNode
 import androidx.compose.ui.platform.LocalFocusManager
@@ -377,30 +386,78 @@ private class FoldSlotNode(var presence: FoldPresence) : Modifier.Node(), Parent
 
 private val Measurable.fold: FoldPresence get() = parentData as FoldPresence
 
+/** A paper on its way out from under another: how far down it is seen. */
+private class UnrolledPaper {
+    var at: LayoutCoordinates? = null
+    var foot: Density.(height: Float) -> Float = { it }
+}
+
+private val ModifierLocalUnrolled = modifierLocalOf<UnrolledPaper?> { null }
+
 /**
  * A paper that opens out of its top edge as far down as [foot] says (px from its top; its height is given) and closes
- * back into it. It is opaque all the way: what lies under it is covered, never read through it.
+ * back into it. It is opaque all the way: what lies under it is covered, never read through it. Its [unrollWords] fade.
  */
-internal fun Modifier.unroll(corner: Dp, foot: Density.(height: Float) -> Float): Modifier = drawWithCache {
-    val path = Path()
-    val radius = corner.toPx()
-    // What hangs over its edges is not cut, only its foot is.
-    val over = FoldBleed.toPx()
-    val lean = UnrollLean.toPx()
-    onDrawWithContent {
-        val end = foot(size.height)
-        if (end >= size.height) {
-            drawContent()
-        } else if (end > 0f) {
-            val flat = end + lean * end / size.height
-            path.rewind()
-            path.addRect(Rect(-over, -over, size.width + over, max(-over, flat - radius)))
-            path.addRoundRect(
-                RoundRect(-lean, -over - radius, size.width + lean, flat, CornerRadius(radius)),
-            )
-            clipPath(path) { this@onDrawWithContent.drawContent() }
+@Composable
+internal fun Modifier.unroll(corner: Dp, foot: Density.(height: Float) -> Float): Modifier {
+    val paper = remember { UnrolledPaper() }
+    paper.foot = foot
+    return this
+        .modifierLocalProvider(ModifierLocalUnrolled) { paper }
+        .onPlaced { paper.at = it }
+        .drawWithCache {
+            val path = Path()
+            val radius = corner.toPx()
+            // What hangs over its edges is not cut, only its foot is.
+            val over = FoldBleed.toPx()
+            val lean = UnrollLean.toPx()
+            onDrawWithContent {
+                val end = paper.foot(this, size.height)
+                if (end >= size.height) {
+                    drawContent()
+                } else if (end > 0f) {
+                    val flat = end + lean * end / size.height
+                    path.rewind()
+                    path.addRect(Rect(-over, -over, size.width + over, max(-over, flat - radius)))
+                    path.addRoundRect(
+                        RoundRect(-lean, -over - radius, size.width + lean, flat, CornerRadius(radius)),
+                    )
+                    clipPath(path) { this@onDrawWithContent.drawContent() }
+                }
+            }
         }
+}
+
+/** What is written on a paper that may [unroll]: it fades out clear of the paper's moving foot, no line is sliced by it. */
+@Composable
+internal fun Modifier.unrollWords(): Modifier {
+    val paper = remember { arrayOfNulls<UnrolledPaper>(1) }
+    val at = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    fun Density.foot(): Pair<Float, Float>? {
+        val unrolled = paper[0] ?: return null
+        val sheet = unrolled.at?.takeIf { it.isAttached } ?: return null
+        val height = sheet.size.height.toFloat()
+        val foot = unrolled.foot(this, height)
+        return if (foot >= height) null else foot to height - foot
     }
+    return this
+        .modifierLocalConsumer { paper[0] = ModifierLocalUnrolled.current }
+        .onPlaced { at[0] = it }
+        .graphicsLayer { if (foot() != null) compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithCache {
+            val feather = FoldFeather.toPx()
+            val fade = foldFade(feather)
+            onDrawWithContent {
+                val seen = foot()
+                val words = at[0]?.takeIf { it.isAttached }
+                if (seen == null || words == null) {
+                    drawContent()
+                } else {
+                    val top = paper[0]!!.at!!.localPositionOf(words, Offset.Zero).y
+                    drawSpot(seen.first - top, seen.second, feather, fade)
+                }
+            }
+        }
 }
 
 /** What a leaning paper's foot has under its own height. */
@@ -671,10 +728,13 @@ internal fun <T> FoldColumn(
     }
 }
 
-/** One after the other: the old one is gone by half-way, when the new one starts. Two texts are never read at once. */
-private fun outThenIn(leaving: Boolean): (Float) -> Float = { a ->
-    if (leaving) ((a - 0.5f) * 2f).coerceAtLeast(0f) else ((a - 0.4f) / 0.6f).coerceAtLeast(0f)
+/** One after the other: the old one is gone [by] half-way, when the new one starts. Two texts are never read at once. */
+private fun outThenIn(leaving: Boolean, by: Float = 0.5f): (Float) -> Float = { a ->
+    if (leaving) ((a - by) / (1f - by)).coerceAtLeast(0f) else ((a - 0.4f) / 0.6f).coerceAtLeast(0f)
 }
+
+/** Where what is new comes in by itself, what is old makes way sooner: it may be coming right over it. */
+private const val BareGoneBy = 0.65f
 
 /**
  * [target]'s content, the old one fading out and then the new one in, in one spot, the height going from the old
@@ -697,7 +757,7 @@ internal fun <S> FoldSwap(
     content: @Composable (S) -> Unit,
 ) {
     val (held, drop) = rememberHeldItems(listOf(target), contentKey)
-    val words = remember { SwapTexts() }
+    val sides = remember { mutableSetOf<SwapSide>() }
     // How tall the spot is on this frame, px: the taller of the two is cut there, feathered as a fold is.
     val spot = remember { floatArrayOf(Float.MAX_VALUE) }
     Layout(
@@ -710,7 +770,7 @@ internal fun <S> FoldSwap(
                         modifier = Modifier
                             .then(FoldSlotElement(presence))
                             .bleedOut { it }
-                            .foldLayer(presence, byItself, shade = outThenIn(item.leaving))
+                            .foldLayer(presence, byItself, shade = outThenIn(item.leaving, by = if (bare) BareGoneBy else 0.5f))
                             .drawWithCache {
                                 val feather = FoldFeather.toPx()
                                 val fade = foldFade(feather)
@@ -726,7 +786,12 @@ internal fun <S> FoldSwap(
                         if (shared == null) {
                             content(item.value)
                         } else {
-                            val side = remember { SwapSide(words, item.key, presence) }
+                            val side = remember { SwapSide(sides, presence).also { sides += it } }
+                            DisposableEffect(side) { onDispose { sides -= side } }
+                            LaunchedEffect(side) {
+                                withFrameNanos {}
+                                side.laidOut = true
+                            }
                             CompositionLocalProvider(LocalSwapSide provides side) { content(item.value) }
                         }
                     }
@@ -767,36 +832,53 @@ private fun Modifier.cutToSpot(corner: Dp, spot: () -> Float?): Modifier = drawW
     }
 }
 
-/** Where the words both sides of a [FoldSwap] have stand on each side, by name. */
-private class SwapTexts {
-    val sides = HashMap<Any, HashMap<String, SwapWord>>()
-}
-
+/** Words that both sides of a [FoldSwap] have, as they stand on one of them. */
 private class SwapWord {
     var at: LayoutCoordinates? = null
+    var ink = Color.Unspecified
 
-    /** What is read there and where each of its lines ends; null until it is laid out. */
+    /** What is read there and where each of its lines ends; null until it is laid out, and with pictures in it. */
     var read: Pair<String, List<Int>>? = null
 
-    fun laidOut(text: TextLayoutResult) {
-        read = text.layoutInput.text.text to List(text.lineCount) { text.getLineEnd(it) }
+    fun laidOut(text: TextLayoutResult?) {
+        read = text?.takeIf { it.layoutInput.placeholders.isEmpty() }
+            ?.let { it.layoutInput.text.text to List(it.lineCount) { line -> it.getLineEnd(line) } }
     }
 }
 
-/** One of the two contents of a [FoldSwap] that share words. */
-private class SwapSide(private val words: SwapTexts, private val key: Any, val presence: FoldPresence) {
+/** One of the two contents of a [FoldSwap] that share words, [all] being both. */
+private class SwapSide(private val all: Set<SwapSide>, val presence: FoldPresence) {
+    private val words = HashMap<String, SwapWord>()
+
+    /**
+     * Set the frame after it first was laid out. Only then do the two know of each other, both at once: on no frame are
+     * their shared words there twice, or not at all.
+     */
+    var laidOut by mutableStateOf(false)
+
     /** The one composed last has the name: a text on its way out inside this side gives it up. */
-    fun word(name: String): SwapWord =
-        SwapWord().also { words.sides.getOrPut(key) { HashMap() }[name] = it }
+    fun word(name: String): SwapWord = SwapWord().also { words[name] = it }
 
     fun forget(name: String, word: SwapWord) {
-        words.sides[key]?.remove(name, word)
+        words.remove(name, word)
     }
 
     /** The same words on the other side, if they are read there now, line by line as here. */
-    fun twin(name: String, word: SwapWord): LayoutCoordinates? {
-        val other = words.sides.entries.firstOrNull { it.key != key && name in it.value }?.value?.get(name) ?: return null
-        return other.at?.takeIf { it.isAttached && word.read != null && other.read == word.read }
+    fun twin(name: String, word: SwapWord): SwapWord? {
+        if (!laidOut || word.read == null || word.at?.isAttached != true) return null
+        return all.firstOrNull { it !== this && it.laidOut }?.words?.get(name)
+            ?.takeIf { it.read == word.read && it.at?.isAttached == true }
+    }
+
+    /** How far from its place here [word] is on this frame, going to or coming from [twin]'s. */
+    fun shift(word: SwapWord, twin: SwapWord): Offset =
+        word.at!!.localPositionOf(twin.at!!, Offset.Zero) * (1f - presence.fraction)
+
+    /** 0 while the words called [name] are still outside what has [room] px around them, 1 once they are well in it. */
+    fun inside(name: String, room: Float): Float {
+        val word = words[name] ?: return 1f
+        val shift = shift(word, twin(name, word) ?: return 1f)
+        return ((room - max(abs(shift.x), abs(shift.y))) / (room / 2f)).coerceIn(0f, 1f)
     }
 
     val shade: Float get() = outThenIn(presence.leaving)(presence.alpha.value.coerceIn(0f, 1f))
@@ -811,6 +893,13 @@ internal fun Modifier.swapFade(): Modifier {
     return graphicsLayer { alpha = side.shade }
 }
 
+/** [swapFade] for the field the [words] stand in, [room] around them: it is only there while they are inside it. */
+@Composable
+internal fun Modifier.swapFade(words: String, room: Dp): Modifier {
+    val side = LocalSwapSide.current ?: return this
+    return graphicsLayer { alpha = side.shade * side.inside(words, room.toPx()) }
+}
+
 /** Clips to [shape], but for the time a [FoldSwap] moves shared words in or out over its edges. */
 @Composable
 internal fun Modifier.swapClip(shape: Shape): Modifier {
@@ -821,15 +910,20 @@ internal fun Modifier.swapClip(shape: Shape): Modifier {
     }
 }
 
+/** What letters may have over the edges of their text. */
+private val InkBleed = 4.dp
+
 /**
  * Words that both sides of a [FoldSwap] have, under one [name]: they go from their place on the one to their place
- * on the other. Set in other lines there, or changed, they fade like the rest. [content] reports its text layout.
+ * on the other, and from its [ink] to the one here. Set in other lines there, or changed, they fade like the rest.
+ * [content] reports its text layout (null: not to be taken for the same).
  */
 @Composable
 internal fun SwapWords(
     name: String,
     modifier: Modifier = Modifier,
-    content: @Composable (laidOut: (TextLayoutResult) -> Unit) -> Unit,
+    ink: Color = Color.Unspecified,
+    content: @Composable (laidOut: (TextLayoutResult?) -> Unit) -> Unit,
 ) {
     val side = LocalSwapSide.current
     if (side == null) {
@@ -837,22 +931,39 @@ internal fun SwapWords(
         return
     }
     val word = remember(side, name) { side.word(name) }
+    word.ink = ink
     DisposableEffect(side, name) { onDispose { side.forget(name, word) } }
     Box(
         modifier = modifier
             .onPlaced { word.at = it }
             .graphicsLayer {
-                val left = 1f - side.presence.fraction
-                val here = word.at?.takeIf { it.isAttached }
-                val there = if (left > 0f || side.presence.leaving) side.twin(name, word) else null
-                if (here == null || there == null) {
+                val twin = side.twin(name, word)
+                if (twin == null) {
                     alpha = side.shade
                 } else if (side.presence.leaving) {
                     alpha = 0f
                 } else {
-                    val way = here.localPositionOf(there, Offset.Zero)
-                    translationX = way.x * left
-                    translationY = way.y * left
+                    val shift = side.shift(word, twin)
+                    translationX = shift.x
+                    translationY = shift.y
+                }
+            }
+            .drawWithCache {
+                val tint = Paint()
+                val over = size.toRect().inflate(InkBleed.toPx())
+                onDrawWithContent {
+                    val twin = side.twin(name, word)
+                    val way = side.presence.alpha.value
+                    if (twin == null || twin.ink == word.ink || way >= 1f) {
+                        drawContent()
+                    } else {
+                        tint.colorFilter = ColorFilter.tint(lerp(twin.ink, word.ink, way.coerceAtLeast(0f)))
+                        drawIntoCanvas { canvas ->
+                            canvas.saveLayer(over, tint)
+                            drawContent()
+                            canvas.restore()
+                        }
+                    }
                 }
             },
         propagateMinConstraints = true,

@@ -201,6 +201,7 @@ import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.seamRemainingPx
 import com.gpo.yoin.ui.component.showYoinSnackbar
 import com.gpo.yoin.ui.component.unroll
+import com.gpo.yoin.ui.component.unrollWords
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
@@ -384,9 +385,13 @@ private val LocalScrapMotion = staticCompositionLocalOf { ScrapMotion({ 0f }, 0f
  * 3° further while away, settling to its own angle. Read in the layer only.
  */
 @Composable
-internal fun Modifier.scrapLayer(tilt: Float, depth: Float): Modifier {
+internal fun Modifier.scrapLayer(tilt: Float, depth: Float): Modifier = scrapLayer({ tilt }, depth)
+
+@Composable
+internal fun Modifier.scrapLayer(leaning: () -> Float, depth: Float): Modifier {
     val motion = LocalScrapMotion.current
     return graphicsLayer {
+        val tilt = leaning()
         val off = motion.offset()
         rotationZ = tilt + sign(tilt) * ScrapbookLayout.ParallaxLeanDegrees * off
         translationX = off * motion.widthPx * depth * ScrapbookLayout.ParallaxShare
@@ -2237,7 +2242,8 @@ private fun NotesClipping(
             .clip(YoinContainerShapes.Card)
             .background(colors.note)
             .journalRail(colors.noteMark)
-            .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
+            .unrollWords(),
     ) {
         FoldColumn(items = lines, itemKey = { it.noteId }) { line, _ -> NoteLine(line, colors, onClick = { onNote(line) }) }
         FoldColumn(items = listOfNotNull(hidden.takeIf { it > 0 }), itemKey = { "more" }) { more, _ ->
@@ -2347,7 +2353,8 @@ internal fun AskCard(
                 }
                 .handPointer()
                 .clickable(role = Role.Button, onClickLabel = readAll, onClick = onClick)
-                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
+                .unrollWords(),
         ) {
             Text(
                 text = ask.question,
@@ -2436,7 +2443,8 @@ private fun AboutCard(
             .semantics(mergeDescendants = true) { contentDescription = description }
             .handPointer()
             .clickable(role = Role.Button, onClickLabel = readAll, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .unrollWords(),
     ) {
         AlbumSectionLabel(text = stringResource(R.string.detail_scrap_about), color = colors.onAsk)
         Text(
@@ -2466,7 +2474,8 @@ private fun FactTag(
             .background(colors.tag)
             .handPointer()
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .unrollWords(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(

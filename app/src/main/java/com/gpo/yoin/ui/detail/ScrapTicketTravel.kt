@@ -47,7 +47,7 @@ internal fun carriedVelocity(velocity: Offset, from: Offset): Float {
 }
 
 /** A ticket that fades from one place to another is gone by [GoneBy] of the way left, and comes from [BackFrom] on. */
-private const val GoneBy = 0.7f
+private const val GoneBy = 0.8f
 private const val BackFrom = 0.1f
 
 /** The frames of a move looked at for two tickets meeting. */
@@ -267,7 +267,8 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
         // Off the page it goes on where it was drawn last, while it fades.
         val mine = remember(track) { arrayOfNulls<Flight>(1) }
         if (!current) return mine[0]?.takeIf { it.holder === mine && track !in slots }
-        val flight = flights.getOrPut(track) { Flight() }
+        // It leans from the start: its first move goes on from there.
+        val flight = flights.getOrPut(track) { Flight().also { new -> slots[track]?.let { new.lean(it.tilt) } } }
         flight.holder = mine
         mine[0] = flight
         return flight

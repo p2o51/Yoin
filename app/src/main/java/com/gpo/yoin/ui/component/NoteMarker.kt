@@ -4,11 +4,14 @@ package com.gpo.yoin.ui.component
 
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +33,9 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
 /** The rows come up first, the noted set right after them. */
 private const val MarkerLoadMs = 500L
 
+/** The marker shows once this much of its room is open: before that it would stand against what follows. */
+private const val MarkerRoom = 0.6f
+
 private class MarkerState(visible: Boolean) {
     private val since = SystemClock.uptimeMillis()
     private var shown = MutableTransitionState(visible)
@@ -47,8 +53,8 @@ private class MarkerState(visible: Boolean) {
  * A song row's note marker (12dp [YoinSymbols.Note] in [tint], 6dp after the
  * title). The noted set is read once the rows are up, so a note can land on a
  * row already on screen: the marker then unfolds from the title's end and
- * fades in on the motion springs, whole (never cut at its side), and the title's ellipsis eases over rather
- * than jumping; a note deleted folds it away the same way. A row that has
+ * fades in with the last of its room, whole (never cut at its side), and the title's ellipsis eases over
+ * rather than jumping; a note deleted folds it away the same way. A row that has
  * never had a note composes nothing here, and one that starts with a note
  * simply shows it, as does one that has only just come up: its page is still
  * loading, and every noted row unfolding then would be a show. Reduced motion: it only fades.
@@ -58,25 +64,27 @@ internal fun NoteMarker(visible: Boolean, description: String, tint: () -> Color
     val marker = remember { MarkerState(visible) }
     val shown = marker.goTo(visible)
     if (!shown.currentState && !shown.targetState) return
-    val fadeIn = YoinMotion.fadeIn(role = YoinMotionRole.Standard)
-    val fadeOut = YoinMotion.fadeOut(role = YoinMotionRole.Standard)
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     AnimatedVisibility(
         visibleState = shown,
         enter = if (reduced) {
-            fadeIn
+            YoinMotion.fadeIn(role = YoinMotionRole.Standard)
         } else {
-            YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start, clip = false) + fadeIn
+            YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start, clip = false)
         },
         exit = if (reduced) {
-            fadeOut
+            YoinMotion.fadeOut(role = YoinMotionRole.Standard)
         } else {
-            YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start, clip = false) +
-                fadeOut
+            YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start, clip = false)
         },
         label = "noteMarker",
     ) {
         val symbol = rememberVectorPainter(YoinSymbols.Note)
+        // How much of its room is open, on the same spring as the room itself.
+        val room by transition.animateFloat(
+            transitionSpec = { YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard) },
+            label = "noteMarkerRoom",
+        ) { if (it == EnterExitState.Visible) 1f else 0f }
         Box(
             modifier = Modifier
                 .padding(start = 6.dp)
@@ -86,7 +94,8 @@ internal fun NoteMarker(visible: Boolean, description: String, tint: () -> Color
                     role = Role.Image
                 }
                 .drawBehind {
-                    with(symbol) { draw(size, colorFilter = ColorFilter.tint(tint())) }
+                    val shown = if (reduced) 1f else ((room - MarkerRoom) / (1f - MarkerRoom)).coerceIn(0f, 1f)
+                    with(symbol) { draw(size, alpha = shown, colorFilter = ColorFilter.tint(tint())) }
                 },
         )
     }

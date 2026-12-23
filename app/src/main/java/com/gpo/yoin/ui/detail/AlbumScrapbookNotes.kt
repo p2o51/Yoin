@@ -1,9 +1,14 @@
 package com.gpo.yoin.ui.detail
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,12 +74,15 @@ import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.NoteMarkupText
 import com.gpo.yoin.ui.component.SavedWords
+import com.gpo.yoin.ui.component.SwapWords
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.dashedOutline
 import com.gpo.yoin.ui.component.formatNoteDate
 import com.gpo.yoin.ui.component.formatNotePosition
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.rememberAboutReducedMotion
 import com.gpo.yoin.ui.component.seamFade
+import com.gpo.yoin.ui.component.swapFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.notes.LocalNoteMentions
 import com.gpo.yoin.ui.notes.editor.NoteEditorState
@@ -219,19 +227,21 @@ internal fun StickyPile(
         }
     }
     FoldColumn(items = places, itemKey = { it.key }, modifier = modifier, gap = 10.dp) { place, leaving ->
-        FoldSwap(target = heldOnceLeaving(leaving, place.face)) { face ->
-            when (face) {
-                PileFace.Paper -> place.sticky?.let { Sticky(it, colors, onClick = { editing.startEdit(it) }) }
-                PileFace.Dashed -> DashedSticky(colors, onClick = editing::startNew)
-                PileFace.Editor -> {
-                    // Closed (or another opened): the editor on its way out keeps its own words and lean.
-                    val gone = leaving || place.face != PileFace.Editor
-                    val editor = heldOnceLeaving(gone, editing.editor)
-                    val tilt = heldOnceLeaving(gone, place.sticky?.tilt ?: 0.6f)
-                    if (editor != null) {
+        FoldSwap(target = heldOnceLeaving(leaving, place.face), contentKey = { it == PileFace.Dashed }) { face ->
+            if (face == PileFace.Dashed) {
+                DashedSticky(colors, onClick = editing::startNew)
+            } else {
+                // Closed (or another opened): the editor on its way out keeps its own words and lean.
+                val gone = leaving || place.face != PileFace.Editor
+                val editor = heldOnceLeaving(gone, editing.editor)
+                val tilt = heldOnceLeaving(leaving || place.face == PileFace.Dashed, place.sticky?.tilt ?: 0.6f)
+                val press = remember { MutableInteractionSource() }
+                StickyPaper(face, tilt, press, colors) { shown ->
+                    if (shown == PileFace.Paper) {
+                        place.sticky?.let { StickyText(it, press, colors, onClick = { editing.startEdit(it) }) }
+                    } else if (editor != null) {
                         StickyEditor(
                             editor,
-                            tilt,
                             colors,
                             editing.autoFocus,
                             onSave = {
@@ -252,35 +262,72 @@ private data class PilePlace(val key: String, val sticky: ScrapSticky?, val face
 
 private enum class PileFace { Paper, Editor, Dashed }
 
-/** One album note: primaryContainer paper (the listener's words) with a folded corner, its words drawn from the stored Markdown. */
+/**
+ * An album note's paper: primaryContainer (the listener's words) with a folded corner. One sheet whether it is read or
+ * written on: it stays as it is, takes the height and the lean of the [face] it has, and the words go to their new place.
+ * It is also what a [press] on the words is seen on.
+ */
 @Composable
-private fun Sticky(sticky: ScrapSticky, colors: ScrapbookColors, onClick: () -> Unit) {
+private fun StickyPaper(
+    face: PileFace,
+    tilt: Float,
+    press: MutableInteractionSource,
+    colors: ScrapbookColors,
+    content: @Composable (PileFace) -> Unit,
+) {
+    val lean = animateFloatAsState(
+        targetValue = if (face == PileFace.Editor) tilt * 0.4f else tilt,
+        animationSpec = if (rememberAboutReducedMotion()) snap() else YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard),
+        label = "stickyLean",
+    )
+    Box(
+        modifier = Modifier
+            .scrapLayer({ lean.value }, depth = 0.45f)
+            .then(if (face == PileFace.Editor) Modifier else Modifier.seamFade())
+            .clip(StickyShape)
+            .background(colors.sticky)
+            .drawBehind { drawPath(stickyFoldPath(size, StickyFold.toPx(), 4.dp.toPx()), colors.stickyFold) }
+            .indication(press, LocalIndication.current)
+            .fillMaxWidth(),
+    ) {
+        // No corners of its own: the paper cuts it.
+        FoldSwap(target = face, shared = 0.dp, content = content)
+    }
+}
+
+/** What an album note and its editor both have ([SwapWords]). */
+private const val StickyWords = "words"
+
+/** An album note as it is read, drawn from the stored Markdown. */
+@Composable
+private fun StickyText(sticky: ScrapSticky, press: MutableInteractionSource, colors: ScrapbookColors, onClick: () -> Unit) {
     val words = remember(sticky.text) { NoteMarkup.plainText(sticky.text) }
     val description = stringResource(R.string.detail_scrap_cd_album_note, words)
     val editLabel = stringResource(R.string.notes_sticky_edit_cd, words)
     val haptics = rememberYoinHaptics()
     val toggle = LocalScrapChecklistToggle.current
-    NoteMarkupText(
-        text = sticky.text,
-        onToggleChecklist = toggle?.let { t -> { line -> t(sticky.noteId, line, true) } },
-        style = userTextStyle().copy(fontSize = 14.5.sp),
-        color = colors.onSticky,
-        mentionColor = colors.onSticky,
+    Box(
         modifier = Modifier
-            .scrapLayer(sticky.tilt, depth = 0.45f)
-            .seamFade()
-            .clip(StickyShape)
-            .background(colors.sticky)
-            .drawBehind { drawPath(stickyFoldPath(size, StickyFold.toPx(), 4.dp.toPx()), colors.stickyFold) }
             .handPointer()
-            .clickable(role = Role.Button, onClickLabel = editLabel) {
+            .clickable(press, indication = null, role = Role.Button, onClickLabel = editLabel) {
                 haptics.performTick()
                 onClick()
             }
             .semantics { contentDescription = description }
             .fillMaxWidth()
             .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 18.dp),
-    )
+    ) {
+        SwapWords(StickyWords, Modifier.fillMaxWidth()) { laidOut ->
+            NoteMarkupText(
+                text = sticky.text,
+                onToggleChecklist = toggle?.let { t -> { line -> t(sticky.noteId, line, true) } },
+                style = userTextStyle().copy(fontSize = 14.5.sp),
+                color = colors.onSticky,
+                mentionColor = colors.onSticky,
+                onTextLayout = laidOut,
+            )
+        }
+    }
 }
 
 /** "Write an album note": a dashed sticky outline with the note glyph. */
@@ -305,11 +352,10 @@ private fun DashedSticky(colors: ScrapbookColors, onClick: () -> Unit) {
     }
 }
 
-/** A sticky being written: the note editor on the sticky's paper, the formatting row, 取消 and 保存. */
+/** A sticky being written: the note editor, the formatting row, 取消 and 保存. */
 @Composable
 private fun StickyEditor(
     editor: NoteEditorState,
-    tilt: Float,
     colors: ScrapbookColors,
     autoFocus: Boolean,
     onSave: (String) -> Unit,
@@ -319,30 +365,33 @@ private fun StickyEditor(
     LaunchedEffect(editor) { if (autoFocus) runCatching { focus.requestFocus() } }
     Column(
         modifier = Modifier
-            .scrapLayer(tilt * 0.4f, depth = 0.45f)
-            .clip(StickyShape)
-            .background(colors.sticky)
-            .drawBehind { drawPath(stickyFoldPath(size, StickyFold.toPx(), 4.dp.toPx()), colors.stickyFold) }
             .fillMaxWidth()
             .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp),
     ) {
-        NoteMarkupField(
-            state = editor,
-            modifier = Modifier.fillMaxWidth().focusRequester(focus),
-            textStyle = userTextStyle().copy(fontSize = 14.5.sp),
-            colors = noteEditorColors(text = colors.onSticky, chip = colors.stickyFold, chipText = colors.onSticky),
-            placeholder = stringResource(R.string.notes_sticky_placeholder),
-            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 10),
-        )
+        SwapWords(StickyWords) { laidOut ->
+            NoteMarkupField(
+                state = editor,
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                textStyle = userTextStyle().copy(fontSize = 14.5.sp),
+                colors = noteEditorColors(text = colors.onSticky, chip = colors.stickyFold, chipText = colors.onSticky),
+                placeholder = stringResource(R.string.notes_sticky_placeholder),
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = StickyLines),
+                // A longer one scrolls in the field: it is not where it is on the paper.
+                onTextLayout = { laidOut(it.takeIf { text -> text.lineCount <= StickyLines }) },
+            )
+        }
         Spacer(Modifier.height(6.dp))
         // The sticky is narrow: the formatting row scrolls on a line of its own, 取消 / 保存 under it.
-        NoteFormatToolbar(state = editor, modifier = Modifier.horizontalScroll(rememberScrollState()))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        NoteFormatToolbar(state = editor, modifier = Modifier.swapFade().horizontalScroll(rememberScrollState()))
+        Row(modifier = Modifier.fillMaxWidth().swapFade(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onCancel) { Text(stringResource(R.string.notes_sticky_cancel)) }
             YoinFilledTonalButton(onClick = { onSave(editor.text) }) { Text(stringResource(R.string.notes_sticky_save)) }
         }
     }
 }
+
+/** The lines a sticky's field shows at once. */
+private const val StickyLines = 10
 
 // ---------------------------------------------------------------------------
 // 被提及

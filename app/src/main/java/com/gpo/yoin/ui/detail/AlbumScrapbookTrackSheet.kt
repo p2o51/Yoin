@@ -69,7 +69,11 @@ import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.notes.editor.NoteEditCard
 import com.gpo.yoin.ui.notes.editor.NoteEditCardColors
 import com.gpo.yoin.ui.notes.editor.NoteEditStamp
+import com.gpo.yoin.ui.notes.editor.NoteEditCardShape
 import com.gpo.yoin.ui.notes.editor.NoteEditorState
+import com.gpo.yoin.ui.notes.editor.NoteStampWords
+import com.gpo.yoin.ui.notes.editor.NoteWords
+import com.gpo.yoin.ui.notes.editor.notePaper
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -711,7 +715,7 @@ private fun FactEntry(
                     if (words == null) {
                         ThinkingDots(color = colors.ink, modifier = Modifier.padding(vertical = 8.dp))
                     } else {
-                        SwapWords(AnswerWords) { laidOut ->
+                        SwapWords(AnswerWords, ink = MaterialTheme.colorScheme.onSurface) { laidOut ->
                             Text(
                                 text = markdownBoldAnnotatedString(words),
                                 style = MaterialTheme.typography.bodyLarge
@@ -861,6 +865,7 @@ private fun AskEntry(
                                             top = if (ask.own) 0.dp else 6.dp,
                                             end = if (ask.own) 32.dp else 0.dp,
                                         ),
+                                        ink = content,
                                     ) { laidOut ->
                                         Text(
                                             text = heading,
@@ -877,7 +882,7 @@ private fun AskEntry(
                                     if (answer == null) {
                                         ThinkingDots(color = mark, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
                                     } else {
-                                        SwapWords(AnswerWords, Modifier.padding(top = 4.dp)) { laidOut ->
+                                        SwapWords(AnswerWords, Modifier.padding(top = 4.dp), ink = content) { laidOut ->
                                             Text(
                                                 text = markdownBoldAnnotatedString(answer),
                                                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.55.em),
@@ -1294,51 +1299,63 @@ private fun NotesTab(
                     is ScrapNoteRow.Note, is ScrapNoteRow.Draft -> {
                         val note = (row as? ScrapNoteRow.Note)?.note?.let { it.copy(text = savedNotes.read(it.noteId, it.text)) }
                         val id = note?.noteId
-                        FoldSwap(target = heldOnceLeaving(leaving, id == null || editingNote == id)) { editing ->
-                            if (editing || note == null) {
-                                NoteEditor(
-                                    positionMs = if (row is ScrapNoteRow.Draft) row.positionMs else note?.positionMs,
-                                    text = note?.text.orEmpty(),
-                                    colors = colors,
-                                    canDelete = heldOnceLeaving(id != null && editingNote != id, id != null),
-                                    onDelete = { if (id == null) drafts.close() else deleteNote(id) },
-                                    onDone = { text ->
-                                        when {
-                                            id == null -> if (text.isBlank()) {
-                                                drafts.close()
-                                            } else if (drafts.save(text, notes)) {
-                                                onEdit(ScrapEdit.NewNote(songId, (row as? ScrapNoteRow.Draft)?.positionMs, text))
-                                            }
-                                            text.isBlank() -> deleteNote(id)
-                                            else -> {
-                                                editingNote = null
-                                                if (text.trim() != note.text) {
-                                                    savedNotes.save(id, note.text, text.trim())
-                                                    onEdit(ScrapEdit.NoteText(id, text))
+                        val writing = heldOnceLeaving(leaving, id == null || editingNote == id)
+                        // One paper through both: it takes the other height, the words stay.
+                        Box(
+                            modifier = Modifier
+                                .padding(vertical = 6.dp)
+                                .fillMaxWidth()
+                                .notePaper(
+                                    paper = if (picked == row.key && !writing) colors.note.copy(alpha = 0.8f) else colors.note,
+                                    rail = colors.noteMark,
+                                ),
+                        ) {
+                            FoldSwap(target = writing, shared = 16.dp) { editing ->
+                                if (editing || note == null) {
+                                    NoteEditor(
+                                        positionMs = if (row is ScrapNoteRow.Draft) row.positionMs else note?.positionMs,
+                                        text = note?.text.orEmpty(),
+                                        colors = colors,
+                                        canDelete = heldOnceLeaving(id != null && editingNote != id, id != null),
+                                        onDelete = { if (id == null) drafts.close() else deleteNote(id) },
+                                        onDone = { text ->
+                                            when {
+                                                id == null -> if (text.isBlank()) {
+                                                    drafts.close()
+                                                } else if (drafts.save(text, notes)) {
+                                                    onEdit(ScrapEdit.NewNote(songId, (row as? ScrapNoteRow.Draft)?.positionMs, text))
+                                                }
+                                                text.isBlank() -> deleteNote(id)
+                                                else -> {
+                                                    editingNote = null
+                                                    if (text.trim() != note.text) {
+                                                        savedNotes.save(id, note.text, text.trim())
+                                                        onEdit(ScrapEdit.NoteText(id, text))
+                                                    }
                                                 }
                                             }
-                                        }
-                                    },
-                                )
-                            } else {
-                                NoteCard(
-                                    note = note,
-                                    colors = colors,
-                                    focused = note.noteId == focusNote,
-                                    lyricsIn = !lyrics.loading,
-                                    menuOpen = picked == row.key,
-                                    onTap = { picked = row.key },
-                                    onDismissMenu = { picked = null },
-                                    onEditNote = {
-                                        picked = null
-                                        drafts.close()
-                                        editingNote = note.noteId
-                                    },
-                                    onPlay = {
-                                        picked = null
-                                        play(note.positionMs)
-                                    },
-                                )
+                                        },
+                                    )
+                                } else {
+                                    NoteCard(
+                                        note = note,
+                                        colors = colors,
+                                        focused = note.noteId == focusNote,
+                                        lyricsIn = !lyrics.loading,
+                                        menuOpen = picked == row.key,
+                                        onTap = { picked = row.key },
+                                        onDismissMenu = { picked = null },
+                                        onEditNote = {
+                                            picked = null
+                                            drafts.close()
+                                            editingNote = note.noteId
+                                        },
+                                        onPlay = {
+                                            picked = null
+                                            play(note.positionMs)
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -1503,27 +1520,26 @@ private fun NoteCard(
         animationSpec = YoinMotion.effectsSpring(),
         label = "scrapNoteFocus",
     )
-    Box(modifier = Modifier.padding(vertical = 6.dp).bringIntoViewRequester(bring)) {
+    Box(modifier = Modifier.bringIntoViewRequester(bring)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .border(2.dp, ring, RoundedCornerShape(16.dp))
-                .background(if (menuOpen) colors.note.copy(alpha = 0.8f) else colors.note)
-                .journalRail(colors.noteMark)
+                .border(2.dp, ring, NoteEditCardShape)
                 .handPointer()
                 .clickable(onClick = onTap)
                 .padding(start = 24.dp, end = 14.dp, top = 10.dp, bottom = 12.dp),
         ) {
-            if (at != null) NoteEditStamp(at, colors.noteMark)
+            if (at != null) SwapWords(NoteStampWords) { laidOut -> NoteEditStamp(at, colors.noteMark, laidOut) }
             // Drawn, not raw: headings, lists, to-dos and mentions as everywhere else notes are read.
-            NoteMarkupText(
-                text = note.text,
-                style = userTextStyle(),
-                color = colors.onNote,
-                mentionColor = colors.noteMark,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+            SwapWords(NoteWords, Modifier.padding(top = 2.dp)) { laidOut ->
+                NoteMarkupText(
+                    text = note.text,
+                    style = userTextStyle(),
+                    color = colors.onNote,
+                    mentionColor = colors.noteMark,
+                    onTextLayout = laidOut,
+                )
+            }
         }
         YoinDropdownMenu(expanded = menuOpen, onDismissRequest = onDismissMenu) {
             YoinDropdownMenuItem(
@@ -1569,7 +1585,7 @@ private fun NoteEditor(
         canDelete = canDelete,
         onDelete = onDelete,
         onDone = onDone,
-        modifier = Modifier.padding(vertical = 6.dp),
+        paper = false,
     )
 }
 
@@ -1640,7 +1656,7 @@ internal fun EditField(
     words: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val laidOut = remember { arrayOf<(TextLayoutResult) -> Unit>({}) }
+    val laidOut = remember { arrayOf<(TextLayoutResult?) -> Unit>({}) }
     BasicTextField(
         state = state,
         textStyle = style.copy(color = scheme.onSurface),
@@ -1655,15 +1671,17 @@ internal fun EditField(
         modifier = modifier.fillMaxWidth(),
         decorator = { field ->
             Box {
-                Box(Modifier.matchParentSize().swapFade().clip(RoundedCornerShape(16.dp)).background(color))
-                Box(modifier = Modifier.heightIn(min = minHeight).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                // It comes in around the words once they are there, they do not cross its edge.
+                val fade = if (words == null) Modifier.swapFade() else Modifier.swapFade(words, FieldRoom)
+                Box(Modifier.matchParentSize().then(fade).clip(RoundedCornerShape(16.dp)).background(color))
+                Box(modifier = Modifier.heightIn(min = minHeight).padding(horizontal = 14.dp, vertical = FieldRoom)) {
                     if (state.text.isEmpty()) {
                         Text(text = hint, style = style, color = scheme.onSurfaceVariant, modifier = Modifier.swapFade())
                     }
                     if (words == null) {
                         field()
                     } else {
-                        SwapWords(words) { onLayout ->
+                        SwapWords(words, ink = scheme.onSurface) { onLayout ->
                             laidOut[0] = onLayout
                             field()
                         }
@@ -1682,6 +1700,9 @@ private fun FactLabelStyle(): TextStyle =
 private val SheetGutter = 16.dp
 private val InnerGutter = 8.dp
 private val FactLabelWidth = 76.dp
+
+/** Above and below the words in a field. */
+private val FieldRoom = 12.dp
 private val EditorButtonPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
 
 /** The sheet rises and the Note tab's lyrics land before the tapped note is scrolled to. */

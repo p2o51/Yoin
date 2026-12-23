@@ -10,7 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
@@ -26,6 +29,7 @@ import com.gpo.yoin.data.album.AlbumScrapbookData
 import com.gpo.yoin.data.album.AlbumScrapbookNote
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.ui.theme.YoinTheme
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -207,6 +211,27 @@ class AlbumScrapbookMotionTest {
     }
 
     @Test
+    fun a_ticket_leans_from_one_angle_to_the_other() {
+        data = notes(1).copy(ratings = scores(2, 3, 4))
+        show()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        // As it is drawn, degrees: its place on the sheet leans it, and so does the way there.
+        fun lean(n: Int): Float {
+            val at = rule.onNode(hasContentDescription("Track $n, Song $n", substring = true)).fetchSemanticsNode().layoutInfo.coordinates
+            val edge = at.localToRoot(Offset(at.size.width.toFloat(), 0f)) - at.localToRoot(Offset.Zero)
+            return Math.toDegrees(kotlin.math.atan2(edge.y, edge.x).toDouble()).toFloat()
+        }
+        val before = lean(3)
+        data = notes(1).copy(ratings = scores(3, 4))
+        val leans = frames(70) { lean(3) }
+        assertTrue("it leaned, and leans another way: $before ${leans.last()}", abs(before) > 0.2f && abs(before - leans.last()) > 0.4f)
+        val steps = (listOf(before) + leans).zipWithNext { a, b -> abs(b - a) }
+        assertEquals("nothing on its first frame: $before $leans", 0f, steps.first(), 0.05f)
+        assertTrue("no frame takes the most of it: $before $leans", steps.max() < abs(before - leans.last()) / 2)
+    }
+
+    @Test
     fun a_cleared_score_sends_the_tickets_after_it_on_to_their_new_places() =
         assertOneMove(follow(3, from = notes(1).copy(ratings = scores(2, 3, 4)), to = notes(1).copy(ratings = scores(3, 4))))
 
@@ -259,17 +284,28 @@ class AlbumScrapbookMotionTest {
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
         val editor = rule.onNode(hasSetTextAction()).getUnclippedBoundsInRoot().top.value
+        val aside = rule.onNode(hasSetTextAction()).getUnclippedBoundsInRoot().let { it.left.value.toInt() - 7 to it.top.value.toInt() + 14 }
+        val blank = rule.onRoot().captureToImage().toPixelMap()[aside.first, aside.second]
         rule.onNodeWithText("Save").performClick()
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
         rule.onNode(hasSetTextAction()).assertExists("the editor waits for its sticky")
         assertTrue(edits.contains(ScrapEdit.NewAlbumNote("Side B first")))
         data = data.copy(albumNotes = listOf(AlbumScrapbookAlbumNote("an-1", "Side B first", 1L)))
         rule.waitForIdle() // the clock stands still: this only hands the change over
-        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        // One paper through both: beside the words nothing shows through it on any frame.
+        fun paper() = rule.onRoot().captureToImage().toPixelMap()[aside.first, aside.second]
+        repeat(3) {
+            assertEquals(blank, paper())
+            rule.mainClock.advanceTimeByFrame()
+        }
         val sticky = hasContentDescription("Album note: Side B first")
         assertEquals("in the editor's place", editor, rule.onNode(sticky).getUnclippedBoundsInRoot().top.value, 16f)
-        val tops = frames(60) { rule.onNode(sticky).getUnclippedBoundsInRoot().top.value }
-        assertEquals("and there it stays: $tops", tops.first(), tops.last(), 1f)
+        val tops = frames(60) {
+            assertEquals(blank, paper())
+            rule.onNode(sticky).getUnclippedBoundsInRoot().top.value
+        }
+        // It straightens or leans a little as it goes from one to the other.
+        assertEquals("and there it stays: $tops", tops.first(), tops.last(), 2f)
         rule.onNode(hasSetTextAction()).assertDoesNotExist()
     }
 
