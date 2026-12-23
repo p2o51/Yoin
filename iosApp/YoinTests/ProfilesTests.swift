@@ -348,6 +348,52 @@ final class ProfilesTests: XCTestCase {
         XCTAssertEqual(ended, 0, "nothing stops for a switch that didn't happen")
     }
 
+    /// Every way in to another account says when the switch doesn't land, not only the account card.
+    func test_should_sayTheSwitchFailed_when_theTargetDoesNotAnswer() async throws {
+        let store = ProfileStore(defaults: defaults, credentials: legacyKeychain(), appleMusicAuthorized: false)
+        let second = try store.saveSubsonic(other).get()
+        let session = ServerSession()
+        let (m, _) = manager(store, session: session) { _ in throw URLError(.cannotConnectToHost) }
+        defer { session.signOut() }
+        PlaylistActions.shared.show("before")
+        let landed = await m.switchOrSay(second.id)
+        XCTAssertFalse(landed)
+        XCTAssertEqual(PlaylistActions.shared.toast?.text, loc("Couldn't switch account"))
+
+        let (up, _) = manager(store, session: session)
+        PlaylistActions.shared.show("before")
+        let moved = await up.switchOrSay(second.id)
+        XCTAssertTrue(moved)
+        XCTAssertEqual(PlaylistActions.shared.toast?.text, "before")
+    }
+
+    func test_should_deleteItsDownloads_when_theAccountIsRemoved() throws {
+        let store = ProfileStore(defaults: defaults, credentials: legacyKeychain(), appleMusicAuthorized: false)
+        let second = try store.saveSubsonic(other).get()
+        let session = ServerSession()
+        let (m, _) = manager(store, session: session)
+        defer { session.signOut() }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("removed-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let scope = try XCTUnwrap(second.subsonicScope)
+        let dl = OfflineDownloads(defaults: defaults, directory: dir, pins: DetailCachePins())
+        dl.scope = { scope }
+        let album = Album(id: MediaId(provider: "subsonic", rawId: "al"), title: "A", artist: "B", year: 2020,
+                          palette: CoverPalette(a: .red, b: .green, c: .blue), tracks: [])
+        dl.download(.init(kind: .album, id: "al", title: "A", subtitle: nil, coverId: nil),
+                    entries: [PlaylistEntry(album: album, track: Track(id: MediaId(provider: "subsonic", rawId: "s"), number: 1,
+                                                                      title: "S", durationSec: 1))]) { _ in "k" }
+        m.downloads = dl
+        XCTAssertEqual(m.removalMessage(m.profile(ProfileStore.legacySubsonicId)),
+                       loc("“\(m.profile(ProfileStore.legacySubsonicId)!.title)” will be removed from Yoin. Your ratings, notes and history stay."))
+        XCTAssertNotEqual(m.removalMessage(second),
+                          loc("“\(second.title)” will be removed from Yoin. Your ratings, notes and history stay."))
+        m.remove(ProfileStore.legacySubsonicId)
+        XCTAssertTrue(dl.holds(scope: scope), "another account's downloads stay")
+        m.remove(second.id)
+        XCTAssertFalse(dl.hasAny)
+    }
+
     func test_should_connectANewAccount_and_useIt() async {
         let store = ProfileStore(defaults: defaults, credentials: legacyKeychain(), appleMusicAuthorized: false)
         let session = ServerSession()

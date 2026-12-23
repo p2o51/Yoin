@@ -413,16 +413,21 @@ final class AppModel {
         BackgroundTransfers.shared.reconnect(overMobileData: OfflineDownloads.shared.overMobileData)
         OfflineDownloads.shared.pump()
         // Waiting plays and ratings go out when the network comes back or the app comes to the front.
-        store.scrobbles.onReachable = { [weak store] in
+        // So does a server that didn't answer, and pictures whose names no account could be asked about.
+        store.scrobbles.onReachable = { [weak store, weak session] in
             store?.flushScrobbles()
             store?.flushRatings()
+            session?.recheck()
+            InboxImages.shared.retryUnreached()
         }
         store.scrobbles.watchNetwork()
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil,
-                                               queue: .main) { [weak store] _ in
+                                               queue: .main) { [weak store, weak session] _ in
             MainActor.assumeIsolated {
                 store?.flushScrobbles()
                 store?.flushRatings()
+                session?.recheck()
+                InboxImages.shared.retryUnreached()
             }
         }
         watchPlaybackReports()
