@@ -15,6 +15,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +47,19 @@ class InboxPictureCodesTest {
 
         assertEquals(InboxPictureCode.Tide("tide-1"), codes.read(image(pngBytes())))
         assertEquals(4 to 4, seen)
+    }
+
+    @Test
+    fun `the picture is gone over away from the thread that asked`() = runBlocking {
+        val asked = Thread.currentThread()
+        var read: Thread? = null
+        val codes = InboxPictureCodes(ApplicationProvider.getApplicationContext()) {
+            read = Thread.currentThread()
+            "tide-1"
+        }
+
+        codes.read(image(pngBytes()))
+        assertNotSame(asked, read)
     }
 
     @Test

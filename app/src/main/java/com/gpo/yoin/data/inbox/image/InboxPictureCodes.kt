@@ -96,7 +96,8 @@ class InboxPictureCodes(
     override suspend fun read(image: InboxImages.SharedImage): InboxPictureCode? {
         val bitmap = withContext(Dispatchers.IO) { decode(image) } ?: return null
         try {
-            runCatching { tide.read(bitmap) }.getOrNull()?.takeIf(String::isNotBlank)?.let { return InboxPictureCode.Tide(it) }
+            // It goes over the whole picture at several sizes: seconds of work on a slow phone.
+            withContext(Dispatchers.Default) { runCatching { tide.read(bitmap) }.getOrNull() }?.takeIf(String::isNotBlank)?.let { return InboxPictureCode.Tide(it) }
             val codes = try {
                 scanner.process(InputImage.fromBitmap(bitmap, 0)).await()
             } catch (c: CancellationException) {

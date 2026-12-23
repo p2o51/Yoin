@@ -10,6 +10,9 @@ import android.util.Rational
 import android.util.Size
 import android.view.Surface
 import androidx.annotation.OptIn
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import com.gpo.yoin.ui.addpanel.AddSprings
 import androidx.camera.compose.CameraXViewfinder
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
@@ -122,6 +125,9 @@ private fun Viewfinder(state: InboxViewfinderState, aspect: Float, modifier: Mod
     val photoNow by rememberUpdatedState(onPhoto)
     val unavailableNow by rememberUpdatedState(onUnavailable)
     var request by remember { mutableStateOf<SurfaceRequest?>(null) }
+    // The camera's first frames are black: the picture fades in once there is one.
+    var lit by remember { mutableStateOf(false) }
+    val light by animateFloatAsState(if (lit) 1f else 0f, AddSprings.fade(), label = "viewfinderLight")
     LaunchedEffect(context, owner, rotation, aspect) {
         val main = ContextCompat.getMainExecutor(context)
         val reading = Executors.newSingleThreadExecutor()
@@ -140,7 +146,12 @@ private fun Viewfinder(state: InboxViewfinderState, aspect: Float, modifier: Mod
             .setResolutionSelector(around(FrameSize))
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .build()
+        var dark = 0
         analysis.setAnalyzer(reading) { frame ->
+            if (dark >= 0 && (dark++ >= DarkFrames || frame.brightness() > Black)) {
+                dark = -1
+                main.execute { lit = true }
+            }
             if (state.holdNext) {
                 state.holdNext = false
                 val still = runCatching { frame.upright() }.getOrNull()
@@ -197,7 +208,7 @@ private fun Viewfinder(state: InboxViewfinderState, aspect: Float, modifier: Mod
             reading.shutdown()
         }
     }
-    request?.let { CameraXViewfinder(surfaceRequest = it, modifier = modifier, implementationMode = ImplementationMode.EMBEDDED) }
+    request?.let { CameraXViewfinder(surfaceRequest = it, modifier = modifier.graphicsLayer { alpha = light }, implementationMode = ImplementationMode.EMBEDDED) }
 }
 
 private fun around(size: Size) = ResolutionSelector.Builder()
@@ -207,6 +218,25 @@ private fun around(size: Size) = ResolutionSelector.Builder()
 /** A photo of a poster keeps its small print at this size, and is written in a moment. */
 private val PhotoSize = Size(1920, 1440)
 private val FrameSize = Size(1280, 960)
+
+/** Darker than this (of 255) is no picture yet, for this many frames at most: a room can be dark too. */
+private const val Black = 14
+private const val DarkFrames = 12
+
+/** How bright the frame is on the whole, from a point here and there. */
+private fun ImageProxy.brightness(): Int {
+    val plane = planes[0]
+    val buffer = plane.buffer
+    var sum = 0L
+    var count = 0
+    for (y in 0 until height step 32) {
+        for (x in 0 until width step 32) {
+            sum += buffer.get(y * plane.rowStride + x * plane.pixelStride).toInt() and 0xFF
+            count++
+        }
+    }
+    return if (count == 0) 0 else (sum / count).toInt()
+}
 
 /** Reads frames, one at a time on its own thread. */
 private class SightReader(private val scanner: BarcodeScanner) {

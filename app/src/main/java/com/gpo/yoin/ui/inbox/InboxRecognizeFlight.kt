@@ -156,14 +156,16 @@ internal fun BoxScope.InboxAddFlight(flight: InboxPanelFlight, target: InboxLand
         }
     }
     Box(Modifier.matchParentSize().clearAndSetSemantics {}.onGloballyPositioned { root = it }, contentAlignment = AbsoluteAlignment.TopLeft) {
-        /** Laid over [part] of the window (px on screen). */
+        /** Laid over [part] of the window (px on screen), from the very first frame: the panel has let go of it. */
         fun Modifier.over(part: () -> Rect): Modifier = layout { measurable, _ ->
             val at = part()
-            val origin = root?.takeIf { it.isAttached }?.positionOnScreen() ?: return@layout layout(0, 0) {}
             val width = at.width.roundToInt().coerceAtLeast(1)
             val height = at.height.roundToInt().coerceAtLeast(1)
             val placeable = measurable.measure(Constraints.fixed(width, height))
-            layout(width, height) { placeable.place((at.left - origin.x).roundToInt(), (at.top - origin.y).roundToInt()) }
+            layout(width, height) {
+                val origin = coordinates?.positionOnScreen() ?: return@layout
+                placeable.place((at.left - origin.x).roundToInt(), (at.top - origin.y).roundToInt())
+            }
         }
         if (flight.print) {
             Box(

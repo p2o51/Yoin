@@ -914,8 +914,16 @@ class InboxViewModel internal constructor(
             }
             added += hit.draftKey()
             if (hits.isEmpty() || hits.any { it.draftKey() !in added && it.draftKey() !in listedKeys.value }) return@launch
+            if (!sheet.open || sheet.leaving) return@launch
+            // Its place on the wall is kept free from now on: it comes there once, out of the panel.
+            land(entryId, hit)
             delay(ALL_IN_MS)
-            if (_sheet.value.mode == sheet.mode && !_sheet.value.leaving) leaveWith(entryId, hit)
+            if (_sheet.value.mode == sheet.mode && !_sheet.value.leaving) {
+                leaveSheet()
+            } else {
+                // More is being looked for: it is simply there.
+                _landing.update { if (it?.entryId == entryId) it.copy(landed = true) else it }
+            }
         }
     }
 

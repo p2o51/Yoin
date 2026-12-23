@@ -56,6 +56,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -490,7 +491,7 @@ internal fun SplitBar(state: AddPanelState, first: AddAction, second: AddAction?
     Layout(
         modifier = Modifier.fillMaxSize().then(if (enabled) Modifier else Modifier.clearAndSetSemantics {}),
         content = {
-            Half(state, first, enabled, wide = true, colors)
+            Half(state, first, enabled, wide = true, colors, beside = second != null)
             if (second != null) Half(state, second, enabled, wide = false, colors)
         },
     ) { measurables, constraints ->
@@ -514,7 +515,7 @@ internal fun SplitBar(state: AddPanelState, first: AddAction, second: AddAction?
 }
 
 @Composable
-private fun Half(state: AddPanelState, action: AddAction, enabled: Boolean, wide: Boolean, colors: AddPanelColors) {
+private fun Half(state: AddPanelState, action: AddAction, enabled: Boolean, wide: Boolean, colors: AddPanelColors, beside: Boolean = false) {
     val haptics = rememberYoinHaptics()
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -538,7 +539,7 @@ private fun Half(state: AddPanelState, action: AddAction, enabled: Boolean, wide
         val large = LocalDensity.current.fontScale >= 1.6f
         val word = MaterialTheme.typography.titleMedium
         Row(
-            Modifier.graphicsLayer { alpha = ramp(.45f, .95f, state.split.value) }.padding(horizontal = if (!wide) 0.dp else if (large) 14.dp else 24.dp),
+            Modifier.graphicsLayer { alpha = ramp(.45f, .95f, state.split.value) }.wordAtRest(state, beside).padding(horizontal = if (!wide) 0.dp else if (large) 14.dp else 24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(action.icon, contentDescription = action.label.takeUnless { wide }, tint = tint, modifier = Modifier.size(24.dp))
@@ -554,6 +555,20 @@ private fun Half(state: AddPanelState, action: AddAction, enabled: Boolean, wide
             }
         }
     }
+}
+
+/** A key's word laid out as it is at rest, in its middle: it isn't cut short in the moment the key swings under its size. */
+private fun Modifier.wordAtRest(state: AddPanelState, beside: Boolean) = layout { measurable, constraints ->
+    val bar = state.places?.bar
+    if (bar == null || !constraints.hasBoundedWidth) {
+        val placeable = measurable.measure(constraints)
+        return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+    val room = (bar.w * density).roundToInt() - if (beside) (64.dp + 8.dp).roundToPx() else 0
+    val width = maxOf(constraints.maxWidth, minOf(measurable.maxIntrinsicWidth(constraints.maxHeight), room))
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = width))
+    val seen = placeable.width.coerceAtMost(constraints.maxWidth)
+    layout(seen, placeable.height) { placeable.place((seen - placeable.width) / 2, 0) }
 }
 
 /** What went wrong, or what has to be decided, in the stage: words and what to do about them, nothing else. */

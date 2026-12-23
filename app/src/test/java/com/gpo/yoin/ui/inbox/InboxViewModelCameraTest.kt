@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -266,6 +267,24 @@ class InboxViewModelCameraTest {
         assertTrue(vm.sheet.value.leaving)
         assertEquals("Victory Dance", vm.landing.value?.hit?.title)
         assertTrue("the photo itself wasn't asked for", keptWith.isEmpty())
+    }
+
+    @Test
+    fun should_keepTheLastOnesPlaceFree_fromTheMomentItIsIn() = runTest {
+        look = { InboxImages.Look(null, null, listOf(song("a", "Ajala"))) }
+        val vm = viewModel(backgroundScope)
+        vm.onPhoto(photo, null)
+        advanceUntilIdle()
+        vm.add(vm.sheet.value.shot!!.hits.single())
+        var turns = 0
+        while (vm.landing.value == null && turns++ < 400) advanceTimeBy(1)
+        assertEquals("Ajala", vm.landing.value?.hit?.title)
+        assertFalse("the panel still shows it is in", vm.sheet.value.leaving)
+        assertFalse(vm.landing.value!!.landed)
+
+        // Closed in that moment: nothing flies, and its place isn't left waiting.
+        vm.closeSheet()
+        assertTrue(vm.landing.value!!.landed)
     }
 
     @Test
