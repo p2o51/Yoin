@@ -143,6 +143,50 @@ class MotionRendersFilmMemories {
         shots.frames(18)
     }
 
+    /** The arriving deck flicked on to its next card while it still slides in. */
+    @Test
+    fun deckSwiped() {
+        val shots = shots("deck-swiped")
+        val stage = open(MemoriesDeckStage(400, 800))
+        shots.take()
+        rule.runOnIdle { stage.turn(1, Forward) }
+        shots.frames(4, step = 1)
+        press()
+        repeat(4) {
+            pull(-30f)
+            shots.take()
+        }
+        rule.onRoot().performTouchInput { up() }
+        shots.frames(24, step = 1)
+    }
+
+    /** Asked for, then half-way back to the card before when the next deck comes. */
+    @Test
+    fun deckBetweenPages() = betweenPages("deck-between-pages", Forward)
+
+    @Test
+    fun deckBetweenPagesBackward() = betweenPages("deck-between-pages-backward", Backward)
+
+    private fun betweenPages(spot: String, direction: MemoryDeckDirection) {
+        val shots = shots(spot)
+        val stage = open(MemoriesDeckStage(400, 800))
+        val sign = if (direction == Forward) 1f else -1f
+        if (direction == Backward) {
+            press(right = true)
+            repeat(6) { pull(30f) }
+            rule.onRoot().performTouchInput { up() }
+            repeat(60) { rule.mainClock.advanceTimeByFrame() }
+        }
+        press(right = direction == Backward)
+        while (rule.runOnIdle { stage.asked.isEmpty() }) pull(-sign * 12f)
+        repeat(10) { pull(sign * 20f) }
+        shots.take()
+        rule.onRoot().performTouchInput { up() }
+        shots.frames(3, step = 1)
+        rule.runOnIdle { stage.turn(1, direction) }
+        shots.frames(32, step = 1)
+    }
+
     @Test fun bubbleTuck() = bubble("bubble-tuck", backAfter = null)
 
     @Test fun bubbleCalledBack() = bubble("bubble-called-back", backAfter = 6)
@@ -169,13 +213,13 @@ class MotionRendersFilmMemories {
         return stage
     }
 
-    private fun press() = rule.onRoot().performTouchInput {
-        down(Offset(width * 0.8f, height * 0.4f))
-        moveBy(Offset(-24f, 0f))
+    private fun press(right: Boolean = false) = rule.onRoot().performTouchInput {
+        down(Offset(width * (if (right) 0.2f else 0.8f), height * 0.4f))
+        moveBy(Offset(if (right) 24f else -24f, 0f))
     }
 
-    private fun pull() {
-        rule.onRoot().performTouchInput { moveBy(Offset(-12f, 0f)) }
+    private fun pull(dx: Float = -12f) {
+        rule.onRoot().performTouchInput { moveBy(Offset(dx, 0f)) }
         rule.mainClock.advanceTimeByFrame()
     }
 
