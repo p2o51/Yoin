@@ -50,6 +50,38 @@ void main() {
     });
   }
 
+  testWidgets('should_travelByItsKey_when_itIsBuiltUnderAnotherParent', (tester) async {
+    Widget grid(List<List<String>> lines, {bool acrossParents = true}) => MaterialApp(
+      home: SpringPlacement(
+        orderKey: lines.toString(),
+        acrossParents: acrossParents,
+        child: Column(
+          children: [
+            for (final (i, line) in lines.indexed)
+              Row(
+                key: ValueKey(i),
+                children: [
+                  for (final id in line)
+                    SpringPlaced(key: ValueKey(id), child: SizedBox.square(dimension: 50, child: Text(id))),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpWidget(grid([['a', 'b'], ['c', 'd']]));
+    await tester.pumpWidget(grid([['d', 'a'], ['b', 'c']]));
+    expect(tester.getTopLeft(find.text('d')), const Offset(50, 50));
+    expect(tester.getTopLeft(find.text('b')), const Offset(50, 0));
+    await tester.pumpAndSettle();
+    expect((tester.getTopLeft(find.text('d')) - Offset.zero).distance, lessThan(0.01));
+    // Only when asked: elsewhere a row under a new parent is a new row.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(grid([['a', 'b'], ['c', 'd']], acrossParents: false));
+    await tester.pumpWidget(grid([['d', 'a'], ['b', 'c']], acrossParents: false));
+    expect(tester.getTopLeft(find.text('d')), Offset.zero);
+  });
+
   testWidgets('should_goOnFromWhereItIsShown_when_theOrderChangesMidway', (tester) async {
     await tester.pumpWidget(_list(['a', 'b', 'c']));
     await tester.pumpWidget(_list(['c', 'a', 'b']));

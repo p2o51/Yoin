@@ -8,12 +8,14 @@ import '../../theme/motion.dart';
 /// [SpringPlaced] below that is laid out somewhere else springs there from where it was shown. Nothing else moves
 /// them: a scroll, a resize or a row growing under the finger passes 1:1. Reduced motion places them at once.
 ///
-/// Works in any layout (a column, a lazy list, lanes), as long as the rows keep their keys and their parent.
+/// Works in any layout (a column, a lazy list, lanes), as long as the rows keep their keys and their parent; with
+/// [acrossParents], a row built again under another parent (a grid's tile that changes line) travels too, by its key.
 class SpringPlacement extends StatefulWidget {
-  const SpringPlacement({super.key, required this.orderKey, required this.child});
+  const SpringPlacement({super.key, required this.orderKey, this.acrossParents = false, required this.child});
 
   /// The arrangement's identity: the rows' ids in order, a sort mode, a filter. Compared with `==`.
   final Object? orderKey;
+  final bool acrossParents;
   final Widget child;
 
   @override
@@ -26,6 +28,9 @@ class _SpringPlacementState extends State<SpringPlacement> {
   /// The frame the order changes in: a row first built now is new to the list, not scrolled into it.
   bool _reordering = false;
 
+  /// With [SpringPlacement.acrossParents], where each row was shown, for the one that takes its key this frame.
+  final _shownAt = <Key, Offset>{};
+
   RenderBox? get _box => context.findRenderObject() as RenderBox?;
 
   @override
@@ -37,11 +42,13 @@ class _SpringPlacementState extends State<SpringPlacement> {
     _reordering = true;
     // Still the last frame's layout: where every row is shown now.
     for (final row in _rows) {
-      row._capture(box);
+      final at = row._capture(box);
+      if (at != null && widget.acrossParents) _shownAt[row.widget.key!] = at;
     }
     // A row built but out of sight doesn't paint this frame: it must not carry its old place into a later scroll.
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _reordering = false;
+      _shownAt.clear();
       for (final row in _rows) {
         row._forget();
       }
@@ -107,9 +114,17 @@ class _SpringPlacedState extends State<SpringPlaced> with TickerProviderStateMix
     _scope = scope?.._rows.add(this);
   }
 
-  void _capture(RenderBox scope) {
+  Offset? _capture(RenderBox scope) {
     final box = context.findRenderObject();
-    if (box is _RenderPlaced && box.attached && box.hasSize) box.capture(scope);
+    return box is _RenderPlaced && box.attached && box.hasSize ? box.capture(scope) : null;
+  }
+
+  /// Built this frame in the place of a row with its key under another parent: where that one was shown.
+  (RenderBox, Offset)? _inherited() {
+    final scope = _scope;
+    final box = scope?._box;
+    final at = scope != null && scope._reordering ? scope._shownAt[widget.key!] : null;
+    return box == null || at == null ? null : (box, at);
   }
 
   void _forget() {
@@ -138,19 +153,35 @@ class _SpringPlacedState extends State<SpringPlaced> with TickerProviderStateMix
     dx: _dx.animation,
     dy: _dy.animation,
     onSeed: _seed,
+    inherited: _inherited,
     child: widget.fadeIn ? FadeTransition(opacity: _alpha.animation, child: widget.child) : widget.child,
   );
 }
 
 class _PlacedBox extends SingleChildRenderObjectWidget {
-  const _PlacedBox({required this.dx, required this.dy, required this.onSeed, super.child});
+  const _PlacedBox({
+    required this.dx,
+    required this.dy,
+    required this.onSeed,
+    required this.inherited,
+    super.child,
+  });
 
   final Animation<double> dx;
   final Animation<double> dy;
   final ValueChanged<Offset> onSeed;
+  final (RenderBox, Offset)? Function() inherited;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderPlaced(dx, dy, onSeed);
+  RenderObject createRenderObject(BuildContext context) {
+    final box = _RenderPlaced(dx, dy, onSeed);
+    if (inherited() case (final scope, final at)) {
+      box
+        .._scope = scope
+        .._from = at;
+    }
+    return box;
+  }
 }
 
 class _RenderPlaced extends RenderProxyBox {
@@ -170,10 +201,10 @@ class _RenderPlaced extends RenderProxyBox {
 
   Offset get _shift => _pending ?? Offset(_dx.value, _dy.value);
 
-  void capture(RenderBox scope) {
+  Offset capture(RenderBox scope) {
     _scope = scope;
-    _from = localToGlobal(Offset.zero, ancestor: scope) + _shift;
     markNeedsPaint();
+    return _from = localToGlobal(Offset.zero, ancestor: scope) + _shift;
   }
 
   @override

@@ -31,6 +31,7 @@ import '../ui/component/component_strings.dart';
 import '../ui/component/explicit_badge.dart';
 import '../ui/component/highlighter_ink.dart';
 import '../ui/component/seam/seam.dart';
+import '../ui/component/spring_placement.dart';
 import '../ui/shapes/cookie_unit.dart';
 import 'library_search_memories.dart';
 import 'library_strings.dart';
@@ -176,8 +177,9 @@ class _SearchAllTilesState extends State<SearchAllTiles> {
 typedef _Entering = Widget Function(String key, Widget child);
 
 /// A page of keyed pieces that changes under the reader as they type: what
-/// stays is neither faded nor blanked, what is new fades in, and what went
-/// fades out where it was, under the new page (Android animateItem's fades).
+/// stays travels to its new place, neither faded nor blanked, what is new
+/// fades in, and what went fades out where it was, under the new page
+/// (Android animateItem).
 /// [builder] lays a page out on the controller it is handed.
 class _PageRows extends StatefulWidget {
   const _PageRows({required this.page, required this.keys, required this.controller, required this.builder});
@@ -280,9 +282,16 @@ class _PageRowsState extends State<_PageRows> with SingleTickerProviderStateMixi
           ),
         KeyedSubtree(
           key: const ValueKey('page'),
-          child: widget.builder(
-            widget.controller,
-            (key, child) => _Entrance(key: ValueKey(key), animate: _seen.add(key), child: child),
+          child: SpringPlacement(
+            orderKey: widget.page,
+            acrossParents: true,
+            child: widget.builder(
+              widget.controller,
+              (key, child) => SpringPlaced(
+                key: ValueKey(key),
+                child: _Entrance(animate: _seen.add(key), child: child),
+              ),
+            ),
           ),
         ),
       ],
@@ -388,7 +397,7 @@ String _sectionTitle(LibraryStrings s, SearchSection section) => switch (section
 
 /// A row or card new to the page fades in on the effects spring; reduced motion shows it at once.
 class _Entrance extends StatefulWidget {
-  const _Entrance({super.key, required this.animate, required this.child});
+  const _Entrance({required this.animate, required this.child});
 
   final bool animate;
   final Widget child;

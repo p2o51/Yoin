@@ -555,6 +555,35 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('should_slideToItsNewPlace_when_whatStaysChangesColumnOrLine', (tester) async {
+      tester.view
+        ..physicalSize = const Size(410, 900)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      service.answers['z'] = _songs(['za', 'zb', 'zc', 'zd', 'zoe', 'zof', 'zog']);
+      service.answers['zo'] = _songs(['zoa', 'zof', 'zog']);
+      await open(tester);
+      await type(tester, 'z');
+      await tester.pumpAndSettle();
+      Offset at(String title) => tester.getTopLeft(find.text(title).last);
+      final (oldF, oldG) = (at('zof'), at('zog'));
+      service.gates['zo'] = Completer();
+      await type(tester, 'zo');
+      await tester.pump(const Duration(milliseconds: 400));
+      expect((at('zof'), at('zog')), (oldF, oldG));
+
+      service.gates['zo']!.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('zoa'), findsWidgets);
+      expect((at('zof') - oldF).distance, lessThan(1), reason: 'the first frame shows it where it was');
+      expect((at('zog') - oldG).distance, lessThan(1));
+      await tester.pumpAndSettle();
+      expect(at('zof').dy, lessThan(oldF.dy - 50), reason: 'a line up');
+      expect(at('zog').dy, closeTo(at('zof').dy, 1));
+      await close(tester);
+    });
+
     testWidgets('should_readOn_when_aTypesListIsScrolledToItsEnd', (tester) async {
       final long = _Long();
       service = long;
