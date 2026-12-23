@@ -19,6 +19,19 @@ const REAL = {
     sophie: { t: 'OIL OF EVERY PEARL’S UN-INSIDES', s: 'SOPHIE', year: 2018, h: 340, h2: 300, c: .075, colors: ['#735B64', '#947C8F', '#3C2F32', '#C2B6C1'] },
     ciacia: { t: '她的。發光搖擺', s: '何欣穗', year: 2002, h: 46, h2: 30, c: .11, colors: ['#A25139', '#E6804E', '#FEFDFC', '#352522'] },
   },
+  // more of the library, for the pages that show many covers (useRealShelves); song = the one the site plays
+  shelf: {
+    nujabes: { t: 'Modal Soul', s: 'Nujabes', song: 'Music is mine', h: 29, h2: 252, c: .12, colors: ['#CE4032', '#195EA0', '#CC5F4B', '#A8CCE3'] },
+    bjork: { t: 'Post', s: 'Björk', song: 'Army Of Me', h: 16, h2: 269, c: .12, colors: ['#B04250', '#1A2031', '#B490A1', '#EFF2F6'] },
+    magdalena: { t: 'Imaginal Disk', s: 'Magdalena Bay', song: 'Vampire in the Corner', h: 237, h2: 50, c: .082, colors: ['#5690B4', '#E1DFE2', '#1A1A22', '#CEA38C'] },
+    jbreakfast: { t: 'Jubilee', s: 'Japanese Breakfast', song: 'Be Sweet', h: 77, h2: 88, c: .108, colors: ['#BF9046', '#EEE7D0', '#DCC58D', '#6C5943'] },
+    katebush: { t: 'Hounds Of Love', s: 'Kate Bush', song: 'Running Up That Hill (A Deal With God)', h: 327, h2: 332, c: .083, colors: ['#916590', '#FEFEFE', '#492738', '#CA9EC3'] },
+    joni: { t: 'Blue', s: 'Joni Mitchell', song: 'Blue', h: 262, h2: 258, c: .12, colors: ['#193F76', '#001C5F', '#5375A1', '#98B1D3'] },
+    anri: { t: 'Timely!!', s: '杏里', song: '悲しみがとまらない I CAN’T STOP THE LONELINESS', h: 243, h2: 180, c: .12, colors: ['#0E80C3', '#F9FAF5', '#1B2422', '#8EACBC'] },
+    ringo: { t: '無罪モラトリアム', s: '椎名林檎', song: '丸ノ内サディスティック', h: 21, h2: 22, c: .04, colors: ['#826F6E', '#35292A', '#C0B0AF', '#F2F2F3'] },
+    radiohead: { t: 'Amnesiac', s: 'Radiohead', song: 'Pyramid Song', h: 27, h2: 33, c: .12, colors: ['#DD2A2A', '#010000', '#923928', '#451F15'] },
+  },
+  songs: { weyes: 'A Lot’s Gonna Change', annie: '分裂', soda: '他夏了夏天', tuno: '当我醒来', cocteau: 'Heaven or Las Vegas', sophie: 'Immaterial', ciacia: '於是' },
   // Titanic Rising, in order, with lengths (s)
   titanic: [['A Lot’s Gonna Change', 261], ['Andromeda', 280], ['Everyday', 307], ['Something to Believe', 286], ['Titanic Rising', 96],
     ['Movies', 354], ['Mirror Forever', 306], ['Wild Time', 369], ['Picture Me Better', 222], ['Nearer to Thee', 66]],
@@ -107,4 +120,38 @@ function useRealCatalog(lang, base) {
       mentions: L.mentions,
     };
   }
+}
+
+/* A backdrop's base colour as the app tones it (ExpressiveBackdropPalette.toneBackdropBase): saturation × .82 in
+   .18–.78, lightness × .72 + .12 in .24–.62. */
+function toneBase(hex) { return hslCss(...toHsl(hex), (s, l) => [clamp(s * .82, .18, .78), clamp(l * .72 + .12, .24, .62)]); }
+/** The accent (toneBackdropAccent) off the first light swatch near the base's hue; without one, the base lifted. */
+function toneAcc(hex, colors) {
+  const [h] = toHsl(hex), near = colors.find((c) => { const [a, s, l] = toHsl(c), d = Math.abs(a - h) % 360; return l > .45 && l < .9 && s > .15 && Math.min(d, 360 - d) < 40; });
+  return hslCss(...toHsl(near || hex), (s, l) => [clamp(s * 1.08, .24, .92), clamp(l + (near ? .14 : .3), .36, .82)]);
+}
+const clamp = (v, a, z) => Math.min(z, Math.max(a, v));
+const hslCss = (h, s, l, tone) => { const [a, b] = tone(s, l); return `hsl(${Math.round(h)} ${Math.round(a * 100)}% ${Math.round(b * 100)}%)`; };
+function toHsl(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo, l = (hi + lo) / 2;
+  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0, h = !d ? 0 : hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+/** The pages full of covers (Library, Home): every entry of CAT becomes one of the real albums or its song. No real
+    artist portraits or playlists are on record, so those entries become albums and songs too. */
+function useRealShelves(base) {
+  const all = { ...REAL.albums, ...REAL.shelf };
+  for (const [k, a] of Object.entries(REAL.shelf)) {
+    COVER_IMG[k] = `${base}${k}-512.webp`; ART[k] = { acc: a.colors[3], seed: k };
+    SEEDS[k] = { name: a.t, h: a.h, c: Math.min(.14, a.c * 1.35), s: a.h, sc: .04, t: a.h2, tc: .08, n: Math.min(.024, a.c * .22) };
+  }
+  const seedOf = { annie: 3, soda: 1 }; // white or black leads these covers: the app's seed pass skips those swatches
+  for (const [k, a] of Object.entries(all)) { const seed = a.colors[seedOf[k] || 0]; ART[k].base = toneBase(seed); ART[k].acc = toneAcc(seed, a.colors); }
+  const put = (key, k, kind) => { Object.assign(CAT[key], { t: kind === 'song' ? REAL.songs[k] || all[k].song : all[k].t, s: all[k].s, k, kind, album: all[k].t }); };
+  const albums = ['weyes', 'cocteau', 'nujabes', 'ciacia', 'bjork', 'soda', 'magdalena', 'annie', 'jbreakfast', 'katebush', 'tuno', 'joni', 'anri', 'ringo', 'radiohead', 'sophie'];
+  const slots = ['glassAlbum', 'meridians', 'rain', 'harbor', 'yehang', 'kiri', 'north', 'focus', 'soda', 'linjian', 'velvet', 'blue', 'late', 'ada', 'lowtide', 'paper'];
+  slots.forEach((c, i) => put(c, albums[i], 'album'));
+  [['slowtide', 'weyes'], ['under', 'bjork'], ['aurora', 'cocteau'], ['glassSong', 'magdalena'], ['satellites', 'joni'], ['huisheng', 'annie'], ['lanterns', 'katebush'], ['slowdance', 'nujabes'], ['snow', 'tuno'], ['harborMix', 'jbreakfast']].forEach(([c, k]) => put(c, k, 'song'));
+  for (const c of ['sora', 'sunday', 'baizhou', 'tidepool', 'postcards', 'smallhours']) CAT[c].kind = 'none';
+  CAT.real = true;
 }

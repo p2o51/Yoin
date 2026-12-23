@@ -1,11 +1,12 @@
 /* Home's card vocabulary (ui/home: HomeEditorialContent, HomeWidgetGrid, RediscoverSection, HomeAlbumMemoryMark).
    Every cover sits on its entity's backdrop shape (WidgetBackdropArtwork): the MaterialShape fills the box in
-   the cover's base colour and the cover sits bottom-end at 72 %. Filled cards wash 30 % of that base into
+   the cover's base colour and the cover sits bottom-end at 72 %. The song playing holds the rounded Triangle instead of
+   its Circle (item.playing; Library since 0.6.5 (48), Home since 0.6.5 (49)). Filled cards wash 30 % of that base into
    surfaceContainerLow (CARD_WASH_FRACTION). Ink (scores, eyebrows) = accent in dark, base in light. */
 function backdrop(item, px, extra = '') {
   const a = artVars(item.k);
   if (item.kind === 'artist') return `<span class="bd bd-artist" style="--bd:${px}px;${a}">${cover(item.k, 'bd-round')}${extra}</span>`;
-  return `<span class="bd" style="--bd:${px}px;${a}">${shapeSvg(KIND_SHAPE[item.kind] || 'Bun', 'bd-shape')}${cover(item.k, 'bd-in')}${extra}</span>`;
+  return `<span class="bd" style="--bd:${px}px;${a}">${shapeSvg(item.playing ? 'Triangle' : KIND_SHAPE[item.kind] || 'Bun', 'bd-shape')}${cover(item.k, 'bd-in')}${extra}</span>`;
 }
 /** Album memory mark (T4): a 12-sided cookie on a page-colour disc at the cover's top-end corner.
    solid = album score, ring = track average, dashed = notes only. No digits. */
