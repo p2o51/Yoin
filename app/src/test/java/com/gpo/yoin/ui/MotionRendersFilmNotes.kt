@@ -373,6 +373,15 @@ class MotionRendersFilmNotes {
         record("note-only-one-goes")
     }
 
+    @Test fun noteGoesFromTheList() {
+        notePage()
+        settle()
+        notes = lines.drop(1)
+        record("note-one-goes")
+        notes = lines
+        record("note-one-comes-back")
+    }
+
     // ── The collapsed notes ──────────────────────────────────────────────
 
     @Config(qualifiers = "w400dp-h200dp-notnight-xhdpi")

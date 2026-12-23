@@ -269,6 +269,33 @@ class MotionRendersNowplaying {
         film("devices-lost", max = 24) { devices = devices.dropLast(1) }
     }
 
+    /** Opened for the first time: the devices come while the sheet rises. */
+    @Test
+    fun devicesFoundOnTheWayUp() {
+        var open by mutableStateOf(false)
+        var devices by mutableStateOf<List<YoinDevice>>(emptyList())
+        show {
+            SheetPresence(open) {
+                DevicesSheet(
+                    providerId = MediaId.PROVIDER_SUBSONIC,
+                    devices = devices,
+                    loading = devices.isEmpty(),
+                    onRefresh = {},
+                    onSelect = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        film("devices-on-the-way-up", max = 3) { open = true }
+        film("devices-on-the-way-up-found", max = 30) {
+            devices = listOf(
+                YoinDevice.LocalPlayback(isActive = true),
+                YoinDevice.Dlna(id = "Kitchen", name = "Kitchen", isActive = false),
+                YoinDevice.Dlna(id = "Study", name = "Study", isActive = false),
+            )
+        }
+    }
+
     @Test
     fun askBar() {
         var state by mutableStateOf<AskBarState>(AskBarState.Idle)
