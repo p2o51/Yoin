@@ -158,9 +158,9 @@ import kotlinx.coroutines.launch
  * is the real song sheet's body in a sheet of the phone's own.
  */
 
-/** Long-press the cover → the song sheet; with [keepScreenOn], switch Keep screen on in it. */
+/** Long-press the cover → the song sheet, and Keep screen on switched in it. */
 @Composable
-internal fun CoverMenuDemo(playing: Boolean, keepScreenOn: Boolean) {
+internal fun CoverMenuDemo(playing: Boolean) {
     var open by remember { mutableStateOf(false) }
     var awake by remember { mutableStateOf(false) }
     val coverSource = remember { MutableInteractionSource() }
@@ -173,22 +173,20 @@ internal fun CoverMenuDemo(playing: Boolean, keepScreenOn: Boolean) {
         delay(300)
         moveTo("cover", fy = 0.45f)
         hold(pressed = coverSource.pressedAt()) { open = true }
-        if (keepScreenOn) {
-            delay(500)
-            // The sheet is taller than this phone: up to its last group first.
+        // The menu's own top first: the song and the quick actions.
+        delay(1_100)
+        // Where the sheet is taller than the phone: up to its last group first.
+        if (sheetScroll.maxValue > 0) {
             moveTo(0.5f, 0.8f)
             coroutineScope {
                 launch { sheetScroll.animateScrollTo(sheetScroll.maxValue, tween(700)) }
                 drag(0.5f, 0.45f, ms = 700) {}
             }
             delay(300)
-            moveTo("keep", fx = 0.86f)
-            tap { awake = !awake }
-            delay(1_200)
-        } else {
-            lift()
-            delay(1_800)
         }
+        moveTo("keep", fx = 0.86f)
+        tap { awake = !awake }
+        delay(1_200)
         moveTo("cover", fy = 0.3f)
         tap { open = false }
         delay(500)

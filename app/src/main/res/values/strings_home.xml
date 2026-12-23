@@ -236,8 +236,6 @@
     <string name="home_tip_edit_home_one_column">While editing Home, pinch to collapse into a list or long-press to drag.</string>
     <string name="home_tip_pull_memories_title">Memories</string>
     <string name="home_tip_pull_memories">Pull down on Home to open Memories</string>
-    <string name="home_tip_cover_menu_title">Song options</string>
-    <string name="home_tip_cover_menu">Long-press the cover in Now Playing for Song options and quick actions</string>
     <string name="home_tip_song_menu_title">Song quick actions</string>
     <string name="home_tip_song_menu">Long-press a song in an album, playlist, or Library to play next, queue, favorite, or share</string>
     <string name="home_tip_play_modes_title">Shuffle and repeat</string>
@@ -299,8 +297,6 @@
     <string name="home_tip_library_search">Long-press Library in the bar to search right away</string>
     <string name="home_tip_library_refresh_title">Refresh Library</string>
     <string name="home_tip_library_refresh">Pull down at the top of Library to refresh the current view</string>
-    <string name="home_tip_keep_screen_on_title">Keep screen on</string>
-    <string name="home_tip_keep_screen_on">Keep screen on is in the cover\'s long-press menu</string>
     <string name="home_tip_scroll_edge_title">Scroll edge</string>
     <string name="home_tip_scroll_edge">Change the top wave line in Settings › Appearance › Scroll edge</string>
     <string name="home_tip_name_title">Behind the name</string>

@@ -107,6 +107,7 @@ import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.ui.tips.LocalTipReadStore
 import com.gpo.yoin.ui.tips.SharedPrefsTipReadStore
+import com.gpo.yoin.ui.tips.demoTarget
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -485,7 +486,7 @@ internal fun PlaybackControls(
                                     isPlaying = isPlaying,
                                     noteAnchorsMs = noteAnchorsMs,
                                     animating = live,
-                                    actedScrub = actedScrub,
+                                    actedScrub = actedScrub ?: transportSignal?.readActedScrub,
                                     onScrubPreview = { fraction ->
                                         waveGlow.scrub(fraction)
                                         // YOI-70: the lyrics and times follow the finger (null: lifted, or on the ×)
@@ -496,6 +497,7 @@ internal fun PlaybackControls(
                                     },
                                     modifier = Modifier
                                         .weight(1f)
+                                        .demoTarget("wave")
                                         .trackGlowBounds(waveGlow.bounds),
                                 )
                                 if (labelsInline) {

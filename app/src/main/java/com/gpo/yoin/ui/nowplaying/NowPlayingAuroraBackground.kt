@@ -157,6 +157,10 @@ class NowPlayingTransportSignal {
     internal var scrubMark by mutableStateOf<ScrubMark?>(null)
     private var scrubReleasedAtMs = 0L
 
+    /** A drag of the wave bar the tips' demo phone acts out (a fraction of the bar); null in the app. */
+    internal var actedScrub by mutableStateOf<Float?>(null)
+    internal val readActedScrub: () -> Float? = { actedScrub }
+
     internal fun scrubPreview(ms: Long?) {
         // The bar clears its own preview 650 ms after a release; a seek still landing (a slow Spotify App Remote)
         // keeps its hold rather than flashing back to the old time (Codex review on #556). A cancel (the ×) comes

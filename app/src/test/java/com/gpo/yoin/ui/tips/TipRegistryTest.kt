@@ -70,6 +70,16 @@ class TipRegistryTest {
     }
 
     @Test
+    fun should_comeRightAfterTheInboxWithTheirDay_when_theTipIsANowPlayingGesture() {
+        val added = listOf(HomeBubbleTip.CancelSeek, HomeBubbleTip.FocusGestures, HomeBubbleTip.HeartToPlaylist)
+        assertEquals(added, HomeBubbleTip.entries.filter { it in added })
+        (added + HomeBubbleTip.CoverMenu).forEach { tip ->
+            assertEquals(LocalDate.of(2026, 12, 23), tip.updated)
+            assertTrue(tip in HomeBubbleTip.available(sdk = 26))
+        }
+    }
+
+    @Test
     fun should_carryTheirDayAndEveryStepsCaption_when_theTipIsTheLibraryRedoOrMagicSharing() {
         val stepped = mapOf(
             HomeBubbleTip.LibraryCollection to LibraryCollectionSteps,
