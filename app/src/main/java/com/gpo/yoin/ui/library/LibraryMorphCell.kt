@@ -18,6 +18,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -29,6 +30,7 @@ import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinMotion
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /*
@@ -50,6 +52,11 @@ internal fun gridOnlyAlpha(progress: Float): Float = (1f - progress / GridTextLe
 /** The list's subtitle and end marks, back later than the title. */
 internal fun listOnlyAlpha(progress: Float): Float = ((progress - (1f - SubtitleLeave)) / SubtitleLeave).coerceIn(0f, 1f)
 
+/** A cell shrinking to [own] with its cover still [shown] wide: the words are back over the last bit of the way. */
+internal fun shrinkingWordsAlpha(shown: Int, own: Int): Float =
+    if (own <= 0) 1f else (1f - (shown - own) / (own * ShrinkTextBack)).coerceIn(0f, 1f)
+
+private const val ShrinkTextBack = 0.12f
 private const val TextLeave = 0.3f
 
 /** Shorter at the grid's end: there the covers of the row below come over the names at once. */
@@ -173,6 +180,14 @@ internal fun LibraryMorphCell(
     Layout(
         contents = listOf(artwork, title, gridSub, listSub, end),
         modifier = modifier
+            // Growing or shrinking, a cell passes over the others whole.
+            .layout { measurable, constraints ->
+                val cell = measurable.measure(constraints)
+                layout(cell.width, cell.height) {
+                    val resizing = !list && shownCell.value > 0f && abs(shownCell.value - cell.width) > 1f
+                    cell.place(0, 0, zIndex = if (resizing) 1f else 0f)
+                }
+            }
             .onSizeChanged { if (!list) cellTarget = it.width }
             // A row's hover wash in the list; a grid tile's cover lifts under the pointer itself (elasticPress), and a
             // wash there filled the tile's rectangle over the shaped cover (YOI-97).
@@ -197,6 +212,8 @@ internal fun LibraryMorphCell(
         } else {
             shownCell.value.roundToInt().takeIf { it > 0 } ?: own
         }
+        // Larger than its place, the cell reaches over its neighbours, which are there at once: its words wait.
+        val fits = if (list) 1f else shrinkingWordsAlpha(shown = grid, own = own)
         val row = if (list) own else metrics.listRowPx.takeIf { it > 0 } ?: own
 
         val art = lerp(grid.toFloat(), thumb.toFloat(), p).roundToInt().coerceAtLeast(1)
@@ -227,12 +244,12 @@ internal fun LibraryMorphCell(
         layout(own, if (list) thumb else gridHeight) {
             artPlaceable?.placeRelative(0, 0)
             titlePlaceable?.let {
-                it.placeRelativeWithLayer(textX + centring(it.width), textY) { alpha = titleAlpha(progress()) * words() }
+                it.placeRelativeWithLayer(textX + centring(it.width), textY) { alpha = titleAlpha(progress()) * words() * fits }
             }
             val subtitleY = textY + titleHeight
             gridSubPlaceable?.let {
                 it.placeRelativeWithLayer(textX + centring(it.width), subtitleY) {
-                    alpha = gridOnlyAlpha(progress()) * words()
+                    alpha = gridOnlyAlpha(progress()) * words() * fits
                 }
             }
             listSubPlaceable?.let {

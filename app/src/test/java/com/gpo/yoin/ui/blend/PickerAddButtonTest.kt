@@ -19,7 +19,26 @@ class PickerAddButtonTest {
     @get:Rule
     val rule = createComposeRule()
 
+    private var adding by mutableStateOf(false)
     private var added by mutableStateOf(false)
+
+    @Test
+    fun a_quick_add_turns_the_plus_straight_into_the_tick() {
+        rule.setContent { YoinTheme { PickerAddButton(isAdding = adding, isAdded = added, onAdd = {}) } }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        adding = true
+        repeat(5) {
+            rule.waitForIdle()
+            rule.mainClock.advanceTimeByFrame()
+            rule.onAllNodesWithContentDescription("Add to Blend", useUnmergedTree = true).assertCountEquals(1)
+        }
+        adding = false
+        added = true
+        rule.waitForIdle()
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        rule.onAllNodesWithContentDescription("Added", useUnmergedTree = true).assertCountEquals(1)
+    }
 
     @Test
     fun the_plus_is_silent_while_it_gives_way_to_the_tick() {

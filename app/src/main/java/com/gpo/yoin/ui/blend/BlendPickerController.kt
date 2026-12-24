@@ -117,6 +117,7 @@ class BlendPickerController(
                     it.copy(
                         accounts = accounts,
                         selectedProfileId = nextProfileId,
+                        isLoading = it.isLoading || (nextProfileId != null && nextProfileId != previous),
                     )
                 }
                 if (nextProfileId != null && nextProfileId != previous) {
@@ -135,6 +136,8 @@ class BlendPickerController(
                 selectedProfileId = profileId,
                 playlists = emptyList(),
                 songs = emptyList(),
+                // Said here, not once the load has started: in between, the state would be "nothing found".
+                isLoading = true,
                 loadError = false,
             )
         }
@@ -143,7 +146,7 @@ class BlendPickerController(
 
     fun selectTab(tab: BlendPickerTab) {
         if (_state.value.selectedTab == tab) return
-        _state.update { it.copy(selectedTab = tab, loadError = false) }
+        _state.update { it.copy(selectedTab = tab, loadError = false, isLoading = it.selectedProfileId != null) }
         reloadCurrentTab()
     }
 

@@ -130,7 +130,21 @@ internal class BlendReorderState(
     private var heldFrom = 0
     private val cards = HashMap<String, BlendHeldCard>()
 
+    /** The card last moved by its arrows: it is the one that moves, so it passes in front of its neighbour. */
+    private var inFront by mutableStateOf<String?>(null)
+
     fun card(blockId: String): BlendHeldCard = cards.getOrPut(blockId) { BlendHeldCard() }
+
+    fun passInFront(blockId: String) {
+        inFront = blockId
+    }
+
+    /** The card in hand (or landing) over the one moved by an arrow, over the rest. */
+    fun zIndex(blockId: String): Float = when {
+        card(blockId).raised -> 2f
+        blockId == inFront -> 1f
+        else -> 0f
+    }
 
     /**
      * How far the card is drawn from where the list has it. The list can lay out a trade a frame after it is made:

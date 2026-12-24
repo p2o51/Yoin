@@ -12,7 +12,10 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -84,10 +87,12 @@ import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.moving
 import com.gpo.yoin.ui.component.pressSqueeze
+import com.gpo.yoin.ui.component.rememberListStateFor
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.seamScrolledPx
+import com.gpo.yoin.ui.component.withoutShortWaits
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -588,8 +593,15 @@ internal fun InboxPlaylistReplaceSheet(
             Spacer(Modifier.height(12.dp))
             val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
             AnimatedContent(
-                targetState = search.body(),
-                transitionSpec = { YoinMotion.stateSwap(heightAtOnce = reduced || sheet.moving) },
+                targetState = withoutShortWaits(search.body(), waiting = search.loading),
+                transitionSpec = {
+                    if (sheet.moving) {
+                        // Under the edge of the rising sheet, or just at it: the answer is simply there.
+                        ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
+                    } else {
+                        YoinMotion.stateSwap(heightAtOnce = reduced)
+                    }
+                },
                 contentKey = { it::class },
                 label = "inboxReplaceBody",
                 modifier = Modifier.fillMaxWidth(),
@@ -613,6 +625,7 @@ internal fun InboxPlaylistReplaceSheet(
                     }
 
                     is ReplaceBody.Found -> LazyColumn(
+                        state = rememberListStateFor(body.tracks),
                         modifier = gone.fillMaxWidth().height(320.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {

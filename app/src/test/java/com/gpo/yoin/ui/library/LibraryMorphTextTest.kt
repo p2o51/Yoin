@@ -36,6 +36,15 @@ class LibraryMorphTextTest {
     }
 
     @Test
+    fun should_keepTheWordsAway_when_aCellIsStillWiderThanItsPlace() {
+        assertEquals(0f, shrinkingWordsAlpha(shown = 300, own = 116), 0f)
+        assertEquals(0f, shrinkingWordsAlpha(shown = 132, own = 116), 0f)
+        assertEquals(0.5f, shrinkingWordsAlpha(shown = 107, own = 100), 0.1f)
+        assertEquals(1f, shrinkingWordsAlpha(shown = 116, own = 116), 0f)
+        assertEquals("growing", 1f, shrinkingWordsAlpha(shown = 80, own = 116), 0f)
+    }
+
+    @Test
     fun should_leaveTheGridSooner_thanTheList() {
         assertEquals(0f, titleAlpha(0.15f), 0f)
         assertEquals(0f, gridOnlyAlpha(0.15f), 0f)

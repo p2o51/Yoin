@@ -1,18 +1,24 @@
 package com.gpo.yoin.ui.blend
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -30,6 +36,8 @@ class BlendDetailMotionTest {
     val rule = createComposeRule()
 
     private var state by mutableStateOf<BlendDetailUiState>(BlendDetailUiState.Loading)
+    private var shown by mutableStateOf(true)
+    private val removed = mutableListOf<String>()
     private val moves = mutableListOf<Pair<String, Int>>()
 
     @Test
@@ -173,13 +181,80 @@ class BlendDetailMotionTest {
         }
     }
 
+    @Test
+    fun a_quick_load_has_the_page_at_once_and_a_slow_one_shows_the_spinner() {
+        rule.mainClock.autoAdvance = false
+        open(BlendDetailUiState.Loading)
+        repeat(6) { nextFrame() }
+        spinner().assertCountEquals(0)
+        state = blendContent(blendSong("a"))
+        nextFrame()
+        rule.onAllNodesWithText("a").assertCountEquals(1)
+        repeat(30) {
+            nextFrame()
+            spinner().assertCountEquals(0)
+        }
+
+        state = BlendDetailUiState.Loading
+        repeat(30) { nextFrame() }
+        spinner().assertCountEquals(1)
+        state = blendContent(blendSong("a"))
+        repeat(30) { nextFrame() }
+        spinner().assertCountEquals(0)
+        rule.onAllNodesWithText("a").assertCountEquals(1)
+    }
+
+    @Test
+    fun a_song_is_removed_once_when_its_menu_has_gone() {
+        open(blendContent(blendSong("a"), blendSong("b")))
+        openMenuAndRemove()
+        nextFrame()
+        assertEquals("the menu is still there", emptyList<String>(), removed)
+        repeat(60) { nextFrame() }
+        assertEquals(listOf("a"), removed)
+    }
+
+    @Test
+    fun a_song_is_still_removed_when_the_page_goes_with_its_menu_open() {
+        open(blendContent(blendSong("a"), blendSong("b")))
+        openMenuAndRemove()
+        shown = false
+        repeat(3) { nextFrame() }
+        assertEquals(listOf("a"), removed)
+    }
+
+    @Test
+    fun a_card_moved_by_its_arrow_passes_in_front() {
+        val reorder = BlendReorderState(LazyListState(), CoroutineScope(Dispatchers.Unconfined))
+        assertEquals(0f, reorder.zIndex("a"), 0f)
+        reorder.passInFront("a")
+        assertTrue(reorder.zIndex("a") > reorder.zIndex("b"))
+        reorder.passInFront("b")
+        assertTrue(reorder.zIndex("b") > reorder.zIndex("a"))
+    }
+
+    private fun openMenuAndRemove() {
+        rule.onAllNodesWithContentDescription("More options")[0].performClick()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Remove from Blend").performClick()
+    }
+
+    private fun spinner() = rule.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
+
+    private fun nextFrame() {
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+    }
+
     private fun top(title: String): Float = rule.onNodeWithText(title).getUnclippedBoundsInRoot().top.value
 
     private fun open(first: BlendDetailUiState) {
         state = first
         rule.setContent {
             YoinTheme {
-                BlendDetailScreen(
+                if (shown) BlendDetailScreen(
                     uiState = state,
                     coverResolver = BlendCoverResolver { _, _, _ -> null },
                     currentTrackId = null,
@@ -196,7 +271,7 @@ class BlendDetailMotionTest {
                     onPlayTrackBlock = {},
                     onPlayPlaylistTrack = { _, _ -> },
                     onUnavailableClick = {},
-                    onRemoveBlock = {},
+                    onRemoveBlock = { removed += it },
                     onUnlinkPlaylistBlock = {},
                     onSetPlaylistTrackHidden = { _, _ -> },
                     onToggleHiddenTracksVisible = {},
