@@ -17,6 +17,7 @@ import '../nowplaying/focus_ink/ink_idle.dart';
 import '../nowplaying/focus_ink/ink_math.dart' show sstep;
 import '../nowplaying/focus_ink/ink_params.dart';
 import '../nowplaying/focus_ink/interact.dart' show FocusLikeGate;
+import '../nowplaying/focus_ink/key_inks.dart';
 import '../nowplaying/lyrics_logic.dart' show LyricRow, LyricSheet;
 import '../nowplaying/lyrics_view.dart';
 import '../nowplaying/marquee.dart';
@@ -629,6 +630,8 @@ class DesktopInkKeys extends StatelessWidget {
         data: theme.copyWith(
           colorScheme: c.copyWith(
             surfaceContainerHighest: to(c.surfaceContainerHighest, k.quiet.fill),
+            // (the vocal level's empty part, inside the pill)
+            surfaceContainerLow: to(c.surfaceContainerLow, focusKeyTrack(k)),
             onSurface: to(c.onSurface, k.quiet.glyph),
             onSurfaceVariant: to(c.onSurfaceVariant, k.quiet.glyph),
             primary: to(c.primary, k.strong.fill),

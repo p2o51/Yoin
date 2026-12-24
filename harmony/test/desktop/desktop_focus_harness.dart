@@ -16,6 +16,7 @@ import 'package:yoin/nowplaying/focus_ink/ink_shaders.dart';
 import 'package:yoin/nowplaying/focus_ink/ink_tiles.dart';
 import 'package:yoin/nowplaying/lyrics_logic.dart';
 import 'package:yoin/playback/playhead.dart';
+import 'package:yoin/platform/playback/playback_engine.dart';
 import 'package:yoin/platform/window/window_caption.dart';
 
 import 'desktop_harness.dart';
@@ -132,6 +133,7 @@ Future<DesktopFocusBench> pumpDesktopFocus(
   bool reduced = false,
   int positionMs = 0,
   double dpr = .3,
+  PlaybackEngine? engine,
 }) async {
   tester.platformDispatcher.accessibilityFeaturesTestValue = FakeAccessibilityFeatures(disableAnimations: reduced);
   addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
@@ -147,6 +149,7 @@ Future<DesktopFocusBench> pumpDesktopFocus(
     brightness: brightness,
     lang: lang,
     dpr: dpr,
+    engine: engine,
     caption: const FakeCaptionHost(
       WindowCaption(active: true, height: 40, buttonsRight: 8, buttonsWidth: 120),
     ),

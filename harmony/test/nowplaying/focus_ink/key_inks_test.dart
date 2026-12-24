@@ -64,4 +64,14 @@ void main() {
       }
     }
   });
+
+  test('a level in the quiet pill shows how far it goes, and its glyphs read', () {
+    for (final (name, p) in palettes) {
+      final keys = focusKeyInks(p);
+      final track = seen(focusKeyTrack(keys));
+      expect(contrastRatio(seen(keys.quiet.glyph), track), greaterThanOrEqualTo(3.0), reason: name);
+      expect(contrastRatio(track, seen(keys.quiet.fill)), greaterThanOrEqualTo(1.05), reason: name);
+      expect(contrastRatio(seen(keys.strong.fill), track), greaterThanOrEqualTo(1.3), reason: name);
+    }
+  });
 }

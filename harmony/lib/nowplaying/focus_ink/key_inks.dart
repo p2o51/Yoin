@@ -99,3 +99,9 @@ Rgb _firstOf(Rgb from, Rgb to, bool Function(Rgb) holds) {
   }
   return _toward(from, to, high);
 }
+
+/// The empty part of a level that lies in a [FocusKeyInks.quiet] pill: a step toward the pill's glyphs, which still read
+/// on it.
+Rgb focusKeyTrack(FocusKeyInks keys) => [
+  for (var i = 0; i < 3; i++) keys.quiet.fill[i] + (keys.quiet.glyph[i] - keys.quiet.fill[i]) * 0.12,
+];

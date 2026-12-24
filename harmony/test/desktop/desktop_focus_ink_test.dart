@@ -5,14 +5,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/desktop/desktop_focus_ink.dart';
+import 'package:yoin/desktop/desktop_lyric_tools.dart';
 import 'package:yoin/desktop/desktop_now_playing.dart';
 import 'package:yoin/desktop/desktop_player_bar.dart';
 import 'package:yoin/nowplaying/focus_ink/focus_desktop_plan.dart';
 import 'package:yoin/nowplaying/focus_ink/focus_ink_host.dart';
+import 'package:yoin/nowplaying/focus_ink/ink_color.dart';
+import 'package:yoin/nowplaying/focus_ink/key_inks.dart';
 import 'package:yoin/nowplaying/now_playing_background.dart';
+import 'package:yoin/nowplaying/sing_key.dart';
 import 'package:yoin/playback/now_playing_state.dart';
+import 'package:yoin/platform/playback/playback_engine.dart';
+import 'package:yoin/sing/sing_controller.dart';
 import 'package:yoin/ui/component/cover_art.dart';
 
+import '../sing/sing_harness.dart';
 import 'desktop_focus_harness.dart';
 import 'desktop_harness.dart';
 
@@ -222,6 +229,31 @@ void main() {
     b.controls.focusOpen = false;
     await b.run(500);
     expect(find.byType(DesktopFocus), findsNothing);
+    await b.close();
+  });
+
+  testWidgets('should_inkTheVocalLevel_when_singIsOnOverTheInk', (tester) async {
+    final engine = SingFakeEngine();
+    final b = await pumpDesktopFocus(tester, brightness: Brightness.light, engine: engine);
+    await b.open();
+    await b.app.container.read(singControllerProvider.notifier).enter();
+    engine.says(SingPhase.on);
+    await b.run(700);
+    final keys = b.host.look.value!.keys;
+    Color colour(Rgb c) => Color.from(alpha: 1, red: c[0], green: c[1], blue: c[2]);
+    final painter = tester
+        .widgetList<CustomPaint>(
+          find.descendant(of: find.byType(DesktopFocusLyricTools), matching: find.byType(CustomPaint)),
+        )
+        .map((p) => p.painter)
+        .whereType<SingKeyPainter>()
+        .single;
+    expect(painter.open, 1);
+    expect(painter.track, isSameColorAs(colour(focusKeyTrack(keys)), threshold: .01));
+    expect(painter.onTrack, isSameColorAs(colour(keys.quiet.glyph), threshold: .01));
+    expect(painter.fill, isSameColorAs(colour(keys.strong.fill), threshold: .01));
+    expect(painter.onFill, isSameColorAs(colour(keys.strong.glyph), threshold: .01));
+    await b.shoot('focus_ink_sing', dpr: 1);
     await b.close();
   });
 }
