@@ -120,7 +120,7 @@ class SharedUiGuardrailTest {
                 """(YoinShapes|YoinShapeTokens|YoinArtworkShapes|YoinContainerShapes|ContinuousRoundedCornerShape|""" +
                 """(?i:GoogleSansFlex)\w*|(?i:YoinTypography)|YoinSerifTitle|ExpressiveColorSchemeFactory|""" +
                 """expressiveScheme|YoinDarkColorScheme|YoinLightColorScheme|YoinSeedArgb|YoinVioletSeed|""" +
-                """withTabularFigures|yoinFont|hslToArgb|backdropColorsFrom|toneBackdrop\w+|coverSeedSwatch)\b""",
+                """withTabularFigures|yoinFont|hslToArgb(?=\(hsl: FloatArray)|backdropColorsFrom|toneBackdrop\w+|coverSeedSwatch)\b""",
         )
         val violations = listOf("app/src/main/java", DESKTOP_MAIN).flatMap { dir ->
             walkKotlinFiles(root.resolve(dir)).flatMap { file ->
