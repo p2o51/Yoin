@@ -281,15 +281,16 @@ try {
     Write-Host "focus: clicked the leave key at $lx,$ly; Yoin still open: $([bool]$alive)"
     Quit
 
-    # esc: About opens over Home; Esc closes it and only it.
+    # esc: About opens over Home; Esc closes it and only it. ([NullString]: PowerShell hands a plain $null over as "",
+    # a window class nothing has. Launch puts the main window in front, so About is brought back over it.)
     $h = Launch "home,about" 10
-    $about = [YoinIn]::FindWindow($null, "About Yoin")
+    $about = [YoinIn]::FindWindow([NullString]::Value, "About Yoin")
     [YoinIn]::SetForegroundWindow($about) | Out-Null
     Start-Sleep -Seconds 1
     Screen "checks-about.png"
     [YoinIn]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero); [YoinIn]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
     Start-Sleep -Seconds 2
-    $gone = [YoinIn]::FindWindow($null, "About Yoin") -eq [IntPtr]::Zero
+    $gone = [YoinIn]::FindWindow([NullString]::Value, "About Yoin") -eq [IntPtr]::Zero
     $alive = Get-Process -Name Yoin -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }
     $results["esc"] = ($about -ne [IntPtr]::Zero -and $gone -and [bool]$alive)
     Write-Host "esc: About was open: $($about -ne [IntPtr]::Zero); closed by Esc: $gone; Yoin still open: $([bool]$alive)"
