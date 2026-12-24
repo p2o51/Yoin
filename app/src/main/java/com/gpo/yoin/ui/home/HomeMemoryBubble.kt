@@ -648,9 +648,12 @@ internal fun Modifier.memoryBubbleTitle(controller: MemoryBubbleController?): Mo
                 // Flying away hands the title back as the bubble goes.
                 val stay = 1f - controller.flyAway.value
                 translationX = controller.titleStepPx(this)
-                alpha = 1f - smoothstep(0f, 0.45f, controller.unroll.value) * stay
+                alpha = 1f - smoothstep(0f, TitleGoneAt, controller.unroll.value) * stay
             }
     }
+
+/** The title is out of sight from this far unrolled: the mark rolls right across it, and back. */
+private const val TitleGoneAt = 0.12f
 
 /** How far the mark has pushed the header's title right just now, px (read in draw). */
 internal fun MemoryBubbleController.titleStepPx(density: Density): Float =
@@ -669,7 +672,7 @@ internal fun MemoryBubbleController.titleStepPx(density: Density): Float =
  */
 internal fun MemoryBubbleController?.greetingAway(): Float {
     if (this == null) return 0f
-    val away = maxOf(smoothstep(0f, GreetingAwayByMarkIn, markIn.value), smoothstep(0f, 0.45f, unroll.value))
+    val away = maxOf(smoothstep(0f, GreetingAwayByMarkIn, markIn.value), smoothstep(0f, TitleGoneAt, unroll.value))
     return away * (1f - smoothstep(GreetingBackFromFly, 1f, flyAway.value))
 }
 
