@@ -148,7 +148,7 @@ private fun heldFrom(leaving: Boolean, insets: WindowInsets): WindowInsets {
 }
 
 /** While [ignored], nothing under the finger hears it: a row tapped twice would run twice. */
-private fun Modifier.ignoreTouches(ignored: Boolean): Modifier = if (!ignored) {
+internal fun Modifier.ignoreTouches(ignored: Boolean): Modifier = if (!ignored) {
     this
 } else {
     pointerInput(Unit) {
