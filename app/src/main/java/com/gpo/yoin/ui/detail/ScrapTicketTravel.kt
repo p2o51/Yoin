@@ -79,6 +79,9 @@ private const val ClearBy = 0.6f
 /** The frames of a move looked at for two tickets meeting. */
 private const val MeetSteps = 16
 
+/** The ink turns while the paper is half-way: both at one pace, they met in one grey and the words were gone. */
+private val InkTurns = 0.4f..0.6f
+
 /** What stands on a ticket, and the point it is held by when a ticket changes its form (shares of its own size). */
 internal enum class TicketPart(val hold: TransformOrigin) {
     Number(TransformOrigin.Center),
@@ -141,8 +144,8 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
 
         /** The colours of the paper, of what is written on it and of its score. */
         val paper = Tone()
-        val ink = Tone()
-        val scoreInk = Tone()
+        val ink = Tone(InkTurns)
+        val scoreInk = Tone(InkTurns)
 
         val lean: Float get() = (fromTilt - tilt) * way
 
@@ -232,7 +235,7 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
         }
 
         /** A colour that goes along: from the one last drawn before the ticket left to its own in the new place. */
-        inner class Tone {
+        inner class Tone(private val over: ClosedFloatingPointRange<Float> = 0f..1f) {
             private var seen = Color.Unspecified
             private var from = Color.Unspecified
 
@@ -242,9 +245,11 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
 
             /** What to draw now, [own] being the new place's. Read while drawing. */
             fun now(own: Color): Color {
-                seen = if (!moving || from.isUnspecified) own else lerp(own, from, way.coerceIn(0f, 1f))
+                seen = if (!moving || from.isUnspecified) own else lerp(own, from, part(way))
                 return seen
             }
+
+            private fun part(way: Float) = ((way - over.start) / (over.endInclusive - over.start)).coerceIn(0f, 1f)
         }
 
         /** [kind] as it goes from its place and size in the old form to those in the new one. */

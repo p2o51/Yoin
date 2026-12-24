@@ -243,6 +243,9 @@ internal fun LibrarySortRow(
     enabled: Boolean = true
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    // The menu keeps the check it opened with while it closes.
+    var checked by remember { mutableStateOf(sort) }
+    if (expanded) checked = sort
     val haptics = rememberYoinHaptics()
     val label = sort.label()
     Box(modifier = modifier) {
@@ -291,7 +294,7 @@ internal fun LibrarySortRow(
                             onSortSelected(option)
                         }
                     },
-                    trailingIcon = if (option == sort) {
+                    trailingIcon = if (option == checked) {
                         { Icon(imageVector = YoinSymbols.Check, contentDescription = null) }
                     } else {
                         null
