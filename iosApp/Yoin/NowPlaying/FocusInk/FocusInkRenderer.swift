@@ -231,7 +231,8 @@ final class FocusInkRenderer {
             return device.makeTexture(descriptor: d)
         }
         ringSize = (w, h)
-        resetPool()
+        // (the last two frames stay until new ones take over: they are read by fraction, so another size does not
+        // matter; without them the interactions carried an empty, black pool when the stage changed its quality level)
     }
 
     /// Encodes one pool render (w × h px) into `cb`; the new texture becomes B once encoded (the GPU runs the passes
@@ -254,7 +255,7 @@ final class FocusInkRenderer {
         impulses.values.withUnsafeBytes {
             enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: FocusInkSlot.impulses)
         }
-        // the interactions carry last frame's pool along their impulses (its own size only)
+        // the interactions carry last frame's pool along their impulses (read by fraction, whatever its size)
         let history = uniforms.uAdv.x > 0.5 ? (poolB?.texture ?? blank) : blank
         enc.setFragmentTexture(small, index: FocusInkSlot.poolSmall)
         enc.setFragmentTexture(band, index: FocusInkSlot.poolBand)
