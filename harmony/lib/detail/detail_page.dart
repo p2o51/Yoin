@@ -7,6 +7,7 @@ import '../ui/component/doodle/empty_doodles.dart';
 import '../ui/component/error_diagnostics.dart';
 import '../ui/component/explicit_badge.dart';
 import '../ui/component/yoin_loading_indicator.dart';
+import '../ui/navigation/pushed_page_ground.dart';
 import 'detail_palette.dart';
 import 'detail_strings.dart';
 
@@ -75,15 +76,12 @@ class DetailPageBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return DetailColorsBuilder(
-      builder: (context, page) => DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [page.wash, colors.surface, colors.surfaceContainerLow],
-          ),
+      builder: (context, page) => PushedPageGround(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [page.wash, colors.surface, colors.surfaceContainerLow],
         ),
-        child: const SizedBox.expand(),
       ),
     );
   }

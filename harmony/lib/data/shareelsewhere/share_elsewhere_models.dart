@@ -284,6 +284,7 @@ final class ShareElsewhereState {
     required this.slots,
     required this.aggregate,
     this.serviceQueries = const {},
+    this.repicks = const {},
     this.picks = const {},
     this.friends = const {},
     this.unsearchable = const {},
@@ -296,6 +297,9 @@ final class ShareElsewhereState {
 
   /// A card's own search words (its 搜索 / re-pick), where the listener changed them for that service alone.
   final Map<MusicLinkService, String> serviceQueries;
+
+  /// What those searches found: the re-pick sheet's list alone. The card keeps its own until one of these is picked.
+  final Map<MusicLinkService, ServiceResult> repicks;
 
   /// What the listener chose for a card; otherwise it shows its best match.
   final Map<MusicLinkService, ShareCandidate> picks;
@@ -313,6 +317,7 @@ final class ShareElsewhereState {
     List<ServiceSlot>? slots,
     AggregateState? aggregate,
     Map<MusicLinkService, String>? serviceQueries,
+    Map<MusicLinkService, ServiceResult>? repicks,
     Map<MusicLinkService, ShareCandidate>? picks,
     Set<MusicLinkService>? friends,
   }) => ShareElsewhereState(
@@ -321,6 +326,7 @@ final class ShareElsewhereState {
     slots: slots ?? this.slots,
     aggregate: aggregate ?? this.aggregate,
     serviceQueries: serviceQueries ?? this.serviceQueries,
+    repicks: repicks ?? this.repicks,
     picks: picks ?? this.picks,
     friends: friends ?? this.friends,
     unsearchable: unsearchable,
@@ -329,6 +335,9 @@ final class ShareElsewhereState {
   String queryFor(MusicLinkService service) => serviceQueries[service] ?? query;
 
   ServiceSlot? slotOf(MusicLinkService service) => slots.where((s) => s.service == service).firstOrNull;
+
+  /// What [service]'s re-pick sheet lists: its own search there, else what the card was found among.
+  ServiceResult? repickOf(MusicLinkService service) => repicks[service] ?? slotOf(service)?.result;
 
   /// What [service]'s card shows and shares: the listener's pick, else the best match.
   ShareCandidate? shown(MusicLinkService service) {

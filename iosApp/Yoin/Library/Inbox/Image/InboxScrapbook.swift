@@ -382,6 +382,8 @@ enum InboxImageName {
         case .working: image.text == nil ? InboxImageCopy.reading : InboxImageCopy.looking
         case .noText: InboxImageCopy.noText
         case .notRead: InboxImageCopy.notRead
+        case .unreached: image.shownSongs.isEmpty ? InboxImageCopy.noSong
+            : image.shownSongs.map(\.candidateTitle).joined(separator: "  ")
         case .done:
             if !image.foundSongs.isEmpty { InboxImageCopy.found(image.foundSongs.count) }
             else if !image.reviewSongs.isEmpty { InboxImageCopy.reviewCount(image.reviewSongs.count) }

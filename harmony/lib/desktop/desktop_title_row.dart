@@ -183,6 +183,8 @@ class DesktopRoundKey extends StatelessWidget {
     this.shortcut,
     this.quiet = false,
     this.dense = false,
+    this.symbol,
+    this.tipAbove = false,
     this.iconSize = DesktopShellTokens.toolIconSize,
     this.size = DesktopShellTokens.toolSize,
   });
@@ -208,13 +210,20 @@ class DesktopRoundKey extends StatelessWidget {
   /// The bar's tools: the key's own [DesktopShellTokens.toolSize] box, without Material's 48 touch padding.
   final bool dense;
 
+  /// Drawn instead of [icon], in the ink the key gives (null: the button's own): a symbol that moves while it works.
+  final Widget Function(Color? color, double size)? symbol;
+
+  /// The tip opens over the key (at the foot of a panel).
+  final bool tipAbove;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final ink = selected ? colors.onSecondaryContainer : (quiet ? colors.onSurfaceVariant : colors.onSurface);
+    final ownTip = shortcut != null || tipAbove;
     final button = IconButton(
       onPressed: enabled ? onTap : null,
-      tooltip: shortcut == null ? label : null,
+      tooltip: ownTip ? null : label,
       isSelected: selected,
       iconSize: iconSize,
       constraints: BoxConstraints.tightFor(width: size, height: size),
@@ -225,12 +234,13 @@ class DesktopRoundKey extends StatelessWidget {
         disabledForegroundColor: colors.onSurface.withValues(alpha: DesktopShellTokens.disabledAlpha),
         tapTargetSize: dense ? MaterialTapTargetSize.shrinkWrap : null,
       ),
-      icon: Icon(icon, color: enabled ? ink : null),
+      icon: symbol?.call(enabled ? ink : null, iconSize) ?? Icon(icon, color: enabled ? ink : null),
     );
-    if (shortcut == null) return button;
+    if (!ownTip) return button;
     return DesktopTip(
       label: label,
       shortcut: shortcut,
+      above: tipAbove,
       child: Semantics(
         container: true,
         button: true,
@@ -238,6 +248,8 @@ class DesktopRoundKey extends StatelessWidget {
         selected: selected,
         label: label,
         excludeSemantics: true,
+        // The button's own tap is excluded with the rest of it.
+        onTap: enabled ? onTap : null,
         child: button,
       ),
     );

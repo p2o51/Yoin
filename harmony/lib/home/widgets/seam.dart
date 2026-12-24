@@ -291,7 +291,21 @@ class RenderSeamFade extends RenderProxyBox {
     return top < _seamLine + band;
   }
 
+  bool _later = false;
+
   void _onFlow() {
+    // A rebuild hands a new line over while the page is being built (a page pushed over it wraps it in the
+    // route's own move first): where this stands is known only once that frame is laid out.
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      if (_later || !attached) return;
+      _later = true;
+      markNeedsPaint();
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _later = false;
+        if (attached) _onFlow();
+      });
+      return;
+    }
     final mask = _needsMask();
     if (mask != _masking) {
       _masking = mask;

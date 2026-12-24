@@ -80,6 +80,48 @@ void main() {
       expect(server.to('/v1/catalog/jp/search'), isEmpty);
     });
 
+    test('should_readTheNextPageOfOneType_when_searchGoesOn', () async {
+      Object page(String type, String? next, List<Object> data) => {
+        'results': {
+          type: {'next': ?next, 'data': data},
+        },
+      };
+      final server = _Server({
+        '/v1/catalog/jp/search': (_) => _json(page('songs', '/v1/catalog/jp/search?offset=50', [fx.catalogSong('9')])),
+        '/v1/me/library/search': (_) => _json(page('library-albums', null, [])),
+      });
+      final pages = server.source().library as MusicSearchPages;
+      final songs = await pages.searchMore('x', SearchMoreType.songs, offset: 25);
+      final q = server.to('/v1/catalog/jp/search').single.url.queryParameters;
+      expect((q['types'], q['offset'], q['limit']), ('songs', '25', '25'));
+      expect(songs.results.tracks.single.id.rawId, '9');
+      expect(songs.next, 50);
+
+      final albums = await pages.searchMore('x', SearchMoreType.albums, offset: 20, savedLibrary: true);
+      expect(server.to('/v1/me/library/search').single.url.queryParameters['types'], 'library-albums');
+      expect(albums.next, isNull);
+    });
+
+    test('should_sayWhereATypeGoesOn_when_theFirstPageIsNotAllOfIt', () async {
+      final server = _Server({
+        '/v1/catalog/jp/search': (_) => _json({
+          'results': {
+            'songs': {
+              'next': '/v1/catalog/jp/search?offset=25',
+              'data': [fx.catalogSong('1'), fx.catalogSong('1')],
+            },
+            'albums': {
+              'data': [for (var i = 0; i < 22; i++) {'id': '$i', 'type': 'albums', 'attributes': {'name': 'Album $i'}}],
+            },
+          },
+        }),
+      });
+      final next = (await server.source().library.search('x')).next;
+      expect(next.songs, 25, reason: 'however few rows came of it');
+      expect(next.albums, 20, reason: 'the two left out come next');
+      expect(next.artists, isNull);
+    });
+
     test('should_askCatalogOfLibrarySongs_when_searchLeftItOut', () async {
       final server = _Server({
         '/v1/me/library/search': (_) => _json({

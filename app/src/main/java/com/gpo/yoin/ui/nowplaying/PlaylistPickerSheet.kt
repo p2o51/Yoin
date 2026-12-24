@@ -34,16 +34,13 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -60,13 +57,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -80,7 +75,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -102,6 +96,7 @@ import com.gpo.yoin.ui.component.MorphProgressShape
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
+import com.gpo.yoin.ui.component.YoinSearchField
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.sheetScrollEdge
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
@@ -134,8 +129,8 @@ class PlaylistPickerActions(
 /**
  * Add to playlist as Spotify's "Saved in" sheet (YOI-49; the Mac's popover is the same staged
  * model). The title row ("Saved in", a small loading indicator beside it while Saved in is still
- * being read, New playlist at the end); Liked Songs (the heart) and the playlists that already hold
- * the song, checked; Find a playlist and Sort; then every playlist the user can add to, each a toggle.
+ * being read, New playlist at the end); Find a playlist and Sort, which stay as the list scrolls; Liked Songs
+ * (the heart) and the playlists that already hold the song, checked; then every playlist the user can add to, each a toggle.
  * Several at once. There is no Cancel / Done (owner 2026-12-07): leaving the sheet — a swipe down, the
  * scrim, back, or the handle — writes what was staged, and the summary's Undo is the way back. Nothing
  * staged: it just closes. One song shows checks; several (an album) only add.
@@ -202,6 +197,7 @@ internal fun PlaylistPickerContent(state: PlaylistPickerUiState, actions: Playli
                 modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
             )
         }
+        FindAndSort(state, actions)
         val listState = rememberLazyListState()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         LazyColumn(
@@ -256,9 +252,6 @@ private fun LazyListScope.pickerItems(state: PlaylistPickerUiState, actions: Pla
             val row = state.rows[key] ?: return@forEach
             item(key = key) { PlaylistRow(row, state.picks, onToggle = { actions.onToggle(key) }, modifier = Modifier.animateItem()) }
         }
-    }
-    item(key = "find") {
-        FindAndSort(state, actions, Modifier.animateItem())
     }
     val others = if (state.single) sections.others else sections.savedIn + sections.others
     others.forEach { key ->
@@ -364,58 +357,27 @@ internal fun SaveHandle(onClick: () -> Unit) {
     }
 }
 
+/** Find a playlist and Sort, fixed above the list. */
 @Composable
-private fun FindAndSort(state: PlaylistPickerUiState, actions: PlaylistPickerActions, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val focus = LocalFocusManager.current
+private fun FindAndSort(state: PlaylistPickerUiState, actions: PlaylistPickerActions) {
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val find = stringResource(R.string.cmp_playlist_find)
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .clip(CircleShape)
-                .background(colors.surfaceContainerHighest)
-                .padding(start = 14.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(YoinSymbols.Search, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (state.query.isEmpty()) {
-                    Text(find, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, maxLines = 1)
-                }
-                BasicTextField(
-                    value = state.query,
-                    onValueChange = actions.onQuery,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-                    cursorBrush = SolidColor(colors.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { contentDescription = find },
-                )
-            }
-            if (state.query.isNotEmpty()) {
-                IconButton(onClick = { actions.onQuery("") }, modifier = Modifier.handPointer()) {
-                    Icon(YoinSymbols.Close, contentDescription = stringResource(R.string.cmp_playlist_clear_find), modifier = Modifier.size(18.dp))
-                }
-            } else {
-                Spacer(Modifier.height(48.dp))
-            }
-        }
+        YoinSearchField(
+            query = state.query,
+            onQueryChange = actions.onQuery,
+            placeholder = stringResource(R.string.cmp_playlist_find),
+            modifier = Modifier.weight(1f),
+        )
         SortButton(state.sort, actions.onSort)
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SortButton(sort: PlaylistPickerSort, onSort: (PlaylistPickerSort) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
@@ -423,7 +385,7 @@ private fun SortButton(sort: PlaylistPickerSort, onSort: (PlaylistPickerSort) ->
     Box {
         Row(
             modifier = Modifier
-                .heightIn(min = 48.dp)
+                .heightIn(min = SearchBarDefaults.InputFieldHeight)
                 .clip(CircleShape)
                 .background(colors.surfaceContainerHighest)
                 .handPointer()

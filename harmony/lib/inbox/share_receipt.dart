@@ -22,6 +22,7 @@ import '../data/openin/open_in_coordinator.dart';
 import '../shell/bar_suppression.dart';
 import '../shell/shell_state.dart';
 import '../ui/component/media_artwork.dart';
+import '../ui/component/surface_container_sheet.dart';
 import 'inbox_strings.dart';
 import 'inbox_text_list_page.dart';
 import 'inbox_texts.dart';
@@ -44,11 +45,8 @@ Future<void> showShareFilesToInboxSheet(
 }
 
 Future<void> _show(BuildContext context, ValueListenable<ShareToInboxState> state, {String? text}) =>
-    showModalBottomSheet<void>(
+    showSurfaceContainerSheet<void>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
       builder: (sheet) => ChromeBarSuppression(
         child: SafeArea(
           child: ShareReceipt(state: state, text: text, onDone: () => Navigator.of(sheet).maybePop()),

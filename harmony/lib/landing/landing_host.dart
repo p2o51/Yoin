@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
+import '../launch/launch_splash.dart';
 import '../shareelsewhere/friends_apps.dart';
 import 'landing_models.dart';
 import 'landing_screen.dart';
@@ -33,7 +34,7 @@ void openWelcomeGuide(BuildContext context, WidgetRef ref) {
 /// removes itself after the hand-off into Home.
 ///
 /// Until the first-run check is made, the window shows only the page colour
-/// (Android holds the splash), so an existing user never sees the landing
+/// (Android holds the splash, and so does LaunchSplash on a cold start), so an existing user never sees the landing
 /// flash and a new one never sees the shell. While a first-run landing shows,
 /// the shell stays offstage and still (nothing in it is reachable, and
 /// painting it under an opaque landing is wasted work) until the landing
@@ -70,6 +71,7 @@ class _LandingHostState extends ConsumerState<LandingHost> {
   void initState() {
     super.initState();
     _handledRerun = ref.read(landingRerunProvider);
+    LaunchSplash.onLandingUndecided();
     _timeout = Timer(widget.decisionTimeout, () {
       if (!mounted || _phase != _Phase.deciding) return;
       setState(() {
@@ -122,16 +124,20 @@ class _LandingHostState extends ConsumerState<LandingHost> {
     _timeout?.cancel();
     setState(() {
       if (show) {
+        // Late, it fades in over the shell; not under the launch splash, where nobody has seen the shell.
+        final late = _timedOut && !LaunchSplash.covers;
+        LaunchSplash.onCovered();
         _phase = _Phase.showing;
-        _fadeIn = _timedOut;
+        _fadeIn = late;
         _session = LandingSession(LandingMode.firstRun, ++_serial);
         // Nothing in the shell is reachable meanwhile.
-        _holdShell = !_timedOut;
+        _holdShell = !late;
       } else {
         _phase = _Phase.hidden;
         _holdShell = false;
       }
     });
+    LaunchSplash.onLandingDecided();
   }
 
   void _rerun() {

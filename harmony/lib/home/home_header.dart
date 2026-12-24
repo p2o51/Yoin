@@ -190,8 +190,14 @@ class HomeHeader extends ConsumerWidget {
         ),
       ),
     );
-    if (title == null) return header;
-    return HomeMemoryBubble(rowTop: rowTop, trailingReserve: HomeHeaderMetrics.avatarGap + HomeHeaderMetrics.touchBox, child: header);
+    // Around the row from the first frame, account or not: put in later, it would start the row over and cut the
+    // cold start's intro off.
+    return HomeMemoryBubble(
+      present: title != null,
+      rowTop: rowTop,
+      trailingReserve: HomeHeaderMetrics.avatarGap + HomeHeaderMetrics.touchBox,
+      child: header,
+    );
   }
 }
 

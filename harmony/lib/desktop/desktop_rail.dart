@@ -4,11 +4,16 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../data/activity/activity.dart';
 import '../data/model/model.dart';
+import '../data/search/search_match.dart';
+import '../data/search/search_row_match.dart';
 import '../home/home_ui_state.dart';
+import '../settings/settings_components.dart' show SpringReveal;
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/cover_art.dart';
 import '../ui/component/desktop_context_menu.dart' show ContextMenuOrigin;
+import '../ui/component/song_list_item.dart' show HorizontalSpringReveal, SpringColorBuilder;
+import '../ui/component/spring_placement.dart';
 import 'desktop_strings.dart';
 import 'desktop_title_row.dart';
 
@@ -91,7 +96,7 @@ enum DesktopPanelFilter { all, playlists, albums, artists }
 /// [filter] and the panel's own [query] (title or artist; not the global search). Pure.
 List<DesktopRailItem> desktopPanelItems(List<DesktopRailItem> items, DesktopPanelFilter filter, String query) {
   final seen = <MediaId>{};
-  final q = query.trim().toLowerCase();
+  final typed = SearchQuery(query);
   return [
     for (final item in items)
       if (seen.add(item.key) &&
@@ -101,7 +106,7 @@ List<DesktopRailItem> desktopPanelItems(List<DesktopRailItem> items, DesktopPane
             DesktopPanelFilter.albums => item.kind == DesktopRailKind.album,
             DesktopPanelFilter.artists => item.kind == DesktopRailKind.artist,
           } &&
-          (q.isEmpty || item.title.toLowerCase().contains(q) || item.subtitle.toLowerCase().contains(q)))
+          (typed.isBlank || typed.holds([item.title, item.subtitle])))
         item,
   ];
 }
@@ -171,24 +176,32 @@ class DesktopRail extends StatelessWidget {
     return Stack(
       key: const ValueKey('desktop-rail'),
       children: [
-        ListView.builder(
-          padding: const EdgeInsets.only(
-            top: DesktopShellTokens.libraryHeadTop,
-            bottom: DesktopShellTokens.railHandleRoom,
+        // What was just opened or played springs to its place among the covers.
+        SpringPlacement(
+          orderKey: items.map((i) => i.key).join('\n'),
+          child: ListView.builder(
+            padding: const EdgeInsets.only(
+              top: DesktopShellTokens.libraryHeadTop,
+              bottom: DesktopShellTokens.railHandleRoom,
+            ),
+            itemCount: items.length,
+            findChildIndexCallback: (key) => _indexOf(items, (key as ValueKey).value),
+            itemBuilder: (context, i) {
+              final item = items[i];
+              return SpringPlaced(
+                key: ValueKey(item.key),
+                fadeIn: true,
+                child: _RailCover(
+                  item: item,
+                  open: item.key == openKey,
+                  playing: item.key == playingKey,
+                  expanded: false,
+                  onTap: () => onOpen(item),
+                  onMenu: onMenu == null ? null : (at) => onMenu!(item, at),
+                ),
+              );
+            },
           ),
-          itemCount: items.length,
-          itemBuilder: (context, i) {
-            final item = items[i];
-            return _RailCover(
-              key: ValueKey(item.key),
-              item: item,
-              open: item.key == openKey,
-              playing: item.key == playingKey,
-              expanded: false,
-              onTap: () => onOpen(item),
-              onMenu: onMenu == null ? null : (at) => onMenu!(item, at),
-            );
-          },
         ),
         // The pull handle at the foot (the prototype's .rl-h): the panel opens.
         PositionedDirectional(
@@ -273,6 +286,8 @@ class _DesktopLibraryPanelState extends State<DesktopLibraryPanel> {
       });
     } else {
       _query.clear();
+      // The field is still there while it folds away.
+      _field.unfocus();
     }
   }
 
@@ -338,20 +353,26 @@ class _DesktopLibraryPanelState extends State<DesktopLibraryPanel> {
             ],
           ),
         ),
-        if (_searching)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(
-              start: DesktopShellTokens.librarySearchInset,
-              end: DesktopShellTokens.librarySearchInset,
-              top: DesktopShellTokens.gap,
-            ),
-            child: _PanelSearchField(
-              controller: _query,
-              focusNode: _field,
-              hint: strings.librarySearch,
-              onEscape: _closeSearch,
+        // The field unfolds under the header, the chips and rows moving down with it.
+        IgnorePointer(
+          ignoring: !_searching,
+          child: SpringReveal(
+            visible: _searching,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(
+                start: DesktopShellTokens.librarySearchInset,
+                end: DesktopShellTokens.librarySearchInset,
+                top: DesktopShellTokens.gap,
+              ),
+              child: _PanelSearchField(
+                controller: _query,
+                focusNode: _field,
+                hint: strings.librarySearch,
+                onEscape: _closeSearch,
+              ),
             ),
           ),
+        ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsetsDirectional.only(
@@ -384,32 +405,40 @@ class _DesktopLibraryPanelState extends State<DesktopLibraryPanel> {
               ? Padding(
                   padding: const EdgeInsets.all(DesktopShellTokens.libraryEmptyPadding),
                   child: Text(
-                    strings.libraryEmpty,
+                    _query.text.trim().isEmpty ? strings.libraryEmpty : strings.libraryNoMatch,
                     style: theme.textTheme.bodyMedium!.copyWith(color: colors.onSurfaceVariant),
                   ),
                 )
               : LayoutBuilder(
                   builder: (context, constraints) {
                     final wide = constraints.maxWidth >= DesktopShellTokens.libraryKindMinWidth;
-                    return ListView.builder(
-                      padding: const EdgeInsets.only(
-                        top: DesktopShellTokens.libraryChipsBottom,
-                        bottom: DesktopShellTokens.railBottomPadding,
+                    return SpringPlacement(
+                      orderKey: rows.map((i) => i.key).join('\n'),
+                      child: ListView.builder(
+                        padding: const EdgeInsets.only(
+                          top: DesktopShellTokens.libraryChipsBottom,
+                          bottom: DesktopShellTokens.railBottomPadding,
+                        ),
+                        itemCount: rows.length,
+                        findChildIndexCallback: (key) => _indexOf(rows, (key as ValueKey).value),
+                        itemBuilder: (context, i) {
+                          final item = rows[i];
+                          return SpringPlaced(
+                            key: ValueKey(item.key),
+                            fadeIn: true,
+                            child: _RailCover(
+                              key: ValueKey(('desktop-library-row', item.key)),
+                              item: item,
+                              open: item.key == widget.openKey,
+                              playing: item.key == widget.playingKey,
+                              expanded: true,
+                              kind: wide ? _kindLabel(strings, item.kind) : null,
+                              onTap: () => widget.onOpen(item),
+                              onMenu: widget.onMenu == null ? null : (at) => widget.onMenu!(item, at),
+                            ),
+                          );
+                        },
                       ),
-                      itemCount: rows.length,
-                      itemBuilder: (context, i) {
-                        final item = rows[i];
-                        return _RailCover(
-                          key: ValueKey(('desktop-library-row', item.key)),
-                          item: item,
-                          open: item.key == widget.openKey,
-                          playing: item.key == widget.playingKey,
-                          expanded: true,
-                          kind: wide ? _kindLabel(strings, item.kind) : null,
-                          onTap: () => widget.onOpen(item),
-                          onMenu: widget.onMenu == null ? null : (at) => widget.onMenu!(item, at),
-                        );
-                      },
                     );
                   },
                 ),
@@ -417,6 +446,12 @@ class _DesktopLibraryPanelState extends State<DesktopLibraryPanel> {
       ],
     );
   }
+}
+
+/// A row's place now, so it keeps its state when the order changes.
+int? _indexOf(List<DesktopRailItem> items, Object? key) {
+  final i = items.indexWhere((item) => item.key == key);
+  return i < 0 ? null : i;
 }
 
 String _kindLabel(DesktopStrings strings, DesktopRailKind kind) => switch (kind) {
@@ -485,31 +520,45 @@ class _PanelChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final ink = selected ? colors.onSecondaryContainer : colors.onSurfaceVariant;
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final check = Padding(
+      padding: const EdgeInsetsDirectional.only(end: DesktopShellTokens.libraryChipCheckGap),
+      child: Icon(YoinSymbols.check, size: DesktopShellTokens.libraryChipCheck, color: colors.onSecondaryContainer),
+    );
+    // Without the check, the rest of the wider start padding.
+    const plain = SizedBox(width: DesktopShellTokens.libraryChipPadding - DesktopShellTokens.libraryChipCheckPadding);
     return Semantics(
       selected: selected,
       button: true,
-      child: Material(
-        color: selected ? colors.secondaryContainer : Colors.transparent,
-        shape: StadiumBorder(side: selected ? BorderSide.none : BorderSide(color: colors.outlineVariant)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            height: DesktopShellTokens.libraryChipHeight,
-            padding: EdgeInsetsDirectional.only(
-              start: selected ? DesktopShellTokens.libraryChipCheckPadding : DesktopShellTokens.libraryChipPadding,
-              end: DesktopShellTokens.libraryChipPadding,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (selected) ...[
-                  Icon(YoinSymbols.check, size: DesktopShellTokens.libraryChipCheck, color: ink),
-                  const SizedBox(width: DesktopShellTokens.libraryChipCheckGap),
+      child: SpringColorBuilder(
+        color: selected ? colors.secondaryContainer : colors.secondaryContainer.withValues(alpha: 0),
+        builder: (fill) => Material(
+          color: fill,
+          shape: StadiumBorder(side: BorderSide(color: Color.lerp(colors.outlineVariant, fill, fill.a)!)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Container(
+              height: DesktopShellTokens.libraryChipHeight,
+              padding: const EdgeInsetsDirectional.only(
+                start: DesktopShellTokens.libraryChipCheckPadding,
+                end: DesktopShellTokens.libraryChipPadding,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (reduce) ...[if (selected) check else plain] else ...[
+                    HorizontalSpringReveal(visible: !selected, child: plain),
+                    HorizontalSpringReveal(visible: selected, child: check),
+                  ],
+                  Text(
+                    label,
+                    style: theme.textTheme.labelLarge!.copyWith(
+                      color: Color.lerp(colors.onSurfaceVariant, colors.onSecondaryContainer, fill.a),
+                    ),
+                  ),
                 ],
-                Text(label, style: theme.textTheme.labelLarge!.copyWith(color: ink)),
-              ],
+              ),
             ),
           ),
         ),
@@ -679,13 +728,17 @@ class _RailCoverState extends State<_RailCover> with TickerProviderStateMixin {
                   ),
                   child: Row(
                     children: [
-                      Tooltip(
-                        message: item.title,
-                        preferBelow: false,
-                        child: AnimatedBuilder(
-                          animation: _lift.animation,
-                          builder: (context, child) => Transform.scale(scale: _lift.value, child: child),
-                          child: cover,
+                      // Beside the cover, never over its neighbour; an open rail has the name written already.
+                      TooltipVisibility(
+                        visible: !widget.expanded,
+                        child: Tooltip(
+                          message: item.title,
+                          positionDelegate: _besideCover,
+                          child: AnimatedBuilder(
+                            animation: _lift.animation,
+                            builder: (context, child) => Transform.scale(scale: _lift.value, child: child),
+                            child: cover,
+                          ),
                         ),
                       ),
                       if (widget.expanded) ...[
@@ -730,4 +783,16 @@ class _RailCoverState extends State<_RailCover> with TickerProviderStateMixin {
       ),
     );
   }
+}
+
+/// A cover's name to the right of it, at its middle (to the left where the right has no room).
+Offset _besideCover(TooltipPositionContext context) {
+  const gap = 8.0;
+  final reach = context.targetSize.width / 2 + gap;
+  final right = context.target.dx + reach;
+  final fits = right + context.tooltipSize.width <= context.overlaySize.width;
+  final x = fits ? right : context.target.dx - reach - context.tooltipSize.width;
+  final y = context.target.dy - context.tooltipSize.height / 2;
+  final lowest = context.overlaySize.height - context.tooltipSize.height;
+  return Offset(x < 0 ? 0 : x, y.clamp(0.0, lowest < 0 ? 0.0 : lowest));
 }

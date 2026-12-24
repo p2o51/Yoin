@@ -1,11 +1,17 @@
+import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
+
 import 'package:flutter/material.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../theme/motion.dart';
+import '../ui/component/translate_symbol.dart';
 import 'focus_idle.dart';
 import 'lyrics_selection.dart';
 import 'now_playing_chrome.dart';
 import 'nowplaying_strings.dart';
+import 'sing_key.dart';
+import 'sing_scope.dart';
 
 /// The lyric tools' geometry (LyricsActionBar.kt, NowPlayingScreen.kt; not in
 /// tokens.dart yet — the Kotlin side has them as private vals).
@@ -40,7 +46,7 @@ abstract final class LyricToolsMetrics {
 
 /// Whether the lyric tools may step away (lyricToolsIdleEligible): playing
 /// synced lyrics that follow the playhead, on the Lyrics page, with the tools
-/// on screen — and not while lines are being picked.
+/// on screen — and not while lines are being picked, nor with Sing on ([singEnabled]: its level is one of the tools).
 ///
 /// Never while a screen reader runs ([screenReader], MediaQuery.accessibleNavigation): it explores by
 /// touch and sends the app no taps, so nothing would bring the tools back (Android PR #334).
@@ -51,6 +57,7 @@ bool lyricToolsIdleEligible({
   required bool lyricsPageSelected,
   required bool toolsOnScreen,
   required bool selectingLines,
+  bool singEnabled = false,
   bool screenReader = false,
 }) =>
     isPlaying &&
@@ -59,6 +66,7 @@ bool lyricToolsIdleEligible({
     lyricsPageSelected &&
     toolsOnScreen &&
     !selectingLines &&
+    !singEnabled &&
     !screenReader;
 
 /// Each key's width with its press (0 at rest, 1 held, overshoot allowed):
@@ -96,6 +104,7 @@ final class LyricToolsActions {
     required this.onSearch,
     required this.onEdit,
     this.translating = false,
+    this.showTranslation = false,
     this.onTranslate = _noop,
     required this.onCopy,
     required this.onShare,
@@ -123,6 +132,9 @@ final class LyricToolsActions {
 
   /// A translation is being looked up: the Translate key stays lit (taps wait).
   final bool translating;
+
+  /// The translation shows under the lines (the desktop's Translate key is selected then).
+  final bool showTranslation;
 
   /// Search, with the key's global rect: the search surface grows out of it.
   final void Function(Rect? from) onSearch;
@@ -183,7 +195,8 @@ class LyricToolsController extends ChangeNotifier {
         value.hasLyrics != _actions.hasLyrics ||
         value.hasSyncedLyrics != _actions.hasSyncedLyrics ||
         value.busy != _actions.busy ||
-        value.translating != _actions.translating;
+        value.translating != _actions.translating ||
+        value.showTranslation != _actions.showTranslation;
     _actions = value;
     if (changed) notifyListeners();
   }
@@ -404,8 +417,9 @@ class _LyricToolsBarState extends State<LyricToolsBar> with TickerProviderStateM
 /// ✓ Select, Select at the row's right end; no Share key (lyrics share from select mode). The row fits
 /// its width by NowPlayingChrome: the gaps give first (to 4), then the keys (never under 44); where even
 /// that can't hold them, Back to the current line hides, then Translate — Search and Select always stay
-/// (lyricsVisibleKeys / lyricsKeyFit). HarmonyOS has no Sing, so no Sing key leads the row. Translate
-/// stays lit while its translation runs and ignores taps until it ends.
+/// (lyricsVisibleKeys / lyricsKeyFit). Where the song can be sung ([SingScope]) the Sing key leads the row, and
+/// opens into the vocal level while Sing is on; elsewhere there is no trace of it. Translate
+/// stays lit while its translation runs (文 and A change places meanwhile) and ignores taps until it ends.
 class LyricsActionBar extends StatelessWidget {
   const LyricsActionBar({
     super.key,
@@ -437,6 +451,7 @@ class LyricsActionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final strings = NowPlayingStrings.of(context);
+    final sing = SingScope.maybeOf(context)?.ui;
     LyricsKey key(LyricsTool tool) => switch (tool) {
       LyricsTool.search => LyricsKey(
         key: const ValueKey('lyrics-tool-search'),
@@ -449,6 +464,7 @@ class LyricsActionBar extends StatelessWidget {
       LyricsTool.translate => LyricsKey(
         key: const ValueKey('lyrics-tool-translate'),
         icon: YoinSymbols.translate,
+        symbol: (color, size) => TranslateSymbol(translating: translating, color: color, size: size),
         label: strings.cdTranslateLyrics,
         enabled: (!busy || translating) && canTranslate,
         onTap: () {
@@ -472,8 +488,49 @@ class LyricsActionBar extends StatelessWidget {
     };
     return LayoutBuilder(
       builder: (context, constraints) {
-        final shown = NowPlayingChrome.lyricsVisibleKeys(constraints.maxWidth, iconSize, singSupported: false);
-        return LyricsKeyRow(size: iconSize, keys: [for (final tool in shown) key(tool)]);
+        final shown = NowPlayingChrome.lyricsVisibleKeys(constraints.maxWidth, iconSize, singSupported: sing != null);
+        final keys = [for (final tool in shown) key(tool)];
+        return sing == null
+            ? LyricsKeyRow(size: iconSize, keys: keys)
+            : _withSing(sing, keys, constraints.maxWidth);
+      },
+    );
+  }
+
+  /// The Sing key and the keys after it. As it opens they give it their gaps, then their width, on its spring.
+  Widget _withSing(SingUi sing, List<LyricsKey> keys, double maxWidth) {
+    LyricsKeyFit fitted({required bool open}) => NowPlayingChrome.lyricsKeyFit(
+      maxWidth,
+      iconSize,
+      keyCount: keys.length,
+      singSupported: true,
+      singExpanded: open,
+    );
+    final closed = fitted(open: false), opened = fitted(open: true);
+    return SingOpening(
+      on: sing.on,
+      builder: (context, open) {
+        final t = open.clamp(0.0, 1.0);
+        final fit = LyricsKeyFit(
+          keyWidth: lerpDouble(closed.keyWidth, opened.keyWidth, t)!,
+          gap: lerpDouble(closed.gap, opened.gap, t)!,
+          capsuleMax: opened.capsuleMax,
+        );
+        final room = maxWidth - (fit.keyWidth + fit.gap) * keys.length;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SingKey(
+              ui: sing,
+              open: open,
+              width: math.min(lerpDouble(iconSize, opened.capsuleMax, open)!, math.max(iconSize, room)),
+              size: iconSize,
+              corner: LyricToolsMetrics.cornerShare,
+            ),
+            SizedBox(width: fit.gap),
+            LyricsKeyRow(size: iconSize, keys: keys, fit: fit),
+          ],
+        );
       },
     );
   }
@@ -545,6 +602,7 @@ class LyricsKey {
   const LyricsKey({
     required this.key,
     required this.icon,
+    this.symbol,
     required this.label,
     required this.enabled,
     required this.onTap,
@@ -554,6 +612,9 @@ class LyricsKey {
 
   final Key key;
   final IconData icon;
+
+  /// Drawn instead of [icon]: a symbol that moves while it works.
+  final Widget Function(Color color, double size)? symbol;
   final String label;
   final bool enabled;
   final VoidCallback onTap;
@@ -571,10 +632,13 @@ class LyricsKey {
 /// row is narrower than its keys the gaps give to 4, then the keys narrow,
 /// never under 44 (NowPlayingChrome.lyricsKeyFit).
 class LyricsKeyRow extends StatefulWidget {
-  const LyricsKeyRow({super.key, required this.keys, this.size = LyricToolsMetrics.keySize});
+  const LyricsKeyRow({super.key, required this.keys, this.size = LyricToolsMetrics.keySize, this.fit});
 
   final List<LyricsKey> keys;
   final double size;
+
+  /// The keys' widths and gap where the row shares its width with Sing; null: this row fits its own.
+  final LyricsKeyFit? fit;
 
   @override
   State<LyricsKeyRow> createState() => _LyricsKeyRowState();
@@ -611,6 +675,7 @@ class _LyricsKeyRowState extends State<LyricsKeyRow> with TickerProviderStateMix
   Widget build(BuildContext context) {
     final keys = widget.keys;
     final springs = [for (var i = 0; i < keys.length; i++) _pressAt(i)];
+    if (widget.fit case final fit?) return _row(keys, springs, fit, _total(keys, fit));
     return LayoutBuilder(
       builder: (context, constraints) {
         final fit = NowPlayingChrome.lyricsKeyFit(
@@ -620,15 +685,17 @@ class _LyricsKeyRowState extends State<LyricsKeyRow> with TickerProviderStateMix
           singSupported: false,
           singExpanded: false,
         );
-        final total = fit.keyWidth * keys.length + fit.gap * (keys.length - 1).clamp(0, 99);
         return Align(
           alignment: AlignmentDirectional.centerStart,
           widthFactor: 1,
-          child: _row(keys, springs, fit, total),
+          child: _row(keys, springs, fit, _total(keys, fit)),
         );
       },
     );
   }
+
+  static double _total(List<LyricsKey> keys, LyricsKeyFit fit) =>
+      fit.keyWidth * keys.length + fit.gap * (keys.length - 1).clamp(0, 99);
 
   Widget _row(List<LyricsKey> keys, List<SpringValue> springs, LyricsKeyFit fit, double total) => SizedBox(
     height: widget.size,
@@ -699,7 +766,7 @@ class _LyricsKeyButton extends StatelessWidget {
                       spec.onTap();
                     }
                   },
-            child: Center(child: Icon(spec.icon, color: content, size: 24)),
+            child: Center(child: spec.symbol?.call(content, 24) ?? Icon(spec.icon, color: content, size: 24)),
           ),
         ),
       ),

@@ -304,8 +304,9 @@ void main() {
 
     session.searchService(_qq, '夜に駆ける YOASOBI THE BOOK');
     await _settle();
-    expect(_result(session, _qq), isA<ServiceLoading>());
-    expect(_result(session, _apple), isA<ServiceFound>());
+    expect(session.value.repickOf(_qq), isA<ServiceLoading>());
+    expect(session.value.shown(_qq)?.title, '夜に駆ける (伴奏)', reason: 'the card is as it was');
+    expect(_result(session, _qq), isA<ServiceFound>());
     expect(searcher.calls.last.$2, '夜に駆ける YOASOBI THE BOOK');
     expect(session.value.queryFor(_qq), '夜に駆ける YOASOBI THE BOOK');
     expect(session.value.queryEdited, isFalse);
@@ -313,8 +314,36 @@ void main() {
     final better = _candidate(_qq, url: 'https://y.qq.com/n/ryqq/songDetail/better');
     searcher.answer(_qq, [better]);
     await _settle();
+    expect(session.value.shown(_qq)?.title, '夜に駆ける (伴奏)', reason: 'found, not picked: closing leaves the card alone');
     session.pick(_qq, better);
     expect(session.value.shown(_qq)?.url, better.url);
+    expect((_result(session, _qq) as ServiceFound).candidates.single.url, better.url);
+  });
+
+  test('should_retryTheSheetsOwnSearch_andFillAnEmptyCardOnPick', () async {
+    final searcher = _FakeSearcher({_qq});
+    final session = _session(_spotifySubject, [_qq], searcher, null)..start();
+    await _settle();
+    searcher.answer(_qq, const []);
+    await _settle();
+    expect(_result(session, _qq), isA<ServiceEmpty>());
+
+    session.searchService(_qq, 'other words');
+    await _settle();
+    searcher.fail(_qq, const ShareHttpException('offline'));
+    await _settle();
+    expect(session.value.repickOf(_qq), isA<ServiceFailed>());
+    expect(_result(session, _qq), isA<ServiceEmpty>(), reason: 'the card says nothing new');
+
+    session.retryRepick(_qq);
+    await _settle();
+    expect(searcher.calls.last.$2, 'other words');
+    final found = _candidate(_qq);
+    searcher.answer(_qq, [found]);
+    await _settle();
+    session.pick(_qq, found);
+    expect(_result(session, _qq), isA<ServiceFound>());
+    expect(session.value.shown(_qq)?.url, found.url);
   });
 
   test('should_keepTheServiceOrder_whateverAnswersFirst', () async {

@@ -64,6 +64,14 @@ class _NoteLineState extends State<NoteLine> with TickerProviderStateMixin {
   late final SpringValue _alpha = SpringValue(vsync: this, initial: _targetAlpha, spring: YoinSprings.defaultEffects);
   late final SpringValue _scale = SpringValue(vsync: this, initial: _targetScale, spring: YoinSprings.defaultSpatial);
 
+  /// The date under the note comes and goes with the page's order: its room at once, its ink on the spring.
+  late final SpringValue _metaAlpha = SpringValue(
+    vsync: this,
+    initial: widget.meta == null ? 0 : 1,
+    spring: YoinSprings.defaultEffects,
+  );
+  String? _lastMeta;
+
   bool get _glance => widget.emphasis == NoteLineEmphasis.glance;
 
   double get _targetAlpha =>
@@ -78,6 +86,8 @@ class _NoteLineState extends State<NoteLine> with TickerProviderStateMixin {
     _on.animateTo(widget.active ? 1 : 0);
     _alpha.animateTo(_targetAlpha);
     _scale.animateTo(_targetScale);
+    _lastMeta = widget.meta ?? oldWidget.meta ?? _lastMeta;
+    _metaAlpha.animateTo(widget.meta == null ? 0 : 1);
   }
 
   @override
@@ -85,6 +95,7 @@ class _NoteLineState extends State<NoteLine> with TickerProviderStateMixin {
     _on.dispose();
     _alpha.dispose();
     _scale.dispose();
+    _metaAlpha.dispose();
     super.dispose();
   }
 
@@ -109,7 +120,7 @@ class _NoteLineState extends State<NoteLine> with TickerProviderStateMixin {
     final rest = glance ? colors.onSurfaceVariant : colors.onSurface;
     final lineHeight = (bodyStyle.fontSize ?? 16) * (bodyStyle.height ?? 1.25);
     return AnimatedBuilder(
-      animation: Listenable.merge([_on.animation, _alpha.animation, _scale.animation]),
+      animation: Listenable.merge([_on.animation, _alpha.animation, _scale.animation, _metaAlpha.animation]),
       builder: (context, _) {
         final on = _on.value.clamp(0.0, 1.0);
         final stampColor = Color.lerp(colors.onSurfaceVariant, colors.primary, on)!;
@@ -158,10 +169,18 @@ class _NoteLineState extends State<NoteLine> with TickerProviderStateMixin {
                           interactive: widget.interactive,
                           onToggleChecklist: widget.onToggleChecklist,
                         ),
-                        if (widget.meta != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: _N.metaGap),
-                            child: Text(widget.meta!, style: text.labelSmall!.copyWith(color: colors.onSurfaceVariant)),
+                        if (widget.meta ?? (_metaAlpha.value > 0.001 ? _lastMeta : null) case final meta?)
+                          Align(
+                            alignment: AlignmentDirectional.topStart,
+                            widthFactor: 1,
+                            heightFactor: widget.meta == null ? 0 : 1,
+                            child: Opacity(
+                              opacity: _metaAlpha.value.clamp(0.0, 1.0),
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: _N.metaGap),
+                                child: Text(meta, style: text.labelSmall!.copyWith(color: colors.onSurfaceVariant)),
+                              ),
+                            ),
                           ),
                       ],
                     ),

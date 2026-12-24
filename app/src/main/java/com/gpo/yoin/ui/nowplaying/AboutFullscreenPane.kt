@@ -192,11 +192,12 @@ fun AboutFullscreenPane(
                 Text(
                     text = aiString(R.string.ai_no_key),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = roomInk().quiet,
                 )
                 TextButton(
                     onClick = { context.startActivity(SettingsActivity.intent(context)) },
                     modifier = Modifier.handPointer(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = roomInk().accent),
                 ) { Text(stringResource(R.string.np_about_open_settings)) }
             }
             is AboutUiState.Error -> Column(
@@ -209,9 +210,13 @@ fun AboutFullscreenPane(
                 Text(
                     text = state.message,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = roomInk().quiet,
                 )
-                TextButton(onClick = onRetryCanonical, modifier = Modifier.handPointer()) { Text(stringResource(R.string.np_about_retry)) }
+                TextButton(
+                    onClick = onRetryCanonical,
+                    modifier = Modifier.handPointer(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = roomInk().accent),
+                ) { Text(stringResource(R.string.np_about_retry)) }
             }
         }
     }
@@ -327,7 +332,7 @@ private fun ReadyContent(
                     Text(
                         text = stringResource(R.string.detail_scrap_about_empty),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = roomInk().quiet,
                         modifier = Modifier
                             .padding(horizontal = 4.dp, vertical = 12.dp)
                             .testTag(AboutEmptyTag),

@@ -94,12 +94,12 @@ import com.gpo.yoin.data.transfer.ReviewRow
 import com.gpo.yoin.data.transfer.ReviewStatus
 import com.gpo.yoin.data.transfer.ReviewSummary
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.ExpressiveTextField
 import com.gpo.yoin.ui.component.FloatingActionsBox
 import com.gpo.yoin.ui.component.MorphProgressShape
 import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
+import com.gpo.yoin.ui.component.YoinSearchField
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamFade
@@ -1014,19 +1014,18 @@ private fun RestoreSearchSheet(
                     }
                 }
             }
-            ExpressiveTextField(
-                value = search.query,
-                onValueChange = onQuery,
-                label = stringResource(R.string.playlist_restore_search_hint),
-                placeholder = serviceName,
-                leadingContent = {
-                    Icon(YoinSymbols.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                },
+            YoinSearchField(
+                query = search.query,
+                onQueryChange = onQuery,
+                placeholder = stringResource(R.string.playlist_restore_search_hint),
+                searching = search.loading,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
             )
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
-                    search.loading -> YoinLoadingIndicator(modifier = Modifier.align(Alignment.Center))
+                    search.query.isBlank() -> Unit
+                    // Those the last query found stay until the typed one has its answer, as in Library.
+                    search.loading && search.results.isEmpty() -> YoinLoadingIndicator(modifier = Modifier.align(Alignment.Center))
                     search.failed || search.results.isEmpty() -> Text(
                         text = if (search.failed) {
                             stringResource(R.string.playlist_restore_failed, target.displayName)

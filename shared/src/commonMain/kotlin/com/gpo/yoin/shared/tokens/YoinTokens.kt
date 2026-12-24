@@ -114,6 +114,23 @@ object YoinTokens {
     }
 
     /**
+     * The diagonal line across the play-mode symbol for repeat off, drawn from the top-left with round
+     * caps: Now Playing's play-mode button, the bars' repeat keys (PlaybackControls.kt repeatOffSlash,
+     * desktopApp RepeatOffSlash.kt, iOS RepeatOffSlash.swift, HarmonyOS repeat_off_slash.dart).
+     * Fractions of the symbol's shorter side.
+     */
+    object RepeatOffSlash {
+        /** The line's width: Yoin Symbols' own line, 1.5 on the 24 artboard, so it weighs what the arrows do. */
+        const val STROKE = 0.0625
+
+        /** The gap it cuts in the symbol, in line widths (the line included). */
+        const val HALO = 2.2
+
+        /** From the symbol's corners to the line's ends: the line reaches as far as the repeat arrows do, no further. */
+        const val INSET = 0.18
+    }
+
+    /**
      * Now Playing: the phone column's component sizes and the height budget's
      * slots (NowPlayingBudget.kt, NowPlayingMetrics.kt, NowPlayingScreen.kt;
      * iOS NowPlayingView). `*_NOMINAL` is a slot's resting height, `*_MIN`

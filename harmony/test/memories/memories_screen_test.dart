@@ -21,6 +21,8 @@ class _FixedDeck extends MemoriesViewModel {
   @override
   MemoriesUiState build() => fixed;
 
+  void show(MemoriesUiState next) => state = next;
+
   @override
   Future<void> ensureLoaded({int? focus}) async {}
 }
@@ -67,7 +69,7 @@ MemoryEntry _memory(String id, {String? review}) {
 }
 
 void main() {
-  Future<void> pumpAt(WidgetTester tester, Size size) async {
+  Future<void> pumpAt(WidgetTester tester, Size size, {_FixedDeck? deck}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -79,7 +81,7 @@ void main() {
           keyValueStoreProvider.overrideWithValue(InMemoryStore()),
           playbackEngineProvider.overrideWithValue(FakePlaybackEngine()),
           activeSourceProvider.overrideWith((ref) async => null),
-          memoriesViewModelProvider.overrideWith(() => _FixedDeck(state)),
+          memoriesViewModelProvider.overrideWith(() => deck ?? _FixedDeck(state)),
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -109,6 +111,25 @@ void main() {
       }
     });
   }
+
+  testWidgets('should_fadeTheEmptyLineIn_when_nothingIsKept', (tester) async {
+    final deck = _FixedDeck(const MemoriesLoading());
+    await pumpAt(tester, const Size(1280, 800), deck: deck);
+    deck.show(const MemoriesEmpty());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    final line = find.text('No memories yet');
+    double shown() => tester
+        .widgetList<FadeTransition>(find.ancestor(of: line, matching: find.byType(FadeTransition)))
+        .fold(1.0, (a, f) => a * f.opacity.value);
+    double faded() => tester
+        .widgetList<Opacity>(find.ancestor(of: line, matching: find.byType(Opacity)))
+        .fold(shown(), (a, o) => a * o.opacity);
+    expect(faded(), lessThan(0.6));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(faded(), closeTo(1, 0.01));
+  });
 
   testWidgets('should_pageTheRightColumnWithTheSwipe_when_spread', (tester) async {
     await pumpAt(tester, const Size(1280, 800));

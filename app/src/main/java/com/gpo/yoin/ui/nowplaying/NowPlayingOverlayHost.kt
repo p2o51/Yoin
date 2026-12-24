@@ -669,9 +669,11 @@ fun NowPlayingOverlayHost(
                     singAvailability is com.gpo.yoin.player.sing.SingAvailability.Available ||
                         singMode !is com.gpo.yoin.player.sing.SingMode.Off
                     )
-                val singUi = remember(singMode, singVocalLevel, singSupported, singFailureTick, pageAtRest) {
+                // Sing belongs to the song it was turned on for: never shown over a Spotify / Apple Music one.
+                val shownSingMode = singModeFor(singProvider, singMode)
+                val singUi = remember(shownSingMode, singVocalLevel, singSupported, singFailureTick, pageAtRest) {
                     NowPlayingSingUi(
-                        mode = singMode,
+                        mode = shownSingMode,
                         vocalLevel = singVocalLevel,
                         isSupported = singSupported,
                         failureTick = singFailureTick,

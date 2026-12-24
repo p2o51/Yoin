@@ -211,14 +211,14 @@ internal fun LockedNotePane(modifier: Modifier = Modifier) {
             Icon(
                 YoinSymbols.Lock,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                tint = roomInk().let { it.quiet.copy(alpha = it.labelAlpha(0.6f)) },
                 modifier = Modifier.size(28.dp),
             )
             Spacer(Modifier.size(12.dp))
             Text(
                 stringResource(R.string.np_temp_locked),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = roomInk().quiet,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.widthIn(max = 280.dp),
             )

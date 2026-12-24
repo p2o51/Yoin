@@ -8,6 +8,7 @@ import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/adaptive/yoin_window_info.dart';
 import 'flight.dart';
+import 'focus_ink/pull_back.dart';
 import 'now_playing_presentation.dart';
 
 /// The stage: Compact (rest), Expanded (the lyrics / note page), Immersive
@@ -81,6 +82,7 @@ class NowPlayingOverlayController extends ChangeNotifier {
     open.animation.addStatusListener(_onSettle);
     flight.animation.addStatusListener(_onSettle);
     fade.animation.addStatusListener(_onSettle);
+    open.animation.addListener(_onDeparture);
   }
 
   /// 0 = closed, 1 = fully up.
@@ -276,8 +278,28 @@ class NowPlayingOverlayController extends ChangeNotifier {
   /// While mounted but not fully settled, clip to the screen corners.
   bool get isMoving => open.isAnimating || dragDy.value > 0.5 || dragDx.value > 0.5;
 
-  /// Drag fraction, rotating the chevron 180°.
-  double get dismissFraction => (dragDy.value / nowPlayingDismissDistance).clamp(0.0, 1.0);
+  /// Drag fraction, rotating the chevron 180°. A pull out of Focus moves the whole picture and gives none of it up.
+  double get dismissFraction =>
+      _pullsFocus ? 0 : (dragDy.value / nowPlayingDismissDistance).clamp(0.0, 1.0);
+
+  /// The pull under way (or let go) took hold of the player in Focus (Android FocusPullDown.kt): the whole of it
+  /// follows by [focusPullTravel], and let go far enough it leaves as it is, with no cover flying to the bar.
+  bool _pullsFocus = false;
+
+  /// Where [open] stood when Focus was let go to leave, until it has left.
+  double? _departedFrom;
+
+  /// Focus is being pulled down, or leaves after that: nothing of it fades or changes hands on the way.
+  bool get focusLeavesWhole => _pullsFocus || _departedFrom != null;
+
+  /// How far down the finger has the player.
+  double get _pulled => _pullsFocus ? focusPullTravel(dragDy.value, _height) : dragDy.value;
+
+  /// The dark behind the full-window player: with its alpha, or as far as Focus still stands in the window.
+  double get scrim {
+    final from = _departedFrom;
+    return from == null ? fade.value.clamp(0.0, 1.0) : (open.value / from).clamp(0.0, 1.0);
+  }
 
   /// The bar may be composed (it isn't while the player is fully up). It
   /// stays composed, invisible, until the shared flight has landed: the pill
@@ -315,7 +337,7 @@ class NowPlayingOverlayController extends ChangeNotifier {
   /// slides in from the end).
   double get offsetY {
     if (_shown.panelFamily) return 0;
-    return _reduceMotion ? dragDy.value : (1 - open.value) * _height + dragDy.value;
+    return _reduceMotion ? _pulled : (1 - open.value) * _height + _pulled;
   }
 
   /// The panel family's container width this frame.
@@ -355,7 +377,8 @@ class NowPlayingOverlayController extends ChangeNotifier {
       open.animateTo(1, YoinSprings.defaultSpatial);
       // A re-open during the exit takes the pose back on the drag-reset spring.
       dragDy.animateTo(0, YoinSprings.standardDefaultSpatial);
-      _startFlight(toPlayer: true);
+      // (caught on its way out whole, Focus comes back whole)
+      if (_departedFrom == null) _startFlight(toPlayer: true);
     }
     fade.animateTo(1, YoinSprings.defaultEffects);
     bar.animateTo(1, YoinSprings.standardDefaultSpatial);
@@ -421,7 +444,9 @@ class NowPlayingOverlayController extends ChangeNotifier {
       open.snapTo(0);
     } else {
       // Fold the drag into the slide: the same pose, one value from now on.
-      final folded = (open.value - dragDy.value / _height).clamp(0.0, 1.0);
+      final folded = (open.value - _pulled / _height).clamp(0.0, 1.0);
+      _pullsFocus = false;
+      _departedFrom = null;
       dragDy.snapTo(0);
       open.snapTo(folded);
       open.animateTo(0, YoinSprings.standardDefaultSpatial, velocity: -velocity / _height);
@@ -430,6 +455,33 @@ class NowPlayingOverlayController extends ChangeNotifier {
     fade.animateTo(0, YoinSprings.defaultEffects);
     bar.animateTo(0, YoinSprings.standardDefaultSpatial);
     notifyListeners();
+  }
+
+  /// Focus, pulled down and let go: the whole live picture goes on down from where the finger left it, as fast as it
+  /// was; the ordinary player never shows in between. It aims a little past the edge, so it ends there and not in the
+  /// spring's last, unseen stretch ([_onDeparture]).
+  void _departFocus(double velocity) {
+    _expanded = false;
+    final from = (open.value - _pulled / _height).clamp(0.0, 1.0);
+    _departedFrom = math.max(from, 0.01);
+    _pullsFocus = false;
+    // (what ends here must not be taken for the end of the way out)
+    open.snapTo(from);
+    dragDy.snapTo(0);
+    open.animateTo(
+      1 - focusPullDepartureEnd,
+      YoinSprings.of(MotionTokens.standardSlowSpatial),
+      velocity: -focusPullDepartureSpeed(velocity, _height),
+    );
+    bar.animateTo(0, YoinSprings.standardDefaultSpatial);
+    notifyListeners();
+  }
+
+  void _onDeparture() {
+    if (_departedFrom == null || _expanded || open.value > 0 || !open.isAnimating) return;
+    open.snapTo(0);
+    fade.snapTo(0);
+    _onSettle(AnimationStatus.completed);
   }
 
   /// The panel family leaves toward the end from where the drag left it;
@@ -557,6 +609,7 @@ class NowPlayingOverlayController extends ChangeNotifier {
 
   void dragUpdate(double delta) {
     if (!canDrag) return;
+    if (dragDy.value <= 0) _pullsFocus = _stage == NowPlayingStage.immersive;
     final next = (dragDy.value + delta).clamp(0.0, double.infinity);
     dragDy.snapTo(next);
   }
@@ -564,7 +617,8 @@ class NowPlayingOverlayController extends ChangeNotifier {
   void dragEnd(double velocity) {
     if (!canDrag) return;
     if (dragDy.value > nowPlayingDismissDistance || velocity > nowPlayingDismissVelocity) {
-      close(velocity: velocity < 0 ? 0 : velocity);
+      final whole = _pullsFocus && _stage == NowPlayingStage.immersive && !_reduceMotion;
+      whole ? _departFocus(velocity) : close(velocity: velocity < 0 ? 0 : velocity);
     } else {
       dragDy.animateTo(0, YoinSprings.standardDefaultSpatial, velocity: -velocity);
     }
@@ -593,6 +647,8 @@ class NowPlayingOverlayController extends ChangeNotifier {
       _flightActive = false;
       changed = true;
     }
+    // (caught on its way out, Focus is all the way back)
+    if (_expanded && !open.isAnimating) _departedFrom = null;
     // Disposed pose: reset the stage only once the exit has finished.
     if (!_expanded && !open.isAnimating && !fade.isAnimating && open.value <= 0.0005) {
       if (_stage != NowPlayingStage.compact || detail.value != 0 || focus.value != 0) {
@@ -600,6 +656,8 @@ class NowPlayingOverlayController extends ChangeNotifier {
         detail.snapTo(0);
         focus.snapTo(0);
       }
+      _pullsFocus = false;
+      _departedFrom = null;
       // Gone: the next open starts as the panel from frame one.
       _fullscreen = false;
       dragDx.snapTo(0);

@@ -179,6 +179,9 @@ import com.gpo.yoin.ui.component.doodle.EmptyDoodle
 import com.gpo.yoin.ui.component.doodle.EmptyDoodleColumn
 import com.gpo.yoin.ui.component.doodle.EmptyStateDoodle
 import com.gpo.yoin.ui.component.doodle.doodleSize
+import com.gpo.yoin.ui.component.SearchFieldEnd
+import com.gpo.yoin.ui.component.SearchFieldLoaderSize
+import com.gpo.yoin.ui.component.SearchPlaceholder
 import com.gpo.yoin.ui.experience.LayoutMode
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -1232,7 +1235,7 @@ private fun LibraryContentBody(
                 textFieldState = textFieldState,
                 searchBarState = searchBarState,
                 onSearch = { onSearchSubmitted(it) },
-                placeholder = { Text(state.searchScope.placeholder()) },
+                placeholder = { SearchPlaceholder(state.searchScope.placeholder()) },
                 colors = inputColors,
                 leadingIcon = {
                     if (expanded) {
@@ -2133,13 +2136,15 @@ internal fun SearchResultsContent(
         val rows = memoryRows?.takeIf { shownFilter == LibrarySearchFilter.Memories }
             ?: LibrarySearchRows(resultsQuery, results, memories)
         val query = remember(rows.query) { SearchQuery(rows.query) }
-        val page = remember(query, rows, memoryAttachments, profileId, pinnedBest, pinnedRelevantKeys) {
+        val columns = searchTileColumns()
+        val page = remember(query, rows, memoryAttachments, profileId, columns, pinnedBest, pinnedRelevantKeys) {
             buildSearchPage(
                 query = query,
                 results = rows.results,
                 memories = rows.memories,
                 attachments = memoryAttachments,
                 activeProfileId = profileId,
+                columns = columns,
                 pinnedBest = pinnedBest,
                 pinnedRelevantKeys = pinnedRelevantKeys,
             )
@@ -2216,7 +2221,7 @@ internal fun SearchResultsContent(
                     actions = actions,
                     coverArtUrlBuilder = coverArtUrlBuilder,
                     modifier = Modifier.weight(1f),
-                    columns = searchTileColumns(),
+                    columns = columns,
                     bottomReserve = SearchResultsBottomReserve,
                 )
             }

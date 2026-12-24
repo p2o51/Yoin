@@ -124,6 +124,8 @@ final class ShareElsewhereSession {
     func searchService(_ service: OpenInLink.Service, query: String) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard searched.contains(service), !trimmed.isEmpty else { return }
+        // What it shows now is what it goes on sharing, whatever the new words find.
+        if state.picks[service] == nil, let shown = state.shown(service) { state.picks[service] = shown }
         state.serviceQueries[service] = trimmed
         setSlot(service, .loading)
         launch(service, query: trimmed)

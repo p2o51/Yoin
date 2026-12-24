@@ -443,7 +443,7 @@ internal fun AboutParagraphSection(
         Text(
             text = paragraph.label,
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
+            color = roomInk().accent,
         )
         // Written again by the AI: shimmering lines in its place, then the new text draws in.
         AboutReveal(
@@ -461,7 +461,7 @@ internal fun AboutParagraphSection(
                 Text(
                     text = markdownBoldAnnotatedString(paragraph.text),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = roomInk().strong,
                     modifier = Modifier.padding(top = 6.dp),
                 )
                 if (onOpenGenius != null) {
@@ -469,7 +469,7 @@ internal fun AboutParagraphSection(
                     Text(
                         text = stringResource(R.string.np_about_genius),
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = roomInk().accent,
                         modifier = Modifier
                             .padding(top = 8.dp)
                             // A link: no square ripple behind the words (a pointer's wash keeps rounded corners).

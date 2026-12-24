@@ -87,7 +87,7 @@ struct StorageSettingsSection: View {
 
     private var storageSummary: String {
         let cache = bytes.map(Self.format) ?? "0 B"
-        if model.profiles.active?.service == .subsonic, !offline.entries.isEmpty {
+        if offline.hasAny {
             let dl = Self.format(offline.bytes)
             return Tips.showsChinese ? "已下载 \(dl)   缓存 \(cache)" : "\(dl) downloaded   \(cache) cache"
         }
@@ -138,13 +138,15 @@ struct SyncAndBackupsPage: View {
     }
 }
 
-/// Settings › Sync and storage › Storage (Settings IA v4): Playback cache and the active Subsonic account's Downloads.
+/// Settings › Sync and storage › Storage (Settings IA v4): Playback cache and Downloads (with a Subsonic account in
+/// use, or any account's downloads on this device).
 struct StorageSettingsPage: View {
     @Environment(AppModel.self) private var model
     @State private var bytes: Int64?
     @State private var clearing = false
 
-    private var showsDownloads: Bool { model.profiles.active?.service == .subsonic }
+    /// Another account's downloads take space whichever is in use: the row stays while there are any.
+    private var showsDownloads: Bool { model.profiles.active?.service == .subsonic || OfflineDownloads.shared.hasAny }
     private var canClear: Bool { !clearing && (bytes ?? 0) > 0 }
 
     var body: some View {
