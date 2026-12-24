@@ -2,6 +2,18 @@ import 'dart:async';
 
 import '../platform/haptics/haptics_host.dart';
 
+/// [YoinHaptics.pluck] as pulses: Android's click and three softer rings, each 34 ms (46 for the last) after the one
+/// before it has played its 48.
+List<HapticPulse> pluckPulses({required bool opening}) {
+  final strength = opening ? 1.0 : 0.8;
+  return [
+    HapticPulse(atMs: 0, intensity: 0.42 * strength, frequency: 0.6),
+    HapticPulse(atMs: 82, intensity: 0.30 * strength, frequency: 0.3),
+    HapticPulse(atMs: 164, intensity: 0.18 * strength, frequency: 0.3),
+    HapticPulse(atMs: 258, intensity: 0.09 * strength, frequency: 0.3),
+  ];
+}
+
 /// Yoin's named haptics (Android ui/experience/Haptics.kt `YoinHaptics`).
 /// Every control asks for one of these by name; [host] plays it on the
 /// device's vibrator (HarmonyOS presets through `yoin/haptics`, chosen in
@@ -34,6 +46,11 @@ abstract final class YoinHaptics {
   static void confirm() => host.perform(YoinHaptic.confirm);
 
   static void longPress() => host.perform(YoinHaptic.longPress);
+
+  /// Lyric translations shown ([opening]) or hidden: a soft pluck that rings while the lines open down the page
+  /// (performPluck); a light tick where the motor plays no patterns.
+  static void pluck({required bool opening}) =>
+      host.supportsPatterns ? host.playPattern(pluckPulses(opening: opening)) : lightTick();
 
   static void reject() => host.perform(YoinHaptic.reject);
 

@@ -1,6 +1,10 @@
 {
   "color": [
     {
+      "name": "start_window_background",
+      "value": "#FF161022"
+    },
+    {
       "name": "card_surface",
       "value": "#FF1D162B"
     },

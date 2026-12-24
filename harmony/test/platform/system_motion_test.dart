@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/platform/input/yoin_binding.dart';
 import 'package:yoin/platform/motion/system_motion.dart';
 import 'package:yoin/ui/component/system_reduce_motion_scope.dart';
 
@@ -189,10 +190,12 @@ void main() {
 
       await report(const SystemMotionSettings(animationReduce: true));
       expect(seen.last, isTrue);
+      expect(YoinBinding.systemReducesMotion, isTrue, reason: 'the wheel, below every widget, hears it too');
 
       // Turned off while the app runs: full motion again.
       await report(SystemMotionSettings.normal);
       expect(seen.last, isFalse);
+      expect(YoinBinding.systemReducesMotion, isFalse);
 
       // Animations off in Developer options.
       await report(const SystemMotionSettings(animatorDurationScale: 0));

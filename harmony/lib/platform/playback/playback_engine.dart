@@ -230,6 +230,7 @@ sealed class EngineEvent {
         'networkAvailable' => const NetworkAvailableEvent(),
         'playingFormat' => PlayingFormatEvent.fromMap(map),
         'trace' => EngineTraceEvent.fromMap(map),
+        'sing' => SingEvent.fromMap(map),
         'command' => switch (map['name']) {
             'toggleFavorite' => ToggleFavoriteCommand(map['id'] as String?),
             final String name when SessionTransportCommand.names.contains(name) =>
@@ -468,6 +469,97 @@ abstract interface class SystemLyricsMirror {
   /// Updates the system session's synced LRC [lyric] for track [id]; null clears it.
   Future<void> setLyric(String id, String? lyric);
 }
+
+/// A player with an output volume of its own (the desktop bar's slider and mute key), on top of each entry's
+/// [EngineItem.gain]. Kept apart from [PlaybackEngine] so existing test fakes keep working.
+abstract interface class OutputVolume {
+  /// 0 (silent) to 1 (the file as it is); applies at once and to every later entry.
+  Future<void> setOutputVolume(double volume);
+}
+
+/// A player that can turn the vocals of the song it plays down, live (Sing). Kept apart from [PlaybackEngine] as
+/// [OutputVolume] is.
+abstract interface class SingPlayback {
+  /// Whether this device can (HarmonyOS 6.0.2 and an NPU). False: nothing of Sing shows, and the other calls do
+  /// nothing. The first [SingEvent] follows a true.
+  Future<bool> singSupported();
+
+  /// Turns it on, with the vocals at [gain] (0 none, 1 the song as it is), or off. It stays on from song to song until
+  /// it is turned off or fails; [SingEvent]s say how it goes.
+  Future<void> setSing({required bool on, required double gain});
+
+  /// Moves the vocals to [gain]; heard at once while it is on.
+  Future<void> setSingGain(double gain);
+}
+
+enum SingPhase {
+  off,
+
+  /// Turned on, and the song still plays as it is: [SingEvent.progress] says how far it is.
+  preparing,
+  on,
+
+  /// Turned on, but not for this song: [SingEvent.reason] is [SingReason.noSource] or [SingReason.provider]. The next
+  /// song may do.
+  unavailable,
+
+  /// It turned itself off: [SingEvent.reason]. The song plays on.
+  failed,
+}
+
+enum SingReason {
+  /// Nothing is loaded.
+  noSource,
+
+  /// The song's service can't (Apple Music, Spotify).
+  provider,
+
+  /// The song couldn't be opened or decoded.
+  open,
+
+  /// The vocals couldn't be told apart.
+  separation,
+
+  /// It took too long.
+  timeout,
+
+  /// It broke while it played.
+  playback,
+}
+
+/// Sing on the native player ([SingPlayback]), whenever something of it changes.
+final class SingEvent extends EngineEvent {
+  const SingEvent({
+    required this.enabled,
+    required this.phase,
+    this.progress = 0,
+    this.reason,
+    this.gain = 1,
+    this.failures = 0,
+  });
+
+  factory SingEvent.fromMap(Map<Object?, Object?> map) => SingEvent(
+        enabled: map['enabled'] == true,
+        phase: SingPhase.values.asNameMap()[map['state']] ?? SingPhase.off,
+        progress: _double(map['progress']) ?? 0,
+        reason: SingReason.values.asNameMap()[map['reason']],
+        gain: _double(map['gain']) ?? 1,
+        failures: _int(map['failures']) ?? 0,
+      );
+
+  final bool enabled;
+  final SingPhase phase;
+
+  /// 0–1 while [SingPhase.preparing], 1 while on.
+  final double progress;
+  final SingReason? reason;
+  final double gain;
+
+  /// Goes up with every failure, so the same one twice is told twice.
+  final int failures;
+}
+
+double? _double(Object? v) => v is num ? v.toDouble() : null;
 
 int? _int(Object? v) => switch (v) {
       final int i => i,

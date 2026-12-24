@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 /// Compose basicMarquee for one line of text (MarqueeText.kt): when the text
@@ -146,7 +147,12 @@ class _MarqueeState extends State<Marquee> with SingleTickerProviderStateMixin {
         Widget line = SizedBox(
           width: width,
           height: painter.height,
-          child: ClipRect(child: CustomPaint(painter: _MarqueePainter(painter, _offset, lap))),
+          child: ClipRect(
+            child: _LineBaseline(
+              alphabetic: painter.computeDistanceToActualBaseline(TextBaseline.alphabetic),
+              child: CustomPaint(painter: _MarqueePainter(painter, _offset, lap)),
+            ),
+          ),
         );
         if (widget.edgeFade > 0) {
           final stop = (widget.edgeFade / width).clamp(0.0, 0.5);
@@ -166,6 +172,39 @@ class _MarqueeState extends State<Marquee> with SingleTickerProviderStateMixin {
       },
     );
   }
+}
+
+/// Gives the painted line its text's baseline: what shares its row stands on it whether or not the line scrolls.
+class _LineBaseline extends SingleChildRenderObjectWidget {
+  const _LineBaseline({required this.alphabetic, required super.child});
+
+  final double alphabetic;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderLineBaseline(alphabetic);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderLineBaseline renderObject) =>
+      renderObject.alphabetic = alphabetic;
+}
+
+class _RenderLineBaseline extends RenderProxyBox {
+  _RenderLineBaseline(this._alphabetic);
+
+  double _alphabetic;
+  set alphabetic(double value) {
+    if (value == _alphabetic) return;
+    _alphabetic = value;
+    markNeedsLayout();
+  }
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) =>
+      baseline == TextBaseline.alphabetic ? _alphabetic : null;
+
+  @override
+  double? computeDryBaseline(BoxConstraints constraints, TextBaseline baseline) =>
+      computeDistanceToActualBaseline(baseline);
 }
 
 /// A read-only window on one [Marquee]'s scroll: [offset] is how far the

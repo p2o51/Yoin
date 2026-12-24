@@ -60,7 +60,7 @@ class ActivitiesSection extends StatelessWidget {
     );
     // Deep enough for XL; the hero is still found where it always was (the
     // first 6 / 16), so every other preset seats exactly what it did.
-    final pool = entries.take(units ? HomeBentoMetrics.unitsEntries : HomeBentoMetrics.phoneEntries).toList();
+    final pool = entries.take(activityBentoEntries(frame)).toList();
     final heroIndex = selectHeroIndex(pool, window: units ? HomeBentoMetrics.unitsHeroWindow : HomeBentoMetrics.heroWindow);
     final hero = heroIndex < 0 ? null : pool[heroIndex];
     final candidates = [

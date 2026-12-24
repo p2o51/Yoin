@@ -30,6 +30,12 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # The Focus ink (written by tool/convert_focus_shaders.py)
+  shaders:
+    - shaders/focus_pool.frag
+    - shaders/focus_base.frag
+    - shaders/focus_cover.frag
+    - shaders/focus_line.frag
   fonts:
     - family: GoogleSansFlex
       fonts:

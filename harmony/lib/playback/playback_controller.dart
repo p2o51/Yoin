@@ -783,6 +783,8 @@ class PlaybackController extends Notifier<NowPlayingState> {
         _trace.log(detail == null ? 'engine $line' : 'engine $line: ${PlayTrace.maskHosts(detail)}', atMs: atMs);
       case SessionTransportCommand():
         break; // The output router sends these to the remote renderer.
+      case SingEvent():
+        break; // SingController's.
     }
   }
 

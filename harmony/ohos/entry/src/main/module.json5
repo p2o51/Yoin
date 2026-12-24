@@ -20,10 +20,17 @@
         "description": "$string:EntryAbility_desc",
         "icon": "$media:layered_image",
         "label": "$string:EntryAbility_label",
-        "startWindowIcon": "$media:icon",
+        "startWindowIcon": "$media:launch_mark",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
         "continuable": true,
+        "metadata": [
+          {
+            // The start window stays until the app has drawn its own copy (yoin/window YoinStartWindow).
+            "name": "enable.remove.starting.window",
+            "value": "true"
+          }
+        ],
         "backgroundModes": [
           "audioPlayback",
           "dataTransfer",

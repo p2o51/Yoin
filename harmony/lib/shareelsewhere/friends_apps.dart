@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
+import '../launch/launch_splash.dart';
 import '../data/openin/music_link.dart';
 import '../data/shareelsewhere/friends_apps_store.dart';
 import '../data/shareelsewhere/share_elsewhere_models.dart';
@@ -686,6 +687,7 @@ class _FriendsAppsPromptHostState extends ConsumerState<FriendsAppsPromptHost> w
   }
 
   void _setShowing(bool value) {
+    if (value) LaunchSplash.onCovered();
     setState(() => _showing = value);
     _shown.animateTo(value ? 1 : 0);
     _alpha.animateTo(value ? 1 : 0);

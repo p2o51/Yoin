@@ -530,12 +530,18 @@ class AlbumHeroMetaBlocks extends StatelessWidget {
     this.coverUrl,
     this.stacked = false,
     this.interactive = true,
+    this.stack,
+    this.arrange,
   });
 
   final MediaId albumId;
   final String albumName;
   final String? coverUrl;
   final bool stacked;
+
+  /// The desktop page moves between the two forms (0 = the row, 1 = [stacked]) and places the blocks itself.
+  final Animation<double>? stack;
+  final Widget Function(Widget lastPlay, Widget emblem, Widget comment)? arrange;
   final bool interactive;
 
   @override
@@ -555,7 +561,14 @@ class AlbumHeroMetaBlocks extends StatelessWidget {
             focusReview: review,
             coverUrl: url,
           );
-          final lastPlay = AlbumLastPlayBlock(albumId: albumId, compact: stacked);
+          final stack = this.stack;
+          final lastPlay = stack == null
+              ? AlbumLastPlayBlock(albumId: albumId, compactness: stacked ? 1 : 0)
+              : AnimatedBuilder(
+                  animation: stack,
+                  builder: (context, _) =>
+                      AlbumLastPlayBlock(albumId: albumId, compactness: stack.value.clamp(0.0, 1.0)),
+                );
           final emblem = Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -578,6 +591,7 @@ class AlbumHeroMetaBlocks extends StatelessWidget {
             ],
           );
           final comment = AlbumHeroComment(albumId: albumId, onEdit: () => open(review: true));
+          if (arrange case final arrange?) return arrange(lastPlay, emblem, comment);
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -604,13 +618,13 @@ class AlbumHeroMetaBlocks extends StatelessWidget {
 /// Last Play (Android AlbumHeroMetaBlocks lastPlay): the underlined caption,
 /// the day ("Yesterday", "Never" before the first play) and the 24-hour time
 /// under it. The first play turns "Never" into a day: the word cross-fades
-/// and the time row grows in on the spatial spring. [compact] (Short's
+/// and the time row grows in on the spatial spring. [compactness] 1 (Short's
 /// column beside the cover): no caption, a size smaller.
 class AlbumLastPlayBlock extends ConsumerWidget {
-  const AlbumLastPlayBlock({super.key, required this.albumId, this.compact = false, this.now});
+  const AlbumLastPlayBlock({super.key, required this.albumId, this.compactness = 0, this.now});
 
   final MediaId albumId;
-  final bool compact;
+  final double compactness;
 
   /// Today, for "Today / Yesterday" (tests); null = the clock.
   final DateTime? now;
@@ -622,10 +636,10 @@ class AlbumLastPlayBlock extends ConsumerWidget {
     final colors = theme.colorScheme;
     final at = ref.watch(albumLastPlayedProvider(albumId));
     final labels = at == null ? null : lastPlayLabels(at, strings, now: now);
-    final dayStyle = (compact ? theme.textTheme.bodyMedium : theme.textTheme.bodyLarge)?.copyWith(
+    final dayStyle = TextStyle.lerp(theme.textTheme.bodyLarge, theme.textTheme.bodyMedium, compactness)?.copyWith(
       color: colors.onSurface,
     );
-    final timeStyle = (compact ? theme.textTheme.bodySmall : theme.textTheme.bodyMedium)?.copyWith(
+    final timeStyle = TextStyle.lerp(theme.textTheme.bodyMedium, theme.textTheme.bodySmall, compactness)?.copyWith(
       color: colors.onSurfaceVariant,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
@@ -634,16 +648,25 @@ class AlbumLastPlayBlock extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (!compact)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AlbumHeroTokens.lastPlayCaptionGap),
-            child: Text(
-              strings.albumLastPlay,
-              style: theme.textTheme.labelLarge?.copyWith(
-                decoration: TextDecoration.underline,
-                decorationColor: colors.onSurface,
-                fontWeight: FontWeight.w500,
-                color: colors.onSurface,
+        if (compactness < 1)
+          ClipRect(
+            child: Align(
+              alignment: AlignmentDirectional.topStart,
+              heightFactor: 1 - compactness,
+              child: Opacity(
+                opacity: 1 - compactness,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: AlbumHeroTokens.lastPlayCaptionGap),
+                  child: Text(
+                    strings.albumLastPlay,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      decoration: TextDecoration.underline,
+                      decorationColor: colors.onSurface,
+                      fontWeight: FontWeight.w500,
+                      color: colors.onSurface,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -723,7 +746,7 @@ class _SpringSizeRevealState extends State<SpringSizeReveal> with TickerProvider
       final vertical = widget.axis == Axis.vertical;
       return ClipRect(
         child: Align(
-          alignment: vertical ? Alignment.topCenter : AlignmentDirectional.centerStart,
+          alignment: vertical ? AlignmentDirectional.topStart : AlignmentDirectional.centerStart,
           heightFactor: vertical ? f : null,
           widthFactor: vertical ? null : f,
           child: Opacity(opacity: _alpha.value.clamp(0.0, 1.0), child: child),

@@ -313,13 +313,17 @@ class AboutReveal extends StatefulWidget {
 
 class _AboutRevealState extends State<AboutReveal> with SingleTickerProviderStateMixin {
   /// 1 = content fully shown, 0 = placeholder fully shown.
-  late final AnimationController _front = AnimationController.unbounded(
-    vsync: this,
-    value: widget.generating ? 0.0 : 1.0,
-  );
+  late final AnimationController _front;
   late bool _contentShown = !widget.generating;
   late bool _placeholderShown = widget.generating;
   int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // (not when first read: with reduced motion that is in dispose, too late to make one)
+    _front = AnimationController.unbounded(vsync: this, value: widget.generating ? 0.0 : 1.0);
+  }
 
   @override
   void didUpdateWidget(AboutReveal oldWidget) {

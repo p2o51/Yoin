@@ -200,6 +200,17 @@ class NowPlayingNotes extends ChangeNotifier {
     return true;
   }
 
+  /// Delete on the open edit card (Android NoteEditCard): the note goes, with Undo, and the bar closes. Words
+  /// changed in the card go with it; Undo brings the note back as it was.
+  void deleteEditing() {
+    final id = _draft.editingNoteId;
+    final note = _stored.where((n) => n.id == id).firstOrNull;
+    if (note == null) return;
+    YoinHaptics.reject();
+    delete(note);
+    focus.unfocus();
+  }
+
   void _cancelEdit() {
     final current = _current;
     if (current == null || !_draft.isEditing) return;
@@ -366,6 +377,8 @@ class NowPlayingNotes extends ChangeNotifier {
 
   /// Hides [note] and offers it back for [noteUndoWindowMs]; the store deletes it after.
   void delete(SongNote note) {
+    // Open in the write bar: its card has nothing left to save to.
+    if (_draft.editingNoteId == note.id) _cancelEdit();
     onDeleted?.call();
     _deletion.delete(note, _commitDelete);
     _commitWhenLifted = false;

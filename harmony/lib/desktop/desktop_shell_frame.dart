@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../theme/motion.dart';
@@ -76,13 +77,13 @@ class DesktopShellFrame extends StatefulWidget {
     required this.panel,
     required this.focus,
     required this.bar,
+    this.focusHeld,
     this.captionHeight = 0,
     this.captionButtonsCentre,
     this.captionEndInset = 0,
     this.libraryWidth = DesktopShellTokens.libraryDefaultWidth,
     this.libraryDragWidth,
     this.libraryFullScreen = false,
-    this.libraryFullScreenAnimates = true,
     this.onLibraryDrag,
     this.onLibraryDragEnd,
     this.onLibraryToggle,
@@ -100,9 +101,8 @@ class DesktopShellFrame extends StatefulWidget {
   /// The width the gutter is being dragged to (already the rail or within the open range); null: no drag.
   final double? libraryDragWidth;
 
-  /// The Library fills the content area; [libraryFullScreenAnimates]: the change glides (a key, not a page).
+  /// The Library fills the content area: its room and the gutter glide away, and back when a page opens over it.
   final bool libraryFullScreen;
-  final bool libraryFullScreenAnimates;
 
   final ValueChanged<double>? onLibraryDrag;
   final VoidCallback? onLibraryDragEnd;
@@ -114,8 +114,14 @@ class DesktopShellFrame extends StatefulWidget {
   final Widget libraryPanel;
   final Widget Function(BuildContext context, Size restingSize) stage;
   final Widget panel;
-  final Widget focus;
+
+  /// Full-window Focus, given how far in it is (0 to 1): it brings itself in and out ([DesktopFocus.enter]);
+  /// and the bar's fade, which its own keys share.
+  final Widget Function(BuildContext context, Animation<double> enter, Animation<double> bar) focus;
   final Widget bar;
+
+  /// Focus is still on its way out by its own clock: it stays in sight.
+  final ValueListenable<bool>? focusHeld;
 
   /// The window's caption strip (HarmonyOS 2-in-1 / free window: `yoin/window`), 0 without one.
   final double captionHeight;
@@ -218,12 +224,7 @@ class _DesktopShellFrameState extends State<DesktopShellFrame> with TickerProvid
     }
     if (oldWidget.libraryDragWidth == null && widget.libraryDragWidth != null) _gliding = false;
     if (oldWidget.libraryFullScreen != widget.libraryFullScreen) {
-      final target = widget.libraryFullScreen ? 1.0 : 0.0;
-      if (widget.libraryFullScreenAnimates && !_reduced) {
-        _full.animateTo(target);
-      } else {
-        _full.snapTo(target);
-      }
+      _drive(_full, widget.libraryFullScreen ? 1 : 0);
     }
     if (oldWidget.focusOpen != widget.focusOpen) {
       _drive(_focus, widget.focusOpen ? 1 : 0);
@@ -376,24 +377,22 @@ class _DesktopShellFrameState extends State<DesktopShellFrame> with TickerProvid
                       ),
                   ],
                 ),
-                // Full-window Focus over the rooms (fade + scale from 0.96 on the standard spring).
+                // Full-window Focus over the rooms, on the standard spring. Closed it is out of sight, but there: what its
+                // next opening needs is at hand.
                 AnimatedBuilder(
-                  animation: _focus.animation,
+                  animation: Listenable.merge([_focus.animation, widget.focusHeld]),
                   builder: (context, child) {
                     final f = _focus.value.clamp(0.0, 1.0);
-                    if (f <= 0.001 && !widget.focusOpen) return const SizedBox.shrink();
-                    return IgnorePointer(
-                      ignoring: !widget.focusOpen,
-                      child: Opacity(
-                        opacity: f,
-                        child: Transform.scale(
-                          scale: DesktopShellTokens.focusEnterScale + (1 - DesktopShellTokens.focusEnterScale) * f,
-                          child: child,
-                        ),
+                    final gone = f <= 0.001 && !widget.focusOpen && !(widget.focusHeld?.value ?? false);
+                    return Offstage(
+                      offstage: gone,
+                      child: ExcludeFocus(
+                        excluding: !widget.focusOpen,
+                        child: IgnorePointer(ignoring: !widget.focusOpen, child: child),
                       ),
                     );
                   },
-                  child: widget.focus,
+                  child: widget.focus(context, _focus.animation, _barAlpha.animation),
                 ),
                 Positioned(
                   left: DesktopShellTokens.gap,
@@ -412,10 +411,14 @@ class _DesktopShellFrameState extends State<DesktopShellFrame> with TickerProvid
                     },
                     child: ClipRRect(
                       borderRadius: roomRadius,
-                      child: ColoredBox(
-                        color: widget.focusOpen
-                            ? colors.room.withValues(alpha: DesktopShellTokens.focusBarScrimAlpha)
-                            : colors.room,
+                      child: AnimatedBuilder(
+                        animation: _focus.animation,
+                        builder: (context, child) => ColoredBox(
+                          color: colors.room.withValues(
+                            alpha: 1 - (1 - DesktopShellTokens.focusBarScrimAlpha) * _focus.value.clamp(0.0, 1.0),
+                          ),
+                          child: child,
+                        ),
                         child: widget.bar,
                       ),
                     ),

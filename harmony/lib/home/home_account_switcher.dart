@@ -43,6 +43,8 @@ import '../settings/subsonic_setup_screen.dart';
 import '../settings/settings_view_model.dart';
 import '../shell/bar_suppression.dart';
 import '../shell/chrome_back.dart';
+import '../shell/desktop_shortcuts.dart' show isTypingIntoTextField;
+import '../shell/shell_state.dart' show appNavigatorKey, navigatorContextFrom;
 import '../theme/motion.dart';
 import '../ui/component/desktop_input.dart';
 import '../ui/component/yoin_loading_indicator.dart';
@@ -138,13 +140,16 @@ AccountAvatar _avatarOf(AccountCard card, {required double size, required Color 
 
 /// The account in use as Home's header button: tap = the card, hold = the column.
 class HomeAccountButton extends ConsumerStatefulWidget {
-  const HomeAccountButton({super.key, required this.fallbackTitle, this.onEditHome, this.fallback});
+  const HomeAccountButton({super.key, required this.fallbackTitle, this.onEditHome, this.onSwitch, this.fallback});
 
   /// The active profile's name: the button's label.
   final String fallbackTitle;
 
   /// The card's "Edit Home" entry; hidden when null.
   final VoidCallback? onEditHome;
+
+  /// Another account was picked, before the switch starts: the desktop shell leaves the page it is on.
+  final VoidCallback? onSwitch;
 
   /// Drawn while the account cards load.
   final Widget? fallback;
@@ -189,9 +194,12 @@ class _HomeAccountButtonState extends ConsumerState<HomeAccountButton> {
 
   void _openCard(List<AccountCard> accounts) {
     final rect = _anchorRect();
-    if (rect == null || _card != null) return;
+    // The desktop title row sits beside the app Navigator, not in it.
+    final navigator = Navigator.maybeOf(context) ?? appNavigatorKey.currentState;
+    if (rect == null || navigator == null || _card != null) return;
+    // The card is over the window: keys no longer go to a field under it (the desktop panel's note).
+    if (isTypingIntoTextField()) FocusManager.instance.primaryFocus?.unfocus();
     YoinHaptics.click();
-    final navigator = Navigator.of(context);
     final overlay = Overlay.of(context, rootOverlay: true);
     _card = OverlayEntry(
       builder: (_) => _AccountCardOverlay(
@@ -206,7 +214,7 @@ class _HomeAccountButtonState extends ConsumerState<HomeAccountButton> {
             : () {
                 if (ref.read(homeSwitchTargetProvider) == null) widget.onEditHome!();
               },
-        onPick: (card) => switchHomeAccount(ref, card.id),
+        onPick: _switchTo,
         onClosed: () {
           _card?.remove();
           _card = null;
@@ -270,10 +278,27 @@ class _HomeAccountButtonState extends ConsumerState<HomeAccountButton> {
   void _quickPick(AccountCard card) {
     if (card.credentialsMissing) {
       // As on the card: an account that can't be used now is recovered in Settings.
-      openSettings(context);
+      final navigator = navigatorContextFrom(context);
+      if (navigator != null) openSettings(navigator);
     } else {
-      switchHomeAccount(ref, card.id);
+      _switchTo(card);
     }
+  }
+
+  void _switchTo(AccountCard card) {
+    // Not while a switch or a Reconnect begun here runs: nothing would start.
+    if (ref.read(homeSwitchTargetProvider) != null || ref.read(accountReconnectorProvider)) return;
+    final leave = widget.onSwitch;
+    if (leave == null) {
+      switchHomeAccount(ref, card.id);
+      return;
+    }
+    leave();
+    // Home wakes from under the page first: what it watches must not change while it does.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) switchHomeAccount(ref, card.id);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override

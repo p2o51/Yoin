@@ -66,21 +66,26 @@ class _SwipeToRemoveState extends State<SwipeToRemove> with TickerProviderStateM
       widget.onRemove();
       return;
     }
-    void folded(AnimationStatus status) {
-      if (status != AnimationStatus.completed) return;
-      _height.animation.removeStatusListener(folded);
+    // Each step starts as the one before it can no longer be seen. A spring's last hair takes most of a second, and
+    // the bare backdrop used to stand there for it.
+    void folded() {
+      if (_height.value > 0.01) return;
+      _height.animation.removeListener(folded);
       if (mounted) widget.onRemove();
     }
 
-    void slid(AnimationStatus status) {
-      if (status != AnimationStatus.completed) return;
-      _dx.animation.removeStatusListener(slid);
-      _height.animation.addStatusListener(folded);
+    final edge = -_width;
+    void slid() {
+      if (_dx.value > edge + 1) return;
+      _dx.animation.removeListener(slid);
+      _height.animation.addListener(folded);
       _height.animateTo(0);
     }
 
-    _dx.animation.addStatusListener(slid);
-    _dx.animateTo(-_width);
+    _dx.animation.addListener(slid);
+    _dx.animateTo(edge);
+    // Dragged all the way out by hand: nothing is left to animate.
+    slid();
   }
 
   @override

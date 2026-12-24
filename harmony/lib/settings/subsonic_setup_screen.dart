@@ -13,6 +13,7 @@ import '../ui/component/error_strings.dart';
 import '../ui/component/expressive_text_field.dart';
 import '../ui/component/spring_cross_fade.dart';
 import '../ui/component/yoin_loading_indicator.dart';
+import '../ui/navigation/pushed_page_ground.dart';
 import '../ui/navigation/yoin_push_route.dart';
 import 'account_identity.dart';
 import '../ui/shapes/shape_path.dart';
@@ -205,7 +206,7 @@ class _SubsonicSetupScreenState extends ConsumerState<SubsonicSetupScreen> {
     }
     final title = account?.title ?? strings.introSubsonicName;
     return ChromeBarSuppression(
-      child: Scaffold(
+      child: PushedPageGround(color: settingsPageColor(colors), child: Scaffold(
         backgroundColor: settingsPageColor(colors),
         appBar: SettingsBar(
           title: title,
@@ -226,7 +227,7 @@ class _SubsonicSetupScreenState extends ConsumerState<SubsonicSetupScreen> {
           bottom: false,
           child: columns ? body : SettingsSeam(controller: _scroll, child: body),
         ),
-      ),
+      ),),
     );
   }
 }
