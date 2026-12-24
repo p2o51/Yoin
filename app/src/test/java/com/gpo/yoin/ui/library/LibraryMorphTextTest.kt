@@ -65,4 +65,27 @@ class LibraryMorphTextTest {
         assertFalse("the same list again", seen.takesInAhead(back))
         assertEquals(1, seen.moves)
     }
+
+    @Test
+    fun should_nameTheCellsThatCross_when_theListIsPutInAnotherOrder() {
+        val order = listOf("a", "b", "c", "d", "e")
+        assertEquals("the first cells", emptySet<Any>(), reordered(emptyList(), order))
+        assertEquals("the same", emptySet<Any>(), reordered(order, order))
+        assertEquals("one comes in", emptySet<Any>(), reordered(order, listOf("x") + order))
+        assertEquals("one goes", emptySet<Any>(), reordered(order, order - "b"))
+        assertEquals("one is pinned", emptySet<Any>(), reordered(order, listOf("d", "a", "b", "c", "e")))
+        assertEquals("one is let go", emptySet<Any>(), reordered(order, listOf("b", "c", "d", "a", "e")))
+        assertEquals("another order", setOf<Any>("a", "b", "d", "e"), reordered(order, order.reversed()))
+    }
+
+    @Test
+    fun should_forgetWhoCrossed_when_theListOnlyGrows() {
+        val cells = LibraryFavoritesSection.entries.map { LibraryCell.Section(it) }
+        val seen = SeenCells()
+        seen.takesInAhead(cells.take(2) + LibraryCell.Head)
+        seen.takesInAhead(listOf(LibraryCell.Head) + cells.take(2).reversed())
+        assertEquals(2, seen.carried.size)
+        seen.takesInAhead(listOf(LibraryCell.Head) + cells.take(2).reversed() + cells.drop(2))
+        assertTrue(seen.carried.isEmpty())
+    }
 }

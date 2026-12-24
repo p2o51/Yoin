@@ -707,12 +707,14 @@ object YoinMotion {
         easing = BackMotionTokens.EmphasizedEasing,
     )
 
-    private fun <T> pageSlideSpring() = spring<T>(
+    private fun <T> pageSlideSpring(visibilityThreshold: T? = null) = spring<T>(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = 420f,
+        visibilityThreshold = visibilityThreshold,
     )
 
-    private val nav3SlideSpring = pageSlideSpring<androidx.compose.ui.unit.IntOffset>()
+    // Over once 2 px are left: its last tenth of a second was a hairline of the page beneath at the edge.
+    private val nav3SlideSpring = pageSlideSpring(androidx.compose.ui.unit.IntOffset(2, 2))
 
     /**
      * A detail window's page leaving by the right edge ([com.gpo.yoin.ui.detail.DetailBackCollapseState]): the
