@@ -278,6 +278,12 @@ class FocusInkHost {
     /** 0..1: how much of the app's own list shows. On the way out it waits for the ink to go ([focusReturnListShare]). */
     var listShown by mutableFloatStateOf(1f)
 
+    /**
+     * Nothing of the app's own list shows: it stays laid out (TalkBack, its rows for the way out) but isn't drawn.
+     * Leaving, it is drawn again a few frames before its share comes up from 0: it is never late.
+     */
+    val listGone: Boolean by derivedStateOf { listShown <= 0f && stageProgress > ListDrawnAgain }
+
     /** The stage paints the room: the background's own focus field steps aside. */
     var poolActive by mutableStateOf(false)
 
@@ -318,6 +324,9 @@ class FocusInkHost {
      */
     var armed by mutableStateOf(false)
 }
+
+/** Leaving, the stage's progress at which the app's list is drawn again: before [focusReturnListShare] starts, at .26. */
+private const val ListDrawnAgain = 0.6f
 
 /**
  * The art of song [key] if the stage has it already, the wanted one ([pending]) or the one still [shown]; null:

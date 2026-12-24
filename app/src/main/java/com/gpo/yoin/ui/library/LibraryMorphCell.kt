@@ -32,6 +32,7 @@ import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinMotion
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /*
  * Text never travels (owner review 2026-12-02: no text on text mid-morph). Mid-morph the cells
@@ -60,7 +61,7 @@ private const val ShrinkTextBack = 0.12f
 private const val TextLeave = 0.3f
 
 /** Shorter at the grid's end: there the covers of the row below come over the names at once. */
-private const val GridTextLeave = 0.15f
+private const val GridTextLeave = 0.08f
 private const val SubtitleLeave = 0.25f
 
 /** Where the title turns from the grid's into the list's (its width, its marquee): inside the hidden middle. */
@@ -114,7 +115,7 @@ internal fun LibrarySwitching(metrics: LibraryMorphMetrics, view: Any, cells: Li
 private const val SwitchFrames = 3
 
 /** An arriving name starts to show this far into the spring the old ones leave on. */
-private const val NameFrom = 0.7f
+private const val NameFrom = 0.88f
 
 /**
  * A collection cell that is a grid card and a list row at once: [progress] 0
@@ -172,9 +173,17 @@ internal fun LibraryMorphCell(
     val arrivalSpec = YoinMotion.fastEffectsSpec<Float>()
     LaunchedEffect(arrival) { if (arrival.value < 1f) arrival.animateTo(1f, arrivalSpec) }
     val words = { ((arrival.value - NameFrom) / (1f - NameFrom)).coerceIn(0f, 1f) }
+    // A cell starting to shrink lets its words go over a few frames, before they wait ([shrinkingWordsAlpha]).
+    // [leftFor] is the width they are leaving for: until this effect has run, they still stand.
+    val leave = remember { Animatable(0f) }
+    var leftFor by remember { mutableIntStateOf(0) }
     LaunchedEffect(cellTarget, reducedMotion) {
         val target = cellTarget.toFloat()
         if (target <= 0f) return@LaunchedEffect
+        val shrinks = !reducedMotion && shownCell.value > target
+        leave.snapTo(if (shrinks) 1f else 0f)
+        leftFor = cellTarget
+        if (shrinks) launch { leave.animateTo(0f, arrivalSpec) }
         if (shownCell.value <= 0f || reducedMotion) shownCell.snapTo(target) else shownCell.animateTo(target, cellSpec)
     }
     Layout(
@@ -213,7 +222,8 @@ internal fun LibraryMorphCell(
             shownCell.value.roundToInt().takeIf { it > 0 } ?: own
         }
         // Larger than its place, the cell reaches over its neighbours, which are there at once: its words wait.
-        val fits = if (list) 1f else shrinkingWordsAlpha(shown = grid, own = own)
+        val fit = if (list) 1f else shrinkingWordsAlpha(shown = grid, own = own)
+        val fits = { if (fit >= 1f) 1f else maxOf(fit, if (leftFor != own) 1f else leave.value) }
         val row = if (list) own else metrics.listRowPx.takeIf { it > 0 } ?: own
 
         val art = lerp(grid.toFloat(), thumb.toFloat(), p).roundToInt().coerceAtLeast(1)
@@ -244,12 +254,12 @@ internal fun LibraryMorphCell(
         layout(own, if (list) thumb else gridHeight) {
             artPlaceable?.placeRelative(0, 0)
             titlePlaceable?.let {
-                it.placeRelativeWithLayer(textX + centring(it.width), textY) { alpha = titleAlpha(progress()) * words() * fits }
+                it.placeRelativeWithLayer(textX + centring(it.width), textY) { alpha = titleAlpha(progress()) * words() * fits() }
             }
             val subtitleY = textY + titleHeight
             gridSubPlaceable?.let {
                 it.placeRelativeWithLayer(textX + centring(it.width), subtitleY) {
-                    alpha = gridOnlyAlpha(progress()) * words() * fits
+                    alpha = gridOnlyAlpha(progress()) * words() * fits()
                 }
             }
             listSubPlaceable?.let {
