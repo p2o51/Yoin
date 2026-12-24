@@ -110,7 +110,6 @@ inbox/InboxRecognize.kt
 inbox/InboxScrapbook.kt
 inbox/InboxViewModel.kt
 inbox/image/GoogleLens.kt
-inbox/image/InboxImageScreen.kt
 landing/LandingConnect.kt
 landing/LandingScreen.kt
 landing/LandingSpotoolfyStep.kt

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.gpo.yoin.data.inbox.image.NamesBy
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.WordTile
+import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.inbox.InboxImageReading
 
 /**
@@ -13,71 +14,71 @@ import com.gpo.yoin.ui.inbox.InboxImageReading
 enum class ImageSongState { Found, Review, NotFound, Unlooked }
 
 /**
- * One name read off the picture and the song it is ([title] … [coverUrl] when one was found). [candidate] the
- * words read; [lines] the picture's lines it came from (the highlight on a tap); [saved] put in the library from
- * here; [fixed] picked by hand (改).
+ * One name read off the picture and the song it is ([title] … [coverUrl] when one was found). [readTitle] and
+ * [readArtist] the words read, in the picture's [lines]; [saved] put in the library from here.
  */
 @Immutable
 data class ImageSongUi(
     val key: String,
     val state: ImageSongState,
-    val candidate: String,
+    val readTitle: String,
+    val readArtist: String?,
     val title: String,
     val artist: String?,
-    val album: String?,
     val coverUrl: String?,
     val accountName: String?,
     val saved: Boolean,
-    val fixed: Boolean,
     val lines: List<Int>,
 ) {
-    val canSave: Boolean get() = state == ImageSongState.Found || state == ImageSongState.Review
+    /** There is a song to play and to keep. */
+    val playable: Boolean get() = state == ImageSongState.Found || state == ImageSongState.Review
 }
 
 /** Why the names couldn't be looked for: no account here, the one in use needs signing in again, or none answered. */
 enum class ImageLookupTrouble { NoAccount, Reconnect, Unreachable }
 
-/** A song 改's search turned up: in [profileId]'s account. */
+/** A song the words turned up, in one of the accounts. */
 @Immutable
 data class ImageHitUi(
     val key: String,
-    val profileId: String,
     val title: String,
     val artist: String?,
-    val album: String?,
     val coverUrl: String?,
     val accountName: String?,
-    /** "Live", "Cover", "Remix": the version, when its title says. */
-    val tags: List<ImageVersionTag>,
 )
 
-enum class ImageVersionTag { Live, Cover, Remix }
-
-/** 改's search and what it found: [query] as typed; [searched] once it has run; [noAccount] nothing to search in. */
+/**
+ * Words being picked off the picture: its [tiles], those [picked], and the words they make ([query], which can be typed
+ * too), with what they turned up. [target]: the name the right song is looked for; null for a new one.
+ */
 @Immutable
-data class ImageSearchUi(
+data class ImageWordsUi(
+    val target: String? = null,
+    /** [picked] are the name's own, none of them picked by hand yet: a word elsewhere takes their place. */
+    val given: Boolean = false,
+    val tiles: List<WordTile> = emptyList(),
+    val picked: Set<Int> = emptySet(),
     val query: String = "",
     val running: Boolean = false,
-    val searched: Boolean = false,
     val hits: List<ImageHitUi> = emptyList(),
-    val noAccount: Boolean = false,
 )
 
-/** 选词搜索 (大爆炸): the words as tiles, those picked, and the words they join to (editable). */
+/** A playlist the songs can go into; [on]: they are in it (or were just put there). */
 @Immutable
-data class BigBangUi(
-    val characters: Boolean,
-    val tiles: List<WordTile>,
-    val picked: Set<Int>,
-    val query: String,
+data class ImageListUi(val key: String, val name: String, val coverUrl: String?, val on: Boolean = false)
+
+/** The account's playlists, in the songs' place. [note]: songs that account hasn't. */
+@Immutable
+data class ImageListsUi(
+    val loading: Boolean = true,
+    val failed: Boolean = false,
+    val lists: List<ImageListUi> = emptyList(),
+    val canCreate: Boolean = true,
+    val note: UiText? = null,
 )
 
-/** 改: the right song for [key], picked from a search for [query]. */
-@Immutable
-data class ImageFixUi(
-    val key: String,
-    val search: ImageSearchUi,
-)
+/** What the rows and the bar are for now. */
+enum class ImageMode { Songs, Words, Playlists }
 
 @Immutable
 data class InboxImageScreenState(
@@ -91,45 +92,81 @@ data class InboxImageScreenState(
     val screenshot: Boolean = false,
     val appName: String? = null,
     val reading: InboxImageReading = InboxImageReading.Reading,
-    /** Read, nothing found or failed, cleared: the specific reason under the songs. */
-    val cleared: Boolean = false,
-    val failed: Boolean = false,
     val text: String? = null,
     val lines: List<OcrLine> = emptyList(),
     val songs: List<ImageSongUi> = emptyList(),
-    /** The song tapped: its lines glow on the picture for a moment. */
-    val highlight: String? = null,
-    /** The light field's words (searched in Library search, YOI-97). */
-    val query: String = "",
-    val bigBang: BigBangUi? = null,
-    val fix: ImageFixUi? = null,
-    /** Back from Google Lens with words on the clipboard: 搜索刚复制的「…」. */
-    val clipboardPrompt: String? = null,
+    /** The song of these that is in the player, playing or paused ([playing]). */
+    val nowKey: String? = null,
+    val playing: Boolean = false,
+    val words: ImageWordsUi? = null,
+    val playlists: ImageListsUi? = null,
+    /** They have just gone into a playlist: the bar's key says so for a moment. */
+    val listed: Boolean = false,
+    /** The song last picked by hand: its row comes from where it was picked. */
+    val landed: String? = null,
     /** Who picked the names out of the text; null until it has been done. */
     val namesBy: NamesBy? = null,
-    /** [InboxImageReading.Unreached]: why, for the way on under the names (Look again, Reconnect). */
+    /** [InboxImageReading.Unreached]: why, for the way on. */
     val lookupTrouble: ImageLookupTrouble? = null,
-    /** 全部收进歌单 is getting the songs ready (looking for them in the account in use). */
-    val addingAll: Boolean = false,
-    /** Playlists can be picked here (the page has the Add to playlist sheet). */
+    /** The account in use takes songs into its playlists. */
     val canAddAll: Boolean = true,
-    /**
-     * A photo or pick kept as its one song (YOI-146, [com.gpo.yoin.ui.inbox.isSongFirst]): the song leads the page, the
-     * picture a thumbnail beside it (a tap shows it whole).
-     */
-    val songFirst: Boolean = false,
 ) {
-    /** The text went to the AI service set up in Settings: the page says so (reading on the device goes unsaid). */
+    val mode: ImageMode
+        get() = when {
+            words != null -> ImageMode.Words
+            playlists != null -> ImageMode.Playlists
+            else -> ImageMode.Songs
+        }
+
+    /** The text went to the AI service set up in Settings: the menu says so (reading on the device goes unsaid). */
     val textSent: Boolean get() = namesBy == NamesBy.Cloud
 
-    /** A language model read the names: the songs lead and picking words is the way on; else picking words leads. */
-    val modelRead: Boolean get() = namesBy == NamesBy.Device || namesBy == NamesBy.Cloud
+    /** Being read, or its names looked for: nothing to press yet. */
+    val busy: Boolean get() = reading.working
+
+    /** The songs as they are listed: those found for sure, those to check, the names nothing was found for. */
+    val rows: List<ImageSongUi> get() = songs.sortedBy { listOrder(it.state) }
 
     val found: List<ImageSongUi> get() = songs.filter { it.state == ImageSongState.Found }
-    val review: List<ImageSongUi> get() = songs.filter { it.state == ImageSongState.Review }
-    val notFound: List<ImageSongUi> get() = songs.filter { it.state == ImageSongState.NotFound }
-    val unlooked: List<ImageSongUi> get() = songs.filter { it.state == ImageSongState.Unlooked }
 
-    /** The lines under songs found: faintly underlined on the picture. */
-    val matchedLines: Set<Int> get() = found.flatMapTo(HashSet()) { it.lines }
+    /** Every song found for sure is in the library. */
+    val allSaved: Boolean get() = found.isNotEmpty() && found.all { it.saved }
+}
+
+private fun listOrder(state: ImageSongState): Int = when (state) {
+    ImageSongState.Found -> 0
+    ImageSongState.Review -> 1
+    ImageSongState.NotFound, ImageSongState.Unlooked -> 2
+}
+
+/** The bar's keys. The first is what is wanted most here, and the widest. */
+internal enum class ImageKey { Play, SaveAll, ToPlaylist, PickWords, Lens, TypeWords, Reread, LookAgain, Reconnect, AddAccount, Downloading, Archive }
+
+/**
+ * What the bar offers. Songs found: listen, keep, into a playlist. None: what may find one, the likeliest first. Names
+ * no account could be asked about: the way to ask. Nothing while the picture is read (a loader is there instead), but a
+ * reader that still has to download takes minutes: what doesn't need it stays.
+ */
+internal fun imageKeys(state: InboxImageScreenState): List<ImageKey> = when {
+    !state.loaded || state.gone || state.busy -> emptyList()
+    state.songs.any { it.playable } -> buildList {
+        add(ImageKey.Play)
+        if (state.found.isNotEmpty()) {
+            add(ImageKey.SaveAll)
+            if (state.canAddAll) add(ImageKey.ToPlaylist)
+        }
+        if (state.lookupTrouble != null) add(wayOn(state.lookupTrouble))
+        add(ImageKey.Archive)
+    }
+    state.reading == InboxImageReading.Downloading -> listOf(ImageKey.Downloading, ImageKey.Lens, ImageKey.Archive)
+    state.lookupTrouble != null -> listOf(wayOn(state.lookupTrouble), ImageKey.Lens, ImageKey.Archive)
+    state.reading == InboxImageReading.NotRead -> listOf(ImageKey.Reread, ImageKey.Lens, ImageKey.Archive)
+    state.lines.isNotEmpty() -> listOf(ImageKey.PickWords, ImageKey.Lens, ImageKey.Archive)
+    else -> listOf(ImageKey.Lens, ImageKey.TypeWords, ImageKey.Archive)
+}
+
+private fun wayOn(trouble: ImageLookupTrouble): ImageKey = when (trouble) {
+    ImageLookupTrouble.NoAccount -> ImageKey.AddAccount
+    ImageLookupTrouble.Reconnect -> ImageKey.Reconnect
+    ImageLookupTrouble.Unreachable -> ImageKey.LookAgain
 }
