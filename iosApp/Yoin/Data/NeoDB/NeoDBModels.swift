@@ -1,4 +1,5 @@
 import Foundation
+import YoinShared
 
 /// NeoDB OpenAPI 0.14.0.5 subset — Android `data/integration/neodb/NeoDBModels.kt`. Yoin handles album
 /// Marks and Reviews only. Every field decodes leniently (absent → nil / default) so an older instance's
@@ -347,6 +348,20 @@ let neoDBShortCommentMax = 360
 
 /// [text] fits NeoDB's short comment: counted in code points, as Android does (an emoji is one).
 func isNeoDBShortComment(_ text: String) -> Bool { text.unicodeScalars.count <= neoDBShortCommentMax }
+
+/// The review as NeoDB gets it: mentions as their names, every other character as written (Android `neoDbReviewText`).
+func neoDBReviewText(_ review: String?) -> String { review.map { NoteMarkup.shared.toNeoDb(text: $0) } ?? "" }
+
+/// The review as a short comment: plain words, mentions as names, no Markdown marks (Android `neoDbShortCommentText`).
+func neoDBShortCommentText(_ review: String?) -> String { review.map { YoinNoteReader.shared.plainText(text: $0) } ?? "" }
+
+/// [remote] is what Yoin would send for [local]; whitespace at the ends doesn't count, NeoDB may trim it
+/// (Android `neoDbHoldsLocalReview`).
+func neoDBHoldsLocalReview(_ local: String?, remote: String, asShortComment: Bool) -> Bool {
+    guard let local, local.neoDBHasText else { return false }
+    let sent = asShortComment ? neoDBShortCommentText(local) : neoDBReviewText(local)
+    return sent.trimmingCharacters(in: .whitespacesAndNewlines) == remote.trimmingCharacters(in: .whitespacesAndNewlines)
+}
 
 extension String {
     /// Kotlin `isNotBlank()`: something other than whitespace.

@@ -349,8 +349,10 @@ struct AlbumLinkPickerSheet: View {
                 .submitLabel(.search)
                 .yoinRole(Tokens.type.bodyLarge)
                 .foregroundStyle(app.onSurface)
+            ClearSearchButton(text: $query, color: app.onSurfaceVariant)
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, 16)
+        .padding(.trailing, query.isEmpty ? 16 : 8)
         .frame(height: 48)
         .background(app.surfaceContainerHighest, in: .capsule)
     }

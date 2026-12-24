@@ -323,6 +323,23 @@ abstract interface class MusicLibraryCollection {
   Future<List<Track>> librarySongs({int size = 100, int offset = 0});
 }
 
+/// The types a search lists one at a time.
+enum SearchMoreType { songs, albums, artists, playlists }
+
+/// One further page of a search: rows of the type asked for alone, and where the page after it starts (null: the last).
+typedef SearchMorePage = ({SearchResults results, int? next});
+
+/// A service whose search goes on past its first rows.
+abstract interface class MusicSearchPages {
+  /// [query]'s rows of [type] from [offset]; [savedLibrary]: as [MusicLibraryCollection.searchLibrary] finds them.
+  Future<SearchMorePage> searchMore(
+    String query,
+    SearchMoreType type, {
+    required int offset,
+    bool savedLibrary = false,
+  });
+}
+
 /// A catalogue song's place in the user's library (Android LibraryMembership).
 enum LibraryMembership {
   unknown,

@@ -103,8 +103,10 @@ final class SearchSongTile extends LibrarySearchTile {
   const SearchSongTile(this.track, this.note);
   final Track track;
   final NoteSearchHit? note;
+
+  /// With a note, the note's own: its tile is there before the service returns the song.
   @override
-  String get key => 'song:${track.id}';
+  String get key => note == null ? 'song:${track.id}' : 'note:${note!.entryId}';
   @override
   bool get wide => note != null;
 }
@@ -126,8 +128,10 @@ final class SearchAlbumTile extends LibrarySearchTile {
   final Album album;
   final MemoryAttachment? memory;
   final MemorySearchHit? hit;
+
+  /// With a memory's words, that memory's own: its tile is there before the service returns the album.
   @override
-  String get key => 'album:${album.id}';
+  String get key => hit == null ? 'album:${album.id}' : 'memory:${hit!.album.key}';
   @override
   bool get wide => hit != null;
 }
@@ -162,9 +166,6 @@ final class LibrarySearchTileRow {
   const LibrarySearchTileRow(this.tiles, {this.wideAtEnd = false});
   final List<LibrarySearchTile> tiles;
   final bool wideAtEnd;
-
-  /// The row's identity: its tiles' keys.
-  String get key => tiles.map((t) => t.key).join('|');
 }
 
 @immutable

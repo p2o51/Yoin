@@ -366,6 +366,15 @@ final class AppModel {
                 guard let p = self?.mockPlayback else { return }
                 PlaylistActions.shared.openMenu(PlaylistEntry(album: p.album, track: p.track), context: .nowPlaying)
             }
+        case "add-to-playlist":
+            // Home with Add to playlist up; `-findPlaylist night` types into its field.
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(2500))
+                guard let self else { return }
+                PlaylistActions.shared.requestAdd([PlaylistEntry(album: mockPlayback.album, track: mockPlayback.track)])
+                try? await Task.sleep(for: .seconds(2))
+                if let find = UserDefaults.standard.string(forKey: "findPlaylist") { PlaylistActions.shared.picker?.query = find }
+            }
         case "idle": isIdle = true
         case "library-idle": isIdle = true; section = .library
         default: break
@@ -413,16 +422,21 @@ final class AppModel {
         BackgroundTransfers.shared.reconnect(overMobileData: OfflineDownloads.shared.overMobileData)
         OfflineDownloads.shared.pump()
         // Waiting plays and ratings go out when the network comes back or the app comes to the front.
-        store.scrobbles.onReachable = { [weak store] in
+        // So does a server that didn't answer, and pictures whose names no account could be asked about.
+        store.scrobbles.onReachable = { [weak store, weak session] in
             store?.flushScrobbles()
             store?.flushRatings()
+            session?.recheck()
+            InboxImages.shared.retryUnreached()
         }
         store.scrobbles.watchNetwork()
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil,
-                                               queue: .main) { [weak store] _ in
+                                               queue: .main) { [weak store, weak session] _ in
             MainActor.assumeIsolated {
                 store?.flushScrobbles()
                 store?.flushRatings()
+                session?.recheck()
+                InboxImages.shared.retryUnreached()
             }
         }
         watchPlaybackReports()

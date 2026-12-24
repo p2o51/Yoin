@@ -26,6 +26,7 @@ import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/expressive/expressive_shapes.dart';
 import '../ui/component/expressive/expressive_surface_button.dart';
+import '../ui/navigation/pushed_page_ground.dart';
 import '../ui/shapes/shape_path.dart';
 import 'tip_illustration.dart';
 
@@ -133,7 +134,7 @@ class _TipScreenState extends ConsumerState<TipScreen> with TickerProviderStateM
     final nextUnread = nextUnreadTip(current, read, _tips);
     final padding = MediaQuery.paddingOf(context);
     return ChromeBarSuppression(
-      child: Scaffold(
+      child: PushedPageGround(color: colors.surface, child: Scaffold(
         backgroundColor: colors.surface,
         body: Padding(
           padding: EdgeInsets.only(
@@ -211,7 +212,7 @@ class _TipScreenState extends ConsumerState<TipScreen> with TickerProviderStateM
             ],
           ),
         ),
-      ),
+      ),),
     );
   }
 }

@@ -112,7 +112,8 @@ final class MemoryCardTone {
 }
 
 /// One memory on the Memory card (Android widget/WidgetData.kt MemoryItem),
-/// already worded: the card shows these strings as they come.
+/// already worded: the card shows these strings as they come, but for how
+/// long ago it was heard, which the card says from [lastPlayedAt] as it draws.
 @immutable
 final class MemoryCardItem {
   const MemoryCardItem({
@@ -120,7 +121,7 @@ final class MemoryCardItem {
     required this.album,
     this.artist,
     this.score,
-    this.lastHeard,
+    this.lastPlayedAt,
     this.cover,
     this.title,
     this.excerpt,
@@ -144,8 +145,10 @@ final class MemoryCardItem {
   /// "8.5", or null when nothing on the album is rated.
   final String? score;
 
-  /// "3 Days Ago" / "Today", or null when it was never played in Yoin.
-  final String? lastHeard;
+  /// When it was last heard (epoch ms), or null when it was never played in
+  /// Yoin. The card words it on each update (CardStore.lastHeardWords), so it
+  /// ages while Yoin stays closed.
+  final int? lastPlayedAt;
   final Uint8List? cover;
 
   /// The memory's title (yours, else Yoin's), when there is one.
@@ -180,7 +183,7 @@ final class MemoryCardItem {
         'album': album,
         'artist': artist ?? '',
         'score': score ?? '',
-        'lastHeard': lastHeard ?? '',
+        'lastPlayedAt': '${lastPlayedAt ?? 0}',
         'cover': cover,
         'title': title ?? '',
         'excerpt': excerpt ?? '',

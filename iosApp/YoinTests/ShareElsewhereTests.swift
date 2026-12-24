@@ -587,6 +587,37 @@ final class ShareElsewhereTests: XCTestCase {
         XCTAssertEqual(s.state.shown(.qqMusic)?.url, better.url)
     }
 
+    func test_should_countTheOthers_andNeverSayNothingFound_whileATileKeepsItsLink() async {
+        let searcher = FakeSearcher(searchable: [.qqMusic])
+        let s = session(spotifySubject, [.qqMusic], searcher, nil)
+        s.start()
+        await settle()
+        let first = c(.qqMusic, url: "https://y.qq.com/n/ryqq/songDetail/first")
+        let second = c(.qqMusic, url: "https://y.qq.com/n/ryqq/songDetail/second")
+        searcher.answer(.qqMusic, [first, second])
+        await settle()
+        let kept = s.state.shown(.qqMusic)
+        XCTAssertEqual(s.state.others(.qqMusic), 1)
+
+        // Its own search finds two, neither the link it keeps: two more, not one.
+        s.searchService(.qqMusic, query: "other words")
+        await settle()
+        XCTAssertEqual(s.state.others(.qqMusic), 0)
+        searcher.answer(.qqMusic, [c(.qqMusic, url: "https://y.qq.com/n/ryqq/songDetail/third"),
+                                   c(.qqMusic, url: "https://y.qq.com/n/ryqq/songDetail/fourth")])
+        await settle()
+        XCTAssertEqual(s.state.shown(.qqMusic), kept)
+        XCTAssertEqual(s.state.others(.qqMusic), 2)
+
+        // Then finds nothing: the tile still has a link, so nothing found isn't said under it.
+        s.searchService(.qqMusic, query: "nothing at all")
+        await settle()
+        searcher.answer(.qqMusic, [])
+        await settle()
+        XCTAssertEqual(s.state.shown(.qqMusic), kept)
+        XCTAssertFalse(s.state.nothingFound)
+    }
+
     func test_should_putFriendsAppsFirst_andKeepTheServiceOrderWhateverAnswersFirst() async {
         let services: [OpenInLink.Service] = [.appleMusic, .qqMusic, .netEaseMusic, .qobuz]
         let searcher = FakeSearcher(searchable: [.appleMusic, .qqMusic, .netEaseMusic])

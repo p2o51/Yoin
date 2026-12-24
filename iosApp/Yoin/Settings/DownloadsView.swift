@@ -47,7 +47,7 @@ struct DownloadsView: View {
             Button("Cancel", role: .cancel) {}
             Button("Remove all", role: .destructive) { offline.removeAll() }
         } message: {
-            Text("They will stream again when you play them.")
+            Text("The songs downloaded for every account on this device will be deleted. You can download them again.")
         }
     }
 
@@ -78,7 +78,7 @@ struct DownloadsView: View {
                         .contentTransition(.numericText())
                 }
                 Spacer(minLength: 16)
-                let can = !offline.entries.isEmpty
+                let can = offline.hasAny
                 Button { confirmRemoveAll = true } label: {
                     Text("Remove all")
                         .yoinRole(Tokens.type.labelLarge)
@@ -224,6 +224,7 @@ struct DownloadsView: View {
         case .song: String(localized: "Song")
         }
         let status = switch e.status {
+        case .downloading where offline.holdup != nil: OfflineDownloads.rowLabel(e.status, holdup: offline.holdup)
         case .downloading(let done, let total): String(localized: "Downloading \(done)/\(total)")
         case .failed: String(localized: "Couldn't download")
         default: StorageSettingsSection.format(e.bytes)
@@ -315,8 +316,7 @@ struct DownloadsEntryRow: View {
     }
 
     private var summary: String {
-        let n = offline.entries.count
-        guard n > 0 else { return offline.quality.label }
+        guard offline.hasAny else { return offline.quality.label }
         return StorageSettingsSection.format(offline.bytes)
     }
 }

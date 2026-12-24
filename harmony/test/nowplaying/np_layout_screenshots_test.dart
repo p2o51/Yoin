@@ -27,8 +27,12 @@ import 'package:yoin/playback/playhead.dart';
 import 'package:yoin/theme/theme.dart';
 import 'package:yoin/ui/adaptive/yoin_window_info.dart';
 
+import 'package:yoin/nowplaying/focus_ink/focus_ink_stage.dart';
+
 import '../support/fake_ai_client.dart';
 import '../support/nowplaying_fakes.dart';
+import 'focus_ink/focus_stage_harness.dart';
+import 'focus_ink/ink_scene.dart' show loadInkFonts;
 
 const _dir = String.fromEnvironment('YOIN_SCREENSHOT_DIR');
 const _cjkDir = String.fromEnvironment('YOIN_CJK_FONT_DIR');
@@ -279,5 +283,50 @@ void main() {
         expanded: expanded,
       );
     }, skip: _dir.isEmpty);
+  }
+
+  // ---- Focus on its ink: every touch layout, with the controls stepped away and up, with and without timed lyrics.
+  const focusWindows = {
+    'phone-360x780': (Size(360, 780), EdgeInsets.only(top: 36, bottom: 24)),
+    'phone-412x915': (Size(412, 915), EdgeInsets.only(top: 36, bottom: 24)),
+    'square-841x701': (Size(841, 701), EdgeInsets.only(top: 24)),
+    'tablet-800x1280': (Size(800, 1280), EdgeInsets.only(top: 24, bottom: 16)),
+    'tablet-1280x800': (Size(1280, 800), EdgeInsets.only(top: 24)),
+    'land-914x411': (Size(914, 411), EdgeInsets.only(left: 36, bottom: 16)),
+  };
+  for (final MapEntry(key: tag, value: (size, padding)) in focusWindows.entries) {
+    for (final (pose, lang, cover, lyrics, controls, brightness) in [
+      ('dark-en', 'en', 3, true, false, Brightness.dark),
+      ('dark-en-controls', 'en', 3, true, true, Brightness.dark),
+      ('light-zh', 'zh', 4, true, false, Brightness.light),
+      ('light-ja-controls', 'ja', 4, true, true, Brightness.light),
+      ('nolyrics-dark', 'en', 0, false, false, Brightness.light),
+      ('nolyrics-light-controls', 'zh', 4, false, true, Brightness.light),
+    ]) {
+      testWidgets('focus-$tag-$pose', (tester) async {
+        await tester.runAsync(loadInkFonts);
+        focusInkFontFallback = const ['HarmonyOS Sans SC'];
+        addTearDown(() => focusInkFontFallback = const []);
+        final bench = await pumpInkFocus(
+          tester,
+          size: size,
+          padding: padding,
+          lang: lang,
+          covers: [cover, 2],
+          lyrics: lyrics,
+          brightness: brightness,
+          positionMs: 13500,
+        );
+        await bench.open();
+        await bench.run(1500);
+        if (controls) {
+          bench.playback.emit(bench.playback.state.copyWith(playWhenReady: false));
+          await bench.run(1200);
+        }
+        expect(tester.takeException(), isNull);
+        await bench.shoot('$_dir/focus-$tag-$pose.png');
+        await bench.close();
+      }, skip: _dir.isEmpty);
+    }
   }
 }

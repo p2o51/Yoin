@@ -284,12 +284,13 @@ void main() {
       expect(find.descendant(of: panel, matching: find.text('歌单')), findsNothing);
       expect(find.descendant(of: panel, matching: find.text('艺人')), findsNothing);
 
-      // Search for a query nothing matches -> shows "暂无内容".
+      // Search for a query nothing matches -> says so, not that the library is empty.
       await tester.tap(find.byKey(const ValueKey('desktop-library-search')));
       await desktopFrames(tester, 10);
       await tester.enterText(find.byKey(const ValueKey('desktop-library-search-field')), 'zzzz-no-match');
       await desktopFrames(tester, 10);
-      expect(find.descendant(of: panel, matching: find.text('暂无内容')), findsOneWidget);
+      expect(find.descendant(of: panel, matching: find.text('未找到结果')), findsOneWidget);
+      expect(find.descendant(of: panel, matching: find.text('暂无内容')), findsNothing);
       expect(find.descendant(of: panel, matching: find.text('这里还什么都没有')), findsNothing);
 
       await finishDesktopApp(tester, app);

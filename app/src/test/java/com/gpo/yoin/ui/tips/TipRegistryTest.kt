@@ -51,20 +51,28 @@ class TipRegistryTest {
     }
 
     @Test
-    fun should_includeAllNineNovember29Tips_with_currentUpdatedDay() {
+    fun should_keepTheirNovember29Day_when_theyHaveNotChangedSince() {
         val added = listOf(
             HomeBubbleTip.SearchByLink,
-            HomeBubbleTip.OpenInYoin,
             HomeBubbleTip.AlbumLinks,
             HomeBubbleTip.ShareCards,
             HomeBubbleTip.LongPressNote,
             HomeBubbleTip.AlbumArtistLink,
             HomeBubbleTip.SingMode,
             HomeBubbleTip.AlbumAbout,
-            HomeBubbleTip.LibraryKindFilter,
         )
         added.forEach { tip ->
             assertEquals(LocalDate.of(2026, 11, 29), tip.updated)
+            assertTrue(tip in HomeBubbleTip.available(sdk = 26))
+        }
+    }
+
+    @Test
+    fun should_comeRightAfterTheInboxWithTheirDay_when_theTipIsANowPlayingGesture() {
+        val added = listOf(HomeBubbleTip.CancelSeek, HomeBubbleTip.FocusGestures, HomeBubbleTip.HeartToPlaylist)
+        assertEquals(added, HomeBubbleTip.entries.filter { it in added })
+        (added + HomeBubbleTip.CoverMenu).forEach { tip ->
+            assertEquals(LocalDate.of(2026, 12, 23), tip.updated)
             assertTrue(tip in HomeBubbleTip.available(sdk = 26))
         }
     }
@@ -82,6 +90,26 @@ class TipRegistryTest {
                 val res = resourcesFor(locale)
                 steps.forEach { assertFalse("$tip step ($locale)", res.getString(it).isBlank()) }
             }
+        }
+    }
+
+    @Test
+    fun should_carryDecember23_when_theTipIsLibrarysSearchOrLongPress() {
+        listOf(HomeBubbleTip.SearchOtherAccount, HomeBubbleTip.LibraryLongPress).forEach { tip ->
+            assertEquals(LocalDate.of(2026, 12, 23), tip.updated)
+            assertTrue(tip in HomeBubbleTip.available(sdk = 26))
+        }
+    }
+
+    @Test
+    fun should_carryDecember23AndEveryStepsCaption_when_theTipIsTheDesktopLayoutOrWasRewrittenThen() {
+        listOf(HomeBubbleTip.DesktopLayout, HomeBubbleTip.OpenInYoin, HomeBubbleTip.HomeScreenWidgets).forEach { tip ->
+            assertEquals(LocalDate.of(2026, 12, 23), tip.updated)
+            assertTrue(tip in HomeBubbleTip.available(sdk = 26))
+        }
+        listOf(Locale.ENGLISH, Locale.SIMPLIFIED_CHINESE).forEach { locale ->
+            val res = resourcesFor(locale)
+            DesktopLayoutSteps.forEach { assertFalse("DesktopLayout step ($locale)", res.getString(it).isBlank()) }
         }
     }
 

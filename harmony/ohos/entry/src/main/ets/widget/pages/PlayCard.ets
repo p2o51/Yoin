@@ -86,6 +86,13 @@ struct PlayCard {
   private openHero(): void {
     if (this.hero.state === 'resume' && this.hero.id.length > 0) {
       this.open(this.hero.entity, this.hero.id);
+    } else if (!this.sample && (this.hero.state === 'playing' || this.hero.state === 'paused')) {
+      // The media card's own way in (SystemSession.ets YOIN_ACTION_KEY; EntryAbility opens Now Playing).
+      postCardAction(this, {
+        action: 'router',
+        abilityName: 'EntryAbility',
+        params: { 'yoinAction': 'openNowPlaying' }
+      });
     } else {
       this.openApp();
     }

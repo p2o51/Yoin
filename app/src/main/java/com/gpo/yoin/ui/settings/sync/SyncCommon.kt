@@ -101,6 +101,7 @@ import com.gpo.yoin.ui.settings.tone
 import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.tips.demoTarget
 import java.util.Locale
 
 // Pieces the redone Cloud sync page and its sub-pages share (prototype: artifacts/sync-proto).
@@ -160,7 +161,9 @@ internal fun SyncPage(
                                 )
                             },
                             navigationIcon = {
-                                if (close) SyncCloseButton(onBack) else SettingsBackButton(onClick = onBack)
+                                // The Tips demo finds the button by its name (demoTarget; nothing outside a demo).
+                                val target = Modifier.demoTarget("syncBack")
+                                if (close) SyncCloseButton(onBack, target) else SettingsBackButton(onClick = onBack, modifier = target)
                             },
                             colors = TopAppBarDefaults.topAppBarColors(
                                 containerColor = Color.Transparent,
@@ -259,7 +262,7 @@ internal fun SyncHeadline(
 }
 
 @Composable
-private fun SyncCloseButton(onClick: () -> Unit) {
+private fun SyncCloseButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val haptics = rememberYoinHaptics()
     FilledTonalIconButton(
         onClick = {
@@ -269,7 +272,7 @@ private fun SyncCloseButton(onClick: () -> Unit) {
         colors = IconButtonDefaults.filledTonalIconButtonColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
         ),
-        modifier = Modifier
+        modifier = modifier
             .padding(start = 20.dp, end = 14.dp)
             .handPointer(),
     ) {
@@ -598,6 +601,7 @@ internal fun RowScope.FlowButtons(
         modifier = Modifier
             .weight(1f)
             .height(height)
+            .demoTarget("syncPrimary")
             .handPointer(enabled = primaryEnabled),
     ) {
         Text(primary, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -66,6 +66,178 @@ void main() {
     ArtworkImages.debugReset();
   });
 
+  test('should_nameTheSameCover_when_onlyTheSizeDiffers', () {
+    String subsonic(String id, int size) => 'https://m.example/rest/getCoverArt?u=a&t=x&s=y&id=$id&size=$size';
+    expect(artworkCoverOf(subsonic('al-1', 96)), artworkCoverOf(subsonic('al-1', 300)));
+    expect(artworkCoverOf(subsonic('al-1', 96)), isNot(artworkCoverOf(subsonic('al-2', 96))));
+    const apple = 'https://is1.mzstatic.com/image/thumb/Music/ab/cover.jpg';
+    expect(artworkCoverOf('$apple/300x300bb.jpg'), artworkCoverOf('$apple/600x600bb.jpg'));
+  });
+
+  testWidgets('should_keepTheCoverInHand_when_itsCellGrows', (tester) async {
+    png = (await tester.runAsync(_pngBytes))!;
+    Widget at(int size) => MaterialApp(
+      home: Center(
+        child: SizedBox.square(
+          dimension: 96,
+          child: ArtworkContent(url: 'https://m.example/rest/getCoverArt?u=a&t=x&s=y&id=al-1&size=$size', decodeWidth: size),
+        ),
+      ),
+    );
+    final painted = find.descendant(of: find.byType(ArtworkSwap), matching: find.byType(CustomPaint));
+    await tester.pumpWidget(at(100));
+    await _settle(tester);
+    expect(fetches, 1);
+    // The cell grows for ten frames: one more read, once it has come to rest, and the cover is there throughout.
+    for (var i = 1; i <= 10; i++) {
+      await tester.pumpWidget(at(100 + i * 4));
+      expect(painted, paints..drawImageRect());
+      expect(fetches, 1);
+    }
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(painted, paints..drawImageRect());
+    }
+    await _settle(tester);
+    expect(fetches, 2);
+    expect(painted, paints..drawImageRect());
+  });
+
+  group('the same cover at another size', () {
+    Widget at(int size, {bool ticking = true, String id = 'al-1'}) => MaterialApp(
+      home: TickerMode(
+        enabled: ticking,
+        child: Center(
+          child: SizedBox.square(
+            dimension: 96,
+            child: ArtworkContent(
+              url: 'https://m.example/rest/getCoverArt?u=a&t=x&s=y&id=$id&size=$size',
+              decodeWidth: size,
+              fallback: const ArtworkFallbackIcon(YoinSymbols.album),
+            ),
+          ),
+        ),
+      ),
+    );
+    final painted = find.descendant(of: find.byType(ArtworkSwap), matching: find.byType(CustomPaint));
+
+    testWidgets('should_paintTheSharperCopyAtOnce_when_itIsInMemory', (tester) async {
+      png = (await tester.runAsync(_pngBytes))!;
+      await tester.pumpWidget(at(3));
+      await _settle(tester);
+      await tester.pumpWidget(at(1));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await _settle(tester);
+      Rect source() {
+        late Rect src;
+        expect(
+          painted,
+          paints..something((method, arguments) {
+            if (method != #drawImageRect) return false;
+            src = arguments[1] as Rect;
+            return true;
+          }),
+        );
+        return src;
+      }
+
+      expect(source().width, 1);
+      await tester.pumpWidget(at(3));
+      await tester.pumpAndSettle(const Duration(milliseconds: 16));
+      expect(source().width, 3);
+    });
+
+    testWidgets('should_keepTheCoverInHand_when_theSharperCopyFails', (tester) async {
+      png = (await tester.runAsync(_pngBytes))!;
+      responses = [200, 404];
+      await tester.pumpWidget(at(1));
+      await _settle(tester);
+      await tester.pumpWidget(at(3));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await _settle(tester);
+      expect(fetches, 2);
+      expect(painted, paints..drawImageRect());
+      expect(find.byIcon(YoinSymbols.album), findsNothing);
+    });
+
+    testWidgets('should_askForNoFrames_when_itIsHiddenMidReveal', (tester) async {
+      png = (await tester.runAsync(_pngBytes))!;
+      await tester.pumpWidget(at(1));
+      await _settle(tester);
+      await tester.pumpWidget(at(1, ticking: false, id: 'al-2'));
+      await _settle(tester);
+      await tester.pumpWidget(at(3, ticking: false, id: 'al-2'));
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      // Shown again: the reveal goes on, then the sharper copy comes.
+      await tester.pumpWidget(at(3, id: 'al-2'));
+      await tester.pumpAndSettle(const Duration(milliseconds: 16));
+      await _settle(tester);
+      expect(fetches, 3);
+    });
+  });
+
+  testWidgets('should_showTheCopyInMemory_when_theCoverComesBackAtAnotherSize', (tester) async {
+    png = (await tester.runAsync(_pngBytes))!;
+    Widget at(int size, {String place = 'a', String id = 'al-1'}) => MaterialApp(
+      home: Center(
+        child: SizedBox.square(
+          key: ValueKey(place),
+          dimension: 96,
+          child: ArtworkContent(url: 'https://m.example/rest/getCoverArt?u=a&t=x&s=y&id=$id&size=$size', decodeWidth: size),
+        ),
+      ),
+    );
+    final painted = find.descendant(of: find.byType(ArtworkSwap), matching: find.byType(CustomPaint));
+    await tester.pumpWidget(at(3));
+    await _settle(tester);
+    // Its page is laid out again: a new cell, another size.
+    await tester.pumpWidget(at(2, place: 'b'));
+    expect(painted, paints..drawImageRect());
+    await _settle(tester);
+    expect(painted, paints..drawImageRect());
+    expect(fetches, 2);
+    // Another cover has no copy to show.
+    await tester.pumpWidget(at(2, place: 'c', id: 'al-2'));
+    expect(painted, isNot(paints..drawImageRect()));
+    await _settle(tester);
+  });
+
+  testWidgets('should_askForTheSharperCopyAgain_when_theNetworkComesBack', (tester) async {
+    png = (await tester.runAsync(_pngBytes))!;
+    responses = [200, 404, 200];
+    Widget at(int size, String place) => MaterialApp(
+      home: Center(
+        child: SizedBox.square(
+          key: ValueKey(place),
+          dimension: 96,
+          child: ArtworkContent(url: 'https://m.example/rest/getCoverArt?u=a&t=x&s=y&id=al-1&size=$size', decodeWidth: size),
+        ),
+      ),
+    );
+    final painted = find.descendant(of: find.byType(ArtworkSwap), matching: find.byType(CustomPaint));
+    await tester.pumpWidget(at(1, 'rail'));
+    await _settle(tester);
+    await tester.pumpWidget(at(3, 'page'));
+    await _settle(tester);
+    expect(fetches, 2);
+    expect(painted, paints..drawImageRect());
+    ArtworkRetrySignal.bump();
+    await tester.pump();
+    await _settle(tester);
+    expect(fetches, 3);
+    expect(painted, paints..drawImageRect());
+    ArtworkRetrySignal.bump();
+    await _settle(tester);
+    expect(fetches, 3, reason: 'it came: nothing to ask for');
+  });
+
   testWidgets('should_showTypeIcon_when_noUrl', (tester) async {
     await tester.pumpWidget(_host(null));
     expect(find.byIcon(YoinSymbols.album), findsOneWidget);

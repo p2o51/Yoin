@@ -133,6 +133,13 @@ void main() {
       expect(parseAboutResponse('[REVIEW]Cut off mid'), const [AboutValue(AboutFields.review, 'Cut off mid')]);
     });
 
+    test('should_endAtTheNextField_when_aClosingTagIsMissing', () {
+      expect(extractTagContent('[COMPOSER]Kim\n[PRODUCER]Dr. Luke[/PRODUCER]', 'COMPOSER'), 'Kim');
+      expect(extractTagContent('[COMPOSER]Kim [LIVE] band[/COMPOSER][PRODUCER]Luke[/PRODUCER]', 'COMPOSER'), startsWith('Kim'));
+      expect(extractTagContent('[COMPOSER]Kim [LIVE] band[/COMPOSER][PRODUCER]Luke[/PRODUCER]', 'COMPOSER'), endsWith('band'));
+      expect(extractTagContent('[REVIEW]Cut off mid', 'REVIEW'), 'Cut off mid');
+    });
+
     test('should_fallBackToQuestion_when_askAnswerIsUntagged', () {
       expect(parseAskResponse('[TITLE]Who[/TITLE][ANSWER]Her[/ANSWER]', 'q'), const AskAnswer('Who', 'Her'));
       expect(parseAskResponse('[ANSWER]Her', ' q '), const AskAnswer('q', 'Her'));

@@ -1,6 +1,5 @@
 package com.gpo.yoin.ui.tips
 
-import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,11 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -43,8 +43,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -55,13 +57,13 @@ import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.theme.YoinMotion
+import kotlin.coroutines.CoroutineContext
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.CoroutineContext
-import kotlin.math.roundToInt
 
 /*
  * The tip page's demo phone. Its screen is laid out at a real phone's size
@@ -75,6 +77,11 @@ import kotlin.math.roundToInt
 internal class DemoTargets {
     var root: LayoutCoordinates? = null
     private val parts = HashMap<String, LayoutCoordinates>()
+
+    private val presses = HashMap<String, MutableInteractionSource>()
+
+    /** Part [key]'s press, for the demo touch to dip it as a finger does ([DemoFinger.pressOn]). */
+    fun pressSource(key: String): MutableInteractionSource = presses.getOrPut(key) { MutableInteractionSource() }
 
     fun report(key: String, coordinates: LayoutCoordinates) {
         parts[key] = coordinates
@@ -100,10 +107,10 @@ internal class DemoTargets {
 internal val LocalDemoTargets = staticCompositionLocalOf<DemoTargets?> { null }
 
 /**
- * Where a demo's one-off work beside its frames runs (reading a cover's colours): a background thread in the app.
+ * Where a demo's one-off work beside its frames runs (composing the widgets): a background thread in the app.
  * The demo renders and goldens provide [kotlin.coroutines.EmptyCoroutineContext], so it runs on the composition's
  * own dispatcher, on the test clock. On a thread it lands on whatever frame the thread happens to finish by, and
- * the screen it changes (the cover's colours, Now Playing's colour wash) shifted the frames after it.
+ * the screen it changes shifted the frames after it.
  */
 internal val LocalDemoWorkContext = staticCompositionLocalOf<CoroutineContext> { Dispatchers.Default }
 
@@ -116,16 +123,18 @@ internal fun Modifier.demoTarget(key: String): Modifier = composed {
 /**
  * A long-press that watches without taking the press: [onLongPress] fires
  * at the system long-press timeout, and [interactionSource] (when given)
- * gets the press so the element dips as it does in the app.
+ * gets the press so the element dips as it does in the app. [within]: where on this element a press counts.
  */
 internal fun Modifier.demoLongPress(
     interactionSource: MutableInteractionSource? = null,
+    within: (Offset) -> Boolean = { true },
     onLongPress: () -> Unit,
 ): Modifier = composed {
     val timeout = LocalViewConfiguration.current.longPressTimeoutMillis
     pointerInput(interactionSource, timeout) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (!within(down.position)) return@awaitEachGesture
             val press = PressInteraction.Press(down.position)
             interactionSource?.tryEmit(press)
             val lifted = withTimeoutOrNull(timeout) {
@@ -171,6 +180,16 @@ internal class DemoFinger(
     fun at(key: String, fx: Float = 0.5f, fy: Float = 0.5f, dx: Float = 0f, dy: Float = 0f): Offset =
         targets.fraction(key, fx, fy, dx, dy) ?: Offset(0.5f, 0.5f)
 
+    /** Presses and lets go part [key] as told, for [hold]: the part dips where it takes [DemoTargets.pressSource]. */
+    fun pressOn(key: String): (Boolean) -> Unit {
+        val source = targets.pressSource(key)
+        var press: PressInteraction.Press? = null
+        return { down ->
+            press?.let { source.tryEmit(PressInteraction.Release(it)) }
+            press = if (down) PressInteraction.Press(Offset.Zero).also(source::tryEmit) else null
+        }
+    }
+
     suspend fun moveTo(key: String, fx: Float = 0.5f, fy: Float = 0.5f, dx: Float = 0f, dy: Float = 0f) {
         val p = at(key, fx, fy, dx, dy)
         moveTo(p.x, p.y)
@@ -199,8 +218,8 @@ internal class DemoFinger(
         }
     }
 
-    /** Holds for the long-press timeout (the ring fills), then [action]; [pressed] is told down and up. */
-    suspend fun hold(pressed: (Boolean) -> Unit = {}, action: () -> Unit) {
+    /** Holds for the long-press timeout (the ring fills), then [action]; [pressed] is told down and up. [keepDown]: a drag follows. */
+    suspend fun hold(pressed: (Boolean) -> Unit = {}, keepDown: Boolean = false, action: () -> Unit) {
         press.animateTo(1f, tween(90))
         pressed(true)
         ring.snapTo(0f)
@@ -209,7 +228,7 @@ internal class DemoFinger(
         action()
         ring.snapTo(0f)
         pressed(false)
-        press.animateTo(0f, spring)
+        if (!keepDown) press.animateTo(0f, spring)
     }
 
     /** Down where it is, slide to ([fx], [fy]) over [ms]; [onProgress] gets 0..1 every frame. */
@@ -283,6 +302,8 @@ internal fun DemoPhone(
     tall: Boolean = false,
     // A tablet on its side (Expanded width, two columns), for a scene only large screens have.
     wide: Boolean = false,
+    // The screen as a view of its own ([DemoOwnRootScreen]), for a scene that works in root coordinates (Focus's ink).
+    ownRoot: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -325,6 +346,7 @@ internal fun DemoPhone(
             delay(LoopGapMs)
         }
     }
+    val shape = if (wide) WidePhoneShape else PhoneShape
     LaunchedEffect(lastTouch) {
         if (lastTouch == 0L) return@LaunchedEffect
         delay(TakeoverIdleMs)
@@ -333,7 +355,7 @@ internal fun DemoPhone(
     Box(
         modifier = Modifier
             .size(phoneWidth * grow, phoneHeight * grow)
-            .clip(PhoneShape)
+            .clip(shape)
             .background(colors.surface)
             // Watch (never consume) the user's touches: the phone becomes theirs.
             .pointerInput(Unit) {
@@ -344,8 +366,12 @@ internal fun DemoPhone(
                 }
             },
     ) {
-        DemoScreen(targets = targets, phoneWidth = phoneWidth, phoneHeight = phoneHeight, screenWidth = screenWidth, content = content)
-        Box(modifier = Modifier.fillMaxSize().border(1.5.dp, colors.outlineVariant, PhoneShape))
+        if (ownRoot) {
+            DemoOwnRootScreen(targets = targets, screenWidth = screenWidth, content = content)
+        } else {
+            DemoScreen(targets = targets, phoneWidth = phoneWidth, phoneHeight = phoneHeight, screenWidth = screenWidth, content = content)
+        }
+        Box(modifier = Modifier.fillMaxSize().border(1.5.dp, colors.outlineVariant, shape))
         Canvas(modifier = Modifier.fillMaxSize()) {
             val a = finger.alpha.value
             if (a <= 0f) return@Canvas
@@ -353,7 +379,12 @@ internal fun DemoPhone(
             val r = with(density) { 14.dp.toPx() } * grow
             val down = finger.press.value
             val primary = colors.primary
+            // A light edge, so the touch reads on a cover of its own colour too.
+            val edge = with(density) { 1.5.dp.toPx() }
+            val halo = colors.surface
+            drawCircle(halo.copy(alpha = 0.45f * a), r * (1f - 0.15f * down) + edge / 2f, c, style = Stroke(width = edge))
             drawCircle(primary.copy(alpha = 0.22f * a), r * (1f - 0.15f * down), c)
+            drawCircle(halo.copy(alpha = 0.7f * a), r * 0.42f * (1f - 0.15f * down) + edge, c)
             drawCircle(primary.copy(alpha = 0.9f * a), r * 0.42f * (1f - 0.15f * down), c)
             val ripple = finger.ripple.value
             if (ripple < 1f) {
@@ -372,6 +403,15 @@ internal fun DemoPhone(
             }
             val ring = finger.ring.value
             if (ring > 0f) {
+                drawArc(
+                    halo.copy(alpha = 0.7f * a),
+                    startAngle = -90f,
+                    sweepAngle = 360f * ring,
+                    useCenter = false,
+                    topLeft = Offset(c.x - r * 1.3f, c.y - r * 1.3f),
+                    size = Size(r * 2.6f, r * 2.6f),
+                    style = Stroke(width = with(density) { 5.dp.toPx() }, cap = StrokeCap.Round),
+                )
                 drawArc(
                     primary.copy(alpha = a),
                     startAngle = -90f,
@@ -402,21 +442,7 @@ private fun DemoScreen(
     val heightDp = (screenWidth.value * phoneHeight.value / phoneWidth.value).roundToInt()
     Layout(
         content = {
-            ProvidePreviewWindow(widthDp = screenWidth.value.roundToInt(), heightDp = heightDp) {
-                androidx.compose.runtime.CompositionLocalProvider(
-                    LocalDemoTargets provides targets,
-                    LocalSeamBarField provides null,
-                    LocalSeamSideEdges provides null,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.surface)
-                            .onGloballyPositioned { targets.root = it },
-                        content = content,
-                    )
-                }
-            }
+            DemoWindow(targets = targets, widthDp = screenWidth.value.roundToInt(), heightDp = heightDp, content = content)
         },
         modifier = Modifier
             .fillMaxSize()
@@ -438,23 +464,53 @@ private fun DemoScreen(
     }
 }
 
+/** [content] as a phone window [widthDp] × [heightDp] reads it, its named parts reported to [targets]. */
+@Composable
+internal fun DemoWindow(targets: DemoTargets, widthDp: Int, heightDp: Int, content: @Composable BoxScope.() -> Unit) {
+    ProvidePreviewWindow(widthDp = widthDp, heightDp = heightDp) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalDemoTargets provides targets,
+            LocalSeamBarField provides null,
+            LocalSeamSideEdges provides null,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .onGloballyPositioned { targets.root = it },
+                content = content,
+            )
+        }
+    }
+}
+
 /**
  * The phone's screen answers its own "bring into view" asks: a part of a demo that reveals itself (Library's
  * selected tab chip, a note menu kept above the keyboard) scrolls what it sits in on the phone, and the ask
  * stops at the phone's edge. Past it, it reached the tips' pager, which scrolled to the page asking: a demo
  * composed beside the one on screen pulled the pager onto itself (Album About opened on the kind filter).
  */
-private val KeepBringIntoViewInside: Modifier = BringIntoViewBoundaryElement
+internal val KeepBringIntoViewInside: Modifier = BringIntoViewBoundaryElement
 
-private data object BringIntoViewBoundaryElement : ModifierNodeElement<BringIntoViewBoundaryNode>() {
+internal data object BringIntoViewBoundaryElement : ModifierNodeElement<BringIntoViewBoundaryNode>() {
     override fun create() = BringIntoViewBoundaryNode()
 
     override fun update(node: BringIntoViewBoundaryNode) = Unit
 }
 
-private class BringIntoViewBoundaryNode : Modifier.Node(), BringIntoViewModifierNode {
+internal class BringIntoViewBoundaryNode : Modifier.Node(), BringIntoViewModifierNode {
     override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) = Unit
 }
+
+/**
+ * More of a sheet's [color] below its foot, past the phone's edge: a sheet that comes up a little too far on its
+ * spring shows no page under it. M3's own sheet stretches instead (verticalScaleUp).
+ */
+internal fun Modifier.demoSheetFoot(color: Color): Modifier = drawBehind {
+    drawRect(color, topLeft = Offset(0f, size.height - 1f), size = Size(size.width, SheetFoot.toPx()))
+}
+
+private val SheetFoot = 72.dp
 
 private val PhoneWidth = 168.dp
 private val PhoneHeight = 300.dp
@@ -467,7 +523,11 @@ private val TallScreenWidth: Dp = 412.dp
 
 /** Height over width of a `wide` [DemoPhone] frame (a 16:10 tablet on its side), and its screen's layout width (Expanded). */
 private const val WideAspect = 10f / 16f
-private val WideScreenWidth: Dp = 880.dp
+private val WideScreenWidth: Dp = 960.dp
+
+/** A tablet's corner is a smaller part of its screen: the desktop layout keeps its account and cover in the corners. */
+private val WidePhoneShape = RoundedCornerShape(12.dp)
+
 /** The demo phone's own corner, on the page (not scaled with its screen). */
 internal val DemoPhoneCorner: Dp = 24.dp
 private val PhoneShape = RoundedCornerShape(DemoPhoneCorner)

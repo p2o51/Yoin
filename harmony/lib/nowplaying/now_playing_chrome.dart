@@ -17,6 +17,8 @@
 ///  - a spine fact longer than the spine wraps to two lines where the band holds two ([spineFit]).
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 /// The lyric tools' keys after Sing, in their order on the row (Select at the far right).
@@ -27,10 +29,10 @@ enum SpineFit {
   /// One line, whole.
   oneLine,
 
-  /// Two lines, whole: the label on the first, the value on the second (each fits its line).
+  /// Whole on the band's lines (two or more): the label on the first, the value under it.
   labelOverValue,
 
-  /// Two lines, whole: longer than the spine, wrapping where it must.
+  /// Whole on the band's lines (two or more): longer than the spine, wrapping where it must.
   twoLines,
 
   /// One line that pans: two lines can't hold it, or the band is too thin for two.
@@ -249,7 +251,12 @@ abstract final class NowPlayingChrome {
   static const double spineTwoLineAir = 4;
 
   /// Whether a spine band [thickness] across holds two lines of [lineHeight] (475 × 751: ~47 holds two).
-  static bool spineTwoLineRoom(double thickness, double lineHeight) => thickness >= lineHeight * 2 + spineTwoLineAir;
+  static bool spineTwoLineRoom(double thickness, double lineHeight) => spineLines(thickness, lineHeight) >= 2;
+
+  /// How many lines of [lineHeight] a spine band [thickness] across holds (at least one): a wide band
+  /// between the cover and the rating column fills with a block of text, never a thin ribbon.
+  static int spineLines(double thickness, double lineHeight) =>
+      lineHeight <= 0 ? 1 : math.max(1, (thickness - spineTwoLineAir) ~/ lineHeight);
 
   /// How a fact [oneLineWidth] wide on one line sits on a spine [usable] long whose band does or doesn't
   /// have [twoLineRoom]: whole on one line; else, where the band holds two, the label over the value

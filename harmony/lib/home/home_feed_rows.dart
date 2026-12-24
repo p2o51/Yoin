@@ -307,7 +307,11 @@ class _HomeGridShelfState extends State<HomeGridShelf> {
     if (MediaQuery.disableAnimationsOf(context)) {
       _scroll.jumpTo(to);
     } else {
-      _scroll.position.animateTo(to, duration: const Duration(milliseconds: 420), curve: Curves.easeOutCubic);
+      // The shelf's own physics take it there: the same spring as a swipe.
+      final position = _scroll.position as ScrollPositionWithSingleContext;
+      _pager.turn = target;
+      position.goBallistic(0);
+      _pager.turn = null;
     }
   }
 
@@ -401,6 +405,9 @@ class _ShelfPager {
 
   /// The page it last settled on: a swipe moves one page from here.
   int rest = 0;
+
+  /// The page ‹ or › asked for, while its spring is made.
+  int? turn;
   double stride = 0;
   int pages = 1;
 }
@@ -422,14 +429,16 @@ class _ShelfPagePhysics extends ScrollPhysics {
     if (position.outOfRange || pager.stride <= 0 || pager.pages <= 1) {
       return super.createBallisticSimulation(position, velocity);
     }
-    final page = shelfReleasePage(
-      position.pixels,
-      velocity,
-      pager.stride,
-      pager.rest,
-      pager.pages,
-      HomeShelfPagerRules.flingVelocity,
-    );
+    final page =
+        pager.turn ??
+        shelfReleasePage(
+          position.pixels,
+          velocity,
+          pager.stride,
+          pager.rest,
+          pager.pages,
+          HomeShelfPagerRules.flingVelocity,
+        );
     pager.rest = page;
     final to = (page * pager.stride).clamp(position.minScrollExtent, position.maxScrollExtent);
     final tolerance = toleranceFor(position);

@@ -19,6 +19,8 @@ import '../data/profile/profile.dart';
 import '../data/source/music_source.dart';
 import '../playback/output/playback_router.dart' show SpeakerStopRefused;
 import '../playback/playback_controller.dart';
+import '../ui/component/error_strings.dart';
+import '../ui/component/user_message.dart';
 import 'settings_strings.dart';
 
 /// What a switch is doing (SwitchState.Stage).
@@ -30,8 +32,7 @@ enum AccountSwitchStage {
   connecting,
 }
 
-/// Why a switch failed. The overlay says it (Android shows the exception's
-/// message: these are the same lines).
+/// Why a switch failed; the overlay says it ([accountSwitchFailureText]).
 sealed class AccountSwitchFailure implements Exception {
   const AccountSwitchFailure();
 }
@@ -55,11 +56,11 @@ final class NoAnswerFailure extends AccountSwitchFailure {
   final Duration timeout;
 }
 
-/// The ping failed; [message] is what the source said.
+/// The ping failed with [error]: said as any other failure is ([userMessageOf]), never as the exception's text.
 final class SourceFailure extends AccountSwitchFailure {
-  const SourceFailure(this.message);
+  const SourceFailure(this.error);
 
-  final String message;
+  final Object error;
 }
 
 /// The switch as the UI sees it (ProfileManager.SwitchState).
@@ -206,8 +207,7 @@ class AccountSwitcher extends Notifier<AccountSwitchState> {
     final AccountSwitchFailure failure => failure,
     SpeakerStopRefused() => const SpeakerStopFailure(),
     TimeoutException() => const NoAnswerFailure(accountSwitchPingTimeout),
-    SourceException(:final message) => SourceFailure(message),
-    _ => SourceFailure(error.toString()),
+    _ => SourceFailure(error),
   };
 
   /// The error card's OK (acknowledgeSwitchError).
@@ -259,13 +259,14 @@ final class _SwitchCalledOff implements Exception {
 
 final accountSwitcherProvider = NotifierProvider<AccountSwitcher, AccountSwitchState>(AccountSwitcher.new);
 
-/// The overlay's line for [failure] (Android SwitchState.Error.message).
-String accountSwitchFailureText(SettingsStrings strings, AccountSwitchFailure failure) => switch (failure) {
-  SpeakerStopFailure() => strings.playerDlnaStopFailed,
-  InvalidCredentialsFailure(:final displayName) => 'Profile $displayName has invalid credentials',
-  NoAnswerFailure(:final timeout) => 'Server did not respond within ${timeout.inSeconds}s',
-  SourceFailure(:final message) => message,
-};
+/// The overlay's line for [failure], in the app's language; null when there is nothing to add to its title.
+String? accountSwitchFailureText(SettingsStrings strings, ErrorStrings errors, AccountSwitchFailure failure) =>
+    switch (failure) {
+      SpeakerStopFailure() => strings.playerDlnaStopFailed,
+      InvalidCredentialsFailure() => strings.accountCredentialsMissing,
+      NoAnswerFailure() => errors.timeout,
+      SourceFailure(:final error) => userMessageOf(error)?.text(errors),
+    };
 
 /// Switches to [profileId] from Home, its other-accounts shelf or Memories
 /// (AccountSwitcherViewModel.switchTo): a switch that doesn't land says so
