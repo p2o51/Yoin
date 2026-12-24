@@ -345,7 +345,7 @@
     <string name="playlist_couldnt_add_to">无法添加到 %1$s</string>
     <string name="playlist_couldnt_create">无法创建「%1$s」</string>
     <string name="playlist_created_but_failed">已创建 %1$s，但无法添加曲目</string>
-    <string name="mouse_click">查看歌曲剪贴簿</string>
+    <string name="mouse_click">在专辑页查看歌曲剪贴簿</string>
     <string name="playlist_find">查找播放列表</string>
     <string name="playlist_found">找到 %1$d 个</string>
     <string name="playlist_new">新建播放列表</string>

@@ -12,6 +12,7 @@ import com.gpo.yoin.desktop.shell.desktopClickable
 import com.gpo.yoin.desktop.shell.ClickFire
 import com.gpo.yoin.desktop.shell.PageScrollbar
 import com.gpo.yoin.desktop.shell.menuTargetRing
+import com.gpo.yoin.desktop.shell.reportsTyping
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -40,14 +41,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -60,6 +62,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.gpo.yoin.desktop.res.library_albums_so_far
@@ -153,7 +156,8 @@ fun libraryCells(
         LibraryFilter.SONGS, LibraryFilter.INBOX, LibraryFilter.DOWNLOADED -> emptyList()
     }
     val q = query.trim()
-    val shown = if (q.isEmpty()) base else base.filter { it.title.contains(q, true) || it.subtitle?.contains(q, true) == true }
+    val match = LocalMatch(q)
+    val shown = if (q.isEmpty()) base else base.filter { match.contains(it.title, it.subtitle) }
     return if (sort == null) shown else LibrarySorting.sorted(shown, sort, lastSeen, ignoreArticles)
 }
 
@@ -208,7 +212,6 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
     LaunchedEffect(app.libraryEpoch) { app.libraryFeed.open() }
     val savedFilter = remember { app.store.data.value.settings.libraryFilter }
     var filter by remember { mutableStateOf(runCatching { LibraryFilter.valueOf(savedFilter) }.getOrDefault(LibraryFilter.ALL)) }
-    var query by remember { mutableStateOf("") }
     // Downloaded is there for an account that downloads (Navidrome / Subsonic); another account goes back to All.
     val canDownload = app.downloadAccount() != null
     LaunchedEffect(canDownload) { if (!canDownload && filter == LibraryFilter.DOWNLOADED) filter = LibraryFilter.ALL }
@@ -231,6 +234,14 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
             LibraryStoreSlice(d.activeAccount?.id, d.settings.libraryLayout, d.settings.librarySorts[sortKey], d.libraryOpens, d.plays)
         },
     )
+    // Kept while a page opened from here covers the Library; each account's own.
+    var query by key(slice.activeAccountId) { rememberSaveable { mutableStateOf("") } }
+    val typed = query.trim()
+    val finding = if (filter == LibraryFilter.SONGS) typed else ""
+    LaunchedEffect(finding, app.libraryEpoch) {
+        if (finding.isNotEmpty()) delay(SEARCH_DEBOUNCE_MS)
+        app.libraryFeed.findSongs(finding)
+    }
     val layout = remember(slice.libraryLayout) { runCatching { LibraryLayout.valueOf(slice.libraryLayout) }.getOrDefault(LibraryLayout.Grid) }
     val source = app.library.value?.source
     val (albumsDated, playlistsDated) = LibrarySorting.dated(source)
@@ -253,7 +264,7 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
                             query, { query = it }, singleLine = true,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.fillMaxWidth().onFocusChanged { app.typing = it.isFocused },
+                            modifier = Modifier.fillMaxWidth().reportsTyping(app),
                         )
                     }
                 }
@@ -351,15 +362,26 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
                         libraryCells(kept, filter, query, sort, lastSeen, ignoreArticles = source == DesktopSource.SUBSONIC)
                     }
                 }
-                val songs = remember(c, filter, query) {
+                val songs = remember(c, filter, typed, view.found) {
                     val base = when (filter) {
                         LibraryFilter.SONGS -> c.songs
                         LibraryFilter.FAVORITES -> c.favorites.songs
                         else -> emptyList()
                     }
-                    if (query.isBlank()) base else base.filter { it.track.title.contains(query, true) || it.track.artist.contains(query, true) }
+                    if (typed.isEmpty() || (base.isEmpty() && filter != LibraryFilter.SONGS)) {
+                        base
+                    } else {
+                        val match = LocalMatch(typed)
+                        fun holds(t: TrackItem) = match.contains(t.track.title, t.track.artist, t.track.album)
+                        // The last search's rows stay while they fit what is typed now, until its own come.
+                        val found = view.found?.takeIf { filter == LibraryFilter.SONGS }
+                            ?.let { f -> if (f.query == typed) f.songs else f.songs.filter(::holds) }.orEmpty()
+                        (base.filter(::holds) + found).distinctBy { it.key }
+                    }
                 }
-                val paging = filter == LibraryFilter.SONGS && query.isBlank()
+                // Filtered, Songs looks past the rows read so far: the service's search, or the list's next pages.
+                val searching = finding.isNotEmpty() && app.libraryFeed.findsSongs
+                val found = view.found?.takeIf { it.query == finding }
                 // The fast scroller's sections for this order (Android LibraryIndex): letters, months, Today / This week ….
                 val words = rememberIndexWords()
                 val sections = remember(cells, sort, lastSeen, words) {
@@ -373,15 +395,27 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
                     sections = sections,
                     layout = layout,
                     inAll = filter == LibraryFilter.ALL,
-                    onNearEnd = if (paging && !view.songsEnd) ({ app.libraryFeed.loadMoreSongs() }) else null,
+                    // A failed page waits for the footer's try again.
+                    onNearEnd = when {
+                        filter != LibraryFilter.SONGS -> null
+                        searching -> if (found != null && !found.end && found.error == null) ({ app.libraryFeed.loadMoreFound() }) else null
+                        !view.songsEnd && view.songsError == null -> ({ app.libraryFeed.loadMoreSongs() })
+                        else -> null
+                    },
                     footer = when {
-                        !paging -> null
+                        // A first read shows the lists as they come: not empty yet.
+                        filter != LibraryFilter.SONGS -> if (view.albumsSoFar > 0 && cells.isEmpty() && songs.isEmpty()) LibraryFooter.LOADING else null
+                        searching -> when {
+                            found?.error != null -> LibraryFooter.FAILED
+                            found?.end != true -> LibraryFooter.LOADING
+                            else -> null
+                        }
                         view.songsError != null -> LibraryFooter.FAILED
-                        view.songsLoading || (!view.songsEnd && view.refreshing) -> LibraryFooter.LOADING
+                        view.songsLoading || (!view.songsEnd && (view.refreshing || finding.isNotEmpty())) -> LibraryFooter.LOADING
                         else -> null
                     },
                     benchKey = filter,
-                    pageAgain = view.refreshing to view.songsLoading,
+                    pageAgain = listOf(view.refreshing, view.songsLoading, view.songPages, found?.loading, found?.pages),
                 )
             }
         }

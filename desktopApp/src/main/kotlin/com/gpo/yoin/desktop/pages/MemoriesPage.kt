@@ -7,10 +7,14 @@ import com.gpo.yoin.desktop.shell.PageScrollbar
 import com.gpo.yoin.desktop.shell.desktopClickable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -209,7 +213,10 @@ private fun memoryDayWithYear(at: Long, app: YoinApp): String {
 fun MemoriesPage(app: YoinApp, route: Route.Memories) {
     val state = app.memories
     val store by app.store.data.collectAsState()
-    LaunchedEffect(route.focus, app.libraryEpoch) { state.open(route.focus) }
+    LaunchedEffect(route.focus, app.libraryEpoch) {
+        state.open(route.focus)
+        state.follow()
+    }
     val mainW = LocalMainWidth.current
     val spread = mainW >= SPREAD_WIDTH
     val language = remember { appProseLanguage() }
@@ -241,8 +248,10 @@ fun MemoriesPage(app: YoinApp, route: Route.Memories) {
                     val forward = if (initialState.first == targetState.first) true else targetState.second >= initialState.second && state.dealtForward ||
                         targetState.second > initialState.second
                     val dir = if (forward) 1 else -1
-                    (slideInHorizontally(YoinMotion.spatialSpring()) { it / 10 * dir } + fadeIn(YoinMotion.defaultEffectsSpec()))
-                        .togetherWith(slideOutHorizontally(YoinMotion.spatialSpring()) { -it / 10 * dir } + fadeOut(YoinMotion.fastEffectsSpec()))
+                    // The desktop (and Reduce motion) swaps the entry where it is: no slide.
+                    fun shift(width: Int): Int = YoinMotion.offsetFrom(width / 10f * dir).toInt()
+                    (slideInHorizontally(YoinMotion.spatialSpring()) { shift(it) } + fadeIn(YoinMotion.defaultEffectsSpec()))
+                        .togetherWith(slideOutHorizontally(YoinMotion.spatialSpring()) { -shift(it) } + fadeOut(YoinMotion.fastEffectsSpec()))
                 },
                 contentKey = { it.first },
                 modifier = Modifier.fillMaxSize(),
@@ -305,6 +314,11 @@ fun openMemoryAlbum(app: YoinApp, m: MacMemory) {
     }
 }
 
+/** A line of text joining or leaving a column. */
+private fun lineEnter(): EnterTransition = expandVertically(YoinMotion.spatialSpring()) + fadeIn(YoinMotion.defaultEffectsSpec())
+
+private fun lineExit(): ExitTransition = shrinkVertically(YoinMotion.spatialSpring()) + fadeOut(YoinMotion.fastEffectsSpec())
+
 @Composable
 private fun MemoriesTopBar(app: YoinApp, memory: MacMemory?, deck: List<String>, page: Int) {
     val state = app.memories
@@ -317,7 +331,7 @@ private fun MemoriesTopBar(app: YoinApp, memory: MacMemory?, deck: List<String>,
                 style = MaterialTheme.typography.headlineSmall.copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold),
             )
             val heard = memory?.lastHeardAt
-            AnimatedVisibility(heard != null) {
+            AnimatedVisibility(heard != null, enter = lineEnter(), exit = lineExit()) {
                 Text(
                     stringResource(Res.string.mem_topbar_last_heard, heard?.let { memoryDay(it, app) }.orEmpty()),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -421,7 +435,7 @@ private fun MemoryCard(app: YoinApp, m: MacMemory, spread: Boolean, onDiary: () 
             }
         }
         MemoryTitleEditor(app, m, cardTitleStyle(m.title.kind, spread))
-        AnimatedVisibility(m.title.kind != MemoryTitleKind.ALBUM) {
+        AnimatedVisibility(m.title.kind != MemoryTitleKind.ALBUM, enter = lineEnter(), exit = lineExit()) {
             Text(
                 m.albumName, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleMedium.copy(fontFamily = GoogleSansFlex, fontWeight = FontWeight.SemiBold, fontSize = 17.sp),

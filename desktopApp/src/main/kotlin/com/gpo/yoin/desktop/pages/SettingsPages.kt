@@ -5,6 +5,7 @@ import com.gpo.yoin.desktop.shell.YoinButton
 import com.gpo.yoin.desktop.shell.YoinTonalButton
 import com.gpo.yoin.desktop.shell.YoinOutlinedButton
 import com.gpo.yoin.desktop.shell.handCursor
+import com.gpo.yoin.desktop.shell.reportsTyping
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +38,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -423,7 +423,7 @@ fun SignInPage(app: YoinApp) {
         }
         Column(Modifier.align(Alignment.Center).width(400.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(Res.string.signin_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold))
-            val fieldMod = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) app.typing = true }
+            val fieldMod = Modifier.fillMaxWidth().reportsTyping(app)
             OutlinedTextField(server, { server = it }, label = { Text(stringResource(Res.string.signin_server)) }, placeholder = { Text("https://music.example.com") }, singleLine = true, modifier = fieldMod)
             OutlinedTextField(user, { user = it }, label = { Text(stringResource(Res.string.signin_user)) }, singleLine = true, modifier = fieldMod)
             OutlinedTextField(

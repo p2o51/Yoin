@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.shell
 
+import com.gpo.yoin.desktop.pages.LocalMatch
 import com.gpo.yoin.desktop.pages.prefetchOnHover
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -96,7 +97,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
@@ -165,6 +165,7 @@ object LibraryPanelTags {
 fun panelItems(shelf: List<LibraryItem>, rest: List<LibraryItem>, filter: PanelFilter, query: String): List<LibraryItem> {
     val all = (shelf + rest).distinctBy { it.key }
     val q = query.trim()
+    val match = LocalMatch(q)
     return all.filter {
         when (filter) {
             PanelFilter.ALL -> true
@@ -172,7 +173,7 @@ fun panelItems(shelf: List<LibraryItem>, rest: List<LibraryItem>, filter: PanelF
             PanelFilter.PLAYLISTS -> it.kind == ItemKind.PLAYLIST
             PanelFilter.ARTISTS -> it.kind == ItemKind.ARTIST
         }
-    }.filter { q.isEmpty() || it.title.contains(q, true) || it.subtitle?.contains(q, true) == true }
+    }.filter { q.isEmpty() || match.contains(it.title, it.subtitle) }
 }
 
 /**
@@ -187,7 +188,9 @@ fun LibraryPanel(app: YoinApp, shelf: List<LibraryItem>, modifier: Modifier = Mo
     LaunchedEffect(app.libraryEpoch) { app.libraryFeed.open() }
     var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(PanelFilter.ALL) }
     var searching by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val account by remember(app) { app.store.data.map { it.activeAccount?.id }.distinctUntilChanged() }
+        .collectAsState(app.store.data.value.activeAccount?.id)
+    var query by androidx.compose.runtime.key(account) { androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") } }
     val c = view.contents
     val rest = remember(c) { if (c == null) emptyList() else c.playlists + c.albums + c.artists }
     val all = shownShelf(app, remember(shelf, rest) { (shelf + rest).distinctBy { it.key } })
@@ -233,7 +236,7 @@ fun LibraryPanel(app: YoinApp, shelf: List<LibraryItem>, modifier: Modifier = Mo
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         modifier = Modifier.fillMaxWidth().testTag(LibraryPanelTags.SEARCH_FIELD).focusRequester(search)
-                            .onFocusChanged { app.typing = it.isFocused }
+                            .reportsTyping(app)
                             .onPreviewKeyEvent { e ->
                                 if (e.key == Key.Escape) {
                                     query = ""
@@ -258,7 +261,11 @@ fun LibraryPanel(app: YoinApp, shelf: List<LibraryItem>, modifier: Modifier = Mo
             ).forEach { (f, r) -> Box(Modifier.testTag(LibraryPanelTags.chip(f))) { TabChip(stringResource(r), filter == f) { filter = f } } }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (items.isEmpty() && (query.isNotBlank() || c != null)) {
+            // A first read shows the lists as they come: not empty yet.
+            val reading = view.refreshing && (c == null || view.albumsSoFar > 0)
+            if (items.isEmpty() && query.isNotBlank() && reading) {
+                LoadingState()
+            } else if (items.isEmpty() && !reading && (query.isNotBlank() || c != null)) {
                 Text(
                     stringResource(Res.string.library_empty), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp),

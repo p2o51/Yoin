@@ -46,9 +46,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +65,7 @@ import com.gpo.yoin.desktop.res.edit_home
 import com.gpo.yoin.desktop.res.nav_back
 import com.gpo.yoin.desktop.res.nav_forward
 import com.gpo.yoin.desktop.res.nav_home
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.desktop.res.search_hint
 import com.gpo.yoin.desktop.res.search_title
@@ -142,12 +140,14 @@ private fun SearchBox(app: YoinApp, m: ShellLayout.Metrics) {
     val onSearch = app.nav.current is Route.Search
     if (m.search == ShellLayout.Search.ICON) {
         RoundKey(
-            YoinSymbols.Search, stringResource(Res.string.search_title), { app.search(app.searchQuery) },
+            YoinSymbols.Search, stringResource(Res.string.search_title), { app.startSearch() },
             keys = "$CMD F", selected = onSearch, size = 44.dp,
         )
         return
     }
     var focused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    ReleaseSearchField(app) { focused }
     val bg by animateColorAsState(
         if (focused) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh,
         YoinMotion.fastEffectsSpec(),
@@ -185,15 +185,7 @@ private fun SearchBox(app: YoinApp, m: ShellLayout.Metrics) {
                         app.typing = it.isFocused
                         if (it.isFocused && app.nav.current !is Route.Search) app.search(app.searchQuery)
                     }
-                    .onPreviewKeyEvent { e ->
-                        if (e.key == Key.Escape) {
-                            app.searchQuery = ""
-                            app.nav.back()
-                            true
-                        } else {
-                            false
-                        }
-                    },
+                    .escLeavesSearch(app, focusManager),
             )
         }
         if (m.search == ShellLayout.Search.FIELD && !focused) {

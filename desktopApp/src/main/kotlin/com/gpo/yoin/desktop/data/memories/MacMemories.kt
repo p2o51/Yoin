@@ -154,6 +154,9 @@ fun meetsTrackCount(count: Int?): Boolean = count == null || count >= MEMORY_MIN
 /** Android `MEMORY_DECK_SIZE`. */
 const val MEMORY_DECK_SIZE = 6
 
+/** Cards in Home's fan. */
+const val MEMORY_HAND_SIZE = 5
+
 /** Android `MAX_CANDIDATE_SCAN_SIZE`: albums looked at for the account in use. */
 const val MEMORY_SCAN = 48
 
@@ -283,6 +286,16 @@ object MacMemories {
         val fresh = rest.filterNot { it in exclude }.shuffled(random)
         val seen = rest.filter { it in exclude }.shuffled(random)
         return (listOfNotNull(focus?.takeIf { it in pool }) + fresh + seen).take(MEMORY_DECK_SIZE)
+    }
+
+    /**
+     * Home's hand of [size]: the [pool]'s best, laid so that a refresh moves nothing that is on the table — the cards
+     * already [held] keep their order, and the one in [front] stays while it is still in the pool.
+     */
+    fun hand(held: List<String>, front: String?, pool: List<String>, size: Int = MEMORY_HAND_SIZE): List<String> {
+        val best = pool.take(size)
+        val next = if (front == null || front in best || front !in pool) best else best.dropLast(1) + front
+        return held.filter { it in next } + next.filterNot { it in held }
     }
 
     /**

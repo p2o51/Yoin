@@ -135,6 +135,8 @@ data class SearchHits(
     val albums: List<LibraryItem> = emptyList(),
     val artists: List<LibraryItem> = emptyList(),
     val playlists: List<LibraryItem> = emptyList(),
+    /** The kinds the service has more of ([MusicLibrary.searchMore]); a search's answer only. */
+    val more: Set<ItemKind> = emptySet(),
 ) {
     val isEmpty: Boolean get() = songs.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()
 }

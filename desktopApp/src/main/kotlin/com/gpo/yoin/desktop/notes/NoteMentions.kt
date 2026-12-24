@@ -260,5 +260,7 @@ fun buildNames(
 /** Ticks or unticks the to-do on [line] of [ref]'s note ([text], as drawn) and saves it (stamped, so it syncs). */
 fun YoinApp.toggleTodo(ref: com.gpo.yoin.desktop.app.NoteRef, text: String, line: Int) {
     val toggled = com.gpo.yoin.shared.notes.NoteMarkup.toggleChecklist(text, line)
-    if (toggled != text) editNote(ref, toggled)
+    if (toggled == text) return
+    rebaseEdit(ref, text, line, toggled)
+    editNote(ref, toggled)
 }

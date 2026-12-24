@@ -282,6 +282,9 @@ Notes are the listener's own writing and sync with the phone, so the Mac can fix
 - **The note card** (Android `NoteEditCard`, `shell/NoteEditing.kt`): the second, the words, a rule, then Delete,
   Align to now (the playhead's second, live; only for the playing song) and Done. ⌘↩ = Done, Esc puts it away
   unchanged (Android's card has no Cancel either). Blank words + Done delete the note, with Undo.
+- **Unsaved words** (`notes/NoteDrafts.kt`, held by `YoinApp`): the panel's new note keeps its words, song, account and
+  second over a song change, a tab change, the panel closing and playback stopping, and is filed on the song it was
+  started on; an open note card and the scrapbook's new sticky keep theirs too. Not kept over a quit.
 - **Android's rules** (`NotesAndMemoriesRepository`): an edit trims the words and sets `updatedAt` to the clock (the
   record's version time in cloud sync, so the edit reaches the phone and wins over older copies); Align to now changes
   only `positionMs`; a delete removes the row and cloud sync publishes a **tombstone** (`del: true`, no payload) for
@@ -734,7 +737,8 @@ longer rows (`AppleMusicMapper.song`).
   kept for the display the window settles on (keyed by the display's bounds, 0.6 s after a move or resize, not while
   zoomed or minimised); at launch the last display's frame if it's connected, else one saved for a connected display,
   else 1440 × 900 centred; always clamped into the display's usable area (below the menu bar, above the Dock) and the
-  960 × 620 minimum. A dev size (`yoin.windowWidth/Height`) wins and isn't kept.
+  960 × 620 minimum. Left maximised (`Settings.windowMaximized`), it reopens maximised on that display and un-maximises
+  to the kept frame; full screen isn't kept. A dev size (`yoin.windowWidth/Height`) wins and isn't kept.
 - **About window** (`about/AboutWindows.kt`, a window of its own: it opens with the main one closed): the app's mark,
   Yoin, **Version 0.8.0 (build)** and the commit, what Yoin is, Open-source licenses, Website / Source code (open only on a
   click), the copyright and Apache 2.0, the Java runtime it runs on. Settings shows the version with About Yoin / Open-
@@ -1412,7 +1416,7 @@ closes it; menu rows keep the arrow cursor, keys and cards the hand.
 | Surfaces | `shell/Popups.kt` (`AnchoredSurface`), `Overlays.kt`, `ConfirmDialog.kt`, `Common.kt` (`TipBubble`) | fully drawn in their first frame; close with a ≈ 74 ms fade; a click outside a popover closes it and does nothing else |
 | Theme | `theme/DesktopTheme.kt` | a new cover's colours snap (one recomposition) instead of 27 colours animating for ≈ 240 ms |
 | Scrolling | `Main.kt`, `shell/Common.kt` (`PageScrollbar`) | `compose.scrolling.smooth.enabled=false` (a wheel notch moves at once); always-visible 8 dp scrollbars on Home, Library, album / playlist songs, Search and the Queue |
-| Search | `pages/ArtistSearchPages.kt` | 120 ms debounce (was 250); the last results stay up while the next load (`rememberStaleLoad`) |
+| Search | `pages/ArtistSearchPages.kt` | 120 ms debounce (was 250); the service's last rows stay up while the next answer loads (`pages/SearchService.kt`); a type's chip reads on as it scrolls where the service pages (Spotify, 10 a time); the chip is kept across Back |
 
 **Latency probe** (`app/LatencyProbe.kt`): `-Pyoin.dev.latency=1` stamps each mouse / key press as it reaches the
 event thread and logs, per change, the first frame that draws it, the frame its opacity reaches 0.5 and the frame

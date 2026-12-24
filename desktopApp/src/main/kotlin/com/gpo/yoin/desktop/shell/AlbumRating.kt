@@ -188,6 +188,7 @@ private fun rememberBloom(score: AlbumScore): () -> Float {
         seen = score
         if (before == null || before == score) return@LaunchedEffect
         scale.snapTo(1f)
+        if (YoinMotion.reduced) return@LaunchedEffect
         scale.animateTo(1.12f, YoinMotion.fastSpatialSpring())
         scale.animateTo(1f, YoinMotion.spatialSpring())
     }
@@ -313,7 +314,7 @@ fun AlbumRatePopover(app: YoinApp, p: Popover.RateAlbum, anchor: Rect, visible: 
     val lift by animateFloatAsState(if (dragging) 1f else 0f, YoinMotion.spatialSpring(), label = "rateEmblemLift")
     val stamp = remember { Animatable(1f) }
     LaunchedEffect(stamps) {
-        if (stamps == 0) return@LaunchedEffect
+        if (stamps == 0 || YoinMotion.reduced) return@LaunchedEffect
         stamp.snapTo(0.9f)
         stamp.animateTo(1f, YoinMotion.spatialSpring())
     }
