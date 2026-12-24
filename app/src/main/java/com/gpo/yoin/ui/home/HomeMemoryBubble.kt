@@ -531,6 +531,9 @@ internal class MemoryBubbleController {
     internal val markIn = Animatable(0f)
     internal val unroll = Animatable(0f)
 
+    /** Speaking, the title goes ahead of the mark rolling off across it (0 → 1); back at 0 once [unroll] hides it. */
+    internal val titleAway = Animatable(0f)
+
     /**
      * Dismiss animation from a spoken bubble: 0 → 1 flies the bubble and mark up
      * into the arrow while the title slides back, then resets to 0.
@@ -648,11 +651,18 @@ internal fun Modifier.memoryBubbleTitle(controller: MemoryBubbleController?): Mo
                 // Flying away hands the title back as the bubble goes.
                 val stay = 1f - controller.flyAway.value
                 translationX = controller.titleStepPx(this)
-                alpha = 1f - smoothstep(0f, TitleGoneAt, controller.unroll.value) * stay
+                alpha = 1f - controller.titleGone() * stay
             }
     }
 
-/** The title is out of sight from this far unrolled: the mark rolls right across it, and back. */
+/** How much of the title the bubble has taken away (0–1), flying off aside. */
+internal fun MemoryBubbleController.titleGone(): Float =
+    maxOf(titleAway.value, smoothstep(0f, TitleGoneAt, unroll.value))
+
+/**
+ * The title is out of sight from this far unrolled: the mark rolls right across it, and back. That is a frame or
+ * two of the bubble opening, so there the title has gone before ([MemoryBubbleController.titleAway]).
+ */
 private const val TitleGoneAt = 0.12f
 
 /** How far the mark has pushed the header's title right just now, px (read in draw). */
@@ -1052,6 +1062,7 @@ internal fun MemoryBubbleOverlay(
                 controller.flyAway.snapTo(0f)
                 controller.unroll.snapTo(0f)
                 controller.markIn.snapTo(0f)
+                controller.titleAway.snapTo(0f)
             }
     }
 
@@ -1061,7 +1072,8 @@ internal fun MemoryBubbleOverlay(
     val springs = MemoryBubbleSprings(
         out = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
         back = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
-        fly = YoinMotion.slowSpatialSpec(role = YoinMotionRole.Standard)
+        fly = YoinMotion.slowSpatialSpec(role = YoinMotionRole.Standard),
+        title = YoinMotion.fastEffectsSpec()
     )
     LaunchedEffect(speaking, reduced) {
         controller.settle(speaking = speaking, reduced = reduced, springs = springs, flyHome = say !is BubbleSay.Tip)
@@ -1275,12 +1287,13 @@ private const val FlyAwayFrom = 0.5f
  */
 private const val MarkFoldsBelow = 0.03f
 
-/** The bubble's springs: [out] as it speaks, [back] folding away, [fly] flying off into the arrow. */
+/** The bubble's springs: [out] as it speaks, [back] folding away, [fly] flying off into the arrow, [title] the title's fade. */
 @Immutable
 internal class MemoryBubbleSprings(
     val out: FiniteAnimationSpec<Float>,
     val back: FiniteAnimationSpec<Float>,
-    val fly: FiniteAnimationSpec<Float>
+    val fly: FiniteAnimationSpec<Float>,
+    val title: FiniteAnimationSpec<Float>
 )
 
 /**
@@ -1310,13 +1323,17 @@ internal suspend fun MemoryBubbleController.settle(
                         flightGeometry = null
                         unroll.snapTo(0f)
                         markIn.snapTo(0f)
+                        titleAway.snapTo(0f)
                         flyAway.snapTo(0f)
                     }
                     // The mark squeezes in and blooms, holds a beat beside the
                     // title, then rolls off with the bubble unrolling behind it.
                     if (unroll.value <= 0f) {
+                        if (titleAway.value > 0f) launch { titleAway.animateTo(0f, springs.title) }
                         markIn.animateTo(1f, springs.out)
-                        delay(MarkHoldMs)
+                        delay(MarkHoldMs - TitleGoesAheadMs)
+                        launch { titleAway.animateTo(1f, springs.title) }
+                        delay(TitleGoesAheadMs)
                     } else {
                         // Caught mid-tuck: straight back out.
                         launch { markIn.animateTo(1f, springs.out) }
@@ -1332,6 +1349,7 @@ internal suspend fun MemoryBubbleController.settle(
                 // Still only the mark beside the title (or a tip): it folds away.
                 // The mark goes on as the unroll runs out, so it never stands still in between.
                 else -> {
+                    if (unroll.value >= TitleGoneAt) titleAway.snapTo(0f) else launch { titleAway.animateTo(0f, springs.title) }
                     var folding = false
                     val foldMark = {
                         if (!folding) {
@@ -1350,6 +1368,7 @@ internal suspend fun MemoryBubbleController.settle(
         // the reset is invisible: the title already reads as at rest.)
         unroll.snapTo(target)
         markIn.snapTo(target)
+        titleAway.snapTo(0f)
         flyAway.snapTo(0f)
     } finally {
         // Landed, or cut short (called back, the app gone to the
@@ -1393,6 +1412,9 @@ private fun GraphicsLayerScope.flyIntoTip(fly: Float, tip: Offset) {
 
 /** The mark rests beside the title this long before it rolls off. */
 private const val MarkHoldMs = 700L
+
+/** The end of that beat in which the title fades: all but gone as the mark rolls off. */
+private const val TitleGoesAheadMs = 80L
 
 /**
  * The safe-area chevron: always there, answering the pull, fading as the feed

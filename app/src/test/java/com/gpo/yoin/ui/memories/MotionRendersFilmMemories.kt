@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -191,6 +192,8 @@ class MotionRendersFilmMemories {
 
     @Test fun bubbleCalledBack() = bubble("bubble-called-back", backAfter = 6)
 
+    @Test fun bubbleOpens() = bubble("bubble-opens", backAfter = null, opens = true)
+
     private fun deck(
         spot: String,
         stage: MemoriesDeckStage = MemoriesDeckStage(400, 800),
@@ -224,7 +227,7 @@ class MotionRendersFilmMemories {
     }
 
     /** A bubble folding back beside the title, as a tip does; spoken again [backAfter] shots in. */
-    private fun bubble(spot: String, backAfter: Int?) {
+    private fun bubble(spot: String, backAfter: Int?, opens: Boolean = false) {
         val shots = shots(spot)
         val controller = MemoryBubbleController()
         val owner = TestLifecycleOwner(Lifecycle.State.RESUMED)
@@ -276,6 +279,7 @@ class MotionRendersFilmMemories {
                     out = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
                     back = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
                     fly = YoinMotion.slowSpatialSpec(role = YoinMotionRole.Standard),
+                    title = YoinMotion.fastEffectsSpec(),
                 )
                 LaunchedEffect(speaking) {
                     val speaks = speaking ?: return@LaunchedEffect
@@ -284,6 +288,17 @@ class MotionRendersFilmMemories {
             }
         }
         repeat(300) { rule.mainClock.advanceTimeByFrame() }
+        if (opens) {
+            speaking = false
+            Snapshot.sendApplyNotifications()
+            repeat(120) { rule.mainClock.advanceTimeByFrame() }
+            speaking = true
+            Snapshot.sendApplyNotifications()
+            // the mark blooms and stands beside the title most of its beat
+            repeat(50) { rule.mainClock.advanceTimeByFrame() }
+            shots.frames(40, step = 1)
+            return
+        }
         shots.take()
         speaking = false
         shots.frames(backAfter ?: 14)
