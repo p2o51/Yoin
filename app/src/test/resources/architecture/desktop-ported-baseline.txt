@@ -11,6 +11,7 @@ component/NoteMarkupText.kt
 component/PressShapeMorph.kt
 component/RatingBar.kt
 component/ReleaseMarks.kt
+component/RepeatOffSlash.kt
 component/ScrapbookPieces.kt
 component/WaveProgressBar.kt
 theme/YoinShapesMotion.kt
