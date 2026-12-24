@@ -899,7 +899,7 @@ private fun IdleContent(modifier: Modifier = Modifier) {
  * player). A player opened on a song that plays is simply there.
  */
 @Stable
-private class PendingHandOver {
+internal class PendingHandOver {
     private val turn = Animatable(1f)
 
     /** The last page shown, kept for its way out. */
