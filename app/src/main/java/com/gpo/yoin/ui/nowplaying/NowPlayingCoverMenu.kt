@@ -185,8 +185,8 @@ private fun CoverMenuSheet(songId: String, menu: CoverMenuState, host: TrackMenu
                         checked = sing.isEnabled,
                         onCheckedChange = { on ->
                             if (on) {
-                                sing.onEnter(true)
                                 menu.open = false
+                                sing.onEnter(true)
                             } else {
                                 sing.onExit()
                             }

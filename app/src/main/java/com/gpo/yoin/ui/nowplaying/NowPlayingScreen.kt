@@ -2925,8 +2925,8 @@ private fun CompactPlayingContent(
                 edit = shown.queueEdit,
                 shuffling = shown.playMode.shuffle,
                 onItemClick = { index ->
-                    onSkipToQueueItem(index)
                     queueSheet.setOpen(false)
+                    onSkipToQueueItem(index)
                 },
                 editor = queueEditor,
                 onDismiss = { queueSheet.setOpen(false) },
@@ -4369,8 +4369,8 @@ private fun TwoColumnSheets(
                 edit = shown.queueEdit,
                 shuffling = shown.playMode.shuffle,
                 onItemClick = { index ->
-                    onSkipToQueueItem(index)
                     onDismissQueue()
+                    onSkipToQueueItem(index)
                 },
                 editor = queueEditor,
                 onDismiss = onDismissQueue,
