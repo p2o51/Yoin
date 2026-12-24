@@ -407,6 +407,17 @@ void main() {
       expect(_heartExit, findsNothing);
     });
 
+    testWidgets('should_takeTheFirstTap_when_backFromTheLyrics', (tester) async {
+      final app = await pumpSingPlayer(tester);
+      await singOn(tester, app.engine);
+      // (not stepBack: nothing rebuilds the stage once the lyrics page has faded)
+      app.overlay.stepBackStage();
+      await singFrames(tester, 2000);
+      await tester.tapAt(tester.getCenter(_heartExit));
+      await singFrames(tester);
+      expect(singOf(app.container).enabled, isFalse, reason: 'not a line of the lyrics page, unseen above it');
+    });
+
     for (final reduced in [false, true]) {
       testWidgets('should_notLikeTheSong_when_theExitIsTappedTwice${reduced ? 'WithLessMotion' : ''}', (tester) async {
         if (reduced) {

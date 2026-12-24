@@ -43,8 +43,11 @@ const LEAD_MS = 700;
 const LEAD_MORE_MS = 120;
 const LEAST_LEAD_MS = 350;
 const MOST_LEAD_MS = 2000;
-/** From being told to play until it is where it was sent: likewise a guess, then what it was. Differs by output. */
-const START_MS = 40;
+/**
+ * From being told to play until it is where it was sent: likewise a guess, then what it was. Differs by output; below 0
+ * it names a place further on (a Mate 70 Air's speaker: -190). From here a slide reaches that, and what is above 0 too.
+ */
+const START_MS = -100;
 const MOST_START_MS = 600;
 /** Told to play, it does within this. */
 const START_TIMEOUT_MS = 2000;
@@ -224,6 +227,8 @@ export class SingSession {
   private lagKnown: boolean = false;
   /** How much later than that it was told, this time. */
   private late: number = 0;
+  /** The Sing player was sent elsewhere meanwhile: that start tells nothing of the next. */
+  private disturbed: boolean = false;
   /** This start was measured. */
   private measured: boolean = false;
   private tries: number = 0;
@@ -656,6 +661,7 @@ export class SingSession {
     p.slide(0);
     this.enter('LEAVING');
     this.tries = 0;
+    this.disturbed = false;
     this.reopened = 0;
     this.meetingSince = 0;
     this.openNormal();
@@ -810,6 +816,9 @@ export class SingSession {
     const off = apart + this.late;
     hilog.warn(DOMAIN, TAG, 'the normal player started %{public}s apart; told %{public}s before, %{public}s late',
       show(apart), show(this.lag), show(this.late));
+    if (this.disturbed && this.lagKnown) {
+      return;
+    }
     this.lag = Math.min(MOST_START_MS, Math.max(-MOST_START_MS, this.lag - (this.lagKnown ? off / 2 : off)));
     this.lagKnown = true;
   }
@@ -887,6 +896,7 @@ export class SingSession {
       this.command(normal.pause());
     }
     this.tries = 0;
+    this.disturbed = true;
     this.meetingSince = 0;
     this.aim = 'READY';
     this.offAt = now();
