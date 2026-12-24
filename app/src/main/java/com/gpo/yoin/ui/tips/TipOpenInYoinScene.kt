@@ -117,12 +117,22 @@ internal fun OpenInYoinDemo(playing: Boolean) {
             DemoSystemShareRow(onYoin = ::shareToYoin)
         }
         DemoSheet(open = yoinSheet, onDismiss = { yoinSheet = false }) {
-            ShareToInboxSheetContent(
-                state = kept,
-                onOpen = ::openInYoin,
-                onDone = { yoinSheet = false },
-                reducedMotion = reduced,
-            )
+            Box {
+                ShareToInboxSheetContent(
+                    state = kept,
+                    onOpen = ::openInYoin,
+                    onDone = { yoinSheet = false },
+                    reducedMotion = reduced,
+                )
+                // Where the sheet's Open in Yoin stands: the first of two even buttons at its foot.
+                Row(
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(modifier = Modifier.weight(1f).height(48.dp).demoTarget("shareInboxOpen"))
+                    Box(modifier = Modifier.weight(1f))
+                }
+            }
         }
         DemoOpenedAlbum(opened = opened, onBack = { opened = false })
     }
