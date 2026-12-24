@@ -156,9 +156,9 @@ fun SeekBar(
         val previewShown by remember { derivedStateOf { isDragging || hoverFraction != null } }
         if (previewShown && durationMs > 0) {
             val previewAt = { if (isDragging) dragFraction else hoverFraction ?: 0f }
-            SeekTimeBubble(
-                text = formatTrackDurationMs((durationMs * previewAt()).roundToLong(), hours = true),
-                colors = MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer,
+            SeekTime(
+                durationMs = durationMs,
+                at = previewAt,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .onSizeChanged { label = it }
@@ -179,4 +179,14 @@ fun SeekBar(
                 .onSizeChanged { trackWidthPx = it.width.coerceAtLeast(1) },
         )
     }
+}
+
+/** The bubble with the time under the pointer. Its own scope reads [at]: a moving pointer recomposes this alone. */
+@Composable
+private fun SeekTime(durationMs: Long, at: () -> Float, modifier: Modifier) {
+    SeekTimeBubble(
+        text = formatTrackDurationMs((durationMs * at()).roundToLong(), hours = true),
+        colors = MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = modifier,
+    )
 }

@@ -82,6 +82,29 @@ class DesktopFeel3UiTest {
     }
 
     @Test
+    fun movingThePointerOverTheWaveRecomposesItsBubbleAlone() = runDesktopComposeUiTest(600, 200) {
+        mainClock.autoAdvance = false
+        setContent {
+            YoinDesktopTheme(SEED, ThemeMode.LIGHT) {
+                Box(Modifier.fillMaxSize()) {
+                    SeekBar(0.1f, 200_000, {}, Modifier.width(400.dp).testTag("wave"), isPlaying = false)
+                }
+            }
+        }
+        frames(100)
+        val wave = onNodeWithTag("wave")
+        wave.performMouseInput { moveTo(Offset(20f, center.y)) }
+        frames(100)
+        val before = LatencyProbe.countOf("wave")
+        repeat(40) { i ->
+            wave.performMouseInput { moveTo(Offset(30f + i * 8f, center.y)) }
+            frames(16)
+        }
+        val moved = LatencyProbe.countOf("wave") - before
+        assertTrue(moved <= 1, "40 pointer moves recomposed the wave $moved times")
+    }
+
+    @Test
     fun movingThePointerOverFocusRecomposesNothing() {
         val app = app()
         runDesktopComposeUiTest(1280, 820) {
