@@ -461,15 +461,27 @@ object YoinMotion {
         ),
     )
 
-    /** One text after the other in the same place, in a crossfade's [durationMillis]: never both to be read at once. */
-    fun outThenIn(durationMillis: Int): ContentTransform {
-        val half = durationMillis / 2
-        return ContentTransform(
-            targetContentEnter = composeFadeIn(tween(half, delayMillis = half)),
-            initialContentExit = composeFadeOut(tween(half)),
-            sizeTransform = null,
-        )
-    }
+    /**
+     * One text after the other in the same place, in a crossfade's [durationMillis]: never both to be read at once.
+     *
+     * Both run the whole time, one from 1 to -1 and the other from -1 to 1, and below 0 nothing is drawn. So the
+     * order holds without a delay, which a swap turned back half-way would lose. The curve is steep in the middle:
+     * next to no time with neither.
+     *
+     * Turned back, Compose gives the two different springs, so they may touch for a frame, both faint. Where that
+     * happens a lot: [com.gpo.yoin.ui.component.takesTurns].
+     */
+    fun outThenIn(durationMillis: Int): ContentTransform = ContentTransform(
+        targetContentEnter = composeFadeIn(handOverSpec(durationMillis), initialAlpha = -1f),
+        initialContentExit = composeFadeOut(handOverSpec(durationMillis), targetAlpha = -1f),
+        sizeTransform = null,
+    )
+
+    /** [outThenIn]'s curve on a value of one's own, from 1 (there) to -1 (gone) or back. */
+    fun handOverSpec(durationMillis: Int): FiniteAnimationSpec<Float> = tween(durationMillis, easing = HandOverEasing)
+
+    /** Leaves slowly, arrives slowly and is at the half exactly half-way. */
+    private val HandOverEasing = CubicBezierEasing(0.4f, 0f, 0.6f, 1f)
 
     fun slideInHorizontally(
         role: YoinMotionRole,
@@ -635,7 +647,7 @@ object YoinMotion {
     /**
      * One state of a sheet or panel giving way to another in the same place (searching, nothing, results), each of
      * its own height: the leaving one fades out and then the next one in ([outThenIn]: one's words are not read over
-     * the other's; a swap turned back half-way may overlap for a moment), while the height goes from one to the other
+     * the other's), while the height goes from one to the other
      * on one spring, with no bounce. An answer that comes half-way turns the same spring.
      *
      * The content draws only from the state it is handed, and the one that goes wears [com.gpo.yoin.ui.component.leaving]:

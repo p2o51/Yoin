@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.component
 
+import androidx.compose.foundation.layout.Column
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -295,6 +296,8 @@ class NoteBarMotionTest {
         assertTrue("goes with the row: $rights", rights.last() > rights.first())
     }
 
+    // Real text: the stand-in one is as wide in every size.
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
     fun should_growTheWordsInsteadOfJumping_when_aGlanceLineBecomesCurrent() {
         var active by mutableStateOf(false)
@@ -318,5 +321,36 @@ class NoteBarMotionTest {
         // The larger style lands in one frame; what is drawn may only have begun to grow.
         assertTrue("jumps: $heights", heights.zipWithNext { a, b -> b - a }.max() <= small * 0.08f)
         assertTrue("grows: $heights", heights.last() > small * 1.2f)
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun should_moveTheNotesBelowWithTheWords_when_theGlanceLineChanges() {
+        var active by mutableStateOf(false)
+        val words = "The harmony moves from left to right"
+        rule.setContent {
+            YoinTheme {
+                Column {
+                    NoteLine(stamp = "0:12", text = words, isActive = active, emphasis = NoteLineEmphasis.Glance, interactive = false)
+                    NoteLine(stamp = "0:48", text = "below", isActive = false, emphasis = NoteLineEmphasis.Glance, interactive = false)
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        fun change(to: Boolean) {
+            active = to
+            val widths = mutableListOf<Float>()
+            val tops = rule.framesOf(frames = 60) {
+                widths += rule.onNodeWithText(words).fetchSemanticsNode().boundsInRoot.width
+                rule.onNodeWithText("below").getUnclippedBoundsInRoot().top.value
+            }
+            val travel = tops.last() - tops.first()
+            assertTrue("another line height: $tops", if (to) travel > 2f else travel < -2f)
+            assertGlides(tops, travel = travel, maxStep = 0.35f)
+            assertGlides(widths, travel = widths.last() - widths.first(), maxStep = 0.35f)
+        }
+        change(to = true)
+        change(to = false)
     }
 }

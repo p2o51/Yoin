@@ -240,6 +240,7 @@ class MotionRendersFilmNotes {
 
     private var playhead by mutableStateOf(91_000L)
     private var notes by mutableStateOf(emptyList<SongNote>())
+    private var deleted by mutableStateOf<SongNote?>(null)
 
     /** The Note page over its write bar, the bar in a slot that follows its height (as every host's does). */
     private fun notePage(bar: NoteWriteBarState = NoteWriteBarState(NoteDraftState()), first: List<SongNote> = lines, inline: Boolean = false) {
@@ -256,6 +257,7 @@ class MotionRendersFilmNotes {
                     current = song,
                     writing = bar.open,
                     onDelete = {},
+                    deleted = deleted,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
                 NoteWriteBar(
@@ -380,6 +382,17 @@ class MotionRendersFilmNotes {
         record("note-one-goes")
         notes = lines
         record("note-one-comes-back")
+    }
+
+    @Test fun noteDeletedOnThePage() {
+        notePage()
+        settle()
+        deleted = lines[1]
+        notes = lines - lines[1]
+        record("note-deleted")
+        deleted = null
+        notes = lines
+        record("note-undone")
     }
 
     // ── The collapsed notes ──────────────────────────────────────────────

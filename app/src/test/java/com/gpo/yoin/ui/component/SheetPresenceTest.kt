@@ -1,5 +1,9 @@
 package com.gpo.yoin.ui.component
 
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -118,5 +122,40 @@ class SheetPresenceTest {
             if (gone) return
         }
         error("it never left")
+    }
+
+    /** Sheets are Standard: up to where it rests and no further. */
+    @Test
+    fun it_rises_to_its_place_and_stops_there() {
+        picked = null
+        open()
+        rule.mainClock.autoAdvance = false
+        picked = "Lantern"
+        rule.waitForIdle()
+        val tops = List(60) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+            rule.onAllNodesWithText("Lantern").fetchSemanticsNodes().firstOrNull()?.let { top().value }
+        }.filterNotNull()
+        assertTrue("it rose: $tops", tops.first() - tops.last() > 100f)
+        assertTrue("past its place: $tops", tops.min() >= tops.last() - 1f)
+    }
+
+    /** Only the sheet itself: what is on it moves as in the rest of the app. */
+    @Test
+    fun its_content_keeps_the_apps_motion_and_text_style() {
+        var page: Pair<MotionScheme, TextStyle>? = null
+        var sheet: Pair<MotionScheme, TextStyle>? = null
+        rule.setContent {
+            YoinTheme {
+                page = MaterialTheme.motionScheme to LocalTextStyle.current
+                YoinModalBottomSheet(onDismissRequest = {}) {
+                    sheet = MaterialTheme.motionScheme to LocalTextStyle.current
+                    Text("Lantern")
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(page, sheet)
     }
 }
