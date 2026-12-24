@@ -54,7 +54,6 @@ class ShareElsewhereStrings {
   String get friendsQuestion => _zh ? '你朋友一般用什么软件听歌？' : 'What do your friends listen on?'; // friends_apps_question
   String get friendsLandingBody => _zh ? '可以多选。' : 'Pick as many as you like.'; // friends_apps_landing_body
   String get friendsNew => _zh ? '新功能' : 'New'; // friends_apps_new
-  String get friendsSkip => _zh ? '跳过' : 'Skip'; // friends_apps_skip
   String get friendsDone => _zh ? '完成' : 'Done'; // friends_apps_done
   String get friendsSettingsLabel => _zh ? '朋友常用的音乐 App' : "Your friends' music apps"; // friends_apps_settings_label
 
