@@ -4,5 +4,6 @@
     <string name="release_kind_ep">EP</string>
     <string name="release_kind_single">单曲</string>
     <string name="release_kind_compilation">合辑</string>
+    <!-- 歌名、专辑名后「E」标的读屏文字（ExplicitBadge）。owner 2026-11-26 认可。 -->
     <string name="explicit_badge_cd">含不雅内容</string>
 </resources>
