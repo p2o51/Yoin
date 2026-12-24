@@ -12,13 +12,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalWindowInfo
 import com.gpo.yoin.ui.theme.PACED_FRAME_SINGLE_STEP_NANOS
 import com.gpo.yoin.ui.theme.withPacedFrames
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * A sheet that slides away before it is gone, whoever closes it. Write `SheetPresence(open) { FooSheet(…) }`
@@ -49,6 +54,7 @@ fun <T : Any> SheetPresence(target: T?, whenGone: SheetAfter? = null, content: @
     }
     val leaving = target == null
     presence.leaving = leaving
+    val windowBottom = LocalWindowInfo.current.containerSize.height
     CompositionLocalProvider(LocalSheetPresence provides presence) { content(shown) }
     LaunchedEffect(leaving) {
         if (!leaving) {
@@ -61,7 +67,18 @@ fun <T : Any> SheetPresence(target: T?, whenGone: SheetAfter? = null, content: @
         presence.hiding = true
         // Paced: what closes a sheet often starts work behind it (the next song), and M3's way down is over in a
         // few frames. A late frame holds the sheet; it never skips to the end.
-        withPacedFrames(PACED_FRAME_SINGLE_STEP_NANOS) { presence.sheets.toList().forEach { it.hideFully() } }
+        coroutineScope {
+            // Out of sight is enough for what waits: the spring's own end comes a good while after it, and the page
+            // stood there with the old song.
+            val watch = whenGone?.let {
+                launch {
+                    snapshotFlow { presence.outOfSight(windowBottom) }.first { gone -> gone }
+                    it.run()
+                }
+            }
+            withPacedFrames(PACED_FRAME_SINGLE_STEP_NANOS) { presence.sheets.toList().forEach { it.hideFully() } }
+            watch?.cancel()
+        }
         // Still hiding until it has left composition: asked for again before that, it has to be shown again.
         presence.last = null
         whenGone?.run()
@@ -96,6 +113,12 @@ internal class SheetPresenceState<T : Any> : SheetLeaving {
     var hiding = false
     val sheets = mutableListOf<SheetState>()
 
+    /** Every sheet's top edge is at the window's [bottom] (px), but for the spring's last pixels. */
+    fun outOfSight(bottom: Int): Boolean = sheets.isNotEmpty() && sheets.all { sheet ->
+        // Not laid out yet: it has no offset.
+        runCatching { sheet.requireOffset() }.getOrDefault(0f) >= bottom - OutOfSightPx
+    }
+
     override fun attach(sheet: SheetState) {
         sheets += sheet
     }
@@ -104,6 +127,8 @@ internal class SheetPresenceState<T : Any> : SheetLeaving {
         sheets -= sheet
     }
 }
+
+private const val OutOfSightPx = 4f
 
 /** What a [YoinModalBottomSheet] hears from the [SheetPresence] around it. */
 @OptIn(ExperimentalMaterial3Api::class)

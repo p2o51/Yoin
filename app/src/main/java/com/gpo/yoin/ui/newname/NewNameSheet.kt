@@ -52,6 +52,7 @@ import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.hideFully
+import com.gpo.yoin.ui.component.risingWithKeyboard
 import com.gpo.yoin.ui.component.sheetImeInsets
 import com.gpo.yoin.ui.detail.findActivityOrNull
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
@@ -147,7 +148,7 @@ internal fun NewNameSheet(
                         if (event.type == KeyEventType.KeyUp) dismiss()
                         true
                     }
-                    .windowInsetsPadding(sheetImeInsets())
+                    .windowInsetsPadding(risingWithKeyboard(sheetState, way.leaving, sheetImeInsets()))
                     // A phone on its side has no room for the choice, the cover and a keyboard at once.
                     .then(if (choices.size > 1) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                     .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 20.dp + navBottom),

@@ -4,14 +4,22 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.union
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import kotlinx.coroutines.flow.first
 
 /**
  * Whether the keyboard is up or on its way up: false from the moment it starts to leave. `isImeVisible` stays true
@@ -28,6 +36,23 @@ internal fun isImeStaying(): Boolean {
     return imeStays(visible, takesRoom) {
         ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
     }
+}
+
+/**
+ * The keyboard's room for a sheet that brings it along ([insets], [sheetImeInsets]): all of it from the moment it
+ * sets off, until both are up. Growing with it frame by frame, the sheet stood still, went under it and rose again.
+ */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+internal fun risingWithKeyboard(sheetState: SheetState, leaving: Boolean, insets: WindowInsets): WindowInsets {
+    val target = WindowInsets.imeAnimationTarget
+    val density = LocalDensity.current
+    var rising by remember { mutableStateOf(true) }
+    LaunchedEffect(sheetState, insets, target, density) {
+        snapshotFlow { !sheetState.moving && insets.getBottom(density) >= target.getBottom(density) }.first { it }
+        rising = false
+    }
+    return if (rising && !leaving) insets.union(target) else insets
 }
 
 /** Whether anything of the keyboard is still on the screen, its way out included. */

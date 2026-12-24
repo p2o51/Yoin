@@ -105,6 +105,9 @@ class SheetPresenceTest {
         rule.onNodeWithText("Lantern").performClick()
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
         assertEquals("the sheet is still on its way", 0, ran)
+        var frames = 0
+        while (ran == 0 && frames++ < 120) rule.mainClock.advanceTimeByFrame()
+        rule.onAllNodesWithText("Lantern").assertCountEquals(1)
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         rule.onAllNodesWithText("Lantern").assertCountEquals(0)

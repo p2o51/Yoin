@@ -385,7 +385,7 @@ private fun SwipePill(
     val labelled = armed && widthDp > LabelMinPill
     val said = animateFloatAsState(
         targetValue = if (labelled) 1f else 0f,
-        animationSpec = YoinMotion.effectsSpring(),
+        animationSpec = YoinMotion.fastEffectsSpec(),
         label = "swipePillLabel",
     )
     val saying by remember { derivedStateOf { said.value > 0f } }
@@ -484,7 +484,7 @@ private fun SwipePill(
 private val LabelMinPill = 150.dp
 
 /** How far the label's place opens before its words begin to show. */
-private const val LabelUnseen = 0.35f
+private const val LabelUnseen = 0.15f
 
 private const val LabelSwapMs = 120
 
