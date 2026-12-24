@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
@@ -134,6 +135,8 @@ class InboxViewModel internal constructor(
     private val readLink: suspend (String) -> MusicLinkMetadata? = { null },
     /** How long what left the wall can be called back (longer where the listener asked for more time). */
     private val undoMs: () -> Long = { UNDO_MS },
+    /** The accounts' emblems, by profile. */
+    faces: Flow<Map<String, InboxAccountFace>> = flowOf(emptyMap()),
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -171,6 +174,7 @@ class InboxViewModel internal constructor(
                 ?.let { container.musicLinkLookup.metadata(it) }
         },
         undoMs = { inboxUndoMillis(container.appContext, UNDO_MS) },
+        faces = inboxAccountFaces(container),
         sweepFiles = { delayMs ->
             container.backgroundScope.launch {
                 delay(delayMs)
@@ -212,7 +216,9 @@ class InboxViewModel internal constructor(
         },
         playlistOverlay,
         temporaryOverlay,
-    ) { (items, accounts, active, searching, source), overlay, (originals, playing, images) ->
+        // The rows don't wait for them: they come in a moment later.
+        faces.onStart { emit(emptyMap()) }.distinctUntilChanged(),
+    ) { (items, accounts, active, searching, source), overlay, (originals, playing, images), emblems ->
         listedKeys.value = items.mapTo(HashSet()) { InboxDedupe.key(it.entry.kind, it.entry.title, it.entry.artist) }
         // Accounts an entry has no answer from yet (one added since, a search cut short) are looked for now.
         if (items.any { item -> item.entry.matchable && accounts.any { it.id !in item.matches } }) {
@@ -242,6 +248,7 @@ class InboxViewModel internal constructor(
                 originals = originals,
                 nowPlaying = playing,
                 images = images.mapValues { (_, row) -> imageUi(row) { songCover(it, active, source) } },
+                faces = emblems,
             ) { coverUrl(it, active, source) },
             loaded = true,
         )

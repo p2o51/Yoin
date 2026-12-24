@@ -293,6 +293,7 @@ private fun rememberLibraryInboxSlot(
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenPlaylist: (String) -> Unit,
+    onSongMenu: (song: Track, otherAccount: Boolean) -> Unit,
 ): LibraryInboxSlot {
     val context = LocalContext.current
     val state by viewModel.state.collectAsState()
@@ -405,6 +406,7 @@ private fun rememberLibraryInboxSlot(
             onArchivedOnPageTaken = viewModel::onArchivedOnPageTaken,
             undo = undo,
             onUndo = { viewModel.undoLast() },
+            onSongMenu = onSongMenu,
         )
     }
 }
@@ -457,6 +459,8 @@ fun LibraryScreen(
     onSearchLedgerAlbumClick: (MemoryLedgerAlbum) -> Unit = {},
     // [leave]: run before the song's menu opens another page (Wide search collapses first, as a result tap does).
     onSongLongClick: (song: Track, leave: () -> Unit) -> Unit = { _, _ -> },
+    // The same menu for the version an account found of an Inbox entry; [otherAccount]: one not in use.
+    onInboxSongMenu: (song: Track, otherAccount: Boolean) -> Unit = { _, _ -> },
     // The Wide shell opens results as its detail column, BEHIND the
     // full-window search dialog: a result tap must collapse the search (the
     // query is kept) so the page it opened is seen.
@@ -472,7 +476,7 @@ fun LibraryScreen(
     onBlendMessage: (String) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val inbox = inboxViewModel?.let { rememberLibraryInboxSlot(it, onOpenArtist = onArtistClick, onOpenAlbum = onAlbumClick, onOpenPlaylist = onPlaylistClick) }
+    val inbox = inboxViewModel?.let { rememberLibraryInboxSlot(it, onOpenArtist = onArtistClick, onOpenAlbum = onAlbumClick, onOpenPlaylist = onPlaylistClick, onSongMenu = onInboxSongMenu) }
     // One search (YOI-97): what is typed in Library search is looked for in the Inbox too, shown with the results.
     val typedQuery = (uiState as? LibraryUiState.Content)?.searchQuery.orEmpty()
     LaunchedEffect(inboxViewModel, typedQuery) { inboxViewModel?.search(typedQuery) }

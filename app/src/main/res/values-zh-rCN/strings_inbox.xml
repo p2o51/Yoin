@@ -7,8 +7,10 @@
     <string name="inbox_add_to_library">加入资料库</string>
     <string name="inbox_added_to_library">已加入资料库</string>
     <string name="inbox_match_not_found">未找到，点按以重新搜索</string>
+    <string name="inbox_match_none">未找到</string>
+    <string name="inbox_match_again">重新搜索</string>
+    <string name="inbox_song_menu">更多选项</string>
     <string name="inbox_match_searching">正在搜索…</string>
-    <string name="inbox_match_add">加入</string>
     <string name="inbox_match_in_library">已在资料库</string>
     <string name="inbox_matches_header">在你的账号中</string>
     <plurals name="inbox_match_tracks">

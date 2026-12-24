@@ -31,12 +31,18 @@ sealed interface InboxAccountState {
         val year: Int?,
         val trackCount: Int?,
         val inLibrary: Boolean,
+        /** Its id there, without the service's name. */
+        val mediaId: String? = null,
     ) : InboxAccountState
 
     data object NotFound : InboxAccountState
 
     data object Searching : InboxAccountState
 }
+
+/** What an account's emblem shows ([com.gpo.yoin.ui.settings.AccountAvatar]): its shape, its letter or picture. */
+@Immutable
+data class InboxAccountFace(val shape: Int = 0, val monogram: String = "", val photoUrl: String? = null)
 
 @Immutable
 data class InboxAccountUi(
@@ -46,6 +52,7 @@ data class InboxAccountUi(
     val provider: String,
     val isActive: Boolean,
     val state: InboxAccountState,
+    val face: InboxAccountFace = InboxAccountFace(),
 )
 
 /** Live auto-match progress shown beside a shared playlist row (M3E wavy ring + "32/64"). */
@@ -540,6 +547,7 @@ internal fun inboxRows(
     originals: Map<String, InboxOriginal> = emptyMap(),
     nowPlaying: InboxNowPlaying? = null,
     images: Map<String, InboxImageUi> = emptyMap(),
+    faces: Map<String, InboxAccountFace> = emptyMap(),
     coverUrl: (InboxEntry) -> String?,
 ): List<InboxRowUi> {
     val ordered = profiles.sortedByDescending { it.id == activeProfileId }
@@ -570,7 +578,7 @@ internal fun inboxRows(
                 val state = when {
                     InboxSearchKey(item.entry.id, profile.id) in searching || match == null -> InboxAccountState.Searching
                     else -> when (val s = match.state) {
-                        is InboxMatch.State.Found -> InboxAccountState.Found(s.title, s.detail, s.year, s.trackCount, s.inLibrary)
+                        is InboxMatch.State.Found -> InboxAccountState.Found(s.title, s.detail, s.year, s.trackCount, s.inLibrary, s.mediaId)
                         InboxMatch.State.NotFound -> InboxAccountState.NotFound
                     }
                 }
@@ -580,6 +588,7 @@ internal fun inboxRows(
                     provider = profile.provider,
                     isActive = profile.id == activeProfileId,
                     state = state,
+                    face = faces[profile.id] ?: InboxAccountFace(),
                 )
             },
         )

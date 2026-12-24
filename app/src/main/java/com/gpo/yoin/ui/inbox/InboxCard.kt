@@ -12,14 +12,19 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -44,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposePath
@@ -81,10 +87,14 @@ import androidx.graphics.shapes.toPath
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOriginal
+import com.gpo.yoin.data.model.CoverRef
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.noRippleClickable
+import com.gpo.yoin.ui.component.pressSqueeze
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.tips.demoTarget
 import kotlin.math.max
@@ -120,6 +130,9 @@ internal class InboxCard(val row: InboxRowUi, val node: InboxWallNode) {
     var motion: Job? = null
 
     val openness: Float get() = open.value
+
+    /** Its ground is all card: nothing of the piece's shape is left in it. */
+    val grown: Boolean get() = openness * ShapeGone >= 1f
     val coverness: Float get() = cover.value
 
     /** How far the wash behind it has come. */
@@ -130,6 +143,9 @@ internal class InboxCard(val row: InboxRowUi, val node: InboxWallNode) {
 
     companion object {
         const val MaxKeys = 3
+
+        /** The ground is a card this much sooner than it is in its place. */
+        const val ShapeGone = 1.7f
         private const val HeldShare = 0.1f
     }
 }
@@ -143,7 +159,29 @@ internal class InboxHost(
     val addToLibrary: (rowId: String, profileId: String?) -> Unit,
     val research: (rowId: String, profileId: String) -> Unit,
     val open: (rowId: String) -> Unit,
+    /** The menu of a song an account found; null where there is none (the tip page). */
+    val songMenu: ((song: Track, otherAccount: Boolean) -> Unit)? = null,
 )
+
+/** The song [account] found for [row], as the song menu takes it. */
+internal fun inboxFoundTrack(row: InboxRowUi, account: InboxAccountUi): Track? {
+    val found = account.state as? InboxAccountState.Found ?: return null
+    if (row.kind != InboxKind.Song) return null
+    return Track(
+        id = MediaId(account.provider, found.mediaId ?: return null),
+        title = found.title,
+        artist = row.artist,
+        artistId = null,
+        album = found.detail,
+        albumId = null,
+        coverArt = row.coverUrl?.let { CoverRef.Url(it) },
+        durationSec = null,
+        trackNumber = null,
+        year = null,
+        genre = null,
+        userRating = null,
+    )
+}
 
 /**
  * The layer the card lies on: its [size], what the top bars take ([top]) and where the page's own bar begins
@@ -155,9 +193,9 @@ internal data class InboxCardRoom(val size: Size, val top: Float, val bottom: Fl
 private val InboxCardWidth = 404.dp
 private val CardInset = 8.dp
 private val CardCorner = 40.dp
-private val CoverCorner = 32.dp
 private val KeyHeight = 64.dp
 private val SmallCover = 72.dp
+private val SmallCoverCorner = 16.dp
 
 /** Where the card's parts rest, px in the layer. */
 private class CardPlaces(
@@ -178,8 +216,9 @@ private fun Density.cardPlaces(room: InboxCardRoom, textHeight: Float, rtl: Bool
     val inner = width - 2 * inset
     val keys = KeyHeight.toPx() + inset
     val most = if (room.middle == null) room.bottom - room.top - air else 2 * (min(room.middle.y - room.top, room.bottom - room.middle.y) - air)
-    val cover = max(min(140.dp.toPx(), inner), min(inner, most - keys - inset - textHeight))
-    val height = inset + cover + textHeight + keys
+    // The picture fills the card's top, from edge to edge; in a short window it is a strip of itself.
+    val cover = max(min(140.dp.toPx(), width), min(width, most - keys - textHeight))
+    val height = cover + textHeight + keys
     val left = ((room.middle?.x ?: (room.size.width / 2)) - width / 2).coerceIn(inset, room.size.width - inset - width)
     val top = if (room.middle == null) room.bottom - height else room.middle.y - height / 2
     val bottom = top + height
@@ -188,9 +227,9 @@ private fun Density.cardPlaces(room: InboxCardRoom, textHeight: Float, rtl: Bool
     val smallLeft = if (rtl) left + width - inset - inset - small else left + inset + inset
     return CardPlaces(
         ground = Rect(left, top, left + width, bottom),
-        cover = Rect(Offset(left + (width - cover) / 2, top + inset), Size(cover, cover)),
+        cover = Rect(left, top, left + width, top + cover),
         small = Rect(Offset(smallLeft, top + 2 * inset), Size(small, small)),
-        words = Rect(left + inset + pad, top + inset + cover, left + width - inset - pad, top + inset + cover + textHeight),
+        words = Rect(left + inset + pad, top + cover, left + width - inset - pad, top + cover + textHeight),
         smallWords = Rect(
             if (rtl) left + inset + pad else smallLeft + small + pad,
             top + 2 * inset,
@@ -204,9 +243,9 @@ private fun Density.cardPlaces(room: InboxCardRoom, textHeight: Float, rtl: Bool
 }
 
 /** An outline between the piece's shape and the card's rounded rectangle, stretched to wherever it is now. */
-private class CardGround(kind: InboxKind, corner: Float, size: Size) {
+private class CardGround(piece: RoundedPolygon, corner: Float, size: Size) {
     private val morph = Morph(
-        kind.polygon(),
+        piece,
         RoundedPolygon.rectangle(size.width, size.height, CornerRounding(min(corner, size.minDimension / 2)), centerX = size.width / 2, centerY = size.height / 2)
             .transformed { x, y -> androidx.collection.FloatFloatPair(x / size.width, y / size.height) },
     )
@@ -243,6 +282,40 @@ private fun Modifier.drawnAt(side: Float, rect: () -> Rect, turn: () -> Float = 
             translationY = at.top
             rotationZ = turn()
         }
+    }
+}
+
+/**
+ * A picture laid out once at [side] px and seen in [window] as that is now: it always covers it, and what the window
+ * has no room for is cut at both ends. [corners]: the window's radii at the top and at the bottom, px.
+ */
+private fun Modifier.pictureIn(side: Float, window: () -> Rect, corners: () -> Pair<Float, Float>): Modifier = layout { measurable, _ ->
+    val px = side.roundToInt().coerceAtLeast(1)
+    val placeable = measurable.measure(Constraints.fixed(px, px))
+    layout(0, 0) {
+        placeable.placeWithLayer(0, 0) {
+            val at = window()
+            val scale = (maxOf(at.width, at.height) / px).coerceAtLeast(0.001f)
+            val seen = Size(at.width / scale, at.height / scale)
+            val from = Offset((px - seen.width) / 2, (px - seen.height) / 2)
+            val (top, bottom) = corners()
+            transformOrigin = TransformOrigin(0f, 0f)
+            scaleX = scale
+            scaleY = scale
+            translationX = at.left - from.x * scale
+            translationY = at.top - from.y * scale
+            shape = PictureWindow(Rect(from, seen), top / scale, bottom / scale)
+            clip = true
+        }
+    }
+}
+
+private class PictureWindow(private val at: Rect, private val top: Float, private val bottom: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val most = at.minDimension / 2
+        val upper = CornerRadius(top.coerceIn(0f, most))
+        val lower = CornerRadius(bottom.coerceIn(0f, most))
+        return Outline.Rounded(RoundRect(at, upper, upper, lower, lower))
     }
 }
 
@@ -285,10 +358,12 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
     val places = remember(room, textHeight, rtl, density) { density.cardPlaces(room, textHeight, rtl) }
     val color = rememberInboxColor(row.coverUrl, row.kind, row.title)
     val ink = inboxInkOn(color)
-    val ground = remember(row.kind, places.ground.size, density) {
-        CardGround(row.kind, with(density) { CardCorner.toPx() }, places.ground.size)
-    }
     val node = card.node
+    // It grows out of the shape the piece stands on, and goes back into it: the one that plays has its own.
+    val piece = inboxShape(row.kind, node.playing)
+    val ground = remember(piece, places.ground.size, density) {
+        CardGround(piece, with(density) { CardCorner.toPx() }, places.ground.size)
+    }
 
     // Where it grows out of, as that is now: its square on the wall, and the cover in it.
     fun fromGround(): Rect = Rect(stage.fromWall(Offset(node.x.value + node.push.value, node.y.value)), Size(node.k.value, node.k.value))
@@ -342,8 +417,8 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
             .drawWithContent {
                 val at = groundNow()
                 if (at.width < 1f || at.height < 1f) return@drawWithContent
-                val path = if (card.openness * 1.7f < 1f) {
-                    ground.path(card.openness * 1.7f, at)
+                val path = if (!card.grown) {
+                    ground.path(card.openness * InboxCard.ShapeGone, at)
                 } else {
                     val r = CardCorner.toPx().coerceIn(0f, at.minDimension / 2)
                     Path().apply { addRoundRect(RoundRect(at, CornerRadius(r, r))) }
@@ -388,23 +463,25 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
     }
     // The cover: the wall's own under a finer one, so nothing blinks while that is read.
     val coverSide = places.cover.width
-    val coverShape = remember(card) {
-        LiveCorner {
-            val at = coverNow()
-            val rest = with(density) { mix(CoverCorner.toPx(), 16.dp.toPx(), card.more.value) }
-            val from = if (row.kind == InboxKind.Artist) at.width / 2 else with(density) { InboxCoverCorner.toPx() }
-            mix(from, rest, card.coverness) * coverSide / at.width.coerceAtLeast(1f)
+    val coverCorners = {
+        with(density) {
+            val small = SmallCoverCorner.toPx()
+            val from = if (row.kind == InboxKind.Artist) fromCover().width / 2 else InboxCoverCorner.toPx()
+            // Large, the picture is the card's top: its corners there, square against the words.
+            val top = mix(CardCorner.toPx(), small, card.more.value)
+            val bottom = mix(0f, small, card.more.value)
+            mix(from, top, card.coverness) to mix(from, bottom, card.coverness)
         }
     }
     Box(
-        Modifier.drawnAt(coverSide, coverNow),
+        Modifier.pictureIn(coverSide, coverNow, coverCorners),
     ) {
         listOf(InboxCoverPx, CardCoverPx).forEachIndexed { i, px ->
             if (i == 0 || row.coverUrl != null) {
                 ExpressiveMediaArtwork(
                     model = row.coverUrl,
                     contentDescription = null,
-                    shape = coverShape,
+                    shape = RectangleShape,
                     fallbackIcon = row.kind.fallbackIcon(),
                     tonalElevation = 0.dp,
                     requestSizePx = px,
@@ -413,6 +490,12 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
                 )
             }
         }
+    }
+    // The mark of what plays is the piece's own: it goes as the cover grows, and is back before that lands.
+    if (row.playState != InboxPlayState.Idle) {
+        Box(
+            Modifier.drawnAt(node.k.value * inboxPictureShare(row), coverNow).graphicsLayer { alpha = 1f - step(0f, 0.35f, card.coverness) }.clearAndSetSemantics { },
+        ) { InboxCoverPlayMark(row.playState, Modifier.matchParentSize()) }
     }
     // The words: from under the piece to under the cover, taking the ink as the ground passes beneath them.
     val wallTitleLine = wallTitle.lineHeight.px()
@@ -458,6 +541,13 @@ internal fun InboxCardView(card: InboxCard, stage: InboxStage, room: InboxCardRo
         }
     }
     CardLine(title, titleStyle, { lerp(scheme.onSurface, ink, inked(0)) }, spoken) { wordsNow(0) }
+    // In the piece's own weight over that, near the wall: nothing changes as the piece takes over.
+    CardLine(
+        title,
+        titleStyle.copy(fontWeight = wallTitle.fontWeight),
+        { lerp(scheme.onSurface, ink, inked(0)) },
+        Modifier.graphicsLayer { alpha = 1f - step(0f, 0.3f, card.text.value) }.clearAndSetSemantics { },
+    ) { wordsNow(0) }
     CardLine(byline, bylineStyle, { lerp(scheme.onSurfaceVariant, lerp(ink, color, 0.2f), inked(1)) }) { wordsNow(1) }
     if (hasMore) {
         InboxCardMoreKey(
@@ -713,10 +803,14 @@ private fun InboxCardMore(
             .verticalScroll(rememberScrollState()),
     ) {
         Column(Modifier.onSizeChanged { tall = it.height }) {
-            val ink = inboxInkOn(rememberInboxColor(row.coverUrl, row.kind, row.title))
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { InboxMarkLine(row, host.now, ink) }
+            val color = rememberInboxColor(row.coverUrl, row.kind, row.title)
+            val ink = inboxInkOn(color)
+            val menu = { account: InboxAccountUi ->
+                host.songMenu?.let { open -> inboxFoundTrack(row, account)?.let { song -> { open(song, !account.isActive) } } }
+            }
             val original = row.original
             if (original != null) {
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { InboxMarkLine(row, host.now, ink) }
                 InboxOriginalPanel(
                     row = row,
                     original = original,
@@ -727,19 +821,61 @@ private fun InboxCardMore(
                     onDownload = { host.actions.download(row.id) },
                     onPlayOn = { profileId -> host.actions.playOn(row.id, profileId) },
                     onAdd = onAdd,
+                    onMenu = menu,
                     onArchive = null,
                     onOpenLink = { host.actions.openLink(row.id) }.takeIf { original.type == InboxOriginal.Type.NavidromeShare },
                     onRecognize = host.actions.recognize?.takeIf { original.type == InboxOriginal.Type.File }?.let { recognize -> { recognize(row.id) } },
                     recognition = host.actions.recognition(row.id),
                 )
             } else {
-                InboxMatchPanel(
-                    accounts = row.accounts,
-                    onAdd = onAdd,
-                    onResearch = { account -> host.research(row.id, account.profileId) },
-                    onArchive = null,
-                    onOpen = { host.open(row.id) }.takeIf { row.linkUrl != null || row.artistId != null },
-                )
+                row.accounts.forEach { account ->
+                    InboxAccountRow(
+                        account = account,
+                        kind = row.kind,
+                        artist = row.artist,
+                        ink = ink,
+                        ground = color,
+                        onAdd = { onAdd(account) },
+                        onResearch = { host.research(row.id, account.profileId) },
+                        onPlay = { host.actions.playOn(row.id, account.profileId) },
+                        onMenu = menu(account),
+                        modifier = Modifier.padding(start = 16.dp, end = 8.dp),
+                    )
+                }
+                InboxCardFoot(row, host, ink)
+            }
+        }
+    }
+}
+
+/** Under the accounts: the way it came in and how long ago, and, for one shared as a link, the way back to that. */
+@Composable
+private fun InboxCardFoot(row: InboxRowUi, host: InboxHost, ink: Color) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp).heightIn(min = 40.dp),
+    ) {
+        Box(Modifier.weight(1f)) { InboxMarkLine(row, host.now, ink) }
+        // A song or album opens on its service's account, else searched in the one in use; a playlist or artist on its
+        // service's account, else its songs' page or the link outside Yoin ([InboxViewModel.open]).
+        if (row.linkUrl != null || row.artistId != null) {
+            val haptics = rememberYoinHaptics()
+            val press = remember { MutableInteractionSource() }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .pressSqueeze(press)
+                    .noRippleClickable(press) {
+                        haptics.performClick()
+                        host.open(row.id)
+                    }
+                    .semantics { role = Role.Button }
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 12.dp),
+            ) {
+                Icon(YoinSymbols.Launch, contentDescription = null, tint = ink, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.inbox_open_in_yoin), style = MaterialTheme.typography.labelLarge, color = ink)
             }
         }
     }

@@ -3,11 +3,9 @@
 package com.gpo.yoin.ui.inbox
 
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,7 +57,6 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -78,12 +74,12 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.addpanel.AddPanelButton
 import com.gpo.yoin.ui.addpanel.AddPanelState
 import com.gpo.yoin.ui.component.PagePieces
-import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.WidgetBackdropArtwork
@@ -121,9 +117,6 @@ internal class InboxOriginalActions(
     /** Where a file's 识别 is; null before it has been asked. */
     val recognition: (rowId: String) -> InboxFileRecognition? = { null },
 )
-
-/** The accounts' panel on an opened card. */
-private val PanelInset = 8.dp
 
 /** Now, a minute at a time: the rows' "12 分钟前". */
 @Composable
@@ -190,6 +183,8 @@ internal fun InboxPane(
     // The piece that left last, for as long as it can be called back.
     undo: InboxUndoUi? = null,
     onUndo: (InboxUndoUi) -> Unit = {},
+    // A song an account found, held: its menu ([com.gpo.yoin.ui.detail.TrackMenuSheet]).
+    onSongMenu: ((song: Track, otherAccount: Boolean) -> Unit)? = null,
 ) {
     val ownStage = rememberInboxStage()
     val shared = LocalInboxStage.current
@@ -300,6 +295,7 @@ internal fun InboxPane(
             addToLibrary = onAddToLibrary,
             research = onResearch,
             open = onOpen,
+            songMenu = onSongMenu,
         )
     }
     DisposableEffect(stage) {
@@ -670,7 +666,7 @@ internal fun bylineOf(row: InboxRowUi) = buildAnnotatedString {
     }
 }
 
-/** The tiny line: the way in, its age, and a glyph per account (dim where it isn't found). */
+/** The tiny line: the way in and its age. */
 @Composable
 internal fun InboxMarkLine(row: InboxRowUi, now: Long, ink: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     val muted = ink
@@ -724,190 +720,7 @@ internal fun InboxMarkLine(row: InboxRowUi, now: Long, ink: Color = MaterialThem
                 maxLines = 1,
             )
         }
-        Spacer(Modifier.width(8.dp))
-        row.accounts.forEach { account ->
-            val found = account.state is InboxAccountState.Found
-            Icon(
-                imageVector = providerGlyph(account.provider),
-                contentDescription = null,
-                tint = if (found) muted else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                modifier = Modifier.padding(start = 3.dp).size(12.dp),
-            )
-        }
     }
-}
-
-/**
- * Where it is, account by account: found (as that account has it, with its own Add), already in that
- * library, not found (tap: search again), or searching.
- */
-@Composable
-internal fun InboxMatchPanel(
-    accounts: List<InboxAccountUi>,
-    onAdd: (InboxAccountUi) -> Unit,
-    onResearch: (InboxAccountUi) -> Unit,
-    onArchive: (() -> Unit)?,
-    onOpen: (() -> Unit)? = null,
-) {
-    Surface(
-        shape = YoinContainerShapes.Card,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(start = PanelInset, end = PanelInset, bottom = 8.dp),
-    ) {
-        Column(Modifier.padding(vertical = 6.dp)) {
-            if (accounts.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.inbox_matches_header),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 14.dp, top = 6.dp, bottom = 2.dp),
-                )
-            }
-            accounts.forEach { account ->
-                InboxMatchRow(account, onAdd = { onAdd(account) }, onResearch = { onResearch(account) })
-            }
-            Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                // A shared entry opens from its link (InboxViewModel.open): a song or album on its service's account, else
-                // searched in the one in use; a playlist or artist on its service's account, else its songs' page (a
-                // NetEase / QQ Music playlist) or the link outside Yoin, never searched by its name.
-                if (onOpen != null) {
-                    TextButton(onClick = onOpen, modifier = Modifier.handPointer()) {
-                        Icon(
-                            YoinSymbols.Launch,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.inbox_open_in_yoin))
-                    }
-                }
-                // 归档 as a button too, for those who don't pull.
-                if (onArchive != null) {
-                    TextButton(onClick = onArchive, modifier = Modifier.handPointer()) {
-                        Icon(YoinSymbols.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.inbox_archive))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InboxMatchRow(account: InboxAccountUi, onAdd: () -> Unit, onResearch: () -> Unit) {
-    val haptics = rememberYoinHaptics()
-    val state = account.state
-    val research = {
-        haptics.performTick()
-        onResearch()
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .then(if (state is InboxAccountState.NotFound) Modifier.clickable(onClick = research) else Modifier)
-            .padding(start = 14.dp, end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = providerGlyph(account.provider),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = account.name,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            AnimatedContent(
-                targetState = state,
-                transitionSpec = {
-                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                },
-                contentKey = { it::class },
-                label = "inboxMatchLine",
-            ) { shown ->
-                Text(
-                    text = when (shown) {
-                        is InboxAccountState.Found -> foundLine(shown)
-                        InboxAccountState.NotFound -> stringResource(R.string.inbox_match_not_found)
-                        InboxAccountState.Searching -> stringResource(R.string.inbox_match_searching)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (shown is InboxAccountState.NotFound) {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        when (state) {
-            is InboxAccountState.Found -> if (state.inLibrary) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 10.dp)) {
-                    Icon(
-                        YoinSymbols.LibraryAdded,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        stringResource(R.string.inbox_match_in_library),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            } else {
-                Surface(
-                    onClick = onAdd,
-                    shape = YoinShapeTokens.Full,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.padding(end = 4.dp).handPointer(),
-                ) {
-                    Row(
-                        Modifier.padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(YoinSymbols.LibraryAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.inbox_match_add), style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
-            InboxAccountState.NotFound -> IconButton(onClick = research, modifier = Modifier.handPointer()) {
-                Icon(
-                    YoinSymbols.Refresh,
-                    contentDescription = stringResource(R.string.inbox_match_not_found),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            InboxAccountState.Searching -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                YoinLoadingIndicator(size = 24.dp)
-            }
-        }
-    }
-}
-
-/** "Title · album" for a song; "Title · year · 14 songs" for an album. */
-@Composable
-private fun foundLine(found: InboxAccountState.Found): String {
-    val count = found.trackCount?.let { pluralStringResource(R.plurals.inbox_match_tracks, it, it) }
-    val parts = if (count != null || found.year != null && found.detail.isNullOrBlank()) {
-        listOfNotNull(found.title, found.year?.toString(), count)
-    } else {
-        listOfNotNull(found.title, found.detail)
-    }
-    return parts.filter(String::isNotBlank).joinToString(" · ")
 }
 
 @Composable

@@ -8,8 +8,10 @@
     <string name="inbox_add_to_library">Add to Library</string>
     <string name="inbox_added_to_library">Added to Library</string>
     <string name="inbox_match_not_found">Not found. Tap to search again</string>
+    <string name="inbox_match_none">Not found</string>
+    <string name="inbox_match_again">Search again</string>
+    <string name="inbox_song_menu">More options</string>
     <string name="inbox_match_searching">Searching…</string>
-    <string name="inbox_match_add">Add</string>
     <string name="inbox_match_in_library">In Library</string>
     <string name="inbox_matches_header">In your accounts</string>
     <plurals name="inbox_match_tracks">

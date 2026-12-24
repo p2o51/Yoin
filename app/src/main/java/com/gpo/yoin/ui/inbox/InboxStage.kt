@@ -226,17 +226,18 @@ internal class InboxStage(
     fun open(card: InboxCard, springs: InboxSprings, still: Boolean = false) {
         cards.filterNot { it.closing }.forEach { close(it, springs) }
         cards += card
+        card.node.tellPlaying()
         card.node.away = true
         if (still) {
             scope.launch { (listOf(card.open, card.cover, card.text) + card.keys).forEach { it.snapTo(1f) } }
             return
         }
         card.motion = scope.launch {
-            launch { card.open.animateTo(1f, springs.place) }
-            launch { card.cover.animateTo(1f, springs.place) }
+            launch { card.open.animateTo(1f, springs.share) }
+            launch { card.cover.animateTo(1f, springs.share) }
             launch {
                 delay(if (springs.reduced) 0 else 24)
-                card.text.animateTo(1f, springs.place)
+                card.text.animateTo(1f, springs.share)
             }
             card.keys.forEachIndexed { i, one ->
                 launch {
@@ -251,6 +252,8 @@ internal class InboxStage(
     fun close(card: InboxCard, springs: InboxSprings, away: Boolean = false, then: () -> Unit = {}) {
         if (card.closing) return
         card.motion?.cancel()
+        // The shape it goes back into is the one the piece has by now; not while the way out still shows the old one.
+        if (card.grown) card.node.tellPlaying()
         card.closing = true
         scope.launch {
             if (away) {
@@ -258,13 +261,13 @@ internal class InboxStage(
                 return@launch
             }
             // A back gesture held it smaller already: it goes on from there.
-            launch { card.back.animateTo(0f, springs.place) }
+            launch { card.back.animateTo(0f, springs.share) }
             card.keys.forEach { launch { it.animateTo(0f, springs.close) } }
             launch { card.more.animateTo(0f, springs.place) }
-            launch { card.text.animateTo(0f, springs.place) }
+            launch { card.text.animateTo(0f, springs.share) }
             launch { card.pull.animateTo(0f, springs.place) }
-            launch { card.cover.animateTo(0f, springs.place) }
-            card.open.animateTo(0f, springs.place)
+            launch { card.cover.animateTo(0f, springs.share) }
+            card.open.animateTo(0f, springs.share)
         }.invokeOnCompletion {
             cards.remove(card)
             card.node.away = false
@@ -337,6 +340,6 @@ internal fun InboxWallState.leave(node: InboxWallNode, scope: CoroutineScope, bl
         coroutineScope { block() }
         leaving.remove(node)
         node.leaving = false
-        if (pulled === node) pulled = null
+        still(node)
     }
 }
