@@ -75,8 +75,17 @@ public:
         fadeSerial_ = (fadeSerial_ + 1) & 0xFF;
         fade_.store(static_cast<uint32_t>(frames) << 9 | static_cast<uint32_t>(level > 0.5f) << 8 | fadeSerial_);
     }
-    // Moves the song `frames` further on (or back), unheard, over some seconds.
-    void Shift(int frames) { shift_.fetch_add(frames); }
+    // Moves the song `frames` further on (or back): unheard, over some seconds ...
+    void Shift(int frames) {
+        asked_.fetch_add(frames);
+        shift_.fetch_add(frames);
+    }
+    // ... or as good as unheard, in a small part of that; what is left of a shift goes that way too.
+    void Slide(int frames) {
+        asked_.fetch_add(frames);
+        slide_.fetch_add(frames);
+        hurry_.store(true);
+    }
 
     // ---- asked by the player's thread ----
 
@@ -115,6 +124,11 @@ public:
         return at;
     }
 
+    // How far the song is still to move after the frame made that was handed over as number `written`.
+    int64_t ToMove(int64_t made, int64_t written) const { return asked_.load() - (made - written); }
+    // It has moved as far as it was told to.
+    bool settled() const { return std::llabs(asked_.load() - moved_.load(std::memory_order_acquire)) <= 1; }
+
     // Where in the sound made the feed in hand took over.
     int64_t takenAt() const { return takenAt_.load(std::memory_order_acquire); }
 
@@ -144,11 +158,17 @@ public:
     void Render(float *out, int frames) {
         epoch_.fetch_add(1);
         const int64_t base = written_.load(std::memory_order_relaxed);
+        // The old place's sound taken ahead goes with the rest of it.
+        if (fromSilence_.load()) asked_.fetch_add(slider_.Drop());
         if (const int by = shift_.exchange(0); by != 0) shifter_.Shift(by);
-        WritePair(base, made_.load(std::memory_order_relaxed) - std::llround(shifter_.ahead()));
-        shifter_.Render(out, frames, [this](float *to, int n) { Make(to, n); });
+        if (hurry_.exchange(false)) slider_.Slide(slide_.exchange(0) + shifter_.Rest());
+        WritePair(base, PlayedOfMade());
+        shifter_.Render(out, frames, [this](float *to, int n) {
+            slider_.Render(to, n, [this](float *into, int m) { Make(into, m); });
+        });
         Envelope(out, frames);
         written_.store(base + frames, std::memory_order_release);
+        moved_.store(PlayedOfMade() - (base + frames), std::memory_order_release);
         epoch_.fetch_add(1);
     }
 
@@ -166,6 +186,11 @@ private:
         std::atomic<int64_t> made{0};
     };
     static constexpr int64_t kNoLine = INT64_MIN;
+
+    // The frame made that goes out next: the shifter and the slider hold some that were taken ahead.
+    int64_t PlayedOfMade() const {
+        return made_.load(std::memory_order_relaxed) - std::llround(shifter_.ahead()) - slider_.ahead();
+    }
 
     // The next frames of sound.
     void Make(float *out, int frames) {
@@ -374,6 +399,10 @@ private:
     std::atomic<uint32_t> fade_{0};
     uint32_t fadeSerial_ = 0;
     std::atomic<int> shift_{0};
+    std::atomic<int> slide_{0};
+    std::atomic<bool> hurry_{false};
+    // All of both, ever.
+    std::atomic<int64_t> asked_{0};
 
     // Said.
     std::atomic<uint32_t> epoch_{0};
@@ -384,6 +413,8 @@ private:
     std::atomic<bool> engaged_{false};
     std::atomic<int64_t> written_{0};
     std::atomic<int64_t> made_{0};
+    // How much further on the song is than it would have been.
+    std::atomic<int64_t> moved_{0};
     std::atomic<int64_t> takenAt_{0};
     std::atomic<uint32_t> noteCount_{0};
     Note notes_[kNotes];
@@ -408,6 +439,7 @@ private:
     float fadeEnd_ = 1.0f;
     int fadeLeft_ = 0;
     Shifter shifter_;
+    Slider slider_;
 };
 
 } // namespace yoin::sing

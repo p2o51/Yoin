@@ -81,7 +81,9 @@ function seamless(from, { level = 1, gap = 0 } = {}) {
     if (parts.length > 1) apart = Math.max(apart, Math.abs(parts[0].place - parts[1].place));
     const lead = parts.reduce((a, b) => (b.level > a.level ? b : a));
     if (last !== null && last.url === lead.url) {
-      assert.ok(Math.abs(lead.place - last.place - 1) < 2.5, `jumped by ${lead.place - last.place - 1} ms`);
+      // Sliding, the song leaves out some ms at a time.
+      const most = lead.sliding ? 15 : 2.5;
+      assert.ok(Math.abs(lead.place - last.place - 1) < most, `jumped by ${lead.place - last.place - 1} ms`);
     }
     last = lead;
   }
@@ -130,6 +132,60 @@ const cases = {
       rig.engine.release();
       await pass(100);
     }
+  },
+
+  async 'goes off soon, however the output starts'() {
+    // A phone's output starts late and never twice alike (a Mate 70 Air took 19 to 26 s to change over).
+    for (const [starts, seekError, seekMs] of [
+      [[95, 60, 120, 75, 110, 50], 0, 120],
+      [[180, 140, 230, 150, 210, 170], [30, -40, 60], 300],
+      [[15, 60, 5, 40, 25, 10], [130, 60, 150, 100], 60],
+      [[320, 280, 350, 300, 260, 330], 0, 200],
+    ]) {
+      Object.assign(habits, { starts, seekError, seekMs });
+      const rig = new Rig();
+      await rig.start();
+      for (let i = 0; i < 6; i++) {
+        await rig.on();
+        const from = system.clock();
+        await rig.off();
+        const took = system.clock() - 300 - from;
+        // The first time it doesn't know yet how late this output starts.
+        assert.ok(took < (i === 0 ? 4200 : 2700), `round ${i}: ${took} ms with starts of ${starts}`);
+        seamless(from);
+        assert.deepEqual(parts().map((x) => [x.by, x.level]), [['normal', 1]]);
+      }
+      rig.engine.release();
+      await pass(100);
+    }
+  },
+
+  async 'the players do not meet'() {
+    // Nothing to be learned from the last start: they change over all the same, and soon, one after the other.
+    Object.assign(habits, { starts: [0, 900, 0, 1500, 0, 1200, 0, 1800], seekError: 0 });
+    const rig = new Rig();
+    await rig.start();
+    await rig.on();
+    const from = system.clock();
+    const p = rig.player;
+    rig.engine.sing.set(false, LEVEL);
+    await until(() => p.closed, 8000);
+    await pass(300);
+    assert.deepEqual(parts().map((x) => [x.by, x.level]), [['normal', 1]]);
+    const since = heard.filter((h) => h.at >= from);
+    assert.equal(since.filter((h) => h.parts.length > 1).length, 0, 'never both at once: that would be an echo');
+    const soft = since.filter((h) => (h.parts[0]?.level ?? 0) < 0.9).length;
+    assert.ok(soft > 50 && soft < 400, `a dip of ${soft} ms`);
+    // Not even its place is steady.
+    await rig.on();
+    const av = made.av.at(-1);
+    const place = av.getPlaybackPosition;
+    av.getPlaybackPosition = () => place.call(av) + (system.clock() % 100) * 3;
+    const q = rig.player;
+    rig.engine.sing.set(false, LEVEL);
+    await until(() => q.closed, 9000);
+    await pass(300);
+    assert.deepEqual(parts().map((x) => [x.by, x.level]), [['normal', 1]]);
   },
 
   async 'the normal player is slow, or never starts'() {

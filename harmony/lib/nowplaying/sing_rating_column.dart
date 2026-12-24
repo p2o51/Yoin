@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
@@ -215,10 +216,14 @@ class SingHeart extends StatefulWidget {
 }
 
 class _SingHeartState extends State<SingHeart> with TickerProviderStateMixin {
+  /// After Sing has gone off the heart takes no touch for this long: the second tap of two was meant for the exit,
+  /// which stood in the same place.
+  static const Duration _guard = Duration(milliseconds: 600);
   late final SpringValue _turn = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial);
   late final SpringValue _slash = SpringValue(vsync: this, initial: 0, spring: YoinSprings.standardDefaultSpatial);
   late final SingMicBeat _beat = SingMicBeat(vsync: this);
   bool _shown = false;
+  Timer? _guarded;
   SingUi? _ui;
 
   @override
@@ -226,7 +231,12 @@ class _SingHeartState extends State<SingHeart> with TickerProviderStateMixin {
     super.didChangeDependencies();
     final ui = _here(context);
     final reduced = MediaQuery.disableAnimationsOf(context);
+    final was = _shown;
     _shown = ui?.state.enabled ?? false;
+    if (was && !_shown) {
+      _guarded?.cancel();
+      _guarded = Timer(_guard, () => setState(() => _guarded = null));
+    }
     if (_shown) _ui = ui;
     final preparing = _shown && ui!.preparing;
     _beat.run(preparing, reduced: reduced);
@@ -237,6 +247,7 @@ class _SingHeartState extends State<SingHeart> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _guarded?.cancel();
     _turn.dispose();
     _slash.dispose();
     _beat.dispose();
@@ -256,7 +267,10 @@ class _SingHeartState extends State<SingHeart> with TickerProviderStateMixin {
             excluding: showing,
             child: ExcludeSemantics(
               excluding: showing,
-              child: Visibility.maintain(visible: !showing, child: child!),
+              child: AbsorbPointer(
+                absorbing: showing || _guarded != null,
+                child: Visibility.maintain(visible: !showing, child: child!),
+              ),
             ),
           ),
           if (showing) _exit(context, _ui!),

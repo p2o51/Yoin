@@ -61,7 +61,7 @@ function listen() {
 export const habits = {
   /** ms from play() to the sound, one after another. */
   starts: [17, 24, 12, 38, 11, 29],
-  /** ms the sound is ahead of the place sought. */
+  /** ms the sound is ahead of the place sought: always, or one after another. */
   seekError: 45,
   openMs: 40,
   singOpenMs: 600,
@@ -82,6 +82,7 @@ export const habits = {
   sayMs: 1,
 };
 let started = 0;
+let sought = 0;
 export const made = { av: [], sing: [] };
 
 class FakeAv {
@@ -173,7 +174,8 @@ class FakeAv {
     // Sought twice before it ever played, a FLAC stays silent for good.
     if (this.state === 'prepared' && this.soughtFirst) this.hangs = true;
     this.soughtFirst = this.state === 'prepared';
-    const target = ms === 0 ? 0 : ms + habits.seekError;
+    const off = habits.seekError;
+    const target = ms === 0 ? 0 : ms + (Array.isArray(off) ? off[sought++ % off.length] : off);
     this.origin = ms;
     this.place = target;
     if (playing) {
@@ -275,11 +277,27 @@ export class FakeSing {
     const since = time - this.from;
     const gone = Math.max(0, since);
     const moved = Math.sign(this.moving ?? 0) * Math.min(Math.abs(this.moving ?? 0), gone * 0.0035);
-    return this.place + gone + moved;
+    return this.place + gone + moved + this.slid();
+  }
+  /** Of a slide, so much is done: 11 ms at a time, 90 ms from one to the next. */
+  slid() {
+    const { by, from } = this.slide ?? { by: 0, from: 0 };
+    if (time < from) return 0;
+    return Math.sign(by) * Math.min(Math.abs(by), 11 * (1 + Math.floor((time - from) / 90)));
+  }
+  /** What is left of a shift, and of a slide. */
+  toGo() {
+    const gone = Math.max(0, time - this.from);
+    const moving = this.moving ?? 0;
+    return Math.sign(moving) * Math.max(0, Math.abs(moving) - gone * 0.0035) + (this.slide?.by ?? 0) - this.slid();
   }
   rebase() {
     const at = this.at();
-    if (this.playing && !this.held) this.moving = (this.moving ?? 0) - (at - this.place - Math.max(0, time - this.from));
+    if (this.playing && !this.held) {
+      const slid = this.slid();
+      this.moving = (this.moving ?? 0) - (at - this.place - slid - Math.max(0, time - this.from));
+      if (this.slide) this.slide = { by: this.slide.by - slid, from: Math.max(this.slide.from, time) };
+    }
     this.place = at;
     this.from = Math.max(time, this.from ?? 0);
   }
@@ -310,6 +328,7 @@ export class FakeSing {
     const f = this.fades;
     const t = f.ms > 0 ? Math.min(1, Math.max(0, (time - f.from) / f.ms)) : 1;
     return {
+      sliding: Math.abs(this.slide?.by ?? 0) > 0, //
       by: 'sing', url: this.url, place: this.at() - habits.skew(this.origin), level: this.volume * (f.level + (f.to - f.level) * t),
       vocals: this.gain, //
     };
@@ -342,6 +361,7 @@ const sing = {
     p.origin = origin;
     p.place = ms;
     p.moving = 0;
+    p.slide = undefined;
     p.from = time + 80;
     p.lineFrom = time + 380;
     p.order = null;
@@ -373,11 +393,18 @@ const sing = {
     p.rebase();
     p.moving = (p.moving ?? 0) + ms;
   },
+  slide(p, ms) {
+    p.calls.push(`slide ${ms.toFixed(1)}`);
+    p.rebase();
+    p.slide = { by: (p.slide?.by ?? 0) + ms + (p.moving ?? 0), from: time + 20 };
+    p.moving = 0;
+  },
+  settled: (p) => Math.abs(p.toGo()) < 0.03,
   // A file whose times depend on where it was entered: every player's `place` is then the time it says, `skew(origin)`
   // more than the sound's own.
   askSkew: (p, ms) => p.emit(E.skew, ms, Math.round((habits.skew(ms) - habits.skew(p.origin)) * 1000)),
   measure: () => {},
-  line: (p) => (p.playing && !p.held && time > p.lineFrom ? p.at() - time : NaN),
+  line: (p) => (p.playing && !p.held && time > p.lineFrom ? p.at() + p.toGo() - time : NaN),
 };
 export default sing;
 

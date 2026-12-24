@@ -266,6 +266,20 @@ napi_value Shift(napi_env env, napi_callback_info info) {
     return Undefined(env);
 }
 
+napi_value Slide(napi_env env, napi_callback_info info) {
+    const Args args(env, info);
+    if (Player *p = PlayerOf(env, args.at[0])) p->Slide(NumberOf(env, args.at[1], 0));
+    return Undefined(env);
+}
+
+napi_value Settled(napi_env env, napi_callback_info info) {
+    const Args args(env, info);
+    Player *const p = PlayerOf(env, args.at[0]);
+    napi_value out = nullptr;
+    napi_get_boolean(env, p == nullptr || p->Settled(), &out);
+    return out;
+}
+
 napi_value AskSkew(napi_env env, napi_callback_info info) {
     const Args args(env, info);
     if (Player *p = PlayerOf(env, args.at[0])) p->AskSkew(static_cast<int64_t>(NumberOf(env, args.at[1], 0)));
@@ -337,6 +351,8 @@ napi_value Init(napi_env env, napi_value exports) {
         FN("letGo", LetGo),
         FN("fade", Fade),
         FN("shift", Shift),
+        FN("slide", Slide),
+        FN("settled", Settled),
         FN("askSkew", AskSkew),
         FN("measure", Measure),
         FN("line", Line),

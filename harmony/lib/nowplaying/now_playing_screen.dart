@@ -1125,7 +1125,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
                     host: _ink,
                     hidden: () => _focusIdle.hidden,
                     onCoverTap: widget.controller.toggleFocus,
-                    onCoverMenu: () => _coverMenu(context, widget.controller, content.track),
+                    onCoverMenu: (context) => _coverMenu(context, widget.controller, content.track),
                     onLike: content.canFavorite ? () => _likeFromCover(content) : null,
                     onSeek: (ms) {
                       _signal.recordSeek();

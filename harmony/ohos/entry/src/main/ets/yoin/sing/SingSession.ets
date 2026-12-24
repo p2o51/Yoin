@@ -22,31 +22,30 @@ const CHECK_MS = 320;
 const PAUSED_MS = 250;
 /** In step with the normal player, or as good as. */
 const IN_STEP_MS = 1.5;
-/** So far apart, moving the Sing player's song does it unheard; further, the normal player starts again. */
-const NEAR_MS = 25;
-/** ... but not for ever. */
-const MAX_TRIES = 4;
+/** On coming on, a stumble of the output is made good up to here. */
 const FAR_MS = 60;
-/** How fast SingPlayer.shift works (0.35 %), with its start and end and time to measure again. */
-const SHIFT_SPEED = 0.0035;
-const SHIFT_MARGIN_MS = 750;
 /**
- * The normal player is sent this far ahead, to be there when Sing's gets there: a FLAC's first seek takes half a
- * second.
+ * Going off: so far apart, the Sing player's song slides to where the normal player is (170 ms take 1.2 s); further, the
+ * normal player starts again, which takes as long. The last start slides from further. If that isn't enough either, or
+ * after so long, they change over as they are.
  */
-const LEAD_MS = 900;
-const LEAD_MORE_MS = 300;
+const SLIDE_MS = 170;
+const MAX_TRIES = 3;
+const LAST_SLIDE_MS = 500;
+const MEET_TIMEOUT_MS = 6000;
+/** ... with a dip: one falls silent before the other is heard, so there is no echo of the one in the other. */
+const DIP_MS = 120;
 /**
- * Where a seek lands and when the sound comes varies by some 60 ms either way; going on after a pause, by 10. So it
- * starts this much too early on purpose, and is held back once by what that came to.
+ * The normal player is sent this far ahead, to be there when Sing's gets there. The first time a guess (a FLAC's first
+ * seek takes half a second), then what the last seek took and some more.
  */
-const EARLY_MS = 260;
-/** Paused, it knows its place after this ... */
-const STOOD_MS = 100;
-/** ... which takes this long in all: with less in hand it is sought again. */
-const HOLD_BACK_MS = 170;
-/** From being told to go on until it does. */
-const START_MS = 20;
+const LEAD_MS = 700;
+const LEAD_MORE_MS = 120;
+const LEAST_LEAD_MS = 350;
+const MOST_LEAD_MS = 2000;
+/** From being told to play until it is where it was sent: likewise a guess, then what it was. Differs by output. */
+const START_MS = 40;
+const MOST_START_MS = 600;
 /** Told to play, it does within this. */
 const START_TIMEOUT_MS = 2000;
 /** With less of the song left, it plays out as it is. */
@@ -169,7 +168,7 @@ class SteadyLine {
 type Phase = 'NONE' | 'OPENING' | 'HOLDING' | 'QUIET' | 'JOINED' | 'ON' | 'LEAVING' | 'STAYING' | 'LEFT';
 
 /** Where the normal player is while LEAVING. */
-type Aim = 'OPENING' | 'READY' | 'SEEKING' | 'HELD_BACK' | 'ARMED' | 'SETTLING' | 'SHIFTING' | 'QUIET';
+type Aim = 'OPENING' | 'READY' | 'SEEKING' | 'ARMED' | 'MEETING' | 'QUIET';
 
 function now(): number {
   return systemDateTime.getUptime(systemDateTime.TimeType.ACTIVE, true) / 1000000;
@@ -221,10 +220,18 @@ export class SingSession {
   private skew: number = 0;
   private skewKnown: boolean = false;
   /** How long before the Sing player gets to [target] the normal one is told to play. */
-  private lag: number = 0;
+  private lag: number = START_MS;
+  private lagKnown: boolean = false;
+  /** How much later than that it was told, this time. */
+  private late: number = 0;
+  /** This start was measured. */
+  private measured: boolean = false;
   private tries: number = 0;
   private reopened: number = 0;
-  private until: number = 0;
+  /** Since when the normal player could have been in step. */
+  private meetingSince: number = 0;
+  /** Changing over, the Sing player is silent this long before the normal one is heard. */
+  private dip: number = 0;
 
   constructor(host: SingHost) {
     this.host = host;
@@ -444,6 +451,8 @@ export class SingSession {
       this.publish();
     } else if (p === this.normal && this.phase === 'LEAVING') {
       if (this.aim === 'SEEKING') {
+        const took = now() - this.askedAt;
+        this.lead = Math.min(MOST_LEAD_MS, Math.max(LEAST_LEAD_MS, took * 1.25 + LEAD_MORE_MS));
         this.aim = 'ARMED';
       } else if (this.aim === 'QUIET') {
         if (this.host.wantsPlay()) {
@@ -643,11 +652,12 @@ export class SingSession {
     this.offAt = now();
     p.cutOut();
     p.measure(true);
+    // Were it still on its way after coming on: soon, now.
+    p.slide(0);
     this.enter('LEAVING');
     this.tries = 0;
     this.reopened = 0;
-    this.lag = EARLY_MS;
-    this.lead = LEAD_MS;
+    this.meetingSince = 0;
     this.openNormal();
   }
 
@@ -707,23 +717,18 @@ export class SingSession {
         this.aim = 'READY';
         break;
       case 'READY':
+        if (this.meetingSince === 0) {
+          this.meetingSince = at;
+        }
         if (!Number.isNaN(own) && normal.state() !== 'playing') {
           this.aim = 'SEEKING';
-          this.target = Math.round(own + at + this.lead);
+          this.askedAt = at;
+          this.target = Math.round(own + at + this.lead + Math.max(0, this.lag));
           this.sought = this.target;
           this.skew = 0;
           this.skewKnown = false;
           p.askSkew(this.sought);
           normal.seek(this.sought);
-        }
-        break;
-      case 'HELD_BACK':
-        if (normal.state() !== 'paused') {
-          this.askedAt = at;
-        } else if (at - this.askedAt > STOOD_MS) {
-          this.target = this.host.exactTime(normal) - this.skew;
-          this.lag = START_MS;
-          this.aim = 'ARMED';
         }
         break;
       case 'ARMED': {
@@ -734,10 +739,9 @@ export class SingSession {
         const late = own + at - (this.target - this.lag);
         if (late > -STEP_MS / 2) {
           // Late or not: sought again before it played, a player may never start.
-          if (late > STEP_MS * 3) {
-            this.lead += late + LEAD_MORE_MS;
-          }
-          this.aim = 'SETTLING';
+          this.late = late;
+          this.measured = false;
+          this.aim = 'MEETING';
           this.askedAt = at;
           this.normalSince = at;
           this.normalLine.clear();
@@ -745,8 +749,7 @@ export class SingSession {
         }
         break;
       }
-      case 'SETTLING':
-      case 'SHIFTING':
+      case 'MEETING':
         this.approach(p, normal, own, at);
         break;
       default:
@@ -754,7 +757,7 @@ export class SingSession {
     }
   }
 
-  /** Both play, the normal one unheard: brings them in step, then crosses over. */
+  /** Both play, the normal one unheard: the Sing player's song slides into step with it, then they cross over. */
   private approach(p: SingPlayer, normal: EnginePlayer, own: number, at: number): void {
     if (normal.state() !== 'playing') {
       this.normalSince = at;
@@ -766,32 +769,49 @@ export class SingSession {
     }
     this.askedAt = at;
     this.sample(normal);
-    if (at - this.normalSince < SETTLE_MS || (this.aim === 'SHIFTING' && at < this.until)) {
+    if (at - this.normalSince < SETTLE_MS) {
       return;
     }
     const apart = this.normalLine.value() - this.skew - own;
-    if (Number.isNaN(apart) || !this.skewKnown) {
-      return;
+    const known = !Number.isNaN(apart) && this.skewKnown;
+    if (known && !this.measured) {
+      this.measured = true;
+      this.tries++;
+      this.learn(apart);
     }
     const far = Math.abs(apart);
-    this.tries++;
-    if (far <= IN_STEP_MS || (this.tries > MAX_TRIES * 2 && far <= NEAR_MS)) {
-      this.cross(p, normal, apart);
-    } else if (this.tries > MAX_TRIES * 2) {
-      this.stay('the players do not meet');
-    } else if (far <= NEAR_MS || (far <= FAR_MS && this.tries >= MAX_TRIES)) {
-      p.shift(apart);
-      this.until = at + far / SHIFT_SPEED + SHIFT_MARGIN_MS;
-      this.aim = 'SHIFTING';
-    } else {
+    const last = this.tries >= MAX_TRIES;
+    const within = far <= (last ? LAST_SLIDE_MS : SLIDE_MS);
+    if (known && far <= IN_STEP_MS) {
+      if (p.settled()) {
+        this.cross(p, normal, apart, 0);
+        return;
+      }
+    } else if (known && within) {
+      if (p.settled()) {
+        p.slide(apart);
+      }
+    } else if (known && !last) {
       this.command(normal.pause());
-      if (apart > HOLD_BACK_MS && apart < this.lead) {
-        this.aim = 'HELD_BACK';
+      this.aim = 'READY';
+      return;
+    }
+    if ((known && !within) || at - this.meetingSince > MEET_TIMEOUT_MS) {
+      if (this.skewKnown) {
+        this.cross(p, normal, apart, DIP_MS);
       } else {
-        this.lag = EARLY_MS + Math.max(0, EARLY_MS - apart);
-        this.aim = 'READY';
+        this.stay('where the normal player is is not known');
       }
     }
+  }
+
+  /** It was [apart] ahead of the Sing player when it had started: the next time it is told to start by that much later. */
+  private learn(apart: number): void {
+    const off = apart + this.late;
+    hilog.warn(DOMAIN, TAG, 'the normal player started %{public}s apart; told %{public}s before, %{public}s late',
+      show(apart), show(this.lag), show(this.late));
+    this.lag = Math.min(MOST_START_MS, Math.max(-MOST_START_MS, this.lag - (this.lagKnown ? off / 2 : off)));
+    this.lagKnown = true;
   }
 
   /** The normal player hangs: once more from the start, then the song plays out as it is. */
@@ -805,15 +825,17 @@ export class SingSession {
     this.openNormal();
   }
 
-  private cross(p: SingPlayer, normal: EnginePlayer, apart: number): void {
+  /** With [dip], one after the other: they aren't in step, and the song jumps by what they are apart. */
+  private cross(p: SingPlayer, normal: EnginePlayer, apart: number, dip: number): void {
     const at = now();
-    this.host.note(`sing: off, ${show(apart)} apart`, null);
-    hilog.warn(DOMAIN, TAG, 'off at %{public}s after %{public}s (%{public}d measured), %{public}s apart',
-      show(this.host.position()), show(at - this.offAt), this.tries, show(apart));
+    this.host.note(`sing: off, ${show(apart)} apart${dip > 0 ? ', not in step' : ''}`, null);
+    hilog.warn(DOMAIN, TAG, 'off at %{public}s after %{public}s (%{public}d started), %{public}s apart%{public}s',
+      show(this.host.position()), show(at - this.offAt), this.tries, show(apart), dip > 0 ? ', not in step' : '');
     this.fadeFrom = at + MIXED_LATER_MS;
+    this.dip = dip;
     this.normal = null;
     this.enter('LEFT');
-    p.fade(0, FADE_MS);
+    p.fade(0, dip > 0 ? dip : FADE_MS);
     this.host.adopt(normal, 0, this.sought);
   }
 
@@ -824,6 +846,7 @@ export class SingSession {
     if (normal.state() === 'playing') {
       if (at - this.askedAt > 300) {
         this.askedAt = at;
+        this.aim = 'READY';
         this.command(normal.pause());
       }
       return;
@@ -864,7 +887,7 @@ export class SingSession {
       this.command(normal.pause());
     }
     this.tries = 0;
-    this.lag = EARLY_MS;
+    this.meetingSince = 0;
     this.aim = 'READY';
     this.offAt = now();
   }
@@ -880,9 +903,9 @@ export class SingSession {
   private left(p: SingPlayer): void {
     const lead = this.host.player();
     // Paused in the middle of it: that is the end of it too.
-    const over = !this.host.wantsPlay() || now() > this.fadeFrom + FADE_MS + STEP_MS * 2;
+    const over = !this.host.wantsPlay() || now() > this.fadeFrom + this.dip + FADE_MS + STEP_MS * 2;
     if (lead !== null) {
-      lead.setVolume(this.host.volume() * (over ? 1 : this.faded()));
+      lead.setVolume(this.host.volume() * (over ? 1 : this.faded(this.dip)));
     }
     if (over) {
       this.dropSing();
@@ -949,9 +972,9 @@ export class SingSession {
     }
   }
 
-  /** How far the players have changed over, 0–1. */
-  private faded(): number {
-    return Math.min(1, Math.max(0, (now() - this.fadeFrom) / FADE_MS));
+  /** How far the players have changed over, 0–1; it begins [later] than the other one's part of it. */
+  private faded(later: number = 0): number {
+    return Math.min(1, Math.max(0, (now() - this.fadeFrom - later) / FADE_MS));
   }
 
   private command(done: Promise<void>): void {

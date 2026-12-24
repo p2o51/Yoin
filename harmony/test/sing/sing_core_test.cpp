@@ -1154,6 +1154,164 @@ void OutputShiftsUnheard() {
     CHECK(std::abs(power - pure) / power < 1e-5, "%g of it is something else", (power - pure) / power);
 }
 
+// Something with a beat, chords and a little noise, not the same left and right: the same at every frame however it is asked for.
+float Music(int64_t frame, int side) {
+    const double t = static_cast<double>(frame) / kRate;
+    const double beat = std::exp(-6 * std::fmod(t, 0.5));
+    double x = 0;
+    for (double hz : {110.0, 220.4, 277.6, 329.9, 554.1, 1319.7}) x += std::sin(2 * M_PI * hz * t + hz * side) / 6;
+    const auto hash = static_cast<uint32_t>(frame) * 2654435761u ^ static_cast<uint32_t>(side) << 13;
+    x += beat * (static_cast<double>(hash >> 8) / (1 << 23) - 1) * 0.3;
+    return static_cast<float>(0.4 * x);
+}
+void FillMusic(Feed *feed, int64_t *at) {
+    while (Block *b = feed->Writable()) {
+        b->start = *at;
+        b->frames = Block::kFrames;
+        for (int i = 0; i < Block::kFrames; i++, ++*at) {
+            b->mix[i * 2] = Music(*at, 0);
+            b->mix[i * 2 + 1] = Music(*at, 1);
+            b->marks[i] = 0;
+        }
+        feed->Push();
+    }
+}
+
+void OutputSlidesSoon() {
+    for (int by : {1, -1, 700, -700, 721, 5760, -5760, 7201, -8160}) {
+        for (int piece : {960, 441}) {
+            Feed feed(kRate, 2);
+            int64_t at = kRate;
+            Player p;
+            p.piece = piece;
+            p.output.SetFeed(&feed);
+            p.output.SetPlaying(true);
+            const auto play = [&] {
+                FillMusic(&feed, &at);
+                return p.Play(piece);
+            };
+            float usual = 0;
+            while (p.output.written() < kRate) usual = std::max(usual, play());
+            // Where the song will be is known as soon as it is told, and doesn't change on the way.
+            const auto line = [&p](int64_t w) {
+                const int64_t made = p.output.MadeAt(w);
+                return p.output.SongFrameAt(made) - w + p.output.ToMove(made, w);
+            };
+            CHECK(p.output.settled() && line(p.output.written() - 1) == kRate);
+            p.output.Slide(by);
+            const int64_t from = p.output.written();
+            float worst = 0;
+            int64_t there = 0;
+            while (p.output.written() < from + kRate * 2) {
+                CHECK(line(p.output.written() - 1) == kRate + by, "%lld", (long long)line(p.output.written() - 1));
+                worst = std::max(worst, play());
+                if (there == 0 && p.output.settled()) there = p.output.written();
+            }
+            // A tenth of a second in one; what is less than one piece, in no more than two.
+            const int64_t most = std::abs(by) * 10 + kRate / 5;
+            CHECK(there > 0 && there - from <= most, "%d frames took %lld", by, (long long)(there - from));
+            CHECK(worst <= usual * 1.2f, "a click: %g, in the song itself %g", worst, usual);
+            for (int64_t n = there + kRate / 5; n < static_cast<int64_t>(p.heard.size()); n++) {
+                CHECK(p.heard[n] == Music(kRate + n + by, 0), "bit for bit again, %d further: frame %lld", by, (long long)n);
+            }
+            // As loud on the way as it is.
+            const auto size = [](const std::vector<float> &v, int64_t a, int64_t b) {
+                double sum = 0;
+                for (int64_t i = a; i < b; i++) sum += static_cast<double>(v[i]) * v[i];
+                return std::sqrt(sum / static_cast<double>(b - a));
+            };
+            std::vector<float> plain;
+            for (int64_t n = 0; n < static_cast<int64_t>(p.heard.size()); n++) plain.push_back(Music(kRate + n, 0));
+            for (int64_t n = from; n + kRate / 20 < there; n += kRate / 20) {
+                double least = 1, loudest = 0;
+                for (int64_t m = n - kRate / 5; m <= n + kRate / 5; m += kRate / 40) {
+                    least = std::min(least, size(plain, m, m + kRate / 20));
+                    loudest = std::max(loudest, size(plain, m, m + kRate / 20));
+                }
+                const double here = size(p.heard, n, n + kRate / 20);
+                CHECK(here > least * 0.85 && here < loudest * 1.15, "%g, the song has %g to %g", here, least, loudest);
+            }
+        }
+    }
+    // A slow shift that is on its way still gets there soon as well.
+    {
+        Feed feed(kRate, 2);
+        int64_t at = kRate;
+        Player p;
+        p.output.SetFeed(&feed);
+        p.output.SetPlaying(true);
+        p.output.Shift(2880);
+        const auto play = [&](int64_t frames) {
+            for (int64_t n = 0; n < frames; n += 960) {
+                FillMusic(&feed, &at);
+                p.Play(960);
+            }
+        };
+        play(kRate);
+        CHECK(!p.output.settled());
+        p.output.Slide(0);
+        play(kRate);
+        CHECK(p.output.settled());
+        for (auto n = static_cast<int64_t>(p.heard.size()) - 9600; n < static_cast<int64_t>(p.heard.size()); n++) {
+            CHECK(p.heard[n] == Music(kRate + n + 2880, 0), "frame %lld", (long long)n);
+        }
+    }
+    // A tone goes on as one: what is left out is a whole number of its waves.
+    for (int by : {4800, -4800}) {
+        Feed feed(kRate, 2);
+        int64_t at = kRate;
+        Player p;
+        p.output.SetFeed(&feed);
+        p.output.SetPlaying(true);
+        p.Play(960);
+        FillTone(&feed, &at);
+        p.Play(9600);
+        p.output.Slide(by);
+        float worst = 0, least = 1;
+        while (!p.output.settled()) {
+            FillTone(&feed, &at);
+            const size_t n = p.heard.size();
+            worst = std::max(worst, p.Play(960));
+            float top = 0;
+            for (size_t i = n; i < p.heard.size(); i++) top = std::max(top, std::abs(p.heard[i]));
+            least = std::min(least, top);
+        }
+        CHECK(worst < 0.5 * 2 * M_PI * 997 / kRate * 1.1, "no click: %g", worst);
+        CHECK(least > 0.45f, "no hole: %g", least);
+    }
+}
+
+void OutputSlidesAndSeeks() {
+    // Halted on the way, sought, and what the output still held thrown away: nothing of the old place comes after it, and
+    // the place it will be at is still the one it says.
+    const auto one = Flat(kRate, kRate * 5, 0.5f, false);
+    const auto two = Flat(kRate * 60, kRate * 5, -0.4f, false);
+    Player p;
+    p.output.SetFeed(one.get());
+    p.output.SetPlaying(true);
+    p.Play(9600);
+    p.output.Slide(4800);
+    p.Play(4800);
+    CHECK(!p.output.settled());
+    p.output.SetFeed(two.get());
+    p.output.StartFromSilence();
+    const size_t before = p.heard.size();
+    const auto line = [&p] {
+        const int64_t w = p.output.written() - 1;
+        const int64_t made = p.output.MadeAt(w);
+        return p.output.SongFrameAt(made) - w + p.output.ToMove(made, w);
+    };
+    p.Play(960);
+    for (size_t i = before; i < p.heard.size(); i++) CHECK(p.heard[i] <= 0, "the old place is heard again");
+    const int64_t said = line();
+    for (int i = 0; i < 100; i++) {
+        p.Play(960);
+        CHECK(line() == said, "%lld, %lld", (long long)line(), (long long)said);
+    }
+    CHECK(p.output.settled());
+    CHECK(p.output.SongFrameAt(p.output.MadeAt(p.output.written())) - p.output.written() == said);
+}
+
 void LineMeterFindsTheLine() {
     LineMeter meter;
     int64_t now = 5000000000;
@@ -1341,6 +1499,8 @@ const std::map<std::string, std::function<void()>> kCases = {
     {"output starts from silence", OutputStartsFromSilence},
     {"output joins in step", OutputJoinsInStep},
     {"output shifts unheard", OutputShiftsUnheard},
+    {"output slides soon", OutputSlidesSoon},
+    {"output slides and seeks", OutputSlidesAndSeeks},
     {"line meter finds the line", LineMeterFindsTheLine},
     {"trail tells places apart", TrailTellsPlacesApart},
     {"heard clock", HeardClockCounts},

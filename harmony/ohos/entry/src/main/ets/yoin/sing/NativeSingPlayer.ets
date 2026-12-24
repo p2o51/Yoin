@@ -212,6 +212,16 @@ export class NativeSingPlayer implements SingPlayer {
     }
   }
 
+  slide(ms: number): void {
+    if (this.player !== null) {
+      sing.slide(this.player, ms);
+    }
+  }
+
+  settled(): boolean {
+    return this.player === null || sing.settled(this.player);
+  }
+
   measure(on: boolean): void {
     if (this.player !== null) {
       sing.measure(this.player, on);
