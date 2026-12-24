@@ -119,8 +119,6 @@ struct FocusInkFrameInput {
     var melt: Float = 1
     /// The ink lyrics' share of the hand-off from the app's list (0…1).
     var lyricsAlpha: Float = 1
-    /// How much of the transport shows over the lyrics (0…1): the lines under it dim by this much.
-    var controlsShown: Float = 0
     /// YOI-47: the leaving song's lines (`FocusLineState.set` 1): their metrics and glyph slots.
     var metricsOld: [FocusLineMetric] = []
     var slotsOld: (Int) -> FocusAtlasSlot? = { _ in nil }
@@ -267,11 +265,6 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
     focusEntryUniforms(input, &u)
     u.uCovShape = v2(input.coverCorner, input.melt)
     u.uLyrAlpha = v1(input.lyricsAlpha)
-    if fr.edgeFade > 0 {
-        u.uLyrTop = v2((fr.winTop - focusLyricTopFadeGap) * dn, focusLyricTopFade * dn * fr.edgeFade)
-    } else {
-        u.uLyrTop = v2(-1e6, 0)
-    }
     // the ink front only delays the lines a little: past e .25–.42 they show wherever they are (leaving, always)
     if let en = input.entry, en.on, !en.outward {
         u.uLyrInk = v1(Float(sstep(0.25, 0.42, Double(en.e))))
@@ -280,8 +273,6 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
     }
     let cut = focusLyricCutLine(fr)
     u.uLyrCut = v3(cut[0] * dn, cut[2] * dn, cut[1])
-    let dim = focusLyricDimLine(fr, input.controlsShown)
-    u.uLyrDim = v3(dim[0] * dn, dim[2] * dn, dim[1])
     if let lk = input.like {
         u.uLike = SIMD4(lk.x * dn, lk.y * dn, lk.z, lk.w)
     } else {

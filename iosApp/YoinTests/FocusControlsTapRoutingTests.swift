@@ -48,4 +48,50 @@ final class FocusControlsTapRoutingTests: XCTestCase {
         defer { withExtendedLifetime(host) {} }
         XCTAssertTrue(v.point(inside: CGPoint(x: play.midX, y: play.midY), with: nil))
     }
+
+    // MARK: Android FocusLyricTapTest: a tapped line plays from its start
+
+    private func line(onText: Bool) -> FocusLyricTap { FocusLyricTap(line: 3, startSec: 12.5, x: 80, y: 34, onText: onText) }
+
+    func test_should_playFromTheLine_when_aLyricIsTapped() {
+        for away in [false, true] {
+            let (v, host) = layer(controlsAway: away)
+            var went: Double?, exits = 0, summons = 0
+            v.onLyric = { went = $0 }
+            v.onCover = { exits += 1 }
+            v.onSummon = { summons += 1 }
+            host.lyricTapAt = { _ in self.line(onText: false) }
+            XCTAssertTrue(v.point(inside: CGPoint(x: 100, y: 480), with: nil))
+            v.tap(at: CGPoint(x: 100, y: 480))
+            XCTAssertEqual(12.5, went, "controls away: \(away)")
+            XCTAssertEqual(3, host.seekRequest?.line)
+            XCTAssertNil(host.summonRequest)
+            XCTAssertEqual(0, exits + summons)
+        }
+    }
+
+    func test_should_leaveTheCoverItsTap_exceptOnTheWordsOverItsFoot() {
+        let (v, host) = layer()
+        var went: Double?, exits = 0
+        v.onLyric = { went = $0 }
+        v.onCover = { exits += 1 }
+        host.lyricTapAt = { _ in self.line(onText: false) }
+        v.tap(at: CGPoint(x: 100, y: 410))
+        XCTAssertEqual(1, exits)
+        XCTAssertNil(went)
+        host.lyricTapAt = { _ in self.line(onText: true) }
+        v.tap(at: CGPoint(x: 100, y: 410))
+        XCTAssertEqual(1, exits)
+        XCTAssertEqual(12.5, went)
+    }
+
+    func test_should_onlyStir_when_noLineStandsUnderTheFinger() {
+        let (v, host) = layer()
+        var went: Double?
+        v.onLyric = { went = $0 }
+        v.tap(at: CGPoint(x: 100, y: 480))
+        XCTAssertNil(went)
+        XCTAssertNotNil(host.stirRequest)
+        XCTAssertNil(host.seekRequest)
+    }
 }

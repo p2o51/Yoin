@@ -3,7 +3,7 @@ import UIKit
 
 /*
  * Now Playing's side of Focus v15: the song the stage reads (the engine's, or the mock snapshot's for the
- * screenshots and the simulator), the tap layer over the stage (the cover's tap and double-tap like, summon, the lyrics' stir), and the
+ * screenshots and the simulator), the tap layer over the stage (the cover's tap and double-tap like, a lyric line's seek, summon), and the
  * About facts under the two-column cover.
  */
 
@@ -90,8 +90,8 @@ final class FocusInkMockClock {
 /// The taps Focus v15 answers (Android focusInkTaps, YOI-47): the controls first — a tap on the transport or within
 /// 16 pt of it while it shows is always theirs; on the stage's cover a single tap leaves focus and a double tap likes
 /// the song (the single tap then waits out the double-tap interval); with the controls away any other tap brings them
-/// back and parts the ink; a tap on the lyrics no longer seeks — it stirs the ink a little where it landed. Everywhere
-/// else touches go through (the view isn't hit), so the transport, drags and the page's dismiss are untouched.
+/// back and parts the ink; a tap on a lyric line goes to that line and brings the controls up for a short while, whether
+/// they showed or not (51) — on the words of a line that runs over the cover's foot too. Everywhere else touches go through (the view isn't hit), so the transport, drags and the page's dismiss are untouched.
 struct FocusInkTapLayer: UIViewRepresentable {
     var host: FocusInkHost
     var active: Bool
@@ -99,6 +99,8 @@ struct FocusInkTapLayer: UIViewRepresentable {
     /// The cover's double tap (global point), or nil where this song can't be liked (a single tap then exits at once).
     var onLike: ((CGPoint) -> Void)?
     var onSummon: () -> Void
+    /// A lyric line was tapped: its start (s).
+    var onLyric: (Double) -> Void = { _ in }
 
     /// How long a single tap on the cover waits for a second one (Android's double-tap timeout).
     static let doubleTapSec = 0.3
@@ -109,6 +111,7 @@ struct FocusInkTapLayer: UIViewRepresentable {
         var onCover: () -> Void = {}
         var onLike: ((CGPoint) -> Void)?
         var onSummon: () -> Void = {}
+        var onLyric: (Double) -> Void = { _ in }
         /// The controls were away when the finger came down (the touch itself wakes them).
         private var wasHidden = false
         /// A single tap on the cover waiting to see whether a second one follows.
@@ -140,10 +143,20 @@ struct FocusInkTapLayer: UIViewRepresentable {
         }
 
         @objc private func tapped(_ r: UITapGestureRecognizer) {
+            MainActor.assumeIsolated { tap(at: r.location(in: nil)) }
+        }
+
+        /// A tap lifted at `g` (global).
+        func tap(at g: CGPoint) {
             MainActor.assumeIsolated {
                 guard let host else { return }
-                let g = r.location(in: nil)
-                if host.stageCover.contains(g) {
+                let line = host.ownsLyrics ? host.lyricTapAt(g) : nil
+                let overCover = host.stageCover.contains(g)
+                if let line, !overCover || line.onText {
+                    host.seekRequest = line
+                    host.wake()
+                    onLyric(line.startSec)
+                } else if overCover {
                     guard let like = onLike else {
                         onCover()
                         return
@@ -189,69 +202,90 @@ struct FocusInkTapLayer: UIViewRepresentable {
         v.onCover = onCover
         v.onLike = onLike
         v.onSummon = onSummon
+        v.onLyric = onLyric
     }
 }
 
-/// Two columns: the About facts under the stage's cover (Android FocusInkAbout): as many as fit between the cover
-/// and the title, the label at 60 %, turning a page every 9 s; wet type (a faint bleed of itself behind the letters).
+/// The About facts (Android FocusInkAbout): right over the artist, two rows at most (one in a phone's column), turning a
+/// page every 9 s, one after the other (both at once in one place are a blot, not words); wet type (a faint bleed of
+/// itself behind the letters).
 struct FocusInkAbout: View {
     var items: [(label: String, value: String)]
     var rect: CGRect
     var color: Color
     /// The labels' tone (YOI-47: the pool's continuous dim text tone, as the artist line's; nil: the value's at 60 %).
     var labelColor: Color? = nil
+    /// A phone's column: one row, and only facts with a label (the fallback repeats the artist and title right below).
+    var single = false
     var shown: Bool
     /// How much room the showing facts' letters take.
     var onInk: (CGSize) -> Void = { _ in }
 
     @State private var page = 0
+    @State private var up = true
+    @ScaledMetric(relativeTo: .subheadline) private var scale: CGFloat = 1
+
+    static let maxRows = 2
+    static let maxWidth: CGFloat = 360
+    private static let fadeSec = 0.45
+
+    /// The facts in the order they show, and how many at once.
+    static func facts(_ items: [(label: String, value: String)], single: Bool) -> [(label: String, value: String)] {
+        if single { return items.filter { !$0.label.trimmingCharacters(in: .whitespaces).isEmpty } }
+        let length = { (it: (label: String, value: String)) in it.label.count + it.value.count }
+        return items.enumerated().sorted { (length($0.element), $0.offset) < (length($1.element), $1.offset) }.map(\.element)
+    }
+
+    static func rows(height: CGFloat, rowHeight: CGFloat, single: Bool) -> Int {
+        single ? 1 : min(max(Int(height / rowHeight), 1), maxRows)
+    }
 
     var body: some View {
-        let lineH: CGFloat = 24
-        let perPage = max(1, Int(rect.height / lineH))
-        let pages = max(1, Int((Double(items.count) / Double(perPage)).rounded(.up)))
-        let start = min(page % pages * perPage, max(0, items.count - 1))
-        let shownItems = Array(items.dropFirst(start).prefix(perPage))
+        let facts = Self.facts(items, single: single)
+        let rowHeight = 28 * min(max(scale, 1), 1.6)
+        let rows = Self.rows(height: rect.height, rowHeight: rowHeight, single: single)
+        let pages = max(1, (facts.count + rows - 1) / rows)
+        let set = Array(facts.dropFirst(page % pages * rows).prefix(rows))
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(shownItems.enumerated()), id: \.offset) { _, it in
-                (Text(it.label).foregroundStyle(labelColor ?? color.opacity(0.6)) + Text("  ") + Text(it.value).foregroundStyle(color))
+            ForEach(Array(set.enumerated()), id: \.offset) { _, it in
+                (Text(it.label).foregroundStyle(labelColor ?? color.opacity(0.6)) + Text(it.label.isEmpty ? "" : "  ")
+                    + Text(it.value).foregroundStyle(color))
                     .yoinRole(Tokens.type.labelLarge)
                     .lineLimit(1)
-                    .frame(height: lineH, alignment: .leading)
+                    // wet type: a blurred copy of itself at 45 % behind the letters, no box
+                    .background(alignment: .leading) {
+                        (Text(it.label) + Text(it.label.isEmpty ? "" : "  ") + Text(it.value))
+                            .yoinRole(Tokens.type.labelLarge)
+                            .foregroundStyle(color)
+                            .lineLimit(1)
+                            .blur(radius: 1.6)
+                            .opacity(0.45)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(height: rowHeight, alignment: .leading)
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { onInk($0) }
-        .id(page)
-        .transition(.opacity.animation(.easeInOut(duration: 0.9)))
-        // wet type: a blurred copy of itself at 45 % behind the letters, no box
-        .background { wet(shownItems) }
-        .frame(width: rect.width, height: rect.height, alignment: .topLeading)
-        .position(x: rect.midX, y: rect.midY)
-        .opacity(shown && !items.isEmpty ? 1 : 0)
+        .opacity(up ? 1 : 0)
+        .frame(width: min(rect.width, Self.maxWidth), height: rect.height, alignment: .bottomLeading)
+        .position(x: rect.minX + min(rect.width, Self.maxWidth) / 2, y: rect.midY)
+        // (the title settles lower as the transport steps away: the facts ride with it)
+        .animation(Yoin.slowSpatial, value: rect)
+        .opacity(shown && !facts.isEmpty ? 1 : 0)
         .animation(Yoin.effects, value: shown)
         .allowsHitTesting(false)
         .accessibilityHidden(!shown)
         .task(id: pages) {
+            up = true
             guard pages > 1 else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(9))
-                withAnimation(.easeInOut(duration: 0.9)) { page += 1 }
+                withAnimation(.easeIn(duration: Self.fadeSec)) { up = false }
+                try? await Task.sleep(for: .seconds(Self.fadeSec))
+                if Task.isCancelled { return }
+                page += 1
+                withAnimation(.easeOut(duration: Self.fadeSec)) { up = true }
             }
         }
-    }
-
-    private func wet(_ shownItems: [(label: String, value: String)]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(shownItems.enumerated()), id: \.offset) { _, it in
-                (Text(it.label) + Text("  ") + Text(it.value))
-                    .yoinRole(Tokens.type.labelLarge)
-                    .foregroundStyle(color)
-                    .lineLimit(1)
-                    .frame(height: 24, alignment: .leading)
-            }
-        }
-        .blur(radius: 1.6)
-        .opacity(0.45)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }

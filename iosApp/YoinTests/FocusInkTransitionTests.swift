@@ -110,17 +110,31 @@ final class FocusInkTransitionTests: XCTestCase {
         let g = focusStageGeometry(widthDp: 1280, heightDp: 800, twoColumn: true, lyricLeftDp: 724, lyricWidthDp: 480,
                                    controlsTopDp: .nan, titleTopDp: .nan, lyricsTopDp: 150, lyricsBottomDp: 716,
                                    appCoverRightDp: 600, appCoverBottomDp: 600)
-        XCTAssertEqual(g.coverFull, [0, 0, 600, 600])
+        // a tall window's cover is its own size: .76 of the height, clear of the lyrics
+        XCTAssertEqual(g.coverFull, [0, 0, 608, 608])
         XCTAssertNil(g.spine)
         let about = g.about!
-        XCTAssertTrue(about[1] >= 600 && about[0] + about[2] <= 600)
+        XCTAssertTrue(about[0] + about[2] <= 600)
+        XCTAssertEqual(3, g.frame.history)
         XCTAssertEqual(724, g.frame.lyricX)
         XCTAssertEqual(-1, g.layout.dir)
         XCTAssertTrue(g.layout.general)
         let tight = focusStageGeometry(widthDp: 1000, heightDp: 800, twoColumn: true, lyricLeftDp: 520, lyricWidthDp: 440,
                                        controlsTopDp: .nan, titleTopDp: .nan, lyricsTopDp: 150, lyricsBottomDp: 716,
                                        appCoverRightDp: 700, appCoverBottomDp: 700)
-        XCTAssertLessThanOrEqual(tight.coverFull[2], 520 - 24)
+        XCTAssertLessThanOrEqual(tight.coverFull[2], tight.frame.lyricX - 12)
+    }
+
+    func test_should_takeAndroidsSizes_when_anIPadLiesOnItsSide() {
+        // (measured on Android at these windows: cover 638 and 594, lyrics from 729 and 641)
+        for (w, h, side, x) in [(1376, 1032, 638, 729), (1210, 834, 594, 641)] as [(Float, Float, Float, Float)] {
+            let left = (w / 2).rounded()
+            let g = stage(w, h, two: true, left: left, width: focusWideLyricWidth(w, h, min(600, w - left - 96)),
+                          title: h - 130, top: 96, bottom: h - 100, app: h * 0.54)
+            XCTAssertEqual(side, g.coverFull[2], accuracy: 4, "\(w) x \(h)")
+            XCTAssertEqual(x, g.frame.lyricX, accuracy: 2, "\(w) x \(h)")
+            XCTAssertLessThanOrEqual(g.frame.lyricX + g.frame.lyricWidth, w - focusTabletLyricMargin + 0.01)
+        }
     }
 
     private func stage(_ w: Float, _ h: Float, two: Bool = false, left: Float = 24, width: Float, controls: Float = .nan,

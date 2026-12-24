@@ -202,6 +202,22 @@ final class FocusInkEngine {
     private var seekTarget = Double.nan
     private var seekHoldUntil = 0.0
     private var motionSec = Double.nan
+    /// How long the player's stale reports are ignored after a tapped line (s).
+    private static let seekHoldSec = 1.5
+    /// The stack while the song's clock skips: a drag on the progress bar, a seek.
+    private let scroll = FocusLyricScroll()
+    private var scrollFor: String?
+    private var clockJumped = false
+    /// How many lines showed after the current one in the last frame, and one more.
+    private var linesBelow = 4
+    /// The frame and origin `lastLines` were laid out in, for a tap on them.
+    private var tapFrame: FocusLyricFrame?
+    private var tapOrigin: CGPoint = .zero
+    /// Lyrics that turned up once Focus was open: their own entry's clock (s; NaN = none).
+    private var arriveFor: FocusInkTrackLyrics?
+    private var arriveT = Double.nan
+    /// The current line's room over the title, and over the shown controls.
+    private var roomEase = FocusLineRoom.none, roomOver = FocusLineRoom.none
     /// YOI-70: the host's position source's jump count last seen (a progress-bar drag moved it).
     private var positionEpochSeen = 0
     // YOI-47: the like's heart and ring (stage points, its clock in s; NaN = none)
@@ -230,6 +246,7 @@ final class FocusInkEngine {
     private var lyricsLaidLoadingSince = Double.nan
     private var lyricsLaidTarget: Float = 1
     private var lyricsLaidValue: Float = 1
+    private var lyricsLaidSpeed: Float = 0
 
     // the pool
     private var poolArtKey: String?
@@ -268,6 +285,7 @@ final class FocusInkEngine {
     func attach(_ view: MTKView) {
         self.view = view
         host.wake = { [weak self] in self?.wake() }
+        host.lyricTapAt = { [weak self] in self?.lyricTapAt($0) }
     }
 
     /// Focus moved or a song arrived: run the frame loop.
@@ -276,9 +294,29 @@ final class FocusInkEngine {
         if let view, view.isPaused { view.isPaused = false }
     }
 
-    private var lyricWidthDp: Float {
-        let w = Float(host.lyricColumn?.width ?? ((view?.bounds.width ?? 390) - 48))
-        return max(120, w)
+    /// The ink lyrics' column (stage points). A phone's lines take a little of the page's margins, so most stay on one
+    /// line; beside a cover the column keeps Android's margin on the right.
+    private var lyricColumnDp: (left: Float, width: Float) {
+        let size = view?.bounds.size ?? CGSize(width: 390, height: 844)
+        let w = Float(size.width), h = Float(size.height)
+        var left = host.lyricColumn.map { Float($0.left) } ?? 24
+        var width = host.lyricColumn.map { Float($0.width) } ?? w - 48
+        if host.twoColumn {
+            width = focusWideLyricWidth(w, h, width)
+        } else if w < focusSpineMinWindow {
+            left -= 6
+            width += 12
+        }
+        return (left, max(120, width))
+    }
+
+    private var lyricWidthDp: Float { lyricColumnDp.width }
+
+    /// The current line's type size (points, before the font scale).
+    private var typeSize: Double {
+        let size = view?.bounds.size ?? .zero
+        return focusActiveSize(lyricWidthDp, portraitPhone: !host.twoColumn && Float(size.width) < focusSpineMinWindow
+            && size.height > size.width)
     }
 
     // MARK: Songs
@@ -328,10 +366,10 @@ final class FocusInkEngine {
             songScript = YoinCJKScript.detect(forLines: song.lines.prefix(24).map(\.text))
         }
         let script = songScript
-        let sizeKey = FocusInkAtlasBuilder.activeSize(columnWidth: CGFloat(lyricWidthDp))
+        let sizeKey = typeSize
         let bKey = "\(density)|\(script)|\(sizeKey)"
         if builder == nil || bKey != builderKey {
-            builder = FocusInkAtlasBuilder.make(density: density, script: script, columnWidth: CGFloat(lyricWidthDp))
+            builder = FocusInkAtlasBuilder.make(density: density, script: script, size: sizeKey)
             builderKey = bKey
             lastAtlasAsk = nil
         }
@@ -403,7 +441,15 @@ final class FocusInkEngine {
     // MARK: Clocks
 
     /// The song clock: the reported position, run on smoothly between its ticks.
-    private func songClock(_ dt: Double, reported: Double, playing: Bool, now: Double) -> Double {
+    private func songClock(_ dt: Double, reported: Double, playing: Bool, now: Double, scrubbing: Bool) -> Double {
+        clockJumped = false
+        if scrubbing {
+            // the time under the finger, frame for frame
+            songSec = reported
+            lastReported = reported
+            seekHoldUntil = 0
+            return songSec
+        }
         if reported != lastReported {
             // a lyric-tap seek jumps the clock at once; the player's stale reports are ignored until it gets there
             if now < seekHoldUntil, !seekTarget.isNaN, abs(reported - seekTarget) > 0.35 {
@@ -411,7 +457,8 @@ final class FocusInkEngine {
                 if playing { songSec += dt }
                 return songSec
             }
-            let jump = lastReported == -Double.greatestFiniteMagnitude || abs(reported - songSec) > 0.35 || !playing
+            clockJumped = lastReported != -Double.greatestFiniteMagnitude && abs(reported - songSec) > 0.35
+            let jump = lastReported == -Double.greatestFiniteMagnitude || clockJumped || !playing
             songSec = jump ? reported : songSec + (reported - songSec) * 0.25
             lastReported = reported
         } else if playing {
@@ -422,6 +469,11 @@ final class FocusInkEngine {
 
     /// Paused, the lyrics' clock runs on only until the current line's motion has settled, then holds.
     private func motionClock(_ lyr: FocusInkTrackLyrics, raw: Double, dt: Double, playing: Bool) -> Double {
+        // (carried by a drag or a seek, the lines go where the song is, back as well as on)
+        if scroll.on {
+            motionSec = raw
+            return raw
+        }
         if motionSec.isNaN || abs(motionSec - raw) > 3 || raw > motionSec { motionSec = raw }
         if !playing, lyr.lineCount > 0 {
             let i = max(0, lyr.lineAt(motionSec))
@@ -459,6 +511,63 @@ final class FocusInkEngine {
             windowFrames = 0
             windowMissed = 0
         }
+    }
+
+    /// The lyric line at a point (global) of the last frame.
+    private func lyricTapAt(_ p: CGPoint) -> FocusLyricTap? {
+        guard let f = tapFrame, let lyr = lyricsNow, lyr.lineCount > 0 else { return nil }
+        return focusLyricTap(lastLines, lyr.metrics, f, x: Float(p.x - tapOrigin.x), y: Float(p.y - tapOrigin.y),
+                             start: { lyr.startSec($0) })
+    }
+
+    /// A tapped line: the song's clock is there at once, and the lines glide from where they are.
+    private func seekTo(_ tap: FocusLyricTap, _ frame: FocusLyricFrame, now: Double) {
+        guard let lyr = lyricsNow, tap.line < lyr.lineCount else { return }
+        let from = lyr.lineAt(songSec)
+        let start = lyr.startSec(tap.line)
+        // (a hair on: the player may land just short of the line)
+        let target = start + 1e-3
+        if tap.line == from || lastLines.isEmpty {
+            // the line being sung, from its start: it stays where it is, the ink gives a little
+            if !reduced { interactions.push(tap.x, tap.y, total: FocusInteractParams.summon * 0.5, sg: 40, period: 0.45) }
+            scroll.hold()
+        } else {
+            var settled: [Int: Float] = [:]
+            for l in focusLineStates(lyr, lyr.metrics, frame, start + FocusInkParams.scrollSec + 0.05, reducedMotion: true,
+                                     controlsShown: controlsK) { settled[l.index] = l.y }
+            interactions.seek(lastLines, lyr.metrics, frame, fromIdx: from, toIdx: tap.line, settledY: { settled[$0] },
+                              reduced: reduced)
+            scroll.release(start)
+        }
+        songSec = target
+        motionSec = target
+        seekTarget = target
+        seekHoldUntil = now + Self.seekHoldSec
+    }
+
+    /// The entry the lines follow: the stage's own while it runs; once Focus is open, lyrics that turn up (their glyphs
+    /// ready) replay the lines' part of it. `plain`: Reduce Motion, or a track change bringing them in its own way.
+    private func arrivalEntry(_ lyr: FocusInkTrackLyrics?, ready: Bool, e: Float, _ en: FocusEntry, dt: Double,
+                              plain: Bool) -> FocusEntry {
+        guard let lyr, lyr.lineCount > 0, ready else { return en }
+        if lyr !== arriveFor {
+            // a re-lay of the same lines (the column moved) isn't an arrival
+            let relaid = arriveFor.map { $0.key == lyr.key && $0.lineCount == lyr.lineCount } ?? false
+            arriveFor = lyr
+            arriveT = !plain && !relaid && (e >= 0.999 || e > 0.35 && !en.outward) ? 0 : .nan
+        }
+        if arriveT.isNaN { return en }
+        if en.on && en.outward {
+            arriveT = .nan
+            return en
+        }
+        arriveT += dt
+        let k = Float(arriveT / focusEntrySec)
+        if k >= 1 {
+            arriveT = .nan
+            return en
+        }
+        return focusEntry(en.on ? min(k, en.e) : k)
     }
 
     // MARK: The frame
@@ -527,10 +636,9 @@ final class FocusInkEngine {
         }
         // the entry's phases hang off e; leaving takes its own way home, and an entry turned back goes back its own
         let en = handoff.entry(reduced: reduced)
-        // the controls' own fade (at ease) for the lyric cut, eased like the layout's
-        let cTarget = host.controlsShown
-        controlsK += (cTarget - controlsK) * (1 - exp(-Float(dt) / 0.16))
-        if abs(controlsK - cTarget) < 1e-3 { controlsK = cTarget }
+        // how much of the transport shows over the lyrics: its own fade's spring (FocusKeysFade)
+        let controlsMoving = controlsK != host.controlsShown
+        controlsK = host.controlsShown
         func ease(_ v: inout Float, _ to: Bool) {
             let t: Float = to ? 1 : 0
             v += (t - v) * (reduced ? 1 : 1 - exp(-Float(dt) / 0.16))
@@ -650,23 +758,24 @@ final class FocusInkEngine {
 
         perf.mark("B")
         // ---- geometry (points, stage-local): the cover runs from the app cover's RESTING rect to its focus rect ----
-        let col = host.lyricColumn
+        let col = lyricColumnDp
         let restLatched = handoff.restCover
         // iOS: the two-column focus pose grows the app cover further than Android's, nearly to the title; the
         // stage's cover stops short of it so About keeps three lines under it (owner round 6e: About under the cover)
         let aboutCap: Float = host.twoColumn && !dpY(host.titleTop).isNaN ? dpY(host.titleTop) - Self.aboutRoom : .infinity
-        // two columns (review, 2026-12-07): the cover at about 54 % of the height, as Android's reads on its tablet
-        // (≈ 60 %), and a clear margin before the lyric column so its dissolve stays off the words
+        // two columns in a short window: at about 54 % of the height, clear of the lyric column
         let twoColumnCap: Float = host.twoColumn
             ? min(hDp * Self.twoColumnCoverHeightShare,
-                  (col.map { Float($0.left) } ?? wDp) - Self.twoColumnLyricClearance)
+                  col.left - Self.twoColumnLyricClearance)
             : .infinity
         // a column in portrait: the cover is set down a little from the top, its top edge a short wash (less without lyrics)
         let insetShare: Float = !host.twoColumn && hDp > wDp ? 0.08 + (focusTimedInset - 0.08) * lyricsLaidValue : 0
         let inset = insetShare * hDp
         let geo = focusStageGeometry(
             widthDp: wDp, heightDp: hDp, twoColumn: host.twoColumn,
-            lyricLeftDp: col.map { Float($0.left) } ?? .nan, lyricWidthDp: lyricWidthDp,
+            // (the lines are drawn at the width they were laid out for: a column reported at another width until the
+            // re-lay lands must not squeeze or stretch the glyphs in their boxes)
+            lyricLeftDp: col.left, lyricWidthDp: lyricsNow?.widthDp ?? col.width,
             controlsTopDp: dpY(host.controlsTop), titleTopDp: dpY(host.titleTop),
             // the single column: the prototype's rule (clamp(PAUSE row − 199, cover + 40, cover + 83)), not the
             // app list's top — iOS's focus pose puts its list well under the grown cover, ~60 pt lower than
@@ -674,9 +783,7 @@ final class FocusInkEngine {
             lyricsTopDp: !host.twoColumn ? .nan
                 : handoff.focusLyricsTop.isNaN ? appLyricsTop : handoff.focusLyricsTop,
             lyricsBottomDp: dpY(host.lyricsBottom),
-            // two columns: the app's own resting cover (Android round 6e: "the app cover's own size"), at most
-            // 42 % of the width and with a wider clear margin before the lyric column, so the dissolve's smoke
-            // stays out of the words (review: iOS's focus pose grew it past half the width)
+            // two columns: a short window's cover (a taller one's is the window's own: focusStageGeometry)
             appCoverRightDp: host.twoColumn ? min(aboutCap, twoColumnCap)
                 : ((restLatched ?? appCover).map { $0[0] + $0[2] } ?? 0),
             appCoverBottomDp: host.twoColumn ? min(aboutCap, twoColumnCap)
@@ -706,23 +813,42 @@ final class FocusInkEngine {
         }
         if reduced || e <= 1e-5 {
             lyricsLaidValue = lyricsLaidTarget
-        } else if abs(lyricsLaidValue - lyricsLaidTarget) > 0.0005 {
-            let step = Float(dt / focusLyricsShiftSec)
-            if lyricsLaidValue < lyricsLaidTarget {
-                lyricsLaidValue = min(lyricsLaidTarget, lyricsLaidValue + step)
-            } else {
-                lyricsLaidValue = max(lyricsLaidTarget, lyricsLaidValue - step)
-            }
+            lyricsLaidSpeed = 0
+        } else if lyricsLaidValue != lyricsLaidTarget {
+            // Now Playing's own stage spring (Android rememberFocusLyricsLaid)
+            focusSpringStep(&lyricsLaidValue, &lyricsLaidSpeed, to: lyricsLaidTarget, dt: Float(dt))
         }
         if abs(host.lyricsLaid - lyricsLaidValue) > 0.001 { host.lyricsLaid = lyricsLaidValue }
         let absent = min(max(1 - lyricsLaidValue, 0), 1)
+        let titleLeft = host.titleLeft.isNaN ? focusAboutX : Float(host.titleLeft - origin.x)
+        // two columns: the cover in the window's top right corner, the type in a column on its left (FocusSoloLayout)
+        let solo = host.twoColumn ? focusSoloLayout(wDp, hDp, textLeft: titleLeft) : nil
+        let soloWidth = solo != nil && lyricsLaidTarget < 0.5 ? solo.map { CGFloat($0.columnWidth) } : nil
+        if host.soloColumnWidth != soloWidth { host.soloColumnWidth = soloWidth }
         // a column in portrait keeps the cover where it is with lyrics, set down a little further (Android)
-        let floatAt: [Float]? = absent > 0.001 && inset <= 0
-            ? focusFloatingCover(widthDp: wDp, heightDp: hDp, controlsTopDp: dpY(host.controlsTop),
-                                 titleTopDp: dpY(host.titleTop), twoColumn: host.twoColumn)
-            : nil
-        var lyricFull = geo.coverFull
-        lyricFull[1] += inset
+        let floatAt: [Float]? = absent <= 0.001 || inset > 0 ? nil : solo?.cover
+            ?? focusFloatingCover(widthDp: wDp, heightDp: hDp, controlsTopDp: dpY(host.controlsTop),
+                                 titleTopDp: dpY(host.titleTop), twoColumn: false)
+        var frame = geo.frame
+        let titleDp = dpY(host.titleTop)
+        frame.rowDp = Float(builder?.activeSize ?? CGFloat(FocusInkParams.fsActive)) * Float(FocusInkParams.lineHeight)
+        if host.twoColumn && frame.history < 2 {
+            // a short window's lines start a little below the top, balancing the cover
+            frame.winTop = max(frame.winTop, hDp * 0.16)
+        }
+        // the whole current line's room, over the title at ease and over the controls while they show: the lines take
+        // it themselves (focusLineStates), the cover's foot and the masks glide after them
+        let roomK = reduced || e <= 0.001 ? 1 : 1 - exp(-Float(dt) / Self.cutGlideSec)
+        func roomAt(_ shown: Float) -> FocusLineRoom {
+            lyricsNow.map { focusLineRoom($0, $0.metrics, frame, songSec, shown) } ?? .none
+        }
+        let easeTarget = roomAt(0), overTarget = roomAt(1)
+        roomEase = roomEase.glide(easeTarget, roomK)
+        roomOver = roomOver.glide(overTarget, roomK)
+        let room = roomEase.toward(roomOver, focusRoomShare(controlsK))
+        let drawFrame = frame.withRoom(room)
+        let roomMoving = roomEase != easeTarget || roomOver != overTarget || (controlsMoving && roomEase != roomOver)
+        let lyricFull = focusCoverGiving(geo.coverFull, inset, room.coverGive)
         let full = floatAt.map { focusLerpRect(lyricFull, $0, absent) } ?? lyricFull
         let sp = floatAt != nil && absent > 0.5 ? nil : geo.spine.map { CGRect(x: CGFloat($0[0]), y: CGFloat($0[1]), width: CGFloat($0[2]), height: CGFloat($0[3])) }
         if host.spine != sp { host.spine = sp }
@@ -730,14 +856,18 @@ final class FocusInkEngine {
         let phoneAbout = floatAt == nil && inset > 0 && absent > 0.5 && sp == nil
             ? focusPortraitAbout(host.titleRect.map { $0.minX - origin.x } ?? .nan, CGFloat(dpY(host.titleTop)), CGFloat(wDp))
             : nil
-        let ab: CGRect? = phoneAbout ?? (absent > 0.5 ? nil : geo.about.flatMap { t in
-            let titleTop = dpY(host.titleTop)
-            let end = titleTop.isNaN ? hDp - 120 : titleTop - 8
+        let ab: CGRect? = phoneAbout ?? geo.about.flatMap { t in
+            let end = titleDp.isNaN ? hDp - 120 : titleDp - 8
             // About shares the title's left edge (review: About flush left, the title indented)
-            let x = host.titleLeft.isNaN ? CGFloat(t[0]) : host.titleLeft - origin.x
+            let x = CGFloat(titleLeft)
+            if let solo, absent > 0.5 {
+                // without lyrics they stand right over the artist, in the title's column
+                return CGRect(x: x, y: CGFloat(end - focusSoloAboutHeight), width: CGFloat(solo.columnWidth),
+                              height: CGFloat(focusSoloAboutHeight))
+            }
             return end - t[1] < 24 ? nil : CGRect(x: x, y: CGFloat(t[1]), width: CGFloat(t[2]) - (x - CGFloat(t[0])),
                                                   height: CGFloat(end - t[1]))
-        })
+        }
         if host.aboutBlock != ab { host.aboutBlock = ab }
         var baseLayout = geo.layout
         if inset > 0 {
@@ -745,30 +875,9 @@ final class FocusInkEngine {
             baseLayout.edges[1] = focusTimedInsetEdge * insetShare / focusTimedInset
             baseLayout.far[1] = 0
         }
-        let plainLayout = floatAt != nil ? focusFloatingLayout(baseLayout, absent) : baseLayout
-        // the lines are drawn at the width they were laid out (and their glyphs drawn) for: a column reported at
-        // another width (two columns: the rest pose's column, then the focus pose's) until the re-lay lands must not
-        // squeeze or stretch the glyphs in their boxes
-        var frame = geo.frame
-        if let w = lyricsNow?.widthDp { frame.lyricWidth = w }
-        let titleDp = dpY(host.titleTop)
-        let restRow = Float(builder?.activeSize ?? CGFloat(FocusInkParams.fsActive)) * Float(FocusInkParams.lineHeight)
-            * Float(FocusInkParams.fsRest / FocusInkParams.fsActive)
-        if host.twoColumn {
-            // the right column's lines start a little below the top, balancing the cover (≈ 16 % of the height), not under
-            // iOS's shorter top bar
-            frame.winTop = max(frame.winTop, hDp * 0.16)
-        } else if !titleDp.isNaN {
-            // single columns (phone and the big-cover column): as many lines as fit down to the title once the
-            // controls step away (Android round 7c's emerge line, carried to the phone by the review); the cut
-            // above the transport still clears the controls while they show. A line's top stops a rest row short
-            // of the title's clearance, and the cut ends 24 pt above the artist line, so the last line never
-            // touches it.
-            frame.winBottom = titleDp - 24
-            // YOI-47 (51): the column runs on down to just above the title, fading out toward it (focusLyricCutLine)
-            frame.emergeAt = geo.spine != nil ? titleDp - Float(focusTitleClearance) - restRow
-                : frame.winBottom - focusTitleRunOn
-        }
+        let plainLayout = floatAt == nil ? baseLayout
+            : focusFloatingLayout(baseLayout, absent,
+                                  edges: solo.map { focusSoloEdges(short: $0.cover[3] < hDp - 0.5) } ?? [1, 1, 1, 1])
 
         if perf.on, now - widthLogAt > 2 {
             widthLogAt = now
@@ -879,15 +988,30 @@ final class FocusInkEngine {
         }
         if let stir = host.stirRequest {
             host.stirRequest = nil
-            // YOI-47: a tap on the lyrics stirs the ink a little where it landed (no seek)
+            // a tap in the lyric column where no line stands stirs the ink a little
             if settledIn && !reduced {
                 ix.push(Float(stir.x - origin.x), Float(stir.y - origin.y), total: FocusInteractParams.summon * 0.5,
                         sg: 40, period: 0.45)
             }
         }
+        if let tapped = host.seekRequest {
+            host.seekRequest = nil
+            if settledIn, lyricsNow?.key == host.song?.id { seekTo(tapped, frame, now: now) }
+        }
         perf.mark("D")
+        let reportedNow = host.position()
+        // (after the position: reading it tells whether a released drag's seek has landed)
+        let scrubbing = host.scrubbing()
         let songRaw = lyricsNow?.key == host.song?.id
-            ? songClock(dt, reported: host.position(), playing: playing, now: now) : songSec
+            ? songClock(dt, reported: reportedNow, playing: playing, now: now, scrubbing: scrubbing) : songSec
+        // a finger on the progress bar, or a seek: the stack slides there on the list's spring (a line tapped has its
+        // own glide)
+        if lyricsNow?.key != scrollFor {
+            scroll.reset()
+            scrollFor = lyricsNow?.key
+        }
+        if scrubbing { ix.dropSeek() }
+        if scrubbing || clockJumped { scroll.hold() }
         let epoch = host.positionEpoch()
         if epoch != positionEpochSeen {
             // YOI-70: a progress-bar drag moved the time (either way, a cancel back too): the lines go with it, even
@@ -901,11 +1025,17 @@ final class FocusInkEngine {
         let shownAtlas = lyr != nil && atlasLyrics === lyr ? atlas : nil
         swap.step(dt, inReady: shownAtlas != nil && lyr != nil && lyr!.key == swap.inKey)
         let swapIn = lyr != nil && swap.entering(lyr!.key)
+        // lines that turn up once Focus is open gather out of the ink as in the entry, from when their glyphs are ready
+        let enLines = arrivalEntry(lyr, ready: shownAtlas != nil, e: e, en, dt: dt, plain: reduced || swapIn)
         let travel = (frame.winBottom - frame.winTop) * FocusLyricSwap.travel
         var ownLines: [FocusLineState] = []
         if let lyr, lyr.lineCount > 0 {
-            ownLines = focusSeekLines(focusEntryLines(focusLineStates(lyr, lyr.metrics, frame, songAt, reducedMotion: reduced),
-                                                      en, cover, inkFront: fronts[1], dir: frame.dir), ix.seek)
+            let at = scroll.step(dt, lyr, songAt, scrubbing: scrubbing, jumped: clockJumped, reduced: reduced,
+                                 held: shownAtlas?.regularRange, above: frame.history + 1, below: linesBelow)
+            let live = focusLineStates(lyr, lyr.metrics, frame, songAt, reducedMotion: reduced, controlsShown: controlsK,
+                                       scroll: at, calmBefore: scroll.calmBefore, whole: false)
+            linesBelow = max(live.last?.rel ?? 0, 0) + 1
+            ownLines = focusSeekLines(focusEntryLines(live, enLines, cover, inkFront: fronts[1], dir: frame.dir), ix.seek)
             if ix.reducedFade < 1 { ownLines = ownLines.map { var l = $0; l.entryOp *= ix.reducedFade; return l } }
             if swapIn {
                 // a new song's lines rise in from a quarter below (YOI-47, Now Playing's lyric track change)
@@ -920,13 +1050,17 @@ final class FocusInkEngine {
                     return l
                 }
             }
+            ownLines = focusWholeLines(ownLines, lyr.metrics, drawFrame, controlsK)
         }
         // the song before, leaving: frozen at its last playhead, drifting up and dissolving
         var leavingLines: [FocusLineState] = []
-        if let old = swap.old, swap.leaving {
+        // (laid out for another width — the window turned as the song changed — they go at once: drawn in this column their
+        // glyphs would be squeezed)
+        if let old = swap.old, swap.leaving, abs(old.widthDp - frame.lyricWidth) < 0.5 {
             let lift = travel * Float(swap.dir) * swap.outLift()
             let alpha = swap.outAlpha()
-            leavingLines = focusLineStates(old, old.metrics, frame, swap.oldSec, reducedMotion: reduced).map {
+            let moved = focusLineStates(old, old.metrics, frame, swap.oldSec, reducedMotion: reduced,
+                                        controlsShown: controlsK, whole: false).map {
                 var l = $0
                 l.y -= lift
                 l.yCenter -= lift
@@ -935,17 +1069,23 @@ final class FocusInkEngine {
                 l.set = 1
                 return l
             }
+            leavingLines = focusWholeLines(moved, old.metrics, frame, controlsK)
         }
         let lines = leavingLines.isEmpty ? ownLines : focusSwapLines(ownLines, leavingLines, max: focusInkMaxLines)
         lastLines = ownLines
+        tapFrame = settledIn ? frame : nil
+        tapOrigin = origin
         perf.mark("E")
-        // the lyric column (global): a tap there belongs to the lyrics (it stirs the ink; no seek)
+        // the lyric column (global): a tap there belongs to the lyrics
         host.lyricArea = settledIn && (lyr?.lineCount ?? 0) > 0
             ? CGRect(x: origin.x + CGFloat(frame.lyricX - 12), y: origin.y + CGFloat(frame.winTop - 24),
                      width: CGFloat(frame.lyricWidth + 24), height: CGFloat(frame.winBottom - frame.winTop + 24))
             : nil
         if let lyr, !ownLines.isEmpty, let win0 = focusAtlasWindow(ownLines, lyr.lineCount) {
-            let win = win0.lowerBound...min(lyr.lineCount - 1, win0.upperBound + 1)
+            // carried, the glyphs wanted are those round the line under the finger, wherever the stack is by now
+            let carried = scroll.on ? focusCarriedWindow(lyr.lineAt(songAt), above: frame.history + 1, below: linesBelow,
+                                                         lyr.lineCount) : nil
+            let win = carried ?? win0.lowerBound...min(lyr.lineCount - 1, win0.upperBound + 1)
             let boldWin = focusBoldWindow(max(0, lyr.lineAt(songAt)), lyr.lineCount)
             let have = atlasLyrics === lyr ? atlas : nil
             if have == nil || !have!.holds(regular: win, bold: boldWin) {
@@ -994,9 +1134,9 @@ final class FocusInkEngine {
         // ---- pace: ≤ 60 Hz while something glides, the rung's quiet rate while only the pool moves ----
         let stageMoving = (e > 1e-5 && e < 0.999) || abs(lyricsLaidValue - lyricsLaidTarget) > 0.001
         let moving = stageMoving || change.on || poolIn < 1 || ix.active || ix.seek != nil
-            || ix.reducedFade < 1 || abs(controlsK - cTarget) > 0.001 || edgeMoving
+            || ix.reducedFade < 1 || controlsMoving || roomMoving || edgeMoving || scroll.on || !arriveT.isNaN
             || !likeT.isNaN || swap.leaving || swapIn
-            || lines.contains { $0.entry > 0 || ($0.rel == 0 && $0.cur < 0.999) || ($0.rel == -2 && $0.soak < 0.5) }
+            || lines.contains { $0.entry > 0 || ($0.rel == 0 && $0.cur < 0.999) || ($0.exitOn && $0.soak < 0.5) }
         // a compositor that hands drawables back slowly (measured below) gets a frame every other vsync, so the
         // main thread never waits on it
         let gap = max(moving ? 0.0145 : 1 / (Double(lvl.quietHz) * pace) - 0.002,
@@ -1004,7 +1144,7 @@ final class FocusInkEngine {
         let poolDue = now - lastPoolRequest >= period
         // the background (the base, and the cover with it) takes 30 frames a second; while the cover itself moves it
         // keeps the glide's rate, so the picture never lags its own edge
-        let bgDue = stageMoving || change.on || edgeMoving || !likeT.isNaN || background.due(now)
+        let bgDue = stageMoving || change.on || edgeMoving || roomMoving || !likeT.isNaN || background.due(now)
         let owed = background.owed && bgDue
         if now - lastDraw < gap && !(poolDue && !drawNow) && !owed {
             return StepOut(prepared: preparedNow)
@@ -1029,6 +1169,9 @@ final class FocusInkEngine {
         hasher.combine(ObjectIdentifier(a))
         hasher.combine(dark)
         hasher.combine(frame.row1)
+        hasher.combine(scroll.at)
+        hasher.combine(room.lift)
+        hasher.combine(room.drop)
         hasher.combine(frame.winTop)
         hasher.combine(renderer.poolB.map { ObjectIdentifier($0.texture) })
         hasher.combine(level)
@@ -1048,7 +1191,7 @@ final class FocusInkEngine {
             coverSizeA: SIMD2(coverA.coverWidth, coverA.coverHeight),
             coverSizeB: SIMD2(coverB.coverWidth, coverB.coverHeight),
             edge: a.edge, coverTopLuminance: a.topLuminance, track: change, trackSeed: trackSeed,
-            frame: frame, lines: shownAtlas == nil ? leavingLines : lines,
+            frame: drawFrame, lines: shownAtlas == nil ? leavingLines : lines,
             metrics: lyr?.metrics ?? [], slots: { shownAtlas?.slot($0) },
             stirs: Self.entryStirs(lyr != nil && !reduced ? focusStirs(ownLines, lyr!.metrics, frame, trackOn: change.on) : [],
                                    en, cover, trackOn: change.on),
@@ -1064,9 +1207,6 @@ final class FocusInkEngine {
             coverCorner: coverCorner,
             melt: melt,
             lyricsAlpha: en.outward ? ho.lyricsOwned : 1,
-            // the lines under the controls dim while they show — where the controls sit over the lyrics (not in two
-            // columns, where they sit beside them)
-            controlsShown: host.twoColumn ? 0 : controlsK,
             metricsOld: swap.old?.metrics ?? [],
             slotsOld: { [oldAtlas = swap.oldAtlas] in oldAtlas?.slot($0) },
             like: likeT.isNaN ? nil : SIMD4(likeX, likeY, Float(likeT), likeStill ? 1 : 0),
@@ -1077,12 +1217,6 @@ final class FocusInkEngine {
         )
         perf.mark("H")
         focusInkUniforms(input, into: &uniforms)
-        if geo.spine != nil {
-            // the big-cover column (review, 2026-12-07): a leaving line fades out fully before the window's top, as
-            // the two-column window's lines do (Android round 7d), instead of tearing apart on the cover's foot
-            let d = Float(view.contentScaleFactor)
-            uniforms.comp.uLyrTop = SIMD4((frame.winTop - 52) * d, 44 * d, 0, 0)
-        }
         let old = oldArt ?? a
 
         perf.mark("I")
@@ -1214,6 +1348,23 @@ final class FocusInkEngine {
         let stir = FocusStir(cx: cover[0] + cover[2] / 2, cy: cover[1] + cover[3] * 0.97, rx: cover[2] * 0.45, ry: 74,
                              amp: 1.2 * en.stir, soak: Float(sstep(0.35, 1.40, Double(en.tau))), seed: 7.7)
         return Array(base.prefix(2)) + [stir]
+    }
+}
+
+/// One frame of Now Playing's stage spring (`Tokens.motion.stageSettle`) from `value` at `speed`, landing on `to`.
+func focusSpringStep(_ value: inout Float, _ speed: inout Float, to: Float, dt: Float) {
+    let s = Tokens.motion.stageSettle
+    let k = Float(s.stiffness), c = 2 * Float(s.damping) * k.squareRoot()
+    var left = min(max(dt, 0), 0.1)
+    while left > 1e-6 {
+        let h = min(left, 0.002)
+        speed += (k * (to - value) - c * speed) * h
+        value += speed * h
+        left -= h
+    }
+    if abs(value - to) < 0.001, abs(speed) < 0.02 {
+        value = to
+        speed = 0
     }
 }
 

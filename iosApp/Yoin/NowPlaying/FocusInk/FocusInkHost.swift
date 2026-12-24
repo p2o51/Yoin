@@ -98,17 +98,20 @@ final class FocusInkHost {
     @ObservationIgnored var restingCover: CGRect?
     /// Two columns: the app cover's size in its focus pose (NaN = unknown), for a settled Focus cover.
     @ObservationIgnored var focusCoverSize: CGFloat = .nan
-    /// The controls show (1) or have stepped away at ease (0): the ink lyrics stay clear of them by this much.
+    /// The controls show (1) or have stepped away at ease (0), on their own spring (`FocusKeysFade`): the ink lyrics
+    /// stay clear of them by this much.
     @ObservationIgnored var controlsShown: Float = 1
     /// The controls have stepped away at ease (any layout): the first tap only brings them back.
     @ObservationIgnored var controlsAway = false
-    /// YOI-47: 0..1 share of the lyric layout (1 = lyrics, 0 = centred no-lyrics composition).
-    var lyricsLaid: Float = 1
+    /// YOI-47: 0..1 share of the lyric layout (1 = lyrics, 0 = the composition without them).
+    @ObservationIgnored var lyricsLaid: Float = 1
     /// The song and its clock.
     @ObservationIgnored var song: FocusInkSong?
     @ObservationIgnored var coverSource: (@MainActor () async -> CGImage?)?
     @ObservationIgnored var position: @MainActor () -> Double = { 0 }
     @ObservationIgnored var playing: @MainActor () -> Bool = { false }
+    /// YOI-70: a finger holds the song's time on the progress bar, or its seek hasn't landed yet.
+    @ObservationIgnored var scrubbing: @MainActor () -> Bool = { false }
     /// YOI-70: counts the times `position` was moved by hand (a progress-bar drag's preview, its release, a cancel).
     @ObservationIgnored var positionEpoch: @MainActor () -> Int = { 0 }
     /// Which way the last skip went (+1 next, −1 previous).
@@ -116,8 +119,9 @@ final class FocusInkHost {
     @ObservationIgnored var transportTap: FocusInkTransportTap?
     /// A tap that brought the controls back (global): the ink parts from the finger.
     @ObservationIgnored var summonRequest: CGPoint?
-    /// YOI-47 (51): a tap on the lyrics no longer seeks — it brings the controls back like a tap anywhere and stirs
-    /// the ink a little where it landed (global).
+    /// A tap on a lyric line (51): the song goes there, the lines glide to it.
+    @ObservationIgnored var seekRequest: FocusLyricTap?
+    /// A tap in the lyric column where no line stands stirs the ink a little (global).
     @ObservationIgnored var stirRequest: CGPoint?
     /// YOI-47: a double tap on the cover liked the song here (global): the heart and the ring, next frame.
     @ObservationIgnored var likeRequest: CGPoint?
@@ -140,6 +144,8 @@ final class FocusInkHost {
     var spine: CGRect?
     /// Two columns: the About facts under the cover (stage points: x, top, width, bottom), or nil.
     var aboutBlock: CGRect?
+    /// Two columns without lyrics: the text column's width beside the cover (`FocusSoloLayout`), else nil.
+    var soloColumnWidth: CGFloat?
     /// The pool's own text tones (the palette's title and dim): the app's texts over the pool take them.
     var textTitle: Color?
     var textDim: Color?
@@ -150,8 +156,10 @@ final class FocusInkHost {
 
     /// The stage's own progress (0 rest … 1 focus), the chrome's and the edge dots' (per frame).
     @ObservationIgnored var stageProgress: Float = 0
-    /// The lyric column (global) while the stage draws lines: a tap there belongs to the lyrics (it stirs the ink).
+    /// The lyric column (global) while the stage draws lines: a tap there belongs to the lyrics.
     @ObservationIgnored var lyricArea: CGRect?
+    /// The lyric line at a point (global) of the last frame.
+    @ObservationIgnored var lyricTapAt: @MainActor (CGPoint) -> FocusLyricTap? = { _ in nil }
     /// The stage cover's rect now (global), for taps on it.
     @ObservationIgnored var stageCover: CGRect = .zero
     /// The engine asks the frame loop to run (focus moved, a song arrived).

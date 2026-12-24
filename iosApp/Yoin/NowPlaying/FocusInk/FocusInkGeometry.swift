@@ -92,6 +92,8 @@ let focusCoverWarpReach: Float = 66 + 60
 let focusLeaveFade: Float = 12
 /// Two columns: the cover's running ink is gone this far into the lyrics (all but gone at their first letters).
 let focusCoverInkEnd: Float = 8
+/// How far a cover's dissolving edge runs on past its rect in two columns, as a share of its side.
+let focusCoverInkRun: Float = 0.13
 /// How far a column's cover is set down from the window's top, × its height, and how much of its top edge then
 /// dissolves: a short wash, so lettering printed near the top keeps.
 let focusTimedInset: Float = 0.05
@@ -100,18 +102,13 @@ let focusTimedInsetEdge: Float = 0.55 * 0.05 / 0.08
 let focusCardFrayPad: Float = 6
 /// Off the phone, the pool's readability holds at this share (art first, owner round 5).
 let focusArtFirstReadable: Float = 0.2
-/// Two columns: the cover's edges dissolve deeper (round 6).
-/// iOS: 1.25 (Android 1.8): the iPad's bigger cover (54 % of the height) at 1.8 ran its dark smoke into the lyric
-/// column's first letters in the light theme (review, 2026-12-07).
-let focusTwoColumnSideFeather: Float = 1.25
+/// Two columns: the cover's edges dissolve deeper (round 6), and its spill is carried out by the flow (round 6c); the ink
+/// ends at the lyrics (`FocusInkLayout.inkEnd`).
+let focusTwoColumnSideFeather: Float = 1.8
 let focusTwoColumnBottomFeather: Float = 1.35
-/// Two columns: the spill is carried out by the flow (round 6c).
-/// iOS: 2 (Android 3): see focusTwoColumnSideFeather.
-let focusTwoColumnBleedWobble: Float = 2
-/// iOS: 0.95 (Android 1.4), with the side feather above.
-let focusTwoColumnBleedReach: Float = 0.95
-/// iOS: 1.6 (Android 2.4): see focusTwoColumnSideFeather.
-let focusTwoColumnBleedSwirl: Float = 1.6
+let focusTwoColumnBleedWobble: Float = 3
+let focusTwoColumnBleedReach: Float = 1.4
+let focusTwoColumnBleedSwirl: Float = 2.4
 let focusTwoColumnFlowTear: Float = 1
 let focusCappedSideFeather: Float = 1.45
 let focusWideSideFeather: Float = 1.3
@@ -142,39 +139,64 @@ let focusPaperGrain: Float = 0.87
 /// How damp the room goes before the ink comes (the prototype's dampK).
 let focusDampK: Float = 0.14
 
-/// The ink lyrics' alpha at `yDp` (points): the column's long fade down to the title, times the dimming under the
-/// controls while they show — the shader's `uLyrCut` and `uLyrDim`.
-func focusLyricCut(_ yDp: Float, _ frame: FocusLyricFrame, _ controlsShown: Float) -> Float {
-    func at(_ line: [Float]) -> Float {
-        let end = line[0]
-        let start = end - line[2]
-        let t = min(max((yDp - start) / (end - start), 0), 1)
-        return 1 - line[1] * t * t * (3 - 2 * t)
-    }
-    return at(focusLyricCutLine(frame)) * at(focusLyricDimLine(frame, controlsShown))
+/// The ink lyrics' alpha at `yDp` (points): the column's long fade down to the title, the shader's `uLyrCut`.
+func focusLyricCut(_ yDp: Float, _ frame: FocusLyricFrame) -> Float {
+    let line = focusLyricCutLine(frame)
+    let t = min(max((yDp - (line[0] - line[2])) / line[2], 0), 1)
+    return 1 - line[1] * t * t * (3 - 2 * t)
 }
 
-/// YOI-47 (51, Android #499): the lyric column runs on down to just above the title and fades out toward it over a
-/// long stretch — never a hard cut above the controls. (y where they are gone, how much, the fade's length; points.)
+/// YOI-47 (51, Android #499): the lyric column runs on down to just above the title and fades out toward it over a long
+/// stretch — never a hard cut above the controls. (y where they are gone, how much, the fade's length; points.) No mask
+/// where the lines fade each as a whole: phones, and beside a cover (`focusWholeLines`).
 func focusLyricCutLine(_ frame: FocusLyricFrame) -> [Float] {
+    // (a positive span even with no strength: smoothstep needs two different edges)
+    if frame.wholePhraseEntry || frame.edgeFade > 0 { return [frame.winBottom, 0, 1] }
+    let fade = focusLyricFadeLine(frame)
+    return [fade.end, 1, fade.length]
+}
+
+/// The column's fade toward its foot (points): where it ends, and its length.
+func focusLyricFadeLine(_ frame: FocusLyricFrame) -> (end: Float, length: Float) {
+    if frame.wholePhraseEntry { return (frame.winBottom, 1) }
     let end = frame.winBottom - 4
     let win = frame.winBottom - frame.winTop
     // (a window of two lines — the big square cover's — keeps a short fade at the title: there is no room)
     let long = win < focusLongFadeMinWindow ? focusLyricFadeMin
         : min(max(win * focusLyricFadeShare, focusLyricFadeMin), focusLyricFadeMax)
     // where the controls sit over the column (one column), the fade starts no higher than their top: the lines above
-    // them stay whole, those running on under them go faint toward the title (and dim further while they show)
-    let fade = frame.edgeFade > 0 ? long
-        : min(long, max(end - (frame.row1 - Float(FocusInkParams.lyricCutGap)), focusLyricFadeMin))
-    return [end, 1, fade]
+    // them stay whole, those running on under them go faint toward the title
+    return (end, frame.edgeFade > 0 ? long
+        : min(long, max(end - (frame.row1 - Float(FocusInkParams.lyricCutGap)), focusLyricFadeMin)))
 }
 
-/// YOI-47 (51): while the controls show over the lyrics, the lines under them are dimmed further so the controls read
-/// clearly (`controlsDim` 0…1: how much they show there; 0 where they sit beside the lyrics).
-func focusLyricDimLine(_ frame: FocusLyricFrame, _ controlsDim: Float) -> [Float] {
-    let k = min(max(controlsDim, 0), 1)
-    let top = frame.row1 - Float(FocusInkParams.lyricCutGap)
-    return [top, focusControlsDim * k, Float(FocusInkParams.lyricCutFade)]
+extension FocusLyricFrame {
+    /// The frame the lines are masked in once they took their room: over the cover's foot where it now stands.
+    func withRoom(_ room: FocusLineRoom) -> FocusLyricFrame {
+        if room == .none || !topGone.isFinite { return self }
+        let slack = max(winTop - topGone - focusLeaveFade, 0)
+        var out = self
+        out.topGone = topGone - room.coverGive
+        out.winTop = winTop - room.coverGive - slack * room.drop
+        return out
+    }
+}
+
+/// The column's cover set down by `inset`, its foot `give` points higher: it goes back up first, and is smaller only by
+/// what that leaves (from its corner beside the spine, else about its middle).
+func focusCoverGiving(_ cover: [Float], _ inset: Float, _ give: Float) -> [Float] {
+    let up = min(give, inset)
+    let less = min(give - up, cover[3] * 0.5)
+    return [cover[0] > 0.5 ? cover[0] + less / 2 : cover[0], cover[1] + inset - up, cover[2] - less, cover[3] - less]
+}
+
+/// Two columns: where the lyrics start (a share of the width) and their margin on the right.
+let focusTabletLyricStart: Float = 0.53
+let focusTabletLyricMargin: Float = 24
+
+/// Two columns: the lyrics' width as the stage sets them, wrapped with the same right margin it keeps.
+func focusWideLyricWidth(_ width: Float, _ height: Float, _ available: Float) -> Float {
+    height >= 600 && width > height ? min(available, width * (1 - focusTabletLyricStart) - focusTabletLyricMargin) : available
 }
 
 /// The long fade toward the title: this share of the window, within these bounds (points).
@@ -183,8 +205,6 @@ let focusLyricFadeMin: Float = 28
 let focusLyricFadeMax: Float = 260
 /// Below this window height (points) the column has only its two lines' room: no long fade.
 let focusLongFadeMinWindow: Float = 220
-/// How far the lines under the shown controls are dimmed (their alpha × 1 − this).
-let focusControlsDim: Float = 0.82
 /// Where an upcoming line may still show above the window's foot in the single column (points; Android
 /// FocusTitleRunOn, measured there from the title).
 let focusTitleRunOn: Float = 16
@@ -197,8 +217,6 @@ let focusFloatingFeather: Float = 0.59
 let focusFloatingSideFeather: Float = 0.77
 /// How long a lyrics fetch may take before Focus eases into the centred composition (Android FocusLyricsLoadingHoldMs).
 let focusLyricsLoadingHoldSec: Double = 1.2
-/// Duration of the shift between the centred no-lyrics composition and the lyric layout (Android FocusLyricsShiftMs).
-let focusLyricsShiftSec: Double = 0.8
 
 /// YOI-47 (Android focusLyricsLaidTarget): 1 lays Focus out around its lyrics, 0 is the centred no-lyrics composition.
 func focusLyricsLaidTarget(hasLines: Bool, loading: Bool, loadingHeld: Bool, last: Float) -> Float {
@@ -215,14 +233,15 @@ func focusLerpRect(_ a: [Float], _ b: [Float], _ t: Float) -> [Float] {
 }
 
 /// YOI-47 (Android focusFloatingLayout): a song without lyrics (or none yet) is the centred composition — the cover
-/// floats centred in the window with every edge dissolving into the pool. [k] 0..1 eases [base] into it.
-func focusFloatingLayout(_ base: FocusInkLayout, _ k: Float) -> FocusInkLayout {
+/// floats with every edge dissolving into the pool, or stands in the window's corner (`edges`, `focusSoloEdges`). `k`
+/// 0..1 eases `base` into it.
+func focusFloatingLayout(_ base: FocusInkLayout, _ k: Float, edges: [Float] = [1, 1, 1, 1]) -> FocusInkLayout {
     if k <= 0 { return base }
     let t = min(max(k, 0), 1)
     func l(_ a: Float, _ b: Float) -> Float { a + (b - a) * t }
     var out = base
-    out.edges = (0..<4).map { l(base.edges[$0], 1) }
-    out.far = (0..<4).map { l(base.far[$0], 0) }
+    out.edges = (0..<4).map { l(base.edges[$0], edges[$0]) }
+    out.far = (0..<4).map { l(base.far[$0], 1 - edges[$0]) }
     out.general = true
     out.layK = l(base.effectiveLayK, 1)
     out.sideFeather = l(base.sideFeather, focusFloatingSideFeather)
@@ -319,25 +338,35 @@ func focusStageGeometry(
 ) -> FocusStageGeometry {
     let scale = min(max(min(widthDp, heightDp) / 470, 1), 1.9)
     if twoColumn && !lyricLeftDp.isNaN {
-        // no spine strip in two columns — the About facts sit under the cover, the title stays at the bottom
-        let side = max(min(max(appCoverRightDp, appCoverBottomDp), lyricLeftDp - 24), 120)
+        // the print stays in the top left corner, its size and the lyrics' start the window's (Android's tablet); a short
+        // window keeps the cover the app's own size
+        let compactSide = max(min(max(appCoverRightDp, appCoverBottomDp), lyricLeftDp - 24), 120)
+        let grow = Float(sstep(480, 600, Double(heightDp)))
+        let spareRight = max(widthDp - lyricLeftDp - lyricWidthDp - focusTabletLyricMargin, 0)
+        let lyricX = lyricLeftDp + min(spareRight, max(widthDp * focusTabletLyricStart - lyricLeftDp, 0)) * grow
+        // (a near-square window's cover, and the ink that runs on past its edge, end before the lyrics)
+        let square = 1 - Float(sstep(1.3, 1.55, Double(widthDp / heightDp)))
+        let clear = (lyricX - focusCoverLyricGap * (1 - square / 2)) / (1 + focusCoverInkRun * square)
+        let tabletSide = min(max(compactSide, min(heightDp * 0.76, lyricLeftDp * 1.16)), clear)
+        let side = compactSide + (tabletSide - compactSide) * grow
         let bottom = lyricsBottomDp.isNaN ? heightDp - 40 : lyricsBottomDp
         return FocusStageGeometry(
             coverFull: [0, 0, side, side],
             layout: FocusInkLayout(
                 edges: [0, 0, 1, 1], far: [1, 1, 0, 0], patternScale: scale, general: true,
-                calmX: [lyricLeftDp - 60, widthDp], pivotDp: [lyricLeftDp - 20, heightDp * 0.54], dir: -1,
+                calmX: [lyricX - 60, widthDp], pivotDp: [lyricX - 20, heightDp * 0.54], dir: -1,
                 sideFeather: focusTwoColumnSideFeather, readable: focusArtFirstReadable,
                 bottomFeather: focusTwoColumnBottomFeather, bleedWobble: focusTwoColumnBleedWobble,
                 bleedReach: focusTwoColumnBleedReach, bleedSwirl: focusTwoColumnBleedSwirl,
-                flowTear: focusTwoColumnFlowTear, inkEnd: lyricLeftDp + focusCoverInkEnd
+                flowTear: focusTwoColumnFlowTear, inkEnd: lyricX + focusCoverInkEnd
             ),
             frame: FocusLyricFrame(
-                winTop: lyricsTopDp.isNaN ? 96 : lyricsTopDp + 14, winBottom: bottom, row1: bottom - 24,
-                lyricX: lyricLeftDp, lyricWidth: lyricWidthDp, dir: -1, edgeFade: 1
+                winTop: (lyricsTopDp.isNaN ? 96 : lyricsTopDp + 14) + 12 * grow, winBottom: bottom, row1: bottom - 24,
+                lyricX: lyricX, lyricWidth: lyricWidthDp, dir: -1, edgeFade: 1,
+                history: heightDp >= 600 && widthDp > heightDp ? 3 : 1
             ),
             spine: nil,
-            about: [focusAboutX, side + focusAboutUnderCover, side - focusAboutX - 8]
+            about: [focusAboutX, min(compactSide + focusAboutUnderCover, heightDp * 0.68), compactSide - focusAboutX - 8]
         )
     }
     let halfSide = min(widthDp, heightDp * 0.5)
@@ -401,6 +430,8 @@ func focusStageGeometry(
             lyricWidth: lyricWidthDp,
             // the big-cover layouts: as many lines as fit between the cover's foot and the title
             emergeAt: titleDp - (withSpine ? focusTitleClearance : focusTitleRunOn),
+            // (also where the window is too short for the long fade toward the title: there it sliced the next line)
+            wholePhraseEntry: (widthDp < focusSpineMinWindow && heightDp > widthDp) || titleDp - winTop < focusLongFadeMinWindow,
             topGone: withSpine ? winTop - focusLeaveFade : min(foot, winTop - focusLeaveFade)
         ),
         spine: withSpine ? spineBeside(side + focusSpineGap, side) : nil,

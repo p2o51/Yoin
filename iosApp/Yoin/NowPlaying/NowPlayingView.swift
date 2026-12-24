@@ -1012,7 +1012,8 @@ struct NowPlayingView: View, Equatable {
                 FocusInkTapLayer(host: focusInk, active: inkFocus,
                                  onCover: { coverTapped(focusOffered: true) },
                                  onLike: focusLikeOffered ? { focusLike(at: $0) } : nil,
-                                 onSummon: { wakeLyricTools() })
+                                 onSummon: { wakeLyricTools() },
+                                 onLyric: { focusLyricTapped($0) })
                     .ignoresSafeArea()
             }
         }
@@ -1076,6 +1077,7 @@ struct NowPlayingView: View, Equatable {
             // YOI-70: the stage's clock follows a progress-bar drag too
             focusInk.position = { scrub.shownSec(player.progress.positionSec) }
             focusInk.positionEpoch = { scrub.epoch }
+            focusInk.scrubbing = { scrub.holdsTime }
             // a held preview stands still: the clock doesn't extrapolate past the finger's time
             focusInk.playing = { player.isPlaying && !scrub.holdsTime }
             focusMockClock = nil
@@ -1086,6 +1088,7 @@ struct NowPlayingView: View, Equatable {
             focusInk.song = FocusInkSongs.mockSong(id: "mock|\(p.album.id.rawId)|\(p.track.id.rawId)",
                                                    coverKey: p.album.id.rawId, lines: p.lyrics)
             focusInk.position = { clock.position }
+            focusInk.scrubbing = { false }
             focusInk.positionEpoch = { 0 }
             focusInk.playing = { clock.playing }
         }
@@ -1095,12 +1098,19 @@ struct NowPlayingView: View, Equatable {
     /// The iPad big-cover layout's ink column margin (Android's tablet portrait: ≈ 82 dp on an 800 dp window).
     static func inkColumnLeft(width: CGFloat) -> CGFloat { max(24, (width * 0.075).rounded()) }
 
-    /// The controls at ease: away for taps everywhere; the ink lines clear the single column's transport only
-    /// while it shows (two columns keep their transport beside the cover, not under the lines).
+    /// A lyric line tapped in Focus: the song goes to it, and the controls come up for 2 s (Android FocusLyricTapIdleMs)
+    /// of their usual count.
+    private func focusLyricTapped(_ sec: Double) {
+        if engineTrack != nil { model.player.seek(to: sec) } else { focusMockClock?.seek(sec) }
+        wakeLyricTools()
+        focusTouchedAt = .now.addingTimeInterval(2 - DualPaneBudget.focusIdleSeconds)
+    }
+
+    /// The controls at ease: away for taps everywhere. How far the ink lines clear the single column's transport is
+    /// `FocusKeysFade`'s (two columns keep their transport beside the cover, not under the lines).
     private func reportFocusInkControls() {
         let away = inkFocus && focusIdle
         focusInk.controlsAway = away
-        focusInk.controlsShown = away && !wide ? 0 : 1
     }
 
     /// The cover's double tap in Focus likes the song (Android rememberFocusLike): only where the song can be liked.
@@ -1135,10 +1145,11 @@ struct NowPlayingView: View, Equatable {
     private func runFocusInkScript(_ script: String) async {
         func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
         func tapLyrics() {
-            // a tap on the lyrics: it stirs the ink where it lands (YOI-47: no seek)
-            guard let r = focusInk.lyricArea else { return }
-            focusInk.stirRequest = CGPoint(x: r.minX + r.width * 0.4, y: r.minY + 90)
-            wakeLyricTools()
+            // a tap on a lyric line: the song goes there
+            guard let r = focusInk.lyricArea,
+                  let tap = focusInk.lyricTapAt(CGPoint(x: r.minX + 40, y: r.minY + 110)) else { return }
+            focusInk.seekRequest = tap
+            focusLyricTapped(tap.startSec)
             focusInk.wake()
         }
         func doubleTapCover() {
@@ -1251,7 +1262,7 @@ struct NowPlayingView: View, Equatable {
                 // YOI-47: the facts take the title's continuous tone, their labels the artist line's
                 FocusInkAbout(items: spineItems(p).0.map { ($0.label, $0.value) }, rect: r,
                               color: focusInk.textTitle ?? scheme.onSurface, labelColor: focusInk.textDim,
-                              shown: inkFocus && (wide || focusIdle), onInk: { focusInk.aboutInk = $0 })
+                              single: !wide, shown: inkFocus && (wide || focusIdle), onInk: { focusInk.aboutInk = $0 })
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1527,8 +1538,9 @@ struct NowPlayingView: View, Equatable {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { focusInk.controlsRect = $0 }
                     // Focus v15 at ease: the controls step away and the ink lyrics run on through their slot
                     // (Android focus at ease); a tap anywhere brings them back.
-                    .animation(focusIdleSpring) { $0.opacity(inkFocus && focusIdle ? 0 : 1) }
-                    .allowsHitTesting(!(inkFocus && focusIdle))
+                    .animation(focusIdleSpring) {
+                        $0.modifier(FocusKeysFade(away: inkFocus && focusIdle ? 1 : 0, host: focusInk))
+                    }
                     .padding(.top, clear)
                     .opacity(expanded ? 0 : 1)
                     .offset(y: expanded ? 48 : 0)
@@ -5072,6 +5084,8 @@ extension NowPlayingView {
         // the lyric column where it was), and only the stage moves
         let pose = inFocus && !inkFocus ? (budget.focus ?? budget.rest) : budget.rest
         let titleInBar = budget.titleForm == .topBar
+        // Focus without lyrics: the type keeps to its column beside the big cover (FocusSoloLayout)
+        let inkSlot = inkFocus ? min(pose.slot, focusInk.soloColumnWidth ?? pose.slot) : pose.slot
         // A short window keeps its bar in focus: it carries the title.
         let barAway = inFocus && !titleInBar
         let atEase = inFocus && focusIdle
@@ -5131,6 +5145,7 @@ extension NowPlayingView {
                     if !titleInBar {
                         Spacer().frame(height: pose.coverToTitle)
                         wideTitle(p, twoLines: budget.titleForm == .twoLines)
+                            .frame(width: inkSlot, alignment: .topLeading)
                             .frame(width: pose.slot, alignment: .topLeading)
                             .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: {
                                 focusInk.titleTop = $0.y
@@ -5162,7 +5177,8 @@ extension NowPlayingView {
                     Spacer().frame(height: inkAway ? 0 : pose.titleToTransport)
                     // Two columns: the time labels on the wave's two sides, at every width.
                     transport(p, atEase: atEase, labelsBeside: NPChrome.timeLabelsBeside(twoColumns: true))
-                        .frame(width: pose.slot)
+                        .frame(width: inkSlot)
+                        .frame(width: pose.slot, alignment: .leading)
                         .opacity(inkAway ? 0 : 1)
                         .frame(height: inkAway ? 0 : nil, alignment: .top)
                         .allowsHitTesting(!inkAway)

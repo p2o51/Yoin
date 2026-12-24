@@ -91,16 +91,24 @@ struct FocusLyricFrame: Equatable, Sendable {
     var dir: Float = 1
     /// 0…1: the tall two-column window's soft edges (far lines fade by distance, the window's top edge fades).
     var edgeFade: Float = 0
+    /// Sung lines kept above the current one before the oldest dissolves.
+    var history: Int = 1
     /// How many upcoming lines show (beyond the current one); all that fit by default.
     var ahead: Int = Int.max
     /// Where an upcoming line may show down to (its top above this); NaN = the PAUSE row + `emerge`.
     var emergeAt: Float = .nan
-    /// The cover's foot (points) where the lyrics run under it: the ink's bed goes no further up. NaN = no edge.
+    /// A phrase comes in whole through its own ink, instead of a mask over its bottom rows.
+    var wholePhraseEntry = false
+    /// The cover's foot (points) where the lyrics run under it: a leaving line is gone there, whole at `winTop`, and the
+    /// ink's bed goes no further up. NaN = no edge.
     var topGone: Float = .nan
+    /// One row of the current line (points), where a line's own block doesn't say.
+    var rowDp = Float(FocusInkParams.fsActive * FocusInkParams.lineHeight)
 
     static func == (a: FocusLyricFrame, b: FocusLyricFrame) -> Bool {
         a.winTop == b.winTop && a.winBottom == b.winBottom && a.row1 == b.row1 && a.lyricX == b.lyricX
             && a.lyricWidth == b.lyricWidth && a.dir == b.dir && a.edgeFade == b.edgeFade && a.ahead == b.ahead
+            && a.history == b.history && a.wholePhraseEntry == b.wholePhraseEntry && a.rowDp == b.rowDp
             && (a.emergeAt == b.emergeAt || (a.emergeAt.isNaN && b.emergeAt.isNaN))
             && (a.topGone == b.topGone || (a.topGone.isNaN && b.topGone.isNaN))
     }
@@ -166,11 +174,13 @@ struct FocusLineState: Equatable, Sendable {
     var arrival: Float = 0
     /// Entering Focus: how far this line has surfaced out of the ink (1 = settled; `focusEntryLines`).
     var entryOp: Float = 1
+    /// Beside a cover: how far this line, all its rows, has faded toward the column's top or foot (`focusWholeLines`).
+    var edge: Float = 1
     /// 0: the song's own lines (its glyph atlas); 1: the song before's, leaving in a track change (`FocusLyricSwap`).
     var set: Int = 0
 
     /// How much of the line shows, but for its drying (`soak`).
-    var shown: Float { opacityIn * entryOp }
+    var shown: Float { opacityIn * entryOp * edge }
 }
 
 /// Where `focusTone`'s far fade ends (tone) and over how many lines past the third it gets there.
@@ -210,198 +220,6 @@ struct FocusTrackPhase: Equatable, Sendable {
     var new = false
     var m: Float = 0
     static let none = FocusTrackPhase()
-}
-
-/// Slots in one stack: lines c−2 … c+12.
-/// Lines c+12 on Android; iOS draws a few more ahead (c+16), so the iPad's taller windows (1032 pt landscape,
-/// 1376 pt portrait) fill down as Android's 800 dp tablet does — the window's bottom still bounds them first.
-private let focusAheadLines = 16
-private let focusStackSpan = focusAheadLines + 3
-
-/// The prototype's pass 1: where every lyric line sits and what it is doing at song time `nowSec`.
-/// `reducedMotion` = a static frame (no glides, every exit already gone).
-func focusLineStates(
-    _ clock: FocusSongClock,
-    _ metrics: [FocusLineMetric],
-    _ frame: FocusLyricFrame,
-    _ nowSec: Double,
-    reducedMotion: Bool = false,
-    track: FocusTrackPhase = .none
-) -> [FocusLineState] {
-    let n = clock.lineCount
-    if n == 0 || metrics.count < n { return [] }
-    let sR = Float(FocusInkParams.fsRest / FocusInkParams.fsActive)
-    let g = Float(FocusInkParams.gap)
-    let oneRow = Float(FocusInkParams.fsActive * FocusInkParams.lineHeight)
-    func hdp(_ i: Int) -> Float { i >= 0 && i < n ? metrics[i].heightDp : oneRow }
-    var memo: [Int: [Float]] = [:]
-    var shifts: [Int: Float] = [:]
-    // tops of lines c−2 … c+12 when line c is current (NaN = not in the window), memoised per c
-    func stackAt(_ c: Int) -> [Float] {
-        if let m = memo[c] { return m }
-        var out = [Float](repeating: .nan, count: focusStackSpan)
-        let y0 = frame.winTop
-        func h(_ i: Int) -> Float { hdp(i) * (i == c ? 1 : sR) }
-        var y = y0
-        out[1] = y
-        y += h(c - 1) + g
-        var i = c
-        while i <= c + focusAheadLines && y < frame.winBottom + 60 {
-            out[i - c + 2] = y
-            y += h(i) + g
-            i += 1
-        }
-        out[0] = y0 - g - h(c - 2)
-        // YOI-47 (51, Android #499): the end of the song as Now Playing's list ends it (its end clamp): once the last
-        // line is in the window the lines stop where it ends, and the sung line walks on down
-        let endK = n - 1 - c + 2
-        if endK >= 2 && endK < focusStackSpan && !out[endK].isNaN && !out[2].isNaN {
-            // (its last row resting where the column's fade begins: whole, as Now Playing's last line rests above its
-            // list's bottom fade; and where the controls sit over the column, above them, whether they show or not)
-            let cutLine = focusLyricCutLine(frame)
-            let fadeAt = cutLine[0] - cutLine[2]
-            let aboveControls = frame.edgeFade > 0 ? Float.greatestFiniteMagnitude
-                : frame.row1 - Float(FocusInkParams.lyricCutGap + FocusInkParams.lyricCutFade)
-            let winEnd = max(min(fadeAt, frame.winBottom - focusEndTail, aboveControls), frame.winTop + oneRow)
-            var shift = focusEndShift(winTop: frame.winTop, winEnd: winEnd, rowTop: out[2], endBottom: out[endK] + h(n - 1))
-            // and never lower than the song's first line sits at its start (a list can't scroll above its top)
-            let firstK = 0 - c + 2
-            if firstK >= 0 && firstK < focusStackSpan && !out[firstK].isNaN {
-                let natural = frame.winTop + oneRow * sR + g
-                shift = min(shift, max(natural - out[firstK], 0))
-            }
-            if shift > 0 { for k in out.indices where !out[k].isNaN { out[k] += shift } }
-            shifts[c] = max(shift, 0)
-        }
-        memo[c] = out
-        return out
-    }
-    func shiftAt(_ c: Int) -> Float {
-        _ = stackAt(c)
-        return shifts[c] ?? 0
-    }
-    func at(_ s: [Float], _ c: Int, _ i: Int) -> Float {
-        let k = i - c + 2
-        return k >= 0 && k < focusStackSpan ? s[k] : .nan
-    }
-    let idx = clock.lineAt(nowSec)
-    func since(_ k: Int) -> Double { k < 0 ? nowSec + 1e3 : nowSec - clock.startSec(min(k, n - 1)) }
-    let into = max(0.0, since(idx))
-    let e = reducedMotion ? 1.0 : focusEase(into / FocusInkParams.scrollSec)
-    let span = clock.interval(idx)
-    let cadence = sstep(0.45, 1.3, span)
-    let a = stackAt(idx - 1)
-    let b = stackAt(idx)
-    let ca = idx - 1
-    let xd = FocusInkParams.exitDur
-    let emerge = frame.emergeAt.isNaN ? frame.row1 + Float(FocusInkParams.emerge) : frame.emergeAt
-    var out: [FocusLineState] = []
-    out.reserveCapacity(16)
-    // the oldest line still soaking: lines leave when the line two after them starts
-    var first = idx - 2
-    while first - 1 >= 0 && since(first + 1) < xd && idx - first < 12 { first -= 1 }
-    if first > idx + focusAheadLines { return out }
-    for i in first...(idx + focusAheadLines) {
-        if i < 0 || i >= n { continue }
-        let rel = i - idx
-        var ya = at(a, ca, i)
-        var yb = at(b, idx, i)
-        let tsince = rel <= -2 ? since(i + 2) : 0.0
-        if rel <= -3 {
-            if tsince >= xd { continue }
-            // (above the window's lines as they sit — lower at the song's end, where they have stopped)
-            let glide = reducedMotion ? 1.0 : sstep(0, 1, into / FocusInkParams.leaveGlideSec)
-            let sh = shiftAt(idx - 1) + (shiftAt(idx) - shiftAt(idx - 1)) * Float(glide)
-            let rest = frame.winTop + sh - g - hdp(i) * sR
-            ya = rest
-            yb = rest
-        }
-        if ya.isNaN && yb.isNaN { continue }
-        let cur: Double = rel == 0 ? e : rel == -1 ? 1 - e : 0
-        let sc = Double(sR) + (1 - Double(sR)) * cur
-        var y: Float
-        if ya.isNaN {
-            y = Float(Double(yb) + 30 * (1 - e))
-        } else if yb.isNaN {
-            y = Float(Double(ya) - 30 * e)
-        } else {
-            y = Float(Double(ya) + Double(yb - ya) * e)
-        }
-        if rel == -2 && !ya.isNaN && !yb.isNaN {
-            let x = reducedMotion ? 1.0 : min(1.0, into / FocusInkParams.leaveGlideSec)
-            y = Float(Double(ya) + Double(yb - ya) * (1 - (1 - x) * (1 - x)))
-        }
-        var enP = 0.0
-        var opIn = 1.0
-        if rel > frame.ahead { continue }
-        if rel >= 1 {
-            let inNow = !yb.isNaN && yb < emerge
-            let wasIn = !ya.isNaN && ya < emerge
-            if !inNow { continue }
-            var age = Double.infinity
-            if !wasIn {
-                age = into
-            } else {
-                for m in 1...2 {
-                    let sb = at(stackAt(idx - m), idx - m, i)
-                    let sa = at(stackAt(idx - m - 1), idx - m - 1, i)
-                    if !sb.isNaN && sb < emerge && !(!sa.isNaN && sa < emerge) {
-                        age = since(idx - m)
-                        break
-                    }
-                }
-            }
-            if !reducedMotion && age < FocusInkParams.enDur {
-                let x = age / FocusInkParams.enDur
-                enP = pow(1 - sstep(0, 1, x), 1.3)
-                opIn = sstep(0, 0.25, x)
-            }
-        } else if rel == 0 && frame.ahead == 0 && idx >= 1 && !reducedMotion && into < FocusInkParams.enDur {
-            // no line waits below: the new current one gathers out of the pool as it becomes current
-            let x = into / FocusInkParams.enDur
-            enP = pow(1 - sstep(0, 1, x), 1.3)
-            opIn = sstep(0, 0.25, x)
-        }
-        var soak = rel <= -2 ? (reducedMotion ? 1.0 : min(1.0, tsince / xd)) : 0.0
-        var start = rel <= -2 ? (reducedMotion ? 1.0 : sstep(0, 0.16, tsince)) : 0.0
-        var exitOn = rel <= -2
-        var trEn = false
-        let stg = min(max(Double(rel + 1) * 0.09, 0), 0.45)
-        let trM = Double(track.m)
-        if track.old && trM > 0 {
-            soak = max(soak, sstep(stg, stg + 0.55, trM))
-            start = max(start, sstep(0, 0.12, trM))
-            exitOn = true
-        } else if track.new && rel >= -1 {
-            enP = max(enP, pow(sstep(0, 1 - stg, trM), 1.2))
-            opIn = min(opIn, 1 - sstep(0.3, 1, trM))
-            trEn = true
-        }
-        var advX = 0.0
-        var advY = 0.0
-        if exitOn && !reducedMotion {
-            advX = Double(frame.dir) * FocusInkParams.exitDrift * (1 - (1 - soak) * (1 - soak))
-            advY = 10 * soak
-        }
-        if enP > 0 {
-            advX = Double(frame.dir) * FocusInkParams.enDrift * enP
-            advY = 16 * enP
-        }
-        let yc = y + hdp(i) * Float(sc) / 2
-        let pos = Float(Double(i) - (Double(idx - 1) + e))
-        let tone = focusTone(abs(pos - 1), Float(cur), frame.edgeFade)
-        let moving = e < 1.0 || (rel == -2 && into < FocusInkParams.leaveGlideSec) || enP > 0 || ya.isNaN != yb.isNaN
-        if y > frame.winBottom + 10 { continue }
-        out.append(FocusLineState(
-            index: i, rel: rel, cur: Float(cur), scale: Float(sc), y: y, yCenter: yc,
-            soak: Float(soak), start: Float(start), entry: Float(enP), opacityIn: Float(opIn),
-            advX: Float(advX), advY: Float(advY), exitOn: exitOn, trackEntry: trEn, tone: tone, pos: pos,
-            moving: moving && !reducedMotion,
-            stirStrength: Float(exitOn ? sstep(0.5, 1.5, clock.interval(i + 2)) : cadence),
-            arrival: rel == 0 && !reducedMotion ? Float(min(1, into / min(span, 1.65))) : 0
-        ))
-    }
-    return out
 }
 
 /// How far down (points) the window's lines go so the song's last row ends at `winEnd` — Now Playing's end clamp

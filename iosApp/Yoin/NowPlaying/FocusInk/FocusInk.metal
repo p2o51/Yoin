@@ -15,10 +15,10 @@ struct PoolU {
 };
 
 struct CompU {
-    float4 uQuality, uEntA, uEntR, uEntR2, uEntF, uDampC, uEntC, uDens, uCovShape, uLyrAlpha, uLyrTop, uLyrInk, uLyrCut,
+    float4 uQuality, uEntA, uEntR, uEntR2, uEntF, uDampC, uEntC, uDens, uCovShape, uLyrAlpha, uLyrInk, uLyrCut,
         uEdgeM, uCovX, uFlowK, uSideK, uScr, uPx, uGrain, uGran, uDark, uT, uPoolMix, uCovOn, uCovR, uCovLod, uFB,
         uFBLyr, uEdgeV, uEdgeT, uTr, uWater, uScrim, uBleedSoft, uUnderB, uColA, uColR, uColInv, uAdapt, uPale, uZoneT,
-        uLyrDim, uLike, uLikeAcc, uSolid, uSubj, uCovMapA, uCovClipA, uCovMapB, uCovClipB, uBed, uSung, uSungK, uGround,
+        uLike, uLikeAcc, uSolid, uSubj, uCovMapA, uCovClipA, uCovMapB, uCovClipB, uBed, uSung, uSungK, uGround,
         uText, uTextK, uTextW, uTextG, uTextB, uTextBK;
 };
 
@@ -955,8 +955,6 @@ static float4 linePass(constant CompU& u, constant LineU& l, float2 P,
     float4 covR = u.uCovR;
     float3 colA = u.uColA.xyz;
     float3 colR = u.uColR.xyz;
-    // the two-column window's top edge: the crisp core gives way there; the ink cloud lets go later, softly
-    float topK = u.uLyrTop.y > 0. ? sst(u.uLyrTop.x, u.uLyrTop.x + u.uLyrTop.y, P.y) : 1.;
     float2 adv = C4.xy;
     float sc = C4.z;
     float2 lp = (P - box.xy) / box.zw;
@@ -1052,26 +1050,18 @@ static float4 linePass(constant CompU& u, constant LineU& l, float2 P,
         float wn = sst(0., 12. * px, min(min(P.x - quad.x, quad.x + quad.z - P.x), min(P.y - quad.y, quad.y + quad.w - P.y)));
         a1 *= gone1 * wn * lineOp;
         a2 *= gone2 * wn * lineOp;
-        if (topK < .999) {
-            a1 = clamp((a1 - (1. - topK)) / max(topK, .001), 0., 1.) * sst(0., .25, topK);
-            a2 *= sst(0., .7, topK);
-            // a leaving line's soaking core fades out at the window's top as well as giving way, so its last letters
-            // don't end on a flat cut (Android round 7d's cloud fade, carried to the core)
-            if (isExit > .5) a1 *= sst(0., 1., topK);
-        }
         float aa = a1 + a2 * (1. - a1);
         if (aa < .002) return float4(0.);
         float3 resw = mix(mix(dstw, c2, a2), c1, a1);
         return covA0 > .001 ? float4(c1 * a1 + c2 * a2 * (1. - a1), aa) : float4(resw - dstw * (1. - aa), aa);
     }
     a *= lineOp;
-    if (topK < .999) a = clamp((a - (1. - topK)) / max(topK, .001), 0., 1.) * sst(0., .25, topK);
     // adapted to the field without its grain: near the switch the grain flipped single pixels between two inks
     float3 col = mix(adaptCol(u, mix(colR, colA, cur), fld, cur), dstw, tone);
     if (rimInk > .002) {
         float lum = dot(fld, float3(.299, .587, .114));
         float low = dark < .5 ? 1. - sst(.08, .44, lum) : sst(.56, .92, lum);
-        float rimAlpha = rimInk * low * (1. - a) * lineOp * topK * .85;
+        float rimAlpha = rimInk * low * (1. - a) * lineOp * .85;
         return float4(col * a + u.uColInv.xyz * rimAlpha, a + rimAlpha);
     }
     return float4(col * a, a);
@@ -1091,9 +1081,8 @@ fragment float4 focusInkLine(FocusInkVOut vin [[stage_in]],
     float2 fc = vin.position.xy;
     float4 o = linePass(u, l, fc, poolA, poolB, grain, covA, covB, atlasR, atlasB);
     if (o.a <= 0.) return float4(0.);
-    // the column's long fade down to the title, and the dimming under the controls while they show (YOI-47)
-    float cut = (1. - u.uLyrCut.z * sst(u.uLyrCut.x - u.uLyrCut.y, u.uLyrCut.x, fc.y)) *
-                (1. - u.uLyrDim.z * sst(u.uLyrDim.x - u.uLyrDim.y, u.uLyrDim.x, fc.y));
+    // the column's long fade down to the title (YOI-47)
+    float cut = 1. - u.uLyrCut.z * sst(u.uLyrCut.x - u.uLyrCut.y, u.uLyrCut.x, fc.y);
     // a line comes up only where the colour ink is full: at the front its gather haze would show its quad
     return giveWay(o, cut) * (u.uLyrAlpha.x * max(sst(.2, .75, entMask(u, fc).x), u.uLyrInk.x));
 }
