@@ -30,6 +30,11 @@ internal fun isImeStaying(): Boolean {
     }
 }
 
+/** Whether anything of the keyboard is still on the screen, its way out included. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun isImeOnScreen(): Boolean = WindowInsets.isImeVisible
+
 /** A floating keyboard takes no room at the bottom either, but the window still has one ([windowHasIme]). */
 internal inline fun imeStays(visible: Boolean, takesRoom: Boolean, windowHasIme: () -> Boolean): Boolean =
     visible && (takesRoom || windowHasIme())

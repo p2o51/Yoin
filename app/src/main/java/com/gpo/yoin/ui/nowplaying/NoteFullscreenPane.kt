@@ -230,6 +230,7 @@ fun NoteFullscreenPane(
                         onListHeldChange = onListHeldChange,
                         onOpenMenu = { note -> menuNoteId = note.id },
                         menuNoteId = menuNoteId,
+                        seen = regionFits,
                     )
                 }
             }
@@ -293,6 +294,8 @@ private fun ColumnScope.NoteRowsList(
     onListHeldChange: (Boolean) -> Unit,
     onOpenMenu: (SongNote) -> Unit,
     menuNoteId: String?,
+    // False while the page is faded out over the keyboard.
+    seen: Boolean,
 ) {
     val counted = notes.isNotEmpty() || deleted != null
     val count = heldWhile(!counted, notes.size)
@@ -393,9 +396,15 @@ private fun ColumnScope.NoteRowsList(
     ) {
         itemsIndexed(items = rows, key = { _, row -> row.key }, contentType = { _, row -> row::class }) { index, row ->
             val rowModifier = Modifier.animateItem(
-                // motion-allow: alpha alone, at a fixed time, once the rows below have cleared the place.
-                fadeInSpec = tween(RowInMs, delayMillis = RowInDelayMs),
-                placementSpec = placementSpec.takeUnless { reduced },
+                fadeInSpec = if (row is NoteRow.Deleted) {
+                    // motion-allow: alpha alone; it has its note's own place, clear as soon as the note is gone.
+                    tween(RowInMs, delayMillis = RowOutMs, easing = LinearOutSlowInEasing)
+                } else {
+                    // motion-allow: alpha alone, at a fixed time, once the rows below have cleared the place.
+                    tween(RowInMs, delayMillis = RowInDelayMs)
+                },
+                // Faded out over the keyboard, the rows take their places unseen.
+                placementSpec = placementSpec.takeUnless { reduced || !seen },
                 // motion-allow: alpha alone, and over before the next row reaches the place.
                 fadeOutSpec = tween(RowOutMs, easing = LinearOutSlowInEasing),
             )

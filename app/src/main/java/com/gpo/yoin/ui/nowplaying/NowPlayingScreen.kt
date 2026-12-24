@@ -2820,7 +2820,7 @@ private fun CompactPlayingContent(
                         artistRouteInteraction = artistRouteInteraction,
                         height = heroHeight,
                         // Gone before the slot, closing over it, reaches the letters; the top bar's title comes after.
-                        alpha = { (1f - 2f * noteHeroYield).coerceIn(0f, 1f) },
+                        alpha = { (1f - 4f * noteHeroYield).coerceIn(0f, 1f) },
                         oneLine = budget.heroOneLine,
                         modifier = Modifier
                             .spreadSideways(heroSpread)
