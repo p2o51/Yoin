@@ -34,6 +34,13 @@ internal fun sharedUiSourceSets(root: Path): List<Path> = sharedUiModules(root).
     }
 }
 
+/** The shared UI's test source sets (`commonTest`, `jvmTest`, `androidHostTest` …). */
+internal fun sharedUiTestSets(root: Path): List<Path> = sharedUiModules(root).flatMap { module ->
+    Files.list(module.resolve("src")).use { sets ->
+        sets.asSequence().filter { it.isDirectory() && it.name.endsWith("Test") }.sorted().toList()
+    }
+}
+
 /** The app's Kotlin and the shared UI's: the rules for UI code follow a file when it moves out of `:app`. */
 internal fun appAndSharedUiSources(root: Path): List<Path> =
     listOf(root.resolve("app/src/main/java")) + sharedUiSourceSets(root)

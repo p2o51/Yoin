@@ -35,7 +35,7 @@ class TestHygieneGuardrailTest {
             root.resolve("shared/src/commonTest"),
             root.resolve("shared/src/androidHostTest"),
             root.resolve("wear/src/test"),
-        )
+        ) + sharedUiTestSets(root)
         val ignoreAnnotation = Regex("""^\s*@Ignore\b""")
         val violations = mutableListOf<String>()
 
@@ -63,7 +63,7 @@ class TestHygieneGuardrailTest {
             root.resolve("shared/src/commonTest"),
             root.resolve("shared/src/androidHostTest"),
             root.resolve("wear/src/test"),
-        )
+        ) + sharedUiTestSets(root)
         val sleepCall = Regex("""\bThread\.sleep\s*\(""")
         val violations = mutableListOf<String>()
 
@@ -90,11 +90,11 @@ class TestHygieneGuardrailTest {
     @Test
     fun should_forbidJavaReflectionHacks_when_testingProductionClasses() {
         val root = resolveProjectRoot()
-        val appTests = root.resolve("app/src/test")
+        val testRoots = listOf(root.resolve("app/src/test")) + sharedUiTestSets(root)
         val reflectionPattern = Regex("""\b(?:getDeclaredField|getDeclaredMethod)\s*\(""")
         val violations = mutableListOf<String>()
 
-        walkKotlinFiles(appTests).forEach { file ->
+        testRoots.flatMap(::walkKotlinFiles).forEach { file ->
             val rel = file.rel(root)
             if (rel in allowedReflectionTestFiles) return@forEach
             val text = file.readText()

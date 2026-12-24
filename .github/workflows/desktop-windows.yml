@@ -132,6 +132,7 @@ jobs:
           path: |
             desktopApp/build/reports/tests/**
             shared/build/reports/tests/jvmTest/**
+            ui/*/build/reports/tests/jvmTest/**
             desktopApp/build/ui-shots/**
           if-no-files-found: ignore
           retention-days: 14

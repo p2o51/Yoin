@@ -50,6 +50,13 @@ class SharedUiGuardrailTest {
             "    val now = java.time.Instant.now()",
             "    Text(stringResource(R.string.home_title))",
             "    painterResource(R.drawable.cover)",
+            "    val now = System.currentTimeMillis()",
+            "    val label = String.format(\"%d\", 3)",
+            "    val label = \"%.1f\".format(score)",
+            "    val turn = Math.floorMod(a, b)",
+            "    Thread { load() }.start()",
+            "    val name = type::class.java.name",
+            "    synchronized(lock) { value }",
         ).forEach { assertTrue("Should count as platform: $it", platformUseIn(it) != null) }
         listOf(
             "import androidx.compose.material3.Text",
@@ -60,6 +67,8 @@ class SharedUiGuardrailTest {
             "    Text(stringResource(Res.string.home_title))",
             " * Same curve as android.view.animation.PathInterpolator.",
             "    // java.time is not used here",
+            "    val turn = a.mod(b)",
+            "    val system = SystemColors.current",
         ).forEach { assertTrue("Should not count as platform: $it", platformUseIn(it) == null) }
     }
 
@@ -148,7 +157,9 @@ class SharedUiGuardrailTest {
     fun should_checkEveryModuleAgainstTheComposeFloor_when_readingBuildScripts() {
         val modules = sharedUiModules(root)
         assertTrue("No shared UI modules", modules.isNotEmpty())
-        val without = modules.filterNot { "gradle/ui-cmp-floor.gradle.kts" in it.resolve("build.gradle.kts").readText() }
+        val without = modules.filterNot { module ->
+            module.resolve("build.gradle.kts").readLines().any { "apply(" in codeOf(it) && "gradle/ui-cmp-floor.gradle.kts" in it }
+        }
         assertEquals("Apply gradle/ui-cmp-floor.gradle.kts in", emptyList<String>(), without.map { it.rel(root) })
         assertTrue(
             "CI no longer runs checkUiCmpFloor",
@@ -174,6 +185,7 @@ class SharedUiGuardrailTest {
         return when {
             touchesAndroid(line) -> "Android"
             Regex("""(?<![\w."])javax?\.[a-z]+\.""").containsMatchIn(code) -> "Java"
+            jdkByDefault.containsMatchIn(code) -> "Java"
             Regex("""^import coil|(?<![\w."])coil3?\.[a-z]""").containsMatchIn(code) -> "Coil"
             Regex("""^import [\w.]+\.R( as \w+)?$|^import androidx\.compose\.ui\.res\.""").containsMatchIn(code) -> "Android resources"
             Regex("""(?<![\w.])\w*R\.(string|plurals|array|drawable|font|raw|color|dimen)\.""").containsMatchIn(code) -> "Android resources"
@@ -194,6 +206,14 @@ class SharedUiGuardrailTest {
     }
 
     private companion object {
+        /**
+         * JDK API that needs no import. The compiler can't tell: every target of `ui/` runs on a JDK, and Kotlin skips
+         * the common-only compile when that is so.
+         */
+        val jdkByDefault = Regex(
+            """(?<![\w.])(System|Thread|Runtime|Math|Integer|Character|ThreadLocal|String)\.[a-z]|(?<![\w.])Thread[ ({]|""" +
+                """\.format\(|(::class|\.)\.?java(Class)?\b|(?<![\w.])synchronized\(|\.toByteArray\(Charsets""",
+        )
         const val DESKTOP_MAIN = "desktopApp/src/main/kotlin"
         const val PORTED_BASELINE = "app/src/test/resources/architecture/desktop-ported-baseline.txt"
     }

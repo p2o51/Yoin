@@ -616,3 +616,20 @@ tasks.register("verifyGoldens") {
     description = "Compares the Android render goldens with app/src/test/goldens; fails on any change."
     dependsOn("verifyRoborazziDebug")
 }
+
+/*
+ * The guardrail tests read source files of the whole repository (desktopApp/, ui/, .github/ …), which Gradle doesn't
+ * know: a pull request that touches only those would get the unit tests' old result from the cache. They take seconds,
+ * so `test` runs them once more here, every time.
+ */
+val sourceGuardrails = tasks.register<Test>("sourceGuardrails") {
+    group = "verification"
+    description = "Runs the *GuardrailTest classes against the sources as they are now, never from the cache."
+    val unitTests = project.provider { tasks.named<Test>("testDebugUnitTest").get() }
+    testClassesDirs = files(unitTests.map { it.testClassesDirs })
+    classpath = files(unitTests.map { it.classpath })
+    include("**/*GuardrailTest.class")
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
+}
+tasks.matching { it.name == "test" }.configureEach { dependsOn(sourceGuardrails) }

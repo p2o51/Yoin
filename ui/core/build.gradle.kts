@@ -12,6 +12,8 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
     alias(libs.plugins.kotlin.compose)
+    // The Android sources here keep the API-level checks they had in :app.
+    id("com.android.lint")
 }
 
 apply(from = rootProject.file("gradle/ui-cmp-floor.gradle.kts"))

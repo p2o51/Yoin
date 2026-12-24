@@ -113,7 +113,7 @@ class UiAndCopyGuardrailTest {
         val vectorPattern = Regex("""\b(?:ImageVector\.Builder|addPathNodes|PathParser)\b""")
         val violations = mutableListOf<String>()
 
-        (appAndSharedUiSources(root) + wearMain).filter(Files::exists).forEach { dir ->
+        (appAndSharedUiSources(root) + listOf(wearMain)).filter(Files::exists).forEach { dir ->
             walkKotlinFiles(dir).forEach { file ->
                 val rel = file.rel(root)
                 file.readLines().forEachIndexed { idx, line ->

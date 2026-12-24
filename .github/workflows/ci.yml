@@ -126,7 +126,7 @@ jobs:
           done
           exit 1
       - name: Unit tests
-        run: ./gradlew test -PyoinSymbolsDir=yoin-symbols -Pyoin.desktop=false
+        run: ./gradlew test :ui:core:testAndroidHostTest -PyoinSymbolsDir=yoin-symbols -Pyoin.desktop=false
       - name: Upload test reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -164,7 +164,7 @@ jobs:
       - name: Size Gradle and Kotlin daemon heaps for the runner
         uses: ./.github/actions/gradle-ci-memory
       - name: Android Lint (fails only on issues not in lint-baseline.xml)
-        run: ./gradlew :app:lintDebug -PyoinSymbolsDir=yoin-symbols -Pyoin.desktop=false
+        run: ./gradlew :app:lintDebug :ui:core:lintAndroidMain -PyoinSymbolsDir=yoin-symbols -Pyoin.desktop=false
       - name: Upload lint report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

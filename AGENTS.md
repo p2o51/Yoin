@@ -36,7 +36,7 @@ Android is the reference look. Where the desktop differs on purpose, the shared 
 3. `desktopApp/.../ported/` takes no new files. `desktop-ported-baseline.txt` only shrinks; when it is empty the folder goes.
 4. Only API that Compose Multiplatform 1.12 already has (`gradle/ui-cmp-floor.gradle.kts`), so a HarmonyOS build stays possible. Where that can't be done, keep the call in the app shell or behind an `expect`, and write the reason next to it.
 
-`SharedUiGuardrailTest` checks 1–3; `checkUiCmpFloor` compiles against 1.12 for 4. The icon, motion, window and copy rules above also cover `ui/`.
+`SharedUiGuardrailTest` checks 1–3 (`./gradlew :app:sourceGuardrails` runs all guardrails, uncached); `checkUiCmpFloor` compiles against 1.12 for 4. The icon, motion, window and copy rules above also cover `ui/`.
 
 ## Irreducible Domain Judgments
 
