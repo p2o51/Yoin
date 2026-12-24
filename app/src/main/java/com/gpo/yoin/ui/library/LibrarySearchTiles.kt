@@ -61,6 +61,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.gpo.yoin.R
 import coil3.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
@@ -184,7 +185,8 @@ internal fun SearchAllTiles(
                         query = query,
                         actions = actions,
                         coverArtUrlBuilder = coverArtUrlBuilder,
-                        modifier = Modifier.animateItem(
+                        // Over what it pushes down: a heading leaves from behind the card, not across it.
+                        modifier = Modifier.zIndex(1f).animateItem(
                             fadeInSpec = null,
                             placementSpec = YoinMotion.spatialSpring(),
                             fadeOutSpec = YoinMotion.effectsSpring(),
