@@ -221,6 +221,13 @@ final class FocusInkUniformsTests: XCTestCase {
         XCTAssertEqual(rough * t / was, u.pool.uRough.x, accuracy: 1e-6)
     }
 
+    func test_should_standOverTheArtist_when_aPhoneHasNoLyrics() {
+        XCTAssertEqual(CGRect(x: 24, y: 636, width: 354, height: 56), focusPortraitAbout(24, 700, 402))
+        XCTAssertNil(focusPortraitAbout(.nan, 700, 402))
+        XCTAssertNil(focusPortraitAbout(24, 60, 402))
+        XCTAssertNil(focusPortraitAbout(210, 700, 402))
+    }
+
     func test_should_leaveBehindWhatIsInThePool_when_skippedOnEarly() {
         let old: FocusInks = ([[0, 0, 0]], [0, 0, 0], [0, 0, 0]), new: FocusInks = ([[1, 1, 1]], [1, 1, 1], [1, 1, 1])
         XCTAssertEqual([[0, 0, 0]], focusInksInPool(old, new, -0.15).area)

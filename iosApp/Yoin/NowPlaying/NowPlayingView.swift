@@ -172,6 +172,8 @@ struct NowPlayingView: View, Equatable {
     /// without a touch while synced lyrics play; the transport's buttons and
     /// times step away, the progress bar stays.
     @State private var focusIdle = false
+    /// The keys' glass is on the light or dark side of the picture's paper, not of the app's theme.
+    @State private var inkGlassSide = false
     @State private var focusTouchedAt = Date()
     /// Focus v15 (FocusInk/): the ink pool stage behind the page; the layouts report into it and it hands back
     /// which of the cover, the lyric list and the room it draws (docs/FOCUS-V15.md, "iOS").
@@ -496,6 +498,8 @@ struct NowPlayingView: View, Equatable {
         // Focus v15 steps the controls away in every layout it draws (Android rememberFocusEntryIdle).
         guard npMorph?.mounted != false, wide || inkFocus, stage == .focus, !lyricsSelecting else { return false }
         guard let t = engineTrack else { return playback.isPlaying }
+        // with lyrics or without (Android: the picture and the title stay)
+        if inkFocus { return model.player.isPlaying }
         guard model.player.isPlaying, case .lines(let l) = data.lyricsState(t) else { return false }
         return l.synced
     }
@@ -527,6 +531,16 @@ struct NowPlayingView: View, Equatable {
 
     /// Focus v15 draws this focus: the stage has the song ready and the layout can lay it out.
     private var inkFocus: Bool { stage == .focus && focusInk.drives && focusInk.eligible && demo == nil }
+
+    /// The app's own lyrics step away: the ink draws them, or the song has none to show (Android: the picture alone).
+    private var inkHidesList: Bool {
+        guard inkFocus else { return false }
+        if focusInk.ownsLyrics { return true }
+        guard let t = engineTrack else { return false }
+        // the single column's line would only repeat the title under it
+        guard case .lines(let l) = data.lyricsState(t) else { return true }
+        return !wide && !l.synced
+    }
 
     /// The stage takes the cover from the app (it still answers taps through the stage's tap layer).
     private var inkOwnsCover: Bool { focusInk.ownsCover && focusInk.eligible && demo == nil }
@@ -1237,10 +1251,15 @@ struct NowPlayingView: View, Equatable {
                 // YOI-47: the facts take the title's continuous tone, their labels the artist line's
                 FocusInkAbout(items: spineItems(p).0.map { ($0.label, $0.value) }, rect: r,
                               color: focusInk.textTitle ?? scheme.onSurface, labelColor: focusInk.textDim,
-                              shown: inkFocus && wide, onInk: { focusInk.aboutInk = $0 })
+                              shown: inkFocus && (wide || focusIdle), onInk: { focusInk.aboutInk = $0 })
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // the server's facts for it, where no spine is on the page to have read them (a phone)
+        .task(id: inkFocus ? engineTrack.map(NowPlayingData.key) : nil) {
+            guard inkFocus, let t = engineTrack else { return }
+            await data.loadServerFacts(t, client: model.session.client)
+        }
         .allowsHitTesting(false)
     }
 
@@ -1485,14 +1504,14 @@ struct NowPlayingView: View, Equatable {
                         ? -Self.oneLineRestRise(coverGap: coverGap, tabs: tabsH, tabGap: tabGap) : 0)
                 .glowAnchor(.lyrics, glow)
                 // Focus v15: the list hands over to the ink lines (leaving over e .12–.50, crossing them).
-                .animation(inkMotion(.list)) { $0.opacity(inkFocus && focusInk.ownsLyrics ? 0 : 1) }
+                .animation(inkMotion(.list)) { $0.opacity(inkHidesList ? 0 : 1) }
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { focusInk.lyricsTop = $0 }
                 // The small About window takes its own taps (its Settings /
                 // Retry buttons first, Android SongInfoDisplay in a tap-to-open box).
                 // The one-line row is always the lyrics (its tabs come with the expanded page, in the top bar).
                 let windowPage: NowPlayingDetailPage = stage == .focus || oneLine ? .lyrics : page
                 if !expanded && !unsyncedLyricsShown(windowPage, stage: stage) && !(windowPage == .about && stage == .compact)
-                    && !(inkFocus && focusInk.ownsLyrics) {
+                    && !inkHidesList {
                     // The small window (and the focused line) open the page.
                     Color.clear
                         .frame(height: clear)
@@ -1528,6 +1547,7 @@ struct NowPlayingView: View, Equatable {
             Spacer().frame(height: slack)
             hero(p, inline: budget.inlineHero)
                 .animation(inkMotion(.tones), value: inkOnControls)
+                .geometryGroup() // only the tones run on that; the place moves with the page
                 // Focus v15 on the iPad's big-cover layout: the title moves out to the ink lines' left edge
                 .offset(x: inkFocus && enlargedColumn != nil
                         ? Self.inkColumnLeft(width: size.width) - (size.width - min(stageWidth, size.width)) / 2
@@ -1731,7 +1751,10 @@ struct NowPlayingView: View, Equatable {
                 // World: the cover is a physical object (contact shadow).
                 .labCoverShadow()
                 // Focus v15: the stage starts and ends on this rect, and draws the cover while it moves.
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { focusInk.appCover = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                    focusInk.appCover = $0
+                    if stage != .focus { focusInk.restingCover = $0 }
+                }
                 .opacity(inkOwnsCover ? 0 : 1)
                 .matchedGeometryEffect(id: panel ? "np.cover.panel" : "np.cover", in: npNamespace, isSource: open)
                 .npFade(open, presenceFade)
@@ -3537,10 +3560,17 @@ struct NowPlayingView: View, Equatable {
                                             width: f.width, height: line)
             }
         }
-        .environment(\.colorScheme, inkDark ? .dark : .light)
+        .environment(\.colorScheme, inkGlassSide ? (inkDark ? .dark : .light) : colorScheme)
+        .task(id: inkOnControls) {
+            // glass changes sides in one step, so it does while the keys are faded away
+            if inkOnControls { try? await Task.sleep(for: .seconds(0.4)) }
+            guard !Task.isCancelled else { return }
+            inkGlassSide = inkOnControls
+        }
         // the picture's ink comes over the keys on the stage's clock; another cover's over the effects spring
         .animation(inkMotion(.tones), value: inkOnControls)
         .animation(Yoin.effects, value: focusInk.keyInks)
+        .geometryGroup()
     }
 
     /// 1:14 ~~~ -2:41. While any control is touched it morphs into glass:
@@ -5163,7 +5193,7 @@ extension NowPlayingView {
                     }
                     .frame(height: pagerH, alignment: .top)
                     // Focus v15: the list hands over to the ink lines.
-                    .animation(inkMotion(.list)) { $0.opacity(inkFocus && focusInk.ownsLyrics ? 0 : 1) }
+                    .animation(inkMotion(.list)) { $0.opacity(inkHidesList ? 0 : 1) }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { f in
                         // the ink lyrics' column, from the settled layout only (Android round 7d: a column moving
                         // with the transition re-laid the lines all through it)
@@ -5474,6 +5504,7 @@ extension NowPlayingView {
             }
         }
         .animation(inkMotion(.tones), value: inkOnControls)
+        .geometryGroup()
     }
 
 }

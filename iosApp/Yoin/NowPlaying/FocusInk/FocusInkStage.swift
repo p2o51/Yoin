@@ -510,7 +510,8 @@ final class FocusInkEngine {
         func dpY(_ g: CGFloat) -> Float { g.isNaN ? .nan : Float(g - origin.y) }
 
         // ---- the stage's own progress: the request's direction, at the script's pace ----
-        let appCover = host.appCover.map(local)
+        let entering = host.request && handoff.e <= 0
+        let appCover = (entering ? host.restingCover ?? host.appCover : host.appCover).map(local)
         let appLyricsTop = dpY(host.lyricsTop)
         let e = handoff.step(host.request && host.eligible ? 1 : 0, dt, reduced: reduced, appCover: appCover, appLyricsTop: appLyricsTop)
         let preparedNow = prepared(art)
@@ -535,7 +536,7 @@ final class FocusInkEngine {
             v += (t - v) * (reduced ? 1 : 1 - exp(-Float(dt) / 0.16))
             if abs(v - t) < 1e-3 { v = t }
         }
-        ease(&aboutK, host.aboutBlock != nil && handoff.inward)
+        ease(&aboutK, host.aboutBlock != nil && (host.twoColumn || host.controlsAway) && handoff.inward)
         ease(&spineK, host.spine != nil && handoff.inward)
         ease(&timesK, !host.controlsAway)
         govern(now, active: handoff.active)
@@ -715,28 +716,33 @@ final class FocusInkEngine {
         }
         if abs(host.lyricsLaid - lyricsLaidValue) > 0.001 { host.lyricsLaid = lyricsLaidValue }
         let absent = min(max(1 - lyricsLaidValue, 0), 1)
-        let floatAt: [Float]? = absent > 0.001
+        // a column in portrait keeps the cover where it is with lyrics, set down a little further (Android)
+        let floatAt: [Float]? = absent > 0.001 && inset <= 0
             ? focusFloatingCover(widthDp: wDp, heightDp: hDp, controlsTopDp: dpY(host.controlsTop),
                                  titleTopDp: dpY(host.titleTop), twoColumn: host.twoColumn)
             : nil
         var lyricFull = geo.coverFull
         lyricFull[1] += inset
         let full = floatAt.map { focusLerpRect(lyricFull, $0, absent) } ?? lyricFull
-        let sp = absent > 0.5 ? nil : geo.spine.map { CGRect(x: CGFloat($0[0]), y: CGFloat($0[1]), width: CGFloat($0[2]), height: CGFloat($0[3])) }
+        let sp = floatAt != nil && absent > 0.5 ? nil : geo.spine.map { CGRect(x: CGFloat($0[0]), y: CGFloat($0[1]), width: CGFloat($0[2]), height: CGFloat($0[3])) }
         if host.spine != sp { host.spine = sp }
-        let ab: CGRect? = absent > 0.5 ? nil : geo.about.flatMap { t in
+        // a phone without lyrics: the facts stand over the artist once the keys have gone
+        let phoneAbout = floatAt == nil && inset > 0 && absent > 0.5 && sp == nil
+            ? focusPortraitAbout(host.titleRect.map { $0.minX - origin.x } ?? .nan, CGFloat(dpY(host.titleTop)), CGFloat(wDp))
+            : nil
+        let ab: CGRect? = phoneAbout ?? (absent > 0.5 ? nil : geo.about.flatMap { t in
             let titleTop = dpY(host.titleTop)
             let end = titleTop.isNaN ? hDp - 120 : titleTop - 8
             // About shares the title's left edge (review: About flush left, the title indented)
             let x = host.titleLeft.isNaN ? CGFloat(t[0]) : host.titleLeft - origin.x
             return end - t[1] < 24 ? nil : CGRect(x: x, y: CGFloat(t[1]), width: CGFloat(t[2]) - (x - CGFloat(t[0])),
                                                   height: CGFloat(end - t[1]))
-        }
+        })
         if host.aboutBlock != ab { host.aboutBlock = ab }
         var baseLayout = geo.layout
         if inset > 0 {
             // a short upper wash, so lettering printed near the top keeps
-            baseLayout.edges[1] = focusTimedInsetEdge
+            baseLayout.edges[1] = focusTimedInsetEdge * insetShare / focusTimedInset
             baseLayout.far[1] = 0
         }
         let plainLayout = floatAt != nil ? focusFloatingLayout(baseLayout, absent) : baseLayout

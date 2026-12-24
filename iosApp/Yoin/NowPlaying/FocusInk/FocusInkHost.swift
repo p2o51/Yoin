@@ -94,6 +94,8 @@ final class FocusInkHost {
     @ObservationIgnored var lyricsBottom: CGFloat = .nan
     /// The app cover's rect on screen (global): the stage latches it at rest as its start and end.
     @ObservationIgnored var appCover: CGRect?
+    /// The same outside Focus: on the frame an entry starts SwiftUI has already laid `appCover` out for Focus.
+    @ObservationIgnored var restingCover: CGRect?
     /// Two columns: the app cover's size in its focus pose (NaN = unknown), for a settled Focus cover.
     @ObservationIgnored var focusCoverSize: CGFloat = .nan
     /// The controls show (1) or have stepped away at ease (0): the ink lyrics stay clear of them by this much.
@@ -194,7 +196,7 @@ enum FocusInkClock {
         case chrome
         /// The app's lyric list: leaves over e .12–.50, comes back over e .40–.15.
         case list
-        /// The texts' pool tones: over e .25–.75.
+        /// The texts' pool tones: over e .25–.75; leaving, early (e .95–.55): the ink under the title goes first.
         case tones
     }
 
@@ -213,7 +215,7 @@ enum FocusInkClock {
         case .pose: return Double(en.geo)
         case .chrome: return entering ? Double(en.chrome) : sstep(0, 0.6, e)
         case .list: return entering ? Double(en.oldLyrics) : Double(focusReturnInkShare(Float(e)))
-        case .tones: return sstep(0.25, 0.75, e)
+        case .tones: return entering ? sstep(0.25, 0.75, e) : sstep(0.55, 0.95, e)
         }
     }
 

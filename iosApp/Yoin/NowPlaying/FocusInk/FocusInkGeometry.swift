@@ -237,6 +237,13 @@ func focusFloatingLayout(_ base: FocusInkLayout, _ k: Float) -> FocusInkLayout {
     return out
 }
 
+/// A single column without lyrics (Android focusPortraitAbout): the About facts right over the artist, between the
+/// title's own margins.
+func focusPortraitAbout(_ left: CGFloat, _ top: CGFloat, _ width: CGFloat) -> CGRect? {
+    guard left.isFinite, top.isFinite, left >= 0, width > 2 * left, top >= 64 else { return nil }
+    return CGRect(x: left, y: top - 64, width: width - 2 * left, height: 56)
+}
+
 /// Centred floating cover rect (points, x y w h) for Focus without lyrics: keeps clear of the top bar and the
 /// title/controls band so all four dissolving edges breathe in the ink pool.
 func focusFloatingCover(
