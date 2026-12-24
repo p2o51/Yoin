@@ -104,7 +104,6 @@
 
     <string name="np_lyrics_search_placeholder">Song or artist</string>
     <string name="np_cd_close_lyrics_search">Close lyrics search</string>
-    <string name="np_cd_clear">Clear</string>
     <string name="np_lyrics_searching_providers">Searching providers...</string>
     <string name="np_lyrics_none_found">No lyrics found.</string>
     <string name="np_lyrics_searching">Searching...</string>
