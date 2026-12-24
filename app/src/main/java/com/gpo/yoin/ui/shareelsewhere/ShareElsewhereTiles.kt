@@ -1,26 +1,24 @@
 package com.gpo.yoin.ui.shareelsewhere
 
-import com.gpo.yoin.ui.component.YoinRetrySymbol
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,33 +26,40 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.shareelsewhere.AggregateState
 import com.gpo.yoin.data.shareelsewhere.ServiceResult
@@ -68,531 +73,383 @@ import com.gpo.yoin.data.shareelsewhere.ShareMatch
 import com.gpo.yoin.data.shareelsewhere.SharePhase
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.MetaGroup
-import com.gpo.yoin.ui.component.MetaLine
+import com.gpo.yoin.ui.brand.ServiceLogo
+import com.gpo.yoin.ui.component.YoinRetrySymbol
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.sheetScrollEdge
-import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.ui.tips.demoTarget
 
 /*
- * App tiles (owner 2026-12-02: direction C, the compact round-1 tiles). song.link's banner across the top, then a
- * grid of small tiles, one per service, in the listener's fixed order (their friends' apps first).
+ * The app tiles (owner 2026-12-24, over the 2026-12-02 ones: "没有美感"). The song leads the panel; under it one filled
+ * bar, song.link's page for everyone, is the only strong colour; then a grid of quiet tiles, one per service, in the
+ * listener's fixed order (their friends' apps first).
  *
- * A tile: its mark top-left with its two icon buttons top-right (搜索 outlined: re-pick; 分享 filled: sends what
- * the tile shows), its name, then the match (a small cover beside its title and length) at the bottom, and
- * "其余 N 条" under it. One inset ([TileInset]) for everything; the mark, the name, the cover and "其余 N 条" share
- * one left edge; the buttons sit on the mark's centre line. [LocalTileKeylines] draws those lines for review.
+ * A tile leads with its match's cover, the service's logo on the cover's corner. Until there is a cover to show (still
+ * searching, nothing found, a slow image server) the logo stands there alone, large; when the cover has loaded, the
+ * logo shrinks down to its corner and the cover comes out from behind it ([TileArt], owner 2026-12-24). Beside it, one
+ * under the other: 搜索 (re-pick) and 分享 (sends what the tile shows; so does a tap on the tile).
  *
- * Steady while it fills (owner 2026-12-16, YOI-99): every tile is there from the first frame, in its place and at
- * its final size, its skeleton holding the room of the tallest match ([TileSizer]). An answer cross-fades into
- * the tile in place ([YoinMotion.fillInPlace]; a plain swap with reduced motion); nothing moves, nothing grows, no
- * tile overtakes another. A service with nothing keeps its tile, quietly. The services Yoin can't search are not
- * tiles: full-width "去平台里搜" rows under the grid ([WebSearchRows]), there from the first frame, and never moving
- * ("用不了就放到最底下，而且改成那种长条的", owner 2026-12-16).
+ * Steady while it fills (owner 2026-12-16, YOI-99): every tile is there from the first frame, in its place and at its
+ * final size. An answer cross-fades into the tile in place ([YoinMotion.fillInPlace]; a plain swap with reduced
+ * motion). The services Yoin can't search go under the grid, one long row of logos, there from the first frame too.
  */
 
-/** Draws each tile's keylines (inset, the mark's centre line, the cover's edge) in the review renders. */
-internal val LocalTileKeylines = compositionLocalOf { false }
-
 @Composable
-internal fun ShareTilesLayout(
-    state: ShareElsewhereState,
-    actions: ShareElsewhereActions,
-    bottomPadding: Dp,
-    modifier: Modifier = Modifier,
-) {
+internal fun ShareTilesLayout(state: ShareElsewhereState, actions: ShareElsewhereActions, bottomPadding: Dp, modifier: Modifier = Modifier) {
     val scroll = rememberScrollState()
     val reduced = rememberShareReducedMotion()
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val columns = ((maxWidth - 32.dp + TileGap) / (TileMinWidth + TileGap)).toInt().coerceAtLeast(2)
+        val columns = ((maxWidth - 32.dp + Gap) / (MinTile + Gap)).toInt().coerceIn(2, 4)
         Column(
             Modifier
                 .fillMaxSize()
                 .sheetScrollEdge(scroll)
                 .verticalScroll(scroll)
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp + bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(TileGap),
+                .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 24.dp + bottomPadding),
+            verticalArrangement = Arrangement.spacedBy(Gap),
         ) {
-            // song.link's place is held while its page is read, so the grid doesn't drop when it lands.
-            val bannerHeld = !state.queryEdited && state.aggregate != AggregateState.Unavailable
             AnimatedVisibility(
-                visible = bannerHeld,
+                visible = !state.queryEdited && state.aggregate != AggregateState.Unavailable,
                 enter = EnterTransition.None,
                 exit = if (reduced) ExitTransition.None else YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard),
             ) {
-                AggregateBanner(state.aggregateCard, actions, reduced, Modifier.padding(bottom = 4.dp))
+                UniversalLink(state.aggregateCard, actions, reduced, Modifier.padding(bottom = 8.dp))
             }
             state.tiles.chunked(columns).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TileGap)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Gap)) {
                     row.forEach { slot ->
                         key(slot.service) {
-                            ServiceTile(
-                                slot,
-                                state,
-                                actions,
-                                reduced,
-                                // The Tips demo's touch finds a tile by its service.
-                                Modifier.weight(1f).demoTarget("shareTile-${slot.service.name}"),
-                            )
+                            ServiceTile(slot, state, actions, reduced, Modifier.weight(1f).demoTarget("shareTile-${slot.service.name}"))
                         }
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-            // Under the grid, already final: nothing above them changes height, so they never move.
-            if (state.rows.isNotEmpty()) WebSearchRows(state.rows, actions)
-            // What can only come at the end goes last, under everything that was already there.
+            if (state.rows.isNotEmpty()) InTheirApps(state.rows, actions)
             if (state.nothingFound) NothingFound(state, actions)
             if (state.phase == SharePhase.Done && state.tiles.any { it.result is ServiceResult.Found }) HoldHint()
         }
     }
 }
 
-// ── song.link's banner ─────────────────────────────────────────────────────────────────────────────────
-
-/**
- * song.link's page for every app, across the top: the pick for a group chat. 查看 (outlined) and 分享 (filled).
- * [card] null: the page is still being read; the banner stands at its size with its link line as a skeleton and
- * no buttons, and the link and buttons fade in when it lands.
- */
+/** song.link's page, for every friend at once, its place held while the page is read: the panel's one filled bar. Copy and share, nothing else (owner 2026-12-24). */
 @Composable
-private fun AggregateBanner(card: AggregateState.Ready?, actions: ShareElsewhereActions, reduced: Boolean, modifier: Modifier = Modifier) {
-    val menu = rememberMenuState()
+private fun UniversalLink(card: AggregateState.Ready?, actions: ShareElsewhereActions, reduced: Boolean, modifier: Modifier) {
+    val ink = MaterialTheme.colorScheme.onPrimary
     Box(modifier) {
-        Surface(
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            shape = RoundedCornerShape(TileRadius),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        Surface(color = MaterialTheme.colorScheme.primary, contentColor = ink, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
             Row(
                 Modifier
-                    .fillMaxWidth()
-                    .then(if (card != null) Modifier.shareTarget(card.url, actions, onShare = { actions.onShareAggregate(card.url) }, menu = menu) else Modifier)
-                    .padding(TileInset),
+                    .then(if (card != null) Modifier.handPointer().clickable { actions.onShareAggregate(card.url) } else Modifier)
+                    .heightIn(min = 76.dp)
+                    .padding(start = 28.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier.size(BadgeSize).background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.10f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(YoinSymbols.Link, contentDescription = null, modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    // Never cut: two lines if it needs them.
                     Text(
-                        text = stringResource(R.string.share_elsewhere_aggregate_title),
+                        stringResource(R.string.share_elsewhere_aggregate_title),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 2,
+                        maxLines = 1,
                     )
                     Text(
-                        text = stringResource(R.string.share_elsewhere_aggregate_body),
+                        stringResource(R.string.share_elsewhere_aggregate_body),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
-                        maxLines = 2,
+                        color = ink.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    // The link line's room, whatever fills it.
-                    Box(Modifier.padding(top = 2.dp).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                        Text(
-                            text = "",
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            modifier = Modifier.invisible(),
-                        )
-                        AnimatedContent(
-                            targetState = card,
-                            transitionSpec = { YoinMotion.fillInPlace(reduced) },
-                            contentAlignment = Alignment.CenterStart,
-                            contentKey = { it != null },
-                            label = "shareBannerLink",
-                            modifier = Modifier.matchParentSize(),
-                        ) { ready ->
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                                if (ready == null) {
-                                    SkeletonBlock(width = 96.dp, height = 10.dp, alpha = skeletonAlpha())
-                                } else {
-                                    MetaLine(
-                                        groups = listOfNotNull(
-                                            MetaGroup.Plain(ready.url.removePrefix("https://").substringBefore('/'), muted = true),
-                                            ready.serviceCount?.let { MetaGroup.Stat(it.toString(), stringResource(R.string.share_elsewhere_aggregate_unit)) },
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
-                Spacer(Modifier.width(12.dp))
-                // The buttons' room is kept while there is nothing to press yet.
-                AnimatedContent(
-                    targetState = card,
-                    transitionSpec = { YoinMotion.fillInPlace(reduced) },
-                    contentAlignment = Alignment.CenterEnd,
-                    contentKey = { it != null },
-                    label = "shareBannerButtons",
-                    modifier = Modifier.size(width = ButtonSize * 2 + ButtonGap, height = ButtonSize),
-                ) { ready ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-                        if (ready != null) {
-                            IconPair(
-                            secondary = YoinSymbols.Launch to stringResource(R.string.share_elsewhere_view),
-                            onSecondary = { actions.onOpen(ready.url) },
-                            primary = YoinSymbols.Share to stringResource(R.string.share_elsewhere_share_on, "song.link"), // i18n-allow: the service's own name
-                                onPrimary = { actions.onShareAggregate(ready.url) },
-                            )
+                FillInPlace(card, reduced, Modifier.size(width = Button * 2, height = Button)) { ready ->
+                    if (ready != null) {
+                        Row {
+                            PlainIcon(YoinSymbols.Copy, stringResource(R.string.share_elsewhere_copy_link), ink) { actions.onCopy(ready.url) }
+                            PlainIcon(YoinSymbols.Share, stringResource(R.string.share_elsewhere_share_on, "song.link"), ink) { actions.onShareAggregate(ready.url) } // i18n-allow: the service's own name
                         }
                     }
                 }
             }
         }
-        card?.let { ShareTargetMenu(it.url, actions, menu) }
     }
 }
 
-// ── Tiles ──────────────────────────────────────────────────────────────────────────────────────────────
-
-/** What a tile shows. The tile stays; its face cross-fades from one to the next. */
-private sealed interface TileFace {
-    /** Still searching: the skeleton. */
-    data object Searching : TileFace
-
-    /** The match it shares (the listener's pick, else the best) and how many others there are. */
-    data class Match(val candidate: ShareCandidate, val more: Int) : TileFace
-
-    data class Failed(val reason: ShareFailure) : TileFace
-
-    /** Searched, nothing came back. */
-    data object NotFound : TileFace
-
-    /** Yoin can't search it: the tile opens the service's own search. */
-    data class OnWeb(val url: String) : TileFace
-}
-
-private fun faceOf(slot: ServiceSlot, state: ShareElsewhereState): TileFace = when (val result = slot.result) {
-    ServiceResult.Loading -> TileFace.Searching
-    is ServiceResult.Found -> state.shown(slot.service)?.let { TileFace.Match(it, result.candidates.size - 1) } ?: TileFace.Searching
-    is ServiceResult.Failed -> TileFace.Failed(result.reason)
-    ServiceResult.Empty -> TileFace.NotFound
-    is ServiceResult.SearchOnWeb -> TileFace.OnWeb(result.url)
+@Composable
+private fun <T> FillInPlace(value: T, reduced: Boolean, modifier: Modifier, content: @Composable (T) -> Unit) {
+    AnimatedContent(
+        targetState = value,
+        transitionSpec = { YoinMotion.fillInPlace(reduced) },
+        contentKey = { it != null },
+        label = "shareLinkButtons",
+        modifier = modifier,
+    ) { content(it) }
 }
 
 @Composable
 private fun ServiceTile(slot: ServiceSlot, state: ShareElsewhereState, actions: ShareElsewhereActions, reduced: Boolean, modifier: Modifier) {
-    val face = faceOf(slot, state)
-    val transition = updateTransition(face, label = "shareTile-${slot.service.name}")
+    val result = slot.result
+    val match = (result as? ServiceResult.Found)?.let { state.shown(slot.service) }
     val name = serviceName(slot.service)
     val menu = rememberMenuState()
-    val surface = MaterialTheme.colorScheme.surfaceContainerHigh
-    // A faint wash of the service's colour once it has a match, fading with the content.
-    val fill by animateColorAsState(
-        targetValue = if (face is TileFace.Match) serviceWash(slot.service, surface, 0.10f) else surface,
-        animationSpec = YoinMotion.fillInPlaceSpec(reduced),
-        label = "shareTileWash",
-    )
-    val press = when (face) {
-        is TileFace.Match -> Modifier.shareTarget(face.candidate.url, actions, onShare = { actions.onShare(face.candidate) }, menu = menu)
-        is TileFace.OnWeb -> Modifier.handPointer().clickable(onClickLabel = stringResource(R.string.share_elsewhere_search_on, name)) { actions.onOpen(face.url) }
+    val transition: Transition<ServiceResult> = updateTransition(result, label = "shareTile-${slot.service.name}")
+    val nameStyle = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+    // Its size is its words' at the reader's font size, whatever fills it.
+    val linesHeight = lineHeight(MaterialTheme.typography.bodySmall) * 2 + 4.dp
+    val height = CoverSize + TileArtGap + lineHeight(nameStyle) + linesHeight + 14.dp
+    val press = when {
+        match != null -> Modifier.shareTarget(match.url, actions, onShare = { actions.onShare(match) }, menu = menu)
+        result is ServiceResult.SearchOnWeb -> Modifier.handPointer().clickable { actions.onOpen(result.url) }
         else -> Modifier
     }
     Box(modifier) {
-        TileFrame(fill = fill, modifier = Modifier.fillMaxWidth().then(press)) {
-            TileTop(slot.service) {
-                transition.AnimatedContent(
-                    transitionSpec = { YoinMotion.fillInPlace(reduced) },
-                    contentAlignment = Alignment.CenterEnd,
-                    // A new pick changes what 分享 sends, not the buttons: no fade.
-                    contentKey = { it::class },
-                ) { shown -> TileButtons(shown, slot.service, name, actions) }
-            }
-            TileName(name)
-            Spacer(Modifier.height(12.dp))
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
-                TileSizer()
-                transition.AnimatedContent(
-                    transitionSpec = { YoinMotion.fillInPlace(reduced) },
-                    contentAlignment = Alignment.BottomStart,
-                    modifier = Modifier.matchParentSize(),
-                ) { shown -> TileBody(shown, slot.service, state, actions) }
-            }
-        }
-        (face as? TileFace.Match)?.let { ShareTargetMenu(it.candidate.url, actions, menu) }
-    }
-}
-
-@Composable
-private fun TileButtons(face: TileFace, service: YoinMusicLinkService, name: String, actions: ShareElsewhereActions) {
-    val search = YoinSymbols.Search to stringResource(R.string.share_elsewhere_search)
-    when (face) {
-        TileFace.Searching -> Unit
-        is TileFace.Match -> IconPair(
-            secondary = search,
-            onSecondary = { actions.onRepick(service) },
-            primary = YoinSymbols.Share to stringResource(R.string.share_elsewhere_share_on, name),
-            onPrimary = { actions.onShare(face.candidate) },
-        )
-        is TileFace.Failed -> IconPair(
-            secondary = search,
-            onSecondary = { actions.onRepick(service) },
-            primary = YoinRetrySymbol to stringResource(R.string.share_elsewhere_retry),
-            onPrimary = { actions.onRetry(service) },
-            primaryTonal = true,
-        )
-        TileFace.NotFound -> IconPair(secondary = search, onSecondary = { actions.onRepick(service) }, primary = null, onPrimary = {})
-        is TileFace.OnWeb -> IconPair(
-            secondary = YoinSymbols.Launch to stringResource(R.string.share_elsewhere_search_on, name),
-            onSecondary = { actions.onOpen(face.url) },
-            primary = null,
-            onPrimary = {},
-        )
-    }
-}
-
-/** The tile's lower part, laid out from its bottom edge in the room [TileSizer] holds. */
-@Composable
-private fun TileBody(face: TileFace, service: YoinMusicLinkService, state: ShareElsewhereState, actions: ShareElsewhereActions) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) { TileBodyContent(face, service, state, actions) }
-}
-
-@Composable
-private fun TileBodyContent(face: TileFace, service: YoinMusicLinkService, state: ShareElsewhereState, actions: ShareElsewhereActions) {
-    when (face) {
-        TileFace.Searching -> Column {
-            val alpha = skeletonAlpha()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SkeletonBlock(width = CoverSize, height = CoverSize, alpha = alpha, shape = YoinArtworkShapes.Thumb)
-                Spacer(Modifier.width(CoverGap))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SkeletonBlock(width = 84.dp, height = 12.dp, alpha = alpha)
-                    SkeletonBlock(width = 48.dp, height = 10.dp, alpha = alpha)
-                }
-            }
-            // "其余 N 条"'s line, so the bars sit where the match will.
-            Spacer(Modifier.height(MoreGap + MoreHeight))
-        }
-        is TileFace.Match -> Column {
-            TileMatch(face.candidate, state)
-            Box(Modifier.padding(top = MoreGap).height(MoreHeight), contentAlignment = Alignment.CenterStart) {
-                if (face.more > 0) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.then(press).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).height(height)) {
+                Column(Modifier.weight(1f).padding(top = 8.dp, bottom = 6.dp)) {
+                    TileArt(slot.service, match, reduced)
+                    Spacer(Modifier.weight(1f))
                     Text(
-                        text = pluralStringResource(R.plurals.share_elsewhere_more, face.more, face.more),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        name,
+                        style = nameStyle,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        modifier = Modifier.handPointer().clickable { actions.onRepick(service) },
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    transition.AnimatedFace(reduced, Modifier.fillMaxWidth().height(linesHeight)) { shown ->
+                        TileLines(shown, (shown as? ServiceResult.Found)?.let { state.shown(slot.service) }, state)
+                    }
+                }
+                transition.AnimatedFace(reduced, Modifier.width(Button).height(height)) { shown ->
+                    Column(verticalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxSize()) {
+                        val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+                        if (shown != ServiceResult.Loading && shown !is ServiceResult.SearchOnWeb) {
+                            PlainIcon(YoinSymbols.Search, stringResource(R.string.share_elsewhere_search), quiet) { actions.onRepick(slot.service) }
+                        } else {
+                            Spacer(Modifier.size(Button))
+                        }
+                        when (shown) {
+                            is ServiceResult.Found -> TonalIcon(YoinSymbols.Share, stringResource(R.string.share_elsewhere_share_on, name)) { match?.let(actions.onShare) }
+                            is ServiceResult.Failed -> TonalIcon(YoinRetrySymbol, stringResource(R.string.share_elsewhere_retry)) { actions.onRetry(slot.service) }
+                            is ServiceResult.SearchOnWeb -> PlainIcon(YoinSymbols.Launch, stringResource(R.string.share_elsewhere_search_on, name), quiet) { actions.onOpen(shown.url) }
+                            else -> Unit
+                        }
+                    }
                 }
             }
         }
-        is TileFace.Failed -> TileNote(
-            stringResource(if (face.reason == ShareFailure.RateLimited) R.string.share_elsewhere_rate_limited else R.string.share_elsewhere_failed),
-        )
-        TileFace.NotFound -> TileNote(stringResource(R.string.share_elsewhere_no_results))
-        is TileFace.OnWeb -> TileNote(stringResource(R.string.share_elsewhere_search_in_apps))
+        match?.let { ShareTargetMenu(it.url, actions, menu) }
     }
 }
+
+@Composable
+private fun Transition<ServiceResult>.AnimatedFace(reduced: Boolean, modifier: Modifier, content: @Composable (ServiceResult) -> Unit) {
+    AnimatedContent(transitionSpec = { YoinMotion.fillInPlace(reduced) }, contentKey = { it::class }, modifier = modifier) { content(it) }
+}
+
+@Composable
+private fun lineHeight(style: TextStyle): Dp = with(LocalDensity.current) { style.lineHeight.toDp() }
 
 /**
- * The room of the tallest lower part a tile can show (a two-line title over a meta line with its badge, and
- * "其余 N 条" under them), measured in the tile's own type and never drawn: every face lays out inside it, so a
- * tile is one height from its skeleton to its answer, at any font size.
+ * The tile's picture. The logo alone, large, until [match]'s cover has loaded; then it shrinks to the cover's corner
+ * and the cover comes out from behind it. A cover lost again (a new search, one that can't load) is the same way
+ * back. A tile that opens with its cover already in memory shows it at rest.
  */
 @Composable
-private fun TileSizer() {
-    Column(Modifier.invisible()) {
-        Row(verticalAlignment = Alignment.Top) {
-            Spacer(Modifier.size(CoverSize))
-            Spacer(Modifier.width(CoverGap))
-            Column {
-                Text(text = "", style = MatchTitleStyle(), minLines = 2, maxLines = 2)
-                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = "", style = MaterialTheme.typography.bodySmall.withTabularFigures(), maxLines = 1)
-                    SameRecordingBadge(withIcon = false)
-                }
-            }
+private fun TileArt(service: YoinMusicLinkService, match: ShareCandidate?, reduced: Boolean) {
+    val withCover = match?.takeIf { !it.artworkUrl.isNullOrBlank() }
+    var loaded by remember { mutableStateOf(false) }
+    val covered = loaded && withCover != null
+    val opening = remember { booleanArrayOf(true) }
+    // 0: the logo alone; 1: the cover, the logo on its corner.
+    val progress = remember { Animatable(0f) }
+    val spec = YoinMotion.spatialSpring<Float>()
+    LaunchedEffect(covered) {
+        val target = if (covered) 1f else 0f
+        if (reduced || (covered && opening[0])) progress.snapTo(target) else progress.animateTo(target, spec)
+    }
+    LaunchedEffect(Unit) {
+        repeat(OpeningFrames) { withFrameNanos {} }
+        opening[0] = false
+    }
+    // The leaving cover is still drawn on its way out.
+    var shown by remember { mutableStateOf(withCover) }
+    if (withCover != null && shown != withCover) shown = withCover
+    val coverThere by remember { derivedStateOf { progress.value > 0f } }
+    val atRest by remember { derivedStateOf { progress.value == 1f } }
+
+    Box(Modifier.size(width = CoverSize + BadgeOut, height = CoverSize)) {
+        shown?.takeIf { withCover != null || coverThere }?.let { cover ->
+            DisposableEffect(Unit) { onDispose { loaded = false } }
+            CandidateArt(
+                cover,
+                CoverSize,
+                Modifier.graphicsLayer {
+                    val p = progress.value
+                    alpha = (p * 2f).coerceIn(0f, 1f)
+                    val scale = lerp(CoverFrom, 1f, p)
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0.35f, 0.35f)
+                },
+                onArtworkShown = { loaded = it },
+            )
         }
-        Spacer(Modifier.padding(top = MoreGap).height(MoreHeight))
+        // The logo on a disc of the tile's own colour, which cuts it out of the cover by the same ring all the way.
+        val disc = MaterialTheme.colorScheme.surfaceContainerHigh
+        Box(
+            Modifier.matchParentSize().drawBehind {
+                val p = progress.value
+                drawCircle(disc, radius = logoWidth(p) / 2 + BadgeRing.toPx(), center = logoCentre(p))
+            },
+        )
+        // Laid out at the size it rests at, so both are sharp.
+        val logo = if (atRest) BadgeLogo else LargeLogo
+        Box(
+            Modifier
+                .size(logo)
+                .graphicsLayer {
+                    val p = progress.value
+                    val scale = logoWidth(p) / size.width
+                    scaleX = scale
+                    scaleY = scale
+                    val centre = logoCentre(p)
+                    translationX = centre.x - size.width / 2
+                    translationY = centre.y - size.height / 2
+                },
+            contentAlignment = Alignment.Center,
+        ) { ServiceLogo(service, size = logo) }
     }
 }
 
-/** Laid out, never drawn nor read out: room held for what may come. */
-private fun Modifier.invisible(): Modifier = clearAndSetSemantics {}.drawWithContent {}
+/** The logo's size at [p] of the way from standing alone to the cover's corner. */
+private fun Density.logoWidth(p: Float): Float = lerp(LargeLogo.toPx(), BadgeLogo.toPx(), p)
 
-@Composable
-private fun MatchTitleStyle() = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+/** The logo's centre: from its place at the tile's top-left to the disc that stands out of the cover's bottom-right. */
+private fun Density.logoCentre(p: Float): Offset {
+    val start = LargeLogo.toPx() / 2
+    val inside = BadgeRing.toPx() + BadgeLogo.toPx() / 2
+    return Offset(lerp(start, (CoverSize + BadgeOut).toPx() - inside, p), lerp(start, (CoverSize + BadgeDrop).toPx() - inside, p))
+}
 
-/** The tile's surface ([fill]: a faint wash of the service's colour once it has a match) and its one inset. */
+/** What the tile would send: its title, then its length and how sure Yoin is. */
 @Composable
-private fun TileFrame(fill: Color, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        color = fill,
-        shape = RoundedCornerShape(TileRadius),
-        modifier = modifier,
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .then(if (LocalTileKeylines.current) Modifier.tileKeylines() else Modifier)
-                .padding(TileInset),
-            content = content,
+private fun TileLines(result: ServiceResult, match: ShareCandidate?, state: ShareElsewhereState) {
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    val style = MaterialTheme.typography.bodySmall
+    when {
+        match != null -> Column {
+            Text(match.title, style = style, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                val off = match.otherVersion || ShareElsewhereMatcher.durationOff(state.subject, match)
+                val fact = when (match.kind) {
+                    ShareKind.Track -> match.durationSec?.takeIf { it > 0 }?.let(::formatDuration)
+                    ShareKind.Album -> match.year?.toString() ?: match.trackCount?.let { pluralStringResource(R.plurals.share_elsewhere_tracks, it, it) }
+                    ShareKind.Artist -> null
+                }
+                fact?.let { Text(it, style = style.withTabularFigures(), color = if (off) MaterialTheme.colorScheme.tertiary else quiet, maxLines = 1) }
+                val strong = style.copy(fontWeight = FontWeight.SemiBold)
+                if (match.match == ShareMatch.SameRecording) {
+                    Text(stringResource(R.string.share_elsewhere_same_recording), style = strong, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                } else if (match.otherVersion) {
+                    Text(stringResource(R.string.share_elsewhere_other_version), style = strong, color = MaterialTheme.colorScheme.tertiary, maxLines = 1)
+                }
+            }
+        }
+        result == ServiceResult.Loading -> {
+            val alpha = skeletonAlpha()
+            Column(Modifier.padding(top = 5.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SkeletonBlock(width = 84.dp, height = 8.dp, alpha = alpha)
+                SkeletonBlock(width = 48.dp, height = 8.dp, alpha = alpha)
+            }
+        }
+        else -> Text(
+            stringResource(
+                when (result) {
+                    is ServiceResult.Failed -> if (result.reason == ShareFailure.RateLimited) R.string.share_elsewhere_rate_limited else R.string.share_elsewhere_failed
+                    is ServiceResult.SearchOnWeb -> R.string.share_elsewhere_search_in_apps
+                    else -> R.string.share_elsewhere_no_results
+                },
+            ),
+            style = style,
+            color = quiet,
+            maxLines = 2,
         )
     }
 }
 
-/** The review overlay: the inset on every side, the mark's centre line, the cover's right edge. */
-private fun Modifier.tileKeylines(): Modifier = drawWithContent {
-    drawContent()
-    val line = Color(0xFFFF2D95)
-    val inset = TileInset.toPx()
-    val stroke = 1.dp.toPx()
-    drawLine(line, Offset(inset, 0f), Offset(inset, size.height), stroke)
-    drawLine(line, Offset(size.width - inset, 0f), Offset(size.width - inset, size.height), stroke)
-    drawLine(line, Offset(0f, inset), Offset(size.width, inset), stroke)
-    drawLine(line, Offset(0f, size.height - inset), Offset(size.width, size.height - inset), stroke)
-    val centre = inset + ButtonSize.toPx() / 2f
-    drawLine(line.copy(alpha = 0.6f), Offset(0f, centre), Offset(size.width, centre), stroke)
-    drawLine(line.copy(alpha = 0.6f), Offset(inset + CoverSize.toPx(), size.height * 0.5f), Offset(inset + CoverSize.toPx(), size.height), stroke)
-}
-
-/** Row 1: the service's mark, and the tile's icon buttons on its centre line. */
+/** The services Yoin can't search: one long bar at the bottom, said once, each logo opening that app's own search. */
 @Composable
-private fun TileTop(service: YoinMusicLinkService, buttons: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(ButtonSize), verticalAlignment = Alignment.CenterVertically) {
-        ServiceBadge(service, size = BadgeSize)
-        Spacer(Modifier.weight(1f))
-        buttons()
-    }
-}
-
-@Composable
-private fun TileName(name: String) {
-    Text(
-        text = name,
-        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(top = 8.dp),
-    )
-}
-
-/** The match: a small cover beside its title (up to two lines) and its meta line (length, 同版 / 不同版本). */
-@Composable
-private fun TileMatch(candidate: ShareCandidate, state: ShareElsewhereState) {
-    Row(verticalAlignment = Alignment.Top) {
-        CandidateArt(candidate, CoverSize)
-        Spacer(Modifier.width(CoverGap))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = candidate.title,
-                style = MatchTitleStyle(),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            // One line, so the tile holds its height: what doesn't fit on it is left off.
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-                maxLines = 1,
-                modifier = Modifier.padding(top = 2.dp),
-            ) {
-                when (candidate.kind) {
-                    ShareKind.Track -> candidate.durationSec?.takeIf { it > 0 }?.let {
+private fun InTheirApps(slots: List<ServiceSlot>, actions: ShareElsewhereActions) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Text(
+            stringResource(R.string.share_elsewhere_search_in_apps),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
+        )
+        // One row for up to five; more wrap at four.
+        val perRow = if (slots.size <= 5) slots.size.coerceAtLeast(4) else 4
+        slots.chunked(perRow).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { slot ->
+                    val url = (slot.result as? ServiceResult.SearchOnWeb)?.url
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(20.dp))
+                            .handPointer()
+                            .clickable(enabled = url != null) { url?.let(actions.onOpen) }
+                            .demoTarget("shareRow-${slot.service.name}")
+                            .padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(Modifier.height(28.dp), contentAlignment = Alignment.Center) { ServiceLogo(slot.service, size = 28.dp) }
                         Text(
-                            text = formatDuration(it),
-                            style = MaterialTheme.typography.bodySmall.withTabularFigures(),
-                            color = if (candidate.otherVersion || ShareElsewhereMatcher.durationOff(state.subject, candidate)) {
-                                MaterialTheme.colorScheme.tertiary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                            serviceName(slot.service),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 8.dp),
                         )
                     }
-                    ShareKind.Album -> listOfNotNull(
-                        candidate.year?.toString(),
-                        candidate.trackCount?.let { pluralStringResource(R.plurals.share_elsewhere_tracks, it, it) },
-                    ).forEach {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    }
-                    ShareKind.Artist -> candidate.artist?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    }
                 }
-                when {
-                    candidate.match == ShareMatch.SameRecording -> SameRecordingBadge(withIcon = false)
-                    candidate.otherVersion -> OtherVersionLabel()
-                }
+                repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
 }
 
 @Composable
-private fun TileNote(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 2,
-    )
-}
-
-/**
- * The tile's two icon buttons: the secondary (outlined: 搜索, or 查看) and the primary (filled: 分享; tonal 重试 on
- * a failed tile). [ButtonSize] each, touch target included, so the right one's edge is the inset.
- */
-@Composable
-private fun IconPair(
-    secondary: Pair<ImageVector, String>?,
-    onSecondary: () -> Unit,
-    primary: Pair<ImageVector, String>?,
-    onPrimary: () -> Unit,
-    primaryTonal: Boolean = false,
-) {
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides ButtonSize) {
-        Row(horizontalArrangement = Arrangement.spacedBy(ButtonGap), verticalAlignment = Alignment.CenterVertically) {
-            secondary?.let { (icon, label) ->
-                OutlinedIconButton(
-                    onClick = onSecondary,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-                    modifier = Modifier.size(ButtonSize).handPointer(),
-                ) { Icon(icon, contentDescription = label, modifier = Modifier.size(19.dp)) }
-            }
-            primary?.let { (icon, label) ->
-                if (primaryTonal) {
-                    FilledTonalIconButton(onClick = onPrimary, modifier = Modifier.size(ButtonSize).handPointer()) {
-                        Icon(icon, contentDescription = label, modifier = Modifier.size(19.dp))
-                    }
-                } else {
-                    FilledIconButton(
-                        onClick = onPrimary,
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                        modifier = Modifier.size(ButtonSize).handPointer(),
-                    ) { Icon(icon, contentDescription = label, modifier = Modifier.size(19.dp)) }
-                }
-            }
-        }
+private fun PlainIcon(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    Box(Modifier.size(Button).clip(CircleShape).handPointer().clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
     }
 }
 
-internal val TileInset = 16.dp
-private val TileGap = 10.dp
-private val TileRadius = 24.dp
-private val TileMinWidth = 168.dp
-private val BadgeSize = 40.dp
-private val ButtonSize = 44.dp
-private val ButtonGap = 6.dp
-private val CoverSize = 40.dp
-private val CoverGap = 10.dp
-private val MoreHeight = 18.dp
-private val MoreGap = 8.dp
+@Composable
+private fun TonalIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(Button).padding(2.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)).handPointer().clickable(onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) }
+}
+
+private val Gap = 8.dp
+private val MinTile = 168.dp
+private val Button = 44.dp
+private val CoverSize = 64.dp
+private val TileArtGap = 14.dp
+private val LargeLogo = 48.dp
+private val BadgeLogo = 20.dp
+private val BadgeRing = 5.dp
+
+/** How far the logo's disc stands out of the cover, to the right and below. */
+private val BadgeOut = 12.dp
+private val BadgeDrop = 6.dp
+
+private const val CoverFrom = 0.7f
+
+/** A cover that shows within this many frames of its tile was in memory: it is just there. */
+private const val OpeningFrames = 3

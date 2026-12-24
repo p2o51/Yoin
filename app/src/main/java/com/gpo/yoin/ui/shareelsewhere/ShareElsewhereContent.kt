@@ -28,7 +28,6 @@ internal fun ShareElsewhereContent(
     bottomPadding: Dp = 0.dp,
     initiallyEditing: Boolean = false,
 ) {
-    val look = LocalShareLook.current
     Column(modifier.fillMaxWidth()) {
         Text(
             text = stringResource(R.string.share_elsewhere_title),
@@ -43,9 +42,8 @@ internal fun ShareElsewhereContent(
             query = state.query,
             onSearch = actions.onSearch,
             initiallyEditing = initiallyEditing,
-            hero = look != ShareLook.Now,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
-        if (look == ShareLook.Now) ShareTilesLayout(state, actions, bottomPadding) else ShareCalmLayout(look, state, actions, bottomPadding)
+        ShareTilesLayout(state, actions, bottomPadding)
     }
 }

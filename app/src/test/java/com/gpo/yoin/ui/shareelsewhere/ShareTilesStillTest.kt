@@ -35,7 +35,7 @@ import org.robolectric.annotation.Config
 
 /**
  * The tiles hold still while they fill (YOI-99): from the first frame every service has its tile, in the panel's
- * order and at its final size, and every service Yoin can't search its full-width row under the tiles; answers
+ * order and at its final size, and every service Yoin can't search its place in the one row under the tiles; answers
  * arriving in any order (a match, nothing, a failure, song.link's page) and mid-fade never move or resize either.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -80,15 +80,16 @@ class ShareTilesStillTest {
             val (ta, tb) = start.getValue(a).first to start.getValue(b).first
             assertTrue("$b should follow $a", tb.y > ta.y || (tb.y == ta.y && tb.x > ta.x))
         }
-        // The services Yoin can't search: full-width rows under every tile, one under another (YOI-99).
+        // The services Yoin can't search: one row under every tile (YOI-99; one row since 2026-12-24).
         assertEquals(listOf(Tidal, AmazonMusic, Qobuz, LineMusic), rows)
         val lowestTile = tiles.maxOf { start.getValue(it).second.y }
         rows.forEach { service ->
-            val (topLeft, bottomRight) = start.getValue(service)
-            assertTrue("$service's row is under the tiles", topLeft.y >= lowestTile)
-            assertTrue("$service's row spans the grid", bottomRight.x - topLeft.x > 0.8f)
+            assertTrue("$service is under the tiles", start.getValue(service).first.y >= lowestTile)
         }
-        rows.zipWithNext().forEach { (a, b) -> assertTrue("$b under $a", start.getValue(b).first.y > start.getValue(a).first.y) }
+        rows.zipWithNext().forEach { (a, b) ->
+            assertEquals("$b in $a's row", start.getValue(a).first.y, start.getValue(b).first.y, 0.0001f)
+            assertTrue("$b after $a", start.getValue(b).first.x > start.getValue(a).first.x)
+        }
 
         // Out of order, as a slow network answers: one at a time, checked mid-fade and once settled.
         val arrival = listOf(NetEaseMusic, AppleMusic, Deezer, QQMusic)
