@@ -6,9 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.requireDensity
@@ -17,6 +19,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrain
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.lerp as lerpDp
 
 /**
@@ -34,6 +37,19 @@ internal fun Modifier.liveHeight(height: () -> Dp): Modifier = this then LiveSiz
 
 /** `Modifier.width` with the width read at layout: a changing [width] lays out again without recomposing. */
 internal fun Modifier.liveWidth(width: () -> Dp): Modifier = this then LiveSizeElement(width = width, height = null)
+
+/**
+ * A slot that closes sideways over its content. Normally the content is squeezed and cut with it; [whole], it keeps
+ * its own width and shows past the slot, so what is leaving can fade as itself.
+ */
+internal fun Modifier.clipSlot(whole: () -> Boolean): Modifier = this
+    .graphicsLayer { clip = !whole() }
+    .layout { measurable, constraints ->
+        val placeable = measurable.measure(
+            if (whole()) constraints.copy(maxWidth = Constraints.Infinity) else constraints,
+        )
+        layout(constraints.constrainWidth(placeable.width), placeable.height) { placeable.place(0, 0) }
+    }
 
 private data class LiveSizeElement(
     val width: (() -> Dp)?,

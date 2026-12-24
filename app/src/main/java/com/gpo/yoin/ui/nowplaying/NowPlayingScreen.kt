@@ -1903,6 +1903,10 @@ private fun CompactPlayingContent(
         val spineBand = spineBand(stageWidth - horizontalPadding * 2 - ratingColumn - restPose.cover)
         val showSpine = spineBand >= SpineMinWidth
         val ratingSlotWidth: () -> Dp = { lerpDp(ratingColumn, 0.dp, ratingRetreat()) }
+        // Focus: the bar and the heart go whole, over the edge of their closing slot. The lyrics page keeps its cut.
+        val ratingLeavesWhole: () -> Boolean = {
+            maxOf(resolvedStageProgress.immersive, focusInkHost?.entryChrome ?: 0f) > 0f && resolvedStageProgress.detail <= 0f
+        }
         val lyricsPageSelected = detailPage == NowPlayingDetailPage.Lyrics
         val portraitSingEnabled = LocalNowPlayingSing.current?.isEnabled == true
         // A back gesture's preview (and its cancel) is not idle time: the system gesture sends the player no
@@ -2286,7 +2290,7 @@ private fun CompactPlayingContent(
                                 modifier = Modifier
                                     .liveWidth(ratingSlotWidth)
                                     .fillMaxHeight()
-                                    .clipToBounds(),
+                                    .clipSlot(whole = ratingLeavesWhole),
                             ) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -2296,7 +2300,13 @@ private fun CompactPlayingContent(
                                         .graphicsLayer {
                                             // Focus breaks it into dots instead (below).
                                             alpha = (1f - detailNow()).coerceIn(0f, 1f)
-                                            translationX = 72.dp.toPx() * ratingRetreat()
+                                            translationX = if (ratingLeavesWhole()) {
+                                                // Its slot closes under it: this keeps it inside the screen's margin.
+                                                val away = resolvedStageProgress.immersive
+                                                horizontalPadding.toPx() * away * (2f - away) - ratingColumn.toPx() * away
+                                            } else {
+                                                72.dp.toPx() * ratingRetreat()
+                                            }
                                         }
                                         .dotDissolve { if (inkArmed) chromeFocus() else immersiveProgress },
                                 ) {
@@ -3355,7 +3365,8 @@ private fun TwoColumnPlayingContent(
                 modifier = Modifier
                     .width(ratingSide)
                     .fillMaxHeight()
-                    .clipToBounds(),
+                    // (they fade out within the first fifth of the way, before the growing cover reaches them)
+                    .clipSlot(whole = { chromeNow() > 0f }),
             ) {
                 ratingColumn(
                     Modifier
@@ -3620,10 +3631,17 @@ private fun TwoColumnPlayingContent(
         }
     }
     val pageActions: @Composable (Modifier, Dp, Dp) -> Unit = { actionsModifier, height, askFocusedHeight ->
-        StageHeightSlot(height = { height }, alpha = { 1f }, modifier = actionsModifier) {
+        val lyricKeys = detailPage == NowPlayingDetailPage.Lyrics
+        val open = if (dense) DenseActionsHeight else WideAccessoryHeight
+        StageHeightSlot(
+            height = { height },
+            alpha = { if (lyricKeys) lyricKeysShown(height, open, keySize) else 1f },
+            modifier = actionsModifier,
+            clip = { !lyricKeys || lyricKeysClipped(height, open, keySize) },
+        ) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .then(if (lyricKeys) Modifier.keepOpen(height, open) else Modifier.fillMaxSize())
                     .edgeFade(start = pageInset, end = pageInset),
                 contentAlignment = Alignment.BottomStart,
             ) {
@@ -3980,14 +3998,15 @@ private fun TwoColumnPlayingContent(
                                 } else {
                                     StageHeightSlot(
                                         height = { lyricKeysHeight },
-                                        alpha = { 1f },
+                                        alpha = { lyricKeysShown(lyricKeysHeight, WideAccessoryHeight, keySize) },
+                                        clip = { lyricKeysClipped(lyricKeysHeight, WideAccessoryHeight, keySize) },
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .windowInsetsPadding(bottomBar.only(WindowInsetsSides.Bottom)),
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .fillMaxSize()
+                                                .keepOpen(lyricKeysHeight, WideAccessoryHeight)
                                                 .padding(horizontal = pageInset),
                                             contentAlignment = Alignment.BottomStart,
                                         ) {
@@ -6076,6 +6095,8 @@ private fun StageHeightSlot(
     alpha: () -> Float,
     modifier: Modifier = Modifier,
     width: (() -> Dp)? = null,
+    // Whether what stands out of the slot is cut; null: always.
+    clip: (() -> Boolean)? = null,
     content: @Composable () -> Unit,
 ) {
     val sizedModifier = if (width != null) {
@@ -6089,12 +6110,34 @@ private fun StageHeightSlot(
     }
     Box(
         modifier = sizedModifier
-            .clipToBounds()
+            .then(if (clip == null) Modifier.clipToBounds() else Modifier.graphicsLayer { this.clip = clip() })
             .graphicsLayer { this.alpha = alpha().coerceIn(0f, 1f) },
     ) {
         content()
     }
 }
+
+/**
+ * The two columns' lyric keys fold with their slot (idle, and through Focus). They stay whole on the slot's foot and
+ * fade with it: gone by the time it is a [LyricKeysReach] lower than they are, where they would reach the lyrics.
+ */
+internal fun lyricKeysShown(height: Dp, open: Dp, key: Dp): Float {
+    val gone = key - LyricKeysReach
+    return ((height - gone) / (open - gone)).coerceIn(0f, 1f)
+}
+
+/** Cut while the slot is open (as it always was) and once they are gone: unseen keys must take no taps from the lyrics. */
+internal fun lyricKeysClipped(height: Dp, open: Dp, key: Dp): Boolean =
+    height >= open || lyricKeysShown(height, open, key) <= 0f
+
+/** Keeps the height the content has in the [open] slot, on its foot, while the slot is lower. */
+private fun Modifier.keepOpen(height: Dp, open: Dp): Modifier = this
+    .fillMaxWidth()
+    .wrapContentHeight(Alignment.Bottom, unbounded = true)
+    .height(maxOf(height, open))
+
+/** The gap between the lyrics and their keys. */
+private val LyricKeysReach = 12.dp
 
 /**
  * How far the title reaches past each side of its column, [offset] in from the window's edges: at rest none
