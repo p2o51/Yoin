@@ -166,7 +166,7 @@ another JDK the system title bar stays and the row moves the window itself.
 (`docs/platforms.md`, "The shared Compose UI").
 
 **Ported components** (`ported/`, each file names its Android source): backdrop
-artwork (entity shapes + cover tones), wave progress, rating column bar, score cookie, lyrics list,
+artwork (entity shapes + cover tones), rating column bar, score cookie, lyrics list,
 About receipt, scrapbook stickies / tickets / notes clippings, Focus backdrop, motion. The folder takes
 no new files; its components move into `ui/` one by one.
 
@@ -1214,7 +1214,7 @@ store; `MacMemoryLedger.kt` the ledger entries), `app/MemoriesState.kt`, `pages/
 Android's Library (`ui/library/`: `LibrarySortRow`, `LibrarySort`, `LibraryLayoutStore`, `LibraryMorphCell`), release marks
 (`ui/component/ExplicitBadge.kt`, `ReleaseKind.kt`, :shared `YoinReleaseMarks`), artist page (`ArtistDetailScreen`) and
 Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pages/LibrarySort.kt`, `pages/InboxPane.kt`,
-`app/InboxActions.kt`, `data/Inbox.kt`, `ported/component/ReleaseMarks.kt`, `pages/ArtistSearchPages.kt`.
+`app/InboxActions.kt`, `data/Inbox.kt`, `:ui:components` `ExplicitBadge` / `RowEndBadges`, `pages/ArtistSearchPages.kt`.
 
 - **Grid / list**: the key at the end of the filter row (ViewList while the grid shows, ViewCards while the list shows;
   "Show as list" / "Show as grid"), one choice for every view and account (`settings.libraryLayout`, Android's
@@ -1469,7 +1469,7 @@ key reaching the event thread; "before" = main with only the probe; the Mac was 
 | Piece | Where | Rule |
 |---|---|---|
 | Focus | `shell/FocusMode.kt` | the pointer moving only nudges a conflated channel (no state write): the idle timer restarts in a `collectLatest`, and `idle` changes only when the controls fade out or come back; the controls' fade is read in layers (and through a `derivedStateOf` for showing the bar); the 5 Hz position reaches the lyrics through `derivedStateOf` on the current line (`rememberPositionState`). Moving the mouse over Focus recomposes nothing |
-| Seek | `ported/component/WaveProgressBar.kt` | Spotify's bar: the **press** seeks (the playhead and the sound go there at once), the pointer drags the playhead from the first pixel (one gesture, no slop), the release commits where it ended (a press and release in place seeks once); after a seek the bar shows the new spot until the player reports it (no flash back to the old one). Only the time bubble reads the pointer, so hovering the bar recomposes the bubble alone |
+| Seek | `shell/SeekBar.kt` (the wave, its glide and the time bubble are `:ui:components` `SeekWave`) | Spotify's bar: the **press** seeks (the playhead and the sound go there at once), the pointer drags the playhead from the first pixel (one gesture, no slop), the release commits where it ended (a press and release in place seeks once); after a seek the bar shows the new spot until the player reports it (no flash back to the old one). Only the time bubble reads the pointer, so hovering the bar recomposes the bubble alone |
 | Menu rows | `shell/ContextMenu.kt` | the highlight moves in the row's pointer handler (it came from a `LaunchedEffect` on the hover state, a recomposition and an effect later); a move over a row takes the highlight back after the keys moved it away |
 | List placement | `shell/Common.kt` (`itemPlacement`) | Library's grid and list, the rail and the Inbox lay out a sort, filter or view change at once on the desktop profile; the phone profile keeps `animateItem` |
 | Toasts | `shell/Toasts.kt` | the time left is an `Animatable` run down linearly (held while hovered) and read only in the hairline's draw: the countdown recomposes nothing (it was a `withFrameMillis` loop recomposing the toast every frame) |

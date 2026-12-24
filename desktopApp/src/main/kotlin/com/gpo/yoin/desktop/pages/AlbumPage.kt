@@ -95,7 +95,6 @@ import com.gpo.yoin.desktop.ported.component.ScoreCookie
 import com.gpo.yoin.desktop.ported.component.Sticky
 import com.gpo.yoin.desktop.ported.component.Ticket
 import com.gpo.yoin.desktop.ported.component.dotPaper
-import com.gpo.yoin.desktop.ported.component.formatTrackDuration
 import com.gpo.yoin.desktop.ported.component.ratingLabel
 import com.gpo.yoin.desktop.ported.component.scrapTilt
 import com.gpo.yoin.desktop.ported.component.scrapbookColors
@@ -157,6 +156,7 @@ import com.gpo.yoin.desktop.shell.ClickFire
 import com.gpo.yoin.desktop.shell.PageScrollbar
 import com.gpo.yoin.desktop.shell.desktopClickable
 import com.gpo.yoin.desktop.shell.itemPlacement
+import com.gpo.yoin.ui.component.formatTrackDurationMs
 
 @Composable
 fun AlbumPage(app: YoinApp, route: Route.Album) {
@@ -603,7 +603,7 @@ private fun TrackList(
                     }
                 }
                 Text(score?.let { ratingLabel(it) } ?: "", style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(40.dp))
-                Text(t.track.durationMs?.let { formatTrackDuration(it) } ?: "", style = MaterialTheme.typography.bodyMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(48.dp))
+                Text(t.track.durationMs?.let { formatTrackDurationMs(it, hours = true) } ?: "", style = MaterialTheme.typography.bodyMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(48.dp))
                 TrackHeartKey(heart) { app.toggleLike(t) }
             }
         }
@@ -773,7 +773,7 @@ private fun Scrapbook(
                     val plays = t.playCount
                     Ticket(
                         number = t.number, title = t.track.title,
-                        meta = listOfNotNull(t.track.durationMs?.let { formatTrackDuration(it) }, plays?.let { stringResource(Res.string.n_plays, it) }).joinToString("  "),
+                        meta = listOfNotNull(t.track.durationMs?.let { formatTrackDurationMs(it, hours = true) }, plays?.let { stringResource(Res.string.n_plays, it) }).joinToString("  "),
                         score = store.ratings[t.key], liked = liked(t), best = t.key == best,
                         playing = t.track.id == playingId,
                         tilt = ScrapbookTilt.tilt(seed, t.track.id, ScrapbookTilt.TICKET), colors = colors,
@@ -786,7 +786,7 @@ private fun Scrapbook(
                     val playingHere = playingId == t.track.id
                     if (shown.isNotEmpty()) {
                         NotesClipping(
-                            shown.map { n -> n.atMs?.let { formatTrackDuration(it) } to n.text },
+                            shown.map { n -> n.atMs?.let { formatTrackDurationMs(it, hours = true) } to n.text },
                             ScrapbookTilt.tilt(seed, t.track.id + "/notes", ScrapbookTilt.CARD), colors,
                             modifier = Modifier.padding(top = 6.dp, start = 24.dp, end = 24.dp).widthIn(max = 380.dp),
                             onLine = { li ->

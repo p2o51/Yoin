@@ -3,13 +3,10 @@
 component/AboutReceipt.kt
 component/AlbumAboutCard.kt
 component/BackdropArtwork.kt
-component/EdgeFade.kt
 component/FocusBackdrop.kt
 component/LyricsList.kt
 component/NoteMarkupText.kt
 component/RatingBar.kt
-component/ReleaseMarks.kt
 component/RepeatOffSlash.kt
 component/ScrapbookPieces.kt
-component/WaveProgressBar.kt
 theme/YoinShapesMotion.kt

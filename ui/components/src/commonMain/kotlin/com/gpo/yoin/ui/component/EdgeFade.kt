@@ -17,7 +17,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.LocalYoinMotionSpecs
 
 /**
  * Smoothstep-eased alpha stops for a fade mask. A plain two-stop linear
@@ -48,16 +48,20 @@ private fun easedMaskColors(edgeAlpha: Float): List<Color> {
  * Call this on the outermost Box that wraps the scroll container. Prefer
  * [verticalEdgeFadeOnScroll] when a scroll state is available — a static fade
  * keeps dimming the last line even when the list is scrolled to its end.
+ *
+ * [maxFraction] caps the [top] and [bottom] fades at that share of the
+ * container's height, as in [verticalEdgeFadeOnScroll].
  */
 fun Modifier.edgeFade(
     top: Dp = 0.dp,
     bottom: Dp = 0.dp,
     start: Dp = 0.dp,
     end: Dp = 0.dp,
+    maxFraction: Float = 1f,
 ): Modifier = composed {
     val density = LocalDensity.current
-    val topPx = with(density) { top.toPx() }
-    val bottomPx = with(density) { bottom.toPx() }
+    val fullTopPx = with(density) { top.toPx() }
+    val fullBottomPx = with(density) { bottom.toPx() }
     val startPx = with(density) { start.toPx() }
     val endPx = with(density) { end.toPx() }
     val edgeColors = remember { easedMaskColors(edgeAlpha = 0f) }
@@ -67,6 +71,9 @@ fun Modifier.edgeFade(
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
+            val cap = if (maxFraction < 1f) size.height * maxFraction else Float.POSITIVE_INFINITY
+            val topPx = minOf(fullTopPx, cap)
+            val bottomPx = minOf(fullBottomPx, cap)
             if (topPx > 0f) {
                 drawRect(
                     brush = Brush.verticalGradient(
@@ -138,12 +145,12 @@ fun Modifier.verticalEdgeFadeOnScroll(
     val bottomPx = with(density) { bottom.toPx() }
     val topFade by animateFloatAsState(
         targetValue = if (state.canScrollBackward) 1f else 0f,
-        animationSpec = YoinMotion.defaultEffectsSpec(),
+        animationSpec = LocalYoinMotionSpecs.current.effects(),
         label = "verticalEdgeFadeTop",
     )
     val bottomFade by animateFloatAsState(
         targetValue = if (state.canScrollForward) 1f else 0f,
-        animationSpec = YoinMotion.defaultEffectsSpec(),
+        animationSpec = LocalYoinMotionSpecs.current.effects(),
         label = "verticalEdgeFadeBottom",
     )
 

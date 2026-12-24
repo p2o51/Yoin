@@ -18,7 +18,6 @@ import com.gpo.yoin.desktop.data.InMemorySecretStore
 import com.gpo.yoin.desktop.data.LocalStore
 import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
 import com.gpo.yoin.desktop.player.FakeDesktopPlayer
-import com.gpo.yoin.desktop.ported.component.WaveProgressBar
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
 import kotlin.test.Test
@@ -53,7 +52,7 @@ class DesktopFeel3UiTest {
         setContent {
             YoinDesktopTheme(SEED, ThemeMode.LIGHT) {
                 Box(Modifier.fillMaxSize()) {
-                    WaveProgressBar(0.1f, 200_000, { seeks += it }, Modifier.width(400.dp).testTag("wave"), isPlaying = false)
+                    SeekBar(0.1f, 200_000, { seeks += it }, Modifier.width(400.dp).testTag("wave"), isPlaying = false)
                 }
             }
         }

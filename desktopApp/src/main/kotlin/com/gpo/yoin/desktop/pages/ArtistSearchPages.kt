@@ -65,7 +65,6 @@ import com.gpo.yoin.desktop.data.SearchHits
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.component.BackdropArtwork
-import com.gpo.yoin.desktop.ported.component.formatTrackDuration
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinShapeTokens
@@ -112,6 +111,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.gpo.yoin.desktop.app.latencyMark
+import com.gpo.yoin.ui.component.formatTrackDurationMs
 import org.jetbrains.compose.resources.stringResource
 
 object ArtistTags {
@@ -341,7 +341,7 @@ fun SongRows(app: YoinApp, songs: List<TrackItem>, query: String? = null) {
                     }
                     Text(listOfNotNull(t.track.artist, t.track.album).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                t.track.durationMs?.let { Text(formatTrackDuration(it), style = MaterialTheme.typography.labelMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                t.track.durationMs?.let { Text(formatTrackDurationMs(it, hours = true), style = MaterialTheme.typography.labelMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
     }

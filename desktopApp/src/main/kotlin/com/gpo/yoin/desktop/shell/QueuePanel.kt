@@ -1,7 +1,6 @@
 package com.gpo.yoin.desktop.shell
 
 import androidx.compose.ui.layout.onSizeChanged
-import com.gpo.yoin.desktop.ported.component.edgeFade
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -65,7 +64,6 @@ import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.player.DesktopPlaybackState
 import com.gpo.yoin.desktop.player.DesktopTrack
-import com.gpo.yoin.desktop.ported.component.formatTrackDuration
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.ui.theme.withTabularFigures
@@ -81,6 +79,8 @@ import com.gpo.yoin.desktop.res.queue_queued
 import com.gpo.yoin.desktop.res.queue_remove
 import com.gpo.yoin.desktop.res.queue_title
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.edgeFade
+import com.gpo.yoin.ui.component.formatTrackDurationMs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -203,7 +203,7 @@ fun QueueCard(app: YoinApp) {
             var listHeight by remember { androidx.compose.runtime.mutableIntStateOf(0) }
             Box(Modifier.weight(1f, fill = false)) {
             LazyColumn(
-                Modifier.edgeFade(0.dp, 20.dp).onSizeChanged { listHeight = it.height },
+                Modifier.edgeFade(0.dp, 20.dp, maxFraction = 0.5f).onSizeChanged { listHeight = it.height },
                 state = listState, contentPadding = PaddingValues(bottom = 14.dp),
             ) {
                 sections.now?.let { now ->
@@ -422,7 +422,7 @@ private fun QueueTrackRow(
         } else {
             t.durationMs?.let {
                 Text(
-                    formatTrackDuration(it), style = MaterialTheme.typography.labelMedium.withTabularFigures(),
+                    formatTrackDurationMs(it, hours = true), style = MaterialTheme.typography.labelMedium.withTabularFigures(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 6.dp),
                 )
             }

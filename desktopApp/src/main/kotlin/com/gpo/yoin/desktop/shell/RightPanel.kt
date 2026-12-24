@@ -80,7 +80,6 @@ import com.gpo.yoin.desktop.data.TrackLyrics
 import com.gpo.yoin.desktop.ported.component.AboutReceipt
 import com.gpo.yoin.desktop.ported.component.LyricsList
 import com.gpo.yoin.desktop.ported.component.ReceiptRow
-import com.gpo.yoin.desktop.ported.component.formatTrackDuration
 import com.gpo.yoin.desktop.ported.component.ratingLabel
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinShapeTokens
@@ -118,6 +117,7 @@ import com.gpo.yoin.desktop.res.panel_lyrics
 import com.gpo.yoin.desktop.res.panel_note
 import com.gpo.yoin.shared.data.model.LyricCreditRole
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.formatTrackDurationMs
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -401,11 +401,11 @@ private fun NoteComposerRow(app: YoinApp, item: TrackItem) {
                 Modifier.padding(vertical = 6.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
-                Text(formatTrackDuration(at), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold))
+                Text(formatTrackDurationMs(at, hours = true), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold))
             }
             Box(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
                 if (field.text.isEmpty()) {
-                    Text(stringResource(Res.string.note_placeholder, formatTrackDuration(at)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.note_placeholder, formatTrackDurationMs(at, hours = true)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 NoteField(
                     field,
@@ -464,7 +464,7 @@ private fun NoteLine(app: YoinApp, ref: NoteRef, n: Note, labels: NoteMenuLabels
             .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
     ) {
         Text(
-            n.atMs?.let { formatTrackDuration(it) } ?: "—",
+            n.atMs?.let { formatTrackDurationMs(it, hours = true) } ?: "—",
             style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold),
             color = ink.copy(alpha = 0.7f),
             modifier = Modifier.width(48.dp),

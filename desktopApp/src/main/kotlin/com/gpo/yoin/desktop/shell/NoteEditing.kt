@@ -56,7 +56,6 @@ import com.gpo.yoin.desktop.notes.NoteField
 import com.gpo.yoin.desktop.notes.NoteFieldState
 import com.gpo.yoin.desktop.notes.NoteFormatBar
 import com.gpo.yoin.desktop.ported.component.NoteInk
-import com.gpo.yoin.desktop.ported.component.formatTrackDuration
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
@@ -69,6 +68,7 @@ import com.gpo.yoin.desktop.res.note_edit
 import com.gpo.yoin.desktop.res.note_hint
 import com.gpo.yoin.desktop.res.note_hint_at
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.formatTrackDurationMs
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
@@ -118,7 +118,7 @@ fun NoteEditCard(
     val field = remember { NoteFieldState(initial) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    val at = positionMs?.let { formatTrackDuration(it) }
+    val at = positionMs?.let { formatTrackDurationMs(it, hours = true) }
     Column(
         modifier.fillMaxWidth().testTag(NoteEditTags.CARD).clip(RoundedCornerShape(16.dp)).background(colors.paper)
             .padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
@@ -197,7 +197,7 @@ private fun AlignToNow(nowMs: () -> Long, colors: NoteEditColors, onClick: (Long
         ) {
             Icon(YoinSymbols.History, stringResource(Res.string.note_align), Modifier.size(16.dp), tint = colors.onPaper)
             Spacer(Modifier.width(6.dp))
-            Text(formatTrackDuration(seconds * 1_000L), style = MaterialTheme.typography.labelLarge.withTabularFigures(), color = colors.onPaper, maxLines = 1)
+            Text(formatTrackDurationMs(seconds * 1_000L, hours = true), style = MaterialTheme.typography.labelLarge.withTabularFigures(), color = colors.onPaper, maxLines = 1)
         }
     }
 }
@@ -238,7 +238,7 @@ fun noteMenuLabels(): NoteMenuLabels {
  */
 fun noteMenu(app: YoinApp, l: NoteMenuLabels, at: Offset, ref: NoteRef, note: Note, playingHere: Boolean, place: NotePlace = NotePlace.PANEL): MenuSpec {
     val align = if (!ref.album && playingHere) {
-        MenuAction(YoinSymbols.History, l.alignTo(formatTrackDuration(app.positionNow() / 1_000L * 1_000L))) { app.alignNoteToNow(ref) }
+        MenuAction(YoinSymbols.History, l.alignTo(formatTrackDurationMs(app.positionNow() / 1_000L * 1_000L, hours = true))) { app.alignNoteToNow(ref) }
     } else {
         null
     }
