@@ -45,9 +45,10 @@ const LEAST_LEAD_MS = 350;
 const MOST_LEAD_MS = 2000;
 /**
  * From being told to play until it is where it was sent: likewise a guess, then what it was. Differs by output; below 0
- * it names a place further on (a Mate 70 Air's speaker: -190). From here a slide reaches that, and what is above 0 too.
+ * it names a place further on. The guess is a Mate 70 Air's speaker (-171 to -217 in 80 starts); where it is wrong,
+ * the first time takes a second more.
  */
-const START_MS = -100;
+const START_MS = -190;
 const MOST_START_MS = 600;
 /** Told to play, it does within this. */
 const START_TIMEOUT_MS = 2000;
