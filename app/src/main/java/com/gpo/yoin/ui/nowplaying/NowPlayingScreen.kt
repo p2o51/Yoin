@@ -5199,6 +5199,7 @@ internal fun StageTopBar(
                 Box(
                     modifier = Modifier
                         .size(StageBackArrowTarget)
+                        .demoTarget("npBack")
                         .indication(backInteraction, ripple(bounded = false, radius = StageBackArrowRipple)),
                     contentAlignment = Alignment.Center,
                 ) {

@@ -47,6 +47,7 @@ import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
+import com.gpo.yoin.ui.tips.demoTarget
 import kotlin.math.roundToInt
 
 
@@ -123,6 +124,7 @@ internal fun LyricsActionBar(
                     SingLyricsCapsuleKey(
                         sing = sing,
                         iconSize = iconSize,
+                        modifier = Modifier.demoTarget("singKey"),
                         maxExpandedWidth = if (bounded) fit.capsuleMax else Dp.Unspecified,
                         onCapsuleExpandedChange = { singCapsuleExpanded = it },
                     )
