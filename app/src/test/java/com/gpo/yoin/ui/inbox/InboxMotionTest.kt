@@ -6,13 +6,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.experience.LocalMotionProfile
@@ -116,6 +119,26 @@ class InboxMotionTest {
         assertTrue("the results stay: $full $waiting", waiting.all { it == full })
         search = InboxMotionScenes.replace(loading = false, results = 0)
         assertOneSmoothWay(full, frames { title.top() })
+    }
+
+    @Test
+    fun a_quick_answer_to_another_query_starts_at_its_top() {
+        search = InboxMotionScenes.replace(loading = false, results = 40)
+        replaceSheet()
+        val list = rule.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(20)
+        frames(count = 5) { 0f }
+        rule.onNodeWithText("Lantern 0").assertDoesNotExist()
+        // The same songs still, in a new list: an answer that changes nothing leaves the list where it is.
+        search = InboxMotionScenes.replace(loading = false, results = 40)
+        frames(count = 5) { 0f }
+        rule.onNodeWithText("Lantern 0").assertDoesNotExist()
+        search = search.copy(loading = true)
+        frames(count = 5) { 0f }
+        rule.onNodeWithText("Lantern 0").assertDoesNotExist()
+        search = InboxMotionScenes.replace(loading = false, results = 30)
+        frames(count = 5) { 0f }
+        rule.onNodeWithText("Lantern 0").assertIsDisplayed()
     }
 
     @Test

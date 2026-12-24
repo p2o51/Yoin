@@ -72,6 +72,7 @@ import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.leaving
+import com.gpo.yoin.ui.component.rememberListStateFor
 import com.gpo.yoin.ui.component.withoutShortWaits
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 
@@ -357,7 +358,10 @@ private fun BlendPickerPhaseBody(
             doodle = EmptyDoodle.NoResults,
         )
 
-        BlendPickerPhase.Playlists -> LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
+        BlendPickerPhase.Playlists -> LazyColumn(
+            state = rememberListStateFor(state.selectedProfileId, state.playlists, state.query),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+        ) {
             items(items = state.filteredPlaylists, key = { it.playlist.id.toString() }) { item ->
                 val key = playlistPickerKey(state.selectedProfileId.orEmpty(), item.playlist.id)
                 val adding = key in state.addingKeys
@@ -377,7 +381,10 @@ private fun BlendPickerPhaseBody(
             }
         }
 
-        BlendPickerPhase.Songs -> LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
+        BlendPickerPhase.Songs -> LazyColumn(
+            state = rememberListStateFor(state.selectedProfileId, state.songs),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+        ) {
             items(items = state.songs, key = { it.track.id.toString() }) { item ->
                 val key = trackPickerKey(state.selectedProfileId.orEmpty(), item.track.id)
                 val adding = key in state.addingKeys

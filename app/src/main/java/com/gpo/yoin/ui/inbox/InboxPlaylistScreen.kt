@@ -87,6 +87,7 @@ import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.moving
 import com.gpo.yoin.ui.component.pressSqueeze
+import com.gpo.yoin.ui.component.rememberListStateFor
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
@@ -624,6 +625,7 @@ internal fun InboxPlaylistReplaceSheet(
                     }
 
                     is ReplaceBody.Found -> LazyColumn(
+                        state = rememberListStateFor(body.tracks),
                         modifier = gone.fillMaxWidth().height(320.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {

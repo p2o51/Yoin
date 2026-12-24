@@ -1,10 +1,12 @@
 package com.gpo.yoin.ui.component
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 
@@ -37,3 +39,11 @@ private class LastShown<T>(var value: T, var waiting: Boolean)
 
 /** An answer from the device is there by then; a wait that goes on is still told soon enough. */
 internal const val SHORT_WAIT_MS = 140L
+
+/**
+ * The scroll of a list whose rows are [answer], or come from it: another answer in its place starts at the top, where its
+ * best matches are. With [withoutShortWaits] the list itself stays, and would keep the old rows' place.
+ */
+@Composable
+internal fun rememberListStateFor(vararg answer: Any?): LazyListState =
+    rememberSaveable(inputs = answer, saver = LazyListState.Saver) { LazyListState() }
