@@ -11,11 +11,12 @@ import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -30,8 +31,12 @@ class BlendListViewModel(
     val coverResolver: BlendCoverResolver,
 ) : ViewModel() {
 
-    val uiState: StateFlow<BlendListUiState> = blendRepository.observeBlends()
-        .map<List<BlendSummary>, BlendListUiState> { BlendListUiState.Ready(it) }
+    /** The list as it was when a new Blend was asked for, until its page has slid in: Library doesn't re-sort as it goes. */
+    private val heldForPage = MutableStateFlow<List<BlendSummary>?>(null)
+
+    val uiState: StateFlow<BlendListUiState> = combine(blendRepository.observeBlends(), heldForPage) { now, held ->
+        BlendListUiState.Ready(held ?: now) as BlendListUiState
+    }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -45,11 +50,14 @@ class BlendListViewModel(
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
+            if (onCreated != null) heldForPage.value = (uiState.value as? BlendListUiState.Ready)?.blends
             runSuspendCatching { blendRepository.createBlend(trimmed) }
+                .onFailure { heldForPage.value = null }
                 .onSuccess { entity ->
                     onCreated?.invoke(entity.id)
                     // The new Blend slides over this page: said at once, the message only flickered at its edge.
                     if (onCreated != null) delay(PageInMs)
+                    heldForPage.value = null
                     _messages.tryEmit(UiText.Res(R.string.blend_msg_created, listOf(entity.title)))
                 }
         }

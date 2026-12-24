@@ -91,6 +91,17 @@ internal interface SheetLeaving {
     fun detach(sheet: SheetState)
 }
 
+/** For a sheet that closes itself: said here, [YoinModalBottomSheet] sends the keyboard down with it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Stable
+internal class SelfLeaving : SheetLeaving {
+    override var leaving by mutableStateOf(false)
+
+    override fun attach(sheet: SheetState) = Unit
+
+    override fun detach(sheet: SheetState) = Unit
+}
+
 /** The nearest [SheetPresence]; a sheet's own content starts over with null, so a sheet on a sheet is its own. */
 internal val LocalSheetPresence = staticCompositionLocalOf<SheetLeaving?> { null }
 
