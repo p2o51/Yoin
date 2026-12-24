@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -27,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -54,6 +57,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -368,11 +373,19 @@ private fun SwipePill(
         animationSpec = YoinMotion.effectsSpring(),
         label = "swipePillContent",
     )
+    val pulled = if (toStart) -swipe.offset.value else swipe.offset.value
+    val widthDp = with(density) { (pulled - 8.dp.toPx()).coerceAtLeast(0f).toDp() }
+    // How far the label is in: the icon glides aside for it instead of jumping as it appears.
+    val labelled = armed && widthDp > LabelMinPill
+    val said = animateFloatAsState(
+        targetValue = if (labelled) 1f else 0f,
+        animationSpec = YoinMotion.effectsSpring(),
+        label = "swipePillLabel",
+    )
+    val saying by remember { derivedStateOf { said.value > 0f } }
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     Box(modifier, contentAlignment = if (toStart) Alignment.CenterEnd else Alignment.CenterStart) {
-        val pulled = if (toStart) -swipe.offset.value else swipe.offset.value
         if (pulled <= 0.5f) return@Box
-        val gap = with(density) { 8.dp.toPx() }
-        val widthDp = with(density) { (pulled - gap).coerceAtLeast(0f).toDp() }
         Box(
             modifier = Modifier
                 .padding(vertical = 6.dp)
@@ -416,20 +429,40 @@ private fun SwipePill(
                         },
                     )
                 }
-                val labelAlpha = if (armed) ((widthDp - 150.dp) / 60.dp).coerceIn(0f, 1f) else 0f
-                if (labelAlpha > 0f) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (committed) action.doneLabel else action.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = content.copy(alpha = content.alpha * labelAlpha),
-                        maxLines = 1,
-                    )
+                if (labelled || saying) {
+                    val room = ((widthDp - LabelMinPill) / 60.dp).coerceIn(0f, 1f)
+                    Row(
+                        modifier = Modifier
+                            // Seen once most of its place is there, so it never runs past the pill.
+                            .graphicsLayer {
+                                alpha = room * ((said.value - LabelUnseen) / (1f - LabelUnseen)).coerceIn(0f, 1f)
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
+                            }
+                            .layout { measurable, constraints ->
+                                val label = measurable.measure(constraints)
+                                val share = if (reduced) (if (labelled) 1f else 0f) else said.value.coerceIn(0f, 1f)
+                                layout((label.width * share).roundToInt(), label.height) { label.placeRelative(0, 0) }
+                            },
+                    ) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (committed) action.doneLabel else action.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = content,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+/** The label shows only in a pill wider than this. */
+private val LabelMinPill = 150.dp
+
+/** How far the label's place opens before its words begin to show. */
+private const val LabelUnseen = 0.35f
 
 @Preview(showBackground = true, widthDp = 412)
 @Composable
