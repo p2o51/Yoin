@@ -413,7 +413,18 @@ internal fun DeviceRow(
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                device.statusText?.let { status ->
+                AnimatedContent(
+                    targetState = device.statusText,
+                    transitionSpec = {
+                        when {
+                            // A line that goes takes its height with it at once: the list glides to that one time.
+                            reduced || targetState == null -> YoinMotion.fillInPlace(reduced = true)
+                            initialState == null -> YoinMotion.fillInPlace(reduced = false)
+                            else -> YoinMotion.outThenIn(YoinMotion.FILL_IN_PLACE_MS)
+                        }
+                    },
+                    label = "deviceStatus",
+                ) { status ->
                     if (status == DeviceStatusDlnaProtocols) {
                         // The two protocols a renderer speaks, set apart by space, not a dot.
                         MetaLine(
@@ -421,7 +432,7 @@ internal fun DeviceRow(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    } else {
+                    } else if (status != null) {
                         Text(
                             text = status,
                             style = MaterialTheme.typography.bodySmall,

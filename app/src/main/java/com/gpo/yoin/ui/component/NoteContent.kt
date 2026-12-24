@@ -55,8 +55,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
@@ -783,7 +781,7 @@ fun NoteWriteBar(
     val leavingKeys = if (open) {
         Modifier
     } else {
-        Modifier.clearAndSetSemantics { testTag = NoteWriteBarKeysLeavingTag }.outOfReach()
+        Modifier.clearAndSetSemantics { testTag = NoteWriteBarKeysLeavingTag }.takesNoTaps()
     }
     val footerSlot: @Composable () -> Unit = {
         if ((open || keysShow) && inline) {
@@ -923,13 +921,6 @@ private const val NoteHintAlpha = 0.55f
 
 /** The footer on its way out (tests find it by this tag). */
 internal const val NoteWriteBarKeysLeavingTag = "noteWriteBarKeysLeaving"
-
-/** Takes every touch before anything inside sees it, and does nothing with it. */
-private fun Modifier.outOfReach(): Modifier = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-    }
-}
 
 /**
  * The write bar's first column: the live playhead at rest (what writing would

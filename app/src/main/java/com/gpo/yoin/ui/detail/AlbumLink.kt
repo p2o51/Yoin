@@ -66,6 +66,7 @@ import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.YoinSearchField
 import com.gpo.yoin.ui.component.dashedOutline
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.hideFully
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.notes.LocalNoteMentions
@@ -328,11 +329,11 @@ internal fun AlbumLinkPickerSheet(
     val pickThenLeave: (String) -> Unit = { albumId ->
         if (!leaving) {
             leaving = true
-            scope.launch { sheetState.hide() }.invokeOnCompletion { onPick(albumId) }
+            scope.launch { sheetState.hideFully() }.invokeOnCompletion { onPick(albumId) }
         }
     }
     YoinModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!leaving) onDismiss() },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         contentWindowInsets = {

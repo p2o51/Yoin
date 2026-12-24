@@ -17,6 +17,10 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -131,10 +135,13 @@ class FoldPresenceTest {
         column()
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
+        val one = rule.onNodeWithText("one").getUnclippedBoundsInRoot()
         rows = listOf("two", "three")
         rule.waitForIdle() // the clock stands still: this only hands the change over
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
-        rule.onNodeWithText("one").performClick()
+        // A screen reader doesn't find it any more; a finger where it still shows does nothing.
+        rule.onAllNodesWithText("one").assertCountEquals(0)
+        rule.onRoot().performTouchInput { click(Offset(one.left.toPx() + 20f, one.top.toPx() + 10f)) }
         repeat(3) { rule.mainClock.advanceTimeByFrame() }
         assertEquals(0, taps)
     }

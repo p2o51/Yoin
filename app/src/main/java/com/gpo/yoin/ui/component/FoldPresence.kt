@@ -53,8 +53,6 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Measurable
@@ -315,7 +313,7 @@ private fun ContentDrawScope.drawSpot(edge: Float, hidden: Float, feather: Float
 }
 
 /**
- * Folds and fades by [presence]. A leaving piece takes no taps. [bare]: it only makes or gives up its room, what is
+ * Folds and fades by [presence]. A leaving piece takes no taps and a screen reader skips it. [bare]: it only makes or gives up its room, what is
  * in it comes and goes by itself.
  */
 internal fun Modifier.foldPresence(presence: FoldPresence, bare: Boolean = false): Modifier = this
@@ -356,15 +354,7 @@ private fun Modifier.foldLayer(presence: FoldPresence, bare: Boolean, shade: (Fl
         }
     }
     .onFocusChanged { presence.focused = it.hasFocus }
-    .then(
-        if (presence.leaving) TakesNoTaps else Modifier,
-    )
-
-private val TakesNoTaps = Modifier.pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-    }
-}
+    .leaving(presence.leaving)
 
 /**
  * The share of a gap a piece brings with it, under a stack already holding [above] pieces' worth: none for the
@@ -672,7 +662,7 @@ internal fun <T> FoldColumn(
                             .foldRowCut(row)
                             .padding(FoldBleed)
                             .onFocusChanged { row.focused = it.hasFocus }
-                            .then(if (item.leaving) TakesNoTaps else Modifier),
+                            .leaving(item.leaving),
                     ) { content(item.value, item.leaving) }
                 }
             }

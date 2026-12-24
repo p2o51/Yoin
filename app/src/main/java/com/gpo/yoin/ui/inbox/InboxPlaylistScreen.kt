@@ -67,7 +67,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -563,7 +562,6 @@ internal fun InboxPlaylistReplaceSheet(
 ) {
     val sheet = rememberModalBottomSheetState()
     YoinModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        val focus = LocalFocusManager.current
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -636,8 +634,6 @@ internal fun InboxPlaylistReplaceSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        // The keyboard goes with the tap, not once the sheet is down.
-                                        focus.clearFocus()
                                         onPick(track)
                                     }
                                     .handPointer(),

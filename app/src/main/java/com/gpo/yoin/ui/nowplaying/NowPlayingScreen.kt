@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkStage
 import com.gpo.yoin.ui.nowplaying.focusink.FocusSoloAboutHeight
 import com.gpo.yoin.ui.nowplaying.focusink.FocusSpineMinWindow
@@ -117,6 +118,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -265,6 +267,7 @@ import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinMotionSpeed
 import com.gpo.yoin.ui.theme.YoinTheme
+import com.gpo.yoin.ui.theme.withPacedFrames
 import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.ui.tips.LocalDemoTargets
 import com.gpo.yoin.ui.tips.demoTarget
@@ -664,6 +667,8 @@ fun NowPlayingScreen(
             hasAudioSpectrum,
     )
 
+    val pendingHandOver = remember { PendingHandOver() }
+
     ProvideYoinMotionRole(role = YoinMotionRole.Expressive) {
       CompositionLocalProvider(
         LocalNowPlayingTransportSignal provides transportSignal,
@@ -700,7 +705,7 @@ fun NowPlayingScreen(
                     // the dots burst as the stage's band opens (round 7c: they spent their burst unseen)
                     bandBirthAt = { if (focusInkHost.drivesFocus) 0.5f else 0.02f },
                     focusPoolOpaque = {
-                        focusInkHost.poolActive && focusInkHost.stageProgress >= 0.995f && focusInkHost.dismissProgress() <= 0f &&
+                        focusInkHost.poolActive && pendingHandOver.playerAlpha >= 1f && focusInkHost.stageProgress >= 0.995f && focusInkHost.dismissProgress() <= 0f &&
                             // (a back preview shows the room round the card)
                             focusBackPreview.progress.value <= 0f
                     },
@@ -729,6 +734,11 @@ fun NowPlayingScreen(
                 ),
         ) {
           Box(Modifier.fillMaxSize().backPreviewTransform(focusBackPreview, corner = { ScreenCorners.radius })) {
+            pendingHandOver.Drive(
+                uiState = uiState,
+                // Still rising (or already going down): the player's cover is on its own way over the page then.
+                atOnce = animatedVisibilityScope?.transition?.let { it.currentState != it.targetState } == true,
+            )
             if (uiState is NowPlayingUiState.Playing) {
               // The stage shrinks in place with the rest on a predictive-back preview.
               Box(
@@ -736,7 +746,7 @@ fun NowPlayingScreen(
                       .fillMaxSize()
                       .backPreviewTransform(backPreview)
                       // YOI-47: pulled down, Focus fades with the pull (the app's own cover flies on)
-                      .graphicsLayer { alpha = 1f - focusDismissFade(dismissFraction()) }
+                      .graphicsLayer { alpha = (1f - focusDismissFade(dismissFraction())) * pendingHandOver.playerAlpha }
                       .then(if (focusInkHost.eligible) Modifier.testTag(FocusInkStageTag) else Modifier),
               ) {
                 key(focusInkHost) {
@@ -785,18 +795,12 @@ fun NowPlayingScreen(
             }
             when (uiState) {
                 is NowPlayingUiState.Idle -> IdleContent()
-                is NowPlayingUiState.Launching -> LaunchingContent(
-                    state = uiState,
-                    onDismiss = onDismiss,
-                    dismissFraction = dismissFraction,
-                )
-                is NowPlayingUiState.ConnectError -> ConnectErrorContent(
-                    state = uiState,
-                    onDismiss = onDismiss,
-                    onOpenSpotify = onOpenSpotify,
-                    dismissFraction = dismissFraction,
-                )
-                is NowPlayingUiState.Playing -> PlayingContent(
+                // Drawn below, over the player that takes their place.
+                is NowPlayingUiState.Launching, is NowPlayingUiState.ConnectError -> Unit
+                is NowPlayingUiState.Playing -> Box(
+                    Modifier.fillMaxSize().graphicsLayer { alpha = pendingHandOver.playerAlpha },
+                ) {
+                  PlayingContent(
                     state = uiState,
                     positionMs = positionMs,
                     bufferedMs = bufferedMs,
@@ -860,8 +864,16 @@ fun NowPlayingScreen(
                     enlarged = enlarged,
                     shelf = shelf,
                     onClaimLyricIdleHint = onClaimLyricIdleHint,
-                )
+                  )
+                }
             }
+            PendingPages(
+                handOver = pendingHandOver,
+                uiState = uiState,
+                onDismiss = onDismiss,
+                onOpenSpotify = onOpenSpotify,
+                dismissFraction = dismissFraction,
+            )
           }
         }
       }
@@ -890,6 +902,84 @@ private fun IdleContent(modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/**
+ * The page a song starts from (still connecting, or that failed) giving way to the player. Both are see-through and
+ * both show the cover, so the page goes first and then the player comes: [turn] runs from -1 (the page) to 1 (the
+ * player). A player opened on a song that plays is simply there.
+ */
+@Stable
+internal class PendingHandOver {
+    private val turn = Animatable(1f)
+
+    /** The last page shown, kept for its way out. */
+    var page: NowPlayingUiState? = null
+
+    val playerAlpha: Float get() = turn.value.coerceIn(0f, 1f)
+    val pageAlpha: Float get() = (-turn.value).coerceIn(0f, 1f)
+
+    @Composable
+    fun Drive(uiState: NowPlayingUiState, atOnce: Boolean) {
+        val cut by rememberUpdatedState(atOnce)
+        val pending = uiState.isPending
+        LaunchedEffect(pending, uiState is NowPlayingUiState.Playing) {
+            when {
+                pending -> turn.snapTo(-1f)
+                uiState !is NowPlayingUiState.Playing || cut -> turn.snapTo(1f)
+                // Paced: the player is composed for the first time on these very frames.
+                else -> withPacedFrames { turn.animateTo(1f, YoinMotion.handOverSpec(PendingHandOverMs)) }
+            }
+        }
+    }
+}
+
+private const val PendingHandOverMs = 180
+
+private val NowPlayingUiState.isPending: Boolean
+    get() = this is NowPlayingUiState.Launching || this is NowPlayingUiState.ConnectError
+
+/** The connecting page and the one that says it failed, one after the other; [handOver] takes them out. */
+@Composable
+private fun PendingPages(
+    handOver: PendingHandOver,
+    uiState: NowPlayingUiState,
+    onDismiss: () -> Unit,
+    onOpenSpotify: () -> Unit,
+    dismissFraction: () -> Float,
+) {
+    val pending = uiState.isPending
+    if (pending) handOver.page = uiState
+    val leaves by remember(handOver) { derivedStateOf { handOver.pageAlpha > 0f } }
+    val page = handOver.page
+    if (page == null || !(pending || (leaves && uiState is NowPlayingUiState.Playing))) return
+    AnimatedContent(
+        targetState = page,
+        contentKey = { it::class },
+        transitionSpec = { YoinMotion.stateSwap(heightAtOnce = true, clip = false) },
+        label = "pendingPage",
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = if (pending) 1f else handOver.pageAlpha }
+            .leaving(!pending),
+    ) { shown ->
+        Box(Modifier.fillMaxSize().leaving(transition.targetState == EnterExitState.PostExit)) {
+            when (shown) {
+                is NowPlayingUiState.Launching -> LaunchingContent(
+                    state = shown,
+                    onDismiss = onDismiss,
+                    dismissFraction = dismissFraction,
+                )
+                is NowPlayingUiState.ConnectError -> ConnectErrorContent(
+                    state = shown,
+                    onDismiss = onDismiss,
+                    onOpenSpotify = onOpenSpotify,
+                    dismissFraction = dismissFraction,
+                )
+                else -> Unit
+            }
         }
     }
 }

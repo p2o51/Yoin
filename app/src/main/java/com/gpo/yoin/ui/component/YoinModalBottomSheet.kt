@@ -30,8 +30,6 @@ import com.gpo.yoin.ui.notes.editor.windowTapSource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -115,7 +113,14 @@ fun YoinModalBottomSheet(
                 LaunchedEffect(typing) { if (typing) keyboard?.hide() }
                 CompositionLocalProvider(LocalSheetIme provides heldFrom(leaving, WindowInsets.ime)) {
                     withAppMotion {
-                        Column(modifier = Modifier.fillMaxWidth().windowTapSource(sheetTaps).ignoreTouches(leaving), content = content)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowTapSource(sheetTaps)
+                                // A row tapped twice would run twice.
+                                .then(if (leaving) Modifier.takesNoTaps() else Modifier),
+                            content = content,
+                        )
                     }
                 }
             }
@@ -174,17 +179,6 @@ private fun heldFrom(leaving: Boolean, insets: WindowInsets): WindowInsets {
                 right = insets.getRight(density, direction),
                 bottom = insets.getBottom(density),
             )
-        }
-    }
-}
-
-/** While [ignored], nothing under the finger hears it: a row tapped twice would run twice. */
-private fun Modifier.ignoreTouches(ignored: Boolean): Modifier = if (!ignored) {
-    this
-} else {
-    pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
         }
     }
 }

@@ -211,7 +211,7 @@ class AlbumScrapbookMotionTest {
         val from = ticket(1).top.value
         card = null
         val tops = frames(4) { ticket(1).top.value }
-        rule.onNodeWithTag(AlbumAboutCardTag).assertExists("still there while it folds")
+        rule.onNodeWithTag(AlbumAboutCardTag, useUnmergedTree = true).assertExists("still there while it folds")
         assertTrue("what is below follows: $from $tops", tops.last() < from)
         // Asked for again half-way, it opens from where it is, on the same card.
         card = ScrapPiece.AlbumAbout(text = null, pending = true, tilt = 0f)

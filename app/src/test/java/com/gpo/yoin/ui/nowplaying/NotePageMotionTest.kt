@@ -76,17 +76,18 @@ class NotePageMotionTest {
 
         writing = true
         repeat(2) { rule.mainClock.advanceTimeByFrame() }
-        // Both there: one fades as the other comes.
-        rule.onNodeWithText(EMPTY).assertExists()
+        // Both there: one fades as the other comes, and only the one that stays is read out.
+        rule.onNodeWithText(EMPTY).assertDoesNotExist()
+        rule.onNodeWithText(EMPTY, useUnmergedTree = true).assertExists()
         rule.onNodeWithText(WRITING).assertExists()
 
         // Turned round half-way, and back once more.
         writing = false
         repeat(2) { rule.mainClock.advanceTimeByFrame() }
-        rule.onNodeWithText(WRITING).assertExists()
+        rule.onNodeWithText(WRITING, useUnmergedTree = true).assertExists()
         writing = true
         rule.mainClock.advanceTimeBy(1_000L)
-        rule.onNodeWithText(EMPTY).assertDoesNotExist()
+        rule.onNodeWithText(EMPTY, useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText(WRITING).assertExists()
     }
 
