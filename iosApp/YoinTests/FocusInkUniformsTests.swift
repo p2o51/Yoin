@@ -146,4 +146,85 @@ final class FocusInkUniformsTests: XCTestCase {
         XCTAssertEqual(0, u.pool.uAdv.x)
         XCTAssertEqual(0, u.impulses[b: 0].x)
     }
+
+    func test_should_endTheInkInPoolPixels_when_aLayoutNamesItsEnd() {
+        var i = input()
+        var u = FocusInkUniformSet()
+        focusInkUniforms(i, into: &u)
+        XCTAssertGreaterThan(u.pool.uBleedEnd.x, 412 * 0.35, "a phone's ink has no end on screen")
+        i.layout = FocusInkLayout.wide(724, 1280, 800)
+        i.layout!.inkEnd = 732
+        focusInkUniforms(i, into: &u)
+        XCTAssertEqual(732 * 0.35, u.pool.uBleedEnd.x, accuracy: 1e-3)
+    }
+
+    func test_should_startTheSpillAtTheCutEdge_when_theCoverIsCutShort() {
+        var i = input()
+        i.layout = FocusInkLayout.wide(724, 1280, 800)
+        i.cover = [0, 0, 600, 600]
+        var whole = FocusInkUniformSet(), short = FocusInkUniformSet()
+        focusInkUniforms(i, into: &whole)
+        i.coverCut = FocusCoverCut(k: 0.9, f: 0.5, bottom: 0.11)
+        focusInkUniforms(i, into: &short)
+        XCTAssertEqual(whole.pool.uBleed.z - 60 * 0.35, short.pool.uBleed.z, accuracy: 0.05)
+        XCTAssertEqual(SIMD2<Float>(0.9, 0.5), SIMD2(short.comp.uSubj.x, short.comp.uSubj.y))
+        XCTAssertEqual(0.11, short.comp.uFB.x, accuracy: 1e-6)
+        XCTAssertEqual(SIMD2<Float>(1, 1), SIMD2(whole.comp.uSubj.x, whole.comp.uSubj.y))
+    }
+
+    func test_should_sampleInsideTheBars_when_aCoverHasThem() {
+        var i = input()
+        var u = FocusInkUniformSet()
+        focusInkUniforms(i, into: &u)
+        XCTAssertEqual(SIMD4<Float>(0, 0, 1, 1), u.comp.uCovMapA)
+        XCTAssertEqual(SIMD4<Float>(0, 0, 1, 1), u.comp.uCovClipB)
+        i.coverMapB = [0, 0.125, 1, 0.75, 0, 0.13, 1, 0.87]
+        focusInkUniforms(i, into: &u)
+        XCTAssertEqual(SIMD4<Float>(0, 0.125, 1, 0.75), u.comp.uCovMapB)
+        XCTAssertEqual(SIMD4<Float>(0, 0.13, 1, 0.87), u.comp.uCovClipB)
+    }
+
+    func test_should_groundTheTypeInScreenPixels_when_itStandsOnTheInk() throws {
+        var i = input()
+        var u = FocusInkUniformSet()
+        focusInkUniforms(i, into: &u)
+        XCTAssertEqual(0, u.comp.uTextK.x)
+        XCTAssertEqual(0, u.comp.uTextBK.x)
+        // the line being sung has its box, in pixels
+        XCTAssertGreaterThan(u.comp.uSungK.x, 0.5)
+        XCTAssertGreaterThan(u.comp.uSung.z, u.comp.uSung.x)
+        let text = try XCTUnwrap(focusTextGround(left: 24, top: 700, bottom: 780, width: 200, windowWidth: 412, shown: 0.5,
+                                                 ink: [0.1, 0.1, 0.1], aside: [300, 100, 318, 300], asideShown: 1))
+        i.textGround = text
+        i.melt = 0.5
+        focusInkUniforms(i, into: &u)
+        XCTAssertEqual(SIMD4(text.left, text.top, text.right, text.bottom) * 3, u.comp.uText)
+        XCTAssertEqual(0.25, u.comp.uTextK.x, accuracy: 1e-6)
+        XCTAssertEqual(0.5, u.comp.uTextBK.x, accuracy: 1e-6)
+        XCTAssertEqual(SIMD4<Float>(900, 300, 954, 900), u.comp.uTextB)
+        XCTAssertGreaterThan(u.comp.uTextG.w, 0)
+    }
+
+    func test_should_quietenThePapersTexture_when_theCoverIsOneFlatColour() {
+        let i = input()
+        var u = FocusInkUniformSet()
+        focusInkUniforms(i, into: &u)
+        let grain = u.comp.uGrain.x, gran = u.comp.uGran.x, rough = u.pool.uRough.x
+        i.shown.solid = 1
+        i.shown.water = [0.9, 0.2, 0.2]
+        focusInkUniforms(i, into: &u)
+        let t = focusPaperTexture(1, [0.9, 0.2, 0.2])
+        XCTAssertLessThan(t, 0.6)
+        let was = focusPaperTexture(0, [0.9, 0.2, 0.2])
+        XCTAssertEqual(grain * t / was, u.comp.uGrain.x, accuracy: 1e-6)
+        XCTAssertEqual(gran * t * t / was / was, u.comp.uGran.x, accuracy: 1e-6)
+        XCTAssertEqual(rough * t / was, u.pool.uRough.x, accuracy: 1e-6)
+    }
+
+    func test_should_leaveBehindWhatIsInThePool_when_skippedOnEarly() {
+        let old: FocusInks = ([[0, 0, 0]], [0, 0, 0], [0, 0, 0]), new: FocusInks = ([[1, 1, 1]], [1, 1, 1], [1, 1, 1])
+        XCTAssertEqual([[0, 0, 0]], focusInksInPool(old, new, -0.15).area)
+        XCTAssertEqual([0.25, 0.25, 0.25], focusInksInPool(old, new, 0.25).cum)
+        XCTAssertEqual([1, 1, 1], focusInksInPool(old, new, 2).accent)
+    }
 }

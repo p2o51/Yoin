@@ -14,7 +14,7 @@ struct FocusInkPoolU {
     var uRes = SIMD4<Float>()
     var uPx = SIMD4<Float>()
     var uTime = SIMD4<Float>()
-    var uDark = SIMD4<Float>()
+    var uSolid = SIMD4<Float>()
     var uCover = SIMD4<Float>()
     var uA0 = SIMD4<Float>()
     var uA1 = SIMD4<Float>()
@@ -28,14 +28,7 @@ struct FocusInkPoolU {
     var uCumB = SIMD4<Float>()
     var uAccLB = SIMD4<Float>()
     var uPalMix = SIMD4<Float>()
-    var uBaseL = SIMD4<Float>()
-    var uPaperL = SIMD4<Float>()
     var uSeed = SIMD4<Float>()
-    var uChroma = SIMD4<Float>()
-    var uLmin = SIMD4<Float>()
-    var uLmax = SIMD4<Float>()
-    var uZone = SIMD4<Float>()
-    var uCalm = SIMD4<Float>()
     var uStir0 = SIMD4<Float>()
     var uStir1 = SIMD4<Float>()
     var uStir2 = SIMD4<Float>()
@@ -44,21 +37,16 @@ struct FocusInkPoolU {
     var uStirK2 = SIMD4<Float>()
     var uPoolK = SIMD4<Float>()
     var uBleedSoft = SIMD4<Float>()
-    var uDarkL = SIMD4<Float>()
     var uSpill = SIMD4<Float>()
     var uNat = SIMD4<Float>()
     var uNatA = SIMD4<Float>()
     var uRough = SIMD4<Float>()
     var uStillK = SIMD4<Float>()
     var uPatS = SIMD4<Float>()
-    var uLay = SIMD4<Float>()
-    var uCalmX = SIMD4<Float>()
-    var uReadK = SIMD4<Float>()
     var uAcc = SIMD4<Float>()
     var uAccL = SIMD4<Float>()
-    var uLm = SIMD4<Float>()
     var uBleed = SIMD4<Float>()
-    var uFe = SIMD4<Float>()
+    var uBleedEnd = SIMD4<Float>()
     var uBleedK = SIMD4<Float>()
     var uAdv = SIMD4<Float>()
 }
@@ -137,6 +125,29 @@ struct FocusInkCompU {
     /// YOI-47, the like: px tap x, y; s since it (< 0: none); 1 = Reduce Motion. And its accent ink (sRGB).
     var uLike = SIMD4<Float>(0, 0, -1, 0)
     var uLikeAcc = SIMD4<Float>()
+    /// How much of a flat, single-colour paper the cover is (0…1): its ground is the pool itself.
+    var uSolid = SIMD4<Float>()
+    /// The right edge's place (share of the cover's width) and its band's width ×.
+    var uSubj = SIMD4<Float>(1, 1, 0, 0)
+    /// The covers inside their white / black bars: uv offset and scale, and the uv kept inside.
+    var uCovMapA = SIMD4<Float>(0, 0, 1, 1)
+    var uCovClipA = SIMD4<Float>(0, 0, 1, 1)
+    var uCovMapB = SIMD4<Float>(0, 0, 1, 1)
+    var uCovClipB = SIMD4<Float>(0, 0, 1, 1)
+    /// The ink's bed under the lyrics (px): starts, whole, how much, its edge's wander.
+    var uBed = SIMD4<Float>()
+    /// The line being sung (px: left, top, right, bottom), its share, and the ink that comes up under it.
+    var uSung = SIMD4<Float>()
+    var uSungK = SIMD4<Float>()
+    var uGround = SIMD4<Float>()
+    /// The title's block (px: left, top, right, bottom), its share, how fast its ground thins sideways, that ground's
+    /// ink (rgb) and the luminance it must reach (a); the fact beside a cover and its share.
+    var uText = SIMD4<Float>()
+    var uTextK = SIMD4<Float>()
+    var uTextW = SIMD4<Float>()
+    var uTextG = SIMD4<Float>()
+    var uTextB = SIMD4<Float>()
+    var uTextBK = SIMD4<Float>()
 }
 
 /// One lyric line's own uniforms (Android LINE's uBox … uLC4, the line's slice of uLBox … uLC).

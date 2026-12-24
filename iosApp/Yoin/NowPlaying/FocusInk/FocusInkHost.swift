@@ -41,6 +41,29 @@ struct FocusInkTransportTap {
     var kind: Kind
 }
 
+/// `FocusKeyInks` as the controls' colours, with the paper's side.
+struct FocusInkKeys: Equatable {
+    struct Key: Equatable {
+        var fill: Color
+        var glyph: Color
+        init(_ k: FocusKeyInk) {
+            fill = Color(focusArgb: FocusInkColor.toArgb(k.fill))
+            glyph = Color(focusArgb: FocusInkColor.toArgb(k.glyph))
+        }
+    }
+    var strong: Key
+    var middle: Key
+    var quiet: Key
+    var dark: Bool
+
+    init(_ inks: FocusKeyInks, dark: Bool) {
+        strong = Key(inks.strong)
+        middle = Key(inks.middle)
+        quiet = Key(inks.quiet)
+        self.dark = dark
+    }
+}
+
 @MainActor
 @Observable
 final class FocusInkHost {
@@ -57,6 +80,14 @@ final class FocusInkHost {
     /// Global points, written on layout, read per frame. NaN: not known.
     @ObservationIgnored var controlsTop: CGFloat = .nan
     @ObservationIgnored var titleTop: CGFloat = .nan
+    /// The title's and the artist line's letters (global); the About facts' letters and the
+    /// spine's; the times over it. The picture's ground comes up under each (FocusTextGround).
+    @ObservationIgnored var titleInk: CGRect?
+    @ObservationIgnored var artistInk: CGRect?
+    var titleRect: CGRect? { titleInk.map { t in artistInk.map { t.union($0) } ?? t } }
+    @ObservationIgnored var aboutInk: CGSize?
+    @ObservationIgnored var spineInkLength: CGFloat = 0
+    @ObservationIgnored var timesRect: CGRect?
     /// The title's left edge (global): About under the two-column cover lines up with it.
     @ObservationIgnored var titleLeft: CGFloat = .nan
     @ObservationIgnored var lyricsTop: CGFloat = .nan
@@ -110,6 +141,8 @@ final class FocusInkHost {
     /// The pool's own text tones (the palette's title and dim): the app's texts over the pool take them.
     var textTitle: Color?
     var textDim: Color?
+    /// The transport's keys in the pool's own ink (FocusKeyInks), or nil before the first cover is read.
+    var keyInks: FocusInkKeys?
     /// Status-bar icons over the cover's top: light where its top is dark.
     var lightStatusBar = false
 
@@ -148,28 +181,28 @@ func focusTapOnControls(_ p: CGPoint, controls: CGRect?, margin: CGFloat) -> Boo
 
 /*
  * The app's side of Focus on the stage's clock (Android round 7c, "one clock"): the stage's progress e runs at the
- * script's pace — 0.9 s in, 0.5 s out, 0.35 s with Reduce Motion — easing in over 0.06 s (FocusInkHandoff). The
+ * script's pace in (0.52 s, easing in over 0.04 s) and on the settle spring out, 0.35 s with Reduce Motion
+ * (FocusInkHandoff). The
  * app's own pose, chrome, list and text tones move by SwiftUI animations that run the same e(t) and the same
  * phase curves, started in the same transaction as the stage's target, so the two read as one move.
  */
 enum FocusInkClock {
     enum Phase: Sendable {
-        /// The app's pose (cover, layout): the sinking cover's ease (entry geo; exit e³).
+        /// The app's pose (cover, layout): the sinking cover's ease (entry geo; exit focusExitPose).
         case pose
         /// The chrome (top bar, tabs, rating, pills): gone by e .33; back early in the exit.
         case chrome
-        /// The app's lyric list: leaves over e .12–.50.
+        /// The app's lyric list: leaves over e .12–.50, comes back over e .40–.15.
         case list
         /// The texts' pool tones: over e .25–.75.
         case tones
     }
 
-    /// The handoff's progress t seconds after the target flipped (from rest, the same ODE FocusInkHandoff
-    /// integrates: v → rate with a 0.06 s time constant).
-    static func progress(_ t: Double, duration: Double) -> Double {
-        let tau = 0.06
-        let rate = 1 / duration
-        let e = rate * (t - tau * (1 - exp(-t / tau)))
+    /// The handoff's progress t seconds after Focus was asked for (the same ODE FocusInkHandoff integrates: v → rate
+    /// with a 0.04 s time constant) or left (its spring).
+    static func progress(_ t: Double, entering: Bool) -> Double {
+        if !entering { return FocusExitSpring.progress(t) }
+        let e = (t - focusEntryEase * (1 - exp(-t / focusEntryEase))) / focusEntrySec
         return min(max(e, 0), 1)
     }
 
@@ -179,13 +212,13 @@ enum FocusInkClock {
         switch phase {
         case .pose: return Double(en.geo)
         case .chrome: return entering ? Double(en.chrome) : sstep(0, 0.6, e)
-        case .list: return Double(en.oldLyrics)
+        case .list: return entering ? Double(en.oldLyrics) : Double(focusReturnInkShare(Float(e)))
         case .tones: return sstep(0.25, 0.75, e)
         }
     }
 
     static func duration(entering: Bool, reduced: Bool) -> Double {
-        reduced ? focusReducedSec : entering ? focusEntrySec : focusExitSec
+        reduced ? focusReducedSec : entering ? focusEntrySec + focusEntryEase + 0.01 : FocusExitSpring.duration
     }
 
     static func animation(_ phase: Phase, entering: Bool, reduced: Bool) -> Animation {
@@ -200,13 +233,11 @@ struct FocusInkPhaseAnimation: CustomAnimation {
     var entering: Bool
 
     func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
-        let dur = FocusInkClock.duration(entering: entering, reduced: false)
-        // a little past the clock's own end: the 0.06 s ease-in delays arrival by about that much
-        if time >= dur + 0.08 { return nil }
-        let e = FocusInkClock.progress(time, duration: dur)
+        if time >= FocusInkClock.duration(entering: entering, reduced: false) { return nil }
+        let e = FocusInkClock.progress(time, entering: entering)
         // entering, e runs 0 → 1; leaving, 1 → 0 and the change done is 1 − phase(e)
-        let f = entering ? FocusInkClock.fraction(phase, e: e, entering: true)
-                         : 1 - FocusInkClock.fraction(phase, e: 1 - e, entering: false)
+        let done = FocusInkClock.fraction(phase, e: e, entering: entering)
+        let f = entering ? done : 1 - done
         return value.scaled(by: f)
     }
 }

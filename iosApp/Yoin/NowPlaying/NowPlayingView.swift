@@ -221,6 +221,15 @@ struct NowPlayingView: View, Equatable {
 
     private var palette: CoverPalette { playback.album.palette }
     private var scheme: CoverScheme { CoverScheme(album: playback.album, dark: colorScheme == .dark) }
+    /// The scheme of what stands on Focus v15's pool (the transport, the title, the artist): the picture's own ink.
+    private var inkScheme: CoverScheme {
+        guard inkOnControls, let keys = focusInk.keyInks, let title = focusInk.textTitle, let dim = focusInk.textDim
+        else { return scheme }
+        return scheme.focusInked(keys, title: title, dim: dim)
+    }
+    private var inkOnControls: Bool { inkFocus && focusInk.poolActive }
+    /// The side of the light those stand in: the picture's paper in Focus, the app's theme outside it.
+    private var inkDark: Bool { inkOnControls ? focusInk.keyInks?.dark ?? (colorScheme == .dark) : colorScheme == .dark }
     /// Full page. The radius stays under the iPhone's screen-corner radius
     /// (62 let Home peek out at the bottom corners); the display mask rounds
     /// the rest.
@@ -899,7 +908,7 @@ struct NowPlayingView: View, Equatable {
             if focusInkMounted {
                 // Focus v15: the ink pool, under the page's content. It prepares the song at rest and draws only
                 // while focus comes, shows or goes.
-                FocusInkStageView(host: focusInk, dark: colorScheme == .dark, reduceMotion: reduceMotion)
+                FocusInkStageView(host: focusInk, reduceMotion: reduceMotion)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -1001,7 +1010,8 @@ struct NowPlayingView: View, Equatable {
         .onChange(of: inkFocus, initial: true) { _, on in npMorph?.focusPull = on }
         .onChange(of: focusInkSongKey, initial: true) { _, _ in syncFocusInkSong() }
         // Focus v15: light status-bar icons over a dark cover top (Android: the cover's top luminance < .42)
-        .statusBarLight(focusInkMounted && focusInk.ownsCover && focusInk.lightStatusBar && colorScheme == .light)
+        // and dark ones over a light top, whichever theme the app is in
+        .statusBar(focusInkMounted && focusInk.ownsCover ? (focusInk.lightStatusBar ? .light : .dark) : nil)
         .onChange(of: focusIdle) { _, _ in reportFocusInkControls() }
         .onChange(of: inkFocus) { _, _ in reportFocusInkControls() }
         .onAppear {
@@ -1217,7 +1227,8 @@ struct NowPlayingView: View, Equatable {
         let p = playback
         ZStack(alignment: .topLeading) {
             if inkFocus, let r = focusInk.spine {
-                spineView(p, slot: SpineSlot(band: r.width, length: r.height), ink: focusInk.textDim)
+                spineView(p, slot: SpineSlot(band: r.width, length: r.height), ink: focusInk.textDim,
+                          onInk: { focusInk.spineInkLength = $0 })
                     .frame(width: r.width, height: r.height, alignment: .leading)
                     .offset(x: r.minX, y: r.minY)
                     .transition(.opacity.animation(reduceMotion ? Yoin.effects : Yoin.effects.delay(0.5)))
@@ -1226,7 +1237,7 @@ struct NowPlayingView: View, Equatable {
                 // YOI-47: the facts take the title's continuous tone, their labels the artist line's
                 FocusInkAbout(items: spineItems(p).0.map { ($0.label, $0.value) }, rect: r,
                               color: focusInk.textTitle ?? scheme.onSurface, labelColor: focusInk.textDim,
-                              shown: inkFocus && wide)
+                              shown: inkFocus && wide, onInk: { focusInk.aboutInk = $0 })
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1516,6 +1527,7 @@ struct NowPlayingView: View, Equatable {
             .npFade(open, contentFade)
             Spacer().frame(height: slack)
             hero(p, inline: budget.inlineHero)
+                .animation(inkMotion(.tones), value: inkOnControls)
                 // Focus v15 on the iPad's big-cover layout: the title moves out to the ink lines' left edge
                 .offset(x: inkFocus && enlargedColumn != nil
                         ? Self.inkColumnLeft(width: size.width) - (size.width - min(stageWidth, size.width)) / 2
@@ -1855,10 +1867,11 @@ struct NowPlayingView: View, Equatable {
 
     /// The spine's facts (Android spineItems): the lyrics' credits, else the cached
     /// About credits (never a Gemini request), and, on Subsonic, the server's own record of the song.
-    private func spineView(_ p: PlaybackSnapshot, slot: SpineSlot, ink: Color? = nil) -> some View {
+    private func spineView(_ p: PlaybackSnapshot, slot: SpineSlot, ink: Color? = nil,
+                           onInk: @escaping (CGFloat) -> Void = { _ in }) -> some View {
         let (items, key) = spineItems(p)
         return NowPlayingSpineView(items: items, songKey: key, length: slot.length, band: slot.band,
-                                   ink: ink ?? scheme.onSurfaceVariant)
+                                   ink: ink ?? scheme.onSurfaceVariant, onInk: onInk)
             // The server's facts, without asking Gemini (About's page asks it).
             .task(id: engineTrack.map(NowPlayingData.key)) {
                 guard let t = engineTrack else { return }
@@ -3436,13 +3449,14 @@ struct NowPlayingView: View, Equatable {
                     touch("pause", down)
                     if demo == nil { glow.playHeld(down, playing: playing) }
                 })
-                .labGlass("transportPrimary", scheme: scheme, brand: brand, auto: scheme.primary, in: Capsule())
+                .labGlass("transportPrimary", scheme: inkScheme, brand: brand, auto: inkScheme.primary, in: Capsule())
                 .glowAnchor(.play, glow)
                 .accessibilityLabel(playing ? String(localized: "Pause") : String(localized: "Play"))
                 .animation(Yoin.standardFastSpatial, value: playing)
                 .animation(Yoin.standardDefaultSpatial, value: pausePressed)
                 .animation(Yoin.standardDefaultSpatial, value: nextPressed)
-                roundButton("skip_next_filled", fill: scheme.primary, ink: scheme.onPrimary,
+                roundButton("skip_next_filled", fill: inkOnControls ? inkScheme.secondary : inkScheme.primary,
+                            ink: inkOnControls ? inkScheme.onSecondary : inkScheme.onPrimary,
                             label: String(localized: "playback.next", defaultValue: "Next"), touchKey: "Next",
                             width: max(0, nextWidth), size: control) {
                     guard demo == nil else { return }
@@ -3460,7 +3474,7 @@ struct NowPlayingView: View, Equatable {
                 if let demo {
                     // The demo phone's: its modes and its split are the demo's own, for its script to drive.
                     PlayModeButton(shuffle: demo.shuffle, repeatMode: demo.repeatMode,
-                                   scheme: scheme, brand: brand,
+                                   scheme: inkScheme, brand: brand,
                                    onCycle: { demo.cyclePlayMode() },
                                    onShuffle: { demo.shuffle = $0 },
                                    onRepeat: { demo.repeatMode = $0 },
@@ -3471,7 +3485,7 @@ struct NowPlayingView: View, Equatable {
                 } else {
                 // Spotify's own song: Spotify's own modes, turned in Spotify (the parked queue's stay as they are).
                 PlayModeButton(shuffle: model.player.shownShuffle, repeatMode: model.player.shownRepeatMode,
-                               scheme: scheme, brand: brand,
+                               scheme: inkScheme, brand: brand,
                                onCycle: { modeTouchedAt = Date(); model.player.cycleShownPlayMode() },
                                onShuffle: { modeTouchedAt = Date(); model.player.setShownShuffle($0) },
                                onRepeat: { modeTouchedAt = Date(); model.player.setShownRepeat($0) },
@@ -3492,7 +3506,7 @@ struct NowPlayingView: View, Equatable {
         }
         .overlay(alignment: .topLeading) {
             // PREVIOUS: at the start of the progress row.
-            roundButton("skip_previous_filled", fill: scheme.secondary, ink: scheme.onSecondary, label: String(localized: "Previous"),
+            roundButton("skip_previous_filled", fill: inkScheme.secondary, ink: inkScheme.onSecondary, label: String(localized: "Previous"),
                         size: control) {
                 guard demo == nil else { return }
                 glow.tapped(.previous)
@@ -3514,9 +3528,19 @@ struct NowPlayingView: View, Equatable {
             }
             .font(.gsf(14, .medium))
             .monospacedDigit()
-            .foregroundStyle(scheme.onSurfaceVariant)
+            .foregroundStyle(inkScheme.onSurfaceVariant)
             .frame(height: secondRow + labelRow)
+            .focusInkReport { f in
+                // the times' letters: beside the bar, or on their own row under it
+                let line = Self.timeLabelLine
+                focusInk.timesRect = CGRect(x: f.minX, y: labelsBeside ? f.midY - line / 2 : f.maxY - line,
+                                            width: f.width, height: line)
+            }
         }
+        .environment(\.colorScheme, inkDark ? .dark : .light)
+        // the picture's ink comes over the keys on the stage's clock; another cover's over the effects spring
+        .animation(inkMotion(.tones), value: inkOnControls)
+        .animation(Yoin.effects, value: focusInk.keyInks)
     }
 
     /// 1:14 ~~~ -2:41. While any control is touched it morphs into glass:
@@ -3540,14 +3564,14 @@ struct NowPlayingView: View, Equatable {
         let remaining = "-" + formatTime(max(0, Int(duration) - Int(position)))
         let bar = WavyProgressBar(progress: position / duration,
                             duration: duration, isPlaying: p.isPlaying && !p.isBuffering,
-                            tint: scheme.primary, trackTint: scheme.surfaceContainerHighest,
+                            tint: inkScheme.primary, trackTint: inkScheme.surfaceContainerHighest,
                             noteAnchors: anchors,
-                            noteInk: scheme.onPrimary,
+                            noteInk: inkScheme.onPrimary,
                             live: transportLive && (npMorph?.mounted != false),
                             actedScrub: demo?.scrub,
-                            cancelMark: canScrub ? ScrubCancelColors(surface: scheme.inverseSurface.opacity(0.9),
-                                                                     ink: scheme.inverseOnSurface,
-                                                                     hot: scheme.primary, onHot: scheme.onPrimary) : nil,
+                            cancelMark: canScrub ? ScrubCancelColors(surface: inkScheme.inverseSurface.opacity(0.9),
+                                                                     ink: inkScheme.inverseOnSurface,
+                                                                     hot: inkScheme.primary, onHot: inkScheme.onPrimary) : nil,
                             onScrubbing: { if canScrub { touch("progress", $0) } },
                             onScrubMove: {
                                 guard canScrub else { return }
@@ -3606,7 +3630,7 @@ struct NowPlayingView: View, Equatable {
         // leading edge (clear of Previous) and 10 pt past its end.
         .background {
             Color.clear
-                .npGlass("ratingTrack", scheme: scheme, auto: scheme.surfaceVariant, held: true,
+                .npGlass("ratingTrack", scheme: inkScheme, auto: inkScheme.surfaceVariant, held: true,
                          in: labelsBeside
                             ? ScrubberGlassShape(grow: scrubberLifted ? 1 : 0, leading: 4, trailing: 10)
                             // under the bar the times line up with the wave's ends: the same glass on both sides
@@ -3626,7 +3650,7 @@ struct NowPlayingView: View, Equatable {
     @ViewBuilder
     private func playPauseLabel(playing: Bool, buffering: Bool = false, pressed: Bool) -> some View {
         let stretch: CGFloat = pressed ? 1.10 : (playing ? 1.06 : 0.97)
-        let ink = lab.usesAccentOnColor("transportPrimary", dark: colorScheme == .dark) ? scheme.onPrimary : Color.white
+        let ink = lab.usesAccentOnColor("transportPrimary", dark: inkDark) ? inkScheme.onPrimary : Color.white
         Group {
             if buffering && playing {
                 ProgressView()
@@ -3704,11 +3728,11 @@ struct NowPlayingView: View, Equatable {
         return Button(action: action) {
             // Android: the glyph is half the control (56 → 28, 60 → 30).
             YoinIcon(icon, size: size / 2)
-                .foregroundStyle(tinted ? ink : scheme.onSurface)
+                .foregroundStyle(tinted ? ink : inkScheme.onSurface)
                 .opacity(badge == "off" ? 0.45 : 1)
                 .overlay(alignment: .bottomTrailing) {
                     if badge == "1" {
-                        Text("1").font(.gsf(10, .bold)).foregroundStyle(tinted ? ink : scheme.onSurface)
+                        Text("1").font(.gsf(10, .bold)).foregroundStyle(tinted ? ink : inkScheme.onSurface)
                             .offset(x: 4, y: 2)
                     }
                 }
@@ -3718,7 +3742,7 @@ struct NowPlayingView: View, Equatable {
         }
         .buttonStyle(PressReport { touch(touchKey ?? label, $0) })
         // A capsule: a circle at 56 × 56, the pill a press widens it into.
-        .labGlass("transportSecondary", scheme: scheme, brand: brand, auto: fill, in: Capsule())
+        .labGlass("transportSecondary", scheme: inkScheme, brand: brand, auto: fill, in: Capsule())
         .accessibilityLabel(label)
     }
 
@@ -3731,10 +3755,12 @@ struct NowPlayingView: View, Equatable {
             GeometryReader { g in
                 HStack(alignment: .firstTextBaseline, spacing: Tokens.np.HERO_ONE_LINE_GAP.cg) {
                     routeLink(albumRoute(p), label: String(localized: "Go to album")) { heroTitle(p) }
+                    .focusInkReport { focusInk.titleInk = $0 }
                         .layoutPriority(1)
                     CappedWidth(cap: g.size.width * Tokens.np.HERO_ONE_LINE_ARTIST_SHARE.cg) {
                         routeLink(artistRoute(p), label: String(localized: "Go to artist")) {
                             artistLine(p, font: .gsf(14.4, .medium))
+                                .focusInkReport { focusInk.artistInk = $0 }
                                 .animation(Self.heroStretchSpring) {
                                     $0.scaleEffect(x: artistStretch(p), y: 1, anchor: .leading)
                                 }
@@ -3765,17 +3791,19 @@ struct NowPlayingView: View, Equatable {
                     // The song's format after the artist, a block per tag ("FLAC 16/44.1", "5.1"; Android
                     // NowPlayingFormatTags, #121 #139).
                     if let tags = formatTags, !tags.isEmpty {
-                        FormatTagRow(tags: tags, container: scheme.secondaryContainer,
-                                     content: scheme.onSecondaryContainer, accent: spatialTag,
-                                     accentContainer: scheme.primaryContainer, accentContent: scheme.onPrimaryContainer)
+                        FormatTagRow(tags: tags, container: inkScheme.secondaryContainer,
+                                     content: inkScheme.onSecondaryContainer, accent: spatialTag,
+                                     accentContainer: inkScheme.primaryContainer, accentContent: inkScheme.onPrimaryContainer)
                             .transition(.opacity)
                     }
                 }
                 .lineLimit(1)
+                .focusInkReport { focusInk.artistInk = $0 }
                 .animation(Yoin.effects, value: formatTags)
                 .animation(Yoin.effects, value: spatialTag)
                 .npFade(open, contentFade)
                 routeLink(albumRoute(p), label: String(localized: "Go to album")) { heroTitle(p) }
+                    .focusInkReport { focusInk.titleInk = $0 }
                     .frame(height: 44, alignment: .leading)
             }
             .lineLimit(1)
@@ -3790,15 +3818,15 @@ struct NowPlayingView: View, Equatable {
         let tags = ReleaseTags.tags(p.album)
         if tags.isEmpty, let role {
             MarqueeText(text: p.album.artist, font: .gsf(role.size.cg, Font.Weight(gsf: role.weight)),
-                        color: scheme.onSurfaceVariant, initialDelay: 1.5, repeatDelay: 2, edgeFade: 28)
+                        color: inkScheme.onSurfaceVariant, initialDelay: 1.5, repeatDelay: 2, edgeFade: 28)
                 .tracking(role.letterSpacing.cg)
                 .frame(minHeight: role.lineHeight.cg)
         } else if tags.isEmpty {
-            MarqueeText(text: p.album.artist, font: font, color: scheme.onSurfaceVariant,
+            MarqueeText(text: p.album.artist, font: font, color: inkScheme.onSurfaceVariant,
                         initialDelay: 1.5, repeatDelay: 2, edgeFade: 28)
         } else {
-            MarqueeText(text: p.album.artist, font: font, color: scheme.onSurfaceVariant,
-                        initialDelay: 1.5, repeatDelay: 2, edgeFade: 28, tags: tags, tagScheme: scheme)
+            MarqueeText(text: p.album.artist, font: font, color: inkScheme.onSurfaceVariant,
+                        initialDelay: 1.5, repeatDelay: 2, edgeFade: 28, tags: tags, tagScheme: inkScheme)
         }
     }
 
@@ -3814,8 +3842,8 @@ struct NowPlayingView: View, Equatable {
         // The "E" right after the title (Android PR #343), at the title's x-height (hero, at most 18): fixed, never
         // scrolling away; the marquee scrolls in the room it leaves (owner 2026-11-26, iOS option B).
         return ExplicitTitle(text: p.track.title, explicit: p.track.isExplicit, fontSize: 36, hero: true,
-                             color: scheme.onSurfaceVariant) {
-            MarqueeText(text: p.track.title, font: .gsf(36, script: script, display: true), color: scheme.onSurface,
+                             color: inkScheme.onSurfaceVariant) {
+            MarqueeText(text: p.track.title, font: .gsf(36, script: script, display: true), color: inkScheme.onSurface,
                         initialDelay: 1.5, repeatDelay: 2, edgeFade: 28)
         }
             .animation(Self.heroStretchSpring) { $0.scaleEffect(x: titleStretch(p), y: 1, anchor: .leading) }
@@ -5404,13 +5432,14 @@ extension NowPlayingView {
                 }
                 .layoutPriority(1)
                 if let tags = model.player.currentTrack?.formatTags, !tags.isEmpty {
-                    FormatTagRow(tags: tags, container: scheme.secondaryContainer,
-                                 content: scheme.onSecondaryContainer, accent: spatialTag,
-                                 accentContainer: scheme.primaryContainer, accentContent: scheme.onPrimaryContainer)
+                    FormatTagRow(tags: tags, container: inkScheme.secondaryContainer,
+                                 content: inkScheme.onSecondaryContainer, accent: spatialTag,
+                                 accentContainer: inkScheme.primaryContainer, accentContent: inkScheme.onPrimaryContainer)
                         .transition(.opacity)
                 }
             }
             .lineLimit(1)
+            .focusInkReport { focusInk.artistInk = $0 }
             .animation(Yoin.effects, value: model.player.currentTrack?.formatTags)
             .animation(Yoin.effects, value: spatialTag)
             routeLink(albumRoute(p), label: String(localized: "Go to album")) {
@@ -5421,10 +5450,10 @@ extension NowPlayingView {
                         // Two lines: the E rides inline after the last word (Apple Music's way).
                         (Text(p.track.title)
                             + (p.track.isExplicit ? ExplicitBadgeText.text(fontSize: size, hero: true,
-                                                                           color: scheme.onSurfaceVariant) : Text("")))
+                                                                           color: inkScheme.onSurfaceVariant) : Text("")))
                             .font(.gsf(size, script: titleScript, display: true))
                             .lineSpacing(YoinType.lineSpacing(Tokens.type.headlineMedium))
-                            .foregroundStyle(scheme.onSurface)
+                            .foregroundStyle(inkScheme.onSurface)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                             .accessibilityLabel(p.track.isExplicit
@@ -5432,17 +5461,19 @@ extension NowPlayingView {
                                 : Text(verbatim: p.track.title))
                     } else {
                         ExplicitTitle(text: p.track.title, explicit: p.track.isExplicit, fontSize: size, hero: true,
-                                      color: scheme.onSurfaceVariant) {
+                                      color: inkScheme.onSurfaceVariant) {
                             MarqueeText(text: p.track.title, font: .gsf(size, script: titleScript, display: true),
-                                        color: scheme.onSurface, initialDelay: 1.5, repeatDelay: 2, edgeFade: 28)
+                                        color: inkScheme.onSurface, initialDelay: 1.5, repeatDelay: 2, edgeFade: 28)
                         }
                     }
                 }
+                .focusInkReport { focusInk.titleInk = $0 }
                 .animation(Self.heroStretchSpring) {
                     $0.scaleEffect(x: titleStretch(p), y: 1, anchor: .leading)
                 }
             }
         }
+        .animation(inkMotion(.tones), value: inkOnControls)
     }
 
 }

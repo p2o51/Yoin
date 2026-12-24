@@ -201,6 +201,8 @@ struct FocusInkAbout: View {
     /// The labels' tone (YOI-47: the pool's continuous dim text tone, as the artist line's; nil: the value's at 60 %).
     var labelColor: Color? = nil
     var shown: Bool
+    /// How much room the showing facts' letters take.
+    var onInk: (CGSize) -> Void = { _ in }
 
     @State private var page = 0
 
@@ -218,6 +220,7 @@ struct FocusInkAbout: View {
                     .frame(height: lineH, alignment: .leading)
             }
         }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { onInk($0) }
         .id(page)
         .transition(.opacity.animation(.easeInOut(duration: 0.9)))
         // wet type: a blurred copy of itself at 45 % behind the letters, no box

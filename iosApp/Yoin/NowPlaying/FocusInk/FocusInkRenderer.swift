@@ -169,7 +169,7 @@ final class FocusInkRenderer {
 
     /// The cover with its mip chain (the sink's blur and the dissolve's soft copy read its levels), its raw sRGB
     /// values unconverted (the shaders do their own colour maths).
-    nonisolated static func coverTexture(device: MTLDevice, image: CGImage) -> MTLTexture? {
+    nonisolated static func coverTexture(device: MTLDevice, image: CGImage, matte: FocusCoverMatte = .none) -> MTLTexture? {
         // redrawn as 8-bit sRGB RGBA (ImageRenderer's wide-colour images don't load through MTKTextureLoader),
         // at most 1024 px on a side
         let s = min(1, 1024 / CGFloat(max(image.width, image.height)))
@@ -188,13 +188,24 @@ final class FocusInkRenderer {
         d.usage = .shaderRead
         guard let tex = device.makeTexture(descriptor: d), let queue = device.makeCommandQueue(),
               let cb = queue.makeCommandBuffer(), let blit = cb.makeBlitCommandEncoder() else { return nil }
-        bytes.withUnsafeBytes { tex.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0,
+        func fill(_ b: [UInt8]) {
+            b.withUnsafeBytes { tex.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0,
                                             withBytes: $0.baseAddress!, bytesPerRow: w * 4) }
+        }
+        // the blurred levels are made with the bars painted over: no white in the blur beside them
+        fill(matte.isNone ? bytes : painted(bytes, w, h, matte))
         blit.generateMipmaps(for: tex)
         blit.endEncoding()
         cb.commit()
         cb.waitUntilCompleted()
+        if !matte.isNone { fill(bytes) }
         return tex
+    }
+
+    /// `focusMatteFilled` on RGBA bytes.
+    private nonisolated static func painted(_ bytes: [UInt8], _ w: Int, _ h: Int, _ matte: FocusCoverMatte) -> [UInt8] {
+        let argb = bytes.withUnsafeBytes { Array($0.bindMemory(to: UInt32.self)) }
+        return focusMatteFilled(argb, w, h, matte).withUnsafeBytes { Array($0) }
     }
 
     // MARK: Pool
@@ -269,9 +280,7 @@ final class FocusInkRenderer {
         var oldAtlasB: MTLTexture? = nil
     }
 
-    /// The frame: base everywhere, the cover over its reach, each line over its own quad.
-    func composite(_ enc: MTLRenderCommandEncoder, set: FocusInkUniformSet, textures: CompositeTextures,
-                   targetPx: SIMD2<Float>) {
+    private func bind(_ enc: MTLRenderCommandEncoder, _ set: FocusInkUniformSet, _ textures: CompositeTextures) {
         var comp = set.comp
         let pa = poolA?.texture ?? poolB?.texture ?? blank
         let pb = poolB?.texture ?? blank
@@ -287,24 +296,37 @@ final class FocusInkRenderer {
         set.impulses.values.withUnsafeBytes {
             enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: FocusInkSlot.impulses)
         }
+    }
+
+    /// Sets the quad for `r` (px) cut to the target; false when none of it is on screen.
+    private func rectDraw(_ enc: MTLRenderCommandEncoder, _ r: SIMD4<Float>, _ targetPx: SIMD2<Float>) -> Bool {
+        let l = max(0, r.x), t = max(0, r.y)
+        let rr = min(targetPx.x, r.x + r.z), b = min(targetPx.y, r.y + r.w)
+        guard rr > l, b > t else { return false }
+        var rect = SIMD4<Float>(l, t, rr - l, b - t)
+        var target = targetPx
+        enc.setVertexBytes(&rect, length: MemoryLayout<SIMD4<Float>>.stride, index: FocusInkSlot.vRect)
+        enc.setVertexBytes(&target, length: MemoryLayout<SIMD2<Float>>.stride, index: FocusInkSlot.vTarget)
+        return true
+    }
+
+    /// The background: the base everywhere, the cover over its reach.
+    func background(_ enc: MTLRenderCommandEncoder, set: FocusInkUniformSet, textures: CompositeTextures,
+                    targetPx: SIMD2<Float>) {
+        bind(enc, set, textures)
         enc.setRenderPipelineState(base)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-
-        var target = targetPx
-        func rectDraw(_ r: SIMD4<Float>) -> Bool {
-            let l = max(0, r.x), t = max(0, r.y)
-            let rr = min(targetPx.x, r.x + r.z), b = min(targetPx.y, r.y + r.w)
-            guard rr > l, b > t else { return false }
-            var rect = SIMD4<Float>(l, t, rr - l, b - t)
-            enc.setVertexBytes(&rect, length: MemoryLayout<SIMD4<Float>>.stride, index: FocusInkSlot.vRect)
-            enc.setVertexBytes(&target, length: MemoryLayout<SIMD2<Float>>.stride, index: FocusInkSlot.vTarget)
-            return true
-        }
-        if comp.uCovOn.x > 0.5, rectDraw(set.coverReachPx) {
+        if set.comp.uCovOn.x > 0.5, rectDraw(enc, set.coverReachPx, targetPx) {
             enc.setRenderPipelineState(cover)
             enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
-        if comp.uLyrAlpha.x > 0.002, !set.lines.isEmpty {
+    }
+
+    /// The lyrics: each line over its own quad.
+    func lines(_ enc: MTLRenderCommandEncoder, set: FocusInkUniformSet, textures: CompositeTextures,
+               targetPx: SIMD2<Float>) {
+        bind(enc, set, textures)
+        if set.comp.uLyrAlpha.x > 0.002, !set.lines.isEmpty {
             enc.setRenderPipelineState(line)
             var bound = -1
             for (k, l) in set.lines.enumerated() {
@@ -312,7 +334,7 @@ final class FocusInkRenderer {
                 let lineSet = k < set.lineSets.count ? set.lineSets[k] : 0
                 let r = lineSet == 1 ? textures.oldAtlasR : textures.atlasR
                 guard let r else { continue }
-                guard rectDraw(l.uQuad) else { continue }
+                guard rectDraw(enc, l.uQuad, targetPx) else { continue }
                 if lineSet != bound {
                     bound = lineSet
                     enc.setFragmentTexture(r, index: FocusInkSlot.atlasR)

@@ -95,11 +95,14 @@ struct FocusLyricFrame: Equatable, Sendable {
     var ahead: Int = Int.max
     /// Where an upcoming line may show down to (its top above this); NaN = the PAUSE row + `emerge`.
     var emergeAt: Float = .nan
+    /// The cover's foot (points) where the lyrics run under it: the ink's bed goes no further up. NaN = no edge.
+    var topGone: Float = .nan
 
     static func == (a: FocusLyricFrame, b: FocusLyricFrame) -> Bool {
         a.winTop == b.winTop && a.winBottom == b.winBottom && a.row1 == b.row1 && a.lyricX == b.lyricX
             && a.lyricWidth == b.lyricWidth && a.dir == b.dir && a.edgeFade == b.edgeFade && a.ahead == b.ahead
             && (a.emergeAt == b.emergeAt || (a.emergeAt.isNaN && b.emergeAt.isNaN))
+            && (a.topGone == b.topGone || (a.topGone.isNaN && b.topGone.isNaN))
     }
 }
 
@@ -127,6 +130,11 @@ extension FocusSongClock {
         }
         return ans
     }
+
+    /// Seconds from line `i` to the next one (endless before the first and after the last).
+    func interval(_ i: Int) -> Double {
+        i >= 0 && i + 1 < lineCount ? max(startSec(i + 1) - startSec(i), 1e-3) : .infinity
+    }
 }
 
 /// One line's state for this frame — everything its shader pass needs.
@@ -152,10 +160,17 @@ struct FocusLineState: Equatable, Sendable {
     var pos: Float
     /// Between two places (a scroll, its exit glide, its entry): not snapped to device pixels.
     var moving: Bool = false
+    /// How strongly it stirs the pool: dense lines stir it less.
+    var stirStrength: Float = 1
+    /// The line being sung: how far its arrival's swell has run (0 … 1).
+    var arrival: Float = 0
     /// Entering Focus: how far this line has surfaced out of the ink (1 = settled; `focusEntryLines`).
     var entryOp: Float = 1
     /// 0: the song's own lines (its glyph atlas); 1: the song before's, leaving in a track change (`FocusLyricSwap`).
     var set: Int = 0
+
+    /// How much of the line shows, but for its drying (`soak`).
+    var shown: Float { opacityIn * entryOp }
 }
 
 /// Where `focusTone`'s far fade ends (tone) and over how many lines past the third it gets there.
@@ -273,6 +288,8 @@ func focusLineStates(
     func since(_ k: Int) -> Double { k < 0 ? nowSec + 1e3 : nowSec - clock.startSec(min(k, n - 1)) }
     let into = max(0.0, since(idx))
     let e = reducedMotion ? 1.0 : focusEase(into / FocusInkParams.scrollSec)
+    let span = clock.interval(idx)
+    let cadence = sstep(0.45, 1.3, span)
     let a = stackAt(idx - 1)
     let b = stackAt(idx)
     let ca = idx - 1
@@ -379,7 +396,9 @@ func focusLineStates(
             index: i, rel: rel, cur: Float(cur), scale: Float(sc), y: y, yCenter: yc,
             soak: Float(soak), start: Float(start), entry: Float(enP), opacityIn: Float(opIn),
             advX: Float(advX), advY: Float(advY), exitOn: exitOn, trackEntry: trEn, tone: tone, pos: pos,
-            moving: moving && !reducedMotion
+            moving: moving && !reducedMotion,
+            stirStrength: Float(exitOn ? sstep(0.5, 1.5, clock.interval(i + 2)) : cadence),
+            arrival: rel == 0 && !reducedMotion ? Float(min(1, into / min(span, 1.65))) : 0
         ))
     }
     return out
@@ -398,25 +417,64 @@ func focusEndShift(winTop: Float, winEnd: Float, rowTop: Float, endBottom: Float
     return Float(seat - min(seat, clamp)) / k
 }
 
-/// The swells the leaving lines stir in the pool (up to three; two while a track change stirs the third).
+/// The swells the lines stir in the pool (up to three; two while a track change stirs the third). The new line is the
+/// main disturbance; older ink diffuses more gently above it.
 func focusStirs(_ lines: [FocusLineState], _ metrics: [FocusLineMetric], _ frame: FocusLyricFrame,
                 trackOn: Bool) -> [FocusStir] {
     let sR = Float(FocusInkParams.fsRest / FocusInkParams.fsActive)
-    let leaving = Array(lines.filter { $0.rel <= -2 }.suffix(trackOn ? 2 : 3))
+    let current = lines.first { $0.rel == 0 }
+    // A wrapped block may reveal several phrases together. Give only the lowest one a swell.
+    let incoming = lines.last { $0.rel > 0 && $0.entry > 0 && !$0.trackEntry && $0.opacityIn > 0 }
+    let budget = trackOn || (current.map { $0.stirStrength < 0.5 } ?? false) ? 2 : 3
     let size = Float(FocusInkParams.stirSize)
-    return leaving.map { l in
+    func seed(_ i: Int) -> Float { Float(((i % 97) + 97) % 97) * 3.7 }
+    var stirs: [FocusStir] = []
+    if let l = current, l.arrival > 0, l.arrival < 1 {
+        let metric = metrics[l.index]
+        let width = max(metric.widthDp, 64)
+        let phase = Double(l.arrival)
+        let envelope = sstep(0, 0.24, phase) * (1 - sstep(0.24, 1, phase))
+        // A stable origin per phrase, including when seeking back into the same line.
+        let origin = (Float(l.index) * 0.618034 + 0.19).truncatingRemainder(dividingBy: 1)
+        let drift = (0.5 - origin) * 0.6 * l.arrival
+        let lift = Float(sin(Double(l.index) * 2.17))
+        stirs.append(FocusStir(
+            cx: frame.lyricX + width * (0.08 + origin * 0.84 + drift),
+            cy: l.yCenter + (lift * 32 - 18 * l.arrival) * frame.dir,
+            rx: width * (0.55 + 0.14 * origin) + 32,
+            ry: metric.heightDp * 0.6 + 58 + lift * 12,
+            amp: Float(envelope * (0.34 + 1.4 * Double(l.stirStrength))),
+            soak: l.arrival, seed: seed(l.index)
+        ))
+    }
+    if let l = incoming, l.stirStrength >= 0.5 {
+        let metric = metrics[l.index]
+        let progress = 1 - l.entry
+        let width = metric.widthDp * l.scale
+        let origin = (Float(l.index) * 0.381966 + 0.31).truncatingRemainder(dividingBy: 1)
+        let envelope = l.opacityIn * 4 * progress * (1 - progress)
+        stirs.append(FocusStir(
+            cx: frame.lyricX + width * (0.15 + 0.7 * origin) + l.advX * 0.35,
+            cy: l.yCenter + 18 * l.entry,
+            rx: width * 0.42 + 24,
+            ry: metric.heightDp * l.scale * 0.45 + 32,
+            amp: 0.68 * envelope * l.stirStrength,
+            soak: progress, seed: seed(l.index) + 1.8
+        ))
+    }
+    for l in lines.filter({ $0.exitOn && $0.soak < 1 }).suffix(budget - stirs.count) {
         let m = metrics[l.index]
         let hw = max(60, m.widthDp * sR / 2)
-        return FocusStir(
+        let swell = FocusInkParams.stir * 0.32 * sstep(0, 0.12, Double(l.soak)) * pow(1 - Double(l.soak), 1.4)
+        stirs.append(FocusStir(
             cx: frame.lyricX + hw + l.advX * 0.6,
             cy: l.yCenter + l.advY,
             rx: (hw + 30) * size,
             ry: (m.heightDp * sR / 2 + 34) * size,
-            amp: Float(FocusInkParams.stir * sstep(0, 0.12, Double(l.soak)) * pow(1.0 - Double(l.soak), 1.4)),
-            soak: l.soak,
-            seed: Float(((l.index % 97) + 97) % 97) * 3.7
-        )
+            amp: Float(Double(l.stirStrength) * swell), soak: l.soak, seed: seed(l.index)
+        ))
     }
+    return stirs
 }
 
 /// Java's Math.round for a Float (half up).
@@ -543,6 +601,11 @@ final class FocusTrackChange {
         return Float(-0.15 + 1.3 * (x < 0.16 ? x / 0.16 * 0.66 : 0.66 + (x - 0.16) / 0.84 * 0.34))
     }
 
+    /// How far the type has turned with the pool, where a dark paper follows a light one or the other way round: it
+    /// stays the old song's until the new inks have come up under it (0…1; the lines a little before the title).
+    var typeTurn: Float { lingerOn ? Float(sstep(0.45, 0.6, Double(paletteSpread))) : 1 }
+    var lineTurn: Float { lingerOn ? Float(sstep(0.3, 0.45, Double(paletteSpread))) : 1 }
+
     /// The cover's sinking stir in the pool (`uStirK[2].x`).
     var waveAmp: Float { on ? Float(FocusInkParams.trWave * sin(Double.pi * m)) : 0 }
 }
@@ -558,8 +621,7 @@ func focusNaturalAngles(_ fieldTimeSec: Double, _ spin: Double, _ dir: Float) ->
 /// Exponential chase toward a target over `tau` seconds.
 func chase(_ dt: Double, _ tau: Double) -> Double { 1 - exp(-dt / tau) }
 
-/// Entering Focus (focus-entry script A, round 7c's single ~0.9 s clock): every phase a function of the one
-/// reversible progress e. `outward`: leaving (its own curve: no press, fray or soak).
+/// Entering Focus (focus-entry script A): every phase a function of the one reversible progress e. `outward`: leaving (its own curve: no press, fray or soak).
 struct FocusEntry: Equatable, Sendable {
     var e: Float
     var tau: Float
@@ -586,10 +648,39 @@ struct FocusEntry: Equatable, Sendable {
 
 /// The script's own time scale (s): `FocusEntry.tau` is e × this.
 let focusEntryRefSec = 0.9
-/// Entry / exit / reduced-motion durations (s).
-let focusEntrySec = 0.9
-let focusExitSec = 0.5
+/// Entry / reduced-motion durations (s); the exit runs on a spring (`FocusExitSpring`).
+let focusEntrySec = 0.52
 let focusReducedSec = 0.35
+/// How long the entry takes to reach its pace (s).
+let focusEntryEase = 0.04
+
+/// The exit's spring, the one Now Playing's own stages settle on, from Focus (1) to rest (0).
+enum FocusExitSpring {
+    static let stiffness = 700.0
+    static let damping = 0.85
+    /// Closer to rest than this it is home (the cover is within a pixel of its place).
+    static let rest = 0.004
+
+    /// Where a settled Focus is, `t` seconds after it was asked to leave.
+    static func progress(_ t: Double) -> Double {
+        let w = stiffness.squareRoot()
+        let wd = w * (1 - damping * damping).squareRoot()
+        let x = exp(-damping * w * t) * (cos(wd * t) + damping * w / wd * sin(wd * t))
+        return t >= duration || x <= rest ? 0 : min(x, 1)
+    }
+
+    /// When it is home (s).
+    static let duration: Double = {
+        let w = stiffness.squareRoot()
+        let wd = w * (1 - damping * damping).squareRoot()
+        var t = 0.0
+        while exp(-damping * w * t) * (cos(wd * t) + damping * w / wd * sin(wd * t)) > rest { t += 0.0005 }
+        return t
+    }()
+}
+
+/// The cover starts home at the exit's own speed and eases to a stop on the resting card.
+func focusExitPose(_ x: Float) -> Float { x * x * (2 - x) }
 
 /// Quintic smootherstep.
 func smoother(_ x: Float) -> Float { x * x * x * (x * (x * 6 - 15) + 10) }
@@ -608,7 +699,7 @@ func focusEntry(_ e: Float, reduced: Bool = false, outward: Bool = false) -> Foc
         fray: outward ? 0 : s(0.02, 0.35),
         melt: s(0.03, 0.55),
         damp: s(0.03, 0.75),
-        geo: outward ? x * x * x : s(0.08, 0.82),
+        geo: outward ? focusExitPose(x) : s(0.08, 0.82),
         soak: outward ? 0 : Float(sin(Double.pi * Double(s(0.10, 0.60)))),
         ink: s(0.10, 0.92),
         spin: Float(0.22 * Double(s(0.15, 0.95) - 1)),
@@ -658,13 +749,14 @@ func focusEntryFronts(_ en: FocusEntry, _ coverNow: [Float], _ widthDp: Float, _
 /// the cover's foot) — or past e .25–.42, wherever it is. Reduced motion: all with e.
 func focusEntryLines(_ lines: [FocusLineState], _ en: FocusEntry, _ coverNow: [Float], inkFront: Float,
                      dir: Float) -> [FocusLineState] {
-    if !en.on { return lines }
+    // Leaving never runs the staggered reveal in reverse: rows would vanish and pop back on a turn.
+    if !en.on || en.outward { return lines }
     let foot = coverNow[1] + coverNow[3]
     return lines.map { l in
         var c = l
         if en.reduced {
             c.entryOp = en.e
-        } else if l.exitOn || l.rel <= -2 {
+        } else if l.exitOn {
             c.entryOp = Float(sstep(0.55, 0.9, Double(en.e)))
         } else {
             let g = en.lyr(abs(l.rel))
@@ -686,14 +778,16 @@ func focusEntryLines(_ lines: [FocusLineState], _ en: FocusEntry, _ coverNow: [F
     }
 }
 
-/// The stage's own progress: it follows the DIRECTION of the app's focus request at the script's own pace
-/// (0.9 s in, 0.5 s out, 0.35 s with reduced motion), easing in over 0.06 s and turning round smoothly. It latches
-/// the app cover's resting rect (at rest) and the focus list's top (in focus).
+/// The stage's own progress: it follows the DIRECTION of the app's focus request at the script's own pace (0.52 s in,
+/// 0.35 s with reduced motion), out on the spring the player's other stages settle on. An interrupted move goes back
+/// along its own path: entry and exit paths change only at their common ends. It latches the app cover's resting rect
+/// (at rest) and the focus list's top (in focus).
 final class FocusInkHandoff {
     private(set) var e: Float = 0
     private var v: Float = 0
     private var target: Float = 0
     private var lastApp: Float = 0
+    private var exitPath = false
 
     /// The app cover's rect at rest (points, x y w h), the stage's start and end.
     private(set) var restCover: [Float]?
@@ -706,10 +800,22 @@ final class FocusInkHandoff {
     /// Heading into Focus (or staying there).
     var inward: Bool { target >= 1 }
 
+    func entry(reduced: Bool) -> FocusEntry { focusEntry(e, reduced: reduced, outward: exitPath) }
+
+    /// The window changed under the stage: its latched places are the old window's. The progress goes on.
+    func relayout() {
+        restCover = nil
+        focusLyricsTop = .nan
+    }
+
     /// One frame: `appFocus` the app's focus request / progress; returns the stage's.
     @discardableResult
     func step(_ appFocus: Float, _ dt: Double, reduced: Bool, appCover: [Float]?, appLyricsTop: Float) -> Float {
         let a = min(max(appFocus, 0), 1)
+        if e == 1 { exitPath = true }
+        if e == 0 { exitPath = false }
+        // the newest resting cover, also on the very frame an entry starts (the stage may have slept until now)
+        if e <= 0, a <= 0.001 || (a >= 0.999 && lastApp <= 0.001), let appCover { restCover = appCover }
         if a >= 0.999 {
             target = 1
         } else if a <= 0.001 {
@@ -720,25 +826,69 @@ final class FocusInkHandoff {
             target = 0
         }
         lastApp = a
-        if a <= 0.001 && e <= 0, let appCover { restCover = appCover }
         if a >= 0.999 && e >= 1 && !appLyricsTop.isNaN { focusLyricsTop = appLyricsTop }
-        let sign: Float = target > e ? 1 : target < e ? -1 : 0
-        let dur = reduced ? focusReducedSec : sign > 0 ? focusEntrySec : focusExitSec
-        let rate = sign / Float(dur)
+        // Keep the ink and type on the same clock, carrying velocity across a reversal.
         let h = min(max(Float(dt), 0), 0.05)
-        v += (rate - v) * (1 - exp(-h / 0.06))
-        e += v * h
+        if target <= 0 && !reduced {
+            leave(h)
+        } else {
+            let sign: Float = target > e ? 1 : target < e ? -1 : 0
+            let rate = sign / Float(reduced ? focusReducedSec : focusEntrySec)
+            v += (rate - v) * (1 - exp(-h / Float(focusEntryEase)))
+            e += v * h
+        }
         if e >= 1 && target >= 1 {
             e = 1
             v = 0
-        } else if e <= 0 && target <= 0 {
-            e = 0
+        } else if e <= Float(FocusExitSpring.rest) && target <= 0 {
+            // home; the stage lets go once the app's own cover has arrived under it
+            e = a > 0.004 && !reduced ? 1e-4 : 0
             v = 0
         }
         e = min(max(e, 0), 1)
         return e
     }
+
+    /// The exit's spring over `dt` s, from the speed it has (an entry caught half-way turns round).
+    private func leave(_ dt: Float) {
+        let k = Float(FocusExitSpring.stiffness)
+        let damp = 2 * Float(FocusExitSpring.damping) * k.squareRoot()
+        var left = dt
+        while left > 1e-6 {
+            let h = min(left, 0.001)
+            v += (-k * e - damp * v) * h
+            e += v * h
+            left -= h
+        }
+    }
 }
+
+extension FocusEntry {
+    /// Leaving, the lyrics go home with the cover from the first frame, and are there before the list takes over.
+    var lyricReturnProgress: Float { !outward || reduced ? 0 : 1 - Float(sstep(0.40, 1, Double(e))) }
+}
+
+/// Leaving, each line lands on its row in the list. A line the list has no row for goes with its neighbour toward the
+/// current one (following the current line, it was run over by it). `center`: a row's middle by its distance from the
+/// current line, NaN where the list has none.
+func focusReturnLines(_ lines: [FocusLineState], _ progress: Float, _ center: (Int) -> Float) -> [FocusLineState] {
+    guard progress > 0, lines.contains(where: { $0.rel == 0 }), center(0).isFinite else { return lines }
+    var moves: [Int: Float] = [:]
+    for l in lines { moves[l.rel] = center(l.rel) - l.yCenter }
+    return lines.map { l in
+        var rel = l.rel
+        while rel != 0, !(moves[rel]?.isFinite ?? false) { rel += rel > 0 ? -1 : 1 }
+        let dy = (moves[rel] ?? 0) * progress
+        var c = l
+        c.y += dy
+        c.yCenter += dy
+        c.moving = true
+        return c
+    }
+}
+
+/// Leaving, the ink's share of the lyrics: the list takes over once the lines have landed on its rows.
+func focusReturnInkShare(_ e: Float) -> Float { Float(sstep(0.15, 0.40, Double(e))) }
 
 /// Who draws what on one frame: the stage, or the app's own cover and lyric list.
 struct FocusHandover: Equatable, Sendable {
@@ -751,13 +901,19 @@ struct FocusHandover: Equatable, Sendable {
 /// The hand-over for stage progress `e`: from the first frame the stage moves it draws, and owns the cover (if its
 /// art is ready) and the lyric list (as the transition says); at rest the app draws its own.
 func focusHandover(_ e: Float, artReady: Bool, hasLyrics: Bool, glyphsFailed: Bool, poolReady: Bool,
-                   reduced: Bool = false) -> FocusHandover {
+                   reduced: Bool = false, outward: Bool = false) -> FocusHandover {
     let drawing = e > 1e-5 && artReady
-    let list = 1 - (reduced ? min(max(e, 0), 1) : focusEntry(e).oldLyrics)
+    let ink = reduced ? min(max(e, 0), 1) : outward ? focusReturnInkShare(e) : focusEntry(e).oldLyrics
     return FocusHandover(
         drawing: drawing,
         coverOwned: drawing ? 1 : 0,
-        lyricsOwned: drawing && hasLyrics && !glyphsFailed ? 1 - list : 0,
+        lyricsOwned: drawing && hasLyrics && !glyphsFailed ? ink : 0,
         poolActive: drawing && poolReady
     )
+}
+
+/// The art of song `key` if the stage has it already: the wanted one (`pending`) or the one still `shown`; nil: load it.
+/// Skipped away and back before the covers changed hands, the shown one must be wanted again.
+func focusHeldArt<A>(_ key: String, pending: A?, shown: A?, keyOf: (A) -> String) -> A? {
+    [pending, shown].compactMap { $0 }.first { keyOf($0) == key }
 }
