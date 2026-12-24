@@ -788,7 +788,7 @@ private fun OpenDeck(
                         val grow = fillGrow(motion(), n)
                         // it comes in (and goes) as a fade at the deck's size, never a pop; going, it is gone with
                         // the last cards, not left standing around them
-                        alpha = clamp01(grow * if (motion().closing) 1f else 12f)
+                        alpha = clamp01(grow * if (motion().closing) grow else 12f)
                         clip = true
                         shape = ContinuousRoundedCornerShape(lerp(l.compact.corner, 0.dp, grow))
                     }

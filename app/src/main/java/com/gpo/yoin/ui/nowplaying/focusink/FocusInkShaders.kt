@@ -563,9 +563,11 @@ vec4 coverPass(vec2 P, float gr) {
   // (each edge's share, 0..1, scales its dissolve: YOI-47's centred cover eases every edge in, no switch)
   bool sideOnly = (L.y < 0. && uEdgeM.y < .001) || (L.x < 0. && uEdgeM.x < .001) || (L.x > W && uEdgeM.z < .001) || (L.y > H && uEdgeM.w < .001);
   if (outside > .5 && (sideOnly || melt < .002)) {
-    if (ra < .002) return vec4(0.);
+    // without the dissolving side's widening: it drew the cover's top row on past its melted corner as a line
+    float ro = 1. - smoothstep(-(aa + 22. * fr), aa + 8. * fr, sdc + fib * fr);
+    if (ro < .002) return vec4(0.);
     vec3 ce = covC(clamp(uv, 0., 1.));
-    return vec4((ce + gr * uGrain * melt) * ra * (1. - .14 * uEntC.y), ra * (1. - .14 * uEntC.y));
+    return vec4((ce + gr * uGrain * melt) * ro * (1. - .14 * uEntC.y), ro * (1. - .14 * uEntC.y));
   }
   float sh0 = 1. - smoothstep(0., uScrim.z, L.y);
   sh0 = sh0 * sh0 * (3. - 2. * sh0) * uScrim.x * melt;

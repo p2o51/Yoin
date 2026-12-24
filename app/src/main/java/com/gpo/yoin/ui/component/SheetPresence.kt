@@ -68,8 +68,8 @@ fun <T : Any> SheetPresence(target: T?, whenGone: SheetAfter? = null, content: @
         // Paced: what closes a sheet often starts work behind it (the next song), and M3's way down is over in a
         // few frames. A late frame holds the sheet; it never skips to the end.
         coroutineScope {
-            // Out of sight is enough for what waits: the spring's own end comes a good while after it, and the page
-            // stood there with the old song.
+            // All but out of sight is enough for what waits: a player takes a moment to start a song, and that moment
+            // passes under the sheet's last steps instead of on a page that stands there with the old song.
             val watch = whenGone?.let {
                 launch {
                     snapshotFlow { presence.outOfSight(windowBottom) }.first { gone -> gone }
@@ -113,10 +113,10 @@ internal class SheetPresenceState<T : Any> : SheetLeaving {
     var hiding = false
     val sheets = mutableListOf<SheetState>()
 
-    /** Every sheet's top edge is at the window's [bottom] (px), but for the spring's last pixels. */
+    /** Of every sheet no more than [OutOfSightShare] of the window's height is left above its [bottom] (px). */
     fun outOfSight(bottom: Int): Boolean = sheets.isNotEmpty() && sheets.all { sheet ->
         // Not laid out yet: it has no offset.
-        runCatching { sheet.requireOffset() }.getOrDefault(0f) >= bottom - OutOfSightPx
+        runCatching { sheet.requireOffset() }.getOrDefault(0f) >= bottom * (1f - OutOfSightShare)
     }
 
     override fun attach(sheet: SheetState) {
@@ -128,7 +128,7 @@ internal class SheetPresenceState<T : Any> : SheetLeaving {
     }
 }
 
-private const val OutOfSightPx = 4f
+private const val OutOfSightShare = 0.1f
 
 /** What a [YoinModalBottomSheet] hears from the [SheetPresence] around it. */
 @OptIn(ExperimentalMaterial3Api::class)
