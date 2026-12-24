@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.tips
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -113,7 +114,7 @@ class TipSteppedScenesTest {
 
         // 3. A row opened: its accounts.
         assertTrue(advanceUntil(14_000) { captionShown(R.string.tip_inbox_step_3) })
-        assertTrue("opened", advanceUntil(16_000) { shown(context.getString(R.string.inbox_matches_header)) })
+        assertTrue("opened", advanceUntil(16_000) { rule.onAllNodes(hasContentDescription("Spotify, ", substring = true)).fetchSemanticsNodes().isNotEmpty() })
 
         // 4. Pulled to the start: the row goes.
         assertTrue(advanceUntil(20_000) { captionShown(R.string.tip_inbox_step_4) })
