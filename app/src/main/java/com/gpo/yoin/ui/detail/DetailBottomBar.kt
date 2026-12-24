@@ -445,7 +445,8 @@ fun Intent.detailOriginSection(): YoinSection =
  * Detail Activities call this in onCreate: the CLOSE transition becomes an
  * in-place dissolve so the window's bar stays pixel-aligned over the bar
  * beneath it (shell or another detail page) — the bar reads as one fixed
- * element while only the page content fades. The shell's split→nav reverse
+ * element. The page itself has slid out by then ([rememberDetailBackCollapse]),
+ * so the bar is all that dissolves. The shell's split→nav reverse
  * morph then plays in full view after the window settles. Pre-34 keeps the
  * system close animation (no per-gesture hook exists there).
  */
