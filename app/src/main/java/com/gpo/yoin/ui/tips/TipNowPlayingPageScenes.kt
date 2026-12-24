@@ -83,7 +83,7 @@ internal fun SingModeDemo(playing: Boolean) {
         level = VocalLevel(1f)
         zoom.snapTo(0f)
         delay(1_100)
-        moveTo(SingMicFx, SingMicFy)
+        moveTo("singKey")
         delay(300)
         tap { mode = SingMode.Preparing(null) }
         lift()
@@ -128,7 +128,7 @@ internal fun SingModeDemo(playing: Boolean) {
 
 /**
  * The real Now Playing screen over the demo song, at [stageMode] on [detailPage]. Focus stays out unless [focusInk]
- * (its demo, TipFocusGesturesScene.kt, brings the stage's own progress too).
+ * (its demos, TipFocusGesturesScene.kt, bring the stage's own progress too).
  */
 @Composable
 internal fun DemoNowPlayingScreen(
@@ -136,6 +136,7 @@ internal fun DemoNowPlayingScreen(
     positionMs: () -> Long,
     stageMode: NowPlayingStageMode,
     detailPage: NowPlayingDetailPage,
+    album: DemoAlbum = DemoAlbums[0],
     notes: List<SongNote> = emptyList(),
     modifier: Modifier = Modifier,
     starred: MutableState<Boolean> = remember { mutableStateOf(true) },
@@ -151,7 +152,6 @@ internal fun DemoNowPlayingScreen(
     onAskFocus: () -> Unit = {},
     onAskCollapse: () -> Unit = {},
 ) {
-    val album = DemoAlbums[0]
     val cover = demoCoverUrl(album)
     val lyrics = demoLyrics()
     val state = remember(playing, cover, lyrics, starred.value) {
@@ -208,7 +208,7 @@ internal fun DemoNowPlayingScreen(
             askState = ask,
             onAskBarFocused = onAskFocus,
             onAskBarCollapseRequested = onAskCollapse,
-            // Only the Focus demo goes into focus. Prepared at rest, the Focus v15 stage decoded the cover, laid out
+            // Only the Focus demos go into focus. Prepared at rest, the Focus v15 stage decoded the cover, laid out
             // the lyrics and filled a pool texture on threads of its own, its frame loop running until they
             // were done: the demo's frames after it landed wherever that left them (a different hold ring and
             // note sheet from run to run in the goldens), and every demo phone paid for a stage it never shows.
@@ -226,10 +226,6 @@ internal fun DemoNowPlayingScreen(
 }
 
 internal const val DemoSongId = "subsonic:tip-song"
-
-/** Where the full-screen lyrics' microphone key sits on the demo screen (fractions of it). */
-private const val SingMicFx = 0.15f
-private const val SingMicFy = 0.9f
 
 /** The close-up on the lyrics' foot: how near, and the point it closes in on (beside the mic key). */
 private const val SingZoom = 1.45f

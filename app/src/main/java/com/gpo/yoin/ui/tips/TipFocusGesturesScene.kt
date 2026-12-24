@@ -1,58 +1,38 @@
 package com.gpo.yoin.ui.tips
 
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.unit.IntOffset
-import com.gpo.yoin.data.model.CoverRef
-import com.gpo.yoin.ui.component.YoinButtonGroup
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
-import com.gpo.yoin.ui.navigation.YoinSection
-import com.gpo.yoin.ui.navigation.back.OverlayChromeVisibility
-import com.gpo.yoin.ui.navigation.back.OverlayPlayerVisibility
 import com.gpo.yoin.ui.nowplaying.LocalFocusInkHost
 import com.gpo.yoin.ui.nowplaying.NowPlayingDetailPage
 import com.gpo.yoin.ui.nowplaying.NowPlayingStageMode
 import com.gpo.yoin.ui.nowplaying.NowPlayingStageProgress
-import com.gpo.yoin.ui.nowplaying.PlayerCornerRamp
 import com.gpo.yoin.ui.nowplaying.focusPullTravel
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import com.gpo.yoin.ui.nowplaying.focusink.LocalFocusInkInline
-import com.gpo.yoin.ui.nowplaying.playerCornerRadiusPx
-import com.gpo.yoin.ui.theme.ScreenCorners
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlin.coroutines.EmptyCoroutineContext
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -73,8 +53,8 @@ private class DemoPlayerVisit(mode: NowPlayingStageMode) {
 /**
  * Focus as it is (the ink stage, FocusInkStage, in the real Now Playing): tap the cover and it opens, a double tap
  * on it likes the song (the heart in the ink), a pull down leaves for the page beneath, where the mini player
- * brings Now Playing back. The stage runs in this demo alone, and only while its page is the settled one; every
- * other demo phone keeps it out.
+ * brings Now Playing back. The stage runs in this demo and [FocusCoverDemo] alone, and only while their page is the
+ * settled one; every other demo phone keeps it out.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -89,11 +69,8 @@ internal fun FocusGesturesDemo(playing: Boolean) {
     var open by remember { mutableStateOf(true) }
     var stage by remember { mutableStateOf(restMode) }
     var player by remember { mutableStateOf(DemoPlayerVisit(restMode)) }
-    // The player's own slide up from the bar, as laid out.
-    var slidePx by remember { mutableFloatStateOf(0f) }
     val departSpec = YoinMotion.slowSpatialSpec<Float>(YoinMotionRole.Standard)
     val resetSpec = YoinMotion.defaultSpatialSpec<Float>(YoinMotionRole.Standard)
-    val stageSpec = YoinMotion.stageSettleSpring<Float>()
 
     val enter: () -> Unit = {
         if (!open) {
@@ -121,8 +98,7 @@ internal fun FocusGesturesDemo(playing: Boolean) {
         player.pullPx = 0f
         delay(300)
         moveTo("cover", fy = 0.45f)
-        // A tap before the stage has the song ready starts Focus over halfway in (a tip just opened).
-        withTimeoutOrNull(StageReadyMs) { snapshotFlow { player.host.armed }.first { it } }
+        awaitStage(player)
         tap { stage = NowPlayingStageMode.Immersive }
         lift()
         delay(1_500)
@@ -168,103 +144,137 @@ internal fun FocusGesturesDemo(playing: Boolean) {
         delay(500)
     }) {
         DemoFrameReader(frame)
-        SharedTransitionLayout(modifier = Modifier.matchParentSize()) {
-            val shared = this
-            val album = DemoAlbums[0]
-            val track = demoTrack(0, album, demoCoverUrl(album))
-            Box(modifier = Modifier.fillMaxSize()) {
-                DemoLibraryPage(gridState = grid, onSearch = {}, withBar = false)
-                OverlayChromeVisibility(
-                    expanded = open,
-                    enter = YoinMotion.fadeIn(YoinMotionRole.Standard) + YoinMotion.slideInVertically(YoinMotionRole.Standard) { it },
-                    exit = YoinMotion.fadeOut(YoinMotionRole.Standard) + YoinMotion.slideOutVertically(YoinMotionRole.Standard) { it },
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                ) {
-                    YoinButtonGroup(
-                        selectedSection = YoinSection.LIBRARY,
-                        currentTrackId = track.id.toString(),
-                        currentTrackTitle = track.title,
-                        currentTrackArtist = track.artist,
-                        currentTrackCoverArtUrl = (track.coverArt as? CoverRef.Url)?.url,
-                        isPlaybackReady = true,
-                        connectionErrorMessage = null,
-                        playbackProgress = position.toFloat() / DemoDurationMs,
-                        isPlaying = playing,
-                        onHomeClick = {},
-                        onNowPlayingClick = enter,
-                        onLibraryClick = {},
-                        sharedTransitionScope = shared,
-                        animatedVisibilityScope = this,
-                        modifier = Modifier.demoTarget("bar"),
+        val album = DemoAlbums[0]
+        DemoPlayerShell(
+            open = open,
+            playing = playing,
+            track = demoTrack(0, album, demoCoverUrl(album)),
+            progress = { position.toFloat() / DemoDurationMs },
+            gridState = grid,
+            onOpen = enter,
+            pullPx = { player.pullPx },
+            departure = { player.departure.value },
+        ) { shared, slot ->
+            val inFocus = stage == NowPlayingStageMode.Immersive
+            DemoFocusPlayer(
+                playing = playing,
+                positionMs = { position },
+                stage = stage,
+                onStageChange = { stage = it },
+                visit = player,
+                still = still,
+                starred = starred,
+                onDismiss = { open = false },
+                sharedTransitionScope = shared.takeIf { !inFocus },
+                animatedVisibilityScope = this,
+                modifier = Modifier
+                    .draggable(
+                        state = rememberDraggableState { player.pullPx = (player.pullPx + it).coerceAtLeast(0f) },
+                        orientation = Orientation.Vertical,
+                        enabled = inFocus,
+                        onDragStopped = { release(it) },
                     )
-                }
-                val scrim by animateFloatAsState(
-                    targetValue = if (open) 0.5f else 0f,
-                    animationSpec = YoinMotion.defaultEffectsSpec(YoinMotionRole.Standard),
-                    label = "demoFocusScrim",
-                )
-                if (scrim > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { alpha = 1f - player.departure.value }
-                            .background(Color.Black.copy(alpha = scrim)),
-                    )
-                }
-                OverlayPlayerVisibility(
-                    expanded = open,
-                    alreadyOffscreen = !open && player.departure.value >= 1f,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    val inFocus = stage == NowPlayingStageMode.Immersive
-                    LaunchedEffect(stage, player) {
-                        player.progress.animateImmersiveTo(if (inFocus) 1f else 0f, stageSpec)
-                    }
-                    CompositionLocalProvider(
-                        LocalFocusInkHost provides player.host,
-                        LocalFocusInkInline provides (LocalDemoWorkContext.current == EmptyCoroutineContext),
-                    ) {
-                        DemoNowPlayingScreen(
-                            playing = playing,
-                            positionMs = { position },
-                            stageMode = stage,
-                            detailPage = NowPlayingDetailPage.Lyrics,
-                            starred = starred,
-                            focusInk = playing || still,
-                            stageProgress = player.progress,
-                            onStageModeChange = { mode ->
-                                if (mode != NowPlayingStageMode.Expanded) stage = mode
-                            },
-                            onDismiss = { open = false },
-                            sharedTransitionScope = shared.takeIf { !inFocus },
-                            animatedVisibilityScope = this,
-                            modifier = Modifier
-                                .onGloballyPositioned { slidePx = abs(it.positionInRoot().y) }
-                                .draggable(
-                                    state = rememberDraggableState { player.pullPx = (player.pullPx + it).coerceAtLeast(0f) },
-                                    orientation = Orientation.Vertical,
-                                    enabled = inFocus,
-                                    onDragStopped = { release(it) },
-                                )
-                                .offset { IntOffset(0, focusPullTravel(player.pullPx, frame.size.height.toFloat()).roundToInt()) }
-                                .graphicsLayer {
-                                    val leaving = player.departure.value
-                                    translationY = leaving * (size.height - focusPullTravel(player.pullPx, size.height))
-                                    val radius = playerCornerRadiusPx(
-                                        travelPx = slidePx + player.pullPx + translationY,
-                                        rampPx = PlayerCornerRamp.toPx(),
-                                        fullRadiusPx = ScreenCorners.radius.toPx(),
-                                    )
-                                    if (radius > 0f) shape = RoundedCornerShape(radius)
-                                    clip = radius > 0f
-                                },
-                        )
-                    }
-                }
-            }
+                    .then(slot),
+            )
         }
     }
 }
+
+/**
+ * Tap the cover into Focus (the ink stage), tap it again and Now Playing is back as it was: the same stage and the
+ * same taps as in the app, nothing else.
+ */
+@Composable
+internal fun FocusCoverDemo(playing: Boolean) {
+    // Held still (reduced motion): Focus itself, not the page before it.
+    val still = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val restMode = if (still) NowPlayingStageMode.Immersive else NowPlayingStageMode.Compact
+    val position by rememberDemoPlayhead(playing)
+    var stage by remember { mutableStateOf(restMode) }
+    val visit = remember { DemoPlayerVisit(restMode) }
+    val starred = remember { mutableStateOf(true) }
+    DemoPhone(playing = playing, tall = true, ownRoot = true, script = {
+        stage = NowPlayingStageMode.Compact
+        starred.value = true
+        delay(600)
+        moveTo("cover", fy = 0.45f)
+        awaitStage(visit)
+        tap { stage = NowPlayingStageMode.Immersive }
+        lift()
+        delay(3_000)
+        moveTo("cover", fy = 0.45f)
+        delay(150)
+        coroutineScope {
+            launch {
+                // In Focus the cover also takes a double tap, so one tap counts once a second could no longer come.
+                delay(SingleTapMs)
+                stage = NowPlayingStageMode.Compact
+            }
+            tap {}
+            lift()
+        }
+        delay(1_800)
+    }) {
+        DemoFocusPlayer(
+            playing = playing,
+            positionMs = { position },
+            stage = stage,
+            onStageChange = { stage = it },
+            visit = visit,
+            still = still,
+            starred = starred,
+        )
+    }
+}
+
+/** The real Now Playing with Focus's ink stage, [visit]'s stage progress led to [stage] as NowPlayingOverlayHost leads it. */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun DemoFocusPlayer(
+    playing: Boolean,
+    positionMs: () -> Long,
+    stage: NowPlayingStageMode,
+    onStageChange: (NowPlayingStageMode) -> Unit,
+    visit: DemoPlayerVisit,
+    still: Boolean,
+    starred: MutableState<Boolean>,
+    modifier: Modifier = Modifier,
+    onDismiss: () -> Unit = {},
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+) {
+    val stageSpec = YoinMotion.stageSettleSpring<Float>()
+    LaunchedEffect(stage, visit) {
+        visit.progress.animateImmersiveTo(if (stage == NowPlayingStageMode.Immersive) 1f else 0f, stageSpec)
+    }
+    CompositionLocalProvider(
+        LocalFocusInkHost provides visit.host,
+        LocalFocusInkInline provides (LocalDemoWorkContext.current == EmptyCoroutineContext),
+    ) {
+        DemoNowPlayingScreen(
+            playing = playing,
+            positionMs = positionMs,
+            stageMode = stage,
+            detailPage = NowPlayingDetailPage.Lyrics,
+            starred = starred,
+            focusInk = playing || still,
+            stageProgress = visit.progress,
+            onStageModeChange = { mode -> if (mode != NowPlayingStageMode.Expanded) onStageChange(mode) },
+            onDismiss = onDismiss,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
+            modifier = modifier,
+        )
+    }
+}
+
+/** Until the stage has the song ready: a tap before it (a tip just opened) starts Focus over halfway in. */
+private suspend fun awaitStage(visit: DemoPlayerVisit) {
+    withTimeoutOrNull(StageReadyMs) { snapshotFlow { visit.host.armed }.first { it } }
+}
+
+/** From the finger going down to a single tap counting: the tap itself and the system's double-tap timeout. */
+private const val SingleTapMs = 370L
 
 /** Where on the cover the demo taps twice: its plain foot, where the heart reads. */
 private const val LikeFy = 0.82f

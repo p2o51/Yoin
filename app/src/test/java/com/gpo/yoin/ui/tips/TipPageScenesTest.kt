@@ -80,4 +80,17 @@ class TipPageScenesTest {
         }
         assertTrue("the other account's results never came", seen)
     }
+
+    @Test
+    fun should_keepTheSongInTheBar_when_theContinueOnDemoTakesItAndClosesNowPlaying() {
+        play { ContinueOnDemo(playing = true) }
+        rule.onAllNodesWithText("Slow Light").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        rule.mainClock.advanceTimeBy(5_500)
+        // Taken: Now Playing is up on the song, the card is gone.
+        rule.onNodeWithText("Lyrics").assertExists()
+        rule.onAllNodesWithText("Continue here").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        rule.mainClock.advanceTimeBy(3_300)
+        rule.onAllNodesWithText("Lyrics").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        rule.onNodeWithText("Slow Light").assertExists()
+    }
 }

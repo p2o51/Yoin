@@ -48,12 +48,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -118,9 +116,16 @@ import com.gpo.yoin.ui.navigation.YoinSection
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import com.gpo.yoin.ui.nowplaying.NowPlayingStageMode
+import com.gpo.yoin.ui.nowplaying.NowPlayingDetailPage
+import com.gpo.yoin.ui.experience.rememberShellChromeInsets
+import com.gpo.yoin.ui.experience.MotionProfile
+import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.animation.ExperimentalSharedTransitionApi
 
 /*
  * Library and an album page on the demo phone. Library is the real
@@ -269,13 +274,20 @@ internal fun DownloadsDemo(playing: Boolean) {
 }
 
 /**
- * Continue On: another device hands its song over, the card comes up over Library, and
- * "Continue here" takes it (the other device pauses).
+ * Continue On: another device hands its song over, the card comes up over Library, and "Continue here" takes it
+ * (the other device pauses). As ContinueOn does it: Now Playing opens on the song where it was, and closed, the
+ * bar keeps it.
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun ContinueOnDemo(playing: Boolean) {
-    var card by remember { mutableStateOf(false) }
+    // Held still (reduced motion): the card, waiting for its answer.
+    val still = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    var card by remember { mutableStateOf(still) }
     var starting by remember { mutableStateOf(false) }
+    var taken by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(false) }
+    val grid = rememberLazyGridState()
     val album = DemoAlbums[2]
     val cover = demoCoverUrl(album)
     val prompt = remember(album, cover, starting) {
@@ -287,29 +299,75 @@ internal fun ContinueOnDemo(playing: Boolean) {
             stage = if (starting) ContinueOnPrompt.Stage.Starting else ContinueOnPrompt.Stage.Asking,
         )
     }
-    DemoPhone(playing = playing, script = {
+    // From where the card says the other device was.
+    var position by remember { mutableLongStateOf(prompt.positionMs) }
+    LaunchedEffect(playing, taken) {
+        if (!taken) position = prompt.positionMs
+        while (playing && taken) {
+            delay(PlayheadTickMs)
+            position = (position + PlayheadTickMs) % DemoDurationMs
+        }
+    }
+    // The hand-off, whoever tapped: the song starts here, its Now Playing opens and the card goes.
+    LaunchedEffect(starting) {
+        if (!starting) return@LaunchedEffect
+        delay(HandOffMs)
+        taken = true
+        open = true
+        card = false
+    }
+    DemoPhone(playing = playing, tall = true, ownRoot = true, script = {
         card = false
         starting = false
+        open = false
+        taken = false
         delay(700)
         card = true
         delay(1_400)
         moveTo("continueHere")
         tap { starting = true }
         lift()
-        delay(700)
-        card = false
-        delay(1_600)
-        hide()
+        snapshotFlow { open }.first { it }
+        delay(2_400)
+        moveTo("npBack")
+        delay(150)
+        tap { open = false }
+        lift()
+        delay(2_400)
     }) {
-        DemoLibraryPage(gridState = rememberLazyGridState(), onSearch = {})
+        DemoPlayerShell(
+            open = open,
+            playing = playing,
+            track = if (taken) demoTrack(0, album, cover) else null,
+            progress = { position.toFloat() / DemoDurationMs },
+            gridState = grid,
+            onOpen = { if (taken) open = true },
+        ) { shared, slot ->
+            DemoNowPlayingScreen(
+                playing = playing,
+                positionMs = { position },
+                stageMode = NowPlayingStageMode.Compact,
+                detailPage = NowPlayingDetailPage.Lyrics,
+                album = album,
+                onDismiss = { open = false },
+                sharedTransitionScope = shared,
+                animatedVisibilityScope = this,
+                modifier = slot,
+            )
+        }
         ContinueOnCard(
             prompt = prompt.takeIf { card },
             onContinue = { starting = true },
             onDismiss = { card = false },
             continueModifier = Modifier.demoTarget("continueHere"),
+            // Above the bar, as over the shell.
+            modifier = Modifier.padding(rememberShellChromeInsets(LocalYoinWindowInfo.current)),
         )
     }
 }
+
+/** How long the hand-off takes: the other device pauses and the song starts here. */
+private const val HandOffMs = 700L
 
 /** Long-press Library in the bar → search. */
 @Composable
@@ -534,22 +592,31 @@ private fun DemoKeycaps(key: DemoKey, pressed: Boolean, onPress: () -> Unit, mod
 @Composable
 internal fun ScrollEdgeDemo(playing: Boolean) {
     val grid = rememberLazyGridState()
-    val travel = with(LocalDensity.current) { ScrollTravel.toPx() }
+    val frame = remember { DemoFrame() }
     DemoPhone(playing = playing, script = {
         grid.scrollToItem(0)
         delay(300)
         moveTo("libraryBody", fy = 0.7f)
-        coroutineScope {
-            launch { grid.animateScrollBy(travel, tween(1_100)) }
-            drag(at("libraryBody", fy = 0.25f).x, at("libraryBody", fy = 0.25f).y, ms = 1_100) {}
-        }
-        lift()
+        dragPage(grid, frame, to = 0.25f)
         delay(1_200)
-        grid.animateScrollBy(-travel, tween(900))
+        dragPage(grid, frame, to = 0.7f)
+        lift()
         delay(400)
     }) {
+        DemoFrameReader(frame)
         DemoLibraryPage(gridState = grid, onSearch = {})
     }
+}
+
+/** A finger drags [grid] up or down to the height [to] of the screen, and the list goes exactly as far as it does. */
+private suspend fun DemoFinger.dragPage(grid: LazyGridState, frame: DemoFrame, to: Float) {
+    var last = y.value
+    drag(x.value, to, ms = ScrollMs) {
+        grid.dispatchRawDelta((last - y.value) * frame.size.height)
+        last = y.value
+    }
+    // What the finger moved on the last frame, after the page was told.
+    grid.dispatchRawDelta((last - y.value) * frame.size.height)
 }
 
 /** Library as an account has it (the demo collection, [DemoLibraryAccount]'s avatar, the Inbox's chip), under the bar. */
@@ -791,8 +858,8 @@ private val SearchPillBand = 64.dp
 /** How long a pull on the demo phone "reads" before the indicator goes. */
 private const val DemoRefreshMs = 1_400L
 
-/** How far the scroll-edge demo scrolls Library. */
-private val ScrollTravel = 360.dp
+/** How long the scroll-edge demo's drag takes. */
+private const val ScrollMs = 1_100
 
 /** The keycaps sit this far above the phone's bottom edge, clear of the bar. */
 private val KeycapLift = 132.dp
