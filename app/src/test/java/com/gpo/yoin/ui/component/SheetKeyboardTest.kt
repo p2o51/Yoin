@@ -9,12 +9,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -23,12 +25,15 @@ import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.ui.detail.AlbumAboutSheet
 import com.gpo.yoin.ui.detail.ScrapPiece
 import com.gpo.yoin.ui.detail.rememberScrapbookColors
+import com.gpo.yoin.ui.inbox.InboxMotionScenes
+import com.gpo.yoin.ui.inbox.InboxPlaylistReplaceSheet
 import com.gpo.yoin.ui.notes.editor.MentionPickerTag
 import com.gpo.yoin.ui.notes.editor.NoteEditorState
 import com.gpo.yoin.ui.notes.editor.NoteMarkupField
 import com.gpo.yoin.ui.nowplaying.NoteMenuSheet
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -148,6 +153,36 @@ class SheetKeyboardTest {
             rule.waitForIdle()
             assertTrue("the keyboard was asked to go", shadowOf(input).isSoftInputVisible)
         }
+    }
+
+    @Test
+    fun a_song_picked_in_the_replace_sheet_takes_the_keyboard_with_it() {
+        val search = InboxMotionScenes.replace(loading = false, results = 3)
+        open = true
+        rule.setContent {
+            YoinTheme {
+                SheetPresence(open) {
+                    InboxPlaylistReplaceSheet(search, onQueryChange = {}, onPick = { open = false }, onDismiss = {})
+                }
+            }
+        }
+        rule.waitForIdle()
+        keyboard(KeyboardPx)
+        rule.waitForIdle()
+        val input = ApplicationProvider.getApplicationContext<Context>().getSystemService(InputMethodManager::class.java)
+        rule.runOnUiThread {
+            @Suppress("DEPRECATION")
+            input.showSoftInput(ShadowDialog.getLatestDialog().window!!.decorView, 0)
+        }
+        assertTrue(shadowOf(input).isSoftInputVisible)
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Lantern 1").performTouchInput { click() }
+        repeat(3) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+        }
+        rule.onNodeWithText("Lantern 1").assertExists("on its way down")
+        assertFalse("the keyboard goes with the tap", shadowOf(input).isSoftInputVisible)
     }
 
     private companion object {
