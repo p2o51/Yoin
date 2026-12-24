@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.memories.decks
 
 import android.text.format.DateFormat
+import android.util.LruCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -410,6 +413,15 @@ private fun ScoreBadge(memory: MemoryCard, deck: MemoryCardSet, colors: CardColo
     }
 }
 
+/**
+ * The covers the page has drawn, by url. A card in flight is drawn anew, at another size, and its cover is decoded
+ * again: until then it wears the one it had.
+ */
+internal val LocalCardCovers = staticCompositionLocalOf<LruCache<String, Painter>?> { null }
+
+/** About a screen of decks. */
+internal const val HeldCovers = 48
+
 /** The cover, to the edges of where it sits, and on it, when it is one, the anniversary as a small stamp. */
 @Composable
 private fun CardCover(
@@ -426,9 +438,12 @@ private fun CardCover(
         if (bitmap != null) {
             Image(bitmap, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else if (art.url != null) {
+            val held = LocalCardCovers.current
             AsyncImage(
                 model = art.url,
                 contentDescription = null,
+                placeholder = held?.get(art.url),
+                onSuccess = { held?.put(art.url, it.painter) },
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
