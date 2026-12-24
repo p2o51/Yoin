@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.shared.sing.SingGainCurve
 import com.gpo.yoin.player.sing.SingMode
+import com.gpo.yoin.player.sing.SingProviderSelector
 import com.gpo.yoin.player.sing.VocalLevel
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.LocalMotionProfile
@@ -117,6 +118,10 @@ internal data class NowPlayingSingUi(
 }
 
 internal val LocalNowPlayingSing = staticCompositionLocalOf<NowPlayingSingUi?> { null }
+
+/** What the player shows of Sing over a song from [providerId]: off when its service can't be sung (null: not known yet). */
+internal fun singModeFor(providerId: String?, mode: SingMode): SingMode =
+    if (providerId != null && !SingProviderSelector.supportsSing(providerId)) SingMode.Off else mode
 
 /** The open Sing capsule's width beside lyric keys of [iconSize]. */
 internal fun singCapsuleWidth(iconSize: Dp): Dp = NowPlayingChrome.singCapsuleWidth(iconSize.value).dp
