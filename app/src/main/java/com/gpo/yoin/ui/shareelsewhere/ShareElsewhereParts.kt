@@ -373,11 +373,11 @@ internal fun SourceReference(
                 )
             }
             val reduced = rememberShareReducedMotion()
-            // Its height at once: at most a few dp at the usual font sizes, and a height on its way would lay the whole
-            // panel out again every frame. Not clipped: the field is the taller one, and leaves whole.
+            // The field is well taller than the lines: the row glides to its height with what stands under it. Not
+            // clipped here, so the field reaches into the row's padding while the height catches up.
             AnimatedContent(
                 targetState = editing,
-                transitionSpec = { if (reduced) YoinMotion.fillInPlace(reduced = true) else YoinMotion.stateSwap(heightAtOnce = true, clip = false) },
+                transitionSpec = { if (reduced) YoinMotion.fillInPlace(reduced = true) else YoinMotion.stateSwap(heightAtOnce = false, clip = false) },
                 contentAlignment = Alignment.TopStart,
                 label = "shareSource",
                 modifier = Modifier.fillMaxWidth(),
