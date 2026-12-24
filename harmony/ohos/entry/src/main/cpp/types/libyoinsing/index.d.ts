@@ -29,7 +29,7 @@ export const play: (player: NativePlayer) => void;
 export const pause: (player: NativePlayer) => void;
 /** `originMs` as in NativeSource; without it, `ms`. */
 export const seek: (player: NativePlayer, ms: number, originMs?: number) => void;
-/** 0 to 1: the app's volume with the song's gain. */
+/** 0 to 1: the app's volume with the song's gain. 0 silences the output itself too. */
 export const setVolume: (player: NativePlayer, volume: number) => void;
 /** Sing on: the vocals glide from the song's own level to `gain`. */
 export const cutIn: (player: NativePlayer, gain: number) => void;
@@ -49,11 +49,15 @@ export const letGo: (player: NativePlayer) => void;
 export const fade: (player: NativePlayer, level: number, ms: number) => void;
 /** Moves the song on (or back) by `ms`, unheard, over some seconds. */
 export const shift: (player: NativePlayer, ms: number) => void;
+/** Moves the song on (or back) by `ms`, up to 500, as good as unheard, in some seven times as long; what is left of a shift too. */
+export const slide: (player: NativePlayer, ms: number) => void;
+/** The song is where shift() and slide() sent it. */
+export const settled: (player: NativePlayer) => boolean;
 /** By how much the normal player, sent to `ms`, will name its place later than this one: an event answers. */
 export const askSkew: (player: NativePlayer, ms: number) => void;
 /** Keeps line() up to date (a held player does so by itself). */
 export const measure: (player: NativePlayer, on: boolean) => void;
-/** This player's own line, as join() takes one; NaN while it isn't known. */
+/** This player's own line, as join() takes one, once it is settled(); NaN while it isn't known. */
 export const line: (player: NativePlayer) => number;
 export const position: (player: NativePlayer) => number;
 export const duration: (player: NativePlayer) => number;
