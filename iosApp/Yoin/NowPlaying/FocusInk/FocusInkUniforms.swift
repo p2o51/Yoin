@@ -285,7 +285,9 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
     u.uCovOn = v1(input.coverOn ? 1 : 0)
     u.uCovR = SIMD4(c[0] * dn, c[1] * dn, c[2] * dn, c[3] * dn)
     let fb = input.coverCut.bottom.isNaN ? focusFadeBottom(input.edge, lay) : input.coverCut.bottom
-    let covX = focusCoverReach(c, lay, fb, input.melt)
+    var covX = focusCoverReach(c, lay, fb, input.melt)
+    let sides = focusCoverSideReach(c, lay.edges, input.widthDp, input.heightDp, melt: input.melt)
+    covX = [covX[0] - sides[0], covX[1] - sides[1], covX[2] + sides[0] + sides[2], covX[3] + sides[1] + sides[3]]
     u.uCovX = SIMD4(covX[0] * dn, covX[1] * dn, covX[2] * dn, covX[3] * dn)
     out.coverReachPx = u.uCovX
     u.uCovLod = v2(log2(max(input.coverSizeA.x, 1) / 1024), log2(max(input.coverSizeB.x, 1) / 1024))

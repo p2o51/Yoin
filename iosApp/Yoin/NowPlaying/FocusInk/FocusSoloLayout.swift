@@ -39,21 +39,18 @@ func focusSoloEdges(short: Bool) -> [Float] { [1, 0, 0, short ? 1 : 0] }
 /// have begun to make room, and are gone before those take it back, so a line and a key are never drawn over each other.
 func focusKeysAlpha(_ away: Double) -> Double { min(max((1 - away - 0.3) / 0.7, 0), 1) }
 
-/// The transport over Focus's lyrics stepping away (`away` 0…1): one spring moves the keys and, through the host, the
-/// lines that make room for them. The keys take touches only while most of them shows.
-struct FocusKeysFade: ViewModifier, Animatable {
-    nonisolated var away: Double
+/// Entering, the keys are gone before the first line gathers under them, on the stage's own progress `e`.
+func focusKeysCap(_ e: Float) -> Float { 1 - Float(sstep(0, 0.28, Double(e))) }
+
+/// The transport over Focus's lyrics stepping away. The stage's clock moves it (`FocusInkHost.keysShown`) together with
+/// the lines that make room for it: as a SwiftUI animation of its own the glass keys flickered, drawn at the end of the
+/// fade and on its way in turn. The keys take touches only while most of them shows.
+struct FocusKeysFade: ViewModifier {
     var host: FocusInkHost
 
-    nonisolated var animatableData: Double {
-        get { away }
-        set { away = newValue }
-    }
-
     func body(content: Content) -> some View {
-        host.controlsShown = Float(min(max(1 - away, 0), 1))
-        return content
-            .opacity(focusKeysAlpha(away))
-            .allowsHitTesting(away < 0.5)
+        content
+            .opacity(focusKeysAlpha(1 - host.keysShown))
+            .allowsHitTesting(host.keysShown > 0.5)
     }
 }

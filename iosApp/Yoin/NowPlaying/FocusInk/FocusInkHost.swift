@@ -33,6 +33,15 @@ struct FocusInkLyric: Equatable, Sendable {
     var text: String
 }
 
+/// A lyric line as it stands on screen (global), for VoiceOver.
+struct FocusLyricRow: Equatable {
+    var line: Int
+    var startSec: Double
+    var text: String
+    var frame: CGRect
+    var current: Bool
+}
+
 /// A transport key tap (focus-interact): its centre (global points), when, and which.
 struct FocusInkTransportTap {
     enum Kind { case playPause, next, previous }
@@ -98,11 +107,11 @@ final class FocusInkHost {
     @ObservationIgnored var restingCover: CGRect?
     /// Two columns: the app cover's size in its focus pose (NaN = unknown), for a settled Focus cover.
     @ObservationIgnored var focusCoverSize: CGFloat = .nan
-    /// The controls show (1) or have stepped away at ease (0), on their own spring (`FocusKeysFade`): the ink lyrics
-    /// stay clear of them by this much.
-    @ObservationIgnored var controlsShown: Float = 1
     /// The controls have stepped away at ease (any layout): the first tap only brings them back.
     @ObservationIgnored var controlsAway = false
+    /// The page is folding into (or out of) the pill, scaled as a whole: what the layouts report then is that scale's,
+    /// not a new layout.
+    @ObservationIgnored var folding: @MainActor () -> Bool = { false }
     /// YOI-47: 0..1 share of the lyric layout (1 = lyrics, 0 = the composition without them).
     @ObservationIgnored var lyricsLaid: Float = 1
     /// The song and its clock.
@@ -153,6 +162,11 @@ final class FocusInkHost {
     var keyInks: FocusInkKeys?
     /// Status-bar icons over the cover's top: light where its top is dark.
     var lightStatusBar = false
+    /// The picture stands under the status bar (`focusOwnsStatusBar`).
+    var ownsStatusBar = false
+    /// How much of the controls shows over the lyrics (1; at ease 0), on the stage's clock: the keys fade by it
+    /// (`FocusKeysFade`), and the lines stay clear of them by as much.
+    var keysShown: Double = 1
 
     /// The stage's own progress (0 rest … 1 focus), the chrome's and the edge dots' (per frame).
     @ObservationIgnored var stageProgress: Float = 0
@@ -160,6 +174,8 @@ final class FocusInkHost {
     @ObservationIgnored var lyricArea: CGRect?
     /// The lyric line at a point (global) of the last frame.
     @ObservationIgnored var lyricTapAt: @MainActor (CGPoint) -> FocusLyricTap? = { _ in nil }
+    /// The lines there are to read in the last frame, for VoiceOver.
+    @ObservationIgnored var lyricRows: @MainActor () -> [FocusLyricRow] = { [] }
     /// The stage cover's rect now (global), for taps on it.
     @ObservationIgnored var stageCover: CGRect = .zero
     /// The engine asks the frame loop to run (focus moved, a song arrived).
@@ -176,12 +192,24 @@ final class FocusInkHost {
     /// A tap at `p` (global) is on the lyric column.
     func onLyrics(_ p: CGPoint) -> Bool { lyricArea?.contains(p) == true }
 
+    /// The title has left the page (a short window's bar carries it): no ground, no facts where it stood.
+    func titleGone() {
+        titleInk = nil
+        artistInk = nil
+        titleTop = .nan
+        titleLeft = .nan
+    }
+
     /// Clears what a layout reported (another layout takes over).
     func resign() {
         eligible = false
         request = false
     }
 }
+
+/// The app's own lyrics step away in Focus: the ink draws them, or there are none timed to it (Android: the picture
+/// alone, in every layout). While they load (`synced` nil, `none` false) the app's place holder stays.
+func focusHidesList(inkDraws: Bool, none: Bool, synced: Bool?) -> Bool { inkDraws || none || synced == false }
 
 /// The controls' tap priority in Focus (YOI-47, Android focusTapOnControls): their rect and a margin round it.
 func focusTapOnControls(_ p: CGPoint, controls: CGRect?, margin: CGFloat) -> Bool {
@@ -204,7 +232,7 @@ enum FocusInkClock {
         case chrome
         /// The app's lyric list: leaves over e .12–.50, comes back over e .40–.15.
         case list
-        /// The texts' pool tones: over e .25–.75; leaving, early (e .95–.55): the ink under the title goes first.
+        /// The texts' pool tones: over e .25–.75; leaving, at once (e 1–.82): the ink under the title goes first.
         case tones
     }
 
@@ -223,7 +251,7 @@ enum FocusInkClock {
         case .pose: return Double(en.geo)
         case .chrome: return entering ? Double(en.chrome) : sstep(0, 0.6, e)
         case .list: return entering ? Double(en.oldLyrics) : Double(focusReturnInkShare(Float(e)))
-        case .tones: return entering ? sstep(0.25, 0.75, e) : sstep(0.55, 0.95, e)
+        case .tones: return entering ? sstep(0.25, 0.75, e) : sstep(0.82, 1, e)
         }
     }
 

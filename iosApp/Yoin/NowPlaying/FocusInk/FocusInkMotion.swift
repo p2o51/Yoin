@@ -606,6 +606,10 @@ final class FocusInkHandoff {
     private var target: Float = 0
     private var lastApp: Float = 0
     private var exitPath = false
+    /// How long the stage has held the cover on its resting place, waiting for the app's own to arrive (s).
+    private var landing = 0.0
+    private static let landingMax = 0.25
+    private static let landed: Float = 1e-4
 
     /// The app cover's rect at rest (points, x y w h), the stage's start and end.
     private(set) var restCover: [Float]?
@@ -629,6 +633,7 @@ final class FocusInkHandoff {
     /// One frame: `appFocus` the app's focus request / progress; returns the stage's.
     @discardableResult
     func step(_ appFocus: Float, _ dt: Double, reduced: Bool, appCover: [Float]?, appLyricsTop: Float) -> Float {
+        let wasOut = e > 0
         let a = min(max(appFocus, 0), 1)
         if e == 1 { exitPath = true }
         if e == 0 { exitPath = false }
@@ -660,10 +665,13 @@ final class FocusInkHandoff {
             v = 0
         } else if e <= Float(FocusExitSpring.rest) && target <= 0 {
             // home; the stage lets go once the app's own cover has arrived under it
-            e = a > 0.004 && !reduced ? 1e-4 : 0
+            let home = reduced || focusCoverHome(appCover, restCover) || landing >= Self.landingMax
+            landing += dt
+            e = (a > 0.004 && !reduced) || (wasOut && !home) ? Self.landed : 0
             v = 0
         }
         e = min(max(e, 0), 1)
+        if e != Self.landed { landing = 0 }
         return e
     }
 
@@ -678,6 +686,36 @@ final class FocusInkHandoff {
             e += v * h
             left -= h
         }
+    }
+}
+
+/// The app's own cover has arrived where the stage puts its down (within half a point), or neither is known.
+func focusCoverHome(_ app: [Float]?, _ rest: [Float]?) -> Bool {
+    guard let app, let rest else { return true }
+    return zip(app, rest).allSatisfy { abs($0 - $1) <= 0.5 }
+}
+
+/// Focus names the status bar's icons only while its picture is under them: once it has reached them, and until the cover has
+/// come down from there.
+func focusOwnsStatusBar(_ e: Float, outward: Bool) -> Bool { e > (outward ? 0.8 : 0.3) }
+
+/// How long the stage takes to come up to pace as Focus is left (s).
+private let focusLeaveRamp = 0.08
+
+/// The stage's time for a frame of `dt`, `since` seconds after Focus was left. The way out is over in a quarter of a
+/// second and the page's own frames reach the screen a few behind Metal's: at full pace from the first one the paper was
+/// gone from under the title before the title had its own colour back.
+func focusLeavePace(_ dt: Double, since: Double) -> Double {
+    since >= focusLeaveRamp ? dt : min(dt, 1.0 / 30) * min(max(since / focusLeaveRamp, 0.1), 1)
+}
+
+extension FocusSongClock {
+    /// Between two of the player's ticks: run on, but never sing a new line on a stalled player (Android
+    /// interpolatedTime).
+    func interpolatedTime(reported: Double, estimate: Double) -> Double {
+        let next = lineAt(reported) + 1
+        let limit = next < lineCount ? startSec(next) - 0.0001 : .infinity
+        return min(estimate, reported + 0.35, limit)
     }
 }
 

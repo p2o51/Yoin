@@ -105,7 +105,7 @@ struct FocusInkTapLayer: UIViewRepresentable {
     /// How long a single tap on the cover waits for a second one (Android's double-tap timeout).
     static let doubleTapSec = 0.3
 
-    final class TapView: UIView {
+    final class TapView: UIView, UIGestureRecognizerDelegate {
         weak var host: FocusInkHost?
         var active = false
         var onCover: () -> Void = {}
@@ -116,13 +116,88 @@ struct FocusInkTapLayer: UIViewRepresentable {
         private var wasHidden = false
         /// A single tap on the cover waiting to see whether a second one follows.
         private var pendingCover: DispatchWorkItem?
+        /// The line under the finger as it came down: the touch wakes the controls, and by the time it lifts the lines
+        /// have made way for them.
+        private var down: (at: CGPoint, line: FocusLyricTap?)?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
             backgroundColor = .clear
             let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
             tap.cancelsTouchesInView = true
+            tap.delegate = self
             addGestureRecognizer(tap)
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            MainActor.assumeIsolated { touchDown(at: touch.location(in: nil)) }
+            return true
+        }
+
+        /// A finger came down at `g` (global).
+        func touchDown(at g: CGPoint) {
+            down = host.map { h in (g, h.ownsLyrics ? h.lyricTapAt(g) : nil) }
+        }
+
+        // MARK: VoiceOver: the ink's lines, each a button that plays from it
+
+        private final class LineElement: UIAccessibilityElement {
+            var line = -1
+            weak var owner: TapView?
+            private var row: FocusLyricRow? {
+                MainActor.assumeIsolated { owner?.host?.lyricRows().first { $0.line == line } }
+            }
+            override var accessibilityFrame: CGRect {
+                get {
+                    guard let row else { return super.accessibilityFrame }
+                    return MainActor.assumeIsolated {
+                        owner?.window.map { $0.convert(row.frame, to: $0.screen.coordinateSpace) } ?? row.frame
+                    }
+                }
+                set { super.accessibilityFrame = newValue }
+            }
+            override var accessibilityTraits: UIAccessibilityTraits {
+                get { row?.current == true ? [.button, .selected] : .button }
+                set {}
+            }
+            override func accessibilityActivate() -> Bool {
+                guard let row else { return false }
+                MainActor.assumeIsolated { owner?.play(row) }
+                return true
+            }
+        }
+        private var lineElements: [LineElement] = []
+
+        override var isAccessibilityElement: Bool { get { false } set {} }
+
+        override var accessibilityElements: [Any]? {
+            get {
+                nonisolated(unsafe) var out: [Any] = []
+                MainActor.assumeIsolated {
+                    guard active, let host, host.ownsLyrics, host.stageProgress >= 0.999 else { return }
+                    let old = lineElements
+                    lineElements = host.lyricRows().map { row in
+                        if let kept = old.first(where: { $0.line == row.line && $0.accessibilityLabel == row.text }) {
+                            return kept
+                        }
+                        let e = LineElement(accessibilityContainer: self)
+                        e.line = row.line
+                        e.owner = self
+                        e.accessibilityLabel = row.text
+                        return e
+                    }
+                    out = lineElements
+                }
+                return out
+            }
+            set {}
+        }
+
+        fileprivate func play(_ row: FocusLyricRow) {
+            guard let host else { return }
+            host.seekRequest = FocusLyricTap(line: row.line, startSec: row.startSec, x: 0, y: 0, onText: true)
+            host.wake()
+            onLyric(row.startSec)
         }
 
         required init?(coder: NSCoder) { fatalError() }
@@ -150,7 +225,10 @@ struct FocusInkTapLayer: UIViewRepresentable {
         func tap(at g: CGPoint) {
             MainActor.assumeIsolated {
                 guard let host else { return }
-                let line = host.ownsLyrics ? host.lyricTapAt(g) : nil
+                // (a finger that wandered off is no tap on that line)
+                let line = down.map { hypot($0.at.x - g.x, $0.at.y - g.y) < 24 ? $0.line : nil }
+                    ?? (host.ownsLyrics ? host.lyricTapAt(g) : nil)
+                down = nil
                 let overCover = host.stageCover.contains(g)
                 if let line, !overCover || line.onText {
                     host.seekRequest = line
@@ -276,16 +354,24 @@ struct FocusInkAbout: View {
         .allowsHitTesting(false)
         .accessibilityHidden(!shown)
         .task(id: pages) {
+            page = 0
             up = true
             guard pages > 1 else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(9))
-                withAnimation(.easeIn(duration: Self.fadeSec)) { up = false }
-                try? await Task.sleep(for: .seconds(Self.fadeSec))
-                if Task.isCancelled { return }
-                page += 1
-                withAnimation(.easeOut(duration: Self.fadeSec)) { up = true }
+            await Self.turnPages(sleep: { try await Task.sleep(for: .seconds($0)) }, next: { page += 1 }) { on in
+                withAnimation(on ? .easeOut(duration: Self.fadeSec) : .easeIn(duration: Self.fadeSec)) { up = on }
             }
+        }
+    }
+
+    /// Turns the pages until cancelled. A cancelled wait ends it on the spot: the next set's own turn has begun by then,
+    /// and a last fade out from here left that one unseen.
+    static func turnPages(sleep: (Double) async throws -> Void, next: () -> Void, show: (Bool) -> Void) async {
+        while true {
+            do { try await sleep(9) } catch { return }
+            show(false)
+            do { try await sleep(fadeSec) } catch { return }
+            next()
+            show(true)
         }
     }
 }

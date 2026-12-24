@@ -22,6 +22,9 @@ struct FocusTextGround: Hashable {
 
 let focusTextGroundUnder: Float = 0.34
 private let textGroundBeside: Float = 1.5
+/// How far the type stands beside the big cover (0…1): two columns, as the composition without lyrics comes in.
+func focusTextBeside(twoColumn: Bool, laid: Float) -> Float { twoColumn ? min(max(1 - laid, 0), 1) : 0 }
+
 private let textGroundOff: Float = 1000
 
 /// The ground for a title's block at `left`, `top`, `bottom` whose type is `width` wide, with the About facts (`about`:

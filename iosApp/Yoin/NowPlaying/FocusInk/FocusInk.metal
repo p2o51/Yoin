@@ -600,11 +600,27 @@ static float4 coverPass(constant CompU& u, texture2d<float> poolA, texture2d<flo
     float aa = .6 / px;
     float ra = 1. - sst(-(aa + 22. * fr + wide), aa + 8. * fr + wide, sdc + fib * fr);
     float outside = step(sdc, 0.) < .5 ? 1. : 0.;
+    // iOS: a side that keeps its edge in Focus ends on the window's; on the way there it stands in the open, and the
+    // dissolve of the sides beside it ran on past it in straight posts. It wanders off into the ink too, as far as the
+    // window's edge is away (FocusCoverSides.swift): nothing once it is there.
+    float2 g0 = covR.xy / px, g1 = (u.uScr.xy - covR.xy - covR.zw) / px;
+    float sideK = 1.;
+    if (meltK > .001) {
+        float4 gap = clamp(float4(g0, g1), 0., 44.) * meltK * (1. - step(.001, edgeM));
+        float4 past = float4(-L.x, -L.y, L.x - W, L.y - H);
+        if (any(gap > .5) && any(past > -gap * 1.5)) {
+            float wn = (vn(L / 46. + 31.) * .7 + vn(L / 17. + 5.) * .3 - .5) * .9;
+            for (int i = 0; i < 4; i++) {
+                if (gap[i] > .5) sideK *= 1. - sst(-gap[i], gap[i], past[i] + wn * gap[i]);
+            }
+        }
+    }
     // past a side that doesn't dissolve only the card's own feather reaches
     // (each edge's share, 0..1, scales its dissolve: Android YOI-47 — no switch)
     bool sideOnly = (L.y < 0. && edgeM.y < .001) || (L.x < 0. && edgeM.x < .001) || (L.x > W && edgeM.z < .001) ||
                     (L.y > H && edgeM.w < .001);
-    if (outside > .5 && (sideOnly || melt < .002)) {
+    if (outside > .5 && ((sideOnly && sideK < .002) || melt < .002)) {
+        ra *= 1. - meltK;
         if (ra < .002) return float4(0.);
         float3 ce = covC(u, covA, covB, clamp(uv, 0., 1.));
         return float4((ce + gr * grainK * melt) * ra * (1. - .14 * entSoak), ra * (1. - .14 * entSoak));
@@ -628,7 +644,7 @@ static float4 coverPass(constant CompU& u, texture2d<float> poolA, texture2d<flo
         float printAlpha = printedInk(u, c0, melt) * inkBed(u, P, c0);
         c0 = scrim.y > 0. ? mix(c0, c0 * .32, sh0) : mix(c0, mix(c0, float3(1.), .85), sh0);
         // melted, the card's edge (widened toward a dissolving side) no longer cuts into the far sides
-        float ta = mix(ra, 1., meltK) * printAlpha * (1. - .14 * entSoak);
+        float ta = mix(ra, sideK, meltK) * printAlpha * (1. - .14 * entSoak);
         // the paper's grain comes onto the cover with the melt: at rest it is the app's own clean print
         return float4((textGround(u, sungGround(u, c0, P), P) + gr * grainK * melt) * ta, ta);
     }
@@ -688,7 +704,13 @@ static float4 coverPass(constant CompU& u, texture2d<float> poolA, texture2d<flo
     float fringe = sst(-.38, mix(.89, .52, middle), eB + (nz - .5) * .34);
     float sheet = sst(0., .105, min(min(mix(1., 1. - uv.y, edgeM.w), mix(1., 1. - uv.x, edgeM.z)),
                                     min(mix(1., uv.x, edgeM.x), mix(1., uv.y, edgeM.y))));
-    a = mix(ra, mix(mix(a, fringe, .74), sheet, solid), meltK);
+    // iOS: a side that dissolves only in part kept the whole sheet past its rect: right under the status bar, where the
+    // window ends it, but a slab over the header while the cover is still on its way
+    float4 depthIn = float4(uv.x, uv.y, 1. - uv.x, 1. - uv.y);
+    float4 part = select(float4(1.), depthIn / max(edgeM, .001), edgeM > .001);
+    float ends = sst(0., .105, min(min(part.x, part.y), min(part.z, part.w)));
+    sheet = mix(ends, sheet, sst(.7, 1., u.uEntR2.w));
+    a = mix(ra, mix(mix(a, fringe, .74), sheet, solid) * sideK, meltK);
     // wet paper goes a little translucent while the soak wave passes
     a *= 1. - .14 * entSoak;
     // never a line where the pass's reach ends: the dye is gone well before it, whatever the noise did
