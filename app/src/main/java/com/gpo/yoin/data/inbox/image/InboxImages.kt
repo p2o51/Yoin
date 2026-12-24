@@ -370,20 +370,19 @@ class InboxImages(
             repository.setImageNames(row.entryId, read.by.code, ImageName.encode(read.candidates))
             read.candidates
         }
-        if (candidates.isEmpty()) {
-            repository.setImageSongs(row.entryId, ImageSong.encode(emptyList()))
-            return
+        val songs = if (candidates.isEmpty()) emptyList() else withTimeoutOrNull(lookupTimeoutMs) { finder.find(candidates, text.text) }
+        // Hand-made changes since (a song saved, torn off or picked) stand, and so does a song added by hand.
+        val before = ImageSong.decode(repository.image(row.entryId)?.songsJson)
+        fun List<ImageSong>.withHandMade(): List<ImageSong> {
+            val made = before.filter { it.saved || it.dismissed || it.fixed }.associateBy { it.key }
+            return map { made[it.key] ?: it } + made.values.filter { song -> song.byHand && none { it.key == song.key } }
         }
-        val songs = withTimeoutOrNull(lookupTimeoutMs) { finder.find(candidates, text.text) }
-        // Hand-made changes since (a song saved, torn off or picked) stand.
-        val before = ImageSong.decode(repository.image(row.entryId)?.songsJson).associateBy { it.key }
-        fun ImageSong.orHandMade() = before[key]?.takeIf { b -> b.saved || b.dismissed || b.fixed } ?: this
         if (songs == null) {
             failedThisRound = true
-            repository.setImageUnreached(row.entryId, ImageSong.encode(candidates.map { ImageSong.unlooked(it).orHandMade() }))
+            repository.setImageUnreached(row.entryId, ImageSong.encode(candidates.map { ImageSong.unlooked(it) }.withHandMade()))
             return
         }
-        repository.setImageSongs(row.entryId, ImageSong.encode(songs.map { it.orHandMade() }))
+        repository.setImageSongs(row.entryId, ImageSong.encode(songs.withHandMade()))
     }
 
     /** 重新识别: read again from the start (after 清除识别结果, or a read that failed). */

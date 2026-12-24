@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -283,14 +284,14 @@ private val PillIcon = 24.dp
  * filled one yet: this lays the plate and the tick over the outline, on the symbol's own 24 by 24 grid.
  */
 @Composable
-private fun LibraryAddedSolid(ink: Color, ground: () -> Color) {
+internal fun LibraryAddedSolid(ink: Color, ground: () -> Color, modifier: Modifier = Modifier, side: Dp = PillIcon) {
     val tick = remember { Path() }
     Icon(
         YoinSymbols.LibraryAdded,
         contentDescription = null,
         tint = ink,
-        modifier = Modifier
-            .size(PillIcon)
+        modifier = modifier
+            .size(side)
             .drawWithContent {
                 drawContent()
                 val unit = size.width / 24f

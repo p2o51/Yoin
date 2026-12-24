@@ -104,6 +104,8 @@ internal class SwipePillAction(
     val enabled: Boolean = true,
     /** False: the row says what was done and comes back, instead of folding away. */
     val folds: Boolean = true,
+    /** True: it opens something else in the row's place; done as it is let go, the row back at once ([folds] aside). */
+    val opens: Boolean = false,
     val onCommit: () -> Unit,
 )
 
@@ -165,10 +167,12 @@ internal class SwipePillState {
         onEnd: () -> Unit,
         startFolds: Boolean = true,
         endFolds: Boolean = true,
+        startOpens: Boolean = false,
+        endOpens: Boolean = false,
     ) {
         when (releaseDirection(velocity)) {
-            -1 -> commit(-1, slide, fold, startFolds, onStart)
-            1 -> commit(1, slide, fold, endFolds, onEnd)
+            -1 -> if (startOpens) open(slide, onStart) else commit(-1, slide, fold, startFolds, onStart)
+            1 -> if (endOpens) open(slide, onEnd) else commit(1, slide, fold, endFolds, onEnd)
             else -> if (committed == 0) offset.animateTo(0f, slide)
         }
     }
@@ -201,6 +205,12 @@ internal class SwipePillState {
         if (folds) return
         offset.animateTo(0f, slide)
         committed = 0
+    }
+
+    /** Let go to open something: that comes now, and the row goes back. */
+    suspend fun open(slide: FiniteAnimationSpec<Float>, onOpen: () -> Unit) {
+        onOpen()
+        offset.animateTo(0f, slide)
     }
 
     /** What was asked for didn't happen: the row is back where it was, unfolding with [fold]. */
@@ -296,11 +306,19 @@ internal fun SwipePillFrame(
     }
     val commitStart: () -> Unit = {
         haptics.performConfirm()
-        scope.launch { swipe.commit(-1, slide, fold, toStart?.folds != false) { toStart?.onCommit?.invoke() } }
+        if (toStart?.opens == true) {
+            toStart.onCommit()
+        } else {
+            scope.launch { swipe.commit(-1, slide, fold, toStart?.folds != false) { toStart?.onCommit?.invoke() } }
+        }
     }
     val commitEnd: () -> Unit = {
         haptics.performConfirm()
-        scope.launch { swipe.commit(1, slide, fold, toEnd?.folds != false) { toEnd?.onCommit?.invoke() } }
+        if (toEnd?.opens == true) {
+            toEnd.onCommit()
+        } else {
+            scope.launch { swipe.commit(1, slide, fold, toEnd?.folds != false) { toEnd?.onCommit?.invoke() } }
+        }
     }
     // The pulls, as actions for TalkBack and switch access.
     val pullActions = listOfNotNull(
@@ -358,6 +376,8 @@ internal fun SwipePillFrame(
                                 onEnd = { toEnd?.onCommit?.invoke() },
                                 startFolds = toStart?.folds != false,
                                 endFolds = toEnd?.folds != false,
+                                startOpens = toStart?.opens == true,
+                                endOpens = toEnd?.opens == true,
                             )
                         }
                     },

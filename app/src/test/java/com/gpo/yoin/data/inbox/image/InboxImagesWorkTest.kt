@@ -271,6 +271,25 @@ class InboxImagesWorkTest {
         assertTrue("saved by hand, still the song found", kept.saved && kept.found)
     }
 
+    @Test
+    fun should_keepASongAddedByHand_when_theNamesAreLookedForAgain() = runBlocking {
+        val id = keepRead(lemon)
+        val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }))
+        waitFor("found") { state(id) == InboxImageRow.SONGS_CHECKED }
+        val key = ImageSong.handKey(MediaId.subsonic("bluerev"))
+        images.updateSong(id, key) {
+            ImageSong(key, "Blue Rev", state = ImageSong.FOUND, profileId = "nav", provider = MediaId.PROVIDER_SUBSONIC, mediaId = "bluerev", fixed = true)
+        }
+
+        reach = Reach.No
+        images.recheck(id)
+        waitFor("not reached") { state(id) == InboxImageRow.SONGS_UNREACHED }
+        reach = Reach.Yes
+        images.recheck(id)
+        waitFor("found again") { state(id) == InboxImageRow.SONGS_CHECKED }
+        assertEquals(listOf("Lemon", "Blue Rev"), ImageSong.decode(repository.image(id)!!.songsJson).map { it.candidateTitle })
+    }
+
     // ---- A long playlist (the Fold: five songs of a twelve-song screenshot, the rest dropped without a word) ----
 
     @Test

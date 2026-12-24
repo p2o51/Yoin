@@ -182,10 +182,7 @@ internal class InboxPlayback(
             },
             playMatch = { profileId, kind, mediaId, title -> playMatch(container, profileId, kind, mediaId, title) },
             profileName = { id -> container.profileManager.profiles.first().firstOrNull { it.id == id }?.displayName },
-            togglePlayer = {
-                val manager = container.playbackManager
-                if (manager.playbackState.value.playWhenReady) manager.pause() else manager.resume()
-            },
+            togglePlayer = { togglePause(container) },
             fetchTo = { url, target -> fetchTo(context, com.gpo.yoin.data.remote.YoinNetworkCore.mediaClient, url, target) },
             scope = container.backgroundScope,
         )
@@ -225,6 +222,23 @@ internal class InboxPlayback(
             } catch (_: Exception) {
                 false
             }
+        }
+
+        /** [tracks], all of them in [profileId]'s account (switched to first), from [start]. */
+        internal suspend fun playTracks(container: AppContainer, profileId: String, tracks: List<Track>, start: Int): Boolean {
+            if (start !in tracks.indices) return false
+            val profileManager = container.profileManager
+            if (profileManager.activeProfileId.value != profileId) profileManager.switchTo(profileId)
+            val source = withTimeoutOrNull(SWITCH_WAIT_MS) {
+                profileManager.activeSource.first { it != null && profileManager.activeProfileId.value == profileId }
+            } ?: return false
+            container.playbackManager.play(tracks, start, source)
+            return true
+        }
+
+        internal fun togglePause(container: AppContainer) {
+            val manager = container.playbackManager
+            if (manager.playbackState.value.playWhenReady) manager.pause() else manager.resume()
         }
 
         private suspend fun fetchTo(context: Context, client: OkHttpClient, url: String, target: android.net.Uri): Boolean =
