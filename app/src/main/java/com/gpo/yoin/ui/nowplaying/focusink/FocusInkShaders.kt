@@ -364,6 +364,7 @@ uniform vec4 uEdgeM;      // which cover edges run into the pool: left, top, rig
 uniform vec4 uCovX;       // px: the cover pass's reach — its rect grown past the dissolving edges (the dye runs on)
 uniform float uFlowK;     // how much the pool's ink tears the cover's dissolving edge (0 = the noise alone)
 uniform float uSideK;     // the side edges' dissolve depth, × the bottom's
+uniform vec2 uSideT;      // dp: how deep the left and right sides fade while the cover travels (0: settled)
 uniform vec4 uSung;       // px: the line being sung (left, top, right, bottom), its share (sungGround)
 uniform float uSungK;
 uniform vec3 uGround;
@@ -678,6 +679,17 @@ vec4 coverPass(vec2 P, float gr) {
   sh = sh * sh * (3. - 2. * sh) * uScrim.x;
   c = uScrim.y > 0. ? mix(c, c * .32, sh * melt) : mix(c, mix(c, vec3(1.), .85), sh * melt);
   return vec4((c + gr * uGrain * melt) * a, a);
+}
+// a side still on its way to the screen's edge fades over a few dp inside the picture, in a wandering line
+vec4 coverDraw(vec2 P, float gr) {
+  vec4 o = coverPass(P, gr);
+  if (uSideT.x + uSideT.y < .01) return o;
+  vec2 L = (P - uCovR.xy) / uPx;
+  float n = .5 * vn(L / 23. + 5.);
+  float a = 1.;
+  if (uSideT.x > .01) a *= smoothstep(n * uSideT.x, (n + 1.) * uSideT.x, L.x);
+  if (uSideT.y > .01) a *= smoothstep(n * uSideT.y, (n + 1.) * uSideT.y, uCovR.z / uPx - L.x);
+  return o * mix(1., a, smoothstep(0., .25, uCovShape.y));
 }
 """
 
@@ -1093,6 +1105,7 @@ uniform vec3 uScrim;
 uniform float uBleedSoft;
 uniform vec4 uEdgeM;
 uniform float uSideK;
+uniform vec2 uSideT;      // dp: how deep the left and right sides fade while the cover travels (0: settled)
 uniform vec2 uSubj;
 uniform vec4 uBed;
 uniform vec4 uSung;
@@ -1113,7 +1126,7 @@ uniform float uT;
 """ + FIELD_TEXTURE + FN_GROUND + FN_COVER_SHARP + FN_COVER + FN_LIKE + """
 half4 main(float2 fc) {
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
-  vec4 o = coverPass(fc, gr);
+  vec4 o = coverDraw(fc, gr);
   // the like's heart and ring over the cover where it shows (the base draws them where it doesn't)
   if (uLike.z >= 0. && o.a > .002) o.rgb = likeInk(o.rgb / o.a, fc) * o.a;
   return half4(o);
@@ -1211,7 +1224,7 @@ half4 main(float2 fc) {
   col = col * rev + wet.rgb * (1. - rev);
   float alpha = rev + wet.a * (1. - rev);
   if (uCovOn > .5 && P.x >= uCovX.x && P.x <= uCovX.x + uCovX.z && P.y >= uCovX.y && P.y <= uCovX.y + uCovX.w) {
-    vec4 cv = coverPass(P, gr);
+    vec4 cv = coverDraw(P, gr);
     col = cv.rgb + col * (1. - cv.a);
     alpha = cv.a + alpha * (1. - cv.a);
   }
