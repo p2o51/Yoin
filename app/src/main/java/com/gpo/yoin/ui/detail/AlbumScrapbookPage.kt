@@ -518,9 +518,8 @@ private fun ScrapbookPaper(
     val motionKeys = remember { ScrapMotionKeys() }
     val paperCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val travels = remember { TicketTravels(paperScope) { paperCoordinates[0] } }
-    travels.on = !rememberAboutReducedMotion()
+    travels.on = !rememberAboutReducedMotion() && LocalLayoutDirection.current == LayoutDirection.Ltr
     travels.spec = YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard)
-    travels.rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // The other copy asked about and the answer given: the hint folds away as any piece does, then the answer goes.
     var linkAnswer by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     val linkUnsent = remember { arrayOfNulls<Pair<String, Boolean>>(1) }

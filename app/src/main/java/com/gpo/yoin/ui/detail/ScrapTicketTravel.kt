@@ -30,7 +30,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.isUnspecified
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -94,8 +94,8 @@ private data class TicketSlot(val piece: String, val index: Int, val of: Int, va
  * A track has one ticket on the paper, on a sheet with others or at the head of its own cluster. When a score or a
  * note gives it another place, that ticket goes there from where it is, on one spring, and takes the form it has there
  * on the way; the paper it left no longer draws it. One whose way would run through another ticket fades there instead
- * ([Flight.wraps]): it is gone before another comes over it, and comes in under those that leave its place. [on] is false with reduced motion:
- * tickets then only fade.
+ * ([Flight.wraps]): it is gone before another comes over it, and comes in under those that leave its place. [on] is false with reduced motion,
+ * and from right to left (the paper changes its width at its right end only): tickets then only fade.
  */
 internal class TicketTravels(private val scope: CoroutineScope, private val paper: () -> LayoutCoordinates?) {
     internal inner class Flight {
@@ -286,6 +286,12 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
                 val past = (full - left - room).coerceAtLeast(0f) * ((way - ClearBy) / (1f - ClearBy)).coerceIn(0f, 1f)
                 return (room + past + tail - moved.x) / scale
             }
+
+            /**
+             * How far before the [cut] they fade, [most] at most: it closes with the way, so the last letters come back
+             * bit by bit and are whole when the paper stands.
+             */
+            fun feather(most: Float): Float = (-tail / scale).coerceIn(0f, most)
             val scale: Float get() = lerp(1f, fromScale, way)
 
             fun leave() {
@@ -321,7 +327,6 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
     }
 
     var on = true
-    var rtl = false
     var spec: FiniteAnimationSpec<Float>? = null
 
     /** How far each piece of the page still goes on its own, by its key (what folds above it takes it along). */
@@ -416,7 +421,7 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
         fading.forEach { (flight, path, piece) ->
             // Only those on its own sheet are drawn over it.
             val (over, beside) = going.partition { it.third == piece }
-            val (goneBy, backFrom) = fadeWindow(path, over.map { it.second }, beside.map { it.second }, rtl)
+            val (goneBy, backFrom) = fadeWindow(path, over.map { it.second }, beside.map { it.second })
             flight.goneBy = goneBy
             flight.backFrom = backFrom
         }
@@ -450,13 +455,11 @@ internal fun fadeWindow(
     path: Pair<Rect, Rect>,
     over: List<Pair<Rect, Rect>>,
     beside: List<Pair<Rect, Rect>>,
-    rtl: Boolean,
 ): Pair<Float, Float> {
     fun List<Pair<Rect, Rect>>.on(place: Rect, step: Int) =
         any { lerp(it.first, it.second, step / MeetSteps.toFloat()).overlaps(place) }
     val (old, new) = path
-    val score = new.width * ScoreShare
-    val end = if (rtl) new.copy(right = new.left + score) else new.copy(left = new.right - score)
+    val end = new.copy(left = new.right - new.width * ScoreShare)
     val covered = (0..MeetSteps).firstOrNull { over.on(old, it) || beside.on(old, it) } ?: MeetSteps
     val taken = (0..MeetSteps).lastOrNull { over.on(end, it) || beside.on(new, it) } ?: -1
     return (1f - (covered - 1) / MeetSteps.toFloat()).coerceIn(ChangesPlace, GoneBy) to
@@ -558,16 +561,21 @@ internal fun Modifier.ticketPart(
         val fade = Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = 0f, endX = feather)
         onDrawWithContent {
             val ink = tone?.now(own) ?: own
-            val cut = if (flight.moving) flight.part(part).cut(room[0]) else Float.MAX_VALUE
-            if (ink == own && cut >= this.size.width) {
+            val moved = flight.part(part)
+            val cut = if (flight.moving) moved.cut(room[0]) else Float.MAX_VALUE
+            val soft = moved.feather(feather)
+            if (ink == own && cut - soft >= this.size.width) {
                 drawContent()
             } else {
                 layer.colorFilter = if (ink == own) null else ColorFilter.tint(ink)
                 drawIntoCanvas { canvas ->
                     canvas.saveLayer(over, layer)
                     clipRect(over.left, over.top, minOf(cut, over.right), over.bottom) { this@onDrawWithContent.drawContent() }
-                    if (cut < over.right) {
-                        translate(left = cut - feather) {
+                    if (soft > 0f && cut - soft < over.right) {
+                        withTransform({
+                            translate(left = cut - soft)
+                            scale(soft / feather, 1f, Offset.Zero)
+                        }) {
                             drawRect(fade, Offset(0f, over.top), Size(feather, over.height), blendMode = BlendMode.DstIn)
                         }
                     }

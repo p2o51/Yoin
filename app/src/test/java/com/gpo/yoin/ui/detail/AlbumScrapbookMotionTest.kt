@@ -12,7 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
@@ -28,6 +30,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -59,6 +62,7 @@ class AlbumScrapbookMotionTest {
     val rule = createComposeRule()
 
     private var firstTitle by mutableStateOf("Song 1")
+    private var secondTitle by mutableStateOf("Song 2")
     private val edits = mutableListOf<ScrapEdit>()
     private val content get() = AlbumDetailUiState.Content(
         albumId = "subsonic:al-1",
@@ -70,7 +74,14 @@ class AlbumScrapbookMotionTest {
         year = 2020,
         songCount = 4,
         totalDuration = null,
-        songs = (1..4).map { n -> AlbumSong("subsonic:t$n", if (n == 1) firstTitle else "Song $n", "Artist", n, 200, isStarred = false) },
+        songs = (1..4).map { n ->
+            val title = when (n) {
+                1 -> firstTitle
+                2 -> secondTitle
+                else -> "Song $n"
+            }
+            AlbumSong("subsonic:t$n", title, "Artist", n, 200, isStarred = false)
+        },
     )
     private var data by mutableStateOf(notes(1, 2, 3))
     private var width by mutableStateOf(400.dp)
@@ -85,6 +96,7 @@ class AlbumScrapbookMotionTest {
     private var card by mutableStateOf<ScrapPiece?>(null)
 
     private var open by mutableStateOf(true)
+    private var direction by mutableStateOf(LayoutDirection.Ltr)
     private var settled by mutableStateOf(true)
     private val owner = object : LifecycleOwner {
         override val lifecycle = LifecycleRegistry(this)
@@ -92,7 +104,7 @@ class AlbumScrapbookMotionTest {
 
     private fun show() = rule.setContent {
         owner.lifecycle.currentState = Lifecycle.State.RESUMED
-        if (open) CompositionLocalProvider(LocalLifecycleOwner provides owner) { Page() }
+        if (open) CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalLayoutDirection provides direction) { Page() }
     }
 
     @Composable
@@ -340,16 +352,15 @@ class AlbumScrapbookMotionTest {
         fun at(column: Int, row: Int) = Rect(Offset(column * 190f, row * 84f), Size(176f, 56f))
         val still = at(1, 1) to at(1, 1)
         val up = at(0, 1) to at(1, 0)
-        assertEquals("nobody in its way", 0.5f to 0.5f, fadeWindow(up, emptyList(), listOf(still), rtl = false))
+        assertEquals("nobody in its way", 0.5f to 0.5f, fadeWindow(up, emptyList(), listOf(still)))
         val comes = at(1, 1) to at(0, 1)
         val leaves = at(1, 0) to at(0, 0)
-        assertEquals("gone at once, back under the one that leaves", 0.8f to 0.5f, fadeWindow(up, listOf(leaves), listOf(comes), rtl = false))
-        val (_, back) = fadeWindow(up, emptyList(), listOf(leaves), rtl = false)
+        assertEquals("gone at once, back under the one that leaves", 0.8f to 0.5f, fadeWindow(up, listOf(leaves), listOf(comes)))
+        val (_, back) = fadeWindow(up, emptyList(), listOf(leaves))
         assertEquals("not under it on another sheet", 0.1f, back, 0.03f)
         val down = at(1, 0) to at(0, 1)
         val across = at(0, 1) to at(1, 1)
-        assertEquals("nor while it lies on the score", 0.1f, fadeWindow(down, listOf(across), emptyList(), rtl = false).second, 0.03f)
-        assertEquals("which is at the other end from right to left", 0.5f, fadeWindow(down, listOf(across), emptyList(), rtl = true).second)
+        assertEquals("nor while it lies on the score", 0.1f, fadeWindow(down, listOf(across), emptyList()).second, 0.03f)
     }
 
     @Test
@@ -447,6 +458,47 @@ class AlbumScrapbookMotionTest {
         val way = heights.zipWithNext { a, b -> b - a }.filter { it != 0 }
         assertTrue("the two are not as tall: $heights", way.isNotEmpty())
         assertTrue("one way: $heights", way.all { it > 0 } || way.all { it < 0 })
+    }
+
+    @Test
+    fun the_last_letters_of_a_wrapped_title_are_whole_when_its_ticket_stands() {
+        // Here the title's first line is as long as its room.
+        width = 393.dp
+        secondTitle = "Undertow at the long pier"
+        data = notes(1).copy(ratings = scores(2, 3, 4))
+        show()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        data = notes(1, 2).copy(ratings = scores(2, 3, 4))
+        val seen = frames(70) { rule.onRoot().captureToImage().toPixelMap() to ticket(2, secondTitle) }
+        val rest = seen.last().second
+        // How much is written at the end of its first line, once the ticket is within half a pixel of its place.
+        val there = seen.dropWhile { (_, at) -> abs(at.left.value - rest.left.value) + abs(at.top.value - rest.top.value) > 0.5f }
+        assertTrue("it is seen coming to rest: ${there.size}", there.size in 5..69)
+        val written = there.map { (page, _) ->
+            val greys = (rest.top.value.toInt() + 14..rest.top.value.toInt() + 34).flatMap { y ->
+                (rest.right.value.toInt() - 68..rest.right.value.toInt() - 46).map { x -> page[x, y].luminance() }
+            }
+            greys.max().let { paper -> greys.sumOf { (paper - it).toDouble() } }
+        }
+        val steps = written.zipWithNext { a, b -> abs(b - a) / written.last() }
+        assertTrue("no letter comes up at once: $steps", steps.max() < 0.1)
+    }
+
+    @Test
+    fun from_right_to_left_a_ticket_fades_from_one_place_to_the_other() {
+        direction = LayoutDirection.Rtl
+        data = notes(1).copy(ratings = scores(2, 3))
+        show()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        data = notes(1, 2).copy(ratings = scores(2, 3))
+        val from = ticket(2).left.value
+        val lefts = frames(90) {
+            rule.onAllNodes(hasContentDescription("Track 2, Song 2", substring = true)).fetchSemanticsNodes().map { it.boundsInRoot.left }
+        }.flatten()
+        assertTrue("it has another place: $from $lefts", abs(from - lefts.last()) > 20f)
+        assertTrue("never on the way between: $from $lefts", lefts.all { abs(it - from) < 4f || abs(it - lefts.last()) < 4f })
     }
 
     @Test
