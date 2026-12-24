@@ -104,4 +104,115 @@ void main() {
     Navigator.of(tester.element(find.byType(AlbumRateSheet))).pop();
     await tester.pumpAndSettle();
   });
+
+  group('the bar', () {
+    late List<double> rated;
+    late List<bool> active;
+    late double? shown;
+    late int cancelled;
+
+    /// The bar inside a list, as in both sheets: a vertical swipe over it scrolls.
+    Future<Rect> pumpBar(WidgetTester tester) async {
+      rated = [];
+      active = [];
+      shown = 7;
+      cancelled = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => ListView(
+                children: [
+                  const SizedBox(height: 200),
+                  HorizontalRatingBar(
+                    rating: shown,
+                    fill: Colors.teal,
+                    onFill: Colors.white,
+                    onChanged: (v) => setState(() => shown = v),
+                    onActive: active.add,
+                    onRated: rated.add,
+                    onCancelled: () => cancelled++,
+                  ),
+                  const SizedBox(height: 2000),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      return tester.getRect(find.byType(HorizontalRatingBar));
+    }
+
+    testWidgets('should_keepTheScore_when_aScrollStartsOnTheBar', (tester) async {
+      final bar = await pumpBar(tester);
+      await tester.dragFrom(bar.center, const Offset(0, -120));
+      await tester.pumpAndSettle();
+      expect(rated, isEmpty);
+      expect(shown, 7);
+      // Held first (past the tap's 100 ms), then scrolled.
+      final after = tester.getRect(find.byType(HorizontalRatingBar));
+      final finger = await tester.startGesture(after.center);
+      await tester.pump(const Duration(milliseconds: 300));
+      await finger.moveBy(const Offset(0, 60));
+      await finger.moveBy(const Offset(0, 60));
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(rated, isEmpty);
+      expect(shown, 7);
+      expect(active, isEmpty);
+    });
+
+    testWidgets('should_keepTheScore_when_aQuickSlantedSwipeArrivesAsOneStep', (tester) async {
+      final bar = await pumpBar(tester);
+      final finger = await tester.startGesture(bar.center);
+      // Past both touch slops at once, mostly upwards.
+      await finger.moveBy(const Offset(24, -90));
+      await finger.moveBy(const Offset(20, -90));
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(rated, isEmpty);
+      expect(shown, 7);
+      expect(tester.getTopLeft(find.byType(HorizontalRatingBar)).dy, lessThan(bar.top), reason: 'the list scrolled');
+    });
+
+    testWidgets('should_rateOnce_when_tappedQuicklyOrSlowly', (tester) async {
+      final bar = await pumpBar(tester);
+      final at = Offset(bar.left + bar.width * 0.5, bar.center.dy);
+      await tester.tapAt(at);
+      expect(rated, [5.0]);
+      final finger = await tester.startGesture(at);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(rated, hasLength(1), reason: 'a press alone is no rating');
+      await finger.up();
+      await tester.pump();
+      expect(rated, [5.0, 5.0]);
+    });
+
+    testWidgets('should_rateOnTheLift_when_draggedSideways', (tester) async {
+      final bar = await pumpBar(tester);
+      final finger = await tester.startGesture(Offset(bar.left + bar.width * 0.2, bar.center.dy));
+      await finger.moveBy(Offset(bar.width * 0.3, 0));
+      await finger.moveBy(Offset(bar.width * 0.3, 0));
+      await tester.pump();
+      expect(shown, closeTo(8, 0.11));
+      expect(rated, isEmpty);
+      expect(active, [true]);
+      await finger.up();
+      await tester.pump();
+      expect(rated.single, closeTo(8, 0.11));
+      expect(active, [true, false]);
+    });
+
+    testWidgets('should_keepNothing_when_theSystemTakesTheDrag', (tester) async {
+      final bar = await pumpBar(tester);
+      final finger = await tester.startGesture(Offset(bar.left + bar.width * 0.2, bar.center.dy));
+      await finger.moveBy(Offset(bar.width * 0.3, 0));
+      await finger.moveBy(Offset(bar.width * 0.3, 0));
+      await finger.cancel();
+      await tester.pump();
+      expect(rated, isEmpty);
+      expect(cancelled, 1);
+      expect(active, [true, false], reason: 'the lift comes down');
+    });
+  });
 }

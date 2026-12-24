@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/data/memory/memory_store.dart';
@@ -14,6 +15,7 @@ import 'package:yoin/nowplaying/share_sheet.dart';
 import 'package:yoin/nowplaying/playhead_clock.dart';
 import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/playback/playhead.dart';
+import 'package:yoin_symbols/yoin_symbols.dart';
 
 const int _now = 1700000000000;
 
@@ -86,6 +88,33 @@ void main() {
     expect(notes.text.storedText, isEmpty);
     notes.dispose();
     store.dispose();
+  });
+
+  testWidgets('should_fadeBetweenTheDoodleAndTheDraft_when_thePenIsTakenUpAndPutDown', (tester) async {
+    setUpNotes();
+    await pumpPage(tester);
+    Future<void> midway() async {
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    await tester.tap(find.byType(NoteWriteBar));
+    await midway();
+    expect(find.text('No notes yet'), findsOneWidget, reason: 'the empty page fades out, it is not cut');
+    await tester.pumpAndSettle();
+    expect(find.text('No notes yet'), findsNothing);
+    expect(find.text('Save'), findsOneWidget);
+
+    notes.focus.unfocus();
+    await midway();
+    expect(find.text('Writing…'), findsOneWidget, reason: 'the draft row fades out');
+    expect(find.text('Save'), findsOneWidget, reason: "the card's foot fades out while the bar closes");
+    await tester.pumpAndSettle();
+    expect(find.text('Writing…'), findsNothing);
+    expect(find.text('Save'), findsNothing);
+    expect(find.text('No notes yet'), findsOneWidget);
   });
 
   testWidgets('should_dropWritingRow_when_savedOrTappedAway', (tester) async {
@@ -313,6 +342,150 @@ void main() {
     expect((await store.notesForTracks([_track.trackId])).single.content, 'Clap');
     notes.dispose();
     store.dispose();
+  });
+
+  final deleteKey = find.byKey(const ValueKey('note-delete'));
+
+  testWidgets('should_deleteWithUndo_when_theEditCardsDeleteIsTapped', (tester) async {
+    setUpNotes();
+    await putNote('n1', 'Clap', positionMs: 1000);
+    await pumpPage(tester);
+    // Writing a new note has nothing to delete.
+    await tester.tap(find.byType(NoteWriteBar));
+    await tester.pumpAndSettle();
+    expect(deleteKey, findsNothing);
+
+    await tester.longPress(find.text('Clap'));
+    await tester.pumpAndSettle();
+    // Changed words don't put it away.
+    await tester.enterText(find.byType(TextField), 'Clap along');
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(deleteKey).tooltip, 'Delete');
+    await tester.tap(deleteKey);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    final corner = find.descendant(of: find.byType(NoteWriteBar), matching: find.byIcon(YoinSymbols.delete));
+    expect(corner, findsOneWidget, reason: 'the key fades with the closing card, it is not cut');
+    await tester.pumpAndSettle();
+    expect(find.text('Clap'), findsNothing);
+    expect(find.text('Deleted'), findsOneWidget);
+    expect(notes.editingId, isNull);
+    expect(notes.open, isFalse);
+    expect(notes.text.storedText, isEmpty);
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Clap'), findsOneWidget);
+
+    await tester.longPress(find.text('Clap'));
+    await tester.pumpAndSettle();
+    await tester.tap(deleteKey);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: noteUndoWindowMs + 100));
+    await tester.pumpAndSettle();
+    expect(await store.notesForTracks([_track.trackId]), isEmpty);
+    notes.dispose();
+    store.dispose();
+  });
+
+  testWidgets('should_offerDeleteBesideSave_when_theBarIsOneLine', (tester) async {
+    setUpNotes();
+    await putNote('n1', 'Clap', positionMs: 1000);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              Expanded(
+                child: NotePage(notes: notes, clock: clock),
+              ),
+              SizedBox(
+                height: 56,
+                child: NoteWriteBar(notes: notes, clock: clock, inline: true),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Clap'));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(deleteKey).right, lessThanOrEqualTo(tester.getRect(find.text('Save')).left));
+    await tester.tap(deleteKey);
+    await tester.pumpAndSettle();
+    expect(find.text('Deleted'), findsOneWidget);
+    notes.dispose();
+    store.dispose();
+  });
+
+  group('right click', () {
+    Future<void> rightClick(WidgetTester tester, String words) async {
+      await tester.tap(find.text(words).first, buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+    }
+
+    Finder row(String label) => find.byKey(ValueKey('desktop-menu-row-$label'));
+
+    testWidgets('should_deleteWithUndo_when_deleteChosen', (tester) async {
+      setUpNotes();
+      await putNote('n1', 'Clap', positionMs: 1000);
+      await pumpPage(tester);
+      await rightClick(tester, 'Clap');
+      expect(row('Share as image'), findsNothing, reason: 'no share outside Now Playing');
+      await tester.tap(row('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Clap'), findsNothing);
+      expect(find.text('Deleted'), findsOneWidget);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Clap'), findsOneWidget);
+      notes.dispose();
+      store.dispose();
+    });
+
+    testWidgets('should_editAlignOrShare_when_chosen', (tester) async {
+      setUpNotes();
+      await putNote('n1', 'Clap', positionMs: 1000);
+      final asked = <ShareRequest>[];
+      await pumpPage(tester, share: asked.add);
+      await rightClick(tester, 'Clap');
+      await tester.tap(row('Align to now'));
+      await tester.pumpAndSettle();
+      expect((await store.notesForTracks([_track.trackId])).single.positionMs, 83000);
+
+      await rightClick(tester, 'Clap');
+      await tester.tap(row('Share as image'));
+      await tester.pumpAndSettle();
+      expect(asked.single.noteId, 'n1');
+
+      await rightClick(tester, 'Clap');
+      await tester.tap(row('Edit'));
+      await tester.pumpAndSettle();
+      expect(notes.editingId, 'n1');
+      expect(notes.focused, isTrue);
+      expect(notes.text.storedText, 'Clap');
+      notes.dispose();
+      store.dispose();
+    });
+
+    testWidgets('should_closeTheEdit_when_theNoteBeingRewrittenIsDeleted', (tester) async {
+      setUpNotes();
+      await putNote('n1', 'Clap', positionMs: 1000);
+      await pumpPage(tester);
+      await tester.longPress(find.text('Clap'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Clap along');
+      await tester.pumpAndSettle();
+      await rightClick(tester, 'Clap');
+      await tester.tap(row('Delete'));
+      await tester.pumpAndSettle();
+      expect(notes.editingId, isNull, reason: 'a Save would write the deleted note back');
+      expect(notes.text.storedText, isEmpty);
+      expect(find.text('Deleted'), findsOneWidget);
+      notes.dispose();
+      store.dispose();
+    });
   });
 
   testWidgets('should_offerNoShare_when_outsideNowPlaying', (tester) async {

@@ -17,6 +17,7 @@ import '../../theme/motion.dart';
 import '../../theme/tokens.dart' show MetaLineTokens;
 import '../../ui/component/meta_line.dart';
 import '../../ui/component/yoin_loading_indicator.dart';
+import '../../ui/navigation/pushed_page_ground.dart';
 import '../../ui/shapes/shape_path.dart';
 import '../account_identity.dart';
 import '../settings_colors.dart';
@@ -87,7 +88,7 @@ class _PortabilityPageState extends State<PortabilityPage> {
     final bottom = MediaQuery.paddingOf(context).bottom;
     final footer = widget.footer;
     return ChromeBarSuppression(
-      child: Scaffold(
+      child: PushedPageGround(color: settingsPageColor(colors), child: Scaffold(
         backgroundColor: settingsPageColor(colors),
         appBar: SettingsBar(
           title: widget.barTitle,
@@ -125,7 +126,7 @@ class _PortabilityPageState extends State<PortabilityPage> {
                 ),
                 child: footer,
               ),
-      ),
+      ),),
     );
   }
 }

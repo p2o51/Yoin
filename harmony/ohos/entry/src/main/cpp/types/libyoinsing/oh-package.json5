@@ -1,0 +1,6 @@
+{
+  "name": "libyoinsing.so",
+  "types": "./index.d.ts",
+  "version": "1.0.0",
+  "description": "Sing's native player"
+}

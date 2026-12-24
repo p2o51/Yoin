@@ -14,16 +14,17 @@
 /// use; credentials never), song ratings, album scores and reviews, notes,
 /// plays (Memories' candidates), the activity log, Memory titles and AI copy,
 /// Home's layout, the NeoDB instance and album map, AI settings without their
-/// keys, song "About" answers, track ↔ album links, lyric highlights, lyrics
-/// with the user's picks and paid translations, and the playlist backups
-/// ([fileDirs]).
+/// keys, song "About" answers, track ↔ album links, album links, lyric
+/// highlights, lyrics with the user's picks and paid translations, the
+/// playlist backups ([fileDirs]) and the Inbox's list ([files]).
 ///
 /// Not carried: secrets (Asset Store, which never leaves the device — Android's
 /// noBackupFilesDir), this device's own settings and hints (Android keeps them
 /// in SharedPreferences outside the backup), cloud sync's state (its own file,
 /// Android's separate SyncDatabase), offline downloads, Home's snapshot, the
 /// detail, stream and cover caches, scrobbles waiting to be sent and a Continue
-/// On hand-off.
+/// On hand-off, the Inbox's pictures and audio copies (their entries come over
+/// without them).
 library;
 
 /// The carried keys of each store and the carried folders.
@@ -54,6 +55,7 @@ abstract final class DeviceBackupScope {
     'home_layout.updatedAt.v1.', // HomeLayoutNotifier (home_layout.updatedAt)
     'memory_copy_cache.v1.', // MemoryCopyCache (memory_copy_cache)
     'track_album_links.v1.', // TrackAlbumLinkStore (track_album_link)
+    'album_links.v1.', // AlbumLinkStore (album_link)
     'lyric_highlights.v1.', // LyricHighlightStore (lyric_highlight)
     'yoin.lyrics.', // the user's lyric picks from before the caches' own store (lyrics_cache)
   ];
@@ -66,6 +68,10 @@ abstract final class DeviceBackupScope {
   /// Folders under the app's files folder the backup copies as they are
   /// (backup_config.json): the playlist backups (Android playlist_backup).
   static const List<String> fileDirs = ['playlist_backups'];
+
+  /// Single files under the app's files folder the backup copies as they are:
+  /// the Inbox's list (FileInboxBookStorage; Android inbox_entries).
+  static const List<String> files = ['inbox/inbox.json'];
 
   /// Whether the settings store's [key] moves to a new phone.
   static bool carriesPref(String key) => prefKeys.contains(key) || prefPrefixes.any(key.startsWith);

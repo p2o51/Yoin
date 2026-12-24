@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/data/model/model.dart';
+import 'package:yoin/nowplaying/ask_bar.dart';
 import 'package:yoin/nowplaying/devices/devices_pill.dart';
 import 'package:yoin/nowplaying/devices/devices_sheet.dart';
+import 'package:yoin/nowplaying/note_page.dart';
 import 'package:yoin/nowplaying/now_playing_screen.dart';
 import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/nowplaying/overlay_controller.dart';
@@ -60,6 +62,23 @@ Future<NowPlayingOverlayController> _pump(
 final _devicesPill = find.byKey(const ValueKey('np-pill-devices'));
 
 void main() {
+  testWidgets('should_goStraightToNotes_when_writeIsPressed', (tester) async {
+    await _pump(tester, const Size(440, 900));
+    await tester.tap(find.byType(NowPlayingWritePill));
+    // About lies between the two pages: it never shows on the way.
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.byType(AskGeminiBar), findsNothing, reason: 'frame $i');
+    }
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.byType(NotePage)).dx, moreOrLessEquals(0, epsilon: 1));
+    // From there it is still the page next door.
+    await tester.fling(find.byType(NotePage), const Offset(200, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(find.byType(NotePage), findsNothing);
+    expect(find.byType(AskGeminiBar), findsOneWidget);
+  });
+
   testWidgets('should_showQueueDevicesAndWriteWithLabels_when_phonePortrait', (tester) async {
     // The test font sets every glyph a full em wide: this phone is wide enough for its labels.
     await _pump(tester, const Size(440, 900));

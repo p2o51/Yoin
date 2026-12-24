@@ -14,6 +14,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
+import '../../data/search/search_match.dart';
+import '../../data/search/search_row_match.dart';
 import '../../data/sync/cloud_data_views.dart';
 import '../../data/sync/cloud_sync_state.dart';
 import '../../nowplaying/haptics.dart';
@@ -343,15 +345,18 @@ class _CloudAccountPageState extends ConsumerState<CloudAccountPage> {
   }
 
   Widget _browser(BuildContext context, CloudSyncStrings s, CloudAccountContent data, int now) {
-    final q = _query.text.trim().toLowerCase();
-    bool matches(List<String?> fields) => q.isEmpty || fields.any((f) => f != null && f.toLowerCase().contains(q));
+    // Library search's rule (Android CloudDataScreens finds): a record's names together hold every word typed,
+    // or its text holds them as typed.
+    final typed = SearchQuery(_query.text);
+    bool matches(List<String?> names, {String? text}) =>
+        typed.isBlank || typed.holds(names) || typed.match(text).strength != MatchStrength.none;
     final notes = [
       for (final n in data.notes)
-        if (matches([n.title, n.artist, n.content])) n,
+        if (matches([n.title, n.artist], text: n.content)) n,
     ];
     final albums = [
       for (final a in data.albums)
-        if (matches([a.name, a.artist, a.review])) a,
+        if (matches([a.name, a.artist], text: a.review)) a,
     ];
     final songs = [
       for (final r in data.songRatings)
@@ -442,7 +447,7 @@ class _CloudAccountPageState extends ConsumerState<CloudAccountPage> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: SettingsMetrics.syncEmptyV),
             child: Text(
-              q.isEmpty ? s.noData : s.noMatches,
+              typed.isBlank ? s.noData : s.noMatches,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyLarge!.copyWith(color: colors.onSurfaceVariant),
             ),

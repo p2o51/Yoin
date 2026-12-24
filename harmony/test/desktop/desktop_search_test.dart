@@ -67,6 +67,41 @@ void main() {
     await finishDesktopApp(tester, app);
   });
 
+  testWidgets('should_fadeOut_when_searchClosed', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    await _ctrlK(tester);
+    double shown() => tester.widget<Opacity>(find.ancestor(of: _results, matching: find.byType(Opacity)).first).opacity;
+    expect(shown(), closeTo(1, 0.01));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    // Three frames on, most of it is still there; it goes over some ten of them.
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(shown(), inInclusiveRange(0.4, 0.95));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(shown(), inInclusiveRange(0.05, 0.4));
+    await desktopFrames(tester, 30);
+    expect(_results, findsNothing);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_leaveAtOnce_when_closedWithReducedMotion', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final app = await pumpDesktopApp(tester);
+    await _ctrlK(tester);
+    expect(_results, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(_results, findsNothing);
+    await finishDesktopApp(tester, app);
+  });
+
   testWidgets('should_focusTheTitleRowField_when_ctrlKPressed', (tester) async {
     final app = await pumpDesktopApp(tester);
     await _ctrlK(tester);

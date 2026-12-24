@@ -130,7 +130,6 @@ abstract final class ShareElsewhere {
       isScrollControlled: true,
       useSafeArea: false,
       showDragHandle: false,
-      backgroundColor: Theme.of(navigator.context).colorScheme.surfaceContainerLow,
       builder: (_) => ChromeBarSuppression(child: ShareElsewhereSheet(session: session)),
     );
   }
@@ -234,7 +233,6 @@ class _ShareElsewhereSheetState extends ConsumerState<ShareElsewhereSheet> {
       context: context,
       isScrollControlled: true,
       showDragHandle: false,
-      backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
       builder: (sheetContext) => ValueListenableBuilder(
         valueListenable: _session.state,
         builder: (sheetContext, state, _) => Padding(
@@ -253,7 +251,7 @@ class _ShareElsewhereSheetState extends ConsumerState<ShareElsewhereSheet> {
                     _session.pick(service, c);
                     Navigator.of(sheetContext).pop();
                   },
-                  onRetry: () => _session.retry(service),
+                  onRetry: () => _session.retryRepick(service),
                   bottomPadding: MediaQuery.paddingOf(sheetContext).bottom,
                 ),
               ),

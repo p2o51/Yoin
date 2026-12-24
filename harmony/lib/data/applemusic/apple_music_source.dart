@@ -457,7 +457,13 @@ Track _inAlbum(Track t, MediaId albumId, MediaId? artistId) => Track(
 );
 
 final class _AppleMusicLibrary
-    implements MusicLibrary, MusicTrackCodes, MusicLibraryCollection, MusicTrackLookup, MusicMadeForYou {
+    implements
+        MusicLibrary,
+        MusicTrackCodes,
+        MusicLibraryCollection,
+        MusicTrackLookup,
+        MusicMadeForYou,
+        MusicSearchPages {
   _AppleMusicLibrary(this._s);
   final AppleMusicSource _s;
 
@@ -845,15 +851,41 @@ final class _AppleMusicLibrary
             'include[songs]': _songRelationships,
           },
         );
-        final results = obj(response['results']);
-        List<AppleMusicJson> of(String type) => resources(obj(results?[type]));
-        return SearchResults(
-          tracks: await _s._regionalTracks(_s._remember(songsFrom(of('songs'))).take(trackCount).toList()),
-          albums: await _s._regionalAlbums([for (final r in of('albums')) ?albumFrom(r)].take(albumCount).toList()),
-          artists: await _s._regionalArtists(of('artists').take(artistCount).toList()),
-          playlists: [for (final r in of('playlists')) ?playlistFrom(r)],
+        return _catalogResults(
+          obj(response['results']),
+          trackCount: trackCount,
+          albumCount: albumCount,
+          artistCount: artistCount,
         );
       });
+
+  Future<SearchResults> _catalogResults(
+    AppleMusicJson? results, {
+    int trackCount = _searchLimit,
+    int albumCount = _searchLimit,
+    int artistCount = _searchLimit,
+  }) async {
+    List<AppleMusicJson> of(String type) => resources(obj(results?[type]));
+    return SearchResults(
+      tracks: await _s._regionalTracks(_s._remember(songsFrom(of('songs'))).take(trackCount).toList()),
+      albums: await _s._regionalAlbums([for (final r in of('albums')) ?albumFrom(r)].take(albumCount).toList()),
+      artists: await _s._regionalArtists(of('artists').take(artistCount).toList()),
+      playlists: [for (final r in of('playlists')) ?playlistFrom(r)],
+      next: SearchNext(
+        songs: _nextOf(results, 'songs', trackCount),
+        albums: _nextOf(results, 'albums', albumCount),
+        artists: _nextOf(results, 'artists', artistCount),
+        playlists: _nextOf(results, 'playlists', _searchLimit),
+      ),
+    );
+  }
+
+  /// Where [type] goes on after a first page of which [kept] were kept: what was left out of it, then Apple's next.
+  static int? _nextOf(AppleMusicJson? results, String type, int kept) {
+    final page = obj(results?[type]);
+    if (resources(page).length > kept) return kept;
+    return page == null || text(page, 'next') == null ? null : _searchLimit;
+  }
 
   /// The library alone (Android searchLibrary): `/v1/me/library/search`, at
   /// most [_searchLimit] of each type. Library search takes no include, so
@@ -871,7 +903,10 @@ final class _AppleMusicLibrary
         'limit': '$_searchLimit',
       },
     );
-    final results = obj(response['results']);
+    return _libraryResults(obj(response['results']));
+  });
+
+  Future<SearchResults> _libraryResults(AppleMusicJson? results) async {
     List<AppleMusicJson> of(String type) => resources(obj(results?[type]));
     final songs = await _withCatalog(of('library-songs'));
     final tracks = <Track>[];
@@ -889,6 +924,41 @@ final class _AppleMusicLibrary
       albums: await _s._regionalAlbums(albums),
       artists: [for (final r in of('library-artists')) ?artistFrom(r)],
       playlists: [for (final r in of('library-playlists')) ?_s._listedPlaylist(r)],
+      next: SearchNext(
+        songs: _nextOf(results, 'library-songs', _searchLimit),
+        albums: _nextOf(results, 'library-albums', _searchLimit),
+        artists: _nextOf(results, 'library-artists', _searchLimit),
+        playlists: _nextOf(results, 'library-playlists', _searchLimit),
+      ),
+    );
+  }
+
+  /// One type's next [_searchLimit] from [offset], of the catalogue or the saved library.
+  @override
+  Future<SearchMorePage> searchMore(
+    String query,
+    SearchMoreType type, {
+    required int offset,
+    bool savedLibrary = false,
+  }) => _s._guard(() async {
+    final group = savedLibrary ? 'library-${type.name}' : type.name;
+    final response = await _s._page(
+      savedLibrary
+          ? const ['v1', 'me', 'library', 'search']
+          : ['v1', 'catalog', await _s._storefrontId(), 'search'],
+      query: {
+        'term': query,
+        'types': group,
+        'limit': '$_searchLimit',
+        'offset': '$offset',
+        if (group == 'songs') 'include[songs]': _songRelationships,
+      },
+    );
+    final groups = obj(response['results']);
+    final page = obj(groups?[group]);
+    return (
+      results: savedLibrary ? await _libraryResults(groups) : await _catalogResults(groups),
+      next: page == null || text(page, 'next') == null ? null : offset + _searchLimit,
     );
   });
 

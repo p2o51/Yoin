@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/home/home_edit.dart';
 import 'package:yoin/home/home_greeting_intro.dart';
@@ -173,6 +174,7 @@ void main() {
           RepaintBoundary(
             key: boundary,
             child: ProviderScope(
+              overrides: [keyValueStoreProvider.overrideWithValue(InMemoryStore())],
               child: _app(
                 brightness: brightness,
                 lang: lang,

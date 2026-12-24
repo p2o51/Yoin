@@ -538,19 +538,25 @@ final RegExp _tagMarker = RegExp(r'\[\s*/?\s*[A-Z][A-Z0-9_]*\s*\]', caseSensitiv
 final RegExp _lineTranslation = RegExp(r'\[\s*L(\d+)\s*\]([\s\S]*?)\[\s*/\s*L\1\s*\]', caseSensitive: false);
 final RegExp _leadingLineMarker = RegExp(r'^(?:[-*•]\s*)?(?:(?:[\[【(]\s*\d+\s*[\]】)])(?:[.)：:、])?|\d+[.)：:、])\s*');
 
+/// An opening `[TAG]`: where the next field starts (OPEN_TAG_REGEX).
+final _openTag = RegExp(r'\[\s*[A-Z][A-Z0-9_]+\s*\]', caseSensitive: false);
+
 /// Leftover `[TAG]` / `[/TAG]` markers gone from prose (stripTagMarkers).
 String stripTagMarkers(String text) => text.replaceAll(_tagMarker, '').trim();
 
 /// The text between `[TAG]` and `[/TAG]`, tolerant of case, spaces inside the
-/// brackets and a missing closing tag (read to the end). Null when the open
-/// tag is missing or the content blank (extractTagContent).
+/// brackets and a missing closing tag: the field then ends where the next one
+/// opens, else at the end. Null when the open tag is missing or the content
+/// blank (extractTagContent).
 String? extractTagContent(String text, String tag) {
   final escaped = RegExp.escape(tag);
   final open = RegExp('\\[\\s*$escaped\\s*\\]', caseSensitive: false).firstMatch(text);
   if (open == null) return null;
-  final close = RegExp('\\[\\s*/\\s*$escaped\\s*\\]', caseSensitive: false).firstMatch(text.substring(open.end));
-  final end = close == null ? text.length : open.end + close.start;
-  final content = stripTagMarkers(text.substring(open.end, end));
+  final rest = text.substring(open.end);
+  final close = RegExp('\\[\\s*/\\s*$escaped\\s*\\]', caseSensitive: false).firstMatch(rest);
+  // Only without its own closing tag: a closed field keeps any bracketed text inside it.
+  final end = (close ?? _openTag.firstMatch(rest))?.start ?? rest.length;
+  final content = stripTagMarkers(rest.substring(0, end));
   return content.isEmpty ? null : content;
 }
 

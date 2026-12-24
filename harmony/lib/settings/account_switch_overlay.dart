@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../theme/motion.dart';
+import '../ui/component/error_strings.dart';
 import '../ui/component/yoin_loading_indicator.dart';
 import 'account_switch.dart';
 import 'settings_components.dart';
@@ -130,7 +131,8 @@ class AccountSwitchCard extends StatelessWidget {
       AccountSwitchFailed(:final failure) => [
         Icon(YoinSymbols.errorFilled, size: SettingsMetrics.switchCardMark, color: colors.error),
         Text(strings.switchFailed, style: text.titleMedium),
-        Text(accountSwitchFailureText(strings, failure), style: detail, textAlign: TextAlign.center),
+        if (accountSwitchFailureText(strings, ErrorStrings.of(context), failure) case final line?)
+          Text(line, style: detail, textAlign: TextAlign.center),
         FilledButton(onPressed: onAcknowledge, child: Text(strings.switchOk)),
       ],
       AccountSwitchIdle() => const <Widget>[],

@@ -1,0 +1,31 @@
+{
+  "plural": [
+    {
+      "name": "card_heard_days",
+      "value": [
+        {
+          "quantity": "other",
+          "value": "%d 天前"
+        }
+      ]
+    },
+    {
+      "name": "card_heard_months",
+      "value": [
+        {
+          "quantity": "other",
+          "value": "%d 个月前"
+        }
+      ]
+    },
+    {
+      "name": "card_heard_years",
+      "value": [
+        {
+          "quantity": "other",
+          "value": "%d 年前"
+        }
+      ]
+    }
+  ]
+}

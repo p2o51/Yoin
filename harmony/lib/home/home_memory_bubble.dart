@@ -290,6 +290,7 @@ class HomeMemoryBubble extends ConsumerStatefulWidget {
     required this.rowTop,
     required this.trailingReserve,
     required this.child,
+    this.present = true,
     this.timings = const MemoryBubbleTimings(),
     this.tips,
     this.random,
@@ -298,6 +299,9 @@ class HomeMemoryBubble extends ConsumerStatefulWidget {
   final double rowTop;
   final double trailingReserve;
   final Widget child;
+
+  /// False with no account: no arrow and no bubble, [child] alone.
+  final bool present;
   final MemoryBubbleTimings timings;
 
   /// The tips it goes through; [HomeBubbleTip.available] unless a test says otherwise. Read ones are left out.
@@ -399,6 +403,12 @@ class _HomeMemoryBubbleState extends ConsumerState<HomeMemoryBubble> with Ticker
   }
 
   @override
+  void didUpdateWidget(HomeMemoryBubble old) {
+    super.didUpdateWidget(old);
+    if (old.present != widget.present) WidgetsBinding.instance.addPostFrameCallback((_) => _syncReadable());
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final nowPlaying = NowPlayingOverlayScope.read(context);
@@ -478,6 +488,7 @@ class _HomeMemoryBubbleState extends ConsumerState<HomeMemoryBubble> with Ticker
     final revealClosed = (_reveal?.fraction ?? 1) >= 1 - _goneBelow;
     final scrolled = _scroll?.hasPixels ?? false ? _scroll!.pixels : 0.0;
     final readable =
+        widget.present &&
         _lifecycleResumed &&
         _routeCurrent &&
         _homeShown &&
@@ -710,7 +721,7 @@ class _HomeMemoryBubbleState extends ConsumerState<HomeMemoryBubble> with Ticker
         clipBehavior: Clip.none,
         children: [
           widget.child,
-          Positioned.fill(
+          if (widget.present) Positioned.fill(
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final geometry = memoryBubbleGeometry(

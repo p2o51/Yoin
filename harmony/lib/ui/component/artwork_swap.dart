@@ -14,6 +14,11 @@
 ///   memory cache in the same frame snaps in too.
 /// - A change that interrupts a reveal freezes the half-revealed cover where
 ///   it is and reveals the next one over it.
+/// - The same cover asked for at another size (its cell growing with the
+///   window) is no change: the image in hand stays, scaled, until the size has
+///   rested, and the sharper one then takes its place without a reveal.
+/// - A cover shown anew (its page laid out again) at a size not in memory shows
+///   the copy that is ([ArtworkImages.standInFor]) until its own is decoded.
 library;
 
 import 'dart:async';
@@ -163,7 +168,10 @@ class ArtworkSwap extends StatefulWidget {
 }
 
 class _LiveLayer {
-  _LiveLayer({required this.direction, required this.progress});
+  _LiveLayer({required this.cover, required this.direction, required this.progress});
+
+  /// Which cover it is, at any size ([artworkCoverOf]).
+  final String cover;
 
   final int direction;
   final SpringValue progress;
@@ -202,13 +210,64 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
   @override
   void initState() {
     super.initState();
+    // Over the fallback icon the first image reveals: a stand-in would take that from it.
+    final standIn = widget.revealFirstLoad
+        ? null
+        : ArtworkImages.standInFor(widget.url, artworkImageProvider(widget.url, cacheWidth: widget.decodeWidth));
+    if (standIn != null) _push(standIn);
     _push();
   }
 
   @override
   void didUpdateWidget(ArtworkSwap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url || oldWidget.decodeWidth != widget.decodeWidth) _push();
+    if (oldWidget.url == widget.url && oldWidget.decodeWidth == widget.decodeWidth) return;
+    final top = _model.top;
+    if (top == null || _live[top.id]?.cover != artworkCoverOf(widget.url)) {
+      _push();
+    } else if (_model.top?.key != _keyOf(widget.url, widget.decodeWidth)) {
+      _restSize();
+    }
+  }
+
+  /// The frames a new size must hold before the cover is read at it.
+  static const int _restFrames = 6;
+  int _rested = 0;
+  bool _resting = false;
+
+  /// The same cover at another size: read it once the size has held for [_restFrames] and the image in hand has fully
+  /// come in. Every frame of a growing cell used to ask for its own size and drop the last one before it had loaded, so
+  /// the covers went blank for as long as the cell moved.
+  void _restSize() {
+    _rested = 0;
+    if (_resting) return;
+    _resting = true;
+    _awaitRest();
+  }
+
+  /// Resized while the image in hand comes in: [_onRevealed] goes on from there (a covered page's reveal stands
+  /// still, so nothing may wait for it frame by frame).
+  bool _restAfterReveal = false;
+
+  void _awaitRest() {
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final top = _model.top;
+      final live = top == null ? null : _live[top.id];
+      if (live != null && live.info != null && live.progress.value < _revealedAt) {
+        _resting = false;
+        _restAfterReveal = true;
+        return;
+      }
+      if (++_rested >= _restFrames) {
+        _resting = false;
+        // An image already in memory is there at once: paint it.
+        setState(() => _push());
+        return;
+      }
+      _awaitRest();
+    });
+    SchedulerBinding.instance.scheduleFrame();
   }
 
   @override
@@ -217,12 +276,22 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
       l.dispose();
     }
     _live.clear();
+    ArtworkRetrySignal.generation.removeListener(_askAgain);
     super.dispose();
   }
 
-  void _push() {
+  /// The sharper copy failed: it is asked for again when the network or the app comes back.
+  void _askAgain() {
+    ArtworkRetrySignal.generation.removeListener(_askAgain);
+    if (mounted) setState(() => _push());
+  }
+
+  /// Puts the cover asked for on top, or first a [standIn] for it.
+  void _push([CachedArtworkImage? standIn]) {
     final previousTop = _model.top;
-    final (:layer, :dropped) = _model.push(_keyOf(widget.url, widget.decodeWidth));
+    final (:layer, :dropped) = _model.push(
+      standIn == null ? _keyOf(widget.url, widget.decodeWidth) : _keyOf(standIn.url, standIn.width),
+    );
     for (final l in dropped) {
       _live.remove(l.id)?.dispose();
     }
@@ -250,6 +319,7 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
         ..frozenTertiary = _tertiary;
     }
     final live = _LiveLayer(
+      cover: artworkCoverOf(widget.url),
       // A later skip can change direction while this image is still loading:
       // the image keeps the direction it arrived with.
       direction: widget.direction,
@@ -259,7 +329,8 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
     live.progress.animation.addListener(() {
       if (live.progress.value >= _revealedAt) _onRevealed(layer.id);
     });
-    final stream = artworkImageProvider(widget.url, cacheWidth: widget.decodeWidth).resolve(ImageConfiguration.empty);
+    final image = standIn ?? artworkImageProvider(widget.url, cacheWidth: widget.decodeWidth);
+    final stream = image.resolve(ImageConfiguration.empty);
     final listener = ImageStreamListener(
       (info, synchronous) => _onImage(layer.id, info, synchronous),
       onError: (error, _) => _onError(layer.id, error),
@@ -288,12 +359,17 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
       return;
     }
     final hasBase = _model.loaded(id);
-    final instant = ArtworkSwapLayers.revealsInstantly(
-      reveal: widget.reveal,
-      synchronous: synchronous,
-      hasBase: hasBase,
-      revealFirstLoad: widget.revealFirstLoad,
-    );
+    final layers = _model.layers;
+    final under = layers.indexWhere((l) => l.id == id) - 1;
+    final sharper = hasBase && under >= 0 && _live[layers[under].id]?.cover == live.cover;
+    final instant =
+        sharper ||
+        ArtworkSwapLayers.revealsInstantly(
+          reveal: widget.reveal,
+          synchronous: synchronous,
+          hasBase: hasBase,
+          revealFirstLoad: widget.revealFirstLoad,
+        );
     // Reaching 1 reports the reveal (the progress listener).
     if (instant) {
       live.progress.snapTo(1);
@@ -311,13 +387,34 @@ class _ArtworkSwapState extends State<ArtworkSwap> with TickerProviderStateMixin
   }
 
   void _onError(int id, Object error) {
-    if (_model.top?.id != id) return;
+    final layers = _model.layers;
+    if (layers.lastOrNull?.id != id) return;
+    // Only the sharper copy failed: the image in hand stays until it can be asked for again.
+    if (layers.length > 1) {
+      final under = layers[layers.length - 2];
+      if (_live[under.id] case final held? when held.info != null && held.cover == _live[id]?.cover) {
+        _later(() {
+          if (_model.top?.id != id) return;
+          for (final l in _model.push(under.key).dropped) {
+            _live.remove(l.id)?.dispose();
+          }
+          ArtworkRetrySignal.generation
+            ..removeListener(_askAgain)
+            ..addListener(_askAgain);
+        });
+        return;
+      }
+    }
     final onError = widget.onError;
     if (onError != null) _later(() => onError(error));
   }
 
   void _onRevealed(int id) {
     if (_model.top?.id != id) return;
+    if (_restAfterReveal) {
+      _restAfterReveal = false;
+      _restSize();
+    }
     final onRevealed = widget.onRevealed;
     if (onRevealed != null) _later(onRevealed);
     if (_pruneScheduled) return;

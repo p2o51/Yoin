@@ -155,7 +155,8 @@ void main() {
       expect(album.memory!.mark!.kind, LedgerMarkKind.albumRating);
       expect(
         page.memories.map((t) => t.key),
-        containsAll(['song:subsonic:t1', 'note:song-note:2', 'album:subsonic:al-1']),
+        // The same record before and after the service returns its song or album: its tile stays put.
+        containsAll(['note:song-note:1', 'note:song-note:2', 'memory:p1|subsonic|al-1']),
       );
     });
 

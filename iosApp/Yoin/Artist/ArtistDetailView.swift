@@ -184,11 +184,11 @@ struct ArtistDetailView: View {
                 withAnimation(Yoin.effects) { model.store.toggleStar(artist: page) }
             } label: {
                 // M3 IconButton: 24 icon in a 40 box; tint primary-of-cover on,
-                // onSurfaceVariant off. The tap pops it (tween 90 ms up, spring back).
+                // onSurfaceVariant off. The tap pops it (tween 90 ms up, spring back), not under Reduce Motion.
                 YoinIcon(following ? "star_filled" : "star", size: 24)
                     .foregroundStyle(following ? s.primary : app.onSurfaceVariant)
                     .keyframeAnimator(initialValue: 1.0, trigger: following) { v, k in
-                        v.scaleEffect(k)
+                        v.scaleEffect(reduceMotion ? 1 : k)
                     } keyframes: { _ in
                         LinearKeyframe(following ? 1.25 : 1.15, duration: 0.09)
                         SpringKeyframe(1.0, duration: 0.4, spring: .init(response: 0.35, dampingRatio: 0.6))

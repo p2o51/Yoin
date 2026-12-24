@@ -257,7 +257,6 @@ Future<bool?> showAccountSwitchNotice(
   context: context,
   useSafeArea: false,
   showDragHandle: true,
-  backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
   builder: (_) => ChromeBarSuppression(
     child: AccountSwitchNoticeSheet(owner: owner, subject: subject, purpose: purpose),
   ),
