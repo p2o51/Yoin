@@ -48,6 +48,31 @@ void main() {
   });
 
   group('the lyric tools', () {
+    for (final (name, size) in const [
+      ('phone', Size(406, 849)),
+      ('tablet', Size(800, 1280)),
+      ('desktop', Size(1280, 800)),
+    ]) {
+      for (final supported in [true, false]) {
+        testWidgets('should_keepSelectModesKeysOnTheToolsLine_when_${name}_sing_$supported', (tester) async {
+          await pumpSingPlayer(tester, size: size, supported: supported);
+          final tools = tester.getRect(_search);
+          // Now and through the cross-fade: the keys grow in place, their centre never off the tools' line.
+          await tester.tap(find.byKey(const ValueKey('lyrics-tool-select')));
+          await tester.pump();
+          for (var i = 0; i < 40; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            final close = find.byKey(const ValueKey('lyrics-select-close'));
+            if (close.evaluate().isEmpty) continue;
+            expect(tester.getCenter(close).dy, closeTo(tools.center.dy, 0.01));
+          }
+          final close = tester.getRect(find.byKey(const ValueKey('lyrics-select-close')));
+          expect(close.top, closeTo(tools.top, 0.1));
+          expect(close.bottom, closeTo(tools.bottom, 0.1));
+        });
+      }
+    }
+
     testWidgets('should_leadTheRow_when_theSongCanBeSung', (tester) async {
       await pumpSingPlayer(tester);
       expect(tester.getSize(_capsule), const Size(52, 52));

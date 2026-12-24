@@ -688,6 +688,9 @@ class _LyricsKeyRowState extends State<LyricsKeyRow> with TickerProviderStateMix
         return Align(
           alignment: AlignmentDirectional.centerStart,
           widthFactor: 1,
+          // The keys' own height, whatever the slot: a row that filled it sat centred there, higher than the
+          // one led by Sing, and select mode's keys jumped up from the tools'.
+          heightFactor: 1,
           child: _row(keys, springs, fit, _total(keys, fit)),
         );
       },
