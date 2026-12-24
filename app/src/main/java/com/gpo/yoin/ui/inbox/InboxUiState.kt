@@ -11,6 +11,7 @@ import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxOriginal
+import com.gpo.yoin.data.inbox.InboxPlaylistMatch
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
 import com.gpo.yoin.data.inbox.InboxSearchKey
 import com.gpo.yoin.data.inbox.ShareToInboxState
@@ -21,6 +22,8 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.recognition.RecognitionError
 import com.gpo.yoin.data.openin.OpenInRouting
 import com.gpo.yoin.data.openin.OpenInTarget
+import com.gpo.yoin.data.source.Capability
+import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 
 /** One account's line under an entry. */
@@ -206,6 +209,15 @@ data class InboxNowPlaying(
     val isPlaying: Boolean,
 )
 
+/** What a pull to the start does with a playlist whose songs Yoin keeps, in the account in use. */
+enum class InboxPlaylistAdd {
+    /** Every song was found: it goes into the Library as it is. */
+    Whole,
+
+    /** Some weren't, or not yet: its songs open. */
+    Review,
+}
+
 @Immutable
 data class InboxRowUi(
     val id: String,
@@ -239,6 +251,8 @@ data class InboxRowUi(
     val image: InboxImageUi? = null,
     /** The page a tap opens; null where it has none it can open now: it opens as a card on the wall. */
     val page: InboxPage? = null,
+    /** A playlist whose songs Yoin keeps, where the account in use can be given one; else null. */
+    val playlistAdd: InboxPlaylistAdd? = null,
 ) {
     /** A tap on its cover plays it: its own audio, else the version the account in use has. */
     val canPlay: Boolean
@@ -251,7 +265,7 @@ data class InboxRowUi(
 
     /** The account in use has it: the row's 加入资料库 (button and pull) is on. */
     val canAddHere: Boolean
-        get() = accounts.firstOrNull { it.isActive }?.state is InboxAccountState.Found
+        get() = playlistAdd == InboxPlaylistAdd.Whole || accounts.firstOrNull { it.isActive }?.state is InboxAccountState.Found
 
     /** Opened from its link, at the row's end: no account to add it in (a playlist, an artist, a link not read). */
     val opensFromLink: Boolean
@@ -548,9 +562,11 @@ internal fun inboxRows(
     nowPlaying: InboxNowPlaying? = null,
     images: Map<String, InboxImageUi> = emptyMap(),
     faces: Map<String, InboxAccountFace> = emptyMap(),
+    playlistMatches: Map<String, Map<String, InboxPlaylistMatch>> = emptyMap(),
     coverUrl: (InboxEntry) -> String?,
 ): List<InboxRowUi> {
     val ordered = profiles.sortedByDescending { it.id == activeProfileId }
+    val active = profiles.firstOrNull { it.id == activeProfileId }
     return items.map { item ->
         val live = activePlaylistMatch?.takeIf { it.entryId == item.entry.id }
         val progressUi = live?.let { InboxPlaylistProgressUi(it.done, it.total, it.profileName) }
@@ -571,7 +587,11 @@ internal fun inboxRows(
             original = originals[item.entry.id]?.let(::originalUi),
             playState = playStateOf(item, activeProfileId, nowPlaying),
             image = images[item.entry.id],
-            page = pageOf(item, profiles.firstOrNull { it.id == activeProfileId }, originals[item.entry.id], picture = item.entry.id in images),
+            page = pageOf(item, active, originals[item.entry.id], picture = item.entry.id in images),
+            playlistAdd = active?.takeIf { item.entry.keepsSongs && it.takesPlaylists }?.let { account ->
+                val match = playlistMatches[item.entry.id]?.get(account.id)
+                if (match?.addsWhole == true) InboxPlaylistAdd.Whole else InboxPlaylistAdd.Review
+            },
             // A playlist, an artist or a link not read yet isn't looked for per account: no lines.
             accounts = if (!item.entry.matchable) emptyList() else ordered.map { profile ->
                 val match = item.matches[profile.id]
@@ -594,6 +614,10 @@ internal fun inboxRows(
         )
     }
 }
+
+/** A playlist with its songs can be made on this account. */
+internal val Profile.takesPlaylists: Boolean
+    get() = Capability.PLAYLIST_IMPORT in ServiceFeatureCatalog.forProvider(provider).capabilities
 
 internal fun originalUi(original: InboxOriginal): InboxOriginalUi = InboxOriginalUi(
     type = original.type,

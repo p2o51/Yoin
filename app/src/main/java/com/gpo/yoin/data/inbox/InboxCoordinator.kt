@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.inbox
 
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.transfer.PlaylistTransfer
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -10,8 +11,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -153,22 +157,80 @@ class InboxCoordinator(
      * 加入资料库 in the account in use, with [undoMs] to think again: the entry leaves the list at once, the account is
      * told when the time is up (or [InboxHeldAdd.settle]), and an undo before that puts the entry back where it was.
      */
-    fun addWithUndo(entryId: String, undoMs: Long): InboxHeldAdd {
+    fun addWithUndo(entryId: String, undoMs: Long): InboxHeldAdd = hold(
+        entryId,
+        undoMs,
+        ready = { target -> repository.matches(entryId)[target]?.state is InboxMatch.State.Found },
+    ) { target -> writeToLibrary(entryId, target, held = true) }
+
+    /**
+     * The same for a playlist whose songs Yoin keeps, every one found in the account in use
+     * ([InboxPlaylistMatch.addsWhole]): once the time is up it is made there. One cut short ([InboxPlaylistCutShort])
+     * comes back too: not all of it is in the library.
+     */
+    fun addPlaylistWithUndo(entryId: String, undoMs: Long): InboxHeldAdd = hold(
+        entryId,
+        undoMs,
+        ready = { target -> repository.playlistMatch(entryId, target)?.addsWhole == true },
+    ) { target ->
+        val result = try {
+            makePlaylist(entryId, target).mapCatching { if (!it.whole) throw InboxPlaylistCutShort(it) }
+        } catch (c: CancellationException) {
+            withContext(NonCancellable) { repository.restore(entryId) }
+            throw c
+        } finally {
+            _adding.update { it - entryId }
+        }
+        result.onFailure { repository.restore(entryId) }
+    }
+
+    private val _playlistsMade = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    /** The accounts a playlist was just made on, by profile: whoever lists that account's playlists reads them again. */
+    val playlistsMade: SharedFlow<String> = _playlistsMade.asSharedFlow()
+
+    /** Makes a playlist of [entryId]'s name on [profileId], holding the songs found there; the entry stays. */
+    suspend fun savePlaylist(entryId: String, profileId: String): Result<InboxPlaylistSaved> =
+        outlivingThePage { makePlaylist(entryId, profileId) }
+
+    private suspend fun makePlaylist(entryId: String, profileId: String): Result<InboxPlaylistSaved> {
+        val entry = repository.entry(entryId)
+        val ids = repository.playlistMatch(entryId, profileId)?.playableTracks.orEmpty().map { it.id }
+        if (entry == null || ids.isEmpty()) return Result.failure(IllegalStateException("Nothing found in this account"))
+        val description = repository.playlist(entryId)?.description
+        val write = try {
+            accounts.withSource(profileId) { PlaylistTransfer().writeTracks(entry.title, description, ids, it) }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        if (write == null || (write.created == null && write.added == 0)) {
+            return Result.failure(write?.failure ?: IllegalStateException("The account isn't available"))
+        }
+        _playlistsMade.tryEmit(profileId)
+        return Result.success(InboxPlaylistSaved(profileId, entry.title, write.added, ids.size))
+    }
+
+    private fun hold(
+        entryId: String,
+        undoMs: Long,
+        ready: suspend (profileId: String) -> Boolean,
+        write: suspend (profileId: String) -> Result<Unit>,
+    ): InboxHeldAdd {
         val decision = CompletableDeferred<Boolean>()
         val result = scope.async {
             leftovers?.join()
             val target = accounts.activeProfileId()
                 ?: return@async Result.failure(IllegalStateException("No music account selected"))
-            if (repository.matches(entryId)[target]?.state !is InboxMatch.State.Found) {
-                return@async Result.failure(IllegalStateException("Not found in this account"))
-            }
+            if (!ready(target)) return@async Result.failure(IllegalStateException("Not found in this account"))
             withContext(disk) { held.keep(entryId) }
             repository.markInLibrary(entryId)
             _adding.update { it + entryId }
             // The time is up, unless an undo was quicker.
             withTimeoutOrNull(undoMs) { decision.await() } ?: decision.complete(true)
             if (decision.await()) {
-                writeToLibrary(entryId, target, held = true)
+                write(target)
             } else {
                 repository.restore(entryId)
                 _adding.update { it - entryId }

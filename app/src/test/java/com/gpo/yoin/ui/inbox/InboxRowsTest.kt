@@ -8,6 +8,8 @@ import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxOriginal
 import com.gpo.yoin.data.inbox.InboxOriginalTrack
+import com.gpo.yoin.data.inbox.InboxPlaylistMatch
+import com.gpo.yoin.data.inbox.InboxPlaylistTrackMatch
 import com.gpo.yoin.data.inbox.InboxSearchKey
 import com.gpo.yoin.data.inbox.OpenInInbox
 import com.gpo.yoin.data.model.MediaId
@@ -55,6 +57,27 @@ class InboxRowsTest {
         assertEquals(InboxAccountState.Searching, row.accounts[1].state)
         assertEquals(InboxAccountState.Searching, row.accounts[2].state)
         assertTrue(row.canAddHere)
+    }
+
+    @Test
+    fun should_addAPlaylistWhole_onlyWhen_everySongOfItIsSure() {
+        val item = InboxItem(entry.copy(kind = InboxKind.Playlist, origin = InboxOrigin.Text), emptyMap())
+        fun song(position: Int, status: String) = InboxPlaylistTrackMatch(position, status, trackId = "spotify:t$position")
+        fun row(checked: Int, vararg songs: InboxPlaylistTrackMatch): InboxRowUi {
+            val match = InboxPlaylistMatch("e1", "sp", MediaId.PROVIDER_SPOTIFY, checked, 2, songs.toList(), completed = checked == 2, updatedAt = 0)
+            return inboxRows(listOf(item), profiles, "sp", emptySet(), playlistMatches = mapOf("e1" to mapOf("sp" to match))) { null }.single()
+        }
+        val sure = song(0, InboxPlaylistTrackMatch.STATUS_MATCHED)
+
+        assertEquals(InboxPlaylistAdd.Whole, row(2, sure, song(1, InboxPlaylistTrackMatch.STATUS_PICKED)).playlistAdd)
+        assertEquals(InboxPlaylistAdd.Whole, row(2, sure, song(1, InboxPlaylistTrackMatch.STATUS_REMOVED)).playlistAdd)
+        assertEquals(InboxPlaylistAdd.Review, row(2, sure, song(1, InboxPlaylistTrackMatch.STATUS_UNCERTAIN)).playlistAdd)
+        assertEquals(InboxPlaylistAdd.Review, row(2, sure, song(1, InboxPlaylistTrackMatch.STATUS_NOT_FOUND)).playlistAdd)
+        assertEquals("still looking", InboxPlaylistAdd.Review, row(1, sure).playlistAdd)
+        assertFalse(row(1, sure).canAddHere)
+        // Nothing found yet, and an entry that is no list of songs.
+        assertEquals(InboxPlaylistAdd.Review, inboxRows(listOf(item), profiles, "sp", emptySet()) { null }.single().playlistAdd)
+        assertNull(inboxRows(listOf(InboxItem(entry, emptyMap())), profiles, "sp", emptySet()) { null }.single().playlistAdd)
     }
 
     @Test

@@ -125,7 +125,9 @@ internal fun InboxWallPiece(
     val focused by press.collectIsFocusedAsState()
     LaunchedEffect(focused) { node.lift.to(if (focused) 1f else 0f, springs.quick) }
     val currentActions by rememberUpdatedState(actions)
-    val canAdd = row.image == null && row.canAddHere
+    // A playlist with songs still to look at opens them instead: its pill says so.
+    val reviews = row.playlistAdd == InboxPlaylistAdd.Review
+    val canAdd = row.image == null && (row.canAddHere || reviews)
     SideEffect {
         node.swipe.allowStart = canAdd
         node.swipe.allowEnd = true
@@ -141,7 +143,7 @@ internal fun InboxWallPiece(
     val title = rowTitle(row)
     val byline = if (row.pending) stringResource(R.string.share_inbox_match_later) else row.artist
     val spoken = listOf(title, byline).filter(String::isNotBlank).joinToString(", ")
-    val addLabel = stringResource(R.string.inbox_add_to_library)
+    val addLabel = stringResource(if (reviews) R.string.inbox_playlist_check else R.string.inbox_add_to_library)
     val archiveLabel = stringResource(R.string.inbox_archive)
     val density = LocalDensity.current
     val pushSpan = with(density) { 90.dp.toPx() }
@@ -585,6 +587,12 @@ internal fun InboxWall(
 
     fun leave(node: InboxWallNode, direction: Int, velocity: Float) {
         if (node.leaving || node.flight != null) return
+        if (direction < 0 && node.row.playlistAdd == InboxPlaylistAdd.Review) {
+            // Its songs open; the piece springs home under them.
+            haptics.performTick()
+            onOpen(node)
+            return
+        }
         haptics.performConfirm()
         val from = stage.seen(node)
         val turn = (node.drag / node.k.value.coerceAtLeast(1f)).coerceIn(-1.5f, 1.5f) * 7f

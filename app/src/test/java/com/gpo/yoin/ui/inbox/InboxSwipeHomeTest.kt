@@ -55,6 +55,7 @@ class InboxSwipeHomeTest {
     private var shown by mutableStateOf(true)
     private val scroll = ScrollState(0)
     private val left = mutableListOf<Pair<String, Int>>()
+    private val opened = mutableListOf<String>()
     private lateinit var stage: InboxStage
     private lateinit var springs: InboxSprings
     private lateinit var back: OnBackPressedDispatcher
@@ -94,6 +95,7 @@ class InboxSwipeHomeTest {
                                 state = InboxUiState(rows, loaded = true),
                                 onAddToLibrary = { id, _ -> left += id to -1 },
                                 onArchive = { left += it to 1 },
+                                onOpenPage = { id, _ -> opened += id },
                                 onResearch = { _, _ -> },
                                 onAddClick = {},
                                 onCapacityClick = {},
@@ -134,6 +136,39 @@ class InboxSwipeHomeTest {
     }
 
     // ── every way a swipe can end ──
+
+    // ── a playlist ──
+
+    private fun playlist(id: String, add: InboxPlaylistAdd) =
+        row(id, Now).copy(kind = InboxKind.Playlist, accounts = emptyList(), page = InboxPage.Songs, playlistAdd = add)
+
+    private fun pullPastTheLine(id: String) {
+        rule.mainClock.autoAdvance = false
+        hold(id, Offset(-node(id).slot.k * 0.7f, 0f))
+        rule.onRoot().performTouchInput {
+            advanceEventTime(200)
+            up()
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun should_addThePlaylist_when_pulledToTheStart_andAllItsSongsWereFound() {
+        show(listOf(playlist("p", InboxPlaylistAdd.Whole)) + wall(1))
+        pullPastTheLine("p")
+        assertEquals(listOf("p" to -1), left)
+        assertEquals(emptyList<String>(), opened)
+    }
+
+    @Test
+    fun should_openItsSongs_andComeHome_when_aPlaylistNotAllFoundIsPulledToTheStart() {
+        show(listOf(playlist("p", InboxPlaylistAdd.Review)) + wall(1))
+        pullPastTheLine("p")
+        assertEquals(emptyList<Pair<String, Int>>(), left)
+        assertEquals(listOf("p"), opened)
+        assertHome("a playlist whose songs opened")
+    }
 
     /** A short pull, all of it between two frames: what a phone sends when it is busy. */
     @Test

@@ -116,6 +116,7 @@
     <string name="inbox_playlist_continue_match">Match remaining %1$d songs</string>
     <string name="inbox_playlist_matched_section">Matched (%1$d)</string>
     <string name="inbox_playlist_unmatched_section">Not found (%1$d)</string>
+    <string name="inbox_playlist_check">Check songs</string>
     <string name="inbox_playlist_replace">Replace</string>
     <string name="inbox_playlist_remove">Remove</string>
     <string name="inbox_playlist_search_title">Replace song</string>

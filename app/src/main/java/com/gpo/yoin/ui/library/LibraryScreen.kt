@@ -477,6 +477,8 @@ fun LibraryScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val inbox = inboxViewModel?.let { rememberLibraryInboxSlot(it, onOpenArtist = onArtistClick, onOpenAlbum = onAlbumClick, onOpenPlaylist = onPlaylistClick, onSongMenu = onInboxSongMenu) }
+    // A playlist from the Inbox made on the account in use: it is among the playlists.
+    LaunchedEffect(inboxViewModel) { inboxViewModel?.playlistsMade?.collect { viewModel.invalidatePlaylists() } }
     // One search (YOI-97): what is typed in Library search is looked for in the Inbox too, shown with the results.
     val typedQuery = (uiState as? LibraryUiState.Content)?.searchQuery.orEmpty()
     LaunchedEffect(inboxViewModel, typedQuery) { inboxViewModel?.search(typedQuery) }

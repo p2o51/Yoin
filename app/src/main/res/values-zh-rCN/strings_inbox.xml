@@ -109,6 +109,7 @@
     <string name="inbox_playlist_continue_match">继续匹配剩余 %1$d 首</string>
     <string name="inbox_playlist_matched_section">已匹配（%1$d 首）</string>
     <string name="inbox_playlist_unmatched_section">未找到（%1$d 首）</string>
+    <string name="inbox_playlist_check">核对歌曲</string>
     <string name="inbox_playlist_replace">搜索替换</string>
     <string name="inbox_playlist_remove">删除</string>
     <string name="inbox_playlist_search_title">搜索替换歌曲</string>

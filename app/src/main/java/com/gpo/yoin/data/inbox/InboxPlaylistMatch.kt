@@ -144,7 +144,19 @@ data class InboxPlaylistMatch(
 
     val remainingUnchecked: Int
         get() = (totalTracks - checkedCount).coerceAtLeast(0)
+
+    /** Every song was looked for and found for sure (or taken out by hand): the playlist can be made as it is. */
+    val addsWhole: Boolean
+        get() = remainingUnchecked == 0 && tracks.none { it.isUnmatched } && tracks.any { it.isPlayable }
 }
+
+/** A playlist made on [profileId] with [added] songs of the [requested]. */
+data class InboxPlaylistSaved(val profileId: String, val title: String, val added: Int, val requested: Int) {
+    val whole: Boolean get() = added >= requested
+}
+
+/** The service made the playlist and stopped before all its songs were in it. */
+class InboxPlaylistCutShort(val saved: InboxPlaylistSaved) : Exception("Playlist made with ${saved.added} of ${saved.requested}")
 
 internal object InboxPlaylistMatchCodec {
     private val json = Json {

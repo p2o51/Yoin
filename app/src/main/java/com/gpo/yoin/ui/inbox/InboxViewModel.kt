@@ -16,6 +16,7 @@ import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxPlaylistTrack
+import com.gpo.yoin.data.inbox.InboxPlaylistCutShort
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.inbox.inboxSongDraft
@@ -80,7 +81,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class InboxViewModel internal constructor(
     private val coordinator: InboxCoordinator,
-    profiles: Flow<List<Profile>>,
+    private val profiles: Flow<List<Profile>>,
     private val activeProfileId: StateFlow<String?>,
     private val activeSource: StateFlow<MusicSource?>,
     private val barcodeLookup: suspend (String) -> BarcodeRelease?,
@@ -249,6 +250,7 @@ class InboxViewModel internal constructor(
                 nowPlaying = playing,
                 images = images.mapValues { (_, row) -> imageUi(row) { songCover(it, active, source) } },
                 faces = emblems,
+                playlistMatches = overlay.matches,
             ) { coverUrl(it, active, source) },
             loaded = true,
         )
@@ -393,13 +395,21 @@ class InboxViewModel internal constructor(
     fun addToLibrary(id: String, profileId: String? = null) {
         val row = state.value.rows.firstOrNull { it.id == id }
         if (row != null && (profileId == null || profileId == activeProfileId.value)) {
-            val held = coordinator.addWithUndo(id, undoMs() + UNDO_SLACK_MS)
+            val whole = row.playlistAdd == InboxPlaylistAdd.Whole
+            val wait = undoMs() + UNDO_SLACK_MS
+            val held = if (whole) coordinator.addPlaylistWithUndo(id, wait) else coordinator.addWithUndo(id, wait)
             offerUndo(row, added = true, Undoing(back = { held.undo() }, stand = held::settle))
             viewModelScope.launch {
-                val failed = held.result.await()?.isFailure == true
-                if (!failed) return@launch
+                val failure = held.result.await()?.exceptionOrNull() ?: return@launch
                 if (_undo.value?.id == id) settleUndo()
-                notices.post(AppNotice(UiText.Res(R.string.inbox_add_failed)))
+                val cutShort = (failure as? InboxPlaylistCutShort)?.saved
+                notices.post(
+                    when {
+                        cutShort != null -> InboxPlaylistActions.savedNotice(cutShort, accountName(cutShort.profileId))
+                        whole -> AppNotice(UiText.Res(R.string.inbox_playlist_save_failed))
+                        else -> AppNotice(UiText.Res(R.string.inbox_add_failed))
+                    },
+                )
             }
             return
         }
@@ -409,6 +419,12 @@ class InboxViewModel internal constructor(
             }
         }
     }
+
+    private suspend fun accountName(profileId: String): String =
+        profiles.first().firstOrNull { it.id == profileId }?.let { it.displayName.ifBlank { it.provider } }.orEmpty()
+
+    /** The accounts a playlist was just made on ([InboxCoordinator.playlistsMade]). */
+    val playlistsMade: SharedFlow<String> get() = coordinator.playlistsMade
 
     /**
      * Opens a shared entry from its link ([com.gpo.yoin.data.openin.OpenInRouting.way]): a song or album on

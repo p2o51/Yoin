@@ -7,6 +7,7 @@ import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MusicSource
@@ -202,6 +203,86 @@ class InboxCoordinatorTest {
         assertTrue(repository.items.first().isEmpty())
         // Too late to call back.
         assertFalse(add.undo())
+    }
+
+    /** A list of two songs, both looked for in Spotify; the second one's [status] there. */
+    private suspend fun aPlaylist(status: String = InboxPlaylistTrackMatch.STATUS_MATCHED): String {
+        val id = repository.keepTextPlaylist("Weekend", "", listOf("Harbour", "Saltwater").map { InboxPlaylistTrack(it, listOf("Mira Sol"), null, null) }).entry.id
+        val tracks = listOf("t0" to InboxPlaylistTrackMatch.STATUS_MATCHED, "t1" to status).mapIndexed { i, (track, how) ->
+            InboxPlaylistTrackMatch.fromTrack(i, testTrack(id = MediaId.spotify(track)), how)
+        }
+        repository.savePlaylistMatch(InboxPlaylistMatch(id, "sp", MediaId.PROVIDER_SPOTIFY, 2, 2, tracks, completed = true, updatedAt = 0))
+        return id
+    }
+
+    private fun aService(added: Result<String?> = Result.success(null)) {
+        spotify.fakeWriteActions.createPlaylistResult = Result.success(testPlaylist)
+        spotify.fakeWriteActions.addTracksResult = added
+    }
+
+    private val testPlaylist = Playlist(
+        id = MediaId.spotify("made"), name = "Weekend", owner = null, coverArt = null, songCount = 0, durationSec = null, tracks = emptyList(),
+    )
+
+    @Test
+    fun should_makeThePlaylistOnlyOnceTheUndoIsOver_when_allItsSongsWereFound() = runTest(StandardTestDispatcher()) {
+        aService()
+        val coordinator = coordinator(HeldInMemory())
+        val id = aPlaylist()
+
+        val add = coordinator.addPlaylistWithUndo(id, undoMs = 5_000_000)
+        soon { repository.items.first().isEmpty() }
+        assertEquals(null, spotify.fakeWriteActions.lastAddedTracks)
+
+        add.settle()
+        soon { add.result.isCompleted }
+        assertTrue(add.result.await()!!.isSuccess)
+        assertEquals(listOf(MediaId.spotify("t0"), MediaId.spotify("t1")), spotify.fakeWriteActions.lastAddedTracks)
+        assertTrue(repository.items.first().isEmpty())
+        assertTrue(coordinator.adding.value.isEmpty())
+    }
+
+    @Test
+    fun should_makeNothing_when_thePlaylistsAddIsUndone() = runTest(StandardTestDispatcher()) {
+        aService()
+        val coordinator = coordinator(HeldInMemory())
+        val id = aPlaylist()
+
+        val add = coordinator.addPlaylistWithUndo(id, undoMs = 5_000_000)
+        soon { repository.items.first().isEmpty() }
+        assertTrue(add.undo())
+        soon { add.result.isCompleted && repository.items.first().size == 1 }
+
+        assertEquals(null, spotify.fakeWriteActions.lastAddedTracks)
+    }
+
+    @Test
+    fun should_leaveThePlaylistWhereItIs_when_oneOfItsSongsIsNotSure() = runTest(StandardTestDispatcher()) {
+        aService()
+        val coordinator = coordinator(HeldInMemory())
+        val id = aPlaylist(InboxPlaylistTrackMatch.STATUS_UNCERTAIN)
+
+        val add = coordinator.addPlaylistWithUndo(id, undoMs = 0)
+        soon { add.result.isCompleted }
+
+        assertTrue(add.result.await()!!.isFailure)
+        assertEquals(1, repository.items.first().size)
+        assertEquals(null, spotify.fakeWriteActions.lastAddedTracks)
+    }
+
+    @Test
+    fun should_putThePlaylistBack_and_sayWhatWasMade_when_itIsCutShort() = runTest(StandardTestDispatcher()) {
+        aService(added = Result.failure(IllegalStateException("offline")))
+        val coordinator = coordinator(HeldInMemory())
+        val id = aPlaylist()
+
+        val add = coordinator.addPlaylistWithUndo(id, undoMs = 5_000_000)
+        add.settle()
+        soon { add.result.isCompleted }
+
+        val cut = add.result.await()!!.exceptionOrNull() as InboxPlaylistCutShort
+        assertEquals(InboxPlaylistSaved("sp", "Weekend", added = 0, requested = 2), cut.saved)
+        assertEquals(1, repository.items.first().size)
     }
 
     @Test

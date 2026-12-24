@@ -100,7 +100,19 @@ internal fun InboxPill(node: InboxWallNode) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // The hand's side, not the offset's: home on a spring swings past its place, and that is no pull the other way.
     val toStart = node.side < 0
-    val look = if (toStart) {
+    val look = if (toStart && node.row.playlistAdd == InboxPlaylistAdd.Review) {
+        val label = stringResource(R.string.inbox_playlist_check)
+        InboxPillLook(
+            icon = YoinSymbols.Playlist,
+            label = label,
+            doneLabel = label,
+            container = scheme.secondaryContainer,
+            onContainer = scheme.onSecondaryContainer,
+            armedContainer = scheme.primary,
+            onArmedContainer = scheme.onPrimary,
+            armedIcon = { ink, _ -> Icon(YoinSymbols.Playlist, contentDescription = null, tint = ink, modifier = Modifier.size(PillIcon)) },
+        )
+    } else if (toStart) {
         InboxPillLook(
             icon = YoinSymbols.LibraryAdd,
             label = stringResource(R.string.inbox_add_to_library),
