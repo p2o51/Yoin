@@ -272,6 +272,77 @@ void main() {
       expect(downloads.calls, ['remove ${_album.key}']);
     });
 
+    testWidgets('should_foldTheRowAway_when_aDownloadIsRemoved', (tester) async {
+      final album = offlineSong(_song, [_album]);
+      final playlist = offlineSong(
+        Track(id: MediaId.subsonic('s2')),
+        [OfflineCollection.playlist(_playlistModel)],
+        order: 1,
+      );
+      OfflineState state(List<OfflineSong> songs) => OfflineState(songs: songs, activeProfileId: 'p1', ready: true);
+      downloads = FakeOfflineDownloads(songs: [album, playlist]);
+      await pumpPage(tester);
+      final rows = tester.widgetList<DownloadEntryRow>(find.byType(DownloadEntryRow)).toList();
+      final stays = find.byKey(rows.last.key!);
+      final gone = find.byKey(rows.first.key!);
+      final below = tester.getTopLeft(stays).dy;
+      final top = tester.getTopLeft(gone).dy;
+      downloads.show(state([rows.last.entry.collection.key == _album.key ? album : playlist]));
+      await tester.pump();
+      expect(tester.getTopLeft(stays).dy, closeTo(below, 0.5), reason: 'nothing jumps');
+      await tester.pump(const Duration(milliseconds: 48));
+      expect(gone, findsOneWidget);
+      expect(tester.getTopLeft(stays).dy, inExclusiveRange(top, below));
+      await tester.pumpAndSettle();
+      expect(gone, findsNothing);
+      expect(tester.getTopLeft(stays).dy, closeTo(top, 0.01));
+
+      // The last one gives way to the empty line.
+      downloads.show(state([]));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 48));
+      expect(stays, findsOneWidget);
+      expect(find.text('Nothing downloaded yet'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(stays, findsNothing);
+      expect(find.text('Nothing downloaded yet'), findsOneWidget);
+    });
+
+    testWidgets('should_showTheRowsAtOnce_when_theDownloadsAreRead', (tester) async {
+      downloads.fake = OfflineState(activeProfileId: 'p1');
+      await pumpPage(tester);
+      downloads.show(
+        OfflineState(
+          songs: [
+            offlineSong(_song, [_album]),
+          ],
+          activeProfileId: 'p1',
+          ready: true,
+        ),
+      );
+      await tester.pump();
+      final height = tester.getSize(find.byType(DownloadEntryRow)).height;
+      expect(find.text('Nothing downloaded yet'), findsNothing);
+      final row = tester.getTopLeft(find.byType(DownloadEntryRow)).dy;
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byType(DownloadEntryRow)).dy, row);
+      expect(tester.getSize(find.byType(DownloadEntryRow)).height, height);
+    });
+
+    testWidgets('should_glideTheTitle_when_mobileDataIsTurnedOn', (tester) async {
+      await pumpPage(tester);
+      final title = find.text('Download using mobile data');
+      final rest = tester.getTopLeft(title).dy;
+      await tester.tap(title);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 48));
+      final between = tester.getTopLeft(title).dy;
+      expect(find.text('Off: downloads wait for Wi‑Fi'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('Off: downloads wait for Wi‑Fi'), findsNothing);
+      expect(between, inExclusiveRange(rest, tester.getTopLeft(title).dy));
+    });
+
     testWidgets('should_removeEveryAccountsDownloads_when_confirmed', (tester) async {
       downloads = FakeOfflineDownloads(
         songs: [

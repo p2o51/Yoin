@@ -5,30 +5,38 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.assertAtRest
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** Letting a row go, and picking one up while rows are still on their way: nothing jumps. */
 @RunWith(RobolectricTestRunner::class)
@@ -175,6 +183,45 @@ class ReorderColumnTest {
         repeat(40) { rule.mainClock.advanceTimeByFrame() }
         assertEquals(after, composed)
         assertFalse(lifted.values.any { it })
+    }
+
+    /** Frames from letting a segment go until it has its own colour again. */
+    private fun framesTinted(profile: MotionProfile): Int {
+        held = true
+        this.profile = profile
+        Snapshot.sendApplyNotifications()
+        rule.mainClock.advanceTimeBy(2_000)
+        fun color() = rule.onNodeWithTag("segment").captureToImage().toPixelMap()[200, 30]
+        val lifted = color()
+        held = false
+        Snapshot.sendApplyNotifications()
+        val seen = List(60) {
+            rule.mainClock.advanceTimeByFrame()
+            color()
+        }
+        assertNotEquals(lifted, seen.last())
+        return seen.indexOf(seen.last())
+    }
+
+    private var held by mutableStateOf(true)
+    private var profile by mutableStateOf(MotionProfile.Full)
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun under_reduced_motion_the_lifted_colour_does_not_wait_for_a_glide() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            YoinTheme {
+                CompositionLocalProvider(LocalMotionProfile provides profile) {
+                    ReorderSegment(first = true, last = true, lifted = held, modifier = Modifier.testTag("segment")) {
+                        Box(Modifier.height(60.dp))
+                    }
+                }
+            }
+        }
+        val gliding = framesTinted(MotionProfile.Full)
+        val still = framesTinted(MotionProfile.AdaptiveReduced)
+        assertTrue("sooner without a glide: $still, with one $gliding", still < gliding)
     }
 
     private companion object {

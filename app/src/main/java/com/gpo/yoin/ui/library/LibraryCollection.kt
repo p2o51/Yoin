@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
@@ -197,6 +198,7 @@ internal fun LibraryCollection(
             gridState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
         },
     )
+    val movedPins = rememberMovedPins(state.pins)
     LoadMoreSongsEffect(
         gridState = gridState,
         more = if (tab == LibraryTab.Songs) state.songsMore else LibrarySongsMore.None,
@@ -213,6 +215,7 @@ internal fun LibraryCollection(
         if (reducedMotion) morph.snapTo(target) else morph.animateTo(target, morphSpec)
     }
     val metrics = remember { LibraryMorphMetrics() }
+    LibrarySwitching(metrics, view = listOf(tab, kindFilter, favoritesSection), cells = model.cells)
     val progress: () -> Float = remember(morph) { { morph.value } }
     // The titles turn into the list's (cut) or the grid's (scrolling) while they are hidden mid-morph:
     // on the tap itself a scrolled title jumped back to its start. Read inside the title only.
@@ -297,7 +300,7 @@ internal fun LibraryCollection(
                     span = { cell -> if (cell is LibraryCell.Wide) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
                     contentType = { it.contentType },
                 ) { cell ->
-                    val itemModifier = Modifier.animateItem(
+                    val itemModifier = Modifier.zIndex(if (cell.key in movedPins) 1f else 0f).animateItem(
                         // A cell coming in (the first page, the next page as the grid scrolls on, a
                         // filter) is simply there: fading in, its cover and colours came up see-through
                         // (YOI-74). Moving and leaving keep their springs, the leaving one the faster,

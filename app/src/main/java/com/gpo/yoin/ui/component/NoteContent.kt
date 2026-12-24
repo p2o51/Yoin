@@ -13,14 +13,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,13 +53,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -77,8 +72,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
+import androidx.compose.ui.util.lerp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.shared.notes.NoteMention
@@ -90,6 +87,7 @@ import com.gpo.yoin.ui.notes.editor.NoteMarkupField
 import com.gpo.yoin.ui.notes.editor.noteEditorContainer
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.nowplaying.roomInk
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
@@ -100,6 +98,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -198,25 +197,26 @@ fun NoteLine(
     interactive: Boolean = true,
 ) {
     val glance = emphasis == NoteLineEmphasis.Glance
-    val scheme = MaterialTheme.colorScheme
+    // The scheme's own, but for the two-column player's page over a pale room.
+    val ink = roomInk()
     // Colours are read at draw time (ColorProducer): a highlight hand-over
     // repaints the two lines involved, it doesn't recompose them per frame.
     val textColor = animateColorAsState(
         targetValue = when {
-            isActive -> scheme.primary
-            glance -> scheme.onSurfaceVariant
-            else -> scheme.onSurface
+            isActive -> ink.accent
+            glance -> ink.quiet
+            else -> ink.strong
         },
         animationSpec = YoinMotion.effectsSpring(),
         label = "noteLineColor",
     )
     val stampColor = animateColorAsState(
-        targetValue = if (isActive) scheme.primary else scheme.onSurfaceVariant,
+        targetValue = if (isActive) ink.accent else ink.quiet,
         animationSpec = YoinMotion.effectsSpring(),
         label = "noteLineStamp",
     )
     val alpha = animateFloatAsState(
-        targetValue = noteLineAlpha(isActive, distance, emphasis),
+        targetValue = ink.restAlpha(noteLineAlpha(isActive, distance, emphasis)),
         animationSpec = YoinMotion.effectsSpring(),
         label = "noteLineAlpha",
     )
@@ -242,6 +242,11 @@ fun NoteLine(
         label = "noteLineWords",
     )
     val styleSize = if (isActive) currentSize else 1f
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
+    val glanceWords = remember(text, density, typography) {
+        with(density) { GlanceWords(typography.bodyMedium.lineHeight.toPx(), typography.bodyLarge.lineHeight.toPx()) }
+    }
     val stampStyle = if (glance) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
     val firstLineHeight = with(LocalDensity.current) { bodyStyle.lineHeight.toDp() }
     Row(
@@ -281,7 +286,7 @@ fun NoteLine(
                     modifier = Modifier
                         .padding(start = 2.dp)
                         .size(6.dp)
-                        .border(width = 1.5.dp, color = scheme.onSurfaceVariant, shape = CircleShape),
+                        .border(width = 1.5.dp, color = ink.quiet, shape = CircleShape),
                 )
             }
         }
@@ -292,14 +297,30 @@ fun NoteLine(
                 .then(
                     if (glance) {
                         Modifier.layout { measurable, constraints ->
-                            val words = measurable.measure(constraints)
-                            val baseline = words[FirstBaseline].takeIf { it != AlignmentLine.Unspecified } ?: 0
+                            // As wide as the words, to know how much of a step the other weight is.
+                            val words = measurable.measure(constraints.copy(minWidth = 0))
+                            val firstBaseline = words[FirstBaseline]
+                            val baseline = firstBaseline.takeIf { it != AlignmentLine.Unspecified } ?: 0
+                            glanceWords.measured(isActive, words.width, words.height, baseline)
+                            // The row's height goes with the words, or the notes below hop as the style changes.
+                            val grown = { (wordSize.value - GlanceRestScale) / (currentSize - GlanceRestScale) }
+                            val glides = glanceWords.sameLines
+                            val height = if (glides) glanceWords.height(grown()) else words.height
+                            val line = if (glides) glanceWords.baseline(grown()) else baseline
                             // Where the words begin: the right edge in a right-to-left layout.
-                            val lineStart = if (layoutDirection == LayoutDirection.Rtl) 1f else 0f
-                            layout(words.width, words.height) {
-                                words.placeWithLayer(0, 0) {
+                            val rtl = layoutDirection == LayoutDirection.Rtl
+                            val lineStart = if (rtl) 1f else 0f
+                            val width = constraints.constrainWidth(words.width)
+                            val lines = buildMap<AlignmentLine, Int> { if (firstBaseline != AlignmentLine.Unspecified) put(FirstBaseline, line) }
+                            layout(width, height, lines) {
+                                words.placeWithLayer(if (rtl) width - words.width else 0, line - baseline) {
                                     // From the first baseline, which the stamp shares; the row scales them both.
-                                    val s = wordSize.value / styleSize / scale.value
+                                    val size = if (glides && glanceWords.oneLine) {
+                                        glanceWords.width(grown()) / words.width.coerceAtLeast(1)
+                                    } else {
+                                        wordSize.value / styleSize
+                                    }
+                                    val s = size / scale.value
                                     scaleX = s
                                     scaleY = s
                                     transformOrigin = TransformOrigin(lineStart, baseline / words.height.coerceAtLeast(1).toFloat())
@@ -314,7 +335,7 @@ fun NoteLine(
             // The stored Markdown drawn: headings, lists, to-dos, bold / italic and mentions.
             NoteMarkupBody(
                 text = text,
-                mentionColor = scheme.primary,
+                mentionColor = ink.accent,
                 onMentionClick = onMentionClick,
                 onToggleChecklist = onToggleChecklist,
                 interactive = interactive,
@@ -332,12 +353,44 @@ fun NoteLine(
                 Text(
                     text = meta,
                     style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
+                    color = ink.quiet,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }
     }
+}
+
+/**
+ * One Glance line's words in both of its styles, the resting (0) and the current one (1), as they were last laid
+ * out. The style changes in one frame, its weight, width and line height with it; between the two the line is drawn
+ * and given room in proportion to how far it has [grown][width]. Until both are known, or where they break into
+ * different lines, there is nothing to go between.
+ */
+private class GlanceWords(restLine: Float, currentLine: Float) {
+    private val lineHeights = floatArrayOf(restLine, currentLine)
+    private val widths = IntArray(2)
+    private val heights = IntArray(2)
+    private val baselines = IntArray(2)
+
+    fun measured(current: Boolean, width: Int, height: Int, baseline: Int) {
+        val at = if (current) 1 else 0
+        widths[at] = width
+        heights[at] = height
+        baselines[at] = baseline
+    }
+
+    private fun lines(at: Int): Int = (heights[at] / lineHeights[at]).roundToInt()
+
+    val sameLines: Boolean get() = heights[0] > 0 && heights[1] > 0 && lines(0) == lines(1)
+    val oneLine: Boolean get() = lines(0) == 1
+
+    /** The words' width as drawn: at rest they are drawn a little smaller than laid out. */
+    fun width(grown: Float): Float = lerp(widths[0] * GlanceRestScale, widths[1].toFloat(), grown)
+
+    fun height(grown: Float): Int = lerp(heights[0].toFloat(), heights[1].toFloat(), grown.coerceIn(0f, 1f)).roundToInt()
+
+    fun baseline(grown: Float): Int = lerp(baselines[0].toFloat(), baselines[1].toFloat(), grown.coerceIn(0f, 1f)).roundToInt()
 }
 
 /**
@@ -536,7 +589,6 @@ internal fun showNoteRealignHint(anchorMs: Long?, positionMs: Long): Boolean =
  * turns back to the light veil it is written on. Editing a saved note is the note menu's job (a long press
  * on the note), not the bar's.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NoteWriteBar(
     state: NoteWriteBarState,
@@ -601,7 +653,8 @@ fun NoteWriteBar(
     // Keyboard dismissed (back, swipe) over an empty draft → back to the
     // capsule. Watch the IME itself: a focus change fires before the keyboard
     // ever shows, and a hardware keyboard never shows one at all.
-    val imeVisible = WindowInsets.isImeVisible
+    // From the start of its way out, so the card folds as it rides down, in one move.
+    val imeVisible = isImeStaying()
     var imeShown by remember { mutableStateOf(false) }
     LaunchedEffect(imeVisible, state.focused) {
         when {
@@ -728,7 +781,7 @@ fun NoteWriteBar(
     val leavingKeys = if (open) {
         Modifier
     } else {
-        Modifier.clearAndSetSemantics { testTag = NoteWriteBarKeysLeavingTag }.outOfReach()
+        Modifier.clearAndSetSemantics { testTag = NoteWriteBarKeysLeavingTag }.takesNoTaps()
     }
     val footerSlot: @Composable () -> Unit = {
         if ((open || keysShow) && inline) {
@@ -841,14 +894,26 @@ fun NoteWriteBar(
                 // Revealed as the card grows: it fades in over the room that
                 // opens under the words, never on top of them.
                 val room = y - (rowTop + rowHeight + footerGap)
-                placeFooter(f, padStart + footerInset, y, 1f + room.toFloat() / f.height.coerceAtLeast(1)) { keys.value }
+                f.placeRelativeWithLayer(padStart + footerInset, y) {
+                    alpha = noteFooterAlpha(keys.value, room.toFloat() / f.height.coerceAtLeast(1))
+                }
             }
         }
     }
 }
 
-private fun Placeable.PlacementScope.placeFooter(footer: Placeable, x: Int, y: Int, room: Float, shown: () -> Float) {
-    footer.placeRelativeWithLayer(x, y) { alpha = room.coerceIn(0f, 1f) * shown().coerceIn(0f, 1f) }
+/**
+ * How much of the open card's footer shows: [keys] is how far the card is open (0..1), [room] the room under the
+ * words in footer heights, negative where the footer lies over them.
+ *
+ * It has the opening's second half to itself: closing, 保存 is gone before the bar is light under it, before the
+ * bar's end comes in over the row and before the pencil comes. On the way it shows only once it is nearly clear of
+ * the words; a card that rests in too short a slot keeps what shows there.
+ */
+internal fun noteFooterAlpha(keys: Float, room: Float): Float {
+    val shown = (keys * 2f - 1f).coerceIn(0f, 1f)
+    val steepness = 1f + 2f * (1f - keys.coerceIn(0f, 1f).pow(8))
+    return shown * shown * (1f + steepness * room).coerceIn(0f, 1f)
 }
 
 /** The empty field's hint on the open card: as faint as every note field's (NoteMarkupField's own default). */
@@ -856,13 +921,6 @@ private const val NoteHintAlpha = 0.55f
 
 /** The footer on its way out (tests find it by this tag). */
 internal const val NoteWriteBarKeysLeavingTag = "noteWriteBarKeysLeaving"
-
-/** Takes every touch before anything inside sees it, and does nothing with it. */
-private fun Modifier.outOfReach(): Modifier = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-    }
-}
 
 /**
  * The write bar's first column: the live playhead at rest (what writing would
@@ -1015,24 +1073,19 @@ private fun NoteSavePill(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val container by animateColorAsState(
-        targetValue = if (enabled) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
-        },
+    val scheme = MaterialTheme.colorScheme
+    // The pill lights as one piece. Dark words on a light pill and the other way round must cross once: the words
+    // do it quickly, half-way, or they would keep near the pill's own colour for a few frames.
+    val lit by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0f,
         animationSpec = YoinMotion.effectsSpring(),
         label = "savePill",
     )
-    // With the capsule: the pill lights as one piece.
-    val content by animateColorAsState(
-        targetValue = if (enabled) {
-            MaterialTheme.colorScheme.onPrimary
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-        },
-        animationSpec = YoinMotion.effectsSpring(),
-        label = "savePillContent",
+    val container = lerp(scheme.surfaceContainerHighest, scheme.primary, lit.coerceIn(0f, 1f))
+    val content = lerp(
+        scheme.onSurfaceVariant.copy(alpha = 0.5f),
+        scheme.onPrimary,
+        ((lit - 0.4f) / 0.2f).coerceIn(0f, 1f),
     )
     JournalSavePill(
         label = stringResource(R.string.cmp_note_save),

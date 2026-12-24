@@ -44,6 +44,7 @@ import '../../ui/component/desktop_input.dart';
 import '../../ui/component/spring_cross_fade.dart';
 import '../../ui/component/yoin_dropdown_menu.dart';
 import '../../ui/component/yoin_loading_indicator.dart';
+import '../../ui/navigation/pushed_page_ground.dart';
 import '../../ui/navigation/yoin_push_route.dart';
 import '../../settings/account_identity.dart';
 import '../copy/memory_copy.dart';
@@ -102,8 +103,14 @@ class MemoryLedgerScreen extends ConsumerStatefulWidget {
   const MemoryLedgerScreen({super.key});
 
   /// Opens All Memories as a pushed page (Home's Memories grid calls this).
-  static Future<void> open(BuildContext context) =>
-      Navigator.of(context).push(YoinPushRoute<void>(builder: (_) => const MemoryLedgerScreen()));
+  static Future<void> open(BuildContext context) => Navigator.of(context).push(
+    YoinPushRoute<void>(
+      settings: const RouteSettings(name: routeName),
+      builder: (_) => const MemoryLedgerScreen(),
+    ),
+  );
+
+  static const routeName = 'memory-ledger';
 
   @override
   ConsumerState<MemoryLedgerScreen> createState() => _MemoryLedgerScreenState();
@@ -241,7 +248,7 @@ class _MemoryLedgerScreenState extends ConsumerState<MemoryLedgerScreen> with Ti
       });
     }
     return ChromeBarSuppression(
-      child: Scaffold(
+      child: PushedPageGround(color: settingsPageColor(colors), child: Scaffold(
         backgroundColor: settingsPageColor(colors),
         extendBodyBehindAppBar: true,
         appBar: _LedgerBar(
@@ -301,7 +308,7 @@ class _MemoryLedgerScreenState extends ConsumerState<MemoryLedgerScreen> with Ti
                   ),
                 ],
               ),
-      ),
+      ),),
     );
   }
 

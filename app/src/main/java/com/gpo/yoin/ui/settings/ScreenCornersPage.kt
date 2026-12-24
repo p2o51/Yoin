@@ -9,7 +9,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -41,9 +40,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -60,6 +64,7 @@ import com.gpo.yoin.ui.experience.topBarsPadding
 import com.gpo.yoin.ui.theme.ScreenCorners
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.theme.YoinMotionSpeed
 import com.gpo.yoin.ui.theme.currentScreenCornerRadius
 import kotlinx.coroutines.delay
 
@@ -148,7 +153,7 @@ internal fun ScreenCornersPageContent(
                         modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CornerExamples(radius = value, playing = examplesPlaying)
+                        CornerExamples(radius = { glide.dp }, playing = examplesPlaying)
                     }
                     Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
                         ScreenCornerValueRow(value = value, following = following, onFollow = onFollow)
@@ -204,11 +209,12 @@ private enum class CornerExample(val label: Int) {
 /**
  * A phone shaped like this window, its own corner the chosen one (scaled to its size), playing one
  * example at a time and moving on by itself; a tap moves on too. Each moving page wears the corner while
- * it moves, as the real one does. Reduced motion: each example holds mid-way.
+ * it moves, as the real one does. Reduced motion: each example holds mid-way. [radius] glides with the page's own
+ * corners and is read in the layers alone.
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-private fun CornerExamples(radius: Float, playing: Boolean) {
+private fun CornerExamples(radius: () -> Float, playing: Boolean) {
     val haptics = rememberYoinHaptics()
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     var turn by remember { mutableIntStateOf(0) }
@@ -221,14 +227,28 @@ private fun CornerExamples(radius: Float, playing: Boolean) {
             val h = minOf(maxHeight, PhoneMaxHeight)
             val w = minOf(h * aspect, maxWidth)
             val scale = w.value / window.width.value.coerceAtLeast(1f)
-            val corner = (radius * scale).dp
+            val corner = { (radius() * scale).dp }
             val scheme = MaterialTheme.colorScheme
             Box(
                 modifier = Modifier
                     .size(w, w / aspect)
-                    .clip(RoundedCornerShape(corner))
+                    .graphicsLayer {
+                        shape = RoundedCornerShape(corner())
+                        clip = true
+                    }
                     .background(scheme.surface)
-                    .border(2.dp, scheme.onSecondaryContainer.copy(alpha = 0.35f), RoundedCornerShape(corner))
+                    .drawWithContent {
+                        drawContent()
+                        val line = 2.dp.toPx()
+                        val inner = (corner().toPx() - line / 2).coerceIn(0f, (size.minDimension - line) / 2)
+                        drawRoundRect(
+                            color = scheme.onSecondaryContainer.copy(alpha = 0.35f),
+                            topLeft = Offset(line / 2, line / 2),
+                            size = Size(size.width - line, size.height - line),
+                            cornerRadius = CornerRadius(inner),
+                            style = Stroke(line),
+                        )
+                    }
                     .handPointer()
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                         haptics.performClick()
@@ -240,6 +260,8 @@ private fun CornerExamples(radius: Float, playing: Boolean) {
                 FadeOver(
                     target = turn,
                     animate = playing,
+                    // Two little pages drawn over each other are hard to read: quickly through it.
+                    speed = YoinMotionSpeed.Fast,
                     modifier = Modifier.fillMaxSize(),
                 ) { shown ->
                     val progress = remember { Animatable(if (reduced) 0.6f else 0f) }
@@ -312,9 +334,8 @@ private fun ExampleDot(current: Boolean, reduced: Boolean) {
 
 /** One example: a quiet page underneath, and the page that moves, wearing [corner]. */
 @Composable
-private fun ExampleScene(example: CornerExample, progress: () -> Float, corner: Dp) {
+private fun ExampleScene(example: CornerExample, progress: () -> Float, corner: () -> Dp) {
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(corner)
     // The page underneath: a few rows, as a list reads at a glance.
     Column(
         modifier = Modifier.fillMaxSize().background(scheme.surfaceContainerLow).padding(10.dp),
@@ -336,7 +357,7 @@ private fun ExampleScene(example: CornerExample, progress: () -> Float, corner: 
                 .fillMaxSize()
                 .graphicsLayer {
                     translationY = (1f - progress()) * size.height
-                    this.shape = shape
+                    shape = RoundedCornerShape(corner())
                     clip = true
                 }
                 .background(scheme.primary),
@@ -362,7 +383,7 @@ private fun ExampleScene(example: CornerExample, progress: () -> Float, corner: 
                     transformOrigin = TransformOrigin(0.5f, 0f)
                     translationY = -0.06f * size.height * p
                     alpha = 1f - 0.35f * p
-                    this.shape = shape
+                    shape = RoundedCornerShape(corner())
                     clip = true
                 }
                 .background(scheme.tertiary),
@@ -378,7 +399,7 @@ private fun ExampleScene(example: CornerExample, progress: () -> Float, corner: 
                     scaleY = s
                     transformOrigin = TransformOrigin(1f, 0.5f)
                     translationX = 0.04f * size.width * p
-                    this.shape = shape
+                    shape = RoundedCornerShape(corner())
                     clip = true
                 }
                 .background(scheme.secondary),

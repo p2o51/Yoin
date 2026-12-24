@@ -16,11 +16,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Measurable
@@ -38,8 +37,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
+import com.gpo.yoin.ui.experience.withSteadyFrames
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlin.math.roundToInt
@@ -96,9 +97,12 @@ internal class Unfold(shown: Boolean) {
     }
 
     suspend fun run(spec: FiniteAnimationSpec<Float>) {
-        animate(raw * UnfoldUnits, if (shown) UnfoldUnits else 0f, velocity, spec) { value, speed ->
-            raw = value / UnfoldUnits
-            velocity = speed
+        // What takes a row away is often work of its own: a frame that comes late must not swallow the way.
+        withSteadyFrames(maxStepNanos = 1_000_000_000L / 60) {
+            animate(raw * UnfoldUnits, if (shown) UnfoldUnits else 0f, velocity, spec) { value, speed ->
+                raw = value / UnfoldUnits
+                velocity = speed
+            }
         }
         velocity = 0f
         moving = false
@@ -120,25 +124,21 @@ internal fun UnfoldEffect(unfold: Unfold, onGone: () -> Unit = {}) {
  * Draws as much of this as [unfold] has open; on its way out it takes no taps and TalkBack no longer finds it.
  * [line]: this is a line of a row that stays, so a tap on it is still the row's. [clip] false, for a text with
  * nothing under it: it runs on to the edge of the row, not cut in the open. [goneAt]: with so much of it still open
- * it is already out of sight, for a text the closing edge would cut through.
+ * it is already out of sight, for a text the closing edge would cut through. [whole]: it only fades, at its full
+ * height; what is around it does the opening and closing.
  */
 internal fun Modifier.unfolding(
     unfold: Unfold,
     clip: Boolean = true,
     line: SettingsRowLine? = null,
     goneAt: Float = 0f,
+    whole: Boolean = false,
 ): Modifier {
     if (!unfold.moving) return this
     val leaving = when {
         unfold.shown -> Modifier
         line != null -> Modifier.clearAndSetSemantics { }
-        else -> Modifier
-            .clearAndSetSemantics { }
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-                }
-            }
+        else -> Modifier.leaving(true)
     }
     return this
         .then(leaving)
@@ -150,7 +150,7 @@ internal fun Modifier.unfolding(
         }
         .layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
-            val height = (placeable.height * unfold.fraction).roundToInt()
+            val height = if (whole) placeable.height else (placeable.height * unfold.fraction).roundToInt()
             // The text inside has just said how far it is from its own height.
             if (line != null && !isLookingAhead) line.ahead = height - if (unfold.shown) placeable.height - line.ahead else 0
             layout(placeable.width, height) { placeable.place(0, 0) }
@@ -181,6 +181,9 @@ internal class SettingsRowState(val key: Any, item: SettingsGroupScope.Row) {
         private set
     val unfold = Unfold(shown = false)
 
+    /** The row's own moving corners, as last composed: a card shared with another row takes them over. */
+    var shape: Shape? = null
+
     /** Nothing that stays is above it, or nothing below: [endFade]. */
     var atEnd = false
         private set
@@ -196,6 +199,10 @@ internal class SettingsRowState(val key: Any, item: SettingsGroupScope.Row) {
         this.count = count
     }
 }
+
+/** With so much still open, the text of a row that gives way to another is gone, and the other's comes. */
+internal const val SwapGoneAt = 0.7f
+internal const val SwapComesAt = 0.4f
 
 /** The last bit of a row's way. */
 private const val EndFade = 0.2f
@@ -230,6 +237,17 @@ internal class SettingsRowsState {
         private set
 
     /**
+     * What there was gives way to one other row (the last download to the line that says there are none). The two lie
+     * on one card that goes from the one's height to the other's, one text and then the other, not two cards. Of
+     * several that go at once it is the first; the others, and any already closing, close beside it as ever.
+     */
+    var oneCard: List<SettingsRowState> = emptyList()
+        private set
+
+    /** Of [oneCard], the row whose place the card has: the one that stays, else the last. */
+    val cardStands: SettingsRowState get() = oneCard.firstOrNull { it.unfold.shown } ?: oneCard.last()
+
+    /**
      * The rows to show for [items], in order: one no longer asked for stays where it was until it has closed. More
      * than [SettingsRowsMoved] in one go (a long list emptied) are not a move to follow, mostly off screen: they are
      * swapped, while rows already on their way finish it.
@@ -246,6 +264,7 @@ internal class SettingsRowsState {
         val asked = next.toHashSet()
         val changed = next.count { it.key !in old } + rows.count { it !in asked && it.unfold.shown }
         val moves = animate && changed <= SettingsRowsMoved
+        val givesWay = rows.firstOrNull { it !in asked && it.unfold.shown }
         next.forEach { it.unfold.turn(true, moves) }
         reordered = rows.filter { it in asked } != next.filter { it.key in old }
         val result = next.toMutableList()
@@ -261,6 +280,14 @@ internal class SettingsRowsState {
         val first = result.indexOfFirst { it in asked }
         val last = result.indexOfLast { it in asked }
         result.forEachIndexed { i, row -> row.stand(atEnd = i <= first || i >= last) }
+        val comes = next.singleOrNull()?.takeIf { it.key !in old }
+        val sharing = when {
+            comes == null || !moves -> oneCard
+            oneCard.any { it in result } -> oneCard + comes
+            givesWay != null -> listOf(givesWay, comes)
+            else -> emptyList()
+        }.filter { it in result }
+        oneCard = sharing.takeIf { it.size > 1 && it.count(asked::contains) <= 1 && it.none { row -> row.item.paintsOwnSegment } }.orEmpty()
         rows = result
         return result
     }

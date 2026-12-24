@@ -1,3 +1,5 @@
+import 'dart:ui' show GestureSettings;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -6,6 +8,7 @@ import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/data/profile/profile.dart';
 import 'package:yoin/data/profile/profile_repository.dart';
+import 'package:yoin/desktop/desktop_layout.dart';
 import 'package:yoin/detail/album_detail_screen.dart';
 import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/playback/local_ratings.dart';
@@ -320,6 +323,28 @@ void main() {
     expect(find.text('Next from: Album'), findsNothing);
   });
 
+  testWidgets('should_closeOnlyTheQueue_when_itsHandleIsPulledDown', (tester) async {
+    // A HarmonyOS screen's own slop, smaller than Flutter's default: the player's drag was past it before the sheet's.
+    tester.view.gestureSettings = const GestureSettings(physicalTouchSlop: 8);
+    addTearDown(tester.view.reset);
+    await pump(tester, playingState(nowPlayingTracks(3), context: _album));
+    await openPlayer(tester);
+    final player = tester.getTopLeft(_player);
+    await tester.tap(find.bySemanticsLabel('Queue'));
+    await tester.pumpAndSettle();
+    final sheet = tester.getRect(find.byType(BottomSheet));
+    final finger = await tester.startGesture(sheet.topCenter + const Offset(0, 20));
+    for (var i = 0; i < 30; i++) {
+      await finger.moveBy(const Offset(0, 12));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.getTopLeft(_player), player, reason: 'the player stays where it is');
+    }
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(find.text('Next from: Album'), findsNothing);
+    expect(_player, findsOneWidget);
+  });
+
   testWidgets('should_closeQueueSheetFirst_when_systemBack', (tester) async {
     await pump(tester, playingState(nowPlayingTracks(3), context: _album));
     await openPlayer(tester);
@@ -414,5 +439,46 @@ void main() {
 
     expect(_player, findsNothing, reason: 'the player was never opened');
     expect(source.ratingWrites, [(song, 5)]);
+  });
+
+  testWidgets('should_dragAgain_when_thePlayerHadClosedUnderAnOpenSheet', (tester) async {
+    await pump(tester, playingState(nowPlayingTracks(3), context: _album));
+    await openPlayer(tester);
+    await tester.tap(find.bySemanticsLabel('Queue'));
+    await tester.pumpAndSettle();
+    controller.emit(NowPlayingState.idle);
+    await tester.pumpAndSettle();
+    expect(_player, findsNothing);
+    controller.emit(playingState(nowPlayingTracks(3), context: _album));
+    await tester.pumpAndSettle();
+    await openPlayer(tester);
+    final top = tester.getTopLeft(_player).dy;
+    final finger = await tester.startGesture(tester.getRect(_player).topCenter + const Offset(0, 200));
+    for (var i = 0; i < 10; i++) {
+      await finger.moveBy(const Offset(0, 20));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(tester.getTopLeft(_player).dy, greaterThan(top + 50));
+    await finger.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('should_keepADetailPagesState_when_theWindowCrossesIntoTheDesktopShell', (tester) async {
+    Widget at({required bool desktop}) => ProviderScope(
+      child: MaterialApp(
+        home: DesktopShellScope(
+          active: desktop,
+          child: DetailChromeRegistration(
+            actions: DetailPlayActions(onPlay: () {}, onShuffle: () {}),
+            child: const Scaffold(body: TextField()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(at(desktop: false));
+    await tester.enterText(find.byType(TextField), 'typed');
+    await tester.pumpWidget(at(desktop: true));
+    await tester.pump();
+    expect(find.text('typed'), findsOneWidget);
   });
 }

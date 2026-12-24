@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/nowplaying/focus_ink/pull_back.dart';
 import 'package:yoin/nowplaying/now_playing_presentation.dart';
 import 'package:yoin/nowplaying/overlay_controller.dart';
 import 'package:yoin/ui/adaptive/yoin_window_info.dart';
@@ -124,6 +125,83 @@ void main() {
     expect(c.offsetY, closeTo(120, 0.5));
     await tester.pumpAndSettle();
     expect(c.isMounted, isFalse);
+  });
+
+  Future<void> openFocus(WidgetTester tester) async {
+    await setUpController(tester);
+    c.focusOffered = true;
+    c.openPlayer();
+    await tester.pumpAndSettle();
+    c.toggleFocus();
+    await tester.pumpAndSettle();
+    expect(c.stage, NowPlayingStage.immersive);
+  }
+
+  testWidgets('should_holdBackAndGiveNothingUp_when_focusIsPulled', (tester) async {
+    await openFocus(tester);
+    c.dragUpdate(80);
+    expect(c.offsetY, closeTo(focusPullTravel(80, 800), .05));
+    expect(c.offsetY, lessThan(80));
+    expect(c.dismissFraction, 0);
+    c.dragEnd(0);
+    await tester.pumpAndSettle();
+    expect(c.expanded, isTrue);
+    expect(c.stage, NowPlayingStage.immersive);
+    expect(c.offsetY, closeTo(0, .5));
+  });
+
+  testWidgets('should_leaveWhole_when_focusIsPulledFarEnough', (tester) async {
+    await openFocus(tester);
+    c.dragUpdate(120);
+    final from = c.offsetY;
+    c.dragEnd(400);
+    expect(c.expanded, isFalse);
+    expect(c.flightActive, isFalse);
+    expect(c.offsetY, closeTo(from, .5));
+    expect(c.scrim, 1);
+    final fade = c.fade.value;
+    expect(fade, closeTo(1, .001));
+    var last = from;
+    var frames = 0;
+    while (c.isMounted) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(++frames, lessThan(80));
+      if (!c.isMounted) break;
+      expect(c.offsetY, greaterThanOrEqualTo(last - 1e-6));
+      expect(c.fade.value, fade);
+      expect(c.focusLeavesWhole, isTrue);
+      expect(c.stage, NowPlayingStage.immersive);
+      last = c.offsetY;
+    }
+    expect(last, greaterThan(500));
+    expect(c.focusLeavesWhole, isFalse);
+    expect(c.stage, NowPlayingStage.compact);
+    await tester.pumpAndSettle();
+    expect(c.bar.value, closeTo(0, .001));
+    // The next one is an ordinary player again.
+    c.openPlayer();
+    expect(c.flightActive, isTrue);
+    await tester.pumpAndSettle();
+    c.dragUpdate(60);
+    expect(c.offsetY, closeTo(60, .5));
+    c.dragEnd(0);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('should_comeBackFromWhereItIs_when_openedAsFocusLeaves', (tester) async {
+    await openFocus(tester);
+    c.dragUpdate(120);
+    c.dragEnd(0);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 80));
+    final at = (c.offsetY, c.scrim);
+    c.openPlayer();
+    expect((c.offsetY, c.scrim), at);
+    expect(c.flightActive, isFalse);
+    await tester.pumpAndSettle();
+    expect(c.offsetY, closeTo(0, .5));
+    expect(c.stage, NowPlayingStage.immersive);
+    expect(c.focusLeavesWhole, isFalse);
   });
 
   testWidgets('should_commit_when_fastFling', (tester) async {

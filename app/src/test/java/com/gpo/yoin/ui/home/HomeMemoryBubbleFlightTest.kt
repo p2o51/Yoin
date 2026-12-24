@@ -38,7 +38,8 @@ class HomeMemoryBubbleFlightTest {
     private val springs = MemoryBubbleSprings(
         out = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive, expressiveScheme = scheme),
         back = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard, expressiveScheme = scheme),
-        fly = YoinMotion.slowSpatialSpec(role = YoinMotionRole.Standard, expressiveScheme = scheme)
+        fly = YoinMotion.slowSpatialSpec(role = YoinMotionRole.Standard, expressiveScheme = scheme),
+        title = YoinMotion.fastEffectsSpec(role = YoinMotionRole.Standard, expressiveScheme = scheme)
     )
 
     /** Where the bubble hangs when it is tucked. */
@@ -246,6 +247,33 @@ class HomeMemoryBubbleFlightTest {
         }
         assertEquals(1f, controller.unroll.value)
         assertEquals(1f, controller.markIn.value)
+    }
+
+    /** Speaking, the title fades beside the mark and is gone before the mark rolls across its place. */
+    @Test
+    fun should_letTheTitleGoFirst_when_theBubbleOpens() = runTest {
+        val controller = MemoryBubbleController().apply { geometry = departure }
+        val seen = mutableListOf<Pair<Float, Float>>()
+        withContext(ReplayFrameClock(List(400) { it * ON_TIME_MS }) { seen += controller.titleGone() to controller.unroll.value }) {
+            controller.settle(speaking = true, reduced = false, springs = springs)
+        }
+        assertTrue("fades, not cut: $seen", seen.count { it.first in 0.05f..0.95f } >= 2)
+        val rolling = seen.first { it.second > 0f }
+        assertTrue("gone as the mark rolls off: $rolling", rolling.first > 0.9f)
+        assertEquals("once gone it stays so", seen.map { it.first }.sorted(), seen.map { it.first })
+        assertEquals(1f, controller.titleGone())
+        assertEquals(0f, controller.titleAway.value)
+    }
+
+    @Test
+    fun should_giveTheTitleBack_when_tuckedAsItGoes() = runTest {
+        val controller = MemoryBubbleController().apply { geometry = departure }
+        controller.markIn.snapTo(1f)
+        controller.titleAway.snapTo(0.6f)
+        withContext(ReplayFrameClock(List(400) { it * ON_TIME_MS })) {
+            controller.settle(speaking = false, reduced = false, springs = springs)
+        }
+        assertEquals(0f, controller.titleGone())
     }
 
     /** Past the column's first late frame. */

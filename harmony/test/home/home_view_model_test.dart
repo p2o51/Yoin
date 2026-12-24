@@ -68,7 +68,7 @@ void main() {
     final content = await _content(h.container, until: (c) => c.playlists.isNotEmpty && c.recentlyPlayedAll.isNotEmpty && c.recentlyAddedAlbums.isNotEmpty);
 
     expect(content.playlists.map((p) => p.id.rawId), ['p1', 'p2']);
-    expect(content.recentlyPlayed.map((a) => a.id.rawId), ['b'], reason: 'album a is already in Activities');
+    expect(content.recentlyPlayedBeside(8).map((a) => a.id.rawId), ['b'], reason: 'album a is already in Activities');
     expect(content.recentlyAddedTracks.map((t) => t.id.rawId), ['new']);
     expect(content.recentlyAddedAlbums.map((a) => a.id.rawId), ['s']);
   });

@@ -94,6 +94,27 @@ class MotionRendersBlend {
 
     @Test fun detailLoads() = detailChange("detail-load", BlendDetailUiState.Loading) { blendContent(*list) }
 
+    /** There before the spinner is due. */
+    @Test
+    fun detailLoadsQuickly() {
+        var there by mutableStateOf(false)
+        detail = BlendDetailUiState.Loading
+        show { if (there) Detail() }
+        val shots = Shots("detail-load-quick")
+        there = true
+        shots.next(count = 3, frames = 1)
+        detail = blendContent(*list)
+        shots.next(count = 12, frames = 1)
+    }
+
+    @Test fun detailMoveUp() {
+        detail = blendContent(*list, reordering = true)
+        show { Detail() }
+        rule.onAllNodes(hasContentDescription("Move up"))[2].performClick()
+        detail = blendContent(list[0], list[2], list[1], list[3], reordering = true)
+        Shots("detail-move-up").untilStill()
+    }
+
     @Test fun detailFirstSong() = detailChange("detail-first-song", blendContent()) { blendContent(list[0]) }
 
     @Test fun detailSecondSong() = detailChange("detail-second-song", blendContent(list[0])) {

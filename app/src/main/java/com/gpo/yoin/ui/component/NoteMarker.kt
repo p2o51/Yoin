@@ -2,7 +2,6 @@
 
 package com.gpo.yoin.ui.component
 
-import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.MutableTransitionState
@@ -37,11 +36,11 @@ private const val MarkerLoadMs = 500L
 private const val MarkerRoom = 0.6f
 
 private class MarkerState(visible: Boolean) {
-    private val since = SystemClock.uptimeMillis()
+    private val since = uptimeMillis()
     private var shown = MutableTransitionState(visible)
 
     fun goTo(visible: Boolean): MutableTransitionState<Boolean> {
-        if (shown.targetState != visible && SystemClock.uptimeMillis() - since < MarkerLoadMs) {
+        if (shown.targetState != visible && uptimeMillis() - since < MarkerLoadMs) {
             shown = MutableTransitionState(visible)
         }
         shown.targetState = visible

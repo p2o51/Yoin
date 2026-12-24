@@ -24,6 +24,7 @@ import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.ui.component.NoteSaveRequest
 import com.gpo.yoin.ui.component.NoteTarget
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
+import com.gpo.yoin.ui.component.hidePaced
 import com.gpo.yoin.ui.component.sheetImeInsets
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.notes.editor.NoteEditCard
@@ -59,7 +60,7 @@ internal fun NoteMenuSheet(
     val handled = remember { booleanArrayOf(false) }
     val close: () -> Unit = {
         handled[0] = true
-        scope.launch { sheetState.hide() }.invokeOnCompletion {
+        scope.launch { sheetState.hidePaced() }.invokeOnCompletion {
             if (!sheetState.isVisible) onDismissRequest()
         }
     }

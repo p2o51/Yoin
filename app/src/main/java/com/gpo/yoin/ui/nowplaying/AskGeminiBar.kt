@@ -1,5 +1,3 @@
-@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-
 package com.gpo.yoin.ui.nowplaying
 
 import com.gpo.yoin.shared.ondevice.AboutFollowUpPrompt
@@ -12,6 +10,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,11 +55,14 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -69,16 +71,20 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.util.lerp
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.QuickPrompts
 import com.gpo.yoin.ui.component.heldWhile
+import com.gpo.yoin.ui.component.isImeStaying
 import com.gpo.yoin.ui.component.quickPromptsFor
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
@@ -94,11 +100,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.PopupProperties
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
+import kotlin.math.roundToInt
 
 @Composable
 internal fun AskGeminiBar(
@@ -160,11 +168,13 @@ internal fun AskGeminiBar(
     // us back before the keyboard ever shows. Instead, watch the IME
     // inset directly and debounce: only fire on a visible → hidden
     // transition, not on the initial hidden state when Focused is entered.
-    val imeVisible = WindowInsets.isImeVisible
+    // It counts as hidden from the start of its way out, so the card shrinks
+    // as it rides down, in one move.
+    val imeStaying = isImeStaying()
     var imeHasOpened by remember(askState) { mutableStateOf(false) }
-    LaunchedEffect(imeVisible, askState) {
+    LaunchedEffect(imeStaying, askState) {
         if (askState is AskBarState.Focused) {
-            if (imeVisible) {
+            if (imeStaying) {
                 imeHasOpened = true
             } else if (imeHasOpened) {
                 onCollapseRequest()
@@ -200,6 +210,25 @@ internal fun AskGeminiBar(
         },
         label = "askBarHeight",
     )
+
+    // The bar's words are the field's placeholder: one text that moves between the two places with the bar's
+    // height, drawn over both layouts only on the way. Not when something else was in the field, or being asked.
+    val opened = animateFloatAsState(
+        targetValue = if (askState is AskBarState.Focused) 1f else 0f,
+        animationSpec = YoinMotion.spatialSpring(visibilityThreshold = 0.002f, role = YoinMotionRole.Expressive),
+        label = "askWordsPlace",
+    )
+    val wordsOnly = remember { booleanArrayOf(true) }
+    when (askState) {
+        AskBarState.Focused -> wordsOnly[0] = draft.text.isEmpty() && attach.attached.isEmpty()
+        AskBarState.Idle -> Unit
+        else -> wordsOnly[0] = false
+    }
+    val between by remember(askState) {
+        val end = if (askState is AskBarState.Focused) 1f else 0f
+        derivedStateOf { opened.value != end }
+    }
+    val wordsMove = between && wordsOnly[0] && LocalMotionProfile.current != MotionProfile.AdaptiveReduced
 
     // The AI's colour role is tertiary (docs/design.md: About and Ask are the AI's, the listener's own
     // words primary). While the AI thinks, the bar lightens toward the page so it sits in the pastel wash
@@ -264,6 +293,7 @@ internal fun AskGeminiBar(
                     attachable = heldWhile(live, attachable),
                     attached = heldWhile(live, attach.attached intersect attachable),
                     attach = attach,
+                    showPlaceholder = !wordsMove,
                     onSubmit = {
                         val text = draft.text.trim()
                         if (live && text.isNotEmpty()) {
@@ -284,6 +314,7 @@ internal fun AskGeminiBar(
                 RestLayout(
                     message = (shown as? AskBarState.Error)?.message?.asString(),
                     loadingTitle = (shown as? AskBarState.Loading)?.title,
+                    showLabel = !wordsMove,
                     onTap = when {
                         !live -> null
                         shown is AskBarState.Error -> onDismissError
@@ -309,11 +340,49 @@ internal fun AskGeminiBar(
                 .offset {
                     val opened = ((barHeight.value - AskBarRestHeight) / (focusedHeight - AskBarRestHeight).coerceAtLeast(1.dp))
                         .coerceIn(0f, 1f)
-                    IntOffset(20.dp.roundToPx(), lerp((AskBarRestHeight - AskMarkSize) / 2, AskCardPadding, opened).roundToPx())
+                    IntOffset(AskSidePadding.roundToPx(), lerp((AskBarRestHeight - AskMarkSize) / 2, AskCardPadding, opened).roundToPx())
                 }
                 .testTag(AskMarkTag),
         )
+        if (wordsMove) AskMovingWords { opened.value.coerceIn(0f, 1f) }
     }
+}
+
+/**
+ * The bar's words on their way between its row (0) and the open card's field (1): they start and end exactly on
+ * those two texts, and fade to the placeholder's strength as they go. Sideways last on the way in, first on the way
+ * back, so they go round the mark, not over it.
+ */
+@Composable
+private fun AskMovingWords(opened: () -> Float) {
+    Text(
+        text = aiString(R.string.ai_ask_provider),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onTertiaryContainer,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .clearAndSetSemantics { testTag = AskMovingWordsTag }
+            .layout { measurable, constraints ->
+                val side = AskSidePadding.roundToPx()
+                val rowStart = side + AskMarkSize.roundToPx() + AskMarkGap.roundToPx()
+                val words = measurable.measure(
+                    Constraints(maxWidth = (constraints.maxWidth - rowStart - side).coerceAtLeast(0)),
+                )
+                val rowTop = ((AskBarRestHeight.roundToPx() - words.height) / 2f).roundToInt()
+                val fieldTop = AskCardPadding.roundToPx() + AskMarkSize.roundToPx() + AskFieldGap.roundToPx()
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    val toEnd = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
+                    words.placeRelativeWithLayer(0, 0) {
+                        val at = opened()
+                        translationX = toEnd * lerp(rowStart.toFloat(), side.toFloat(), at * at * at)
+                        translationY = lerp(rowTop.toFloat(), fieldTop.toFloat(), at)
+                        alpha = lerp(1f, AskPlaceholderAlpha, at)
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    }
+                }
+            },
+    )
 }
 
 /** The open card's @: whether its menu is up, and what is attached to the question. */
@@ -343,6 +412,16 @@ internal val AskBarFocusedHeight = 252.dp
 /** Above and below the open card's content. */
 private val AskCardPadding = 16.dp
 
+/** Before and after the row's and the card's content. */
+private val AskSidePadding = 20.dp
+
+/** From the mark to the words in the row, and down to the field in the card. */
+private val AskMarkGap = 16.dp
+private val AskFieldGap = 12.dp
+
+/** The words as the empty field's placeholder. */
+private const val AskPlaceholderAlpha = 0.6f
+
 /** The bar's words changing for others in the same place: the old ones out, then the new ones in. */
 private const val AskWordsMs = YoinMotion.FILL_IN_PLACE_MS
 
@@ -351,6 +430,8 @@ private fun RestLayout(
     message: String?,
     // Non-null while asking: the question (or, blank, the AI's name) beside the indicator.
     loadingTitle: String?,
+    // False while the bar draws the words itself ([AskMovingWords]).
+    showLabel: Boolean,
     onTap: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -371,19 +452,20 @@ private fun RestLayout(
                     Modifier
                 },
             )
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = AskSidePadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start,
     ) {
         // The bar draws its mark over this row and the open card.
         Spacer(modifier = Modifier.size(AskMarkSize))
-        Spacer(modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.size(AskMarkGap))
         AnimatedContent(
             targetState = RestLabel(
                 text = message ?: loadingTitle?.takeIf { it.isNotBlank() } ?: aiString(R.string.ai_ask_provider),
                 error = message != null,
             ),
             transitionSpec = { YoinMotion.outThenIn(AskWordsMs) },
+            modifier = Modifier.drawnWhile(showLabel),
             contentAlignment = Alignment.CenterStart,
             label = "askBarLabel",
         ) { label ->
@@ -402,6 +484,9 @@ private fun RestLayout(
     }
 }
 
+/** Laid out and read out, but drawn only while [drawn]. */
+private fun Modifier.drawnWhile(drawn: Boolean): Modifier = drawWithContent { if (drawn) drawContent() }
+
 /** What the row says; the colour goes with its words. */
 private data class RestLabel(val text: String, val error: Boolean)
 
@@ -415,6 +500,8 @@ private fun FocusedLayout(
     attachable: Set<AskAttachment>,
     attached: Set<AskAttachment>,
     attach: AskAttachState,
+    // False while the bar draws the words itself ([AskMovingWords]).
+    showPlaceholder: Boolean,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -433,16 +520,16 @@ private fun FocusedLayout(
             attachable = attachable,
             attached = attached,
             attach = attach,
-            modifier = Modifier.padding(horizontal = 20.dp),
+            modifier = Modifier.padding(horizontal = AskSidePadding),
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(AskFieldGap))
         BasicTextField(
             value = draft,
             onValueChange = onDraftChange,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AskSidePadding)
                 .then(if (autoFocus) Modifier else Modifier.focusProperties { canFocus = false })
                 .focusRequester(focusRequester),
             // Inherit the themed style (Google Sans Flex + its tracking) —
@@ -459,7 +546,8 @@ private fun FocusedLayout(
                         Text(
                             text = aiString(R.string.ai_ask_provider),
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.6f),
+                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = AskPlaceholderAlpha),
+                            modifier = Modifier.drawnWhile(showPlaceholder),
                         )
                     }
                     inner()
@@ -606,6 +694,7 @@ private val AskAttachment.icon: ImageVector
 
 internal const val AskBarTag = "ask_bar"
 internal const val AskMarkTag = "ask_mark"
+internal const val AskMovingWordsTag = "ask_moving_words"
 internal const val AskAttachButtonTag = "ask_attach"
 internal fun askAttachOptionTag(item: AskAttachment) = "ask_attach_option_${item.name}"
 internal fun askAttachedChipTag(item: AskAttachment) = "ask_attached_${item.name}"

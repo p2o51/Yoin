@@ -2,6 +2,8 @@
 
 package com.gpo.yoin.ui.library
 
+import androidx.compose.animation.ContentTransform
+import com.gpo.yoin.ui.component.FoldSwap
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
@@ -29,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -85,9 +88,21 @@ internal fun LibraryCollectionHead(
         // label's end, so its width needs no animation.
         AnimatedContent(
             targetState = shown,
-            transitionSpec = { YoinMotion.outThenIn(LabelSwapMs) },
+            transitionSpec = {
+                // Nothing to wait for where no label was.
+                if (initialState == LibraryHeadLabel.None) {
+                    ContentTransform(
+                        targetContentEnter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+                        initialContentExit = YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+                        sizeTransform = null
+                    )
+                } else {
+                    YoinMotion.outThenIn(LabelSwapMs)
+                }
+            },
             contentAlignment = Alignment.CenterStart,
-            contentKey = { if (it is LibraryHeadLabel.Order) it.sort else it },
+            // From order to order only the name changes ([LibrarySortRow]).
+            contentKey = { if (it is LibraryHeadLabel.Order) LibraryHeadLabel.Order::class else it },
             label = "librarySort"
         ) { label ->
             // The one fading out takes no taps: it is another view's by now.
@@ -228,6 +243,9 @@ internal fun LibrarySortRow(
     enabled: Boolean = true
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    // The menu keeps the check it opened with while it closes.
+    var checked by remember { mutableStateOf(sort) }
+    if (expanded) checked = sort
     val haptics = rememberYoinHaptics()
     val label = sort.label()
     Box(modifier = modifier) {
@@ -247,11 +265,14 @@ internal fun LibrarySortRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            // One name after the other; the mark stays and glides with the width, never over a longer name going out.
+            FoldSwap(target = label, modifier = Modifier.clipToBounds(), wide = true) { name ->
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
             Icon(
                 imageVector = YoinSymbols.Sort,
                 contentDescription = null,
@@ -273,7 +294,7 @@ internal fun LibrarySortRow(
                             onSortSelected(option)
                         }
                     },
-                    trailingIcon = if (option == sort) {
+                    trailingIcon = if (option == checked) {
                         { Icon(imageVector = YoinSymbols.Check, contentDescription = null) }
                     } else {
                         null

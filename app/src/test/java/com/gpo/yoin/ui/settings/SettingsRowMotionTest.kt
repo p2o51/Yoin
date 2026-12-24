@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.settings
 
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
+import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +45,10 @@ import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.absoluteValue
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,6 +59,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** Settings rows come, go and change height in one move, and a page that is still loading just shows them. */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 // Native: the summaries have to wrap as real text does.
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -148,6 +155,95 @@ class SettingsRowMotionTest {
         assertEquals("only down: $heights", heights.sortedDescending(), heights)
         finish()
         assertEquals(0.dp, groupHeight())
+    }
+
+    @Test
+    fun the_only_row_giving_way_to_another_is_one_card_all_the_way() {
+        keys = listOf("a")
+        rows()
+        keys = listOf("x")
+        Snapshot.sendApplyNotifications()
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        val heights = frames(5) {
+            // The leaving row is out of the merged tree by now.
+            val leaving = rule.onNodeWithTag("a", useUnmergedTree = true).getUnclippedBoundsInRoot().top
+            assertEquals("both on the one card", leaving, top("x"))
+            groupHeight()
+        }
+        // Two rows of a height: the card between them keeps it, with no gap opening in it.
+        assertTrue("one height: $heights", heights.all { it in 99.dp..101.dp })
+        finish()
+        rule.onAllNodesWithText("a").assertCountEquals(0)
+        assertEquals(100.dp, groupHeight())
+    }
+
+    /** The coming row [on] the leaving one, the group's height never leaping. */
+    private fun assertSharesTheCard(coming: String, on: String) {
+        Snapshot.sendApplyNotifications()
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        val heights = frames(5) {
+            val leaving = rule.onNodeWithTag(on, useUnmergedTree = true).getUnclippedBoundsInRoot().top
+            assertEquals("both on the one card", leaving, top(coming))
+            groupHeight()
+        }
+        assertEquals("only down: $heights", heights.sortedDescending(), heights)
+        assertTrue("never under the one card: $heights", heights.all { it >= 99.dp })
+    }
+
+    @Test
+    fun the_last_row_gives_way_on_one_card_while_the_one_before_it_still_closes() {
+        for ((first, second) in listOf("a" to "b", "b" to "a")) {
+            if (first == "a") {
+                keys = listOf("a", "b")
+                rows()
+            } else {
+                keys = listOf("a", "b")
+                finish()
+                rule.mainClock.advanceTimeBy(SettingsRowsSettleMs)
+                rule.mainClock.autoAdvance = false
+            }
+            keys = listOf(second)
+            val before = frames(5) { groupHeight() }.last()
+            assertTrue("still closing: $before", before > 102.dp && before < 202.dp)
+            keys = listOf("x")
+            assertSharesTheCard("x", on = second)
+            finish()
+            assertEquals(100.dp, groupHeight())
+            rule.onAllNodesWithText(second).assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun all_rows_giving_way_at_once_leave_one_card() {
+        rows()
+        keys = listOf("x")
+        assertSharesTheCard("x", on = "a")
+        finish()
+        assertEquals(100.dp, groupHeight())
+        listOf("a", "b", "c").forEach { rule.onAllNodesWithText(it).assertCountEquals(0) }
+    }
+
+    /** What takes a row away is often work of its own: its late frame moves the row on by one frame's worth. */
+    @Test
+    fun a_late_frame_does_not_swallow_a_rows_way() = runTest {
+        suspend fun way(late: Boolean): List<Float> {
+            val clock = BroadcastFrameClock()
+            val unfold = Unfold(shown = true)
+            unfold.turn(toShown = false, animate = true)
+            val job = launch(clock) { unfold.run(spring(dampingRatio = 1f, stiffness = 700f)) }
+            var now = 0L
+            val seen = List(8) {
+                runCurrent()
+                now += if (late && it == 3) 200_000_000L else 16_000_000L
+                clock.sendFrame(now)
+                unfold.fraction
+            }
+            job.cancel()
+            return seen
+        }
+        val steps = way(late = true).zipWithNext { a, b -> a - b }
+        val onTime = way(late = false).zipWithNext { a, b -> a - b }
+        assertTrue("no leap: $steps, on time $onTime", steps.max() <= onTime.max() * 1.1f)
     }
 
     @Test

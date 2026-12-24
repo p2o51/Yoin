@@ -1193,13 +1193,16 @@ struct AlbumDetailView: View {
         let playing = model.playback.track.id == t.id
         let highlighted = highlightedSongId == t.id
         return HStack(spacing: 12) {
-            Group {
+            // One slot: the number and the equalizer fade over each other when the song changes.
+            ZStack(alignment: .trailing) {
                 if playing {
                     YoinIcon("equalizer", size: 16).foregroundStyle(s.primary)
+                        .transition(.opacity)
                 } else {
                     Text("\(t.number)").monospacedDigit()
                         .yoinRole(Tokens.type.labelMedium)
                         .foregroundStyle(app.onSurfaceVariant)
+                        .transition(.opacity)
                 }
             }
             .frame(minWidth: 18, alignment: .trailing)
@@ -1251,6 +1254,7 @@ struct AlbumDetailView: View {
         )
         .opacity(t.notStreamed ? Self.notStreamedAlpha : 1)
         .contentShape(.rect(cornerRadius: Tokens.shape.LIST_ROW.cg))
+        .animation(Yoin.effects, value: playing)
     }
 
     /// Android UnavailableTrackBadge: an 18 "?" circle in the cover's secondaryContainer, labelMedium onSecondaryContainer;

@@ -53,6 +53,7 @@ enum InboxImageCopy {
     static var failedBody: String { String(localized: "inbox.image.failed_body", defaultValue: "Couldn't read it. Try Read again in the ⋯ menu.") }
     static var clearedBody: String { String(localized: "inbox.image.cleared_body", defaultValue: "What was read is cleared.") }
     static var noneBody: String { String(localized: "inbox.image.none_body", defaultValue: "No song names found in the words.") }
+    static var unreached: String { String(localized: "inbox.image.unreached", defaultValue: "Couldn't connect. These names haven't been looked up yet.") }
     static var reread: String { String(localized: "inbox.image.reread", defaultValue: "Read again") }
     static var clear: String { String(localized: "inbox.image.clear", defaultValue: "Clear what was read") }
     static var copyText: String { String(localized: "inbox.image.copy_text", defaultValue: "Copy text") }

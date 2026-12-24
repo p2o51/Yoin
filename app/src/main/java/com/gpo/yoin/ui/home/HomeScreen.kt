@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.home
 
+import androidx.compose.animation.EnterTransition
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.launch.LaunchSplash
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedVisibility
@@ -20,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.gpo.yoin.ui.component.StagedRevealLatch
 import com.gpo.yoin.ui.echoes.EchoesViewModel
 import com.gpo.yoin.ui.echoes.HomeEchoes
 import androidx.compose.runtime.CompositionLocalProvider
@@ -237,6 +240,7 @@ fun HomeScreen(
                 loadingReportsPressure = loadingReportsPressure,
                 sections = homeLayout.sections,
                 homeLayout = homeLayout,
+                revealLatch = viewModel.revealLatch,
                 editController = editController,
                 footerNewBadge = unseenNewSections.isNotEmpty(),
                 isPlaying = isPlaying,
@@ -307,6 +311,8 @@ fun HomeContent(
     uiState: HomeUiState,
     sections: List<HomeSectionState> = HomeLayout.Default.sections,
     homeLayout: HomeLayout? = null,
+    // That the feed's first reveal has played, over visits (null: it plays each time Home is composed).
+    revealLatch: StagedRevealLatch? = null,
     // Home edit mode's shell controller; null = a standalone one (previews, tests).
     editController: HomeEditController? = null,
     // The feed's "Edit Home" footer is badged "New" (D5).
@@ -596,6 +602,7 @@ fun HomeContent(
                                 homeCovered = homeCovered,
                                 sections = sections,
                                 homeLayout = homeLayout,
+                                revealLatch = revealLatch,
                                 onNavigateToSettings = onNavigateToSettings,
                                 activeAccount = activeAccount,
                                 onOpenAccounts = onOpenAccounts,
@@ -626,17 +633,31 @@ fun HomeContent(
                     }
                 }
 
-                uiState is HomeUiState.Error -> {
+                else -> Unit
+            }
+
+            // The error page fades in and, on Retry, out. Never beside a feed: that one is solid from its first
+            // frame, and the message would lie over its covers. Under the launch splash it is simply there.
+            val error = uiState as? HomeUiState.Error
+            var lastError by remember { mutableStateOf(error) }
+            if (error != null && lastError != error) lastError = error
+            AnimatedVisibility(
+                visible = error != null,
+                enter = if (LaunchSplash.coversHome) EnterTransition.None else YoinMotion.fadeIn(YoinMotionRole.Standard),
+                exit = YoinMotion.fadeOut(YoinMotionRole.Standard),
+            ) {
+                val shown = lastError
+                if (feed == null && shown != null) {
                     // The cut cable over the message, where there is room for it.
                     EmptyDoodleColumn(
                         doodle = EmptyDoodle.Offline,
                         reserve = 140.dp,
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                        modifier = Modifier.leaving(error == null).fillMaxSize().padding(horizontal = 24.dp),
                     ) {
-                        SideEffect { LaunchSplash.onHomeReady() }
+                        if (error != null) SideEffect { LaunchSplash.onHomeReady() }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = uiState.messageText?.asString() ?: uiState.message,
+                                text = shown.messageText?.asString() ?: shown.message,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -653,8 +674,6 @@ fun HomeContent(
                         }
                     }
                 }
-
-                else -> Unit
             }
 
             // Loading's indicator, past its delay: springs in, and out again when

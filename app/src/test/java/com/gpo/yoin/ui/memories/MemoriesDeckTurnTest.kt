@@ -73,7 +73,10 @@ class MemoriesDeckTurnTest {
     fun should_keepTheBarsCoverWhole_when_turningBackwardInTheDiary() =
         turns(Backward, MemoriesDeckStage(400, 800), diaryOpen = true)
 
-    /** In the diary the covers are up in the bar, whose slots move at 40 % of the page. */
+    /**
+     * In the diary the covers are up in the bar. The slots of the deck on the right move at 40 % of the page; those
+     * of the one on the left stand still (the Home pill would cut them).
+     */
     private fun turns(direction: MemoryDeckDirection, stage: MemoriesDeckStage, diaryOpen: Boolean = false) {
         show(stage, diaryOpen)
         val page = width
@@ -109,9 +112,15 @@ class MemoriesDeckTurnTest {
                 assertTrue("never came", ++frames < 3)
                 continue
             }
-            travel += sign * (rest + sign * width - new)
+            if (diaryOpen) {
+                val (left, right) = if (direction == Forward) old to new else new to old
+                if (left != null) assertEquals("the left one stands still", rest, left, 0.6f)
+                if (right != null) travel += if (direction == Forward) rest + width - right else right - rest
+            } else {
+                travel += sign * (rest + sign * width - new)
+            }
             if (old == null) break
-            assertEquals("frame $frames: $old and $new", sign * width, new - old, 0.6f)
+            if (!diaryOpen) assertEquals("frame $frames: $old and $new", sign * width, new - old, 0.6f)
             assertTrue("never settled", ++frames < 60)
         }
         assertEquals("lands where the old one was", rest, read { stage.coverLeft(1, card) }!!, 0.01f)

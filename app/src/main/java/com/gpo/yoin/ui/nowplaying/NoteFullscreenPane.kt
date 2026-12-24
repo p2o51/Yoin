@@ -4,6 +4,7 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.runtime.withFrameNanos
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.component.endsSoftly
 import com.gpo.yoin.ui.component.measuresRoom
@@ -37,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -190,7 +192,7 @@ fun NoteFullscreenPane(
             .graphicsLayer { alpha = regionAlpha.value }
             // Faded out = out of reach too: a tap there must not land on an
             // unseen line's seek or menu.
-            .then(if (regionFits) Modifier else Modifier.swallowTouches()),
+            .leaving(!regionFits),
     ) {
         val latest = NoteListShown(
             current.songId, notes, rows, sortMode, deleted, currentNoteId, currentIndex, draftIndex, writing,
@@ -207,7 +209,7 @@ fun NoteFullscreenPane(
         ) { doodle ->
             val leaving = doodle != empty
             val shown = heldWhile(leaving, latest)
-            Column(modifier = Modifier.fillMaxSize().then(if (leaving) Modifier.swallowTouches() else Modifier)) {
+            Column(modifier = Modifier.fillMaxSize().leaving(leaving)) {
                 if (doodle) {
                     NoteEmptyState(songId = shown.songId, modifier = Modifier.weight(1f))
                 } else {
@@ -323,7 +325,7 @@ private fun ColumnScope.NoteRowsList(
                 Text(
                     text = pluralStringResource(R.plurals.np_note_count, count, count),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = roomInk().quiet,
                 )
                 NoteSortToggle(mode = sortMode, onModeChange = onSortModeChange)
             }
@@ -334,7 +336,8 @@ private fun ColumnScope.NoteRowsList(
     // but a user drag takes the wheel until the note list changes, and
     // writing holds the list still.
     var userScrolled by remember(notes, sortMode) { mutableStateOf(false) }
-    LaunchedEffect(notesListState) {
+    // (with the keys above: it writes the state of this list, not the one before it)
+    LaunchedEffect(notesListState, notes, sortMode) {
         notesListState.interactionSource.interactions.collect { interaction ->
             if (interaction is DragInteraction.Start) userScrolled = true
         }
@@ -508,7 +511,7 @@ private fun NoteDeletedLine(onUndo: () -> Unit, modifier: Modifier = Modifier) {
         Text(
             text = stringResource(R.string.np_note_deleted),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = roomInk().quiet,
             modifier = Modifier.weight(1f),
         )
         TextButton(
@@ -517,6 +520,7 @@ private fun NoteDeletedLine(onUndo: () -> Unit, modifier: Modifier = Modifier) {
                 onUndo()
             },
             modifier = Modifier.handPointer(),
+            colors = ButtonDefaults.textButtonColors(contentColor = roomInk().accent),
         ) {
             Text(text = stringResource(R.string.np_note_undo), fontWeight = FontWeight.SemiBold)
         }
@@ -526,7 +530,7 @@ private fun NoteDeletedLine(onUndo: () -> Unit, modifier: Modifier = Modifier) {
 /** Where the note being written will land: its moment, "正在写…" on a dotted line. */
 @Composable
 private fun NoteDraftLine(anchorMs: Long?, modifier: Modifier = Modifier) {
-    val primary = MaterialTheme.colorScheme.primary
+    val primary = roomInk().accent
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -537,7 +541,7 @@ private fun NoteDraftLine(anchorMs: Long?, modifier: Modifier = Modifier) {
             text = anchorMs?.let(::formatNotePosition).orEmpty(),
             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.SemiBold,
-            color = primary.copy(alpha = 0.8f),
+            color = primary.copy(alpha = roomInk().labelAlpha(0.8f)),
             maxLines = 1,
             modifier = Modifier
                 .width(NoteStampColumnWidth)
@@ -546,7 +550,7 @@ private fun NoteDraftLine(anchorMs: Long?, modifier: Modifier = Modifier) {
         Text(
             text = stringResource(R.string.np_note_writing),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = roomInk().quiet,
             modifier = Modifier
                 .alignByBaseline()
                 .padding(bottom = 3.dp)
@@ -590,7 +594,7 @@ private fun NoteEmptyState(songId: String, modifier: Modifier = Modifier) {
             Text(
                 text = stringResource(R.string.np_note_empty),
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = roomInk().quiet,
             )
         }
     }
@@ -617,15 +621,6 @@ private fun Modifier.noteListTouch(onDown: () -> Unit, onHeldChange: (Boolean) -
             }
         }
     }
-
-/** Consumes every pointer change on the way in (Initial pass), so nothing inside reacts. */
-private fun Modifier.swallowTouches(): Modifier = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) {
-            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-        }
-    }
-}
 
 /** The undo row's height — also how far the rows below glide when it collapses. */
 private val NoteDeletedRowHeight = 48.dp

@@ -33,6 +33,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -183,6 +184,10 @@ class FocusInkHost {
 
     /** 0..1: how much of the transport shows (1 awake, 0 at ease): the ink lyrics stay clear of it by this much. */
     var controlsShown = 1f
+        get() = liveControlsShown?.invoke() ?: field
+
+    /** The layout's own reading of it: set in composition the value was a frame old, and on the exit that is far. */
+    var liveControlsShown: (() -> Float)? = null
 
     /**
      * The transport (its keys, the progress bar and the times) in root px, or null: while it shows a tap
@@ -270,11 +275,30 @@ class FocusInkHost {
     /** 0..1: the same for the lyric list. */
     var lyricsOwned by mutableFloatStateOf(0f)
 
+    /** 0..1: how much of the app's own list shows. On the way out it waits for the ink to go ([focusReturnListShare]). */
+    var listShown by mutableFloatStateOf(1f)
+
+    /**
+     * Nothing of the app's own list shows: it stays laid out (TalkBack, its rows for the way out) but isn't drawn.
+     * Leaving, it is drawn again a few frames before its share comes up from 0: it is never late.
+     */
+    val listGone: Boolean by derivedStateOf { listShown <= 0f && stageProgress > ListDrawnAgain }
+
     /** The stage paints the room: the background's own focus field steps aside. */
     var poolActive by mutableStateOf(false)
 
     /** The stage's own progress (0 rest .. 1 focus), for the background's "pool covers the screen" test. */
     var stageProgress by mutableFloatStateOf(0f)
+
+    /**
+     * How far the app's own text and keys over the pool have taken its ink. Read in composition, so derived: past
+     * either end of its stretch the stage's progress no longer recomposes them.
+     */
+    val textShown: Float by derivedStateOf {
+        // round 7c: continuous with the stage (a step and its own tween lagged 200 ms behind Focus's end)
+        val t = (((if (poolActive) stageProgress else 0f) - 0.25f) / 0.5f).coerceIn(0f, 1f)
+        t * t * (3f - 2f * t)
+    }
 
     /** focus-entry: how far the app's chrome (top bar, tabs, Queue / Write) has gone (by .30 s of the script). */
     var entryChrome by mutableFloatStateOf(0f)
@@ -300,6 +324,9 @@ class FocusInkHost {
      */
     var armed by mutableStateOf(false)
 }
+
+/** Leaving, the stage's progress at which the app's list is drawn again: before [focusReturnListShare] starts, at .26. */
+private const val ListDrawnAgain = 0.6f
 
 /**
  * The art of song [key] if the stage has it already, the wanted one ([pending]) or the one still [shown]; null:
@@ -432,6 +459,7 @@ fun FocusInkStage(
         SideEffect {
             host.coverOwned = 0f
             host.lyricsOwned = 0f
+            host.listShown = 1f
             host.poolActive = false
             host.stageProgress = 0f
         }
@@ -441,6 +469,7 @@ fun FocusInkStage(
         onDispose {
             host.coverOwned = 0f
             host.lyricsOwned = 0f
+            host.listShown = 1f
             host.poolActive = false
             host.stageProgress = 0f
         }
@@ -549,6 +578,7 @@ fun FocusInkStage(
         SideEffect {
             host.coverOwned = 0f
             host.lyricsOwned = 0f
+            host.listShown = 1f
             host.poolActive = false
         }
         LaunchedEffect(Unit) {
@@ -1469,7 +1499,8 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier,
         // eased value — no snap at either end or at a reversal (round 7c: on the way out it only returned in
         // the exit's last .15 s)
         val chromeTarget = if (reduced) e else if (handoff.inward || e > 0.6f) 1f else 0f
-        chromeK += (chromeTarget - chromeK) * (1f - kotlin.math.exp(-dt.toFloat() / (if (handoff.inward) 0.1f else 0.05f)))
+        val chromeDt = if (handoff.inward) dt.toFloat() else dt.toFloat().coerceAtMost(FocusExitMaxStep)
+        chromeK += (chromeTarget - chromeK) * (1f - kotlin.math.exp(-chromeDt / (if (handoff.inward) 0.1f else 0.05f)))
         if (abs(chromeK - chromeTarget) < 1e-3f) chromeK = chromeTarget
         host.entryChrome = if (host.twoColumn) en.chrome else chromeK
         // the edge dots bloom with the water once the colour ink reaches the screen's edges, not before
@@ -1559,6 +1590,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier,
             if (drawing) drawing = false
             host.coverOwned = 0f
             host.lyricsOwned = 0f
+            host.listShown = 1f
             host.poolActive = false
             return false
         }
@@ -1915,6 +1947,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier,
         // the mini player) as the stage fades with the pull
         host.coverOwned = ho.coverOwned * (1f - focusDismissFade(host.dismissProgress()))
         host.lyricsOwned = ho.lyricsOwned
+        host.listShown = ho.listShown
         host.poolActive = ho.poolActive
 
         // Keep the composite in step with the moving frame. The background pool still
@@ -1989,6 +2022,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier,
             lyricsAlpha = if (en.outward) ho.lyricsOwned else 1f,
             like = if (likeT.isNaN()) null else floatArrayOf(likeX, likeY, likeT.toFloat(), if (likeStill) 1f else 0f),
             coverCut = coverCut,
+            sides = if (reduced) null else focusTravellingSides(cover, rest, full, wDp, melt),
             coverMapA = focusMatteSampling(coverA.matte, bars, barsOff),
             coverMapB = focusMatteSampling(coverB.matte, bars, barsOff),
             textGround = text,

@@ -42,8 +42,50 @@ abstract final class ArtworkImages {
   }
 
   @visibleForTesting
-  static void debugReset() => _cache = CoverDiskCache();
+  static void debugReset() {
+    _cache = CoverDiskCache();
+    _sizes.clear();
+  }
+
+  /// The sizes each cover ([artworkCoverOf]) was last decoded at, the covers asked for longest ago first.
+  static final Map<String, List<CachedArtworkImage>> _sizes = {};
+
+  /// As many covers as Flutter's image cache holds images.
+  static const int _maxCovers = 1000;
+
+  static bool _inMemory(CachedArtworkImage image) {
+    final status = PaintingBinding.instance.imageCache.statusForKey(image);
+    return status.tracked && !status.pending;
+  }
+
+  static void _decoding(CachedArtworkImage image) {
+    // A square cut for a palette may not have the cover's own shape.
+    if (image.width != null && image.height != null) return;
+    final cover = artworkCoverOf(image.url);
+    final sizes = (_sizes.remove(cover) ?? [])..removeWhere((held) => held == image || !_inMemory(held));
+    _sizes[cover] = sizes..add(image);
+    if (_sizes.length > _maxCovers) _sizes.remove(_sizes.keys.first);
+  }
+
+  /// The largest copy of [url]'s cover in memory at some other size, shown while the size asked for is decoded; null
+  /// when [image] is there itself, or no copy is.
+  static CachedArtworkImage? standInFor(String url, ImageProvider image) {
+    if (image is! CachedArtworkImage || _inMemory(image)) return null;
+    CachedArtworkImage? best;
+    for (final held in _sizes[artworkCoverOf(url)] ?? const <CachedArtworkImage>[]) {
+      if (held == image || !_inMemory(held)) continue;
+      if (best == null || (held.width ?? _asServed) > (best.width ?? _asServed)) best = held;
+    }
+    return best;
+  }
+
+  static const int _asServed = 1 << 30;
 }
+
+/// The cover [url] names, whatever size it is asked for at: Subsonic's `size` and Apple Music's `300x300` left out.
+String artworkCoverOf(String url) => coverCacheKey(url).replaceAll(_urlSize, '');
+
+final _urlSize = RegExp(r'(?<=[?&])size=\d+|(?<=/)\d+x\d+(?=[a-z.-])');
 
 /// [url]'s encoded cover bytes through [ArtworkImages.cache] (the service
 /// cards, Android WidgetArt through the app's Coil loader): stored covers come
@@ -83,6 +125,7 @@ final class CachedArtworkImage extends ImageProvider<CachedArtworkImage> {
 
   @override
   ImageStreamCompleter loadImage(CachedArtworkImage key, ImageDecoderCallback decode) {
+    ArtworkImages._decoding(key);
     final completer = MultiFrameImageStreamCompleter(
       codec: _load(key, decode),
       scale: 1,

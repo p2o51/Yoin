@@ -13,7 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.ignoreTouches
+import com.gpo.yoin.ui.component.takesNoTaps
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -95,7 +95,7 @@ class TrackMenuShareHoldTest {
                     bottomPadding = 16.dp,
                     quickActions = listOf(queue, share),
                     onQuickActionClick = { it.onClick() },
-                    modifier = Modifier.ignoreTouches(opening),
+                    modifier = if (opening) Modifier.takesNoTaps() else Modifier,
                 )
             }
         }

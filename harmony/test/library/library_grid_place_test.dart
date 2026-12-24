@@ -329,7 +329,7 @@ void main() {
       c.read(librarySearchProvider.notifier).setFilter(LibrarySearchFilter.albums);
       await _settle(tester);
 
-      final grid = find.descendant(of: find.byType(GridView), matching: find.byType(Scrollable));
+      final grid = find.descendant(of: find.bySubtype<GridView>(), matching: find.byType(Scrollable));
       await tester.drag(grid, const Offset(0, -1234));
       await _settle(tester);
       final left = tester.state<ScrollableState>(grid).position.pixels;
@@ -357,7 +357,7 @@ void main() {
       final c = await _openSearch(tester, source);
       c.read(librarySearchProvider.notifier).setFilter(LibrarySearchFilter.albums);
       await _settle(tester);
-      final grid = find.descendant(of: find.byType(GridView), matching: find.byType(Scrollable));
+      final grid = find.descendant(of: find.bySubtype<GridView>(), matching: find.byType(Scrollable));
       await tester.drag(grid, const Offset(0, -1234));
       await _settle(tester);
       final left = tester.state<ScrollableState>(grid).position.pixels;
@@ -384,14 +384,19 @@ void main() {
       expect(anchors.of(LibrarySearchScope.library, LibrarySearchFilter.artists), isNot(same(library)));
     });
 
-    test('should_forgetEveryPlace_when_theQueryChanges', () {
+    test('should_forgetEveryPlace_when_anotherQuerysResultsLand', () async {
       final c = ProviderContainer(overrides: [activeSourceProvider.overrideWith((ref) async => LibraryFakeSource())]);
       addTearDown(c.dispose);
+      c.listen(librarySearchProvider, (_, _) {});
+      await c.read(activeSourceProvider.future);
       final anchors = c.read(librarySearchGridAnchorsProvider);
       final anchor = anchors.of(LibrarySearchScope.library, LibrarySearchFilter.albums)
         ..index = 40
         ..width = 800;
       c.read(librarySearchProvider.notifier).search('a');
+      expect(anchor.index, 40, reason: 'the last grid is still on show while typing');
+      await Future<void>.delayed(LibrarySearchNotifier.debounce + const Duration(milliseconds: 50));
+      expect(c.read(librarySearchProvider).resultsQuery, 'a');
       expect(anchor.index, -1);
       expect(anchor.width, 0);
     });
@@ -403,7 +408,7 @@ void main() {
       final c = await _openSearch(tester, source);
       c.read(librarySearchProvider.notifier).setFilter(LibrarySearchFilter.albums);
       await _settle(tester);
-      final grid = find.descendant(of: find.byType(GridView), matching: find.byType(Scrollable));
+      final grid = find.descendant(of: find.bySubtype<GridView>(), matching: find.byType(Scrollable));
       await tester.drag(grid, const Offset(0, -1234));
       await _settle(tester);
 

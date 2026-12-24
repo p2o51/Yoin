@@ -18,6 +18,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -618,7 +619,9 @@ internal fun AlbumFlyingCover(
     val density = LocalDensity.current
     val restingPx = with(density) { restingCorner.toPx() }
     val stampPx = with(density) { stampCorner.toPx() }
-    Layout(content = content, modifier = modifier) { measurables, constraints ->
+    // Kept to its page: with the scrapbook showing, the cover waits one page off the left edge, and would ride
+    // in over whatever a leaving page uncovers.
+    Layout(content = content, modifier = modifier.clipToBounds()) { measurables, constraints ->
         val g = geometry()
         val side = g?.cover?.width?.roundToInt()?.coerceAtLeast(1) ?: 1
         val placeable = measurables.single().measure(Constraints.fixed(side, side))

@@ -14,6 +14,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import com.gpo.yoin.ui.theme.PACED_FRAME_SINGLE_STEP_NANOS
+import com.gpo.yoin.ui.theme.withPacedFrames
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -22,7 +24,8 @@ import kotlinx.coroutines.ensureActive
  * A sheet that slides away before it is gone, whoever closes it. Write `SheetPresence(open) { FooSheet(…) }`
  * where `if (open) FooSheet(…)` would drop the sheet's window in one frame: a tap on one of its rows, a
  * view model that is done, a page behind it that changes. The [YoinModalBottomSheet] inside hides first and
- * takes no more touches while it does; the call sites only ever flip their own state.
+ * takes no more touches while it does; the call sites only ever flip their own state, and do that before anything
+ * heavy the same tap starts.
  *
  * Closing by the scrim, a swipe or system back stays M3's own: the sheet is already down when the state flips.
  */
@@ -52,7 +55,9 @@ fun <T : Any> SheetPresence(target: T?, content: @Composable (T) -> Unit) {
             return@LaunchedEffect
         }
         presence.hiding = true
-        presence.sheets.toList().forEach { it.hideFully() }
+        // Paced: what closes a sheet often starts work behind it (the next song), and M3's way down is over in a
+        // few frames. A late frame holds the sheet; it never skips to the end.
+        withPacedFrames(PACED_FRAME_SINGLE_STEP_NANOS) { presence.sheets.toList().forEach { it.hideFully() } }
         // Still hiding until it has left composition: asked for again before that, it has to be shown again.
         presence.last = null
     }
@@ -101,9 +106,18 @@ internal fun rememberSheetLeaving(sheetState: SheetState): Boolean {
     return presence?.leaving == true
 }
 
+/**
+ * [SheetState.hide] for a sheet that closes itself, paced as a [SheetPresence]'s is: what the tap started (a page
+ * behind the sheet) holds the way down, it does not skip it. A finger on the sheet still stops it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+internal suspend fun SheetState.hidePaced() {
+    withPacedFrames(PACED_FRAME_SINGLE_STEP_NANOS) { hide() }
+}
+
 /** Down all the way: a finger already on the sheet cancels a hide, so it starts again once that lets go. */
 @OptIn(ExperimentalMaterial3Api::class)
-private suspend fun SheetState.hideFully() {
+internal suspend fun SheetState.hideFully() {
     // The target too: closed in the middle of its rise it is not "visible" yet, and would drop.
     while (isVisible || targetValue != SheetValue.Hidden) {
         try {

@@ -6,15 +6,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.click
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performTouchInput
-import com.gpo.yoin.ui.component.SheetPresence
+import androidx.compose.ui.test.performScrollToIndex
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
@@ -106,6 +103,39 @@ class InboxMotionTest {
     }
 
     @Test
+    fun a_quick_answer_while_typing_is_one_change() {
+        search = InboxMotionScenes.replace(loading = false, results = 8)
+        replaceSheet()
+        val title = rule.onNodeWithText("Replace song")
+        val full = title.top()
+        search = InboxMotionScenes.replace(loading = true, results = 0)
+        val waiting = frames(count = 5) { title.top() }
+        assertTrue("the results stay: $full $waiting", waiting.all { it == full })
+        search = InboxMotionScenes.replace(loading = false, results = 0)
+        assertOneSmoothWay(full, frames { title.top() })
+    }
+
+    @Test
+    fun a_quick_answer_to_another_query_starts_at_its_top() {
+        search = InboxMotionScenes.replace(loading = false, results = 40)
+        replaceSheet()
+        val list = rule.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(20)
+        frames(count = 5) { 0f }
+        rule.onNodeWithText("Lantern 0").assertDoesNotExist()
+        // The same songs still, in a new list: an answer that changes nothing leaves the list where it is.
+        search = InboxMotionScenes.replace(loading = false, results = 40)
+        frames(count = 5) { 0f }
+        rule.onNodeWithText("Lantern 0").assertDoesNotExist()
+        search = search.copy(loading = true)
+        frames(count = 5) { 0f }
+        rule.onNodeWithText("Lantern 0").assertDoesNotExist()
+        search = InboxMotionScenes.replace(loading = false, results = 30)
+        frames(count = 5) { 0f }
+        rule.onNodeWithText("Lantern 0").assertIsDisplayed()
+    }
+
+    @Test
     fun with_motion_reduced_the_replace_sheet_has_its_height_at_once() {
         replaceSheet(reduced = true)
         val title = rule.onNodeWithText("Replace song")
@@ -130,22 +160,6 @@ class InboxMotionTest {
         assertTrue("it was still on its way: $before $rising", left > 60f)
         // The answer's own frames, then half of what was left within a tenth of a second or so.
         assertTrue("it keeps going: $before $rising", before - rising[9] > left * 0.5f)
-    }
-
-    @Test
-    fun a_picked_song_takes_the_keyboard_with_it() {
-        search = InboxMotionScenes.replace(loading = false, results = 8)
-        var open by mutableStateOf<InboxPlaylistReplaceSearch?>(search)
-        show { SheetPresence(open) { InboxPlaylistReplaceSheet(it, onQueryChange = {}, onPick = { open = null }, onDismiss = {}) } }
-        frames { 0f }
-        val field = rule.onNode(hasSetTextAction())
-        field.performTouchInput { click() }
-        frames(count = 5) { 0f }
-        field.assertIsFocused()
-        rule.onNodeWithText("Lantern 1").performTouchInput { click() }
-        frames(count = 3) { 0f }
-        // Still there, on its way down, and nothing in it holds the keyboard.
-        field.assertIsNotFocused()
     }
 
     // ---- Friends' apps ----

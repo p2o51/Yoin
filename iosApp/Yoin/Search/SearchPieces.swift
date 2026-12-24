@@ -16,6 +16,8 @@ struct SearchFieldPill<Overlay: View>: View {
     var scheme: CoverScheme
     /// The typed text is hidden (Search's rewrite draws it instead).
     var textHidden = false
+    /// The words typed are being searched: the small loader before ✕.
+    var searching = false
     var onSubmit: () -> Void = {}
     @ViewBuilder var overlay: () -> Overlay
 
@@ -34,16 +36,7 @@ struct SearchFieldPill<Overlay: View>: View {
             // Android InputField trailingIcon: Close (clear) once
             // there is text, nothing before. No mic: Android has
             // no voice search.
-            if !text.isEmpty {
-                Button { text = "" } label: {
-                    YoinIcon("close", size: 16).foregroundStyle(Yoin.inkVariant)
-                        .frame(width: 32, height: 32)
-                        .contentShape(.circle)
-                }
-                .buttonStyle(.plain).pointerHighlight()
-                .accessibilityLabel("Clear search")
-                .transition(.opacity.animation(Yoin.effects))
-            }
+            SearchFieldEnd(text: $text, searching: searching)
         }
         .padding(.horizontal, 16)
         .frame(height: SearchView.fieldHeight)
@@ -53,8 +46,9 @@ struct SearchFieldPill<Overlay: View>: View {
 
 extension SearchFieldPill where Overlay == EmptyView {
     init(placeholder: String, text: Binding<String>, focus: FocusState<Bool>.Binding, scheme: CoverScheme,
-         onSubmit: @escaping () -> Void = {}) {
-        self.init(placeholder: placeholder, text: text, focus: focus, scheme: scheme, onSubmit: onSubmit) { EmptyView() }
+         searching: Bool = false, onSubmit: @escaping () -> Void = {}) {
+        self.init(placeholder: placeholder, text: text, focus: focus, scheme: scheme, searching: searching,
+                  onSubmit: onSubmit) { EmptyView() }
     }
 }
 

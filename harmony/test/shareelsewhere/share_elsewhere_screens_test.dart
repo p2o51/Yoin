@@ -544,6 +544,57 @@ void main() {
     });
   });
 
+  testWidgets('should_fadeTheOldResultsAndSpringTheHeight_when_searchedAgain', (tester) async {
+    sized(tester, _phone);
+    final answers = _foundEverywhere();
+    final session = _session(_yoru, answers);
+    final c = container();
+    addTearDown(c.dispose);
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: ValueListenableBuilder(
+            valueListenable: session.state,
+            builder: (context, state, _) => RepickContent(
+              service: _qq,
+              state: state,
+              onSearch: (_) {},
+              onPick: (_) {},
+              onRetry: () {},
+            ),
+          ),
+        ),
+        c: c,
+        reduced: false,
+      ),
+    );
+    await settle(tester);
+    expect(find.byType(PickRow), findsNWidgets(3));
+    double height() => tester.getSize(find.byType(RepickContent)).height;
+    final found = height();
+    // The next search finds nothing.
+    answers[_qq] = <ShareCandidate>[];
+    session.searchService(_qq, 'nothing like it');
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(find.byType(PickRow), findsNWidgets(3), reason: 'the old results fade');
+    final fade = tester.widget<FadeTransition>(
+      find.ancestor(of: find.byType(PickRow).first, matching: find.byType(FadeTransition)).first,
+    );
+    expect(fade.opacity.value, inExclusiveRange(0.0, 1.0));
+    final between = height();
+    await settle(tester);
+    expect(find.byType(PickRow), findsNothing);
+    expect(find.textContaining('No results'), findsOneWidget);
+    expect(between, inExclusiveRange(height(), found));
+    // Other words: the field empties in one tap.
+    await tester.tap(find.byTooltip('Clear search'));
+    await settle(tester);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+    expect(find.byTooltip('Clear search'), findsNothing);
+  });
+
   group('track menu', () {
     testWidgets('should_runShareElsewhere_when_shareIsHeld', (tester) async {
       sized(tester, _phone);

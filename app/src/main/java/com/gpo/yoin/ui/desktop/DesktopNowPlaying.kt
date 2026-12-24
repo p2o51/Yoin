@@ -3,9 +3,10 @@
 package com.gpo.yoin.ui.desktop
 
 import android.content.res.Configuration
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -14,13 +15,11 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,26 +28,40 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.compose.ui.util.lerp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.EasedHeight
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.NoteDraftState
 import com.gpo.yoin.ui.component.NoteSaveRequest
@@ -57,6 +70,8 @@ import com.gpo.yoin.ui.component.NoteWriteBar
 import com.gpo.yoin.ui.component.NoteWriteBarDefaults
 import com.gpo.yoin.ui.component.NoteWriteBarState
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.heldOnceLeaving
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.rememberNoteWriteBarState
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
@@ -77,6 +92,7 @@ import com.gpo.yoin.ui.nowplaying.nowPlayingAuroraBackground
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /** What the Now Playing panel and Focus read about the song, and what they do with it. */
@@ -215,7 +231,7 @@ internal fun Modifier.noteWriteBarSlot(bar: NoteWriteBarState): Modifier {
 
 /** Lyrics that follow the playhead, and pick it up again a few seconds after the reader scrolled away. */
 @Composable
-private fun FollowingLyrics(pages: DesktopNowPlayingPages, modifier: Modifier = Modifier) {
+private fun FollowingLyrics(pages: DesktopNowPlayingPages, modifier: Modifier = Modifier, leaving: Boolean = false) {
     var following by remember(pages.state.songId) { mutableStateOf(true) }
     var recenter by remember { mutableIntStateOf(0) }
     var scrolledAt by remember { mutableIntStateOf(0) }
@@ -230,7 +246,8 @@ private fun FollowingLyrics(pages: DesktopNowPlayingPages, modifier: Modifier = 
         positionMs = pages.positionMs,
         loading = pages.state.lyricsLoading,
         showTranslation = pages.state.showLyricsTranslation,
-        autoScrollEnabled = following,
+        // On their way out they are the last song's: they do not run after the next one's time.
+        autoScrollEnabled = following && !leaving,
         recenterRequestKey = recenter,
         onUserScroll = {
             following = false
@@ -311,54 +328,15 @@ internal fun DesktopFocus(
         val captionControls = rememberCaptionControlInsets()
         val hasLyrics = state != null && (state.lyrics.isNotEmpty() || state.lyricsLoading)
         val bottomRoom = DesktopShellMetrics.BarHeight + DesktopShellMetrics.Gap * 3
-        val coverSide = if (hasLyrics) {
-            min(maxWidth * 0.36f, maxHeight - bottomRoom - 180.dp)
-        } else {
-            min(maxWidth * 0.5f, maxHeight - bottomRoom - 160.dp)
-        }
-        Row(
+        DesktopFocusStage(
+            pages = pages,
+            hasLyrics = hasLyrics,
+            sideBeside = min(maxWidth * 0.36f, maxHeight - bottomRoom - 180.dp).coerceAtLeast(120.dp),
+            sideAlone = min(maxWidth * 0.5f, maxHeight - bottomRoom - 160.dp).coerceAtLeast(120.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(start = 56.dp, end = 40.dp, top = 72.dp, bottom = bottomRoom),
-            horizontalArrangement = if (hasLyrics) Arrangement.spacedBy(64.dp) else Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(horizontalAlignment = if (hasLyrics) Alignment.Start else Alignment.CenterHorizontally) {
-                ExpressiveMediaArtwork(
-                    model = state?.coverArtUrl,
-                    contentDescription = state?.albumName,
-                    modifier = Modifier.size(coverSide.coerceAtLeast(120.dp)),
-                    shape = YoinArtworkShapes.Hero,
-                    fallbackIcon = YoinSymbols.Album,
-                    shadowElevation = 12.dp,
-                    requestSizePx = 1200,
-                )
-                Spacer(Modifier.height(20.dp))
-                if (state != null) {
-                    Text(
-                        text = state.artist,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(coverSide.coerceAtLeast(120.dp)),
-                    )
-                    Text(
-                        text = state.songTitle,
-                        style = MaterialTheme.typography.headlineMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(coverSide.coerceAtLeast(120.dp)),
-                    )
-                }
-            }
-            if (hasLyrics && pages != null) {
-                FollowingLyrics(
-                    pages = pages,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-            }
-        }
+        )
         IconButton(
             onClick = onExit,
             modifier = Modifier
@@ -375,6 +353,130 @@ internal fun DesktopFocus(
         }
     }
 }
+
+/**
+ * Focus's cover with the artist and title under it: [sideBeside] wide at the start with the lyrics beside it, or
+ * [sideAlone] wide in the middle. From one to the other the cover grows and moves on one spring; the words under it
+ * are set once, at the width they are going to, and the lyrics show only while the cover is clear of them.
+ */
+@Composable
+private fun DesktopFocusStage(
+    pages: DesktopNowPlayingPages?,
+    hasLyrics: Boolean,
+    sideBeside: Dp,
+    sideAlone: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val state = pages?.state
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val spring: FiniteAnimationSpec<Float> = if (reduced) snap() else YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
+    // 1: the lyrics beside it, 0: alone. A thousandth of the way is under a pixel, a hundredth would be a step at the end.
+    val beside = animateFloatAsState(if (hasLyrics) 1f else 0f, spring, visibilityThreshold = 0.001f, label = "focusBeside")
+    val lyricsStand by remember { derivedStateOf { beside.value > 0f } }
+    val lyricsPages = heldOnceLeaving(!hasLyrics, pages)
+    // The title may take another line at the other width: the middle of the block glides there with the cover.
+    val scope = rememberCoroutineScope()
+    val latestSpring by rememberUpdatedState(spring)
+    val wordsHeight = remember { EasedHeight(scope) { latestSpring } }
+    // Where a long title, already set for the wider cover, reaches into lyrics that are still fading: they give way.
+    var titleOverLyrics by remember { mutableStateOf(Rect.Zero) }
+    Layout(
+        content = {
+            Box {
+                if (lyricsPages != null && (hasLyrics || lyricsStand)) {
+                    FollowingLyrics(
+                        pages = lyricsPages,
+                        leaving = !hasLyrics,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = ((beside.value - FocusLyricsClear) / (1f - FocusLyricsClear)).coerceIn(0f, 1f)
+                            }
+                            .drawWithContent {
+                                val over = titleOverLyrics
+                                if (over.isEmpty) {
+                                    drawContent()
+                                } else {
+                                    clipRect(over.left, over.top, over.right, over.bottom, ClipOp.Difference) {
+                                        this@drawWithContent.drawContent()
+                                    }
+                                }
+                            }
+                            .leaving(!hasLyrics),
+                    )
+                }
+            }
+            Box(propagateMinConstraints = true) {
+                ExpressiveMediaArtwork(
+                    model = state?.coverArtUrl,
+                    contentDescription = state?.albumName,
+                    shape = YoinArtworkShapes.Hero,
+                    fallbackIcon = YoinSymbols.Album,
+                    shadowElevation = 12.dp,
+                    requestSizePx = 1200,
+                )
+            }
+            Column {
+                if (state != null) {
+                    Text(
+                        text = state.artist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = state.songTitle,
+                        style = MaterialTheme.typography.headlineMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        },
+        modifier = modifier,
+    ) { (lyrics, cover, words), constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val way = beside.value
+        val besidePx = minOf(sideBeside.roundToPx(), width)
+        val alonePx = minOf(sideAlone.roundToPx(), width)
+        val restPx = if (hasLyrics) besidePx else alonePx
+        val gap = 20.dp.roundToPx()
+
+        val side = lerp(alonePx.toFloat(), besidePx.toFloat(), way).roundToInt()
+        val coverPlaceable = cover.measure(Constraints.fixed(side, minOf(side, height)))
+        val wordsPlaceable = words.measure(
+            Constraints(
+                maxWidth = restPx,
+                maxHeight = (height - minOf(restPx, height) - gap).coerceAtLeast(0),
+            ),
+        )
+        val wordsRoom = wordsHeight.follow(restPx, wordsPlaceable.height, underWay = way != if (hasLyrics) 1f else 0f)
+        val lyricsX = besidePx + 64.dp.roundToPx()
+        val lyricsPlaceable = lyrics.measure(Constraints.fixed((width - lyricsX).coerceAtLeast(0), height))
+
+        layout(width, height) {
+            val x = lerp((width - alonePx) / 2f, 0f, way).roundToInt()
+            val y = ((height - coverPlaceable.height - gap - wordsRoom) / 2f).roundToInt()
+            val wordsY = y + coverPlaceable.height + gap
+            val into = x + wordsPlaceable.width + 8.dp.roundToPx() - lyricsX
+            titleOverLyrics = if (!hasLyrics && into > 0) {
+                // From the lyrics' start edge, which is their right one when the layout is mirrored.
+                val left = if (layoutDirection == LayoutDirection.Rtl) lyricsPlaceable.width - into else 0
+                Rect(left.toFloat(), wordsY.toFloat(), (left + into).toFloat(), (wordsY + wordsPlaceable.height).toFloat())
+            } else {
+                Rect.Zero
+            }
+            lyricsPlaceable.placeRelative(lyricsX, 0)
+            coverPlaceable.placeRelative(x, y)
+            wordsPlaceable.placeRelative(x, wordsY)
+        }
+    }
+}
+
+/** How far the cover is on its way to its place beside the lyrics once none of it lies over them. */
+private const val FocusLyricsClear = 0.85f
 
 /** After the reader scrolls the lyrics, they follow the playhead again this much later. */
 private const val LyricsRefollowMs = 4_000L

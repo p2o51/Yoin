@@ -66,6 +66,7 @@ class NowPlayingStrings {
 
   // Lyrics search + LRC editor (LyricsSheets).
   String get lyricsSearchPlaceholder => _zh ? '歌曲或艺术家' : 'Song or artist'; // np_lyrics_search_placeholder
+  String get lyricsRestoreOriginal => _zh ? '用回自动歌词' : 'Use automatic lyrics'; // np_lyrics_restore_original
   String get cdCloseLyricsSearch => _zh ? '关闭歌词搜索' : 'Close lyrics search'; // np_cd_close_lyrics_search
   String get cdClear => _zh ? '清除' : 'Clear'; // np_cd_clear
   String get lyricsSearchingProviders => _zh ? '正在搜索歌词源…' : 'Searching providers...'; // np_lyrics_searching_providers
@@ -90,6 +91,8 @@ class NowPlayingStrings {
   String get msgCouldntSearch => _zh ? '无法搜索歌词' : "Couldn't search lyrics"; // np_msg_couldnt_search
   String get msgCouldntApply => _zh ? '无法应用歌词' : "Couldn't apply lyrics"; // np_msg_couldnt_apply
   String get msgLyricsApplied => _zh ? '已应用歌词' : 'Lyrics applied'; // np_msg_lyrics_applied
+  String get msgLyricsOriginalRestored =>
+      _zh ? '已用回自动歌词' : 'Automatic lyrics are back'; // np_msg_lyrics_original_restored
   String get msgLyricsTranslated => _zh ? '已翻译歌词' : 'Lyrics translated'; // np_msg_lyrics_translated
 
   /// np_msg_already_language; [language] is the "Answer in" setting's name, as Android passes it.

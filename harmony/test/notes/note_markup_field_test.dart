@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,6 +45,9 @@ const _studio = MentionPickerAccount(
 class _FakePicker implements MentionPickerSource {
   final searches = <(String, String)>[];
 
+  /// Holds every worded search until it opens.
+  Completer<void>? gate;
+
   static const _recent = {
     'p-home': ['Animal'],
     'p-studio': ['Studio Demo'],
@@ -60,6 +65,7 @@ class _FakePicker implements MentionPickerSource {
     searches.add((profileId, query));
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return SearchResults(tracks: [for (final t in _recent[profileId]!) _song(t)]);
+    await gate?.future;
     return SearchResults(
       tracks: [
         for (final t in _library[profileId]!)
@@ -135,6 +141,30 @@ void main() {
     expect(tester.widget<TextField>(_pickerField).controller!.text, 'new');
     expect(picker.searches, [('p-home', 'new')]);
     expect(_shown('New York'), findsWidgets);
+  });
+
+  testWidgets('should_keepWhatWasPlayedLately_when_theFirstLettersAreAsked', (tester) async {
+    final picker = _FakePicker()..gate = Completer();
+    await _pump(tester, picker);
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'hi @');
+    await _settle(tester);
+    await tester.enterText(_pickerField, 'n');
+    await tester.pump();
+    expect(_shown('No results found'), findsNothing);
+    expect(_shown('Animal'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(_shown('No results found'), findsNothing);
+    expect(_shown('Animal'), findsOneWidget);
+    picker.gate!.complete();
+    await _settle(tester);
+    expect(_shown('Nights'), findsWidgets);
+    expect(_shown('Animal'), findsNothing);
+    // Nothing found is said once it is the answer.
+    await tester.enterText(_pickerField, 'zzz');
+    await _settle(tester);
+    expect(_shown('No results found'), findsOneWidget);
   });
 
   testWidgets('should_searchAsTyped_andMentionTheTappedResultWithItsAccount', (tester) async {

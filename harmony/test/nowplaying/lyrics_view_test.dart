@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/nowplaying/lyrics_logic.dart';
@@ -79,6 +80,48 @@ void main() {
       expect(activeFinder, findsOneWidget);
       final afterCenter = tester.getCenter(activeFinder);
       expect(afterCenter.dy, inInclusiveRange(40, 480));
+    });
+
+    testWidgets('should_stayWhereTheWheelLeftIt_when_theNextLineComes', (tester) async {
+      final sheet = LyricSheet([for (var i = 0; i < 40; i++) LyricRow('line $i', startMs: i * 4000)]);
+      final autoFollow = ValueNotifier<bool>(true);
+      addTearDown(autoFollow.dispose);
+      final clock = PlayheadClock(now: () => 0);
+      addTearDown(clock.dispose);
+      void at(int ms) =>
+          clock.update(Playhead(entryId: 'e0', positionMs: ms, sampledAtMs: 0, durationMs: 200000));
+      at(80100);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 390,
+              height: 520,
+              child: LyricsView(
+                mode: LyricsListMode.full,
+                lyrics: LyricsReady(sheet),
+                songKey: 'track:0',
+                clock: clock,
+                autoFollow: autoFollow,
+                onSeek: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final pointer = TestPointer(9, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(pointer.hover(tester.getCenter(find.byType(LyricsView))));
+      await tester.sendEventToBinding(pointer.scroll(const Offset(0, -300)));
+      await tester.pumpAndSettle();
+      final read = tester.getCenter(find.text('line 14')).dy;
+      at(84100);
+      await tester.pumpAndSettle();
+      expect(autoFollow.value, isFalse);
+      expect(tester.getCenter(find.text('line 14')).dy, closeTo(read, 1));
+      autoFollow.value = true;
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(find.text('line 21')).dy, inInclusiveRange(0, 520));
     });
 
     for (final (mode, follows) in [

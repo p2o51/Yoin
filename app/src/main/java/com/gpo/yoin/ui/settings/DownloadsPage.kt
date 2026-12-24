@@ -18,6 +18,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +47,7 @@ import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.detail.AlbumDetailActivity
 import com.gpo.yoin.ui.detail.PlaylistDetailActivity
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import kotlinx.coroutines.delay
 
 /*
  * Settings › Storage › Downloads (owner 2026-11-04: "default a value you can
@@ -63,6 +66,7 @@ internal fun DownloadsPageContent(modifier: Modifier = Modifier) {
     val library by downloads.library.collectAsState()
     val downloadBytes by downloads.downloadBytes.collectAsState()
     var confirmRemoveAll by remember { mutableStateOf(false) }
+    val leaving = rememberLeavingDownloads()
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(28.dp)) {
         SettingsGroup(title = stringResource(R.string.settings_downloads_quality)) {
             DownloadQuality.entries.forEach { quality ->
@@ -134,7 +138,12 @@ internal fun DownloadsPageContent(modifier: Modifier = Modifier) {
                 }
             }
             library.entries.forEach { entry ->
-                item(key = entry.collection.key) { DownloadEntryRow(entry, downloads) }
+                item(key = entry.collection.key) {
+                    DownloadEntryRow(leaving.shown(entry)) {
+                        leaving.keep(listOf(entry))
+                        downloads.removeLater(entry.collection.key) {}
+                    }
+                }
             }
         }
     }
@@ -148,6 +157,7 @@ internal fun DownloadsPageContent(modifier: Modifier = Modifier) {
                     onClick = {
                         haptics.performReject()
                         confirmRemoveAll = false
+                        leaving.keep(library.entries)
                         downloads.removeAll()
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
@@ -163,8 +173,39 @@ internal fun DownloadsPageContent(modifier: Modifier = Modifier) {
     }
 }
 
+/** What is being removed as it was: its songs go one by one, and the row must not count them down as it leaves. */
+@Stable
+internal class LeavingDownloads {
+    var kept by mutableStateOf<Map<String, OfflineEntry>>(emptyMap())
+        private set
+
+    fun keep(entries: List<OfflineEntry>) {
+        kept = kept + entries.filter { it.collection.key !in kept }.associateBy { it.collection.key }
+    }
+
+    fun shown(entry: OfflineEntry): OfflineEntry = kept[entry.collection.key] ?: entry
+
+    fun forget() {
+        kept = emptyMap()
+    }
+}
+
 @Composable
-private fun DownloadEntryRow(entry: OfflineEntry, downloads: OfflineDownloads) {
+internal fun rememberLeavingDownloads(): LeavingDownloads {
+    val leaving = remember { LeavingDownloads() }
+    LaunchedEffect(leaving.kept) {
+        if (leaving.kept.isEmpty()) return@LaunchedEffect
+        delay(LeavingKeptMs)
+        leaving.forget()
+    }
+    return leaving
+}
+
+/** Longer than a removal takes; a row still there then says how it stands. */
+internal const val LeavingKeptMs = 5_000L
+
+@Composable
+private fun DownloadEntryRow(entry: OfflineEntry, onRemove: () -> Unit) {
     val context = LocalContext.current
     val haptics = rememberYoinHaptics()
     val collection = entry.collection
@@ -225,7 +266,7 @@ private fun DownloadEntryRow(entry: OfflineEntry, downloads: OfflineDownloads) {
             IconButton(
                 onClick = {
                     haptics.performReject()
-                    downloads.removeLater(collection.key) {}
+                    onRemove()
                 },
                 modifier = Modifier.handPointer(),
             ) {

@@ -24,6 +24,7 @@ import androidx.compose.animation.slideOutHorizontally as composeSlideOutHorizon
 import androidx.compose.animation.slideOutVertically as composeSlideOutVertically
 import androidx.compose.animation.shrinkHorizontally as composeShrinkHorizontally
 import androidx.compose.animation.shrinkVertically as composeShrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
@@ -461,15 +462,27 @@ object YoinMotion {
         ),
     )
 
-    /** One text after the other in the same place, in a crossfade's [durationMillis]: never both to be read at once. */
-    fun outThenIn(durationMillis: Int): ContentTransform {
-        val half = durationMillis / 2
-        return ContentTransform(
-            targetContentEnter = composeFadeIn(tween(half, delayMillis = half)),
-            initialContentExit = composeFadeOut(tween(half)),
-            sizeTransform = null,
-        )
-    }
+    /**
+     * One text after the other in the same place, in a crossfade's [durationMillis]: never both to be read at once.
+     *
+     * Both run the whole time, one from 1 to -1 and the other from -1 to 1, and below 0 nothing is drawn. So the
+     * order holds without a delay, which a swap turned back half-way would lose. The curve is steep in the middle:
+     * next to no time with neither.
+     *
+     * Turned back, Compose gives the two different springs, so they may touch for a frame, both faint. Where that
+     * happens a lot: [com.gpo.yoin.ui.component.takesTurns].
+     */
+    fun outThenIn(durationMillis: Int): ContentTransform = ContentTransform(
+        targetContentEnter = composeFadeIn(handOverSpec(durationMillis), initialAlpha = -1f),
+        initialContentExit = composeFadeOut(handOverSpec(durationMillis), targetAlpha = -1f),
+        sizeTransform = null,
+    )
+
+    /** [outThenIn]'s curve on a value of one's own, from 1 (there) to -1 (gone) or back. */
+    fun handOverSpec(durationMillis: Int): FiniteAnimationSpec<Float> = tween(durationMillis, easing = HandOverEasing)
+
+    /** Leaves slowly, arrives slowly and is at the half exactly half-way. */
+    private val HandOverEasing = CubicBezierEasing(0.4f, 0f, 0.6f, 1f)
 
     fun slideInHorizontally(
         role: YoinMotionRole,
@@ -635,7 +648,7 @@ object YoinMotion {
     /**
      * One state of a sheet or panel giving way to another in the same place (searching, nothing, results), each of
      * its own height: the leaving one fades out and then the next one in ([outThenIn]: one's words are not read over
-     * the other's; a swap turned back half-way may overlap for a moment), while the height goes from one to the other
+     * the other's), while the height goes from one to the other
      * on one spring, with no bounce. An answer that comes half-way turns the same spring.
      *
      * The content draws only from the state it is handed, and the one that goes wears [com.gpo.yoin.ui.component.leaving]:
@@ -700,10 +713,39 @@ object YoinMotion {
         easing = BackMotionTokens.EmphasizedEasing,
     )
 
-    private val nav3SlideSpring = spring<androidx.compose.ui.unit.IntOffset>(
+    private fun <T> pageSlideSpring() = spring<T>(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = 420f,
     )
+
+    private val nav3SlideSpring = pageSlideSpring<androidx.compose.ui.unit.IntOffset>()
+
+    /**
+     * A detail window's page leaving by the right edge ([com.gpo.yoin.ui.detail.DetailBackCollapseState]): the
+     * ride a Navigation 3 pop takes, so a page closes the same way with "Slide page transitions" on or off. It
+     * slows into its end like the opening's EMPHASIZED ride and never overshoots. That curve itself fits the
+     * opening's 96dp but not a whole width: two thirds of it would be gone in the first three frames.
+     */
+    fun pageSlideOutSpring(): FiniteAnimationSpec<Float> = pageSlideSpring()
+
+    /**
+     * The detail column's back: the page on top leaves whole by the right edge on [pageSlideOutSpring]'s ride (a
+     * detail window's page closes the same way) while the one beneath comes home from [beneathOffsetPx], where the
+     * push left it.
+     */
+    fun columnPopTransform(beneathOffsetPx: Int): androidx.compose.animation.ContentTransform =
+        crossActivitySlideIn(beneathOffsetPx) togetherWith
+            composeSlideOutHorizontally(animationSpec = nav3SlideSpring) { fullWidth -> fullWidth }
+
+    /** [columnPopTransform] under a finger: the page follows it 1:1, so the slide is linear over the seek. */
+    fun columnPredictivePopTransform(beneathOffsetPx: Int): androidx.compose.animation.ContentTransform =
+        crossActivitySlideIn(beneathOffsetPx) togetherWith
+            composeSlideOutHorizontally(
+                animationSpec = tween(
+                    durationMillis = BackMotionTokens.PostCommitDurationMs,
+                    easing = androidx.compose.animation.core.LinearEasing,
+                ),
+            ) { fullWidth -> fullWidth }
 
     private val nav3DimFadeSpec = tween<Float>(durationMillis = 280)
 

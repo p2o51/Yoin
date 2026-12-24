@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.RatingSlider
+import com.gpo.yoin.ui.component.hidePaced
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.nowplaying.PlayingFormat
@@ -20,7 +21,7 @@ import kotlinx.coroutines.flow.onStart
 import androidx.compose.ui.platform.LocalContext
 import com.gpo.yoin.ui.component.alsoOnLongPress
 import com.gpo.yoin.ui.component.handPointer
-import com.gpo.yoin.ui.component.ignoreTouches
+import com.gpo.yoin.ui.component.takesNoTaps
 import com.gpo.yoin.ui.shareelsewhere.ShareElsewhere
 import com.gpo.yoin.ui.tips.demoTarget
 import com.gpo.yoin.ui.component.audioFormatTags
@@ -246,7 +247,7 @@ internal fun TrackMenuSheet(
         queueAvailable = !nowPlaying && track != null && !track.isUnplayableAppleImport,
     )
     val hide: () -> Job = {
-        scope.launch { sheetState.hide() }.also { job ->
+        scope.launch { sheetState.hidePaced() }.also { job ->
             job.invokeOnCompletion {
                 if (!sheetState.isVisible) onDismissRequest()
             }
@@ -500,7 +501,7 @@ internal fun TrackMenuSheet(
             },
             bottomPadding = 16.dp + navBottom,
             playerSection = playerSection,
-            modifier = Modifier.ignoreTouches(openingShare),
+            modifier = if (openingShare) Modifier.takesNoTaps() else Modifier,
         )
     }
 }

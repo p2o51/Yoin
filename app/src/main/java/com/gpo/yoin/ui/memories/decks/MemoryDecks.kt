@@ -354,6 +354,15 @@ private const val LandOvershoot = 0.08f
 private const val FaceSwapAt = 0.1f
 
 /**
+ * Folding a card on its side, the deck's face comes over the stream's from here to [FaceSwapAt]: by now the frame
+ * is upright and all cover, so there is one title, and the cover doesn't change its crop in one frame.
+ */
+private const val FaceFadeFrom = 0.25f
+
+/** How much of the deck's face lies over the stream's, [f] of the way out. */
+internal fun deckFaceShare(f: Float): Float = clamp01((FaceFadeFrom - f) / (FaceFadeFrom - FaceSwapAt))
+
+/**
  * How far the open deck's fill has grown, 0 (the deck's own bounds) to 1 (the whole page). Folding, it shrinks
  * into the deck's bounds and corners, done as the last card lands. Both ways it starts and ends slowly: it covers so
  * much of the page that a steep start shows it already there (or already gone) in one frame.
@@ -724,6 +733,8 @@ private data class CardPose(
     val veil: Float,
     /** The deck's face, not the stream's. */
     val small: Boolean,
+    /** How much of the deck's face is there: over the stream's just before [FaceSwapAt], folding on a wide page. */
+    val portrait: Float,
     /** Settled in the stream and well off screen: not drawn. */
     val culled: Boolean,
 )
@@ -771,8 +782,9 @@ private fun OpenDeck(
                     }
                     .graphicsLayer {
                         val grow = fillGrow(motion(), n)
-                        // it comes in (and goes) as a fade at the deck's size, never a pop
-                        alpha = clamp01(grow * 12f)
+                        // it comes in (and goes) as a fade at the deck's size, never a pop; going, it is gone with
+                        // the last cards, not left standing around them
+                        alpha = clamp01(grow * if (motion().closing) 3f else 12f)
                         clip = true
                         shape = ContinuousRoundedCornerShape(lerp(l.compact.corner, 0.dp, grow))
                     }
@@ -856,7 +868,9 @@ private fun cardPose(m: Month, k: Int, l: DeckLayout, motion: MemoryDeckMotion):
     // fan: each card a beat after the one above; folding, the one in focus goes first and the rest a beat
     // apart by how far they are from it
     val f = if (closing) {
-        1f - springStep(phase(u, FoldStart + FoldStagger * min(kotlin.math.abs(d), 4f), FoldCard))
+        // no further than the deck: the way is many times the step between two of its cards, so the spring's
+        // overshoot would push the pile behind the top one (the deck as a whole has its own, [deckBounce])
+        (1f - springStep(phase(u, FoldStart + FoldStagger * min(kotlin.math.abs(d), 4f), FoldCard))).coerceAtLeast(0f)
     } else {
         springStep(phase(t, 0.24f + 0.065f * min(k, 6), 0.6f))
     }
@@ -871,6 +885,11 @@ private fun cardPose(m: Month, k: Int, l: DeckLayout, motion: MemoryDeckMotion):
     val h = lerp(dh, sh, f)
     val corner = lerp(l.compact.corner * ds, l.full.corner * ss, clamp01(f))
     val small = f < FaceSwapAt
+    val portrait = when {
+        small -> 1f
+        closing && l.wide -> deckFaceShare(f)
+        else -> 0f
+    }
     // a card that has left the top fades only once it is nearly there (and is solid all the flight back)
     val alpha = when {
         l.peekBoth -> 1f
@@ -882,7 +901,7 @@ private fun cardPose(m: Month, k: Int, l: DeckLayout, motion: MemoryDeckMotion):
     // veiled as deep as it sits in the deck, then only as much as the stream's neighbours
     val near = if (l.peekBoth) min(kotlin.math.abs(d), 1f) else min(ahead, 1f)
     val veilDepth = lerp(depth, 0.3f * near, emphasized(f))
-    return CardPose(x, y, w, h, corner, alpha, turned = 1f - clamp01(f), veil = veilDepth, small = small, culled = culled)
+    return CardPose(x, y, w, h, corner, alpha, turned = 1f - clamp01(f), veil = veilDepth, small = small, portrait = portrait, culled = culled)
 }
 
 /** One card in flight. Its pose is read in the layout and draw passes; only which face it wears is composed. */
@@ -901,6 +920,7 @@ private fun FlightCard(
     val culled by remember(pose) { derivedStateOf { pose.value.culled } }
     if (culled) return
     val small by remember(pose) { derivedStateOf { pose.value.small } }
+    val portrait by remember(pose) { derivedStateOf { pose.value.portrait > 0f } }
     val memory = m.cards[k]
     val colors = cardColors(deck.art(memory).palette, dark)
     val description = cardDescription(memory, deck)
@@ -943,23 +963,35 @@ private fun FlightCard(
             },
     ) {
         val veil = { pose.value.veil }
-        if (small) {
-            FaceIn(l.cw, l.ch, pose) {
-                MemoryPortraitCard(memory, deck, colors, l.compact, l.cw, l.ch, foot = false)
-                DeckVeil(veil, colors, l.compact, l.cw, l.ch, dark, MaterialTheme.colorScheme.surface)
-            }
-        } else {
-            FaceIn(l.fw, l.fh, pose) {
+        if (!small) {
+            FaceIn(l.fw, l.fh, pose, middle = if (l.wide) l.fh else l.fw) {
                 MemoryStreamCard(memory, deck, streamColors(memory, colors), l.full, l.fw, l.fh, l.wide)
                 DeckVeil(veil, colors, l.full, l.fw, l.fh, dark, tint.page)
+            }
+        }
+        if (portrait) {
+            FaceIn(l.cw, l.ch, pose, alpha = { pose.value.portrait }) {
+                MemoryPortraitCard(memory, deck, colors, l.compact, l.cw, l.ch, foot = false)
+                DeckVeil(veil, colors, l.compact, l.cw, l.ch, dark, MaterialTheme.colorScheme.surface)
             }
         }
     }
 }
 
-/** A face laid out at its own size ([fw] × [fh]) and scaled to fill the frame of its [pose] from the top start. */
+/**
+ * A face laid out at its own size ([fw] × [fh]) and scaled to fill the frame of its [pose] from the top start. The
+ * first [middle] of its width (the cover of a card on its side) stays centred in a frame narrower than that, as the
+ * deck's cover is cropped.
+ */
 @Composable
-private fun FaceIn(fw: Dp, fh: Dp, pose: State<CardPose>, content: @Composable () -> Unit) {
+private fun FaceIn(
+    fw: Dp,
+    fh: Dp,
+    pose: State<CardPose>,
+    middle: Dp = fw,
+    alpha: () -> Float = { 1f },
+    content: @Composable () -> Unit,
+) {
     Box(
         Modifier
             .wrapContentSize(Alignment.TopStart, unbounded = true)
@@ -968,6 +1000,8 @@ private fun FaceIn(fw: Dp, fh: Dp, pose: State<CardPose>, content: @Composable (
                 val s = pose.value.run { max(w / fw, h / fh) }
                 scaleX = s
                 scaleY = s
+                translationX = min(0.dp, (pose.value.w - middle * s) / 2).toPx()
+                this.alpha = alpha()
                 transformOrigin = TransformOrigin(0f, 0f)
             },
     ) { content() }

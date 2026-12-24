@@ -61,6 +61,10 @@
       "value": "Heard %s"
     },
     {
+      "name": "card_heard_today",
+      "value": "Today"
+    },
+    {
       "name": "card_memory_unrated",
       "value": "Unrated"
     },

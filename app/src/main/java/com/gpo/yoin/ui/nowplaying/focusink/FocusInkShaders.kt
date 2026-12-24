@@ -364,6 +364,7 @@ uniform vec4 uEdgeM;      // which cover edges run into the pool: left, top, rig
 uniform vec4 uCovX;       // px: the cover pass's reach — its rect grown past the dissolving edges (the dye runs on)
 uniform float uFlowK;     // how much the pool's ink tears the cover's dissolving edge (0 = the noise alone)
 uniform float uSideK;     // the side edges' dissolve depth, × the bottom's
+uniform vec2 uSideT;      // dp: how deep the left and right sides fade while the cover travels (0: settled)
 uniform vec4 uSung;       // px: the line being sung (left, top, right, bottom), its share (sungGround)
 uniform float uSungK;
 uniform vec3 uGround;
@@ -679,6 +680,17 @@ vec4 coverPass(vec2 P, float gr) {
   c = uScrim.y > 0. ? mix(c, c * .32, sh * melt) : mix(c, mix(c, vec3(1.), .85), sh * melt);
   return vec4((c + gr * uGrain * melt) * a, a);
 }
+// a side still on its way to the screen's edge fades over a few dp inside the picture, in a wandering line
+vec4 coverDraw(vec2 P, float gr) {
+  vec4 o = coverPass(P, gr);
+  if (uSideT.x + uSideT.y < .01) return o;
+  vec2 L = (P - uCovR.xy) / uPx;
+  float n = .5 * vn(L / 23. + 5.);
+  float a = 1.;
+  if (uSideT.x > .01) a *= smoothstep(n * uSideT.x, (n + 1.) * uSideT.x, L.x);
+  if (uSideT.y > .01) a *= smoothstep(n * uSideT.y, (n + 1.) * uSideT.y, uCovR.z / uPx - L.x);
+  return o * mix(1., a, smoothstep(0., .25, uCovShape.y));
+}
 """
 
     private const val FN_GLYPH = """
@@ -866,15 +878,21 @@ vec3 entMask(vec2 P) {
   q = mix(q, max(q, qr), .65);
   float t = uEntR2.z;
   float grow = clamp(uEntA.w / 420., .35, 1.6);
+  vec2 fcc = uEntF.xy + uEntF.zw * .5;
+  vec2 fd = abs(Pd - fcc) - uEntF.zw * .5;
+  float sdF = length(max(fd, vec2(0.))) + min(max(fd.x, fd.y), 0.);
+  // the lobes swing by half of grow at most: where the ink is all there or not there yet whatever they do, and
+  // where the damp hasn't come near, their noise (the dearest part of the entry) needn't be worked out
+  float swing = .5 * grow;
+  bool dry = q - swing * 230. >= uEntA.w + 60.;
+  if (dry && q - swing * 190. >= uEntA.z + 110.) return vec3(0.);
+  if (q + swing * 230. <= uEntA.w - 150. && (uEntR2.y > .5 || uEntR2.w >= .95 || sdF >= swing * 40.)) return vec3(1., 0., 0.);
   float wd = (vn(Pd / 170. + vec2(t * .03, 1.7)) * .65 + vn(Pd / 66. + 3.) * .27 + vn(Pd / 24. + 11.) * .08 - .5) * grow;
-  float wi = (vn(Pd / 150. + 17. - vec2(0., t * .025)) * .66 + vn(Pd / 58. + 4.) * .26 + vn(Pd / 21. + 23.) * .08 - .5) * grow;
+  float wi = dry ? 0. : (vn(Pd / 150. + 17. - vec2(0., t * .025)) * .66 + vn(Pd / 58. + 4.) * .26 + vn(Pd / 21. + 23.) * .08 - .5) * grow;
   float qd = q + wd * 190.;
   float qi = q + wi * 230.;
   float damp = 1. - smoothstep(uEntA.z - 70., uEntA.z + 30., qd);
   float ink = 1. - smoothstep(uEntA.w - 150., uEntA.w + 60., qi);
-  vec2 fcc = uEntF.xy + uEntF.zw * .5;
-  vec2 fd = abs(Pd - fcc) - uEntF.zw * .5;
-  float sdF = length(max(fd, vec2(0.))) + min(max(fd.x, fd.y), 0.);
   // continuous with the sinking (round 7c: held to geo .9–1 it filled all at once at the end, and opened a
   // rectangular hole at the start of the exit)
   // (leaving, the pool stays under the shrinking cover and drains with the front: no hole, no straight edge)
@@ -1040,6 +1058,13 @@ uniform float uTextBK;
 uniform float uDark;
 """ + FN_GROUND + FN_ENTRY + FN_DENS + FN_LIKE + """
 half4 main(float2 fc) {
+  // entering: the room the app shows, wetted by a darker translucent front (and its faint tide-line), then
+  // the pool's colour ink (premultiplied: the room shows through where nothing is yet)
+  vec3 em = entMask(fc);
+  vec4 wet = uDampC * em.y;
+  wet += vec4(0., 0., 0., .055 * em.z) * (1. - wet.a);
+  // no ink here yet: its colour would count for nothing, and working it out is most of this pass
+  if (em.x <= 0.) return half4(wet);
   vec3 fld = fieldSmooth(fc);
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
   vec3 col = fld + gr * uGrain;
@@ -1056,11 +1081,6 @@ half4 main(float2 fc) {
   col = textGround(sungGround(col - gr * uGrain, fc), fc) + gr * uGrain;
   col = applyDens(col, fc);
   col = likeInk(col, fc);
-  // entering: the room the app shows, wetted by a darker translucent front (and its faint tide-line), then
-  // the pool's colour ink (premultiplied: the room shows through where nothing is yet)
-  vec3 em = entMask(fc);
-  vec4 wet = uDampC * em.y;
-  wet += vec4(0., 0., 0., .055 * em.z) * (1. - wet.a);
   return half4(col * em.x + wet.rgb * (1. - em.x), em.x + wet.a * (1. - em.x));
 }
 """
@@ -1093,6 +1113,7 @@ uniform vec3 uScrim;
 uniform float uBleedSoft;
 uniform vec4 uEdgeM;
 uniform float uSideK;
+uniform vec2 uSideT;      // dp: how deep the left and right sides fade while the cover travels (0: settled)
 uniform vec2 uSubj;
 uniform vec4 uBed;
 uniform vec4 uSung;
@@ -1113,7 +1134,7 @@ uniform float uT;
 """ + FIELD_TEXTURE + FN_GROUND + FN_COVER_SHARP + FN_COVER + FN_LIKE + """
 half4 main(float2 fc) {
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
-  vec4 o = coverPass(fc, gr);
+  vec4 o = coverDraw(fc, gr);
   // the like's heart and ring over the cover where it shows (the base draws them where it doesn't)
   if (uLike.z >= 0. && o.a > .002) o.rgb = likeInk(o.rgb / o.a, fc) * o.a;
   return half4(o);
@@ -1211,7 +1232,7 @@ half4 main(float2 fc) {
   col = col * rev + wet.rgb * (1. - rev);
   float alpha = rev + wet.a * (1. - rev);
   if (uCovOn > .5 && P.x >= uCovX.x && P.x <= uCovX.x + uCovX.z && P.y >= uCovX.y && P.y <= uCovX.y + uCovX.w) {
-    vec4 cv = coverPass(P, gr);
+    vec4 cv = coverDraw(P, gr);
     col = cv.rgb + col * (1. - cv.a);
     alpha = cv.a + alpha * (1. - cv.a);
   }

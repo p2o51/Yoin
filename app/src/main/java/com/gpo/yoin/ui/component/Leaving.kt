@@ -9,9 +9,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 internal fun Modifier.leaving(leaving: Boolean): Modifier = if (!leaving) {
     this
 } else {
-    clearAndSetSemantics { }.pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-        }
+    clearAndSetSemantics { }.takesNoTaps()
+}
+
+/** Takes every touch before anything inside sees it, and does nothing with it. */
+internal fun Modifier.takesNoTaps(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }

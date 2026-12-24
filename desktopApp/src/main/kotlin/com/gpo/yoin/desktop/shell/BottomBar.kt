@@ -111,6 +111,7 @@ import com.gpo.yoin.desktop.ported.component.RatingColumnBar
 import com.gpo.yoin.desktop.ported.component.WaveProgressBar
 import com.gpo.yoin.desktop.ported.component.formatTrackDuration
 import com.gpo.yoin.desktop.ported.component.ratingLabel
+import com.gpo.yoin.desktop.ported.component.repeatOffSlash
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
@@ -428,6 +429,7 @@ private fun BarKey(
     width: Dp = 36.dp,
     height: Dp = 36.dp,
     iconSize: Dp = 20.dp,
+    iconModifier: Modifier = Modifier,
     role: Role = Role.Button,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit = {},
@@ -443,7 +445,7 @@ private fun BarKey(
                 .desktopClickable(enabled = enabled, fire = ClickFire.Release, role = role, interactionSource = source, indication = null, focusShape = YoinShapeTokens.Full, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, label, tint = if (enabled) tint else tint.copy(alpha = 0.38f), modifier = Modifier.size(iconSize))
+            Icon(icon, label, tint = if (enabled) tint else tint.copy(alpha = 0.38f), modifier = Modifier.size(iconSize).then(iconModifier))
             content()
         }
     }
@@ -463,7 +465,8 @@ private fun ShuffleKey(on: Boolean, onClick: () -> Unit) {
 
 /**
  * The repeat key (YOI-153): off → all → one → off ([YoinApp.cycleRepeat]; all ↔ one while shuffled, which always
- * loops), the loop morphing to repeat one's; lit with the dot while it repeats. Its name says the state.
+ * loops), the loop morphing to repeat one's; lit with the dot while it repeats, struck through when off as on the
+ * phone. Its name says the state.
  */
 @Composable
 private fun RepeatKey(repeat: RepeatChoice, onClick: () -> Unit) {
@@ -476,19 +479,34 @@ private fun RepeatKey(repeat: RepeatChoice, onClick: () -> Unit) {
     )
     ModeKey(
         rememberPlayModeSymbolPainter(if (repeat == RepeatChoice.ONE) SymbolPlayMode.RepeatOne else SymbolPlayMode.RepeatAll),
-        label, lit = repeat != RepeatChoice.OFF, onClick = onClick, modifier = Modifier.testTag(BarTags.REPEAT),
+        label, lit = repeat != RepeatChoice.OFF, struck = repeat == RepeatChoice.OFF, onClick = onClick, modifier = Modifier.testTag(BarTags.REPEAT),
     )
 }
 
-/** A bare mode glyph (32 dp key): `onSurfaceVariant` at rest, lit in the primary colour with a 2 dp dot under it. */
+/**
+ * A bare mode glyph (32 dp key): `onSurfaceVariant` at rest, lit in the primary colour with a 2 dp dot under it;
+ * [struck], a line drawn through it (repeat off).
+ */
 @Composable
-private fun ModeKey(icon: Painter, label: String, lit: Boolean, onClick: () -> Unit, role: Role = Role.Button, modifier: Modifier = Modifier) {
+private fun ModeKey(
+    icon: Painter,
+    label: String,
+    lit: Boolean,
+    onClick: () -> Unit,
+    struck: Boolean = false,
+    role: Role = Role.Button,
+    modifier: Modifier = Modifier,
+) {
     val tint by animateColorAsState(
         if (lit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         YoinMotion.defaultEffectsSpec(),
     )
     val dot by animateFloatAsState(if (lit) 1f else 0f, YoinMotion.fastSpatialSpring())
-    BarKey(icon, label, onClick, tint = tint, width = ModeKeySize, height = ModeKeySize, role = role, modifier = modifier) {
+    val slash by animateFloatAsState(if (struck) 1f else 0f, YoinMotion.defaultEffectsSpec())
+    BarKey(
+        icon, label, onClick, tint = tint, width = ModeKeySize, height = ModeKeySize,
+        iconModifier = Modifier.repeatOffSlash(slash, tint), role = role, modifier = modifier,
+    ) {
         if (dot > 0.01f) {
             Box(
                 Modifier.fillMaxSize().drawBehind {

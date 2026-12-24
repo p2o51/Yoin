@@ -207,6 +207,8 @@ internal fun ExpressiveMediaArtwork(
     fallbackName: String? = null,
     // True once a cover stands here, false when one failed to load: for what is laid over the artwork.
     onArtworkShown: ((Boolean) -> Unit)? = null,
+    // One cover giving way to another crossfades even when the new one is in memory ([ArtworkSwap]).
+    fadeCached: Boolean = false,
 ) {
     val artworkModifier = if (interactionSource != null) {
         modifier.elasticPress(interactionSource)
@@ -293,6 +295,7 @@ internal fun ExpressiveMediaArtwork(
                         onArtworkShown?.invoke(true)
                         if (retry.fallbackUnder) retry = retry.revealed()
                     },
+                    fadeCached = fadeCached,
                 )
             } else if (artworkModel != null) {
                 // Bytes that made no image are already gone from the disk cache:

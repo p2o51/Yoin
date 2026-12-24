@@ -171,9 +171,16 @@ class NowPlayingAboutNotifier extends Notifier<NowPlayingAbout> {
     if (_repoOrNull() == null) return;
     if (song == null || song.title.trim().isEmpty || song.artist.trim().isEmpty) return;
     final generation = ++_canonicalGeneration;
-    _loading = true;
-    _error = null;
-    _publish();
+    void load() {
+      _loading = true;
+      _error = null;
+      _publish();
+    }
+
+    // No key last time, and most likely still none: said until the AI is really asked, or the loading lines flash each
+    // time About opens.
+    final keyMissing = !retry && _error is AboutKeyMissing;
+    if (!keyMissing) load();
     final run = () async {
       try {
         final result = await _repo.ensureCanonicalAbout(
@@ -181,6 +188,9 @@ class NowPlayingAboutNotifier extends Notifier<NowPlayingAbout> {
           artist: song.artist,
           album: song.album,
           retry: retry,
+          onAsking: () {
+            if (keyMissing && ref.mounted && generation == _canonicalGeneration) load();
+          },
         );
         if (!ref.mounted || generation != _canonicalGeneration) return;
         _error = switch (result) {

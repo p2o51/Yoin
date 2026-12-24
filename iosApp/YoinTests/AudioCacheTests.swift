@@ -578,6 +578,56 @@ final class OfflineDownloadsTests: XCTestCase {
                                       headerFields: ["Content-Type": "audio/mpeg"])!)
     }
 
+    private func files() -> Int {
+        ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasSuffix(".mp3") }.count
+    }
+
+    /// One whole song kept, on the account of b.example.
+    private func keptSong() async throws -> OfflineDownloads {
+        let (dl, gate) = make(server: "b.example")
+        download(dl, ["s1"])
+        await settle { !gate.waiting.isEmpty }
+        gate.waiting.removeFirst().resume(returning: try audio(gate.urls[0]))
+        await settle { dl.songs.first?.state == .done }
+        XCTAssertEqual(files(), 1)
+        return dl
+    }
+
+    func test_should_countAndRemoveEveryAccountsDownloads_when_removingAll() async throws {
+        let dl = try await keptSong()
+        dl.scope = { "https://a.example|me" }
+        XCTAssertTrue(dl.entries.isEmpty, "another account's stay out of the list")
+        XCTAssertEqual(dl.bytes, 3, "but they take space on this device")
+        dl.removeAll()
+        XCTAssertEqual(files(), 0)
+        XCTAssertFalse(dl.hasAny)
+    }
+
+    func test_should_deleteItsDownloads_when_theAccountIsForgotten() async throws {
+        let dl = try await keptSong()
+        dl.forget(scope: "https://a.example|me")
+        XCTAssertEqual(files(), 1, "another account's stay")
+        dl.forget(scope: "https://b.example|me")
+        XCTAssertEqual(files(), 0)
+        XCTAssertTrue(dl.songs.isEmpty)
+    }
+
+    func test_should_sayItWaitsForWiFi_when_onlyMobileDataIsThere() {
+        let (dl, _) = make(server: "b.example")
+        XCTAssertNil(dl.holdup, "not known yet")
+        dl.network = .init(online: true, metered: true)
+        XCTAssertEqual(dl.holdup, .wifi)
+        XCTAssertEqual(OfflineDownloads.rowLabel(.downloading(done: 0, total: 3), holdup: dl.holdup), loc("Waiting for Wi\u{2011}Fi"))
+        XCTAssertEqual(OfflineDownloads.rowLabel(.downloaded, holdup: dl.holdup), loc("Remove download"))
+        XCTAssertEqual(OfflineDownloads.queuedLine(3, holdup: dl.holdup), loc("\(3) songs will download on Wi\u{2011}Fi"))
+        XCTAssertNil(OfflineDownloads.queuedLine(0, holdup: dl.holdup))
+        dl.overMobileData = true
+        XCTAssertNil(dl.holdup)
+        dl.network = .init(online: false, metered: false)
+        XCTAssertEqual(dl.holdup, .network)
+        XCTAssertNil(OfflineDownloads.queuedLine(3, holdup: dl.holdup))
+    }
+
     func test_should_notDownload_when_theUrlIsSignedForAnotherAccount() async {
         let (dl, gate) = make(server: "a.example")
         download(dl, ["s1", "s2"])

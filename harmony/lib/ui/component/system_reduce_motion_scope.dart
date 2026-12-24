@@ -12,6 +12,7 @@ library;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../platform/input/yoin_binding.dart';
 import '../../platform/motion/system_motion.dart';
 
 /// Below this widget `MediaQuery.disableAnimationsOf` is also true while the
@@ -24,6 +25,8 @@ class SystemReduceMotionScope extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final reduces = ref.watch(systemMotionProvider.select((s) => s.reducesMotion));
+    // The wheel's glide runs below every widget.
+    YoinBinding.systemReducesMotion = reduces;
     return ReduceMotionOverride(reduce: reduces, child: child);
   }
 }

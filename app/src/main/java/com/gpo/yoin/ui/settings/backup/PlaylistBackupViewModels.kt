@@ -310,7 +310,12 @@ class PlaylistBackupViewModel(
         val target = (_restore.value as? RestoreUiState.Review)?.target ?: return
         val current = _search.value ?: return
         val trimmed = query.trim()
-        _search.value = current.copy(query = query, loading = trimmed.isNotEmpty(), failed = false)
+        _search.value = current.copy(
+            query = query,
+            results = if (trimmed.isEmpty()) emptyList() else current.results,
+            loading = trimmed.isNotEmpty(),
+            failed = false,
+        )
         searchJob?.cancel()
         if (trimmed.isEmpty()) return
         searchJob = viewModelScope.launch {

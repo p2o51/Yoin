@@ -369,6 +369,10 @@ class _VoicesListState extends State<_VoicesList> {
   /// The voices that were there when the list first showed: later pages fade in, these don't.
   late final Set<String> _initial = {for (final v in widget.state.voices) v.id};
 
+  // Entrances play once: the list drops what is far off screen and builds it again on the way back.
+  bool _spreadGrown = false;
+  final _fadedIn = <String>{};
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -389,7 +393,7 @@ class _VoicesListState extends State<_VoicesList> {
     final colors = Theme.of(context).colorScheme;
     final voices = state.voices;
     final segments = <_Segment>[
-      _Full('spread', (_) => _Spread(album: state.album)),
+      _Full('spread', (_) => _Spread(album: state.album, grown: _spreadGrown, onGrow: () => _spreadGrown = true)),
       // The other catalogues come in after the words: they unfold, the cards give way on a spring.
       _Full(
         'references',
@@ -479,7 +483,13 @@ class _VoicesListState extends State<_VoicesList> {
       },
     );
     // Keyed like the card: a lane's children keep their state as later pages append.
-    return _initial.contains(voice.id) ? card : _FadeIn(key: ValueKey('fade:${voice.id}'), child: card);
+    if (_initial.contains(voice.id)) return card;
+    return _FadeIn(
+      key: ValueKey('fade:${voice.id}'),
+      shown: _fadedIn.contains(voice.id),
+      onFade: () => _fadedIn.add(voice.id),
+      child: card,
+    );
   }
 
   Widget _tail(BuildContext context) {
@@ -511,8 +521,11 @@ class _VoicesListState extends State<_VoicesList> {
 
 /// Fades a card in once on the effects spring (a later page's cards arriving).
 class _FadeIn extends StatefulWidget {
-  const _FadeIn({super.key, required this.child});
+  const _FadeIn({super.key, required this.shown, required this.onFade, required this.child});
 
+  /// It has faded in before: simply there.
+  final bool shown;
+  final VoidCallback onFade;
   final Widget child;
 
   @override
@@ -520,11 +533,20 @@ class _FadeIn extends StatefulWidget {
 }
 
 class _FadeInState extends State<_FadeIn> with SingleTickerProviderStateMixin {
-  late final SpringValue _alpha = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultEffects);
+  late final SpringValue _alpha = SpringValue(
+    vsync: this,
+    initial: widget.shown ? 1 : 0,
+    spring: YoinSprings.defaultEffects,
+  );
 
   @override
   void initState() {
     super.initState();
+    if (widget.shown) {
+      _alpha.snapTo(1);
+      return;
+    }
+    widget.onFade();
     _alpha.animateTo(1);
   }
 
@@ -543,22 +565,34 @@ class _FadeInState extends State<_FadeIn> with SingleTickerProviderStateMixin {
 
 /// Five columns, one per star count; the tallest in the accent. Then the average, small.
 class _Spread extends StatefulWidget {
-  const _Spread({required this.album});
+  const _Spread({required this.album, required this.grown, required this.onGrow});
 
   final NeoDbAlbumVoices album;
+
+  /// The columns have grown before: simply there.
+  final bool grown;
+  final VoidCallback onGrow;
 
   @override
   State<_Spread> createState() => _SpreadState();
 }
 
 class _SpreadState extends State<_Spread> with SingleTickerProviderStateMixin {
-  late final SpringValue _grow = SpringValue(vsync: this, initial: 0, spring: YoinSprings.slowSpatial);
+  late final SpringValue _grow = SpringValue(
+    vsync: this,
+    initial: widget.grown ? 1 : 0,
+    spring: YoinSprings.slowSpatial,
+  );
 
   @override
   void initState() {
     super.initState();
+    // Eagerly: a lazy field first read in dispose() would build a ticker on a dead element.
+    _grow;
+    if (widget.grown) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      widget.onGrow();
       if (MediaQuery.disableAnimationsOf(context)) {
         _grow.snapTo(1);
       } else {

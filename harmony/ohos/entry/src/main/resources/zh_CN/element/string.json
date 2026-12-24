@@ -61,6 +61,10 @@
       "value": "%s听过"
     },
     {
+      "name": "card_heard_today",
+      "value": "今天"
+    },
+    {
       "name": "card_memory_unrated",
       "value": "未评分"
     },

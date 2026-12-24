@@ -23,12 +23,15 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -139,6 +142,7 @@ class MemoriesShowcaseFixtures(
  * They move inside the pager, which stays put with its clip: as in a page swipe only the page's own edge cuts
  * them, and the bar's per-page slots, slower than their page, stay whole. [leads] false = the leaving deck: no
  * Home pill, no awards.
+ * [wash]: the host draws this deck's wash, under both decks' cards ([MemoriesDeckWashLayer]); null = it is drawn here.
  * All read in layout or draw. [dotsShiftPx]: the dots' lean under an edge pull.
  */
 @Composable
@@ -156,6 +160,7 @@ internal fun MemoriesShowcase(
     pagerConnection: NestedScrollConnection? = null,
     dotsShiftPx: () -> Float = { 0f },
     auroraVisible: Boolean = true,
+    wash: MemoriesDeckWash? = null,
     today: LocalDate? = null,
     reducedMotion: Boolean = rememberGrooveReducedMotion(),
     ambientReduced: Boolean = rememberGrooveAmbientReduced(reducedMotion),
@@ -191,6 +196,8 @@ internal fun MemoriesShowcase(
         deck.onThresholdCrossed = diaryHaptics::clockTick
         deck.held = { titleEditor?.isEditing == true }
         spreadDeck.currentPage = { pagerState.currentPage }
+        wash?.palettes = palettes
+        wash?.pager = pagerState
     }
     // Frozen collapse: once the sunk text is invisible (p < .05) the scroll returns to its top, unseen; the
     // frozen timing holds until p reaches 0 or 1, so the emblem's flight never jumps when the scroll resets.
@@ -215,10 +222,7 @@ internal fun MemoriesShowcase(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            // a phone in landscape keeps its cutout band and a side navigation bar clear
-            .windowInsetsPadding(
-                WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Horizontal),
-            )
+            .sideInsetsPadding()
             .onPlaced { router?.onShowcasePlaced(it) },
     ) {
         val layout = remember(maxWidth, maxHeight) { memoriesLayoutFor(maxWidth, maxHeight) }
@@ -283,7 +287,9 @@ internal fun MemoriesShowcase(
             } else {
                 null
             }
-            DeckAurora(palettes = palettes, pagerState = pagerState, visible = auroraVisible, turn = turn)
+            if (wash == null) {
+                DeckAurora({ palettes }, { pagerState.deckPosition }, visible = auroraVisible, turn = turn)
+            }
             val pageHeight = maxHeight
             HorizontalPager(
                 state = pagerState,
@@ -414,22 +420,48 @@ internal fun MemoriesShowcase(
  * (and a fling, a dot tap or a deck switch with it) instead of flipping at the halfway mark.
  */
 @Composable
-private fun DeckAurora(palettes: List<MemoryPalette>, pagerState: PagerState, visible: Boolean, turn: () -> Float) {
-    val current by rememberUpdatedState(palettes)
+private fun DeckAurora(palettes: () -> List<MemoryPalette>, position: () -> Float, visible: Boolean, turn: () -> Float) {
     Box(
         Modifier
             .fillMaxSize()
             .memoriesAuroraBackground(
-                colors = {
-                    deckAuroraColors(current, pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                },
+                colors = { deckAuroraColors(palettes(), position()) },
                 visible = visible,
                 // The field turns with the swipe, and rests when the deck does.
-                drift = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                drift = position,
                 strength = { (1f - abs(turn())).coerceIn(0f, 1f) },
             ),
     )
 }
+
+/** What a deck's wash is painted from, filled in by its [MemoriesShowcase]. */
+@Stable
+internal class MemoriesDeckWash {
+    var palettes by mutableStateOf<List<MemoryPalette>>(emptyList())
+    var pager by mutableStateOf<PagerState?>(null)
+}
+
+/** [wash] on a layer of its own, for a host that shows two decks at once. */
+@Composable
+internal fun MemoriesDeckWashLayer(
+    wash: MemoriesDeckWash,
+    visible: Boolean,
+    turn: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.fillMaxSize().sideInsetsPadding()) {
+        DeckAurora({ wash.palettes }, { wash.pager?.deckPosition ?: 0f }, visible, turn)
+    }
+}
+
+/** A phone in landscape keeps its cutout band and a side navigation bar clear. */
+@Composable
+private fun Modifier.sideInsetsPadding(): Modifier = windowInsetsPadding(
+    WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Horizontal),
+)
+
+/** Page and offset in one. */
+private val PagerState.deckPosition: Float get() = currentPage + currentPageOffsetFraction
 
 /** The wash's base and accent at deck [position] (page + offset): the two neighbouring palettes, lerped. */
 internal fun deckAuroraColors(palettes: List<MemoryPalette>, position: Float): Pair<Color, Color> {

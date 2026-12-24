@@ -158,7 +158,8 @@ fun RatingSlider(
     // Read in draw: the finger and the fill's spring redraw the bar without recomposing it.
     val ratedFraction = ratingFillFraction(shownRating)
     val fill = remember { RatingFill(ratedFraction) }
-    val fillSpec = YoinMotion.spatialSpring<Float>()
+    // The fill is a share of the bar: at the default threshold the last 1 % (several pixels) would drop at once.
+    val fillSpec = YoinMotion.spatialSpring(visibilityThreshold = 0.001f)
     // While a finger holds the fill, the rating it sets doesn't move it.
     val handHeld = fill.held
     SideEffect { if (!handHeld) fill.rest(ratedFraction) }

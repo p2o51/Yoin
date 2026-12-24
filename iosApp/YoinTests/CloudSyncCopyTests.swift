@@ -26,6 +26,17 @@ final class CloudSyncCopyTests: XCTestCase {
         XCTAssertEqual(String(localized: "\(3) playlists", bundle: .main), zh ? "3 个歌单" : "3 playlists")
     }
 
+    /// Every status an account's row can show, in the Chinese table whatever language the tests run in.
+    func test_should_sayAnAccountsStatusInChinese() throws {
+        let path = try XCTUnwrap(Bundle.main.path(forResource: "zh-Hans", ofType: "lproj"))
+        let zh = try XCTUnwrap(Bundle(path: path))
+        for key in ["Synced", "Not synced", "Reconnect to sync", "Same as %@", "Paused", "Changes waiting to upload",
+                    "Start syncing", "Link to %@", "Keep syncing as before", "Start fresh", "Resume syncing"] {
+            XCTAssertNotEqual(zh.localizedString(forKey: key, value: key, table: nil), key, key)
+        }
+        XCTAssertEqual(zh.localizedString(forKey: "Removed from cloud", value: nil, table: nil), "已从云端移除")
+    }
+
     func test_should_listEverythingTheSyncCarries_androidsLinesAndIOSsOwn() {
         let lines = CloudSyncView.syncedLines
         XCTAssertEqual(lines, [loc("Notes on songs"), loc("Song and album ratings, album reviews"),

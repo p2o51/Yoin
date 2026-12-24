@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -59,8 +60,6 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.symbols.LocalSymbolMotion
 import com.gpo.yoin.symbols.rememberExpandSymbolPainter
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
-import com.gpo.yoin.ui.component.YoinDropdownMenu
-import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -85,6 +84,7 @@ internal fun BlendPlaylistBlockHeader(
 ) {
     val haptics = rememberYoinHaptics()
     var menuExpanded by remember { mutableStateOf(false) }
+    val menuPick = rememberBlendMenuPick()
     val unavailable = block.unavailableReason != null
 
     Column(
@@ -163,16 +163,17 @@ internal fun BlendPlaylistBlockHeader(
                             modifier = Modifier.size(18.dp),
                         )
                     }
-                    YoinDropdownMenu(
+                    DropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                     ) {
-                        YoinDropdownMenuItem(
-                            text = stringResource(R.string.blend_block_unlink),
+                        menuPick.RunsWhenMenuIsGone()
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.blend_block_unlink)) },
                             leadingIcon = { Icon(YoinSymbols.Link, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
-                                onUnlink()
+                                menuPick.pick(onUnlink)
                             },
                         )
                         DropdownMenuItem(
@@ -191,7 +192,7 @@ internal fun BlendPlaylistBlockHeader(
                             },
                             onClick = {
                                 menuExpanded = false
-                                onRemove()
+                                menuPick.pick(onRemove)
                             },
                         )
                     }
@@ -302,6 +303,7 @@ internal fun BlendPlaylistTrackRow(
 ) {
     val haptics = rememberYoinHaptics()
     var menuExpanded by remember { mutableStateOf(false) }
+    val menuPick = rememberBlendMenuPick()
     val unavailable = item.unavailableReason != null || !item.isPlayable
 
     BlendTrackRowFrame(
@@ -335,16 +337,17 @@ internal fun BlendPlaylistTrackRow(
                         modifier = Modifier.size(18.dp),
                     )
                 }
-                YoinDropdownMenu(
+                DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                 ) {
-                    YoinDropdownMenuItem(
-                        text = stringResource(R.string.blend_block_skip_track),
+                    menuPick.RunsWhenMenuIsGone()
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.blend_block_skip_track)) },
                         leadingIcon = { Icon(YoinSymbols.VisibilityOff, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
-                            onSkip()
+                            menuPick.pick(onSkip)
                         },
                     )
                 }
@@ -456,6 +459,7 @@ internal fun BlendStandaloneTrackRow(
 ) {
     val haptics = rememberYoinHaptics()
     var menuExpanded by remember { mutableStateOf(false) }
+    val menuPick = rememberBlendMenuPick()
     val unavailable = !block.isAvailable
 
     BlendTrackRowFrame(
@@ -495,10 +499,11 @@ internal fun BlendStandaloneTrackRow(
                         modifier = Modifier.size(18.dp),
                     )
                 }
-                YoinDropdownMenu(
+                DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                 ) {
+                    menuPick.RunsWhenMenuIsGone()
                     DropdownMenuItem(
                         text = {
                             Text(
@@ -515,7 +520,7 @@ internal fun BlendStandaloneTrackRow(
                         },
                         onClick = {
                             menuExpanded = false
-                            onRemove()
+                            menuPick.pick(onRemove)
                         },
                     )
                 }

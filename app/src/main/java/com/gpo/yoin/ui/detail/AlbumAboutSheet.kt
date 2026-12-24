@@ -217,9 +217,8 @@ internal fun AlbumAboutSheetBody(
         snackbar?.let { host ->
             YoinSnackbarHost(
                 hostState = host,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (host.currentSnackbarData != null) Modifier.navigationBarsPadding() else Modifier),
+                modifier = Modifier.fillMaxWidth(),
+                notice = Modifier.navigationBarsPadding(),
             )
         }
     }

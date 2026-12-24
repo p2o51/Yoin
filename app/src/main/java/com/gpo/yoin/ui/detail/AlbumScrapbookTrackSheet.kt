@@ -285,14 +285,14 @@ internal fun ScrapTrackSheet(
                 Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
             // At the sheet's foot while it is open; the page shows the same host once it closes.
-            // It pads for the navigation bar only while a notice is up: an empty host holding the bar's height
-            // would cut the scroll off above the bar and undo the edge to edge.
+            // The notice brings the room over the navigation bar with it: an empty host holding the bar's height
+            // would cut the scroll off above the bar and undo the edge to edge, and room added beside the notice
+            // moved the sheet in one step.
             snackbar?.let { host ->
                 YoinSnackbarHost(
                     hostState = host,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (host.currentSnackbarData != null) Modifier.navigationBarsPadding() else Modifier),
+                    modifier = Modifier.fillMaxWidth(),
+                    notice = Modifier.navigationBarsPadding(),
                 )
             }
         }
@@ -376,11 +376,7 @@ private fun ScoreHeader(
             }
         }
     }
-    AnimatedVisibility(
-        visible = open,
-        enter = YoinMotion.expandVertically(YoinMotionRole.Standard) + YoinMotion.fadeIn(YoinMotionRole.Standard),
-        exit = YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard),
-    ) {
+    FoldColumn(items = listOfNotNull(Unit.takeIf { open }), itemKey = { it }, modifier = Modifier.fillMaxWidth()) { _, _ ->
         Row(
             modifier = Modifier
                 .fillMaxWidth()

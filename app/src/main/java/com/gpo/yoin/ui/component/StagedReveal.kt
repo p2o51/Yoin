@@ -49,9 +49,15 @@ class StagedReveal internal constructor(
     val payload: Float get() = beatValues[2].value
 }
 
+/** That a reveal has played, kept by something that outlives its page: coming back, the page is simply there. */
+class StagedRevealLatch {
+    var played = false
+}
+
+/** [latch]: for a page that leaves the composition between visits, where what it saves goes with it. */
 @Composable
-fun rememberStagedReveal(key: Any, ready: Boolean = true): StagedReveal {
-    var played by rememberSaveable(key) { mutableStateOf(false) }
+fun rememberStagedReveal(key: Any, ready: Boolean = true, latch: StagedRevealLatch? = null): StagedReveal {
+    var played by rememberSaveable(key) { mutableStateOf(latch?.played == true) }
     val reveal = remember(key) {
         StagedReveal(List(STAGED_BEAT_COUNT) { Animatable(if (played) 1f else 0f) })
     }
@@ -65,6 +71,7 @@ fun rememberStagedReveal(key: Any, ready: Boolean = true): StagedReveal {
                 }
             }
             played = true
+            latch?.played = true
         }
     }
     return reveal

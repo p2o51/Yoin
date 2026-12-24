@@ -20,6 +20,7 @@ import '../ui/component/media_artwork.dart';
 import '../ui/component/meta_line.dart';
 import '../ui/component/seam/seam.dart';
 import '../ui/component/spring_cross_fade.dart';
+import '../settings/ai_settings_screen.dart' show AiSpringSwap;
 import '../ui/component/user_message.dart';
 import 'album_hero_marks.dart' show SpringSizeReveal;
 import 'artist_detail_view_model.dart';
@@ -783,31 +784,40 @@ class _Discography extends ConsumerWidget {
           ),
         ],
         const SizedBox(height: 8),
-        if (releases.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Text(strings.artistNoReleases, style: theme.textTheme.bodyMedium),
-          ),
-        for (final (i, a) in first.indexed) row(i, a),
-        if (rest.isNotEmpty) ...[
-          _VerticalSpringReveal(
-            visible: content.showAll,
-            child: Column(children: [for (final (j, a) in rest.indexed) row(first.length + j, a)]),
-          ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: 48),
-              child: DetailColorsBuilder(
-                builder: (context, page) => TextButton(
-                  style: TextButton.styleFrom(foregroundColor: page.accent),
-                  onPressed: notifier.toggleShowAll,
-                  child: Text(content.showAll ? strings.artistShowFewer : strings.artistShowAll(releases.length)),
+        // Another filter: the rows cross-fade while the list's height springs to theirs.
+        AiSpringSwap(
+          childKey: content.filter,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (releases.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Text(strings.artistNoReleases, style: theme.textTheme.bodyMedium),
                 ),
-              ),
-            ),
+              for (final (i, a) in first.indexed) row(i, a),
+              if (rest.isNotEmpty) ...[
+                _VerticalSpringReveal(
+                  visible: content.showAll,
+                  child: Column(children: [for (final (j, a) in rest.indexed) row(first.length + j, a)]),
+                ),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 48),
+                    child: DetailColorsBuilder(
+                      builder: (context, page) => TextButton(
+                        style: TextButton.styleFrom(foregroundColor: page.accent),
+                        onPressed: notifier.toggleShowAll,
+                        child: Text(content.showAll ? strings.artistShowFewer : strings.artistShowAll(releases.length)),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
-        ],
+        ),
       ],
     );
   }

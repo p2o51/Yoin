@@ -141,6 +141,7 @@ import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.nowplaying.repeatOffSlash
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
@@ -397,6 +398,7 @@ private fun BarTransport(
                     },
                 ),
                 lit = !playMode.repeatOff,
+                struck = playMode.repeatOff,
                 tag = DesktopBarTags.REPEAT,
                 shortcut = RepeatShortcut,
                 onClick = {
@@ -541,8 +543,9 @@ private fun BarPlainKey(
 
 /**
  * Shuffle or repeat (YOI-153): a bare 32dp symbol, `onSurfaceVariant` at rest, `primary` with a
- * 4dp dot under it while [lit] (the Mac app's keys). Shuffle is a switch; repeat, three states, is
- * a button that reads its [state] (its tip shows the state).
+ * 4dp dot under it while [lit] (the Mac app's keys), struck through while [struck] (repeat off, as
+ * on the phone). Shuffle is a switch; repeat, three states, is a button that reads its [state] (its
+ * tip shows the state).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -555,6 +558,7 @@ private fun BarModeKey(
     onClick: () -> Unit,
     role: Role = Role.Button,
     state: String? = null,
+    struck: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val tint by animateColorAsState(
@@ -566,6 +570,11 @@ private fun BarModeKey(
         targetValue = if (lit) 1f else 0f,
         animationSpec = YoinMotion.defaultEffectsSpec(),
         label = "desktopModeDot",
+    )
+    val slash by animateFloatAsState(
+        targetValue = if (struck) 1f else 0f,
+        animationSpec = YoinMotion.defaultEffectsSpec(),
+        label = "desktopRepeatOff",
     )
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
@@ -592,7 +601,12 @@ private fun BarModeKey(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painter = icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            Icon(
+                painter = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(20.dp).repeatOffSlash(slash, tint),
+            )
             if (dot > 0f) {
                 Box(
                     modifier = Modifier
@@ -1473,6 +1487,9 @@ private const val BarTitleSwapMs = 160
 /** The most of the line's leading edge that fades while it cuts its words. */
 private val BarTitleCutFade = 16.dp
 
+/** How much wider than the cut the fade is: only a little wider, it reads as a slice through the letter. */
+private const val BarTitleCutSoftness = 5f
+
 /** Clear to full along one pixel, eased at both ends; drawn stretched to the edge's width. */
 private val BarTitleCutBrush = Brush.horizontalGradient(
     colors = listOf(0f, 0.104f, 0.352f, 0.648f, 0.896f, 1f).map { Color.Black.copy(alpha = it) },
@@ -1512,14 +1529,15 @@ private class BarTitleCut {
 }
 
 /**
- * How much of a line [width] wide fades at its leading edge, between texts [narrow] and [wide]: twice what is cut
- * off the wide one, so it is gone as the last letter is out, but never into the narrow one, which is whole.
+ * How much of a line [width] wide fades at its leading edge, between texts [narrow] and [wide]:
+ * [BarTitleCutSoftness] times what is cut off the wide one, so the last letter still comes up softly and the edge is
+ * gone once it is out, but never into the narrow one, which is whole.
  */
 internal fun barTitleCutFade(width: Float, narrow: Int, wide: Int, most: Float): Float = when {
     wide == narrow -> 0f
     // Narrower than both (the change was interrupted): both are cut.
-    width < narrow -> 2f * (narrow - width)
-    else -> min(width - narrow, 2f * (wide - width))
+    width < narrow -> BarTitleCutSoftness * (narrow - width)
+    else -> min(width - narrow, BarTitleCutSoftness * (wide - width))
 }.coerceIn(0f, most)
 
 /**
@@ -1581,6 +1599,8 @@ private fun BarCoverKey(coverUrl: String?, panelOpen: Boolean, enabled: Boolean,
                 fallbackIcon = YoinSymbols.MusicNote,
                 tonalElevation = 0.dp,
                 requestSizePx = 168,
+                // The same change of song looks the same back and forth, whether the cover is still in memory or not.
+                fadeCached = true,
             )
             Box(
                 modifier = Modifier.size(22.dp, DesktopShellMetrics.BarCoverSize),

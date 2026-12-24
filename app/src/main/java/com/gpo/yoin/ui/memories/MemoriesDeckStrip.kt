@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import com.gpo.yoin.ui.experience.withSteadyFrames
+import com.gpo.yoin.ui.memories.showcase.MemoriesDeckWash
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -36,6 +37,9 @@ internal class MemoriesDeckStrip(first: MemoriesUiState.Content) {
     /** A deck's own pager, once it is composed. */
     class Pages {
         private var pager by mutableStateOf<PagerState?>(null)
+
+        /** The deck's wash, drawn under every pane's cards. */
+        val wash = MemoriesDeckWash()
         private var start = 0f
 
         fun attach(pager: PagerState) {
@@ -103,15 +107,19 @@ internal class MemoriesDeckStrip(first: MemoriesUiState.Content) {
 
     /**
      * Slides the pane in [slot] into place, then lets go of the others. On steady frames: the arriving deck's
-     * first ones, composing and laying out a whole page, come late and would swallow half of the slide.
+     * first ones, composing and laying out a whole page, come late and would swallow half of the slide. A frame's
+     * worth at most, or the card, held since the pull, leaps off.
      */
     suspend fun settle(slot: Float, spec: AnimationSpec<Float>) {
-        withSteadyFrames { position.animateTo(slot * UnitsPerPage, spec) }
+        withSteadyFrames(MaxStepNanos) { position.animateTo(slot * UnitsPerPage, spec) }
         // A deck dealt in this slide's last frame leads already, its own slide yet to start: that one tidies up.
         if (lead.slot == slot) _panes.removeAll { it.slot != slot }
     }
 
-    private companion object {
-        const val UnitsPerPage = 100f
+    companion object {
+        private const val UnitsPerPage = 100f
+
+        /** One frame at 60 Hz: the most a late frame of a turn moves things on. */
+        const val MaxStepNanos = 1_000_000_000L / 60
     }
 }

@@ -10,8 +10,12 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -26,8 +30,6 @@ import com.gpo.yoin.ui.notes.editor.windowTapSource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -92,27 +94,61 @@ fun YoinModalBottomSheet(
     val sheetTaps = remember { WindowTaps() }
     ProvideSheetBack(back) {
       CompositionLocalProvider(LocalWindowTaps provides sheetTaps, LocalSheetPresence provides null) {
-        ModalBottomSheet(
-            onDismissRequest = onDismissRequest,
-            modifier = modifier,
-            sheetState = sheetState,
-            sheetMaxWidth = sheetMaxWidth,
-            sheetGesturesEnabled = !leaving,
-            containerColor = containerColor,
-            contentWindowInsets = { heldFrom(leaving, contentWindowInsets()) },
-            properties = properties,
-            dragHandle = dragHandle,
-        ) {
-            SheetWindowBackInput(back)
-            // Down with the sheet, not after it.
-            val keyboard = LocalSoftwareKeyboardController.current
-            val typing = leaving && !keyboardStays && WindowInsets.isImeVisible
-            LaunchedEffect(typing) { if (typing) keyboard?.hide() }
-            CompositionLocalProvider(LocalSheetIme provides heldFrom(leaving, WindowInsets.ime)) {
-                Column(modifier = Modifier.fillMaxWidth().windowTapSource(sheetTaps).ignoreTouches(leaving), content = content)
+          StandardSheetMotion { withAppMotion ->
+            ModalBottomSheet(
+                onDismissRequest = onDismissRequest,
+                modifier = modifier,
+                sheetState = sheetState,
+                sheetMaxWidth = sheetMaxWidth,
+                sheetGesturesEnabled = !leaving,
+                containerColor = containerColor,
+                contentWindowInsets = { heldFrom(leaving, contentWindowInsets()) },
+                properties = properties,
+                dragHandle = dragHandle,
+            ) {
+                SheetWindowBackInput(back)
+                // Down with the sheet, not after it.
+                val keyboard = LocalSoftwareKeyboardController.current
+                val typing = leaving && !keyboardStays && WindowInsets.isImeVisible
+                LaunchedEffect(typing) { if (typing) keyboard?.hide() }
+                CompositionLocalProvider(LocalSheetIme provides heldFrom(leaving, WindowInsets.ime)) {
+                    withAppMotion {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowTapSource(sheetTaps)
+                                // A row tapped twice would run twice.
+                                .then(if (leaving) Modifier.takesNoTaps() else Modifier),
+                            content = content,
+                        )
+                    }
+                }
+            }
+          }
+      }
+    }
+}
+
+/**
+ * M3 takes the sheet's rise from the theme's motion scheme, and the app's expressive one runs past the resting place
+ * and sinks back. Sheets are Standard: no bounce. What is on the sheet goes in the lambda [sheet] is handed, and
+ * keeps the app's own scheme.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun StandardSheetMotion(sheet: @Composable (withAppMotion: @Composable (@Composable () -> Unit) -> Unit) -> Unit) {
+    val appMotion = MaterialTheme.motionScheme
+    // MaterialTheme sets the text style too; the sheet and its content keep the one they were called with.
+    val textStyle = LocalTextStyle.current
+    MaterialTheme(motionScheme = remember { MotionScheme.standard() }) {
+        CompositionLocalProvider(LocalTextStyle provides textStyle) {
+            sheet { content ->
+                val inSheet = LocalTextStyle.current
+                MaterialTheme(motionScheme = appMotion) {
+                    CompositionLocalProvider(LocalTextStyle provides inSheet, content = content)
+                }
             }
         }
-      }
     }
 }
 
@@ -143,17 +179,6 @@ private fun heldFrom(leaving: Boolean, insets: WindowInsets): WindowInsets {
                 right = insets.getRight(density, direction),
                 bottom = insets.getBottom(density),
             )
-        }
-    }
-}
-
-/** While [ignored], nothing under the finger hears it: a row tapped twice would run twice. */
-internal fun Modifier.ignoreTouches(ignored: Boolean): Modifier = if (!ignored) {
-    this
-} else {
-    pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
         }
     }
 }

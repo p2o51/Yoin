@@ -107,6 +107,16 @@ class MotionRendersFilmShare {
         thenAtFrame = 7,
     ) { format = LyricsShareFormat.Story }
 
+    // The layout whose Story takes a search; turned back before it has landed.
+    @Test fun timelineStoryTwice() = song(
+        "timeline-story-twice",
+        { layout = ShareLayout.NoteTimeline },
+        then = { format = LyricsShareFormat.Card },
+        thenAtFrame = 20,
+    ) { format = LyricsShareFormat.Story }
+
+    @Test fun layoutTimelineToBig() = song("layout-timeline-big", { layout = ShareLayout.NoteTimeline }) { layout = ShareLayout.NoteBig }
+
     // Tones.
     @Test fun toneCard() = song("tone-card") { tone = ShareTone.Deep }
 
@@ -262,7 +272,12 @@ class MotionRendersFilmShare {
         settleFirst: Boolean = true,
         change: () -> Unit,
     ) {
-        if (settleFirst) rule.waitForIdle()
+        if (settleFirst) {
+            rule.waitForIdle()
+            // The sheet looks for its Story sizes once it stands.
+            rule.mainClock.advanceTimeBy(2_000L)
+            rule.waitForIdle()
+        }
         rule.mainClock.autoAdvance = false
         var index = 0
         fun shot() {

@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.blend
 
 import android.content.Context
+import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.data.blend.BlendAddResult
@@ -302,6 +303,44 @@ class BlendPickerAndHelpersTest {
         assertTrue(afterDelete.blends.isEmpty())
 
         collector.cancel()
+    }
+
+    @Test
+    fun should_stillDeleteABlend_when_thePageGoesWhileItsDialogFades() = runTest(mainDispatcher) {
+        val profiles = object : BlendProfiles {
+            override val profiles: Flow<List<Profile>> = MutableStateFlow(listOf(appleProfile))
+            override suspend fun activeProfile(): Profile = appleProfile
+            override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? = null
+        }
+        val repo = BlendRepository(dao = db.blendDao(), profiles = profiles, clock = { 5_000L })
+        val id = repo.createBlend("Road Trip").id
+        val vm = BlendListViewModel(blendRepository = repo, coverResolver = BlendCoverResolver.DirectOnly)
+        val store = ViewModelStore().apply { put("blends", vm) }
+        vm.deleteBlend(id, "Road Trip")
+        store.clear()
+        advanceUntilIdle()
+        assertTrue(repo.observeBlends().first { it.isEmpty() }.isEmpty())
+    }
+
+    @Test
+    fun should_beLoadingAtOnce_when_theTabIsSwitched() = runTest(mainDispatcher) {
+        val controllerScope = CoroutineScope(SupervisorJob() + mainDispatcher)
+        val controller = BlendPickerController(
+            scope = controllerScope,
+            profilesFlow = MutableStateFlow(listOf(navidromeProfile)),
+            activeProfileId = { navidromeProfile.id },
+            withSourceFor = { _, _ -> true },
+            onAddTrack = { _, _ -> error("not used") },
+            onAddPlaylist = { _, _ -> error("not used") },
+            searchDebounceMs = 0L,
+        )
+        advanceUntilIdle()
+        assertFalse(controller.state.value.isLoading)
+        controller.selectTab(BlendPickerTab.SONGS)
+        assertTrue(controller.state.value.isLoading)
+        advanceUntilIdle()
+        assertFalse(controller.state.value.isLoading)
+        controllerScope.cancel()
     }
 
     @Test

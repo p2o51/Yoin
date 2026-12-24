@@ -68,6 +68,8 @@ class InboxStrings {
   String get sheetBarcodeFound => zh ? '由条形码匹配' : 'Matched by barcode'; // inbox_sheet_barcode_found
   String get sheetAdded => zh ? '已在收件箱' : 'In your Inbox'; // inbox_sheet_added
   String get sheetBarcodeNone => zh ? '未找到此条形码对应的专辑' : 'No album found for this barcode'; // inbox_sheet_barcode_none
+  String get sheetBarcodeOffline => zh ? '无法连接，请重试。' : "Couldn't connect. Try again."; // inbox_file_offline
+  String get sheetBarcodeRetry => zh ? '重试' : 'Retry'; // inbox_identify_retry
   String get sheetScanAgain => zh ? '重新扫描' : 'Scan again'; // inbox_sheet_scan_again
   String get sheetNoAccount => zh ? '先连接一个音乐账号再搜索' : 'Connect an account to search';
   String get sheetNoResults => zh ? '没有找到' : 'Nothing found';

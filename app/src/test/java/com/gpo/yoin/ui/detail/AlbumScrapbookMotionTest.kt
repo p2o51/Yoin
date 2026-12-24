@@ -12,7 +12,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -24,7 +27,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -56,6 +62,7 @@ class AlbumScrapbookMotionTest {
     val rule = createComposeRule()
 
     private var firstTitle by mutableStateOf("Song 1")
+    private var secondTitle by mutableStateOf("Song 2")
     private val edits = mutableListOf<ScrapEdit>()
     private val content get() = AlbumDetailUiState.Content(
         albumId = "subsonic:al-1",
@@ -67,7 +74,14 @@ class AlbumScrapbookMotionTest {
         year = 2020,
         songCount = 4,
         totalDuration = null,
-        songs = (1..4).map { n -> AlbumSong("subsonic:t$n", if (n == 1) firstTitle else "Song $n", "Artist", n, 200, isStarred = false) },
+        songs = (1..4).map { n ->
+            val title = when (n) {
+                1 -> firstTitle
+                2 -> secondTitle
+                else -> "Song $n"
+            }
+            AlbumSong("subsonic:t$n", title, "Artist", n, 200, isStarred = false)
+        },
     )
     private var data by mutableStateOf(notes(1, 2, 3))
     private var width by mutableStateOf(400.dp)
@@ -82,6 +96,7 @@ class AlbumScrapbookMotionTest {
     private var card by mutableStateOf<ScrapPiece?>(null)
 
     private var open by mutableStateOf(true)
+    private var direction by mutableStateOf(LayoutDirection.Ltr)
     private var settled by mutableStateOf(true)
     private val owner = object : LifecycleOwner {
         override val lifecycle = LifecycleRegistry(this)
@@ -89,7 +104,7 @@ class AlbumScrapbookMotionTest {
 
     private fun show() = rule.setContent {
         owner.lifecycle.currentState = Lifecycle.State.RESUMED
-        if (open) CompositionLocalProvider(LocalLifecycleOwner provides owner) { Page() }
+        if (open) CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalLayoutDirection provides direction) { Page() }
     }
 
     @Composable
@@ -196,7 +211,7 @@ class AlbumScrapbookMotionTest {
         val from = ticket(1).top.value
         card = null
         val tops = frames(4) { ticket(1).top.value }
-        rule.onNodeWithTag(AlbumAboutCardTag).assertExists("still there while it folds")
+        rule.onNodeWithTag(AlbumAboutCardTag, useUnmergedTree = true).assertExists("still there while it folds")
         assertTrue("what is below follows: $from $tops", tops.last() < from)
         // Asked for again half-way, it opens from where it is, on the same card.
         card = ScrapPiece.AlbumAbout(text = null, pending = true, tilt = 0f)
@@ -337,16 +352,15 @@ class AlbumScrapbookMotionTest {
         fun at(column: Int, row: Int) = Rect(Offset(column * 190f, row * 84f), Size(176f, 56f))
         val still = at(1, 1) to at(1, 1)
         val up = at(0, 1) to at(1, 0)
-        assertEquals("nobody in its way", 0.5f to 0.5f, fadeWindow(up, emptyList(), listOf(still), rtl = false))
+        assertEquals("nobody in its way", 0.5f to 0.5f, fadeWindow(up, emptyList(), listOf(still)))
         val comes = at(1, 1) to at(0, 1)
         val leaves = at(1, 0) to at(0, 0)
-        assertEquals("gone at once, back under the one that leaves", 0.8f to 0.5f, fadeWindow(up, listOf(leaves), listOf(comes), rtl = false))
-        val (_, back) = fadeWindow(up, emptyList(), listOf(leaves), rtl = false)
+        assertEquals("gone at once, back under the one that leaves", 0.8f to 0.5f, fadeWindow(up, listOf(leaves), listOf(comes)))
+        val (_, back) = fadeWindow(up, emptyList(), listOf(leaves))
         assertEquals("not under it on another sheet", 0.1f, back, 0.03f)
         val down = at(1, 0) to at(0, 1)
         val across = at(0, 1) to at(1, 1)
-        assertEquals("nor while it lies on the score", 0.1f, fadeWindow(down, listOf(across), emptyList(), rtl = false).second, 0.03f)
-        assertEquals("which is at the other end from right to left", 0.5f, fadeWindow(down, listOf(across), emptyList(), rtl = true).second)
+        assertEquals("nor while it lies on the score", 0.1f, fadeWindow(down, listOf(across), emptyList()).second, 0.03f)
     }
 
     @Test
@@ -428,5 +442,101 @@ class AlbumScrapbookMotionTest {
         rule.onNodeWithTag(AlbumAboutSheetShareTag).performClick()
         val tops = frames(6) { rule.onNodeWithText("Regenerate").getUnclippedBoundsInRoot().top.value }
         assertTrue("on its way down: $rest $tops", tops.last() > rest)
+    }
+
+    @Test
+    fun a_ticket_that_gets_a_wider_place_is_set_once() {
+        firstTitle = "Undertow at the end of the long pier"
+        data = notes(2).copy(ratings = scores(1, 3))
+        show()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        fun height() = rule.onNode(hasContentDescription("Track 1, $firstTitle", substring = true)).fetchSemanticsNode().size.height
+        val from = height()
+        data = notes(1, 2).copy(ratings = scores(1, 3))
+        val heights = listOf(from) + frames(70) { height() }
+        val way = heights.zipWithNext { a, b -> b - a }.filter { it != 0 }
+        assertTrue("the two are not as tall: $heights", way.isNotEmpty())
+        assertTrue("one way: $heights", way.all { it > 0 } || way.all { it < 0 })
+    }
+
+    @Test
+    fun the_last_letters_of_a_wrapped_title_are_whole_when_its_ticket_stands() {
+        // Here the title's first line is as long as its room.
+        width = 393.dp
+        secondTitle = "Undertow at the long pier"
+        data = notes(1).copy(ratings = scores(2, 3, 4))
+        show()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        data = notes(1, 2).copy(ratings = scores(2, 3, 4))
+        val seen = frames(70) { rule.onRoot().captureToImage().toPixelMap() to ticket(2, secondTitle) }
+        val rest = seen.last().second
+        // How much is written at the end of its first line, once the ticket is within half a pixel of its place.
+        val there = seen.dropWhile { (_, at) -> abs(at.left.value - rest.left.value) + abs(at.top.value - rest.top.value) > 0.5f }
+        assertTrue("it is seen coming to rest: ${there.size}", there.size in 5..69)
+        val written = there.map { (page, _) ->
+            val greys = (rest.top.value.toInt() + 14..rest.top.value.toInt() + 34).flatMap { y ->
+                (rest.right.value.toInt() - 68..rest.right.value.toInt() - 46).map { x -> page[x, y].luminance() }
+            }
+            greys.max().let { paper -> greys.sumOf { (paper - it).toDouble() } }
+        }
+        val steps = written.zipWithNext { a, b -> abs(b - a) / written.last() }
+        assertTrue("no letter comes up at once: $steps", steps.max() < 0.1)
+    }
+
+    @Test
+    fun from_right_to_left_a_ticket_fades_from_one_place_to_the_other() {
+        direction = LayoutDirection.Rtl
+        data = notes(1).copy(ratings = scores(2, 3))
+        show()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        data = notes(1, 2).copy(ratings = scores(2, 3))
+        val from = ticket(2).left.value
+        val lefts = frames(90) {
+            rule.onAllNodes(hasContentDescription("Track 2, Song 2", substring = true)).fetchSemanticsNodes().map { it.boundsInRoot.left }
+        }.flatten()
+        assertTrue("it has another place: $from $lefts", abs(from - lefts.last()) > 20f)
+        assertTrue("never on the way between: $from $lefts", lefts.all { abs(it - from) < 4f || abs(it - lefts.last()) < 4f })
+    }
+
+    @Test
+    fun a_score_taken_back_by_undo_is_back_on_the_open_sheet() {
+        data = notes(2).copy(ratings = scores(1))
+        show()
+        rule.onNode(hasContentDescription("Track 1, Song 1", substring = true)).performSemanticsAction(SemanticsActions.OnLongClick)
+        rule.waitForIdle()
+        val pill = hasContentDescription("Score 7", substring = true)
+        rule.onNode(pill).assertExists()
+        data = notes(2)
+        rule.waitForIdle()
+        rule.onNode(pill).assertDoesNotExist()
+        data = notes(2).copy(ratings = scores(1))
+        rule.waitForIdle()
+        rule.onNode(pill).assertExists("the score is back")
+    }
+
+    @Test
+    fun a_deleted_sticky_never_shows_its_old_words_again() {
+        data = data.copy(albumNotes = listOf(AlbumScrapbookAlbumNote("an-1", "Side B first", 1L)))
+        show()
+        val sticky = hasContentDescription("Album note: Side B first")
+        rule.onNode(sticky).performClick()
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).performTextReplacement("")
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Save").performClick()
+        repeat(4) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.onNode(sticky).assertDoesNotExist()
+        }
+        data = data.copy(albumNotes = emptyList())
+        repeat(60) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.onNode(sticky).assertDoesNotExist()
+        }
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
     }
 }

@@ -61,8 +61,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -97,6 +99,7 @@ import androidx.compose.ui.util.lerp
 import androidx.media3.common.Player
 import com.gpo.yoin.R
 import com.gpo.yoin.player.PlayMode
+import com.gpo.yoin.shared.tokens.YoinTokens
 import com.gpo.yoin.symbols.SymbolPlayMode
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.symbols.rememberPlayModeSymbolPainter
@@ -150,7 +153,7 @@ internal fun PlaybackControls(
     prevToTopRow: Float = 0f,
     // Focus at ease, 0..1: both rows and the progress bar fade together, in
     // place (layout v4); nothing around them moves.
-    atEase: Float = 0f,
+    atEase: () -> Float = { 0f },
     // The two-column forms (DualPane, landscape, tabletop): the times on the
     // wave's two sides. The single column: under it.
     labelsBesideWave: Boolean = false,
@@ -158,7 +161,6 @@ internal fun PlaybackControls(
     // ABOVE the row of keys, right under the title.
     progressFirst: Boolean = false,
 ) {
-    val away = atEase.coerceIn(0f, 1f)
     ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
         val haptics = rememberYoinHaptics()
         // Publish the PLAY/PAUSE press to the reactive background so it can gather
@@ -231,7 +233,7 @@ internal fun PlaybackControls(
         val previousInk = rememberFocusKeyColors(KeyColors(scheme.secondary, scheme.onSecondary)) { it.middle }
         val trackInk = rememberFocusTextColor(scheme.surfaceContainerHighest, dim = false)
         val bubbleInk = rememberFocusKeyColors(KeyColors(scheme.secondaryContainer, scheme.onSecondaryContainer)) { it.middle }
-        BoxWithConstraints(modifier = modifier.fillMaxWidth().graphicsLayer { alpha = focusKeysAlpha(away) }) {
+        BoxWithConstraints(modifier = modifier.fillMaxWidth().graphicsLayer { alpha = focusKeysAlpha(atEase().coerceIn(0f, 1f)) }) {
             val fit = rememberPlaybackControlsFit(
                 maxWidth = maxWidth,
                 controlSize = controlSize,
@@ -453,6 +455,10 @@ internal fun PlaybackControls(
 
                 }
                 val inkHost = LocalFocusInkHost.current
+                // Both times are one row over the room: they keep one colour.
+                val timesSpot = rememberInkSpot()
+                val timesInk = rememberRestingInk(timesSpot, MaterialTheme.colorScheme.onSurfaceVariant)
+                val restingInk = LocalRestingInk.current
                 val progressRow: @Composable () -> Unit = {
                     Box(
                         modifier = Modifier
@@ -471,6 +477,7 @@ internal fun PlaybackControls(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .then(if (labelsInline) Modifier.inkSpot(timesSpot, restingInk) else Modifier)
                                     // Short focus: the row shrinks to the progress bar's own height.
                                     .height(lerp(controlSize, ShortFocusProgressRowHeight, prevToTopRow)),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -483,6 +490,7 @@ internal fun PlaybackControls(
                                 if (labelsInline) {
                                     PlaybackTimeLabel(
                                         text = formatTrackDurationMs(positionMs),
+                                        ink = timesInk,
                                         modifier = Modifier
                                             // minWidth (not fixed width): fontScale>1 grows
                                             // instead of clipping; tabular figures keep the
@@ -527,6 +535,7 @@ internal fun PlaybackControls(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     PlaybackTimeLabel(
                                         text = "-${formatTrackDurationMs((durationMs - positionMs).coerceAtLeast(0L))}",
+                                        ink = timesInk,
                                         modifier = Modifier
                                             .defaultMinSize(minWidth = 52.dp)
                                             .offset(y = 6.dp),
@@ -538,12 +547,14 @@ internal fun PlaybackControls(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .inkSpot(timesSpot, restingInk)
                                         .padding(start = (controlSize + 8.dp) * (1f - prevToTopRow)),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    PlaybackTimeLabel(text = formatTrackDurationMs(positionMs))
+                                    PlaybackTimeLabel(text = formatTrackDurationMs(positionMs), ink = timesInk)
                                     PlaybackTimeLabel(
                                         text = "-${formatTrackDurationMs((durationMs - positionMs).coerceAtLeast(0L))}",
+                                        ink = timesInk,
                                         textAlign = androidx.compose.ui.text.style.TextAlign.End,
                                     )
                                 }
@@ -588,13 +599,14 @@ internal fun PlaybackControls(
 @Composable
 private fun PlaybackTimeLabel(
     text: String,
+    ink: Color,
     modifier: Modifier = Modifier,
     textAlign: androidx.compose.ui.text.style.TextAlign = androidx.compose.ui.text.style.TextAlign.Start,
 ) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge.withTabularFigures(),
-        color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true),
+        color = rememberFocusTextColor(ink, dim = true),
         textAlign = textAlign,
         maxLines = 1,
         softWrap = false,
@@ -815,7 +827,7 @@ internal fun PlayModeButton(
                 .offset { IntOffset(with(density) { (leftCentre - glyph / 2).roundToPx() }, 0) }
                 .size(glyph)
                 // Merged, the one symbol carries repeat off; split, the repeat segment's does.
-                .repeatOffSlash(slash * (1f - f), leftColors.second, leftColors.first),
+                .repeatOffSlash(slash * (1f - f), leftColors.second),
         )
         if (f > PlayModeSplitShownFrom || split) {
             Icon(
@@ -826,7 +838,7 @@ internal fun PlayModeButton(
                     .align(Alignment.CenterStart)
                     .offset { IntOffset(with(density) { (rightCentre - glyph / 2).roundToPx() }, 0) }
                     .size(glyph)
-                    .repeatOffSlash(slash * f, rightColors.second, rightColors.first),
+                    .repeatOffSlash(slash * f, rightColors.second),
             )
         }
     }
@@ -834,17 +846,25 @@ internal fun PlayModeButton(
 
 /**
  * A diagonal stroke across a play-mode symbol for repeat off, [progress] of it drawn from the
- * top-left, with a [gap] coloured halo so it reads over the strands it crosses.
+ * top-left. It cuts a gap in the symbol, not in what is behind, so it reads over the strands it
+ * crosses on any container ([YoinTokens.RepeatOffSlash]).
  */
-internal fun Modifier.repeatOffSlash(progress: Float, color: Color, gap: Color): Modifier = drawWithContent {
-    drawContent()
-    if (progress <= 0f) return@drawWithContent
-    val inset = size.minDimension * 0.08f
+internal fun Modifier.repeatOffSlash(progress: Float, color: Color): Modifier = drawWithContent {
+    if (progress <= 0f) {
+        drawContent()
+        return@drawWithContent
+    }
+    val side = size.minDimension
+    val inset = side * YoinTokens.RepeatOffSlash.INSET.toFloat()
     val start = Offset(inset, inset)
     val end = Offset(size.width - inset, size.height - inset)
     val tip = start + (end - start) * progress.coerceAtMost(1f)
-    val stroke = size.minDimension * 0.09f
-    drawLine(gap, start, tip, strokeWidth = stroke * 2.2f, cap = StrokeCap.Round)
+    val stroke = side * YoinTokens.RepeatOffSlash.STROKE.toFloat()
+    val halo = stroke * YoinTokens.RepeatOffSlash.HALO.toFloat()
+    drawContext.canvas.saveLayer(size.toRect().inflate(halo), Paint())
+    drawContent()
+    drawLine(Color.Black, start, tip, strokeWidth = halo, cap = StrokeCap.Round, blendMode = BlendMode.Clear)
+    drawContext.canvas.restore()
     drawLine(color, start, tip, strokeWidth = stroke, cap = StrokeCap.Round)
 }
 

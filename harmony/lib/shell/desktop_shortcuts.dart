@@ -15,6 +15,7 @@
 /// | Space | play / pause |
 /// | Ctrl+→ / Ctrl+← | next / previous |
 /// | Ctrl+Alt+S | shuffle on / off |
+/// | Ctrl+R | repeat all → one → off |
 /// | Ctrl+D | heart / unheart the playing song (a service that keeps favorites) |
 /// | Ctrl+Shift+P | open / close Now Playing (over the shell, Memories and Home edit mode close first) |
 /// | Ctrl+L | Now Playing panel ⇄ full window (opens it first) |
@@ -22,7 +23,8 @@
 /// | Ctrl+K | Library search (the desktop shell: its title row's search field) |
 /// | Ctrl+, | Settings |
 /// | Ctrl+1 / Ctrl+2 | Home / Library (back to the shell; Memories closes) |
-/// | Ctrl+3 | All Memories (not while Home is being edited) |
+/// | Ctrl+3 | Memories (not while Home is being edited) |
+/// | Ctrl+4 | All Memories |
 /// | Ctrl+[ | back, when something is open to close (never leaves the app) |
 /// | Esc | back (the system back's path: the Navigator's maybePop); in a text field it leaves the field first (the Library search closes) |
 /// | ← / → | seek −5 s / +5 s while Now Playing is open |
@@ -30,8 +32,12 @@
 ///
 /// In the desktop shell (docs/design.md「桌面外壳」, Android's desktop chords) Now Playing is the right
 /// panel and Focus is full-window: Ctrl+Shift+P opens / closes the panel, Ctrl+L (and Ctrl+F) toggles
-/// Focus, Ctrl+N writes a note at this second (the panel's Note page), Ctrl+B opens the Library panel or
-/// folds it to its rail (Ctrl+2: the full-screen Library, Ctrl+1: Home), ← / → seek while the panel or Focus is up, and Esc leaves Focus, then closes the panel.
+/// Focus, Ctrl+T shows, looks up or hides the lyrics' translation, Ctrl+C copies the picked lines while lyrics are
+/// being picked, Ctrl+Alt+U shows / hides the queue, Ctrl+↑ / Ctrl+↓ turn Yoin's volume up / down (held, they keep
+/// going) and Ctrl+Shift+↓ mutes it, Ctrl+N writes a note at this second (the panel's Note page), Ctrl+B opens the Library panel or
+/// folds it to its rail (Ctrl+2: the full-screen Library, Ctrl+1: Home), ← / → seek while the panel or Focus is up, and Esc
+/// closes the lyrics search, the editor or the share sheet, then leaves select mode, then Focus, then closes the
+/// panel.
 library;
 
 import 'package:flutter/material.dart';
@@ -40,14 +46,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart' show activeSourceProvider;
 import '../data/source/music_source.dart' show Capability;
+import '../desktop/desktop_player_bar.dart' show desktopVolumeProvider;
 import '../desktop/desktop_search.dart' show DesktopSearch;
 import '../desktop/desktop_shell_host.dart' show DesktopShellControls;
+import '../desktop/desktop_shortcut_tokens.dart';
 import '../home/home_edit.dart';
 import '../library/library_search.dart' show librarySearchProvider;
 import '../library/library_search_view.dart' show librarySearchRouteName;
+import '../memories/ledger/memory_ledger_screen.dart' show MemoryLedgerScreen;
 import '../memories/memories_reveal_scope.dart';
+import '../nowplaying/lyrics_sheets.dart' show LyricsSearchRoute;
 import '../nowplaying/overlay_controller.dart';
 import '../nowplaying/player_snapshot.dart';
+import '../playback/play_mode.dart';
 import '../playback/playback_controller.dart';
 import '../playback/playhead.dart';
 import '../settings/settings_screen.dart';
@@ -72,6 +83,27 @@ class PreviousTrackIntent extends Intent {
 
 class ToggleShuffleIntent extends Intent {
   const ToggleShuffleIntent();
+}
+
+/// Ctrl+R: the bar's repeat key (all → one → off).
+class StepRepeatIntent extends Intent {
+  const StepRepeatIntent();
+}
+
+/// Ctrl+Alt+U: the desktop shell's Queue key.
+class ToggleQueueIntent extends Intent {
+  const ToggleQueueIntent();
+}
+
+/// Ctrl+↑ / Ctrl+↓: the desktop shell's volume, by [delta] of the whole.
+class StepVolumeIntent extends Intent {
+  const StepVolumeIntent(this.delta);
+  final double delta;
+}
+
+/// Ctrl+Shift+↓: the desktop shell's speaker key.
+class ToggleMuteIntent extends Intent {
+  const ToggleMuteIntent();
 }
 
 class ToggleFavoriteIntent extends Intent {
@@ -107,8 +139,8 @@ class GoBackIntent extends Intent {
   const GoBackIntent();
 }
 
-/// Ctrl+1 / Ctrl+2 / Ctrl+3: the bar's destinations and All Memories (iOS's Go menu).
-enum GoDestination { home, library, allMemories }
+/// Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4: the bar's destinations, Memories over Home and the All Memories page.
+enum GoDestination { home, library, memories, allMemories }
 
 class GoToIntent extends Intent {
   const GoToIntent(this.destination);
@@ -118,6 +150,16 @@ class GoToIntent extends Intent {
 /// Ctrl+N: the desktop shell's Note key (write a note at this second).
 class WriteNoteIntent extends Intent {
   const WriteNoteIntent();
+}
+
+/// Ctrl+T: the desktop shell's Translate key.
+class TranslateLyricsIntent extends Intent {
+  const TranslateLyricsIntent();
+}
+
+/// Ctrl+C: copies the lyric lines picked in the desktop shell's select mode.
+class CopyLyricsIntent extends Intent {
+  const CopyLyricsIntent();
 }
 
 /// Ctrl+B: the desktop shell's Library panel, the rail of covers ⇄ the open panel.
@@ -136,6 +178,11 @@ const Map<ShortcutActivator, Intent> yoinShortcuts = {
   SingleActivator(LogicalKeyboardKey.arrowRight, control: true, includeRepeats: false): NextTrackIntent(),
   SingleActivator(LogicalKeyboardKey.arrowLeft, control: true, includeRepeats: false): PreviousTrackIntent(),
   SingleActivator(LogicalKeyboardKey.keyS, control: true, alt: true, includeRepeats: false): ToggleShuffleIntent(),
+  SingleActivator(LogicalKeyboardKey.keyR, control: true, includeRepeats: false): StepRepeatIntent(),
+  SingleActivator(LogicalKeyboardKey.keyU, control: true, alt: true, includeRepeats: false): ToggleQueueIntent(),
+  SingleActivator(LogicalKeyboardKey.arrowUp, control: true): StepVolumeIntent(DesktopShortcutTokens.volumeStep),
+  SingleActivator(LogicalKeyboardKey.arrowDown, control: true): StepVolumeIntent(-DesktopShortcutTokens.volumeStep),
+  SingleActivator(LogicalKeyboardKey.arrowDown, control: true, shift: true, includeRepeats: false): ToggleMuteIntent(),
   SingleActivator(LogicalKeyboardKey.keyD, control: true, includeRepeats: false): ToggleFavoriteIntent(),
   SingleActivator(LogicalKeyboardKey.keyP, control: true, shift: true, includeRepeats: false):
       ToggleNowPlayingIntent(),
@@ -145,11 +192,14 @@ const Map<ShortcutActivator, Intent> yoinShortcuts = {
   SingleActivator(LogicalKeyboardKey.comma, control: true, includeRepeats: false): OpenSettingsIntent(),
   SingleActivator(LogicalKeyboardKey.digit1, control: true, includeRepeats: false): GoToIntent(GoDestination.home),
   SingleActivator(LogicalKeyboardKey.digit2, control: true, includeRepeats: false): GoToIntent(GoDestination.library),
-  SingleActivator(LogicalKeyboardKey.digit3, control: true, includeRepeats: false):
+  SingleActivator(LogicalKeyboardKey.digit3, control: true, includeRepeats: false): GoToIntent(GoDestination.memories),
+  SingleActivator(LogicalKeyboardKey.digit4, control: true, includeRepeats: false):
       GoToIntent(GoDestination.allMemories),
   SingleActivator(LogicalKeyboardKey.bracketLeft, control: true, includeRepeats: false): GoBackIntent(),
   SingleActivator(LogicalKeyboardKey.keyN, control: true, includeRepeats: false): WriteNoteIntent(),
   SingleActivator(LogicalKeyboardKey.keyB, control: true, includeRepeats: false): ToggleRailIntent(),
+  SingleActivator(LogicalKeyboardKey.keyT, control: true, includeRepeats: false): TranslateLyricsIntent(),
+  SingleActivator(LogicalKeyboardKey.keyC, control: true, includeRepeats: false): CopyLyricsIntent(),
   SingleActivator(LogicalKeyboardKey.escape, includeRepeats: false): YoinBackIntent(),
   SingleActivator(LogicalKeyboardKey.arrowLeft): SeekByIntent(-DesktopInputTokens.seekStepMs),
   SingleActivator(LogicalKeyboardKey.arrowRight): SeekByIntent(DesktopInputTokens.seekStepMs),
@@ -272,6 +322,17 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
     _playback.setPlayMode(shuffle: !now.shuffle, repeat: now.repeat);
   }
 
+  void _stepRepeat() {
+    final now = ref.read(playbackControllerProvider);
+    _playback.setMode(PlayMode.of(now.repeat, now.shuffle).nextRepeat());
+  }
+
+  /// To whole tenths, as the Mac app's (a level the slider left between two goes on from there).
+  void _stepVolume(double delta) {
+    final level = ref.read(desktopVolumeProvider);
+    ref.read(desktopVolumeProvider.notifier).setLevel(((level + delta) * 10).round() / 10);
+  }
+
   /// Memories leaves with Home's feed (Android dismissMemoriesIfActive).
   void _closeMemories() {
     final reveal = _memories.controller;
@@ -297,11 +358,35 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
       case GoDestination.library:
         _clearNowPlayingForPage();
         openLibraryFromShell(ref, navigator: widget.navigator);
-      case GoDestination.allMemories:
+      case GoDestination.memories:
         _backToShell();
         sections.select(YoinSection.home);
         _memories.open();
+      case GoDestination.allMemories:
+        _openAllMemories();
     }
+  }
+
+  /// Its own page over the one that is up (Android openMemoryLedger); that page already, it stays. The sheets and
+  /// dialogs above go first, as with the other Go keys: under one, the page would be opened a second time.
+  void _openAllMemories() {
+    final navigator = widget.navigator.currentState;
+    if (navigator == null) return;
+    _clearNowPlayingForPage();
+    navigator.popUntil((route) => route is! PopupRoute);
+    if (_topRouteName(navigator) == MemoryLedgerScreen.routeName) return;
+    ref.read(homeEditProvider.notifier).exit();
+    MemoryLedgerScreen.open(navigator.context);
+  }
+
+  String? _topRouteName(NavigatorState navigator) {
+    String? top;
+    // popUntil with an always-true predicate pops nothing: it reads the top route.
+    navigator.popUntil((route) {
+      top = route.settings.name;
+      return true;
+    });
+    return top;
   }
 
   /// Opens Now Playing as the shell's own way in does (Android
@@ -337,6 +422,7 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
   /// The pages under a full-window player are hidden: leave it (the side panel stays). In the desktop
   /// shell, Focus is the full-window one.
   void _clearNowPlayingForPage() {
+    widget.desktop?.closePlayerSheets();
     widget.desktop?.focusOpen = false;
     if (_np.expanded && !_np.panelOpen) _np.close();
   }
@@ -370,13 +456,7 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
     final navigator = widget.navigator.currentState;
     if (navigator == null) return;
     _clearNowPlayingForPage();
-    // popUntil with an always-true predicate pops nothing: it reads the top route.
-    String? top;
-    navigator.popUntil((route) {
-      top = route.settings.name;
-      return true;
-    });
-    if (top == settingsRouteName) return;
+    if (_topRouteName(navigator) == settingsRouteName) return;
     // As the shell's own way in (Android navigateToSettingsFromShell).
     _closeMemories();
     ref.read(homeEditProvider.notifier).exit();
@@ -389,15 +469,18 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
     if (isTypingIntoTextField()) {
       final field = FocusManager.instance.primaryFocus!;
       final route = ModalRoute.of(field.context!);
-      if (route?.settings.name == librarySearchRouteName) {
+      // So does the lyrics search; the lyrics editor keeps what was typed until the next Esc.
+      if (route?.settings.name == librarySearchRouteName || route is LyricsSearchRoute) {
         route!.navigator?.maybePop();
       } else {
         field.unfocus();
       }
       return;
     }
-    // The desktop shell: Focus first, then the panel.
-    if (_desktop?.back() ?? false) return;
+    // What the player opened over the whole window is above everything.
+    if ((_desktop?.playerSheetOpen ?? false) && _desktop!.back()) return;
+    // The desktop shell: select mode and Focus first, then the panel; under a card over the whole window (the account menu).
+    if (!ChromeBackEntry.ownedAbove(ChromeBackPriority.nowPlaying) && (_desktop?.back() ?? false)) return;
     widget.navigator.currentState?.maybePop();
   }
 
@@ -415,6 +498,16 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
       NextTrackIntent: _KeyAction<NextTrackIntent>((_) => _playback.next(), when: () => _hasTrack),
       PreviousTrackIntent: _KeyAction<PreviousTrackIntent>((_) => _playback.previous(), when: () => _hasTrack),
       ToggleShuffleIntent: _KeyAction<ToggleShuffleIntent>((_) => _toggleShuffle(), when: () => _hasTrack),
+      StepRepeatIntent: _KeyAction<StepRepeatIntent>((_) => _stepRepeat(), when: () => _hasTrack),
+      ToggleQueueIntent: _KeyAction<ToggleQueueIntent>(
+        (_) => _desktop?.toggleQueue(),
+        when: () => _desktop != null && _hasTrack,
+      ),
+      StepVolumeIntent: _KeyAction<StepVolumeIntent>((i) => _stepVolume(i.delta), when: () => _desktop != null),
+      ToggleMuteIntent: _KeyAction<ToggleMuteIntent>(
+        (_) => ref.read(desktopVolumeProvider.notifier).toggleMute(),
+        when: () => _desktop != null,
+      ),
       ToggleFavoriteIntent: _KeyAction<ToggleFavoriteIntent>(
         (_) => _playback.toggleFavorite(),
         when: () => _hasTrack && _canLike,
@@ -435,6 +528,14 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
       ),
       WriteNoteIntent: _KeyAction<WriteNoteIntent>((_) => _desktop?.writeNote(), when: () => _desktop != null && _hasTrack),
       ToggleRailIntent: _KeyAction<ToggleRailIntent>((_) => _desktop?.toggleLibrary(), when: () => _desktop != null),
+      TranslateLyricsIntent: _KeyAction<TranslateLyricsIntent>(
+        (_) => _desktop?.translateLyrics(),
+        when: () => _desktop?.canTranslateLyrics ?? false,
+      ),
+      CopyLyricsIntent: _KeyAction<CopyLyricsIntent>(
+        (_) => _desktop?.copyLyrics(),
+        when: () => _desktop?.canCopyLyrics ?? false,
+      ),
       OpenSearchIntent: _KeyAction<OpenSearchIntent>((_) => _openSearch()),
       OpenSettingsIntent: _KeyAction<OpenSettingsIntent>((_) => _openSettings()),
       YoinBackIntent: _KeyAction<YoinBackIntent>((_) => _back(), whileTyping: true),
@@ -488,7 +589,7 @@ class _KeyAction<T extends Intent> extends Action<T> {
   }
 }
 
-/// Ctrl+1/2/3: off while typing; All Memories also while Home is being edited.
+/// Ctrl+1/2/3/4: off while typing; Memories also while Home is being edited.
 class _GoToAction extends _KeyAction<GoToIntent> {
   _GoToAction(void Function(GoDestination) go, {required this.editing}) : super((i) => go(i.destination));
 
@@ -496,7 +597,7 @@ class _GoToAction extends _KeyAction<GoToIntent> {
 
   @override
   bool isEnabled(GoToIntent intent) =>
-      super.isEnabled(intent) && !(intent.destination == GoDestination.allMemories && editing());
+      super.isEnabled(intent) && !(intent.destination == GoDestination.memories && editing());
 }
 
 /// Tab / Shift+Tab: move focus and always keep the key, wrapping at the ends
