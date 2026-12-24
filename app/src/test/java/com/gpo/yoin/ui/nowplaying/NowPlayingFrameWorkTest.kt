@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.nowplaying
 
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Composer
 import androidx.compose.runtime.CompositionLocalProvider
@@ -188,6 +189,13 @@ class NowPlayingFrameWorkTest {
         rule.mainClock.advanceTimeBy(1_000L)
         // The ink's shaders do not run here: its pose is set by hand.
         rule.runOnIdle { stage.immersiveDriver = { pose } }
+        // The cover's inks are worked out on another thread: they are in before any frame is counted.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            rule.waitUntil(10_000L) {
+                rule.mainClock.advanceTimeByFrame()
+                host.keyInks != null
+            }
+        }
         settle()
     }
 
