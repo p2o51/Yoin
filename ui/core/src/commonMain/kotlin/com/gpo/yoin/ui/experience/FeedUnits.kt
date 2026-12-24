@@ -37,7 +37,7 @@ enum class FeedFrameClass {
 fun feedFrameClass(info: YoinWindowInfo): FeedFrameClass = feedFrameClass(info.layoutMode, info.chromeForm)
 
 /** The same judgement from the raw inputs — for the runtime, before the info exists. */
-internal fun feedFrameClass(layoutMode: LayoutMode, chromeForm: ShellChromeForm): FeedFrameClass = when {
+fun feedFrameClass(layoutMode: LayoutMode, chromeForm: ShellChromeForm): FeedFrameClass = when {
     chromeForm == ShellChromeForm.EdgeSplit -> FeedFrameClass.Landscape
     layoutMode == LayoutMode.Wide -> FeedFrameClass.Wide
     layoutMode == LayoutMode.Tabletop -> FeedFrameClass.CappedCentred
@@ -80,7 +80,7 @@ fun feedUnitsFor(contentWidth: Dp, layoutMode: LayoutMode): Int {
 }
 
 /** N for a [containerWidth]-wide container in [layoutMode] / [chromeForm] — what the runtime stores. */
-internal fun feedUnitsForContainer(containerWidth: Dp, layoutMode: LayoutMode, chromeForm: ShellChromeForm): Int =
+fun feedUnitsForContainer(containerWidth: Dp, layoutMode: LayoutMode, chromeForm: ShellChromeForm): Int =
     feedUnitsFor(feedContentWidth(containerWidth, feedFrameClass(layoutMode, chromeForm)), layoutMode)
 
 /**
@@ -110,7 +110,7 @@ fun feedCoverColumnsFor(contentWidth: Dp): Int {
 }
 
 /** Cover columns for a [containerWidth]-wide container — what the runtime stores. */
-internal fun feedCoverColumnsForContainer(
+fun feedCoverColumnsForContainer(
     containerWidth: Dp,
     layoutMode: LayoutMode,
     chromeForm: ShellChromeForm,

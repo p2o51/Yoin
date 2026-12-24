@@ -7,7 +7,7 @@
 - UI string check: `./scripts/check-hardcoded-strings.sh`
 - HarmonyOS: `cd harmony && flutter analyze && flutter test`
 - iOS / iPadOS: `cd iosApp && xcodegen generate` then `xcodebuild test -project iosApp/Yoin.xcodeproj -scheme Yoin`
-- macOS desktop (`desktopApp/`, JDK 21, e.g. Android Studio's JBR): `./gradlew :desktopApp:test :shared:jvmTest :ui:core:jvmTest` and `cd mac/YoinMacPlayer && swift test`; `./gradlew :desktopApp:run` to launch. `-Pyoin.desktop=false` leaves `:desktopApp` out of the build (the Android CI jobs and Release use it).
+- macOS desktop (`desktopApp/`, JDK 21, e.g. Android Studio's JBR): `./gradlew :desktopApp:test :shared:jvmTest :ui:core:jvmTest :ui:components:jvmTest` and `cd mac/YoinMacPlayer && swift test`; `./gradlew :desktopApp:run` to launch. `-Pyoin.desktop=false` leaves `:desktopApp` out of the build (the Android CI jobs and Release use it).
 
 ## Mechanized Guardrails (Source of Truth)
 
@@ -25,7 +25,7 @@ Architecture, UI, motion, test-hygiene, and localization rules are enforced by a
 One Compose UI for Android, the Mac and Windows. iOS stays SwiftUI.
 
 - `:shared` — logic only, no Compose.
-- `:ui:core` — colours, type, shapes and icons, and later motion and the platform seams (images, cover colours, haptics, window size).
+- `:ui:core` — colours, type, shapes and icons, and the platform seams: `LocalYoinImages`, `LocalYoinCoverColors`, `rememberYoinHaptics`, `LocalYoinWindowInfo`, `LocalYoinMotionSpecs` (until the motion files move here). Each app provides them in its theme.
 - `:ui:components` — small components built on `:ui:core`.
 - `:app` and `:desktopApp` keep their shells: navigation, back, windows, menus, player.
 

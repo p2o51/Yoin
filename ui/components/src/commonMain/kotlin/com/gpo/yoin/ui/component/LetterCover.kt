@@ -1,8 +1,4 @@
-/*
- * Ported from app/src/main/java/com/gpo/yoin/ui/component/LetterCover.kt.
- * Changes: monogramOf is :shared's YoinMonogram, which Android's calls too.
- */
-package com.gpo.yoin.desktop.ported.component
+package com.gpo.yoin.ui.component
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.ColorScheme
@@ -26,15 +22,17 @@ import com.gpo.yoin.shared.library.YoinMonogram
 import com.gpo.yoin.shared.tokens.YoinTokens
 
 /**
- * The cover of a playlist with no artwork: the first letter or digit of its name ([YoinMonogram]) on a face in one of
- * the theme's containers, picked by that letter ([YoinTokens.LetterCover.tone]), so a name always wears the same
- * cover. [backdrop] is the container a playlist's Ghostish shape behind it takes (BackdropArtwork).
+ * The cover of a playlist (or Blend) with no artwork: the first letter or digit of its name ([YoinMonogram], the
+ * account avatars' rule) on a face in one of the theme's containers, picked by that letter
+ * ([YoinTokens.LetterCover.tone]), so a name always wears the same cover, the one the 新建 sheet showed while it
+ * was typed (NewNameCover). [backdrop] is the container a playlist's Ghostish shape behind it takes
+ * (WidgetBackdropArtwork).
  */
 @Immutable
-internal data class LetterCoverColors(val face: Color, val ink: Color, val backdrop: Color)
+data class LetterCoverColors(val face: Color, val ink: Color, val backdrop: Color)
 
 /** The colours of the cover whose letter is [letter] ("" = no letter: the empty name's cover). */
-internal fun letterCoverColors(letter: String, scheme: ColorScheme): LetterCoverColors =
+fun letterCoverColors(letter: String, scheme: ColorScheme): LetterCoverColors =
     when (YoinTokens.LetterCover.tone(letter)) {
         0 -> LetterCoverColors(scheme.secondaryContainer, scheme.onSecondaryContainer, scheme.secondaryContainer)
         1 -> LetterCoverColors(scheme.primaryContainer, scheme.onPrimaryContainer, scheme.tertiaryContainer)
@@ -44,7 +42,7 @@ internal fun letterCoverColors(letter: String, scheme: ColorScheme): LetterCover
 
 /** [letterCoverColors] of [name]'s letter, in the current theme. */
 @Composable
-internal fun rememberLetterCoverColors(name: String): LetterCoverColors {
+fun rememberLetterCoverColors(name: String): LetterCoverColors {
     val scheme = MaterialTheme.colorScheme
     return remember(name, scheme) { letterCoverColors(YoinMonogram.of(name), scheme) }
 }
@@ -55,7 +53,7 @@ internal fun rememberLetterCoverColors(name: String): LetterCoverColors {
  * a grid of them adds no text layout passes.
  */
 @Composable
-internal fun LetterCoverFace(
+fun LetterCoverFace(
     letter: String,
     face: Color,
     ink: Color,

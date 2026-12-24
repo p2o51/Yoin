@@ -348,7 +348,7 @@ dependencies {
     // Kotlin Multiplatform code shared with the iOS app: MCU, the Palette port, YoinTokens, pure algorithms.
     implementation(project(":shared"))
     // The UI shared with the desktop app: colours, type, shapes and Yoin Symbols (the app's icon set).
-    implementation(project(":ui:core"))
+    implementation(project(":ui:components"))
     implementation(files("libs/musickitauth-release-1.1.2.aar"))
     // libs/ playback AAR with its 64-bit native libraries patched for 16 KB pages (build-logic MusicKitRelroPlugin)
     implementation(files(tasks.named<PatchMusicKitRelro>("patchMusicKitRelro").flatMap { it.patchedAar }))

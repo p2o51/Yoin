@@ -365,10 +365,10 @@ private fun EchoBigCard(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val backdrop = rememberBackdropColors(coverUrl)
-    val container = lerpTo(MaterialTheme.colorScheme.surfaceContainerHigh, backdrop.base, 0.32f)
+    val container = lerpTo(MaterialTheme.colorScheme.surfaceContainerHigh, backdrop.baseColor, 0.32f)
     val content = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val ink = backdrop.base.readableOn(container, content)
+    val ink = backdrop.baseColor.readableOn(container, content)
     val scope = rememberCoroutineScope()
     val labels = menuLabels()
     val album = albumItem(app, card.album, card.title, card.byline, coverUrl, activeAccountId)
@@ -407,7 +407,7 @@ private fun EchoBigCard(
                         EchoQuote(words!!, quoteLines, content)
                     }
                     Spacer(Modifier.height(16.dp))
-                    EchoCardFooter(card, backdrop.base, muted, openable) { openEcho(app, card, activeAccountId) }
+                    EchoCardFooter(card, backdrop.baseColor, muted, openable) { openEcho(app, card, activeAccountId) }
                 }
             }
         } else {
@@ -422,7 +422,7 @@ private fun EchoBigCard(
                     EchoQuote(words!!, quoteLines, content)
                 }
                 Spacer(Modifier.height(16.dp))
-                EchoCardFooter(card, backdrop.base, muted, openable) { openEcho(app, card, activeAccountId) }
+                EchoCardFooter(card, backdrop.baseColor, muted, openable) { openEcho(app, card, activeAccountId) }
             }
         }
     }
@@ -514,7 +514,7 @@ private fun EchoTile(tile: EchoTileModel, size: Dp, interaction: MutableInteract
     Column(modifier.width(size)) {
         Box(Modifier.size(size)) {
             BackdropArtwork(tile.coverUrl, if (tile.song) ItemKind.SONG else ItemKind.ALBUM, Modifier.fillMaxSize(), size = size, interactionSource = interaction)
-            EchoBandLabel(tile.band, backdrop.base, if (tile.score != null) emblem else 0.dp, Modifier.fillMaxSize())
+            EchoBandLabel(tile.band, backdrop.baseColor, if (tile.score != null) emblem else 0.dp, Modifier.fillMaxSize())
             tile.score?.let { ScoreCookie(it, Modifier.align(Alignment.TopEnd).offset(x = 4.dp), size = emblem) }
         }
         Spacer(Modifier.height(6.dp))

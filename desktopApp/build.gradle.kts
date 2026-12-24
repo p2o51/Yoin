@@ -41,7 +41,7 @@ val isWindowsHost = hostOs.startsWith("Windows")
 dependencies {
     implementation(project(":shared"))
     // The UI shared with Android: colours, type, shapes and Yoin Symbols (every UI icon, AGENTS.md "Icons").
-    implementation(project(":ui:core"))
+    implementation(project(":ui:components"))
     implementation(compose.desktop.currentOs)
     implementation(compose.components.resources)
     implementation(libs.cmp.material3)

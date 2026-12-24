@@ -78,8 +78,6 @@ import com.gpo.yoin.desktop.data.memories.sortedFor
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.image.rememberCoverSeed
 import com.gpo.yoin.desktop.ported.component.ScoreCookie
-import com.gpo.yoin.desktop.ported.component.backdropColorsFrom
-import com.gpo.yoin.desktop.ported.component.hslToArgb
 import com.gpo.yoin.desktop.ported.component.ratingLabel
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinShapeTokens
@@ -116,6 +114,8 @@ import com.gpo.yoin.desktop.shell.Chip
 import com.gpo.yoin.desktop.shell.LoadingState
 import com.gpo.yoin.desktop.shell.RoundKey
 import com.gpo.yoin.desktop.shell.focusRing
+import com.gpo.yoin.ui.component.backdropColorsFrom
+import com.gpo.yoin.ui.component.hslToArgb
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.shared.memory.MemoryLedgerEntry
 import com.gpo.yoin.symbols.YoinSymbols
@@ -292,7 +292,7 @@ private fun wallColors(app: YoinApp, album: MemoryLedgerAlbum): Pair<Color, Colo
     val url = ledgerCover(app, album, 120)
     val seed = rememberCoverSeed(url)
     return remember(seed, album.key) {
-        if (seed != null) backdropColorsFrom(seed).let { it.base to it.accent }
+        if (seed != null) backdropColorsFrom(Color(seed), emptyList()).let { it.baseColor to it.accentColor }
         else {
             val h = ((album.key.hashCode() % 360) + 360) % 360f
             Color(hslToArgb(floatArrayOf(h, 0.32f, 0.42f))) to Color(hslToArgb(floatArrayOf((h + 24f) % 360f, 0.42f, 0.66f)))

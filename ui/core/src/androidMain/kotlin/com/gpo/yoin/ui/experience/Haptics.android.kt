@@ -18,7 +18,7 @@ import androidx.compose.ui.platform.LocalView
  * constants (CONFIRM, REJECT, CLOCK_TICK, etc.) that Compose's standard
  * HapticFeedback interface doesn't fully expose across all API levels.
  */
-class YoinHaptics internal constructor(private val view: View) {
+class AndroidYoinHaptics(private val view: View) : YoinHaptics {
 
     private val vibrator: Vibrator? by lazy(LazyThreadSafetyMode.NONE) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -38,25 +38,25 @@ class YoinHaptics internal constructor(private val view: View) {
      * Composed primitives where the vibrator has them (API 31+); otherwise
      * the lightest View tick, which every device maps to something gentle.
      */
-    fun performPluck(opening: Boolean = true) {
+    override fun performPluck(opening: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && composePluck(opening)) return
         performLightTick()
     }
 
     /** Crisp impulse when tapping the Tensor silicon die to add spin momentum. */
-    fun performTensorTap() {
+    override fun performTensorTap() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && composeTensorTap()) return
         performClick()
     }
 
     /** Weighty magnetic settle when the Tensor silicon die lands after spinning. */
-    fun performTensorLand() {
+    override fun performTensorLand() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && composeTensorLand()) return
         performConfirm()
     }
 
     /** Flowing dot-matrix ripple cascade after the Tensor die settles: five soft travelling micro-ticks. */
-    fun performTensorWave() {
+    override fun performTensorWave() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && composeTensorWave()) return
         performLightTick()
     }
@@ -182,15 +182,15 @@ class YoinHaptics internal constructor(private val view: View) {
         }
     }
 
-    fun performClick() {
+    override fun performClick() {
         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
     }
 
-    fun performTick() {
+    override fun performTick() {
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
-    fun performConfirm() {
+    override fun performConfirm() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         } else {
@@ -198,7 +198,7 @@ class YoinHaptics internal constructor(private val view: View) {
         }
     }
 
-    fun performReject() {
+    override fun performReject() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             view.performHapticFeedback(HapticFeedbackConstants.REJECT)
         } else {
@@ -206,15 +206,15 @@ class YoinHaptics internal constructor(private val view: View) {
         }
     }
 
-    fun performLongPress() {
+    override fun performLongPress() {
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
 
-    fun performContextClick() {
+    override fun performContextClick() {
         view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
     }
 
-    fun performLightTick() {
+    override fun performLightTick() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
         } else {
@@ -223,7 +223,7 @@ class YoinHaptics internal constructor(private val view: View) {
     }
 
     /** Picking something up to drag it. */
-    fun performDragStart() {
+    override fun performDragStart() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             view.performHapticFeedback(HapticFeedbackConstants.DRAG_START)
         } else {
@@ -232,7 +232,7 @@ class YoinHaptics internal constructor(private val view: View) {
     }
 
     /** A dragged item crossing into the next slot. */
-    fun performSegmentTick() {
+    override fun performSegmentTick() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             view.performHapticFeedback(HapticFeedbackConstants.SEGMENT_TICK)
         } else {
@@ -241,7 +241,7 @@ class YoinHaptics internal constructor(private val view: View) {
     }
 
     /** One of many small things landing in quick succession (the album bar's colour bands). */
-    fun performFrequentTick() {
+    override fun performFrequentTick() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             view.performHapticFeedback(HapticFeedbackConstants.SEGMENT_FREQUENT_TICK)
         } else {
@@ -250,7 +250,7 @@ class YoinHaptics internal constructor(private val view: View) {
     }
 
     /** A drag passing a limit (the rubber band starts). */
-    fun performThreshold() {
+    override fun performThreshold() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             view.performHapticFeedback(HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE)
         } else {
@@ -258,7 +258,7 @@ class YoinHaptics internal constructor(private val view: View) {
         }
     }
 
-    fun performToggle(on: Boolean) {
+    override fun performToggle(on: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             view.performHapticFeedback(
                 if (on) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.TOGGLE_OFF,
@@ -273,7 +273,7 @@ class YoinHaptics internal constructor(private val view: View) {
 private const val PluckRingGapMs = 34
 
 @Composable
-fun rememberYoinHaptics(): YoinHaptics {
+actual fun rememberYoinHaptics(): YoinHaptics {
     val view = LocalView.current
-    return remember(view) { YoinHaptics(view) }
+    return remember(view) { AndroidYoinHaptics(view) }
 }

@@ -5,10 +5,8 @@ component/AlbumAboutCard.kt
 component/BackdropArtwork.kt
 component/EdgeFade.kt
 component/FocusBackdrop.kt
-component/LetterCover.kt
 component/LyricsList.kt
 component/NoteMarkupText.kt
-component/PressShapeMorph.kt
 component/RatingBar.kt
 component/ReleaseMarks.kt
 component/RepeatOffSlash.kt

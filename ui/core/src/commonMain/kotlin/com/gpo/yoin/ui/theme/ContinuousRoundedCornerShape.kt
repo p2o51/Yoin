@@ -183,7 +183,7 @@ private fun lerpCornerSize(a: CornerSize, b: CornerSize, t: Float): CornerSize =
     }
 
 /** The closed path along these curves; the same calls graphics-shapes' Android-only `toPath()` makes. */
-internal fun List<Cubic>.toComposePath(): Path {
+fun List<Cubic>.toComposePath(): Path {
     val path = Path()
     forEachIndexed { i, c ->
         if (i == 0) path.moveTo(c.anchor0X, c.anchor0Y)

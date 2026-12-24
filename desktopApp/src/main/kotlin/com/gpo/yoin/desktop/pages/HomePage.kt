@@ -625,7 +625,7 @@ object HomeTags {
 @Composable
 private fun tintedCard(coverUrl: String?): androidx.compose.ui.graphics.Color {
     val c = rememberBackdropColors(coverUrl)
-    return lerpTo(MaterialTheme.colorScheme.surfaceContainerHigh, c.base, 0.32f)
+    return lerpTo(MaterialTheme.colorScheme.surfaceContainerHigh, c.baseColor, 0.32f)
 }
 
 @Composable

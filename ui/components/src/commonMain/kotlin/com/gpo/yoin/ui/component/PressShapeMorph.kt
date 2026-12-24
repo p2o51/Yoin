@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.component
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
@@ -15,14 +16,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
-import androidx.graphics.shapes.toPath
-import com.gpo.yoin.ui.theme.YoinMotion
-import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.theme.LocalYoinMotionSpecs
+import com.gpo.yoin.ui.theme.toComposePath
 
 /**
  * M3 Expressive press morph: while [interactionSource] is pressed, the shape
@@ -46,11 +45,14 @@ fun rememberPressMorphShape(
     pressed: RoundedPolygon = MaterialShapes.Triangle,
     // Holds the pressed shape without a press: the song playing now (YOI-72).
     held: Boolean = false,
+    // The pointer resting on it morphs it like a press: the desktop (owner 2026-12-05). A phone has no pointer to rest.
+    hoverMorphs: Boolean = false,
 ): Shape {
     val isPressed by interactionSource.collectIsPressedAsState()
+    val isHovered = hoverMorphs && interactionSource.collectIsHoveredAsState().value
     val progress = animateFloatAsState(
-        targetValue = if (isPressed || held) 1f else 0f,
-        animationSpec = YoinMotion.fastSpatialSpec(role = YoinMotionRole.Expressive),
+        targetValue = if (isPressed || held || isHovered) 1f else 0f,
+        animationSpec = LocalYoinMotionSpecs.current.shapeMorph(),
         label = "pressShapeMorph",
     )
     val morph = remember(base, pressed) { Morph(base, pressed) }
@@ -75,7 +77,7 @@ fun rememberHeldMorphShape(
     if (held) everHeld = true
     val progress = animateFloatAsState(
         targetValue = if (held) 1f else 0f,
-        animationSpec = YoinMotion.fastSpatialSpec(role = YoinMotionRole.Expressive),
+        animationSpec = LocalYoinMotionSpecs.current.shapeMorph(),
         label = "heldShapeMorph",
     )
     if (!everHeld) return baseShape
@@ -90,7 +92,7 @@ fun rememberHeldMorphShape(
  * a lambda over animation state and the shape follows the animation with draw
  * / layer invalidations only. Keep one remembered instance per element.
  */
-internal class MorphProgressShape(
+class MorphProgressShape(
     private val morph: Morph,
     private val progress: () -> Float,
 ) : Shape {
@@ -106,7 +108,7 @@ internal class MorphProgressShape(
         // the morphed path up to the composable's bounds.
         val matrix = Matrix()
         matrix.scale(size.width, size.height, 1f)
-        val path = morph.toPath(progress().coerceIn(0f, 1f)).asComposePath()
+        val path = morph.asCubics(progress().coerceIn(0f, 1f)).toComposePath()
         path.transform(matrix)
         return Outline.Generic(path)
     }

@@ -362,7 +362,7 @@ private fun PageDot(app: YoinApp, m: MacMemory?, i: Int, count: Int, current: Bo
             .clickable(role = Role.Tab, onClickLabel = label, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(size).clip(CircleShape).background(colors.base.copy(alpha = if (current) 1f else 0.5f)))
+        Box(Modifier.size(size).clip(CircleShape).background(colors.baseColor.copy(alpha = if (current) 1f else 0.5f)))
     }
 }
 
@@ -430,7 +430,7 @@ private fun MemoryCard(app: YoinApp, m: MacMemory, spread: Boolean, onDiary: () 
         }
         ArtistYear(m, Modifier.padding(top = 2.dp))
         Spacer(Modifier.height(24.dp))
-        MemoryExcerptView(m, capped = !spread, ink = colors.base)
+        MemoryExcerptView(m, capped = !spread, ink = colors.baseColor)
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!spread) {
@@ -438,7 +438,7 @@ private fun MemoryCard(app: YoinApp, m: MacMemory, spread: Boolean, onDiary: () 
             }
             TonalPill(
                 stringResource(Res.string.mem_card_go_album), null, Modifier.testTag(MemoriesTags.GO_ALBUM),
-                container = colors.base, content = onTone(colors.base),
+                container = colors.baseColor, content = onTone(colors.baseColor),
             ) { openMemoryAlbum(app, m) }
         }
         m.otherAccount?.let { FromLine(it, Modifier.padding(top = 10.dp)) }
@@ -733,11 +733,11 @@ private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: ()
             }
             // Android's blank "Today" page: your own Memory's review is written here, in the diary.
             if (m.otherAccount == null) {
-                DiaryReviewWriter(app, m, colors.base)
+                DiaryReviewWriter(app, m, colors.baseColor)
                 Spacer(Modifier.height(22.dp))
             }
         } else {
-            DiaryEntryHead(memoryDayWithYear(m.review.writtenAt, app), colors.base)
+            DiaryEntryHead(memoryDayWithYear(m.review.writtenAt, app), colors.baseColor)
             val big = m.review.text.length <= 16
             Text(
                 com.gpo.yoin.shared.notes.NoteMarkup.plainText(m.review.text),
@@ -748,7 +748,7 @@ private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: ()
         }
         m.diaryAlbumNotes.forEach { n ->
             Column(Modifier.padding(vertical = 8.dp)) {
-                DiaryEntryHead(memoryDayWithYear(n.writtenAt, app), colors.base)
+                DiaryEntryHead(memoryDayWithYear(n.writtenAt, app), colors.baseColor)
                 Text(com.gpo.yoin.shared.notes.NoteMarkup.plainText(n.text), style = TextStyle(fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 27.sp), color = c.onSurface)
             }
         }
@@ -768,7 +768,7 @@ private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: ()
                 row.notes.forEach { n ->
                     Row(Modifier.padding(start = 40.dp, end = 8.dp, bottom = 8.dp)) {
                         n.positionMs?.let {
-                            Text(MemoryExcerpt.anchorTime(it), style = MaterialTheme.typography.labelMedium.withTabularFigures(), color = inkOf(colors.base), modifier = Modifier.padding(end = 10.dp, top = 3.dp))
+                            Text(MemoryExcerpt.anchorTime(it), style = MaterialTheme.typography.labelMedium.withTabularFigures(), color = inkOf(colors.baseColor), modifier = Modifier.padding(end = 10.dp, top = 3.dp))
                         }
                         Text(com.gpo.yoin.shared.notes.NoteMarkup.plainText(n.text), style = TextStyle(fontFamily = FontFamily.Serif, fontSize = 16.sp, lineHeight = 25.sp), color = c.onSurface)
                     }
@@ -787,7 +787,7 @@ private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: ()
             Spacer(Modifier.height(18.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TonalPill(stringResource(Res.string.mem_card_go_album), null, container = colors.base, content = onTone(colors.base)) { openMemoryAlbum(app, m) }
+            TonalPill(stringResource(Res.string.mem_card_go_album), null, container = colors.baseColor, content = onTone(colors.baseColor)) { openMemoryAlbum(app, m) }
             m.otherAccount?.let { FromLine(it, Modifier.padding(start = 12.dp)) }
         }
         Spacer(Modifier.height(32.dp))

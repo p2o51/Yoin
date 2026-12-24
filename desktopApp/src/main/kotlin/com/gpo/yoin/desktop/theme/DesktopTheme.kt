@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.theme
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.LocalScrollbarStyle
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -15,8 +16,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.gpo.yoin.desktop.image.DesktopCoverColors
+import com.gpo.yoin.desktop.image.DesktopImages
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
+import com.gpo.yoin.ui.component.LocalYoinCoverColors
+import com.gpo.yoin.ui.image.LocalYoinImages
 import com.gpo.yoin.ui.theme.ExpressiveColorSchemeFactory
+import com.gpo.yoin.ui.theme.LocalYoinMotionSpecs
+import com.gpo.yoin.ui.theme.YoinMotionSpecs
 import com.gpo.yoin.ui.theme.YoinTypography
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -42,7 +49,12 @@ fun YoinDesktopTheme(seedArgb: Int, mode: ThemeMode = ThemeMode.SYSTEM, content:
     }
     val target = remember(seedArgb, dark) { ExpressiveColorSchemeFactory.fromSeed(seedArgb, dark) }
     val scheme = if (YoinMotion.desktop) target else animatedScheme(target)
-    CompositionLocalProvider(LocalYoinDark provides dark) {
+    CompositionLocalProvider(
+        LocalYoinDark provides dark,
+        LocalYoinImages provides DesktopImages,
+        LocalYoinCoverColors provides DesktopCoverColors,
+        LocalYoinMotionSpecs provides DesktopMotionSpecs,
+    ) {
         MaterialExpressiveTheme(
             colorScheme = scheme,
             motionScheme = if (YoinMotion.desktop) DesktopMotionScheme else MotionScheme.expressive(),
@@ -60,6 +72,15 @@ fun YoinDesktopTheme(seedArgb: Int, mode: ThemeMode = ThemeMode.SYSTEM, content:
             }
         }
     }
+}
+
+/** What shared components move on: the desktop's [YoinMotion]. */
+private object DesktopMotionSpecs : YoinMotionSpecs {
+    @Composable
+    override fun <T> effects(): FiniteAnimationSpec<T> = YoinMotion.defaultEffectsSpec()
+
+    @Composable
+    override fun <T> shapeMorph(): FiniteAnimationSpec<T> = YoinMotion.morphSpec()
 }
 
 @Composable
