@@ -78,6 +78,7 @@ import com.gpo.yoin.shared.share.ShareZoomSearch
 import com.gpo.yoin.shared.share.YoinShareCards
 import com.gpo.yoin.shared.tidecode.TideCode
 import com.gpo.yoin.shared.tidecode.TideMark
+import com.gpo.yoin.ui.theme.YoinSeedArgb
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -142,8 +143,8 @@ fun ShareCardTheme(seedArgb: Int, dark: Boolean, content: @Composable () -> Unit
     MaterialTheme(colorScheme = scheme, typography = YoinTypography, content = content)
 }
 
-/** The fallback seed when a cover has no palette (Yoin's violet). */
-const val ShareDefaultSeed: Int = 0xFF6750A4.toInt()
+/** The fallback seed when a cover has no palette: the window's own. */
+const val ShareDefaultSeed: Int = YoinSeedArgb
 
 /** Test tag of an image's frame. */
 const val ShareImageTag = "share.image"

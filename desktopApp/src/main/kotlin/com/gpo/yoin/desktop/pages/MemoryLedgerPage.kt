@@ -76,7 +76,6 @@ import com.gpo.yoin.desktop.data.memories.memoryLedgerStats
 import com.gpo.yoin.desktop.data.memories.memoryTimelineRows
 import com.gpo.yoin.desktop.data.memories.sortedFor
 import com.gpo.yoin.desktop.image.CoverImage
-import com.gpo.yoin.desktop.image.rememberCoverSeed
 import com.gpo.yoin.desktop.ported.component.ScoreCookie
 import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
@@ -114,11 +113,11 @@ import com.gpo.yoin.desktop.shell.Chip
 import com.gpo.yoin.desktop.shell.LoadingState
 import com.gpo.yoin.desktop.shell.RoundKey
 import com.gpo.yoin.desktop.shell.focusRing
-import com.gpo.yoin.ui.component.backdropColorsFrom
 import com.gpo.yoin.ui.component.hslToArgb
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.shared.memory.MemoryLedgerEntry
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.LocalYoinCoverColors
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.WeekFields
@@ -290,14 +289,12 @@ fun monthTitle(month: YearMonth, today: LocalDate, alwaysYear: Boolean = false):
 @Composable
 private fun wallColors(app: YoinApp, album: MemoryLedgerAlbum): Pair<Color, Color> {
     val url = ledgerCover(app, album, 120)
-    val seed = rememberCoverSeed(url)
-    return remember(seed, album.key) {
-        if (seed != null) backdropColorsFrom(Color(seed), emptyList()).let { it.baseColor to it.accentColor }
-        else {
-            val h = ((album.key.hashCode() % 360) + 360) % 360f
-            Color(hslToArgb(floatArrayOf(h, 0.32f, 0.42f))) to Color(hslToArgb(floatArrayOf((h + 24f) % 360f, 0.42f, 0.66f)))
-        }
+    val (base, accent) = remember(album.key) {
+        val h = ((album.key.hashCode() % 360) + 360) % 360f
+        Color(hslToArgb(floatArrayOf(h, 0.32f, 0.42f))) to Color(hslToArgb(floatArrayOf((h + 24f) % 360f, 0.42f, 0.66f)))
     }
+    val colors = LocalYoinCoverColors.current.backdrop(url, base, accent, enabled = true)
+    return colors.baseColor to colors.accentColor
 }
 
 /** A ledger album's cover: the account in use's library builds it; another's only when it is already a URL. */
