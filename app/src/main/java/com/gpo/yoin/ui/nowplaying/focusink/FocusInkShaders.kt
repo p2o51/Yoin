@@ -878,15 +878,21 @@ vec3 entMask(vec2 P) {
   q = mix(q, max(q, qr), .65);
   float t = uEntR2.z;
   float grow = clamp(uEntA.w / 420., .35, 1.6);
+  vec2 fcc = uEntF.xy + uEntF.zw * .5;
+  vec2 fd = abs(Pd - fcc) - uEntF.zw * .5;
+  float sdF = length(max(fd, vec2(0.))) + min(max(fd.x, fd.y), 0.);
+  // the lobes swing by half of grow at most: where the ink is all there or not there yet whatever they do, and
+  // where the damp hasn't come near, their noise (the dearest part of the entry) needn't be worked out
+  float swing = .5 * grow;
+  bool dry = q - swing * 230. >= uEntA.w + 60.;
+  if (dry && q - swing * 190. >= uEntA.z + 110.) return vec3(0.);
+  if (q + swing * 230. <= uEntA.w - 150. && (uEntR2.y > .5 || uEntR2.w >= .95 || sdF >= swing * 40.)) return vec3(1., 0., 0.);
   float wd = (vn(Pd / 170. + vec2(t * .03, 1.7)) * .65 + vn(Pd / 66. + 3.) * .27 + vn(Pd / 24. + 11.) * .08 - .5) * grow;
-  float wi = (vn(Pd / 150. + 17. - vec2(0., t * .025)) * .66 + vn(Pd / 58. + 4.) * .26 + vn(Pd / 21. + 23.) * .08 - .5) * grow;
+  float wi = dry ? 0. : (vn(Pd / 150. + 17. - vec2(0., t * .025)) * .66 + vn(Pd / 58. + 4.) * .26 + vn(Pd / 21. + 23.) * .08 - .5) * grow;
   float qd = q + wd * 190.;
   float qi = q + wi * 230.;
   float damp = 1. - smoothstep(uEntA.z - 70., uEntA.z + 30., qd);
   float ink = 1. - smoothstep(uEntA.w - 150., uEntA.w + 60., qi);
-  vec2 fcc = uEntF.xy + uEntF.zw * .5;
-  vec2 fd = abs(Pd - fcc) - uEntF.zw * .5;
-  float sdF = length(max(fd, vec2(0.))) + min(max(fd.x, fd.y), 0.);
   // continuous with the sinking (round 7c: held to geo .9–1 it filled all at once at the end, and opened a
   // rectangular hole at the start of the exit)
   // (leaving, the pool stays under the shrinking cover and drains with the front: no hole, no straight edge)
@@ -1052,6 +1058,13 @@ uniform float uTextBK;
 uniform float uDark;
 """ + FN_GROUND + FN_ENTRY + FN_DENS + FN_LIKE + """
 half4 main(float2 fc) {
+  // entering: the room the app shows, wetted by a darker translucent front (and its faint tide-line), then
+  // the pool's colour ink (premultiplied: the room shows through where nothing is yet)
+  vec3 em = entMask(fc);
+  vec4 wet = uDampC * em.y;
+  wet += vec4(0., 0., 0., .055 * em.z) * (1. - wet.a);
+  // no ink here yet: its colour would count for nothing, and working it out is most of this pass
+  if (em.x <= 0.) return half4(wet);
   vec3 fld = fieldSmooth(fc);
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
   vec3 col = fld + gr * uGrain;
@@ -1068,11 +1081,6 @@ half4 main(float2 fc) {
   col = textGround(sungGround(col - gr * uGrain, fc), fc) + gr * uGrain;
   col = applyDens(col, fc);
   col = likeInk(col, fc);
-  // entering: the room the app shows, wetted by a darker translucent front (and its faint tide-line), then
-  // the pool's colour ink (premultiplied: the room shows through where nothing is yet)
-  vec3 em = entMask(fc);
-  vec4 wet = uDampC * em.y;
-  wet += vec4(0., 0., 0., .055 * em.z) * (1. - wet.a);
   return half4(col * em.x + wet.rgb * (1. - em.x), em.x + wet.a * (1. - em.x));
 }
 """
