@@ -36,11 +36,11 @@ private const val MarkerLoadMs = 500L
 private const val MarkerRoom = 0.6f
 
 private class MarkerState(visible: Boolean) {
-    private val since = System.nanoTime() / 1_000_000
+    private val since = uptimeMillis()
     private var shown = MutableTransitionState(visible)
 
     fun goTo(visible: Boolean): MutableTransitionState<Boolean> {
-        if (shown.targetState != visible && System.nanoTime() / 1_000_000 - since < MarkerLoadMs) {
+        if (shown.targetState != visible && uptimeMillis() - since < MarkerLoadMs) {
             shown = MutableTransitionState(visible)
         }
         shown.targetState = visible

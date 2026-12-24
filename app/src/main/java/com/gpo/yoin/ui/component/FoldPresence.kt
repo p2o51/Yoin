@@ -767,7 +767,7 @@ internal fun <S> FoldSwap(
                 key(item.key) {
                     val presence = rememberFoldPresence(item.leaving, item.arriving, overlaid = true) { drop(item.key) }
                     val growth = remember(presence) { SwapGrowth(presence) }.takeIf { grows(item.value) && !reduced }
-                    if (growth != null) remember(item.leaving) { growth.turn(item.leaving) }
+                    if (growth != null) remember(item.leaving) { growth.apply { turn(item.leaving) } }
                     val byItself = shared != null || growth != null || (bare && !item.leaving)
                     Box(
                         modifier = Modifier
