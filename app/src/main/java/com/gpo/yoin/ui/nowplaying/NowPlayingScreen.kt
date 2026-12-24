@@ -1853,7 +1853,7 @@ private fun CompactPlayingContent(
         }
         // Focus v15: the ink lyrics stay clear of the transport while it shows (Rebecca's review, YOI-31)
         SideEffect {
-            focusInkHost?.controlsShown = 1f - focusIdleShown
+            focusInkHost?.liveControlsShown = { 1f - focusIdleShown }
             // Portrait keeps its cover at the top. Only the empty lyric space becomes About.
             focusInkHost?.aboutShown = if (maxHeight > maxWidth && !hasSyncedLyrics) {
                 focusIdleShown * (1f - linePresence)
@@ -2530,7 +2530,7 @@ private fun CompactPlayingContent(
                                             // Focus v15 draws the lyrics itself (the list stays for TalkBack).
                                             val inkOwned = if (page == NowPlayingDetailPage.Lyrics.ordinal) {
                                                 // the stage's hand-off: out over its e 0 → .35 while the ink comes in
-                                                if (hasSyncedLyrics) focusInkHost?.lyricsOwned ?: 0f else resolvedStageProgress.immersive
+                                                if (hasSyncedLyrics) 1f - (focusInkHost?.listShown ?: 1f) else resolvedStageProgress.immersive
                                             } else {
                                                 0f
                                             }
@@ -2621,7 +2621,7 @@ private fun CompactPlayingContent(
                                     .heightIn(max = OneLineLyricRowHeight)
                                     .padding(horizontal = horizontalPadding)
                                     .graphicsLayer {
-                                        val ink = if (hasSyncedLyrics) focusInkHost?.lyricsOwned ?: 0f else resolvedStageProgress.immersive
+                                        val ink = if (hasSyncedLyrics) 1f - (focusInkHost?.listShown ?: 1f) else resolvedStageProgress.immersive
                                         alpha = if (focusOpensList) {
                                             compactNow() * (1f - resolvedStageProgress.immersive)
                                         } else {
@@ -3210,7 +3210,7 @@ private fun TwoColumnPlayingContent(
     // Focus v15: the About facts show under the cover as the controls (in the same place) step away
     SideEffect {
         focusInkHost?.aboutShown = if (dense) 0f else atEase
-        focusInkHost?.controlsShown = 1f - atEase.coerceIn(0f, 1f)
+        focusInkHost?.liveControlsShown = { 1f - focusIdleAmount(focusIdleProgress, focusNow()) }
     }
     // Focus at ease hides the status bar with the controls (Rebecca's review, YOI-31): on a tablet it
     // carries the system's app handle, a white bar over the top of the cover. The frame pads by the
@@ -3462,7 +3462,7 @@ private fun TwoColumnPlayingContent(
         Modifier
     } else {
         Modifier
-            .graphicsLayer { alpha = 1f - focusInkHost.lyricsOwned }
+            .graphicsLayer { alpha = focusInkHost.listShown }
             .onGloballyPositioned { c ->
                 val p = c.positionInRoot()
                 focusInkHost.lyricsLeft = p.x
