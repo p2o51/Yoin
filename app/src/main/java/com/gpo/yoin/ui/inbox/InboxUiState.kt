@@ -281,7 +281,7 @@ sealed interface InboxPage {
     /** The picture itself: the songs found in it, its words, Lens. */
     data object Picture : InboxPage
 
-    /** The songs Yoin keeps beside the entry: a list from text, a NetEase / QQ Music playlist, a share of several. */
+    /** The songs Yoin keeps beside the entry: a list from text, a playlist read from its link, a share of several. */
     data object Songs : InboxPage
 
     /** Yoin's own page of an album, a playlist or an artist, in the account in use ([id]: a MediaId as a string). */
@@ -292,14 +292,18 @@ sealed interface InboxPage {
  * The page [item] opens at a tap ([InboxViewModel.open]'s way), when that can be told now and nothing else happens on
  * the way: no search, no other account taken into use, nothing outside Yoin. A song has none.
  */
-private fun pageOf(item: InboxItem, active: Profile?, original: InboxOriginal?, picture: Boolean): InboxPage? {
+private fun pageOf(item: InboxItem, active: Profile?, original: InboxOriginal?, picture: Boolean, addsWhole: Boolean): InboxPage? {
     val entry = item.entry
     if (picture) return InboxPage.Picture
     if (original != null) return InboxPage.Songs.takeIf { original.tracks.size > 1 }
     if (entry.pending || entry.kind == InboxKind.Song || entry.kind == InboxKind.Image) return null
     // A share that hasn't answered yet has no songs to list.
     if (entry.fromNavidromeShare) return null
-    if (entry.keepsSongs) return InboxPage.Songs
+    if (entry.keepsSongs) {
+        // A Spotify or Apple Music playlist with nothing to look over: the account on its service has its own page.
+        val own = if (addsWhole && entry.songsKept) active?.let { linkedIn(entry, it) } else null
+        return if (own != null) InboxPage.Detail(entry.kind, own) else InboxPage.Songs
+    }
     val id = active?.let { foundIn(item, it) ?: linkedIn(entry, it) } ?: ownArtistId(entry)
         // Found in another account only: that id opens nothing here.
         ?.takeIf { item.matches.values.none { it.state is InboxMatch.State.Found } }
@@ -587,7 +591,13 @@ internal fun inboxRows(
             original = originals[item.entry.id]?.let(::originalUi),
             playState = playStateOf(item, activeProfileId, nowPlaying),
             image = images[item.entry.id],
-            page = pageOf(item, active, originals[item.entry.id], picture = item.entry.id in images),
+            page = pageOf(
+                item = item,
+                active = active,
+                original = originals[item.entry.id],
+                picture = item.entry.id in images,
+                addsWhole = active?.let { playlistMatches[item.entry.id]?.get(it.id) }?.addsWhole == true,
+            ),
             playlistAdd = active?.takeIf { item.entry.keepsSongs && it.takesPlaylists }?.let { account ->
                 val match = playlistMatches[item.entry.id]?.get(account.id)
                 if (match?.addsWhole == true) InboxPlaylistAdd.Whole else InboxPlaylistAdd.Review

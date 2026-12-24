@@ -556,6 +556,33 @@ class SpotifyMusicSourceTest {
     }
 
     @Test
+    fun should_sayHowManyEntriesThereAre_when_aPlaylistIsReadInFull() = runTest {
+        routes["/v1/playlists/p1"] = {
+            ok(
+                """
+                {"id":"p1","name":"Mix","owner":{"id":"someone"},
+                 "items":{"items":[{"item":${track("x1")}},{"item":${track("x2")}}],
+                          "next":"${server.url("/v1/playlists/p1/items?offset=2&limit=2")}","total":4}}
+                """.trimIndent()
+            )
+        }
+        routes["/v1/playlists/p1/items?offset=2"] = {
+            ok("""{"items":[{"item":${track("x3")}},{"item":null}],"next":null,"total":4}""")
+        }
+
+        val whole = newSource().library().getPlaylistInFull(MediaId.spotify("p1"))!!
+        assertEquals(4, whole.entryCount)
+        assertEquals(listOf("x1", "x2", "x3"), whole.tracks.map { it.id.rawId })
+        assertEquals(listOf(3), whole.unreadable.map { it.position })
+
+        // Another listener's playlist, its items kept from Yoin: none read, not an empty playlist.
+        routes["/v1/playlists/p1"] = { ok("""{"id":"p1","name":"Mix","owner":{"id":"someone"}}""") }
+        routes["/v1/playlists/p1/items"] = { MockResponse().setResponseCode(403).setBody("{}") }
+        routes["/v1/playlists/p1/items?offset=0"] = { MockResponse().setResponseCode(403).setBody("{}") }
+        assertTrue(newSource().library().getPlaylistInFull(MediaId.spotify("p1"))!!.tracksUnavailable)
+    }
+
+    @Test
     fun should_notTrustPlaylistOffset_when_rowNoLongerHoldsTheReadSong() = runTest {
         // The page took a row off while its removal is out: [x1, x2, x3] shows as
         // [x2, x3], so its row 0 is x2 where the last read had x1.

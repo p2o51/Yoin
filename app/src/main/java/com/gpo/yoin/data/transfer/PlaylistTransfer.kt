@@ -17,10 +17,13 @@ import kotlinx.coroutines.CancellationException
  */
 class PlaylistTransfer(
     private val matcher: TrackMatcher = TrackMatcher,
+    /** A failed look-up that ends the whole [resolve] rather than leaving its one track unmatched. */
+    private val stopsOn: (Exception) -> Boolean = { false },
 ) {
     /**
      * Each of [tracks] (the source playlist's, in order) resolved on
-     * [target]. [onProgress] is told how many were looked at, of how many.
+     * [target]; one that is [known] is the target's own already, taken by its
+     * id with nothing looked up. [onProgress] is told how many were looked at, of how many.
      * A search that fails leaves its track unmatched rather than failing
      * the whole copy; cancellation still cancels.
      */
@@ -29,9 +32,10 @@ class PlaylistTransfer(
         target: MusicSource,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
         onResolved: (TrackResolution) -> Unit = {},
+        known: (Track) -> Boolean = { false },
     ): List<TrackResolution> {
         val library = target.library()
-        val isrcs = tracks.mapNotNull { it.extras[Track.EXTRA_ISRC] }.distinct()
+        val isrcs = tracks.filterNot(known).mapNotNull { it.extras[Track.EXTRA_ISRC] }.distinct()
         val byIsrc: Map<String, List<Track>> = if (isrcs.isEmpty()) {
             emptyMap()
         } else {
@@ -39,16 +43,18 @@ class PlaylistTransfer(
                 library.tracksByIsrc(isrcs)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (stopsOn(error)) throw error
                 emptyMap()
             }
         }
         val searches = HashMap<String, List<Track>>()
         return tracks.mapIndexed { index, track ->
+            val ownDecision = if (known(track)) MatchDecision.Matched(track, MatchMethod.SourceId) else null
             val isrcDecision = track.extras[Track.EXTRA_ISRC]
                 ?.let(byIsrc::get)
                 ?.let { matcher.chooseByIsrc(track, it) }
-            val decision = isrcDecision?.takeIf { it is MatchDecision.Matched } ?: run {
+            val decision = ownDecision ?: isrcDecision?.takeIf { it is MatchDecision.Matched } ?: run {
                 val query = matcher.searchQuery(track)
                 if (query == null) {
                     MatchDecision.NotFound
@@ -137,7 +143,8 @@ class PlaylistTransfer(
         target.library().search(query).tracks
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        if (stopsOn(error)) throw error
         emptyList()
     }
 }

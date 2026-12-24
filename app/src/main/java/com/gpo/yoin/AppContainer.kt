@@ -298,6 +298,7 @@ class AppContainer(private val context: Context) {
         )
     }
     val shareToInbox: com.gpo.yoin.data.inbox.ShareToInbox get() = featureGraph.shareToInbox
+    val inboxLinkPlaylists: com.gpo.yoin.data.inbox.InboxLinkPlaylists get() = featureGraph.inboxLinkPlaylists
     val inboxAudioFiles: com.gpo.yoin.data.inbox.InboxAudioFiles get() = featureGraph.inboxAudioFiles
     val inboxImages: com.gpo.yoin.data.inbox.image.InboxImages get() = featureGraph.inboxImages
 

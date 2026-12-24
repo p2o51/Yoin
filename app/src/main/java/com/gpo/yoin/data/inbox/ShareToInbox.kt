@@ -114,6 +114,8 @@ class ShareToInbox(
     private val audioFiles: InboxAudioFiles? = null,
     /** Screenshots and photos shared in (YOI-97), made on first use; null: pictures aren't kept. */
     private val images: (() -> InboxImages)? = null,
+    /** Reads the songs of a Spotify or Apple Music playlist, after its link; null: it stays a link. */
+    private val linkPlaylists: InboxLinkPlaylists? = null,
 ) {
     private val reads = ConcurrentHashMap<String, Deferred<InboxLinkRead?>>()
     private val lastTried = ConcurrentHashMap<String, Long>()
@@ -233,8 +235,10 @@ class ShareToInbox(
         )
         state.value = shown
         if (!entry.pending) {
-            // Read before (the same link shared again): nothing to read, only accounts added since to look in.
+            // Read before (the same link shared again): only accounts added since to look in, and its songs if they
+            // couldn't be read then.
             coordinator.matchMissing(entry.id)
+            linkPlaylists?.request(entry.id)
             return
         }
         // Booked before the read: if the process goes now, the work picks the link up once the network is there.
@@ -297,13 +301,17 @@ class ShareToInbox(
             val other = repository.entry(id)
             if (merged && other != null && !other.pending) {
                 coordinator.matchMissing(id)
+                linkPlaylists?.request(id)
                 return InboxLinkRead(id, followed, other.toMetadata(followed.kind), merged = true, alreadyListed = alreadyListed)
             }
         }
         // A NetEase / QQ Music playlist (or NetEase radio program) is read whole: one entry, its songs kept with it.
-        val songs = readSongs(followed)
-        val metadata = songs?.toMetadata()
-            ?: lookup.metadata(followed)?.takeIf { !it.title.isNullOrBlank() }
+        val whole = readSongs(followed)
+        val named = whole?.toMetadata() ?: lookup.metadata(followed)?.takeIf { !it.title.isNullOrBlank() }
+        // No name without an account (a private playlist of the listener's own): their account may give it.
+        val songs = whole ?: if (named == null) linkPlaylists?.read(id, followed)?.takeIf { it.title.isNotEmpty() } else null
+        val metadata = named
+            ?: songs?.toMetadata()
             ?: return InboxLinkRead(id, followed, null, merged, alreadyListed)
         val filled = repository.fillLink(id, draftOf(metadata, kindOf(followed) ?: entry.kind, url = followed.canonicalUrl))
             ?: return null
@@ -311,6 +319,7 @@ class ShareToInbox(
             repository.savePlaylist(filled.entryId, it)
             onPlaylistSaved(filled.entryId)
         }
+        if (songs == null) linkPlaylists?.request(filled.entryId)
         coordinator.matchMissing(filled.entryId)
         return InboxLinkRead(
             entryId = filled.entryId,
@@ -436,7 +445,10 @@ class ShareToInbox(
      */
     fun enrichPending(): Job = scope.launch { enrichPendingNow(force = false) }
 
-    /** [enrichPending], waited for; how many are still not read after. [force]: ignore the cooldown. */
+    /**
+     * [enrichPending], waited for; how many are still not read after. [force] (the background read): ignore the
+     * cooldown, and read the playlists whose songs aren't kept yet too.
+     */
     suspend fun enrichPendingNow(force: Boolean = true): Int {
         val now = clock()
         repository.pendingLinks()
@@ -450,7 +462,7 @@ class ShareToInbox(
                     // Left as a link; the next pass tries again.
                 }
             }
-        return repository.pendingLinks().size
+        return repository.pendingLinks().size + (if (force) linkPlaylists?.readListed() ?: 0 else 0)
     }
 
     companion object {

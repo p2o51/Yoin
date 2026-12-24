@@ -16,6 +16,7 @@ import com.gpo.yoin.data.shareelsewhere.OdesliHttpClient
 import com.gpo.yoin.data.shareelsewhere.ShareElsewhereSearcher
 import com.gpo.yoin.data.shareelsewhere.shareRegionStorefront
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.data.source.applemusic.AppleMusicPublicPlaylists
 import com.gpo.yoin.perf.YoinPerfHttp
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -110,6 +111,9 @@ internal class NetworkGraph(
             activeSpotify = activeSource,
         )
     }
+
+    /** Apple Music playlists read whole with no account, for the Inbox. */
+    val appleMusicPublicPlaylists: AppleMusicPublicPlaylists by lazy { AppleMusicPublicPlaylists(publicAppleMusicCatalog) }
 
     /** Share elsewhere's searches (docs/share-elsewhere.md); Apple Music in the device's region. */
     val shareElsewhereSearcher: ShareElsewhereSearcher by lazy {

@@ -21,6 +21,8 @@ package com.gpo.yoin.data.model
  *   `changed`); `null` on Spotify, whose Web API keeps no such time, and on Apple Music.
  * @property collaborative Spotify collaborative playlist: its collaborators may add and remove
  *   songs (Add to playlist offers it) though only the owner may rename or delete it ([canWrite]).
+ * @property entryCount How many entries the service says it holds, songs or not, on a read meant to be whole
+ *   (Spotify): more than [tracks] and [unreadable] together means part of it wasn't read. `null` elsewhere.
  */
 data class Playlist(
     val id: MediaId,
@@ -39,6 +41,7 @@ data class Playlist(
     val unreadable: List<PlaylistUnreadableItem> = emptyList(),
     val updatedAt: String? = null,
     val collaborative: Boolean = false,
+    val entryCount: Int? = null,
 )
 
 /**

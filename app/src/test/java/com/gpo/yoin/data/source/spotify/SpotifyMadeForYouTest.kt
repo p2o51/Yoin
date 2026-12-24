@@ -92,6 +92,24 @@ class SpotifyMadeForYouTest {
     }
 
     @Test
+    fun should_sayHowManyThereAre_when_appRemoteGivesOnlySome() = runTest {
+        val rawId = "37i9dQZEVXcDKfauVfjjas"
+        val browser = SpotifyContentBrowser { uri, _, offset ->
+            val songs = List(50) { SpotifyContentItem("spotify:track:t${offset + it}", "Song", "Artist", null, true) }
+            if (uri == "spotify:playlist:$rawId") {
+                Result.success(SpotifyContentPage(songs, total = 340))
+            } else {
+                Result.success(SpotifyContentPage(listOf(item(rawId, "Discover Weekly", "Your shortcut")), total = 1))
+            }
+        }
+
+        val playlist = browser.spotifyMadePlaylist(rawId)!!
+
+        assertEquals(340, playlist.entryCount)
+        assertTrue(playlist.tracks.size < 340)
+    }
+
+    @Test
     fun should_giveNoPlaylist_when_appRemoteFails() = runTest {
         val browser = SpotifyContentBrowser { _, _, _ -> Result.failure(IllegalStateException("not connected")) }
         assertNull(browser.spotifyMadePlaylist("37i9dQZEVXcDKfauVfjjas"))

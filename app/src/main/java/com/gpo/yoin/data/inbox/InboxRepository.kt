@@ -47,11 +47,15 @@ class InboxRepository(
     fun limit(): Int? = InboxCapacity.limit(entitlement)
 
     /** The list, newest first, each entry with its matches. */
-    val items: Flow<List<InboxItem>> = combine(dao.observeListed(), dao.observeListedMatches()) { rows, matchRows ->
+    val items: Flow<List<InboxItem>> = combine(
+        dao.observeListed(),
+        dao.observeListedMatches(),
+        dao.observeListedPlaylistIds().distinctUntilChanged(),
+    ) { rows, matchRows, withSongs ->
         val byEntry = matchRows.groupBy { it.entryId }
         rows.map { row ->
             InboxItem(
-                entry = row.toEntry(),
+                entry = row.toEntry(songsKept = row.id in withSongs),
                 matches = byEntry[row.id].orEmpty().associate { it.profileId to it.toMatch() },
             )
         }
@@ -111,7 +115,7 @@ class InboxRepository(
         return dao.searchImageWords(match).associate { it.entryId to it.text }
     }
 
-    suspend fun entry(id: String): InboxEntry? = dao.byId(id)?.toEntry()
+    suspend fun entry(id: String): InboxEntry? = dao.byId(id)?.toEntry(songsKept = dao.hasPlaylist(id))
 
     /** Whether [kind] [title] by [artist] is listed now (the "+" sheet's 已在收件箱). */
     suspend fun isListed(kind: InboxKind, title: String, artist: String): Boolean =
@@ -368,9 +372,6 @@ class InboxRepository(
 
     fun observePlaylist(entryId: String): Flow<InboxPlaylist?> =
         dao.observePlaylist(entryId).map { row -> row?.let(InboxPlaylistCodec::fromRow) }.distinctUntilChanged()
-
-    /** The listed entries that have songs kept with them. */
-    val playlistIds: Flow<Set<String>> = dao.observeListedPlaylistIds().map { it.toSet() }.distinctUntilChanged()
 
     /** Per-entry, per-profile auto-match snapshots for listed shared playlists. */
     val listedPlaylistMatches: Flow<Map<String, Map<String, InboxPlaylistMatch>>> =

@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.openin
 
 import com.gpo.yoin.data.lyrics.awaitResponse
+import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
@@ -29,21 +30,30 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-/** One song of a playlist read from a link: what matching it in an account needs (no ISRC from these services). */
+/**
+ * One song of a playlist read from a link: what matching it in an account needs. NetEase and QQ Music give no more
+ * than its names and length; a Spotify or Apple Music playlist ([com.gpo.yoin.data.inbox.LinkedPlaylistReader]) also
+ * its [isrc] and, read through an account, its [id] there ([idProfile]: the only account that id is sure in; null
+ * where it is the same in all of them) with its [coverKey].
+ */
 data class SharedPlaylistTrack(
     val title: String,
     val artists: List<String>,
     val album: String? = null,
     val durationSec: Int? = null,
+    val isrc: String? = null,
+    val id: MediaId? = null,
+    val idProfile: String? = null,
+    val coverKey: String? = null,
 ) {
     val artist: String get() = artists.joinToString(", ")
 }
 
 /**
- * A playlist read from its link (YOI-63): a NetEase Cloud Music or QQ Music playlist, or a NetEase radio program
- * ([episode], 电台节目 / "声音", whose songs are its track list). [owner] is the playlist's creator, or the program's
- * radio. [tracks] is at most [SharedPlaylistReader.MAX_TRACKS] long; [totalTracks] is how many the service says it
- * holds.
+ * A playlist read from its link (YOI-63): a NetEase Cloud Music or QQ Music playlist, a NetEase radio program
+ * ([episode], 电台节目 / "声音", whose songs are its track list), or a Spotify or Apple Music playlist. [owner] is
+ * the playlist's creator, or the program's radio. [tracks] is at most [SharedPlaylistReader.MAX_TRACKS] long from
+ * NetEase and QQ Music; [totalTracks] is how many the service says it holds.
  */
 data class SharedPlaylist(
     val service: YoinMusicLinkService,

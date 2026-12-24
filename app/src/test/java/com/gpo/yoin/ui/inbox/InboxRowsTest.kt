@@ -152,6 +152,40 @@ class InboxRowsTest {
     }
 
     @Test
+    fun should_takePartInTheSwipe_when_aSpotifyPlaylistsSongsAreKept() {
+        val url = "https://open.spotify.com/playlist/3cEYpjA9oz9GiPac4AsH4n"
+        val link = entry.copy(kind = InboxKind.Playlist, origin = InboxOrigin.Shared, linkUrl = url)
+        fun row(entry: InboxEntry, active: String, checked: Int = 2, status: String = InboxPlaylistTrackMatch.STATUS_MATCHED) = inboxRows(
+            listOf(InboxItem(entry, emptyMap())),
+            profiles,
+            active,
+            emptySet(),
+            playlistMatches = mapOf(
+                entry.id to mapOf(
+                    active to InboxPlaylistMatch(
+                        entry.id, active, "x", checkedCount = checked, totalTracks = 2,
+                        tracks = (0 until checked).map { InboxPlaylistTrackMatch(it, status, trackId = "spotify:$it") },
+                        completed = checked == 2, updatedAt = 0,
+                    ),
+                ),
+            ),
+        ) { null }.single()
+
+        // Its link alone: as before.
+        assertNull(row(link, "sp").playlistAdd)
+        val kept = link.copy(songsKept = true)
+        assertEquals(InboxPlaylistAdd.Whole, row(kept, "sp").playlistAdd)
+        assertEquals(InboxPlaylistAdd.Whole, row(kept, "nav").playlistAdd)
+        assertEquals(InboxPlaylistAdd.Review, row(kept, "sp", checked = 1).playlistAdd)
+        assertEquals(InboxPlaylistAdd.Review, row(kept, "sp", status = InboxPlaylistTrackMatch.STATUS_NOT_FOUND).playlistAdd)
+
+        // A tap still opens its own page on its service, unless there are songs to look over: what the pull opens.
+        assertEquals(InboxPage.Detail(InboxKind.Playlist, "spotify:3cEYpjA9oz9GiPac4AsH4n"), row(kept, "sp").page)
+        assertEquals(InboxPage.Songs, row(kept, "sp", checked = 1).page)
+        assertEquals(InboxPage.Songs, row(kept, "nav").page)
+    }
+
+    @Test
     fun should_keepTheCard_when_itIsASong_orItsLinkIsNotReadYet() {
         assertNull(pageOf(entry, "sp", "sp" to "t1"))
         val url = "https://open.spotify.com/album/x"

@@ -409,22 +409,28 @@ internal class FeatureGraph(
     /** Album barcodes (the Inbox's "+" sheet) to releases. */
     val barcodeClient: MusicBrainzBarcodeClient by lazy { MusicBrainzBarcodeClient() }
 
+    /** The listener's accounts as the Inbox reaches them. */
+    private val inboxAccounts: InboxAccounts by lazy {
+        val profiles = profileManager()
+        object : InboxAccounts {
+            override suspend fun profiles(): List<Profile> {
+                val active = profiles.activeProfileId.value
+                return profiles.profiles.first().sortedByDescending { it.id == active }
+            }
+
+            override fun activeProfileId(): String? = profiles.activeProfileId.value
+
+            override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? =
+                profiles.withSourceFor(profileId, block)
+        }
+    }
+
     val inboxCoordinator: InboxCoordinator by lazy {
         val profiles = profileManager()
         InboxCoordinator(
             scope = scope,
             repository = inboxRepository,
-            accounts = object : InboxAccounts {
-                override suspend fun profiles(): List<Profile> {
-                    val active = profiles.activeProfileId.value
-                    return profiles.profiles.first().sortedByDescending { it.id == active }
-                }
-
-                override fun activeProfileId(): String? = profiles.activeProfileId.value
-
-                override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? =
-                    profiles.withSourceFor(profileId, block)
-            },
+            accounts = inboxAccounts,
             matcher = InboxMatcher(),
             held = com.gpo.yoin.data.inbox.InboxHeldPrefs(context),
             writer = InboxLibraryWriter { profileId, kind, id ->
@@ -450,24 +456,25 @@ internal class FeatureGraph(
         )
     }
 
-    /** Auto-matches shared NetEase / QQ Music playlists in the Inbox across accounts with Live Updates. */
+    /** Auto-matches the playlists whose songs the Inbox keeps across accounts with Live Updates. */
     val inboxPlaylistMatcher: com.gpo.yoin.data.inbox.InboxPlaylistMatcher by lazy {
-        val profiles = profileManager()
         com.gpo.yoin.data.inbox.InboxPlaylistMatcher(
             scope = scope,
             repository = inboxRepository,
-            accounts = object : InboxAccounts {
-                override suspend fun profiles(): List<Profile> {
-                    val active = profiles.activeProfileId.value
-                    return profiles.profiles.first().sortedByDescending { it.id == active }
-                }
-
-                override fun activeProfileId(): String? = profiles.activeProfileId.value
-
-                override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? =
-                    profiles.withSourceFor(profileId, block)
-            },
+            accounts = inboxAccounts,
             progressSink = com.gpo.yoin.ui.inbox.InboxPlaylistLiveUpdate(context),
+        )
+    }
+
+    /** The songs of the Spotify and Apple Music playlists kept as a link, read through the accounts. */
+    val inboxLinkPlaylists: com.gpo.yoin.data.inbox.InboxLinkPlaylists by lazy {
+        com.gpo.yoin.data.inbox.InboxLinkPlaylists(
+            scope = scope,
+            repository = inboxRepository,
+            accounts = inboxAccounts,
+            reader = com.gpo.yoin.data.inbox.LinkedPlaylistReader(inboxAccounts, network.appleMusicPublicPlaylists::read),
+            rests = com.gpo.yoin.data.inbox.InboxLinkRestPrefs(context),
+            onKept = inboxPlaylistMatcher::enqueue,
         )
     }
 
@@ -482,6 +489,7 @@ internal class FeatureGraph(
             serviceEnabled = storage.openInSettingsStore::isServiceEnabled,
             scheduleRetry = { com.gpo.yoin.data.inbox.ShareToInboxWork.schedule(context) },
             onPlaylistSaved = inboxPlaylistMatcher::enqueue,
+            linkPlaylists = inboxLinkPlaylists,
             navidrome = com.gpo.yoin.data.inbox.NavidromeShareReader.over(com.gpo.yoin.data.remote.YoinNetworkCore.apiClient),
             ownHosts = ::ownServerHosts,
             audioFiles = inboxAudioFiles,
@@ -527,17 +535,7 @@ internal class FeatureGraph(
             repository = inboxRepository,
             reader = com.gpo.yoin.data.inbox.image.MlKitInboxTextReader(context),
             finder = com.gpo.yoin.data.inbox.image.ImageSongFinder(
-                object : InboxAccounts {
-                    override suspend fun profiles(): List<Profile> {
-                        val active = profiles.activeProfileId.value
-                        return profiles.profiles.first().sortedByDescending { it.id == active }
-                    }
-
-                    override fun activeProfileId(): String? = profiles.activeProfileId.value
-
-                    override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? =
-                        profiles.withSourceFor(profileId, block)
-                },
+                inboxAccounts,
             ),
             // The names in a picture's text: Gemini Nano where this device has it ready, else the AI service set up
             // in Settings (the text only), else the rules. Nano answers only the app in front: a picture read while
