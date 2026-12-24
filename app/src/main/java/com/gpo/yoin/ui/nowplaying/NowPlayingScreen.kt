@@ -5508,11 +5508,6 @@ private fun CompactTextTabs(
                 animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
                 label = "tabStretch",
             )
-            val ink by animateFloatAsState(
-                targetValue = if (isSelected) 1f else UnselectedTextTabAlpha,
-                animationSpec = YoinMotion.effectsSpring(),
-                label = "tabInk",
-            )
             Text(
                 text = when (page) {
                     NowPlayingDetailPage.Lyrics -> lyricsLabel
@@ -5528,7 +5523,8 @@ private fun CompactTextTabs(
                 modifier = Modifier
                     .padding(start = if (index == 0) 0.dp else 12.dp)
                     .graphicsLayer {
-                        alpha = ink
+                        // At once, as the weight: bold and still dim, or thin and still bright, reads as neither.
+                        alpha = if (isSelected) 1f else UnselectedTextTabAlpha
                         scaleX = stretch
                         transformOrigin = TransformOrigin(0f, 0.5f)
                     }

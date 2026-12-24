@@ -1,6 +1,10 @@
 package com.gpo.yoin.ui.component
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.LyricCredits
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.nowplaying.AboutGenerateButton
 import com.gpo.yoin.ui.nowplaying.AboutParagraph
 import com.gpo.yoin.ui.nowplaying.AboutRequestFlow
@@ -205,8 +212,30 @@ private fun SongInfoBody(
                     .weight(1f)
                     .fillMaxWidth(),
             )
-            if (aboutUiState is AboutUiState.ApiKeyMissing || aboutUiState is AboutUiState.Error) {
-                AboutStatus(aboutUiState, onRetry)
+            // Often known only once the page is there: the line opens from the foot and the list gives way with it,
+            // its words once the room is there for all of them.
+            val told = aboutUiState is AboutUiState.ApiKeyMissing || aboutUiState is AboutUiState.Error
+            val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+            AnimatedVisibility(
+                visible = told,
+                enter = if (reduced) {
+                    YoinMotion.fadeIn(YoinMotionRole.Standard)
+                } else {
+                    YoinMotion.expandVertically(YoinMotionRole.Standard)
+                },
+                exit = if (reduced) {
+                    YoinMotion.fadeOut(YoinMotionRole.Standard)
+                } else {
+                    YoinMotion.shrinkVertically(YoinMotionRole.Standard)
+                },
+            ) {
+                val spring = YoinMotion.spatialSpring(visibilityThreshold = 0.002f, role = YoinMotionRole.Standard)
+                val open = transition.animateFloat({ spring }, label = "songInfoStatusRoom") {
+                    if (it == EnterExitState.Visible || reduced) 1f else 0f
+                }
+                Box(Modifier.graphicsLayer { alpha = ((open.value - 0.7f) / 0.3f).coerceIn(0f, 1f) }) {
+                    AboutStatus(heldWhile(told, aboutUiState), onRetry)
+                }
             }
         }
     }
@@ -219,7 +248,8 @@ private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit) {
         targetState = state,
         transitionSpec = {
             YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                // Not clipped to the width on its way between the two: the wider line would be cut in its last word.
+                YoinMotion.fadeOut(role = YoinMotionRole.Standard) using SizeTransform(clip = false)
         },
         contentKey = { it::class },
         label = "songInfoStatus",
