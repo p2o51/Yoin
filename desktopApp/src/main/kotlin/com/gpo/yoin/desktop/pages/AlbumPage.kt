@@ -95,7 +95,7 @@ import com.gpo.yoin.desktop.ported.component.ScoreCookie
 import com.gpo.yoin.desktop.ported.component.Sticky
 import com.gpo.yoin.desktop.ported.component.Ticket
 import com.gpo.yoin.desktop.ported.component.dotPaper
-import com.gpo.yoin.desktop.ported.component.ratingLabel
+import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.desktop.ported.component.scrapTilt
 import com.gpo.yoin.desktop.ported.component.scrapbookColors
 import com.gpo.yoin.ui.theme.YoinArtworkShapes

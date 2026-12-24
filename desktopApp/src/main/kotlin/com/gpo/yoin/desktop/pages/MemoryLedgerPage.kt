@@ -78,7 +78,7 @@ import com.gpo.yoin.desktop.data.memories.sortedFor
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.image.rememberCoverSeed
 import com.gpo.yoin.desktop.ported.component.ScoreCookie
-import com.gpo.yoin.desktop.ported.component.ratingLabel
+import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded

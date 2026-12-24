@@ -17,7 +17,7 @@ fun ratingLabel(rating: Float?): String? {
     val clamped = rating.coerceIn(0f, 10f)
     val roundedTenths = (clamped * 10f).roundToInt()
     if (roundedTenths >= 100) return "10"
-    return "%d.%d".format(roundedTenths / 10, roundedTenths % 10)
+    return "${roundedTenths / 10}.${roundedTenths % 10}"
 }
 
 /** How much of the bar [rating] fills, 0..1; an unrated bar is empty, like a 0.0. */

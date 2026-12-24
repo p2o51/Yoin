@@ -100,7 +100,7 @@ import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.component.BackdropArtwork
 import com.gpo.yoin.desktop.ported.component.MemoryMark
 import com.gpo.yoin.desktop.ported.component.ScoreCookie
-import com.gpo.yoin.desktop.ported.component.ratingLabel
+import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.desktop.ported.component.rememberBackdropColors
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinContainerShapes

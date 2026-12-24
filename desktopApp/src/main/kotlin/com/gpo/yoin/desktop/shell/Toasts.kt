@@ -9,7 +9,7 @@ import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.a11y_close
 import com.gpo.yoin.desktop.res.mem_cd_emblem_unrated
 import com.gpo.yoin.desktop.res.snack_rated_badge
-import com.gpo.yoin.desktop.ported.component.ratingLabel
+import com.gpo.yoin.ui.component.ratingLabel
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics

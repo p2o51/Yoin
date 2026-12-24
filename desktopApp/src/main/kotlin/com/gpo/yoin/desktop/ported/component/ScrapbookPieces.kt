@@ -50,6 +50,7 @@ import com.gpo.yoin.desktop.notes.NoteMarkupText
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.ratingLabel
 
 /** The scrapbook's inks, from the album's tinted scheme. */
 data class ScrapbookColors(

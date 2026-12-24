@@ -80,7 +80,7 @@ import com.gpo.yoin.desktop.data.TrackLyrics
 import com.gpo.yoin.desktop.ported.component.AboutReceipt
 import com.gpo.yoin.desktop.ported.component.LyricsList
 import com.gpo.yoin.desktop.ported.component.ReceiptRow
-import com.gpo.yoin.desktop.ported.component.ratingLabel
+import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.withTabularFigures
