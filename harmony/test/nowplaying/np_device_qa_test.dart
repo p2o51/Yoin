@@ -120,24 +120,29 @@ void main() {
   });
 
   group('lyricsEdgeMask', () {
-    test('should_endBottomFadeInsideWindow_when_clearBandGiven', () {
-      final mask = lyricsEdgeMask(200, fadeTop: 16, fadeBottom: 24, clearBottom: 4, easeBottom: true);
+    /// The mask's alpha [y] down a window [height] tall.
+    double alphaAt(({List<Color> colors, List<double> stops}) mask, double y, double height) {
+      final t = y / height;
+      final i = mask.stops.lastIndexWhere((s) => s <= t).clamp(0, mask.stops.length - 2);
+      final span = mask.stops[i + 1] - mask.stops[i];
+      final k = span <= 0 ? 0.0 : (t - mask.stops[i]) / span;
+      return mask.colors[i].a + (mask.colors[i + 1].a - mask.colors[i].a) * k;
+    }
+
+    test('should_fadeAsAndroid_when_smallWindow', () {
+      const height = 124.0;
+      final mask = lyricsEdgeMask(height, fadeTop: 16, fadeBottom: 24, eased: true);
       expect(mask.colors.length, mask.stops.length);
-      // Transparent from 4 dp above the bottom edge down to it.
-      expect(mask.stops.last, 1);
-      expect(mask.colors.last.a, 0);
-      expect(mask.stops[mask.stops.length - 2], closeTo(196 / 200, 1e-9));
-      expect(mask.colors[mask.colors.length - 2].a, 0);
-      // Opaque until the fade, which starts 24 dp above the clear band.
-      final fadeStart = mask.stops.indexWhere((s) => (s - 172 / 200).abs() < 1e-9);
-      expect(fadeStart, greaterThan(0));
-      expect(mask.colors[fadeStart].a, 1);
-      // Eased: already under half alpha at the fade's midpoint.
       for (var i = 1; i < mask.stops.length; i++) {
         expect(mask.stops[i], greaterThanOrEqualTo(mask.stops[i - 1]));
       }
-      final mid = mask.stops.indexWhere((s) => (s - 184 / 200).abs() < 1e-9);
-      expect(mask.colors[mid].a, lessThan(0.5));
+      // Android's edgeFade(top = 16, bottom = 24): smoothstep, from opaque to nothing at the very edge.
+      for (final (up, alpha) in const [(0.0, 0.0), (4.8, .104), (9.6, .352), (14.4, .648), (19.2, .896), (24.0, 1.0)]) {
+        expect(alphaAt(mask, height - up, height), closeTo(alpha, 1e-6), reason: '$up over the foot');
+        expect(alphaAt(mask, up * 16 / 24, height), closeTo(alpha, 1e-6), reason: '${up * 16 / 24} under the top');
+      }
+      // Under a sung line of two rows on a phone, the next line's middle is 11 dp over the foot: still to be read.
+      expect(alphaAt(mask, height - 11, height), greaterThan(.4));
     });
 
     test('should_keepSymmetricFades_when_fullList', () {
@@ -158,10 +163,7 @@ void main() {
       // A two-row sung line (64) over a 30 dp current line in a 120 dp window.
       final offset = focusSeatOffset(currentTop: 300, currentHeight: 30, aboveTop: 236, viewport: 120);
       final currentBottomInWindow = 300 + 30 - offset;
-      expect(
-        currentBottomInWindow,
-        lessThanOrEqualTo(120 - NowPlayingTokens.lyricsFadeBottom - LyricsPaneMetrics.windowFadeClear + 1e-9),
-      );
+      expect(currentBottomInWindow, lessThanOrEqualTo(120 - NowPlayingTokens.lyricsFadeBottom + 1e-9));
       expect(300 - offset, greaterThanOrEqualTo(pad));
     });
   });
