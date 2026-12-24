@@ -55,8 +55,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.app_about_commit
 import com.gpo.yoin.desktop.res.app_about_copyright
@@ -109,7 +109,7 @@ fun AboutContent(openLicenses: () -> Unit, openUrl: (String) -> Unit, modifier: 
         Spacer(Modifier.height(16.dp))
         Text(
             "Yoin",
-            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold),
             color = c.onSurface,
             modifier = Modifier.semantics { heading() },
         )
@@ -161,7 +161,7 @@ fun LicensesContent(components: List<OssComponent>, openUrl: (String) -> Unit, m
             item {
                 Text(
                     stringResource(Res.string.licenses_title),
-                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = GoogleSansFlexRounded, fontWeight = FontWeight.SemiBold),
                     color = c.onSurface,
                     modifier = Modifier.padding(start = 12.dp, bottom = 8.dp).semantics { heading() },
                 )
@@ -220,7 +220,7 @@ private fun ComponentDetail(comp: OssComponent, openUrl: (String) -> Unit, modif
         item(key = "head.${comp.id}") {
             Text(
                 comp.name,
-                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold),
                 color = c.onSurface,
                 modifier = Modifier.testTag(AboutTags.DETAIL_NAME).semantics { heading() },
             )

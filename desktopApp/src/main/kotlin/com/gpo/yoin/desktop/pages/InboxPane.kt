@@ -66,7 +66,7 @@ import com.gpo.yoin.desktop.app.inboxAddFiles
 import com.gpo.yoin.desktop.app.inboxDrop
 import com.gpo.yoin.desktop.app.inboxOpenImageFile
 import com.gpo.yoin.desktop.data.InboxImageFiles
-import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.res.inbox_drop_paste
 import com.gpo.yoin.desktop.res.inbox_drop_pick
 import com.gpo.yoin.desktop.res.inbox_image_open
@@ -95,7 +95,7 @@ import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.SearchHits
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.component.BackdropArtwork
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.inbox_add_to_library
 import com.gpo.yoin.desktop.res.inbox_archive

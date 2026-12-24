@@ -74,6 +74,7 @@ import com.gpo.yoin.ui.component.NoteMarkupText
 import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
 import com.gpo.yoin.ui.theme.DisplayTypeMinSp
 import com.gpo.yoin.ui.theme.GoogleSansFlex
+import com.gpo.yoin.ui.theme.GoogleSansFlexFile
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
 import com.gpo.yoin.ui.theme.GoogleSansFlexRoundedDisplay
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
@@ -1001,7 +1002,7 @@ private fun TicketStub(song: ShareSong, note: NoteSharePick, story: Boolean) {
 
 /** Google Sans Flex at 80% width, Regular: the stub's quiet time. */
 private val NarrowFamily = FontFamily(
-    yoinFont(R.font.google_sans_flex_variable, FontWeight.Normal, mapOf("wght" to 400f, "wdth" to 80f)),
+    yoinFont(GoogleSansFlexFile.Variable, FontWeight.Normal, mapOf("wght" to 400f, "wdth" to 80f)),
 )
 
 @Composable

@@ -102,12 +102,12 @@ import com.gpo.yoin.desktop.ported.component.MemoryMark
 import com.gpo.yoin.desktop.ported.component.ScoreCookie
 import com.gpo.yoin.desktop.ported.component.ratingLabel
 import com.gpo.yoin.desktop.ported.component.rememberBackdropColors
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
-import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlexRoundedDisplay
+import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.edit_home
 import com.gpo.yoin.desktop.res.home_activities
@@ -285,7 +285,7 @@ internal fun rememberHomeData(app: YoinApp): Pair<Load<HomeData?>, () -> Unit> {
 @Composable
 private fun Welcome(app: YoinApp) {
     Column(Modifier.fillMaxSize().padding(48.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(Res.string.welcome_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold))
+        Text(stringResource(Res.string.welcome_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.displaySmall.copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold))
         Spacer(Modifier.height(20.dp))
         YoinButton(onClick = { app.nav.go(Route.SignIn) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.welcome_sign_in)) }
     }
@@ -1031,7 +1031,7 @@ private fun AllMemoriesCard(app: YoinApp, entries: List<com.gpo.yoin.shared.memo
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
             val n = if (writings > 0) writings else entries.size
-            Text("%,d".format(n), style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
+            Text("%,d".format(n), style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.width(8.dp))
             Text(
                 if (writings > 0) pluralStringResource(Res.plurals.memory_ledger_writings_label, n) else pluralStringResource(Res.plurals.memory_ledger_scores_label, n),
@@ -1110,7 +1110,7 @@ private fun MemoriesDeck(app: YoinApp, cards: List<MacMemory>) {
             val serif = current.title.kind == com.gpo.yoin.desktop.data.memories.MemoryTitleKind.USER || current.title.kind == com.gpo.yoin.desktop.data.memories.MemoryTitleKind.AI
             Text(
                 current.title.text, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontFamily = if (serif) androidx.compose.ui.text.font.FontFamily.Serif else googleSansFlexRounded()),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontFamily = if (serif) androidx.compose.ui.text.font.FontFamily.Serif else GoogleSansFlexRounded),
             )
             Text(listOfNotNull(current.albumName.takeIf { serif }, current.artist).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val words = current.excerpts.firstOrNull { it.text != null }?.text

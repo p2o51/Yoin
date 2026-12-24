@@ -57,7 +57,7 @@ import com.gpo.yoin.desktop.data.LibraryItem
 import com.gpo.yoin.desktop.ported.component.BackdropArtwork
 import com.gpo.yoin.desktop.ported.component.ratingLabel
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.a11y_playing
 import com.gpo.yoin.desktop.res.menu_play

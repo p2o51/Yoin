@@ -5,16 +5,16 @@ import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.lerp
 import androidx.graphics.shapes.CornerRounding
+import androidx.graphics.shapes.Cubic
 import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.rectangle
-import androidx.graphics.shapes.toPath
 
 /**
  * A rounded rectangle with iOS-style continuous corners: extra cubic segments
@@ -75,7 +75,7 @@ class ContinuousRoundedCornerShape(
             centerX = size.width / 2f,
             centerY = size.height / 2f,
         )
-        return Outline.Generic(polygon.toPath().asComposePath())
+        return Outline.Generic(polygon.cubics.toComposePath())
     }
 
     override fun copy(
@@ -181,3 +181,14 @@ private fun lerpCornerSize(a: CornerSize, b: CornerSize, t: Float): CornerSize =
         override fun toPx(shapeSize: Size, density: Density): Float =
             lerp(a.toPx(shapeSize, density), b.toPx(shapeSize, density), t)
     }
+
+/** The closed path along these curves; the same calls graphics-shapes' Android-only `toPath()` makes. */
+internal fun List<Cubic>.toComposePath(): Path {
+    val path = Path()
+    forEachIndexed { i, c ->
+        if (i == 0) path.moveTo(c.anchor0X, c.anchor0Y)
+        path.cubicTo(c.control0X, c.control0Y, c.control1X, c.control1Y, c.anchor1X, c.anchor1Y)
+    }
+    path.close()
+    return path
+}

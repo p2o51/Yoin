@@ -96,13 +96,13 @@ import com.gpo.yoin.desktop.data.memories.MemoryWriting
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.component.ScoreCookie
 import com.gpo.yoin.desktop.ported.component.rememberBackdropColors
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
-import com.gpo.yoin.desktop.ported.theme.googleSansFlex
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.GoogleSansFlex
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlexRoundedDisplay
+import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.mem_album_fallback
@@ -314,7 +314,7 @@ private fun MemoriesTopBar(app: YoinApp, memory: MacMemory?, deck: List<String>,
         Column(Modifier.weight(1f)) {
             Text(
                 stringResource(Res.string.mem_topbar_memories), color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold),
             )
             val heard = memory?.lastHeardAt
             AnimatedVisibility(heard != null) {
@@ -424,7 +424,7 @@ private fun MemoryCard(app: YoinApp, m: MacMemory, spread: Boolean, onDiary: () 
         AnimatedVisibility(m.title.kind != MemoryTitleKind.ALBUM) {
             Text(
                 m.albumName, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium.copy(fontFamily = googleSansFlex(), fontWeight = FontWeight.SemiBold, fontSize = 17.sp),
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = GoogleSansFlex, fontWeight = FontWeight.SemiBold, fontSize = 17.sp),
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
@@ -863,7 +863,7 @@ private fun DiaryEntryHead(date: String, ink: Color) {
 @Composable
 private fun FootStat(value: String, caption: String) {
     Column {
-        Text(value, style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
+        Text(value, style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
         Text(caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

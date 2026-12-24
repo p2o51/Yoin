@@ -252,8 +252,6 @@ settings/sync/SyncCommon.kt
 shareelsewhere/FriendsApps.kt
 shareelsewhere/ShareElsewhereLaunch.kt
 spotoolfy/SpotoolfyRecapScreen.kt
-theme/CjkFallbackFont.kt
-theme/ContinuousRoundedCornerShape.kt
 theme/CoverColorScheme.kt
 theme/CoverSeedExtractor.kt
 theme/DefaultColorScheme.kt

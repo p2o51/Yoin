@@ -113,8 +113,8 @@ import com.gpo.yoin.desktop.ported.component.formatTrackDuration
 import com.gpo.yoin.desktop.ported.component.ratingLabel
 import com.gpo.yoin.desktop.ported.component.repeatOffSlash
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.a11y_position
 import com.gpo.yoin.desktop.res.a11y_position_value

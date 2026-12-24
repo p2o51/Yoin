@@ -81,11 +81,11 @@ import com.gpo.yoin.desktop.ported.component.ScoreCookie
 import com.gpo.yoin.desktop.ported.component.backdropColorsFrom
 import com.gpo.yoin.desktop.ported.component.hslToArgb
 import com.gpo.yoin.desktop.ported.component.ratingLabel
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlexRoundedDisplay
+import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.mem_switch_body_album
@@ -177,7 +177,7 @@ fun MemoryLedgerPage(app: YoinApp) {
             item(key = "head") {
                 Text(
                     stringResource(Res.string.memory_ledger_title), color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.displaySmall.copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold),
                     modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
                 )
             }
@@ -256,7 +256,7 @@ private fun LedgerStats(entries: List<MemoryLedgerEntry>) {
             s.ratedTracks to Res.string.memory_ledger_stat_rated,
         ).forEach { (n, label) ->
             Column {
-                Text("%,d".format(n), style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
+                Text("%,d".format(n), style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
                 Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -500,7 +500,7 @@ private fun TimelineAlbum(app: YoinApp, store: StoreData, item: MemoryLedgerItem
             item.score?.let { s ->
                 Text(
                     ratingLabel(s).orEmpty(),
-                    style = MaterialTheme.typography.displaySmall.withTabularFigures().copy(fontSize = 34.sp, fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.displaySmall.withTabularFigures().copy(fontSize = 34.sp, fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold),
                     color = c.primary,
                     modifier = Modifier.padding(top = 10.dp),
                 )

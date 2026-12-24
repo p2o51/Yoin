@@ -57,8 +57,8 @@ import com.gpo.yoin.desktop.notes.NoteFieldState
 import com.gpo.yoin.desktop.notes.NoteFormatBar
 import com.gpo.yoin.desktop.ported.component.NoteInk
 import com.gpo.yoin.desktop.ported.component.formatTrackDuration
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.note_align
 import com.gpo.yoin.desktop.res.note_align_to

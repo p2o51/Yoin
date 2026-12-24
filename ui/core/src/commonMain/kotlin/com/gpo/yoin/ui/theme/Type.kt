@@ -4,15 +4,14 @@ import androidx.compose.material3.Typography
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.gpo.yoin.R
 import com.gpo.yoin.shared.tokens.YoinTokens
 
 /** Every GSF font goes through [yoinFont] so CJK fallback keeps its weight (Samsung). */
 val GoogleSansFlex = FontFamily(
-    yoinFont(R.font.google_sans_flex_400, FontWeight.Normal),
-    yoinFont(R.font.google_sans_flex_500, FontWeight.Medium),
-    yoinFont(R.font.google_sans_flex_600, FontWeight.SemiBold),
-    yoinFont(R.font.google_sans_flex_700, FontWeight.Bold),
+    yoinFont(GoogleSansFlexFile.Regular, FontWeight.Normal),
+    yoinFont(GoogleSansFlexFile.Medium, FontWeight.Medium),
+    yoinFont(GoogleSansFlexFile.SemiBold, FontWeight.SemiBold),
+    yoinFont(GoogleSansFlexFile.Bold, FontWeight.Bold),
 )
 
 /**
@@ -29,7 +28,7 @@ val GoogleSansFlexRounded = FontFamily(
 
 /** One rounded cut: the token's wght as both the font weight and the axis, plus its ROND. */
 private fun roundedFont(axes: YoinTokens.Typography.Axes, opticalSize: Float? = null) = yoinFont(
-    R.font.google_sans_flex_variable,
+    GoogleSansFlexFile.Variable,
     FontWeight(axes.weight),
     buildMap {
         put("wght", axes.weight.toFloat())
@@ -62,7 +61,7 @@ val GoogleSansFlexDisplay = FontFamily(
 )
 
 private fun displayFont(weight: FontWeight) = yoinFont(
-    R.font.google_sans_flex_variable,
+    GoogleSansFlexFile.Variable,
     weight,
     mapOf("wght" to weight.weight.toFloat(), "opsz" to DisplayOpticalSize),
 )

@@ -71,7 +71,7 @@ import com.gpo.yoin.desktop.data.RediscoverItem
 import com.gpo.yoin.desktop.ported.component.BackdropArtwork
 import com.gpo.yoin.desktop.ported.component.ScoreCookie
 import com.gpo.yoin.desktop.ported.component.rememberBackdropColors
-import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.echoes_also_today
 import com.gpo.yoin.desktop.res.echoes_name

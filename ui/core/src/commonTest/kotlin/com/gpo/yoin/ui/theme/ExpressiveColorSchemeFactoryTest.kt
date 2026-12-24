@@ -4,9 +4,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import contrast.Contrast
 import hct.Hct
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class ExpressiveColorSchemeFactoryTest {
     @Test
@@ -38,7 +38,7 @@ class ExpressiveColorSchemeFactoryTest {
         )
 
         assertHueNear(hueOf(colors.primary), hueOf(seedArgb), tolerance = 8.0)
-        assertTrue("Expected a light surface tone", toneOf(colors.surface) >= 95.0)
+        assertTrue(toneOf(colors.surface) >= 95.0, "Expected a light surface tone")
         assertTrue(contrastRatio(colors.onSurface, colors.surface) >= 4.5)
     }
 
@@ -49,7 +49,7 @@ class ExpressiveColorSchemeFactoryTest {
         val colors = ExpressiveColorSchemeFactory.fromSeed(seedArgb)
 
         val surfaceTone = toneOf(colors.surface)
-        assertTrue("Expected surface tone <= 5.0 but was $surfaceTone", surfaceTone <= 5.0)
+        assertTrue(surfaceTone <= 5.0, "Expected surface tone <= 5.0 but was $surfaceTone")
         assertHueNear(hueOf(colors.primary), hueOf(seedArgb), tolerance = 12.0)
         assertTrue(contrastRatio(colors.onPrimary, colors.primary) >= 6.0)
     }
@@ -118,13 +118,13 @@ class ExpressiveColorSchemeFactoryTest {
     private fun assertHueNear(actual: Double, expected: Double, tolerance: Double) {
         val delta = circularHueDistance(actual, expected)
         assertTrue(
-            "Expected hue $actual to be within $tolerance of $expected (delta=$delta)",
             delta <= tolerance,
+            "Expected hue $actual to be within $tolerance of $expected (delta=$delta)",
         )
     }
 
     private fun assertHueInRange(actual: Double, min: Double, max: Double) {
-        assertTrue("Expected hue $actual to be in [$min, $max]", actual in min..max)
+        assertTrue(actual in min..max, "Expected hue $actual to be in [$min, $max]")
     }
 
     private fun circularHueDistance(a: Double, b: Double): Double {

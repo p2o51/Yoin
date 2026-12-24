@@ -74,7 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
 import com.gpo.yoin.shared.data.model.LyricLine
 import kotlin.math.abs
 
@@ -214,7 +214,7 @@ fun LyricsList(
                 if (abs(d) > 0.5f) state.scrollBy(d)
             }
         }
-        val rounded = googleSansFlexRounded()
+        val rounded = GoogleSansFlexRounded
         // Where the wave starts: the current line, or the first one on screen.
         val waveFrom = if (currentIndex >= 0) currentIndex else state.firstVisibleItemIndex
         LazyColumn(

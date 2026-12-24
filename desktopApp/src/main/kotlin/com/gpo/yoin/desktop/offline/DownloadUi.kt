@@ -38,7 +38,7 @@ import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.LibraryItem
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.image.CoverImage
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.downloads_empty_title

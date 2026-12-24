@@ -1,8 +1,7 @@
 /*
- * Ported from app/src/main/java/com/gpo/yoin/ui/theme/Shape.kt and ui/theme/Motion.kt (Android).
- * Changes: the continuous-curvature (squircle) corners become plain RoundedCornerShape until the
- * shared UI module brings ContinuousRoundedCornerShape over; motion keeps only the expressive
- * springs (YoinTokens.Motion), no motion-role CompositionLocal, and adds the desktop profile (YOI-61).
+ * Ported from app/src/main/java/com/gpo/yoin/ui/theme/Motion.kt (Android). The shapes that were here are :ui:core's
+ * now; this moves too once Android's motion files do. Changes: only the expressive springs (YoinTokens.Motion), no
+ * motion-role CompositionLocal, and the desktop profile (YOI-61).
  */
 package com.gpo.yoin.desktop.ported.theme
 
@@ -18,34 +17,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.Alignment
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.theme.ReduceMotion
 import com.gpo.yoin.shared.tokens.YoinTokens
-
-object YoinShapeTokens {
-    val ExtraSmall = RoundedCornerShape(4.dp)
-    val Small = RoundedCornerShape(8.dp)
-    val Medium = RoundedCornerShape(12.dp)
-    val Large = RoundedCornerShape(16.dp)
-    val LargeIncreased = RoundedCornerShape(20.dp)
-    val ExtraLarge = RoundedCornerShape(28.dp)
-    val ExtraLargeIncreased = RoundedCornerShape(32.dp)
-    val Full = RoundedCornerShape(50)
-}
-
-object YoinArtworkShapes {
-    val Thumb = RoundedCornerShape(YoinTokens.Shape.THUMB.dp)
-    val Cover = RoundedCornerShape(YoinTokens.Shape.COVER.dp)
-    val Hero = RoundedCornerShape(YoinTokens.Shape.HERO.dp)
-    val NowPlayingCover = RoundedCornerShape(YoinTokens.Shape.NOW_PLAYING_COVER.dp)
-}
-
-object YoinContainerShapes {
-    val Card = RoundedCornerShape(YoinTokens.Shape.CARD.dp)
-    val Panel = RoundedCornerShape(YoinTokens.Shape.PANEL.dp)
-    val ListRow = RoundedCornerShape(YoinTokens.Shape.LIST_ROW.dp)
-}
 
 /**
  * Which motion the desktop app runs (YOI-61). [DESKTOP] (the default): the Mac's own profile — input feedback is

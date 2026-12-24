@@ -2,8 +2,8 @@ package com.gpo.yoin.ui.theme
 
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Color
-import org.junit.Assert.assertSame
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertSame
 
 /**
  * A new palette lands in one cut, and only a real change hands the window a

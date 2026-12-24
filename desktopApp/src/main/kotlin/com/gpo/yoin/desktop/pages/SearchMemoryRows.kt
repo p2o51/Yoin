@@ -41,8 +41,8 @@ import com.gpo.yoin.desktop.data.memories.MacMemoryLedger
 import com.gpo.yoin.desktop.data.memories.MemoryExcerpt
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.component.ratingLabel
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.filter_albums

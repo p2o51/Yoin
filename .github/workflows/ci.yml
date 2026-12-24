@@ -248,7 +248,7 @@ jobs:
           fi
           echo "Changed files:"
           sed 's/^/  /' <<<"$files"
-          desktop_paths='^(desktopApp/|shared/|mac/|build-logic/|gradle/|iosApp/YoinTests/Fixtures/|scripts/(mac|windows)/|gradlew(\.bat)?$|gradle\.properties$|\.github/workflows/ci\.yml$|(.*/)?[^/]+\.gradle\.kts$)'
+          desktop_paths='^(desktopApp/|shared/|ui/|mac/|build-logic/|gradle/|iosApp/YoinTests/Fixtures/|scripts/(mac|windows)/|gradlew(\.bat)?$|gradle\.properties$|\.github/workflows/ci\.yml$|(.*/)?[^/]+\.gradle\.kts$)'
           if hits="$(grep -E "$desktop_paths" <<<"$files")"; then
             echo "Desktop-relevant:"
             sed 's/^/  /' <<<"$hits"
@@ -298,8 +298,11 @@ jobs:
           org.gradle.workers.max=2
           PROPS
           echo "Runner: $(sysctl -n hw.ncpu) cores, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB RAM"
-      - name: Desktop and shared JVM tests
-        run: ./gradlew :desktopApp:test :shared:jvmTest -PyoinSymbolsDir=yoin-symbols
+      - name: Desktop, shared and shared UI JVM tests
+        run: ./gradlew :desktopApp:test :shared:jvmTest :ui:core:jvmTest -PyoinSymbolsDir=yoin-symbols
+      - name: Shared UI against Compose Multiplatform 1.12
+        # AGENTS.md, "Shared UI", rule 4: the compiler is the check (gradle/ui-cmp-floor.gradle.kts).
+        run: ./gradlew checkUiCmpFloor -Pyoin.uiCmpFloor=true -Pyoin.desktop=false -PyoinSymbolsDir=yoin-symbols
       - name: Upload test reports and UI shots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -308,6 +311,7 @@ jobs:
           path: |
             desktopApp/build/reports/tests/**
             shared/build/reports/tests/jvmTest/**
+            ui/*/build/reports/tests/jvmTest/**
             desktopApp/build/ui-shots/**
           if-no-files-found: ignore
 

@@ -78,6 +78,7 @@ import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.experience.topBarsPadding
 import com.gpo.yoin.ui.theme.GoogleSansFlex
+import com.gpo.yoin.ui.theme.GoogleSansFlexFile
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.yoinFont
@@ -127,7 +128,7 @@ private fun TensorDarkSystemBarsEffect() {
  */
 private val TensorDieFont = FontFamily(
     yoinFont(
-        resId = R.font.google_sans_flex_variable,
+        file = GoogleSansFlexFile.Variable,
         weight = FontWeight.ExtraBold,
         axes = mapOf(
             "wght" to 820f,

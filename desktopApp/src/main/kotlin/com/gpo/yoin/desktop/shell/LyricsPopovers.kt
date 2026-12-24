@@ -58,7 +58,7 @@ import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.app.providerName
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.ported.component.edgeFade
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.action_close
 import com.gpo.yoin.desktop.res.dialog_cancel

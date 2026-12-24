@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontLoadingStrategy
 import androidx.compose.ui.text.font.FontStyle as ComposeFontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import com.gpo.yoin.ui.core.R
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import android.graphics.fonts.Font as PlatformFont
@@ -36,15 +37,24 @@ import android.graphics.fonts.FontFamily as PlatformFontFamily
  *
  * [axes] are variation settings for the GSF file (`wght`, `ROND`, `wdth`, `opsz` …).
  */
-fun yoinFont(
-    @FontRes resId: Int,
-    weight: FontWeight,
-    axes: Map<String, Float> = emptyMap(),
-): Font = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-    CjkFallbackFont(resId, weight, axes)
-} else {
-    plainFont(resId, weight, axes)
+actual fun yoinFont(file: GoogleSansFlexFile, weight: FontWeight, axes: Map<String, Float>): Font {
+    val resId = file.resId
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        CjkFallbackFont(resId, weight, axes)
+    } else {
+        plainFont(resId, weight, axes)
+    }
 }
+
+@get:FontRes
+private val GoogleSansFlexFile.resId: Int
+    get() = when (this) {
+        GoogleSansFlexFile.Regular -> R.font.google_sans_flex_400
+        GoogleSansFlexFile.Medium -> R.font.google_sans_flex_500
+        GoogleSansFlexFile.SemiBold -> R.font.google_sans_flex_600
+        GoogleSansFlexFile.Bold -> R.font.google_sans_flex_700
+        GoogleSansFlexFile.Variable -> R.font.google_sans_flex_variable
+    }
 
 @OptIn(ExperimentalTextApi::class)
 private fun plainFont(resId: Int, weight: FontWeight, axes: Map<String, Float>): Font = Font(

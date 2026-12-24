@@ -5,8 +5,6 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 
-internal fun TextStyle.withTabularFigures(): TextStyle = copy(fontFeatureSettings = "tnum")
-
 /**
  * How much larger a Latin-only label is set among CJK ones. At one size Google Sans Flex's capitals stand 0.72 em
  * and its lowercase 0.51 em, while the system CJK face's ideographs fill about 0.8 em of theirs: "Blend" between

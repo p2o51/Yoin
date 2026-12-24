@@ -162,10 +162,13 @@ Subsonic `updatePlaylist` / `createPlaylist` (created empty, then the song added
 to the system (drag, double-click zoom). The packaged app must be built with a JBR SDK for this; on
 another JDK the system title bar stays and the row moves the window itself.
 
-**Ported components** (`ported/`, each file names its Android source): type and shapes, backdrop
+**Shared UI**: colours, type, shapes and Yoin Symbols come from `:ui:core`, the same code Android draws with
+(`docs/platforms.md`, "The shared Compose UI").
+
+**Ported components** (`ported/`, each file names its Android source): backdrop
 artwork (entity shapes + cover tones), wave progress, rating column bar, score cookie, lyrics list,
-About receipt, scrapbook stickies / tickets / notes clippings, Focus backdrop. To be deduplicated
-into a shared UI module. Icons are Yoin Symbols compiled from the sibling `../yoin-symbols` checkout.
+About receipt, scrapbook stickies / tickets / notes clippings, Focus backdrop, motion. The folder takes
+no new files; its components move into `ui/` one by one.
 
 ## Popup system (2026-12-05)
 

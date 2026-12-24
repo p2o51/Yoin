@@ -49,10 +49,10 @@ import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.component.FocusBackdrop
 import com.gpo.yoin.desktop.ported.component.LyricsList
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.googleSansFlex
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlex
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.focus_leave
 import com.gpo.yoin.symbols.YoinSymbols
@@ -129,7 +129,7 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
                         // Lyrics, not a title: the static text cut at every size (D2's display cut is for titles), so a line
                         // keeps its width when it becomes current in the rounded cut.
                         lineStyle = MaterialTheme.typography.headlineMedium.copy(
-                            fontFamily = googleSansFlex(), fontSize = fs.sp, lineHeight = (fs * 1.3f).sp, fontWeight = FontWeight.Medium,
+                            fontFamily = GoogleSansFlex, fontSize = fs.sp, lineHeight = (fs * 1.3f).sp, fontWeight = FontWeight.Medium,
                         ),
                         // The current line level with the cover's middle (the cover block, title under it, is
                         // centred in the window), as Android / iPad Focus (YOI-43: it sat near the bottom).
@@ -182,7 +182,7 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
 
 @Composable
 private fun CoverMeta(url: String?, artist: String, title: String, size: Float, centred: Boolean = false) {
-    val rounded = googleSansFlexRounded()
+    val rounded = GoogleSansFlexRounded
     Column(horizontalAlignment = if (centred) Alignment.CenterHorizontally else Alignment.Start) {
         AnimatedContent(url, transitionSpec = { fadeIn(YoinMotion.slowEffectsSpec()) togetherWith fadeOut(YoinMotion.defaultEffectsSpec()) }) { u ->
             CoverImage(

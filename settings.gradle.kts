@@ -28,6 +28,8 @@ include(":wear")
 // Sing's LiteRT models, a Play AI Pack (on demand, per device group): see sing-model-pack/build.gradle.kts
 include(":sing-model-pack")
 include(":shared")
+// The Compose UI Android, the Mac and Windows share (AGENTS.md, "Shared UI"): tokens and platform seams.
+include(":ui:core")
 // Yoin for macOS (Compose Multiplatform desktop/JVM, :shared's jvm() target): docs/mac-ui.md.
 // -Pyoin.desktop=false leaves it out, so Android-only builds (the Android CI jobs, release) don't configure
 // Compose Desktop or need its JDK 21 toolchain; the Desktop CI job builds and tests it.

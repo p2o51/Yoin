@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Flags user-visible string literals left under app/src/main/java/.../ui/.
+# Flags user-visible string literals left under app/src/main/java/.../ui/ and in the shared UI (ui/*/src/*Main).
 # Exits 0 when nothing remains. Exits 1 and prints file:line hits otherwise.
 #
 # Skips @Preview bodies (including multi-line signatures and private *preview* helpers/vals),
@@ -78,7 +78,8 @@ def has_english_word_outside_templates(body: str) -> bool:
     return any(ch.isalpha() for ch in without_fmt)
 
 hits = []
-for path in sorted(ui.rglob("*.kt")):
+shared_ui = [p for d in sorted(root.glob("ui/*/src/*Main")) for p in sorted(d.rglob("*.kt"))]
+for path in sorted(ui.rglob("*.kt")) + shared_ui:
     if any(sd in path.parents or path.parent == sd for sd in skip_dirs):
         continue
     if path.name.endswith(("Previews.kt", "Samples.kt")) or path.name == "MemoryNarrationSource.kt":

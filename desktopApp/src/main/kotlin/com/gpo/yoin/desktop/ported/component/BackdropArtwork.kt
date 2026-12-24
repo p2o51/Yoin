@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.image.rememberCoverSeed
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.shared.palette.Palette
 import com.gpo.yoin.symbols.YoinSymbols

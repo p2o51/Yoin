@@ -52,7 +52,7 @@ import com.gpo.yoin.desktop.pages.SearchPage
 import com.gpo.yoin.desktop.pages.SettingsPage
 import com.gpo.yoin.desktop.pages.SignInPage
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 
 /** The main page's width, for pages that lay out by it. */
 val LocalMainWidth = compositionLocalOf { 800f }

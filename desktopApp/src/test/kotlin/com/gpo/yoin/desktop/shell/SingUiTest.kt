@@ -50,7 +50,7 @@ import com.gpo.yoin.desktop.player.sing.FakeSingNative
 import com.gpo.yoin.desktop.player.sing.FakeSong
 import com.gpo.yoin.desktop.player.sing.SingMode
 import com.gpo.yoin.desktop.player.sing.SingSongFiles
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
 import com.gpo.yoin.shared.data.lyrics.LyricsResult

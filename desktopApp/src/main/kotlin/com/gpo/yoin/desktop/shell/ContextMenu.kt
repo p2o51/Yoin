@@ -56,8 +56,8 @@ import com.gpo.yoin.desktop.app.PlaylistTarget
 import com.gpo.yoin.desktop.app.PopKey
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.image.CoverImage
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay

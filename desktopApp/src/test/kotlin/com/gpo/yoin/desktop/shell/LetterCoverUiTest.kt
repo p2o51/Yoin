@@ -52,7 +52,7 @@ import com.gpo.yoin.desktop.player.FakeMacPlayerNative
 import com.gpo.yoin.desktop.player.MacDesktopPlayer
 import com.gpo.yoin.desktop.ported.component.BackdropArtwork
 import com.gpo.yoin.desktop.ported.component.letterCoverColors
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.theme.ReduceMotion
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme

@@ -4,6 +4,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
+/** The icon's violet arm: the seed when neither a cover nor the wallpaper gives a colour. */
+const val YoinSeedArgb: Int = 0xFF7B3FE4.toInt()
+
 // ── MD3 Dark Color Tokens ──────────────────────────────────────────────
 // Explicit fallback palette used when dynamic color is unavailable (API < 31).
 // Token names follow the MD3 specification so Phase 12 (palette-driven color)
