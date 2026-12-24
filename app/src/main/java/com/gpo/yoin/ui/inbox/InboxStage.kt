@@ -10,6 +10,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.neverEqualPolicy
@@ -61,6 +62,9 @@ internal class InboxStage(
     var overlay by mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy())
     var wallAt by mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy())
     var scroll: ScrollState? = null
+
+    /** How far down the page what lies under the wall begins (px). */
+    var footAt by mutableFloatStateOf(0f)
 
     /** The page under the search field and the chips. */
     var pageAt by mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy())

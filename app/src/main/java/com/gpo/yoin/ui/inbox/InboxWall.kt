@@ -52,6 +52,8 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -720,7 +722,7 @@ internal fun InboxWall(
             }
         }
         // The wall takes a longer length at once; what lies under it goes there on the pieces' own spring.
-        Box(Modifier.fillMaxWidth().graphicsLayer { translationY = foot.value - long.value }) {
+        Box(Modifier.onPlaced { stage.footAt = it.positionInParent().y }.fillMaxWidth().graphicsLayer { translationY = foot.value - long.value }) {
             Column { extras.foot?.invoke() }
         }
         Spacer(Modifier.height(bottom + WallSpare))

@@ -196,7 +196,7 @@ internal fun InboxPane(
     val scope = rememberCoroutineScope()
     val goToArchive: () -> Unit = {
         archiveOpen = true
-        scope.launch { scrollState.animateScrollTo(archiveTop, springs.place) }
+        scope.launch { scrollState.animateScrollTo(stage.footAt.roundToInt() + archiveTop, springs.place) }
     }
     val rows = remember(state.rows, kindFilter) { if (kindFilter == null) state.rows else state.rows.filter { it.kind == kindFilter } }
     val archived = remember(state.archived, kindFilter) {
@@ -369,7 +369,7 @@ internal fun InboxPane(
                             InboxCapacityFootnote(count = state.load, limit = state.limit, onLearnMore = onCapacityClick)
                         }
                         if (archived.isNotEmpty()) {
-                            InboxArchive(archived, archiveOpen, { archiveOpen = it }, scrollState, springs, onUnarchive, onTop = { archiveTop = it })
+                            InboxArchive(archived, archiveOpen, { archiveOpen = it }, { scrollState.value - stage.footAt }, { scrollState.viewportSize }, springs, onUnarchive, onTop = { archiveTop = it })
                         }
                     },
                 ),
@@ -420,7 +420,9 @@ private fun InboxArchive(
     rows: List<InboxRowUi>,
     open: Boolean,
     onOpenChange: (Boolean) -> Unit,
-    scroll: ScrollState,
+    // How far the page is scrolled past where the wall ends, and how much of it is seen (px).
+    scrolled: () -> Float,
+    seen: () -> Int,
     springs: InboxSprings,
     onUnarchive: (String) -> Unit,
     onTop: (Int) -> Unit,
@@ -436,8 +438,8 @@ private fun InboxArchive(
         val inView by remember(rows, rowHeight) {
             derivedStateOf {
                 if (unfold.value <= 0f) return@derivedStateOf IntRange.EMPTY
-                val from = ((scroll.value - top) / rowHeight).toInt() - 4
-                from.coerceAtLeast(0)..(from + (scroll.viewportSize / rowHeight).toInt() + 10).coerceAtMost(rows.lastIndex)
+                val from = ((scrolled() - top) / rowHeight).toInt() - 4
+                from.coerceAtLeast(0)..(from + (seen() / rowHeight).toInt() + 10).coerceAtMost(rows.lastIndex)
             }
         }
         Box(
