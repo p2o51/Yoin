@@ -1990,10 +1990,8 @@ private fun YoinShell(
         ) {
             AnimatedContent<YoinSection>(
                 targetState = selectedSection,
-                transitionSpec = {
-                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                },
+                // One page, then the other: both are words and covers all over. Between them is the wash they share.
+                transitionSpec = { YoinMotion.outThenIn(ShellSectionSwapMs) },
                 // AOSP "entering target": while a detail page's predictive back
                 // collapses its card above this (now-visible) window, the shell
                 // CONTENT sits 96dp left, scales in sync and follows the finger,
@@ -2500,6 +2498,9 @@ internal suspend fun AppContainer.openOpenInTrack(
         }
     }
 }
+
+/** Home ⇄ Library, both halves: about what the cross-fade before it took. */
+internal const val ShellSectionSwapMs = 140
 
 private const val OPEN_IN_SOURCE_WAIT_MS = 10_000L
 

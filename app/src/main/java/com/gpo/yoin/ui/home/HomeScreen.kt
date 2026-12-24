@@ -20,6 +20,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.gpo.yoin.ui.component.StagedRevealLatch
 import com.gpo.yoin.ui.echoes.EchoesViewModel
 import com.gpo.yoin.ui.echoes.HomeEchoes
 import androidx.compose.runtime.CompositionLocalProvider
@@ -237,6 +238,7 @@ fun HomeScreen(
                 loadingReportsPressure = loadingReportsPressure,
                 sections = homeLayout.sections,
                 homeLayout = homeLayout,
+                revealLatch = viewModel.revealLatch,
                 editController = editController,
                 footerNewBadge = unseenNewSections.isNotEmpty(),
                 isPlaying = isPlaying,
@@ -307,6 +309,8 @@ fun HomeContent(
     uiState: HomeUiState,
     sections: List<HomeSectionState> = HomeLayout.Default.sections,
     homeLayout: HomeLayout? = null,
+    // That the feed's first reveal has played, over visits (null: it plays each time Home is composed).
+    revealLatch: StagedRevealLatch? = null,
     // Home edit mode's shell controller; null = a standalone one (previews, tests).
     editController: HomeEditController? = null,
     // The feed's "Edit Home" footer is badged "New" (D5).
@@ -596,6 +600,7 @@ fun HomeContent(
                                 homeCovered = homeCovered,
                                 sections = sections,
                                 homeLayout = homeLayout,
+                                revealLatch = revealLatch,
                                 onNavigateToSettings = onNavigateToSettings,
                                 activeAccount = activeAccount,
                                 onOpenAccounts = onOpenAccounts,

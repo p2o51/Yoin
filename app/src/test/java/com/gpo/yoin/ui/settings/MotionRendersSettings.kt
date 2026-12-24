@@ -111,6 +111,15 @@ class MotionRendersSettings {
         }
     }
 
+    @Test fun downloadsRemoveLastTwo() {
+        albums = listOf("Blue Rev", "Antisocialites")
+        spot("downloads-last-two", { Downloads() }, midway = 3 to { albums = emptyList() }) {
+            rule.onNodeWithContentDescription("Remove Blue Rev").performClick()
+        }
+    }
+
+    @Test fun downloadsRemoveAll() = spot("downloads-remove-all", { Downloads() }) { albums = emptyList() }
+
     @Test fun downloadsMobileData() = spot("downloads-mobile-data", { Downloads() }) {
         rule.onNodeWithText("Download using mobile data").performClick()
     }
@@ -203,6 +212,12 @@ class MotionRendersSettings {
         val state = mutableStateOf(AiSettingsState(AiProviderPrefs(provider = AiProvider.Qwen, tier = AiTier.Good), geminiKey = "AIza-sample", targetLanguage = "English"))
         val actions = AiSettingsStateActions(state)
         spot("ai-provider-back", { AiPage(state.value, actions) }) { actions.setProvider(AiProvider.Gemini) }
+    }
+
+    @Test fun aiProviderCustom() {
+        val state = mutableStateOf(AiSettingsState(AiProviderPrefs(provider = AiProvider.Gemini, tier = AiTier.Good), geminiKey = "AIza-sample", targetLanguage = "English"))
+        val actions = AiSettingsStateActions(state)
+        spot("ai-provider-custom", { AiPage(state.value, actions) }) { actions.setProvider(AiProvider.Custom) }
     }
 
     @Test fun regionPicked() {

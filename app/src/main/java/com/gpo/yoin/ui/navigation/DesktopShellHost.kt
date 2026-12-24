@@ -5,7 +5,6 @@ package com.gpo.yoin.ui.navigation
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -82,7 +81,6 @@ import com.gpo.yoin.ui.nowplaying.NowPlayingUiState
 import com.gpo.yoin.ui.nowplaying.NowPlayingViewModel
 import com.gpo.yoin.ui.nowplaying.localizedForSheet
 import com.gpo.yoin.ui.theme.YoinMotion
-import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -265,10 +263,8 @@ internal fun DesktopShellHost(
                         AnimatedContent(
                             targetState = paneTop ?: selectedSection,
                             contentKey = { if (it is DetailPaneRoute) "pane" else it },
-                            transitionSpec = {
-                                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                            },
+                            // One page, then the other, as on the narrower shell.
+                            transitionSpec = { YoinMotion.outThenIn(ShellSectionSwapMs) },
                             label = "desktopStage",
                         ) { target ->
                             if (target is DetailPaneRoute) panePage() else sectionPage(target as YoinSection)

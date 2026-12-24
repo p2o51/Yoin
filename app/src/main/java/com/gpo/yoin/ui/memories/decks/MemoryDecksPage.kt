@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -365,16 +366,19 @@ internal fun MemoryDecksPage(
                 openCard = onOpenCard,
             )
         }
+        val covers = remember { heldCovers() }
         Box(Modifier.fillMaxSize().then(if (open == null) listModifier else streamModifier)) {
-            MemoryDecksFrame(
-                deck = deck,
-                open = open,
-                motion = motion,
-                listScroll = { listScroll },
-                pressed = pressed,
-                actions = actions,
-                topInset = topInset,
-            )
+            CompositionLocalProvider(LocalCardCovers provides covers) {
+                MemoryDecksFrame(
+                    deck = deck,
+                    open = open,
+                    motion = motion,
+                    listScroll = { listScroll },
+                    pressed = pressed,
+                    actions = actions,
+                    topInset = topInset,
+                )
+            }
         }
     }
 }
