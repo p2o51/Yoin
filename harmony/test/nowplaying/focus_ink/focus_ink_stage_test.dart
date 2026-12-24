@@ -53,7 +53,8 @@ class _PlainCover extends ImageProvider<_PlainCover> {
   Future<_PlainCover> obtainKey(ImageConfiguration configuration) => SynchronousFuture(this);
 
   @override
-  ImageStreamCompleter loadImage(_PlainCover key, ImageDecoderCallback decode) => OneFrameImageStreamCompleter(_paint());
+  ImageStreamCompleter loadImage(_PlainCover key, ImageDecoderCallback decode) =>
+      OneFrameImageStreamCompleter(_paint());
 
   Future<ImageInfo> _paint() async {
     await gate;
@@ -248,6 +249,37 @@ void main() {
     await b.close();
   });
 
+  for (final (name, size, padding) in const [
+    ('phone', Size(406, 849), EdgeInsets.only(top: 38, bottom: 28)),
+    ('tablet', Size(800, 1280), EdgeInsets.only(top: 30, bottom: 28)),
+  ]) {
+    testWidgets('A tap on the picture\'s foot, just over the lyrics, stays in Focus: $name', (tester) async {
+      final b = await pumpInkFocus(tester, size: size, padding: padding, positionMs: 13000);
+      await b.open();
+      await b.run(600);
+      expect(_keysAlpha(tester), 0);
+      final app = b.stage.coverTap;
+      final picture = b.stage.cover;
+      expect(app, b.host.plan!.focusCover);
+      // under the app's own cover, on the picture drawn over it, clear of the first line's reach
+      final at = Offset(size.width / 2, (app.bottom + picture.bottom) / 2);
+      expect(picture.contains(at), isTrue);
+      expect(at.dy, lessThan(b.stage.lyricFrame!.winTop - 24));
+      await tester.tapAt(at);
+      await b.run(500);
+      expect(b.controller.stage.name, 'immersive');
+      expect(_keysAlpha(tester), 1, reason: 'it brings the controls back, as anywhere on the ink');
+      await tester.tapAt(at);
+      await b.run(500);
+      expect(b.controller.stage.name, 'immersive');
+      await tester.tapAt(app.center);
+      await b.run(500);
+      expect(b.controller.stage.name, 'compact', reason: 'the cover itself still leaves');
+      await b.run(1500);
+      await b.close();
+    });
+  }
+
   testWidgets('Where nothing can be a favourite the single tap does not wait', (tester) async {
     final b = await pumpInkFocus(tester, canFavorite: false);
     await b.open();
@@ -364,18 +396,15 @@ void main() {
     await b.close();
   });
 
-  testWidgets('The status bar\'s icons go by the cover under them, and by the page again outside Focus', (tester) async {
+  testWidgets('The status bar\'s icons go by the cover under them, and by the page again outside Focus', (
+    tester,
+  ) async {
     SystemUiOverlayStyle? style() {
       final region = find.byKey(const ValueKey('np-ink-status-bar'));
-      return region.evaluate().isEmpty
-          ? null
-          : tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(region).value;
+      return region.evaluate().isEmpty ? null : tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(region).value;
     }
 
-    for (final (colour, under) in const [
-      (Color(0xFFF4F0E4), Brightness.light),
-      (Color(0xFF202838), Brightness.dark),
-    ]) {
+    for (final (colour, under) in const [(Color(0xFFF4F0E4), Brightness.light), (Color(0xFF202838), Brightness.dark)]) {
       final b = await pumpInkFocus(tester, loader: FocusCoverArtLoader(provider: (_, _) => _PlainCover(colour)));
       expect(style(), isNull);
       await b.open();
@@ -393,7 +422,9 @@ void main() {
     final b = await pumpInkFocus(
       tester,
       loader: FocusCoverArtLoader(
-        provider: (url, width) => url.endsWith('4') ? _PlainCover(const Color(0xFF204080), gate.future) : artworkImageProvider(url, cacheWidth: width),
+        provider: (url, width) => url.endsWith('4')
+            ? _PlainCover(const Color(0xFF204080), gate.future)
+            : artworkImageProvider(url, cacheWidth: width),
       ),
     );
     await b.prepared();
@@ -419,9 +450,8 @@ void main() {
   });
 
   testWidgets('In a short window the title stays under the line being sung', (tester) async {
-    double height(WidgetTester tester) => tester
-        .getRect(find.descendant(of: find.byType(FocusTitleScale), matching: find.byType(Marquee)))
-        .height;
+    double height(WidgetTester tester) =>
+        tester.getRect(find.descendant(of: find.byType(FocusTitleScale), matching: find.byType(Marquee))).height;
     final b = await pumpInkFocus(tester, size: const Size(780, 360));
     final rest = height(tester);
     await b.open();
