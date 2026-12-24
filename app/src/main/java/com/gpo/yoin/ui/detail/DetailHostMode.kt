@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.detail
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.unit.Dp
 
 /**
  * Where a detail page is composed (adaptive principle 3: a split is columns
@@ -35,3 +36,6 @@ enum class DetailHostMode {
 }
 
 val LocalDetailHostMode = staticCompositionLocalOf { DetailHostMode.Window }
+
+/** The status bar's room above an album page's header on the tip page's phone. Null, always so in the app: the window's. */
+internal val LocalDetailStatusStrip = staticCompositionLocalOf<Dp?> { null }

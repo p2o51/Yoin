@@ -28,18 +28,32 @@ import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.desktop.DesktopLayoutMode
 import com.gpo.yoin.ui.desktop.DesktopLayoutPreference
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.tips.demoTarget
 
 /**
  * Settings › Appearance › Desktop layout: Auto (desktop windows only), On
  * (any window of 960 × 600 or more, a tablet's full screen too) or Off. The
  * shell follows the choice at once.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun DesktopLayoutSection(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     DesktopLayoutPreference.ensureLoaded(context)
-    val mode = DesktopLayoutPreference.mode
+    DesktopLayoutSection(
+        mode = DesktopLayoutPreference.mode,
+        onChoose = { DesktopLayoutPreference.set(context, it) },
+        modifier = modifier,
+    )
+}
+
+/** The section over a [mode] of the caller's (the Tips demo keeps its own). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun DesktopLayoutSection(
+    mode: DesktopLayoutMode,
+    onChoose: (DesktopLayoutMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val haptics = rememberYoinHaptics()
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsGroupLabel(title = stringResource(R.string.desktop_layout_title))
@@ -52,7 +66,7 @@ internal fun DesktopLayoutSection(modifier: Modifier = Modifier) {
                     checked = option == mode,
                     onCheckedChange = {
                         haptics.performSegmentTick()
-                        DesktopLayoutPreference.set(context, option)
+                        onChoose(option)
                     },
                     shapes = when (index) {
                         0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
@@ -63,6 +77,7 @@ internal fun DesktopLayoutSection(modifier: Modifier = Modifier) {
                     elevation = null,
                     modifier = Modifier
                         .weight(1f)
+                        .demoTarget("desktopLayout-${option.name}")
                         .seamDissolve()
                         .semantics { role = Role.RadioButton }
                         .handPointer(),
