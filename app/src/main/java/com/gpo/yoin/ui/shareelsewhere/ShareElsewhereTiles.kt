@@ -2,10 +2,13 @@ package com.gpo.yoin.ui.shareelsewhere
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -52,6 +55,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -79,12 +83,14 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.brand.ServiceLogo
 import com.gpo.yoin.ui.component.YoinRetrySymbol
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.sheetScrollEdge
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.ui.tips.demoTarget
+import kotlin.math.roundToInt
 
 /*
  * The app tiles (owner 2026-12-24, over the 2026-12-02 ones: "没有美感"). The song leads the panel; under it one filled
@@ -113,28 +119,36 @@ internal fun ShareTilesLayout(state: ShareElsewhereState, actions: ShareElsewher
                 .sheetScrollEdge(scroll)
                 .verticalScroll(scroll)
                 .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 24.dp + bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(Gap),
         ) {
+            // Its way out is its own ([UniversalLink]): it stays in here until that has ended.
             AnimatedVisibility(
                 visible = !state.queryEdited && state.aggregate != AggregateState.Unavailable,
                 enter = EnterTransition.None,
-                exit = if (reduced) ExitTransition.None else YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard),
+                exit = ExitTransition.None,
             ) {
-                UniversalLink(state.aggregateCard, actions, reduced, Modifier.padding(bottom = 8.dp))
+                val spring = YoinMotion.spatialSpring(visibilityThreshold = 0.002f, role = YoinMotionRole.Standard)
+                val room = transition.animateFloat({ if (reduced) snap() else spring }, label = "shareLinkRoom") { if (it == EnterExitState.PostExit) 0f else 1f }
+                val gone = transition.targetState == EnterExitState.PostExit
+                // On its way out it keeps the buttons it had.
+                val card = remember { arrayOf(state.aggregateCard) }
+                if (!gone) card[0] = state.aggregateCard
+                UniversalLink(card[0], actions, reduced, { room.value.coerceIn(0f, 1f) }, Modifier.leaving(gone))
             }
-            state.tiles.chunked(columns).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Gap)) {
-                    row.forEach { slot ->
-                        key(slot.service) {
-                            ServiceTile(slot, state, actions, reduced, Modifier.weight(1f).demoTarget("shareTile-${slot.service.name}"))
+            Column(verticalArrangement = Arrangement.spacedBy(Gap)) {
+                state.tiles.chunked(columns).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Gap)) {
+                        row.forEach { slot ->
+                            key(slot.service) {
+                                ServiceTile(slot, state, actions, reduced, Modifier.weight(1f).demoTarget("shareTile-${slot.service.name}"))
+                            }
                         }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
+                if (state.rows.isNotEmpty()) InTheirApps(state.rows, actions)
+                if (state.nothingFound) NothingFound(state, actions)
+                if (state.phase == SharePhase.Done && state.tiles.any { it.result is ServiceResult.Found }) HoldHint()
             }
-            if (state.rows.isNotEmpty()) InTheirApps(state.rows, actions)
-            if (state.nothingFound) NothingFound(state, actions)
-            if (state.phase == SharePhase.Done && state.tiles.any { it.result is ServiceResult.Found }) HoldHint()
         }
     }
 }
@@ -142,22 +156,46 @@ internal fun ShareTilesLayout(state: ShareElsewhereState, actions: ShareElsewher
 /**
  * song.link's page, for every friend at once, its place held while the page is read: the panel's one filled bar.
  * Copy and share, nothing else (owner 2026-12-24).
+ *
+ * [room] (1 at rest, read while laying out and drawing only) closes it when there is no such page: the bar gets flatter
+ * with its own round ends and takes the gap under it along, and its words are gone before its edges reach them.
  */
 @Composable
-private fun UniversalLink(card: AggregateState.Ready?, actions: ShareElsewhereActions, reduced: Boolean, modifier: Modifier) {
+private fun UniversalLink(card: AggregateState.Ready?, actions: ShareElsewhereActions, reduced: Boolean, room: () -> Float, modifier: Modifier) {
     val ink = MaterialTheme.colorScheme.onPrimary
     val haptics = rememberYoinHaptics()
     val shareLabel = stringResource(R.string.share_elsewhere_share_on, "song.link") // i18n-allow: the service's own name
-    Box(modifier) {
-        Surface(color = MaterialTheme.colorScheme.primary, contentColor = ink, shape = RoundedCornerShape(38.dp), modifier = Modifier.fillMaxWidth()) {
+    Box(
+        modifier.layout { measurable, constraints ->
+            val bar = measurable.measure(constraints)
+            val gap = LinkGap.roundToPx() + Gap.roundToPx()
+            layout(bar.width, bar.height + (gap * room()).roundToInt()) { bar.place(0, 0) }
+        },
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.primary,
+            contentColor = ink,
+            shape = RoundedCornerShape(38.dp),
+            // Only the last of it, already flat, fades.
+            modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = (room() * 4f).coerceAtMost(1f) },
+        ) {
             Row(
                 Modifier
+                    .layout { measurable, constraints ->
+                        val whole = measurable.measure(constraints)
+                        val height = (whole.height * room()).roundToInt()
+                        layout(whole.width, height) {
+                            whole.placeWithLayer(0, (height - whole.height) / 2) {
+                                alpha = (1f - (whole.height - height) / (LinkPadding * 2).toPx()).coerceIn(0f, 1f)
+                            }
+                        }
+                    }
                     .then(if (card != null) Modifier.handPointer().clickable(onClickLabel = shareLabel) {
                         haptics.performContextClick()
                         actions.onShareAggregate(card.url)
                     } else Modifier)
                     .heightIn(min = 76.dp)
-                    .padding(start = 28.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                    .padding(start = 28.dp, end = 16.dp, top = LinkPadding, bottom = LinkPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -467,6 +505,10 @@ private fun TonalIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
 }
 
 private val Gap = 8.dp
+
+/** Under the link's bar, on top of the tiles' own gap. */
+private val LinkGap = 8.dp
+private val LinkPadding = 12.dp
 private val MinTile = 168.dp
 private val Button = 44.dp
 private val CoverSize = 64.dp
