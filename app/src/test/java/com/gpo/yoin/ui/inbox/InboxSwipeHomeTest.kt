@@ -162,6 +162,14 @@ class InboxSwipeHomeTest {
     }
 
     @Test
+    fun should_saveThePlaylist_when_pulledToTheStart_onItsOwnService() {
+        show(listOf(playlist("p", InboxPlaylistAdd.Original)) + wall(1))
+        pullPastTheLine("p")
+        assertEquals(listOf("p" to -1), left)
+        assertEquals(emptyList<String>(), opened)
+    }
+
+    @Test
     fun should_openItsSongs_andComeHome_when_aPlaylistNotAllFoundIsPulledToTheStart() {
         show(listOf(playlist("p", InboxPlaylistAdd.Review)) + wall(1))
         pullPastTheLine("p")

@@ -106,6 +106,14 @@ enum class Capability {
      * (docs/playlist-transfer.md).
      */
     PLAYLIST_IMPORT,
+
+    /**
+     * A playlist of the service's own, anyone's, can be saved to the library
+     * as it is ([MusicWriteActions.savePlaylist]): it stays the original and
+     * follows it. Spotify and Apple Music; a Subsonic server's playlists are
+     * all in its library already.
+     */
+    PLAYLIST_SAVE,
     LYRICS,
 
     /**
@@ -376,6 +384,15 @@ interface MusicWriteActions {
     // but-not-owned playlist, which the caller cannot distinguish from a
     // transient network failure without the flag.
 
+    /**
+     * Saves the service's own playlist [id] to the library: the original, not a copy, whoever made it. One already
+     * there (the listener's own too) is done: [LibraryMembership.Added]. [LibraryMembership.Pending] is accepted but
+     * not confirmed. Fails with [PlaylistNotSavableException] where the service can't save this one. Gated by
+     * [Capability.PLAYLIST_SAVE].
+     */
+    suspend fun savePlaylist(id: MediaId): Result<LibraryMembership> =
+        Result.failure(UnsupportedOperationException("Saving playlists is unavailable"))
+
     /** Create a new playlist owned by the current profile. */
     suspend fun createPlaylist(name: String, description: String? = null): Result<Playlist>
 
@@ -497,6 +514,9 @@ class PartialPlaylistImportException(
     val added: Int,
     cause: Throwable,
 ) : Exception("Playlist created with $added tracks before a failure", cause)
+
+/** [MusicWriteActions.savePlaylist]: the service can't put this playlist in the library; a copy of it is all there is. */
+class PlaylistNotSavableException(cause: Throwable? = null) : Exception("The service can't save this playlist", cause)
 
 /** Where a song leads: its album and its (first) artist, either unknown. */
 data class SongLinks(val albumId: MediaId?, val artistId: MediaId?)

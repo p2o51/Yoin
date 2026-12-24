@@ -10,6 +10,8 @@ import com.gpo.yoin.data.openin.OpenInRouting
 import com.gpo.yoin.data.openin.SharedPlaylist
 import com.gpo.yoin.data.openin.SharedPlaylistReader
 import com.gpo.yoin.data.openin.SharedPlaylistTrack
+import com.gpo.yoin.data.source.Capability
+import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
@@ -191,4 +193,14 @@ internal object InboxPlaylistCodec {
         idProfile = track.idProfile,
         coverKey = track.coverKey,
     )
+}
+
+/**
+ * The playlist this entry's link names, where [profile] is on its service and can save it to the library as it is
+ * ([Capability.PLAYLIST_SAVE]): the original, its songs read or not.
+ */
+fun InboxEntry.originalOn(profile: Profile): MediaId? {
+    if (kind != InboxKind.Playlist || Capability.PLAYLIST_SAVE !in ServiceFeatureCatalog.forProvider(profile.provider).capabilities) return null
+    val link = linkUrl?.let(YoinMusicLinkParser::parse)?.takeIf { it.kind == YoinMusicLinkKind.Playlist } ?: return null
+    return OpenInRouting.providerOf(link.service)?.takeIf { it == profile.provider }?.let { MediaId(it, link.id) }
 }

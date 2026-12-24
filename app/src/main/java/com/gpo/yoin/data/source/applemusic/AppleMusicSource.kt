@@ -90,6 +90,7 @@ class AppleMusicSource(
         providerId = id,
         api = api,
         storefront = ::storefront,
+        libraryLists = playlistReader::libraryLists,
     )
 
     private val metadataCache = AppleMusicMetadataCache(
@@ -423,6 +424,8 @@ class AppleMusicSource(
 
     override suspend fun addToLibrary(trackId: MediaId): Result<LibraryMembership> =
         writeCoordinator.addToLibrary(trackId)
+
+    override suspend fun savePlaylist(id: MediaId): Result<LibraryMembership> = writeCoordinator.savePlaylist(id)
 
     override suspend fun createPlaylist(name: String, description: String?): Result<Playlist> =
         writeCoordinator.createPlaylist(name, description)

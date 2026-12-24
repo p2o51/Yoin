@@ -173,6 +173,10 @@ open class FakeWriteActions : MusicWriteActions {
         Result.failure(UnsupportedOperationException("Adding to the library is unavailable"))
     }
     val addToLibraryCalls: MutableList<MediaId> = mutableListOf()
+    var savePlaylistHandler: suspend (MediaId) -> Result<LibraryMembership> = {
+        Result.failure(UnsupportedOperationException("savePlaylist not configured"))
+    }
+    val savedPlaylists: MutableList<MediaId> = mutableListOf()
 
     var favoriteStatesAnswer: Map<MediaId, Boolean> = emptyMap()
     var favoriteStatesFailure: Exception? = null
@@ -272,6 +276,11 @@ open class FakeWriteActions : MusicWriteActions {
             hold.await()
         }
         return ratingResultsByTrack[trackId] ?: setRatingResult
+    }
+
+    override suspend fun savePlaylist(id: MediaId): Result<LibraryMembership> {
+        savedPlaylists += id
+        return savePlaylistHandler(id)
     }
 
     override suspend fun createPlaylist(name: String, description: String?): Result<Playlist> = createPlaylistResult

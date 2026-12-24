@@ -19,6 +19,7 @@ import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxPlaylistTrack
 import com.gpo.yoin.data.inbox.InboxPlaylistCutShort
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
+import com.gpo.yoin.data.inbox.InboxUnsavable
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.inbox.inboxSongDraft
 import com.gpo.yoin.data.inbox.resolveRecognized
@@ -202,13 +203,15 @@ class InboxViewModel internal constructor(
         val matches: Map<String, Map<String, com.gpo.yoin.data.inbox.InboxPlaylistMatch>>,
         val active: InboxPlaylistMatchProgress?,
         val pending: Set<String>,
+        val unsavable: Set<InboxUnsavable>,
     )
 
     private val playlistOverlay: Flow<PlaylistOverlay> = combine(
         coordinator.repository.listedPlaylistMatches,
         activePlaylistMatch,
         pendingPlaylistIds,
-    ) { matches, active, pending -> PlaylistOverlay(matches, active, pending) }
+        coordinator.unsavable,
+    ) { matches, active, pending, unsavable -> PlaylistOverlay(matches, active, pending, unsavable) }
 
     private val temporaryOverlay: Flow<Triple<Map<String, com.gpo.yoin.data.inbox.InboxOriginal>, InboxNowPlaying?, Map<String, InboxImageRow>>> =
         combine(coordinator.repository.originals, nowPlaying, coordinator.repository.images) { originals, playing, images ->
@@ -257,6 +260,7 @@ class InboxViewModel internal constructor(
                 images = images.mapValues { (_, row) -> imageUi(row) { songCover(it, active, source) } },
                 faces = emblems,
                 playlistMatches = overlay.matches,
+                unsavable = overlay.unsavable,
             ) { coverUrl(it, active, source) },
             loaded = true,
         )
@@ -403,7 +407,11 @@ class InboxViewModel internal constructor(
         if (row != null && (profileId == null || profileId == activeProfileId.value)) {
             val whole = row.playlistAdd == InboxPlaylistAdd.Whole
             val wait = undoMs() + UNDO_SLACK_MS
-            val held = if (whole) coordinator.addPlaylistWithUndo(id, wait) else coordinator.addWithUndo(id, wait)
+            val held = when (row.playlistAdd) {
+                InboxPlaylistAdd.Original -> coordinator.saveOriginalWithUndo(id, wait)
+                InboxPlaylistAdd.Whole -> coordinator.addPlaylistWithUndo(id, wait)
+                else -> coordinator.addWithUndo(id, wait)
+            }
             offerUndo(row, added = true, Undoing(back = { held.undo() }, stand = held::settle))
             viewModelScope.launch {
                 val failure = held.result.await()?.exceptionOrNull() ?: return@launch

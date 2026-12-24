@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.source.spotify
 
 import com.gpo.yoin.data.model.ContentRating
+import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.PlaylistItemRef
@@ -806,6 +807,30 @@ class SpotifyMusicSourceTest {
 
         assertEquals(true, created.ownedByMe)
         assertTrue(created.canWrite)
+    }
+
+    @Test
+    fun should_saveSomeonesPlaylistItself_andReadTheListAgain_when_saved() = runTest {
+        val source = newSource()
+        source.library().getPlaylists()
+        val before = requestsTo("/v1/me/playlists")
+
+        assertEquals(LibraryMembership.Added, source.writeActions().savePlaylist(MediaId.spotify("theirs")).getOrThrow())
+
+        val save = requests.single { it.requestUrl?.encodedPath == "/v1/me/library" }
+        assertEquals("PUT", save.method)
+        assertEquals("spotify:playlist:theirs", save.requestUrl?.queryParameter("uris"))
+        source.library().getPlaylists()
+        assertEquals(before + 1, requestsTo("/v1/me/playlists"))
+    }
+
+    @Test
+    fun should_fail_when_spotifyRefusesToSaveThePlaylist() = runTest {
+        routes["/v1/me/library"] = { MockResponse().setResponseCode(403).setBody("""{"error":{"status":403}}""") }
+        val writes = newSource().writeActions()
+        assertTrue(writes.savePlaylist(MediaId.spotify("theirs")).isFailure)
+        assertTrue(writes.savePlaylist(MediaId(MediaId.PROVIDER_APPLE_MUSIC, "pl.x")).isFailure)
+        assertEquals(1, requestsTo("/v1/me/library"))
     }
 
     // ── Helpers ────────────────────────────────────────────────────────

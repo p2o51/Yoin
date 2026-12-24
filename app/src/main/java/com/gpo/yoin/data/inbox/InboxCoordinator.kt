@@ -1,7 +1,9 @@
 package com.gpo.yoin.data.inbox
 
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.source.PlaylistNotSavableException
 import com.gpo.yoin.data.transfer.PlaylistTransfer
+import com.gpo.yoin.util.runSuspendCatching
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -24,6 +26,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** One account's search for one entry, while it runs. */
 data class InboxSearchKey(val entryId: String, val profileId: String)
+
+/** A linked playlist its own service can't save to [profileId]'s library: only a copy can be made there. */
+data class InboxUnsavable(val entryId: String, val profileId: String)
 
 /**
  * The Inbox's app-wide work: adding (and then finding the new entry in every account, in the background, so the
@@ -172,21 +177,63 @@ class InboxCoordinator(
         entryId,
         undoMs,
         ready = { target -> repository.playlistMatch(entryId, target)?.addsWhole == true },
+    ) { target -> backUnlessDone(entryId) { copyWhole(entryId, target) } }
+
+    private val _unsavable = MutableStateFlow<Set<InboxUnsavable>>(emptySet())
+
+    /** Playlists whose service said it can't save them, since Yoin started: pulled, they are copied as before. */
+    val unsavable: StateFlow<Set<InboxUnsavable>> = _unsavable.asStateFlow()
+
+    /**
+     * The same for a linked playlist on its own service ([originalOn]): the original is saved, whatever is known of its
+     * songs. Where the service can't save it, a copy is made if every song was found; else it comes back, and its
+     * songs open from then on ([unsavable]).
+     */
+    fun saveOriginalWithUndo(entryId: String, undoMs: Long): InboxHeldAdd = hold(
+        entryId,
+        undoMs,
+        ready = { target -> originalIn(entryId, target) != null },
     ) { target ->
+        backUnlessDone(entryId) {
+            val saved = saveOriginal(entryId, target)
+            if (saved.exceptionOrNull() is PlaylistNotSavableException) {
+                _unsavable.update { it + InboxUnsavable(entryId, target) }
+                if (repository.playlistMatch(entryId, target)?.addsWhole == true) return@backUnlessDone copyWhole(entryId, target)
+            }
+            saved
+        }
+    }
+
+    private suspend fun originalIn(entryId: String, profileId: String): MediaId? =
+        accounts.profiles().firstOrNull { it.id == profileId }?.let { repository.entry(entryId)?.originalOn(it) }
+
+    private suspend fun saveOriginal(entryId: String, profileId: String): Result<Unit> = runSuspendCatching {
+        val id = checkNotNull(originalIn(entryId, profileId)) { "Not on this account's service" }
+        val saved = accounts.withSource(profileId) { it.writeActions().savePlaylist(id) }
+        checkNotNull(saved) { "The account isn't available" }.asInboxWrite().getOrThrow()
+        _playlistsMade.tryEmit(profileId)
+        Unit
+    }
+
+    private suspend fun copyWhole(entryId: String, profileId: String): Result<Unit> =
+        makePlaylist(entryId, profileId).mapCatching { if (!it.whole) throw InboxPlaylistCutShort(it) }
+
+    /** Runs a held playlist's [write]; one that fails, or is cut off, puts the entry back. */
+    private suspend fun backUnlessDone(entryId: String, write: suspend () -> Result<Unit>): Result<Unit> {
         val result = try {
-            makePlaylist(entryId, target).mapCatching { if (!it.whole) throw InboxPlaylistCutShort(it) }
+            write()
         } catch (c: CancellationException) {
             withContext(NonCancellable) { repository.restore(entryId) }
             throw c
         } finally {
             _adding.update { it - entryId }
         }
-        result.onFailure { repository.restore(entryId) }
+        return result.onFailure { repository.restore(entryId) }
     }
 
     private val _playlistsMade = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
-    /** The accounts a playlist was just made on, by profile: whoever lists that account's playlists reads them again. */
+    /** The accounts a playlist was just made or saved on, by profile: whoever lists that account's playlists reads them again. */
     val playlistsMade: SharedFlow<String> = _playlistsMade.asSharedFlow()
 
     /** Makes a playlist of [entryId]'s name on [profileId], holding the songs found there; the entry stays. */
