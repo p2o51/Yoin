@@ -79,8 +79,8 @@ private const val ClearBy = 0.6f
 /** The frames of a move looked at for two tickets meeting. */
 private const val MeetSteps = 16
 
-/** The ink turns while the paper is half-way: both at one pace, they met in one grey and the words were gone. */
-private val InkTurns = 0.4f..0.6f
+/** The ink turns at once, with the paper half-way: any slower, the two met in one grey and the words were gone. */
+private val InkTurns = 0.495f..0.505f
 
 /** What stands on a ticket, and the point it is held by when a ticket changes its form (shares of its own size). */
 internal enum class TicketPart(val hold: TransformOrigin) {
