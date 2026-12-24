@@ -94,10 +94,16 @@ ShareImage _preview(WidgetTester tester) => tester
     )
     .last;
 
-Future<void> _tapAndWait(WidgetTester tester, Key key) async {
+/// Taps [key] and waits until its image has been drawn and handed to [share]: drawing takes real time, longer on a
+/// busy machine.
+Future<void> _tapAndWait(WidgetTester tester, _Share share, Key key) async {
+  final before = share.calls.length;
   await tester.runAsync(() async {
     await tester.tap(find.byKey(key));
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    for (var i = 0; i < 1000 && share.calls.length == before; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
   });
   await tester.pumpAndSettle();
 }
@@ -249,14 +255,14 @@ void main() {
 
   testWidgets('should_keepTheLinesAndSendTheCaption_when_lyricsShared', (tester) async {
     final h = await _pump(tester);
-    await _tapAndWait(tester, const ValueKey('share-share'));
+    await _tapAndWait(tester, h.share, const ValueKey('share-share'));
     expect(h.share.calls, ['share true 他夏了夏天 · 苏打绿']);
     expect(h.events, ['kept', 'shared']);
   });
 
   testWidgets('should_saveWithoutKeeping_when_notOnTheLyricsTab', (tester) async {
     final h = await _pump(tester, tab: ShareTab.note);
-    await _tapAndWait(tester, const ValueKey('share-save'));
+    await _tapAndWait(tester, h.share, const ValueKey('share-save'));
     expect(h.share.calls.single, startsWith('save Yoin - 他夏了夏天 - '));
     expect(h.events, isEmpty);
     expect(find.text('Saved'), findsOneWidget);
@@ -264,14 +270,14 @@ void main() {
 
   testWidgets('should_keepTheLines_when_lyricsSaved', (tester) async {
     final h = await _pump(tester);
-    await _tapAndWait(tester, const ValueKey('share-save'));
+    await _tapAndWait(tester, h.share, const ValueKey('share-save'));
     expect(h.events, ['kept']);
   });
 
   testWidgets('should_sayItCouldnt_when_shareFails', (tester) async {
     final h = await _pump(tester, ok: false);
-    await _tapAndWait(tester, const ValueKey('share-save'));
-    await _tapAndWait(tester, const ValueKey('share-share'));
+    await _tapAndWait(tester, h.share, const ValueKey('share-save'));
+    await _tapAndWait(tester, h.share, const ValueKey('share-share'));
     expect(h.events, ['message']);
     expect(find.text('Try again'), findsOneWidget);
     // Try again wears Retry's symbol, not the download glyph.
