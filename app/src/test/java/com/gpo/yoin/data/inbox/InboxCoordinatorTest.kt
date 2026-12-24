@@ -317,6 +317,26 @@ class InboxCoordinatorTest {
     }
 
     @Test
+    fun should_putTheEntryBack_when_itsMatchGoesWhileItsAddIsHeld() = runTest(StandardTestDispatcher()) {
+        val held = HeldInMemory()
+        val coordinator = coordinator(held)
+        val id = coordinator.addFound()
+        val add = coordinator.addWithUndo(id, undoMs = 5_000_000)
+        soon { repository.items.first().isEmpty() }
+
+        // 识别 gave it another name meanwhile: what the account had for the old one is forgotten.
+        assertTrue(repository.rename(id, "Another Song", "Someone Else"))
+        add.settle()
+        soon { add.result.isCompleted }
+
+        assertTrue(add.result.await()!!.isFailure)
+        assertTrue(writes.isEmpty())
+        assertEquals(listOf(id), repository.items.first().map { it.entry.id })
+        assertTrue(held.kept.isEmpty())
+        assertTrue(coordinator.adding.value.isEmpty())
+    }
+
+    @Test
     fun should_putWhatAProcessWasHoldingBack_intoTheListAgain_when_theNextOneStarts() = runTest(StandardTestDispatcher()) {
         val id = coordinator().addFound()
         repository.markInLibrary(id)

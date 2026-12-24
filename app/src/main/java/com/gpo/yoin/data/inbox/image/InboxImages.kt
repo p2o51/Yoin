@@ -50,7 +50,8 @@ class InboxImages(
     private val finder: ImageSongFinder,
     private val names: ImageNameReader = ImageNameReader(device = { null }, cloud = { null }),
     private val clock: () -> Long = System::currentTimeMillis,
-    private val sweepDelayMs: Long = GRACE_MS + 1_000L,
+    /** How long a copy outlives its entry leaving the list: never less than the Undo on offer, however long that is. */
+    private val graceMs: () -> Long = { GRACE_MS },
     /** Whether Yoin is on screen: a picture left for Gemini Nano while it wasn't is read when it is again. */
     private val onScreen: Flow<Boolean> = flowOf(true),
     /**
@@ -467,7 +468,7 @@ class InboxImages(
      * Deletes the copies of entries no longer listed once [graceMs] has passed since they left, and anything else
      * in the folder that old no entry holds.
      */
-    suspend fun sweep(graceMs: Long = GRACE_MS) = withContext(Dispatchers.IO) {
+    suspend fun sweep(graceMs: Long = this.graceMs()) = withContext(Dispatchers.IO) {
         val now = clock()
         val keep = HashSet<String>()
         val drop = HashSet<String>()
@@ -496,7 +497,7 @@ class InboxImages(
             val left = listed?.let { (it - now).isNotEmpty() } ?: false
             if (left) {
                 scope.launch {
-                    delay(sweepDelayMs)
+                    delay(graceMs() + SWEEP_MARGIN_MS)
                     sweep()
                 }
             }
@@ -581,6 +582,9 @@ class InboxImages(
     companion object {
         /** How long a copy outlives its entry leaving the list: the archive's Undo has had its time. */
         const val GRACE_MS: Long = 30_000L
+
+        /** A beat past the grace before a watched sweep, so the entry that left is surely past it. */
+        private const val SWEEP_MARGIN_MS = 1_000L
 
         /** How long one picture's names are looked for before the look-up counts as not reached. */
         const val LOOKUP_TIMEOUT_MS: Long = 90_000L

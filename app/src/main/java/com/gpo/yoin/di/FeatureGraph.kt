@@ -409,6 +409,13 @@ internal class FeatureGraph(
     /** Album barcodes (the Inbox's "+" sheet) to releases. */
     val barcodeClient: MusicBrainzBarcodeClient by lazy { MusicBrainzBarcodeClient() }
 
+    private val inboxHeld = com.gpo.yoin.data.inbox.InboxHeldPrefs(context)
+
+    /** How long the Inbox's own files outlive their entries: the listener's Undo, however long, has had its time. */
+    private fun inboxFileGraceMs(): Long = com.gpo.yoin.ui.inbox.inboxFileGraceMillis(
+        com.gpo.yoin.ui.inbox.inboxUndoMillis(context, com.gpo.yoin.ui.inbox.InboxViewModel.UNDO_MS),
+    )
+
     val inboxCoordinator: InboxCoordinator by lazy {
         val profiles = profileManager()
         InboxCoordinator(
@@ -426,7 +433,7 @@ internal class FeatureGraph(
                     profiles.withSourceFor(profileId, block)
             },
             matcher = InboxMatcher(),
-            held = com.gpo.yoin.data.inbox.InboxHeldPrefs(context),
+            held = inboxHeld,
             writer = InboxLibraryWriter { profileId, kind, id ->
                 val active = profiles.activeSource.value
                 if (profileId != profiles.activeProfileId.value || active == null) {
@@ -513,6 +520,8 @@ internal class FeatureGraph(
             dir = java.io.File(context.noBackupFilesDir, "inbox-audio"),
             repository = inboxRepository,
             matchMissing = { inboxCoordinator.matchMissing(it) },
+            graceMs = ::inboxFileGraceMs,
+            held = inboxHeld,
         ).also { it.watch(scope) }
     }
 
@@ -558,6 +567,7 @@ internal class FeatureGraph(
                     }
                 },
             ),
+            graceMs = ::inboxFileGraceMs,
             onScreen = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
                 .map { it.isAtLeast(Lifecycle.State.STARTED) },
             // A look-up no account answered, tried again: the network back (and Yoin back on screen, as artwork is),

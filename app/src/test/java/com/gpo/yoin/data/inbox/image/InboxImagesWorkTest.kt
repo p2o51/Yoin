@@ -32,6 +32,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -187,6 +188,29 @@ class InboxImagesWorkTest {
         val read = repository.image(id)!!
         assertEquals(InboxImageRow.SONGS_CHECKED, read.songsState)
         assertEquals(NamesBy.Rules.code, read.namesBy)
+    }
+
+    @Test
+    fun should_keepThePictureAsLongAsUndoIsOffered_when_theListenerAskedForMoreTime() = runBlocking {
+        val now = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+        val images = InboxImages(
+            dir = tmp.newFolder(),
+            repository = repository,
+            reader = reader,
+            finder = ImageSongFinder(accounts, accountTimeoutMs = 300),
+            clock = now::get,
+            graceMs = { 121_000L },
+        )
+        val id = keepRead(lemon)
+        repository.archive(id)
+
+        now.addAndGet(119_000L)
+        images.sweep()
+        assertEquals("still there to come back", id, repository.image(id)?.entryId)
+
+        now.addAndGet(5_000L)
+        images.sweep()
+        assertNull(repository.image(id))
     }
 
     // ---- A look-up no account answered (the Fold: 查找歌曲 forever, Nano asked again on every new picture) ----

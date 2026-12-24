@@ -246,7 +246,14 @@ class InboxCoordinator(
         val entry = repository.entry(entryId) ?: return Result.failure(IllegalStateException("Not in the Inbox"))
         val match = repository.matches(entryId)[target]
         val found = match?.state as? InboxMatch.State.Found
-            ?: return Result.failure(IllegalStateException("Not found in this account"))
+        if (found == null) {
+            // Its match went while it was held back (识别 gave it another name): marked already, so back it goes.
+            if (held) {
+                repository.restore(entryId)
+                _adding.update { it - entryId }
+            }
+            return Result.failure(IllegalStateException("Not found in this account"))
+        }
         // One held back left the list in the account in use then, whichever is by now.
         val leaves = held || target == accounts.activeProfileId()
         if (leaves) {

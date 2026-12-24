@@ -553,7 +553,7 @@ class InboxViewModel internal constructor(
         viewModelScope.launch {
             val result = coordinator.archive(id) ?: return@launch
             // A shared file's copy goes once Undo has had its time (owner's decision: archived means gone).
-            sweepFiles(InboxAudioFiles.GRACE_MS + SWEEP_AFTER_UNDO_MS)
+            sweepFiles(inboxFileGraceMillis(undoMs()) + SWEEP_AFTER_UNDO_MS)
             if (!result.kept && !archiveNoteSeen()) archiveNote.value = true
             offerUndo(row, added = false, Undoing(back = { coordinator.undoArchive(result) }))
         }

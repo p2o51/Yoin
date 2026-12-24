@@ -305,11 +305,17 @@ class InboxTemporarySourceTest {
 
     // ── Audio files shared in ────────────────────────────────────────────────────────────────────────
 
-    private fun files(tags: InboxAudioTags = InboxAudioTags()) = InboxAudioFiles(
+    private fun files(
+        tags: InboxAudioTags = InboxAudioTags(),
+        graceMs: Long = InboxAudioFiles.GRACE_MS,
+        held: InboxHeldStore = InboxHeldStore.None,
+    ) = InboxAudioFiles(
         dir = File(folder.root, "inbox-audio"),
         repository = repository,
         tags = { tags },
         clock = { now.get() },
+        graceMs = { graceMs },
+        held = held,
     )
 
     private fun audio(name: String, mime: String? = "audio/flac", bytes: ByteArray = ByteArray(2048) { it.toByte() }) =
@@ -404,6 +410,47 @@ class InboxTemporarySourceTest {
         assertFalse(copy.exists())
         assertTrue(dir.listFiles()!!.isEmpty())
         assertNull(repository.original(kept.entryId))
+    }
+
+    @Test
+    fun should_keepTheCopyAsLongAsUndoIsOffered_when_theListenerAskedForMoreTime() = runBlocking {
+        val files = files(graceMs = 121_000L)
+        val kept = files.import(audio("a.ogg"), appName = "微信") as InboxAudioFiles.Imported.Kept
+        val copy = File(repository.original(kept.entryId)!!.filePath!!)
+        val archived = repository.archive(kept.entryId)!!
+
+        now.addAndGet(119_000L)
+        files.sweep()
+        repository.undoArchive(archived)
+
+        assertTrue(copy.exists())
+        assertTrue(repository.original(kept.entryId)!!.playable)
+    }
+
+    @Test
+    fun should_keepTheCopy_when_itsAddWasHeldAsYoinWent() = runBlocking {
+        var ids = emptySet<String>()
+        val held = object : InboxHeldStore {
+            override fun ids() = ids
+            override fun keep(id: String) = Unit
+            override fun drop(id: String) = Unit
+        }
+        val files = files(held = held)
+        val kept = files.import(audio("a.ogg"), appName = "微信") as InboxAudioFiles.Imported.Kept
+        val copy = File(repository.original(kept.entryId)!!.filePath!!)
+        ids = setOf(kept.entryId)
+        repository.markInLibrary(kept.entryId)
+        now.addAndGet(InboxAudioFiles.GRACE_MS + 1)
+
+        // The first sweep of the next start, before the entry is back in the list.
+        files.sweep()
+        assertTrue(copy.exists())
+        assertNotNull(repository.original(kept.entryId))
+
+        // Added for good: it goes as any other.
+        ids = emptySet()
+        files.sweep()
+        assertFalse(copy.exists())
     }
 
     /** Codex review on #559: a copy goes whichever way its entry left, without the Inbox page being opened. */
