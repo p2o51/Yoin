@@ -139,23 +139,21 @@ internal fun ServiceBadge(service: YoinMusicLinkService, modifier: Modifier = Mo
 
 /** "同版 / Same recording": the only emphasised badge, for an ISRC match. */
 @Composable
-internal fun SameRecordingBadge(modifier: Modifier = Modifier, withIcon: Boolean = true) {
+internal fun SameRecordingBadge(modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.primaryContainer)
-            .padding(start = if (withIcon) 6.dp else 8.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+            .padding(start = 6.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (withIcon) {
-            Icon(
-                YoinSymbols.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(12.dp),
-            )
-            Spacer(Modifier.width(3.dp))
-        }
+        Icon(
+            YoinSymbols.Check,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.size(12.dp),
+        )
+        Spacer(Modifier.width(3.dp))
         Text(
             text = stringResource(R.string.share_elsewhere_same_recording),
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),

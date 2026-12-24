@@ -628,7 +628,7 @@ object YoinMotion {
             sizeTransform = null,
         )
 
-    /** [fillInPlace]'s timing, for what fades beside it (a tile's colour). */
+    /** [fillInPlace]'s timing, for what fades beside it. */
     fun <T> fillInPlaceSpec(reduced: Boolean = false): FiniteAnimationSpec<T> =
         if (reduced) snap() else tween(durationMillis = FILL_IN_PLACE_MS, easing = StandardEasing)
 

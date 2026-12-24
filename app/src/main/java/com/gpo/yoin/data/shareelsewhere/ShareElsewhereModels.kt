@@ -158,7 +158,7 @@ data class ShareElsewhereState(
     val friends: Set<YoinMusicLinkService> = emptySet(),
     /**
      * Services Yoin can't search ([ShareElsewhereSearcher.canSearch] false when the panel opened): never searched,
-     * they are full-width "去平台里搜" rows under every tile from the first frame, each opening the service's own
+     * they are one "去平台里搜" row of logos under every tile from the first frame, each opening the service's own
      * search ([rows]).
      */
     val unsearchable: Set<YoinMusicLinkService> = emptySet(),

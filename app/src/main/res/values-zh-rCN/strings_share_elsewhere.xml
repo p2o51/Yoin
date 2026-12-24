@@ -7,7 +7,6 @@
     <string name="share_elsewhere_search_hint">歌名、专辑或艺术家</string>
     <string name="share_elsewhere_aggregate_title">通用链接</string>
     <string name="share_elsewhere_aggregate_body">每位朋友都用自己的 App 打开</string>
-    <string name="share_elsewhere_aggregate_unit">个平台</string>
     <string name="share_elsewhere_same_recording">同版</string>
     <string name="share_elsewhere_via_aggregate">由 song.link 匹配</string>
     <string name="share_elsewhere_failed">加载失败</string>
@@ -33,15 +32,11 @@
     </plurals>
     <string name="share_elsewhere_edit_hint">点上方的歌曲可以换个词搜索</string>
     <string name="share_elsewhere_other_version">不同版本</string>
-    <string name="share_elsewhere_view">查看</string>
     <string name="share_elsewhere_search">搜索</string>
     <string name="share_elsewhere_use">换成这个</string>
     <string name="share_elsewhere_try_other_words">换个词搜索试试</string>
     <string name="share_elsewhere_repick_title">在 %1$s 中重新选择</string>
     <string name="share_elsewhere_aggregate_short">各用各的 App 打开</string>
-    <plurals name="share_elsewhere_more">
-        <item quantity="other">其余 %d 条</item>
-    </plurals>
     <string name="share_elsewhere_netease_short">网易云音乐</string>
     <string name="friends_apps_question">你朋友一般用什么软件听歌？</string>
     <string name="friends_apps_landing_body">可以多选。</string>

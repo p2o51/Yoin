@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,8 +51,10 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -77,6 +80,7 @@ import com.gpo.yoin.ui.brand.ServiceLogo
 import com.gpo.yoin.ui.component.YoinRetrySymbol
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.sheetScrollEdge
+import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.withTabularFigures
@@ -135,15 +139,23 @@ internal fun ShareTilesLayout(state: ShareElsewhereState, actions: ShareElsewher
     }
 }
 
-/** song.link's page, for every friend at once, its place held while the page is read: the panel's one filled bar. Copy and share, nothing else (owner 2026-12-24). */
+/**
+ * song.link's page, for every friend at once, its place held while the page is read: the panel's one filled bar.
+ * Copy and share, nothing else (owner 2026-12-24).
+ */
 @Composable
 private fun UniversalLink(card: AggregateState.Ready?, actions: ShareElsewhereActions, reduced: Boolean, modifier: Modifier) {
     val ink = MaterialTheme.colorScheme.onPrimary
+    val haptics = rememberYoinHaptics()
+    val shareLabel = stringResource(R.string.share_elsewhere_share_on, "song.link") // i18n-allow: the service's own name
     Box(modifier) {
-        Surface(color = MaterialTheme.colorScheme.primary, contentColor = ink, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
+        Surface(color = MaterialTheme.colorScheme.primary, contentColor = ink, shape = RoundedCornerShape(38.dp), modifier = Modifier.fillMaxWidth()) {
             Row(
                 Modifier
-                    .then(if (card != null) Modifier.handPointer().clickable { actions.onShareAggregate(card.url) } else Modifier)
+                    .then(if (card != null) Modifier.handPointer().clickable(onClickLabel = shareLabel) {
+                        haptics.performContextClick()
+                        actions.onShareAggregate(card.url)
+                    } else Modifier)
                     .heightIn(min = 76.dp)
                     .padding(start = 28.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -152,13 +164,13 @@ private fun UniversalLink(card: AggregateState.Ready?, actions: ShareElsewhereAc
                     Text(
                         stringResource(R.string.share_elsewhere_aggregate_title),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
+                        maxLines = 2,
                     )
                     Text(
                         stringResource(R.string.share_elsewhere_aggregate_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = ink.copy(alpha = 0.8f),
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -166,7 +178,7 @@ private fun UniversalLink(card: AggregateState.Ready?, actions: ShareElsewhereAc
                     if (ready != null) {
                         Row {
                             PlainIcon(YoinSymbols.Copy, stringResource(R.string.share_elsewhere_copy_link), ink) { actions.onCopy(ready.url) }
-                            PlainIcon(YoinSymbols.Share, stringResource(R.string.share_elsewhere_share_on, "song.link"), ink) { actions.onShareAggregate(ready.url) } // i18n-allow: the service's own name
+                            PlainIcon(YoinSymbols.Share, shareLabel, ink) { actions.onShareAggregate(ready.url) }
                         }
                     }
                 }
@@ -199,7 +211,7 @@ private fun ServiceTile(slot: ServiceSlot, state: ShareElsewhereState, actions: 
     val height = CoverSize + TileArtGap + lineHeight(nameStyle) + linesHeight + 14.dp
     val press = when {
         match != null -> Modifier.shareTarget(match.url, actions, onShare = { actions.onShare(match) }, menu = menu)
-        result is ServiceResult.SearchOnWeb -> Modifier.handPointer().clickable { actions.onOpen(result.url) }
+        result is ServiceResult.SearchOnWeb -> Modifier.handPointer().clickable(onClickLabel = stringResource(R.string.share_elsewhere_search_on, name)) { actions.onOpen(result.url) }
         else -> Modifier
     }
     Box(modifier) {
@@ -216,7 +228,7 @@ private fun ServiceTile(slot: ServiceSlot, state: ShareElsewhereState, actions: 
                         overflow = TextOverflow.Ellipsis,
                     )
                     transition.AnimatedFace(reduced, Modifier.fillMaxWidth().height(linesHeight)) { shown ->
-                        TileLines(shown, (shown as? ServiceResult.Found)?.let { state.shown(slot.service) }, state)
+                        TileLines(shown, (shown as? ServiceResult.Found)?.let { match ?: it.candidates.firstOrNull() }, state)
                     }
                 }
                 transition.AnimatedFace(reduced, Modifier.width(Button).height(height)) { shown ->
@@ -251,14 +263,14 @@ private fun lineHeight(style: TextStyle): Dp = with(LocalDensity.current) { styl
 
 /**
  * The tile's picture. The logo alone, large, until [match]'s cover has loaded; then it shrinks to the cover's corner
- * and the cover comes out from behind it. A cover lost again (a new search, one that can't load) is the same way
- * back. A tile that opens with its cover already in memory shows it at rest.
+ * and the cover comes out from behind it. A cover that goes (a new search, another result picked, one
+ * that can't load) is the same way back. A tile that opens with its cover already in memory shows it at rest.
  */
 @Composable
 private fun TileArt(service: YoinMusicLinkService, match: ShareCandidate?, reduced: Boolean) {
     val withCover = match?.takeIf { !it.artworkUrl.isNullOrBlank() }
-    var loaded by remember { mutableStateOf(false) }
-    val covered = loaded && withCover != null
+    var loaded by remember { mutableStateOf<String?>(null) }
+    val covered = withCover != null && loaded == withCover.artworkUrl
     val opening = remember { booleanArrayOf(true) }
     // 0: the logo alone; 1: the cover, the logo on its corner.
     val progress = remember { Animatable(0f) }
@@ -277,9 +289,9 @@ private fun TileArt(service: YoinMusicLinkService, match: ShareCandidate?, reduc
     val coverThere by remember { derivedStateOf { progress.value > 0f } }
     val atRest by remember { derivedStateOf { progress.value == 1f } }
 
-    Box(Modifier.size(width = CoverSize + BadgeOut, height = CoverSize)) {
+    Box(Modifier.size(width = CoverSize + BadgeOut, height = CoverSize), contentAlignment = AbsoluteAlignment.TopLeft) {
         shown?.takeIf { withCover != null || coverThere }?.let { cover ->
-            DisposableEffect(Unit) { onDispose { loaded = false } }
+            DisposableEffect(Unit) { onDispose { loaded = null } }
             CandidateArt(
                 cover,
                 CoverSize,
@@ -291,7 +303,7 @@ private fun TileArt(service: YoinMusicLinkService, match: ShareCandidate?, reduc
                     scaleY = scale
                     transformOrigin = TransformOrigin(0.35f, 0.35f)
                 },
-                onArtworkShown = { loaded = it },
+                onArtworkShown = { there -> loaded = cover.artworkUrl.takeIf { there } },
             )
         }
         // The logo on a disc of the tile's own colour, which cuts it out of the cover by the same ring all the way.
@@ -339,7 +351,7 @@ private fun TileLines(result: ServiceResult, match: ShareCandidate?, state: Shar
     when {
         match != null -> Column {
             Text(match.title, style = style, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FactAndVerdict {
                 val off = match.otherVersion || ShareElsewhereMatcher.durationOff(state.subject, match)
                 val fact = when (match.kind) {
                     ShareKind.Track -> match.durationSec?.takeIf { it > 0 }?.let(::formatDuration)
@@ -349,9 +361,9 @@ private fun TileLines(result: ServiceResult, match: ShareCandidate?, state: Shar
                 fact?.let { Text(it, style = style.withTabularFigures(), color = if (off) MaterialTheme.colorScheme.tertiary else quiet, maxLines = 1) }
                 val strong = style.copy(fontWeight = FontWeight.SemiBold)
                 if (match.match == ShareMatch.SameRecording) {
-                    Text(stringResource(R.string.share_elsewhere_same_recording), style = strong, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                    Text(stringResource(R.string.share_elsewhere_same_recording), style = strong, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else if (match.otherVersion) {
-                    Text(stringResource(R.string.share_elsewhere_other_version), style = strong, color = MaterialTheme.colorScheme.tertiary, maxLines = 1)
+                    Text(stringResource(R.string.share_elsewhere_other_version), style = strong, color = MaterialTheme.colorScheme.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -377,6 +389,24 @@ private fun TileLines(result: ServiceResult, match: ShareCandidate?, state: Shar
     }
 }
 
+/** The length beside how sure Yoin is of it. With no room for both, the last one stays: it says more. */
+@Composable
+private fun FactAndVerdict(content: @Composable () -> Unit) {
+    Layout(content) { measurables, constraints ->
+        val gap = 6.dp.roundToPx()
+        val wide = measurables.sumOf { it.maxIntrinsicWidth(constraints.maxHeight) } + gap * (measurables.size - 1).coerceAtLeast(0)
+        val shown = (if (wide <= constraints.maxWidth) measurables else measurables.takeLast(1))
+            .map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        layout(shown.sumOf { it.width } + gap * (shown.size - 1).coerceAtLeast(0), shown.maxOfOrNull { it.height } ?: 0) {
+            var x = 0
+            shown.forEach {
+                it.placeRelative(x, 0)
+                x += it.width + gap
+            }
+        }
+    }
+}
+
 /** The services Yoin can't search: one long bar at the bottom, said once, each logo opening that app's own search. */
 @Composable
 private fun InTheirApps(slots: List<ServiceSlot>, actions: ShareElsewhereActions) {
@@ -398,7 +428,7 @@ private fun InTheirApps(slots: List<ServiceSlot>, actions: ShareElsewhereActions
                             .weight(1f)
                             .clip(RoundedCornerShape(20.dp))
                             .handPointer()
-                            .clickable(enabled = url != null) { url?.let(actions.onOpen) }
+                            .clickable(enabled = url != null, onClickLabel = stringResource(R.string.share_elsewhere_search_on, serviceName(slot.service))) { url?.let(actions.onOpen) }
                             .demoTarget("shareRow-${slot.service.name}")
                             .padding(vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -423,7 +453,7 @@ private fun InTheirApps(slots: List<ServiceSlot>, actions: ShareElsewhereActions
 
 @Composable
 private fun PlainIcon(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    Box(Modifier.size(Button).clip(CircleShape).handPointer().clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(Button).clip(CircleShape).handPointer().clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
     }
 }
@@ -431,7 +461,7 @@ private fun PlainIcon(icon: ImageVector, label: String, tint: Color, onClick: ()
 @Composable
 private fun TonalIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(Button).padding(2.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)).handPointer().clickable(onClickLabel = label, onClick = onClick),
+        Modifier.size(Button).padding(2.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)).handPointer().clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) }
 }

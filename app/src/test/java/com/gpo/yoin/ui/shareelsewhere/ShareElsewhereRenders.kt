@@ -461,3 +461,10 @@ class ShareElsewhereRendersFillMoments : ShareElsewhereRenderBase() {
 class ShareElsewhereRendersBottom : ShareElsewhereRenderBase() {
     @Test fun moments() = bottom()
 }
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w360dp-h800dp-notnight-xxhdpi", fontScale = 1.3f)
+class ShareElsewhereRendersNarrowLargeEn : ShareElsewhereRenderBase() {
+    @Test fun track() = render("narrowlarge", "light", "en", 360, 800, Scenario.Track)
+}
