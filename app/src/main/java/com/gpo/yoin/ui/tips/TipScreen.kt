@@ -4,6 +4,7 @@ import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinButtonDefaults
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
@@ -68,6 +70,8 @@ import com.gpo.yoin.ui.component.MorphProgressShape
 import com.gpo.yoin.ui.component.YoinPageWidths
 import com.gpo.yoin.ui.component.floatingActionsField
 import com.gpo.yoin.ui.component.seamDissolve
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.HomeBubbleTip
 import com.gpo.yoin.ui.home.shownText
@@ -79,6 +83,10 @@ import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.math.absoluteValue
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 
 /**
  * The tips, one per page, starting at [startTip]. Swiping looks around;
@@ -134,26 +142,58 @@ internal fun TipScreen(
                 .weight(1f)
                 .fillMaxWidth(),
             actions = { buttonHeight ->
-                val isRead = current in read
-                ToggleButton(
-                    checked = isRead,
-                    onCheckedChange = { checked ->
-                        haptics.performClick()
-                        store.setRead(current, checked)
-                    },
-                    shapes = ToggleButtonDefaults.shapesFor(buttonHeight),
-                    modifier = Modifier.height(buttonHeight).handPointer(),
-                    elevation = null,
-                ) {
-                    if (isRead) {
-                        Icon(
-                            imageVector = YoinSymbols.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(ButtonDefaults.IconSize),
-                        )
-                        Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+                // Its own button for each tip: turning to one already read is no change of state.
+                key(current) {
+                    val isRead = current in read
+                    // Tick, width and colours are one move between the two states, and Next gives way with it.
+                    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+                    val rest = ToggleButtonDefaults.colors()
+                    val fade = if (reduced) snap() else YoinMotion.defaultEffectsSpec<Color>(role = YoinMotionRole.Standard)
+                    val container by animateColorAsState(
+                        if (isRead) rest.checkedContainerColor else rest.containerColor, fade, label = "readContainer",
+                    )
+                    val ink by animateColorAsState(
+                        if (isRead) rest.checkedContentColor else rest.contentColor, fade, label = "readContent",
+                    )
+                    ToggleButton(
+                        checked = isRead,
+                        onCheckedChange = { checked ->
+                            haptics.performClick()
+                            store.setRead(current, checked)
+                        },
+                        shapes = ToggleButtonDefaults.shapesFor(buttonHeight),
+                        colors = ToggleButtonDefaults.colors(
+                            containerColor = container,
+                            contentColor = ink,
+                            checkedContainerColor = container,
+                            checkedContentColor = ink,
+                        ),
+                        modifier = Modifier.height(buttonHeight).handPointer(),
+                        elevation = null,
+                    ) {
+                        AnimatedVisibility(
+                            visible = isRead,
+                            enter = if (reduced) {
+                                EnterTransition.None
+                            } else {
+                                YoinMotion.expandHorizontally(YoinMotionRole.Standard, expandFrom = Alignment.Start) +
+                                    YoinMotion.fadeIn(YoinMotionRole.Standard)
+                            },
+                            exit = if (reduced) {
+                                ExitTransition.None
+                            } else {
+                                YoinMotion.shrinkHorizontally(YoinMotionRole.Standard, shrinkTowards = Alignment.Start) +
+                                    YoinMotion.fadeOut(YoinMotionRole.Standard)
+                            },
+                        ) {
+                            Icon(
+                                imageVector = YoinSymbols.Check,
+                                contentDescription = null,
+                                modifier = Modifier.padding(end = ButtonDefaults.IconSpacing).size(ButtonDefaults.IconSize),
+                            )
+                        }
+                        Text(stringResource(R.string.tip_read), maxLines = 1)
                     }
-                    Text(stringResource(R.string.tip_read), maxLines = 1)
                 }
                 Spacer(modifier = Modifier.width(FloatingBarItemGap))
                 YoinButton(
