@@ -638,8 +638,10 @@ fun NowPlayingScreen(
         if (bandLine >= 0) transportSignal.lyricLineChanged()
     }
 
+    val twoColumn = presentation == NowPlayingPresentation.DualPane || presentation == NowPlayingPresentation.Landscape
     val restingInk = rememberRestingInkHost(
         coverField = LocalCoverField.current,
+        twoColumn = twoColumn,
         // (an older focus field is a room of its own; over Focus's pool the texts take the pool's ink)
         resting = {
             focusInkHost.poolActive || (stageProgress?.immersive ?: if (latestStageMode == NowPlayingStageMode.Immersive) 1f else 0f) < 0.5f
@@ -704,6 +706,7 @@ fun NowPlayingScreen(
                     keyHintActive = keyHintActive,
                     // The current lyric line is drawn in primary.
                     lyricColor = scheme.primary,
+                    lightsForText = twoColumn,
                 )
                 // a tap on Focus's lyrics goes to that line (before anything under it sees the tap)
                 .focusInkTaps(focusInkHost, seekToMsSettled) { transportSignal.focusCoverRoot }
@@ -3390,9 +3393,9 @@ private fun TwoColumnPlayingContent(
             modifier = transportModifier.onGloballyPositioned { c -> focusInkHost?.controlsRect = c.boundsInRoot() },
         )
     }
-    // In a pale room the lyrics' column, the tabs and the top row take an ink that reads there, all on one side
-    // (RestingInk.kt).
+    // Over a pale room the page, its tabs and the top row go toward white until they read (RestingInk.kt).
     val columnSpot = rememberInkSpot()
+    val tabsSpot = rememberInkSpot()
     val barSpot = rememberInkSpot()
     val tabs: @Composable (Modifier) -> Unit = { tabsModifier ->
         CompactTextTabs(
@@ -3400,13 +3403,6 @@ private fun TwoColumnPlayingContent(
             onSelect = { page -> pagerScope.launch { pagerState.settleToPage(page.ordinal) } },
             modifier = tabsModifier,
         )
-    }
-    // Tabs on a line of their own, over the page.
-    val tabsLine: @Composable (Modifier) -> Unit = { lineModifier ->
-        val spot = rememberInkSpot()
-        RestingInkRegion(column = columnSpot, spot = spot) {
-            tabs(lineModifier.inkSpot(spot, LocalRestingInk.current))
-        }
     }
     val topIcons: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3501,7 +3497,7 @@ private fun TwoColumnPlayingContent(
                     end = if (lyricsSelection.active) 0.dp else pageInset,
                 ),
         ) {
-            RestingInkRegion(column = columnSpot, spot = columnSpot) {
+            RestingInkRegion(columnSpot) {
                 HorizontalPager(
                     state = pagerState,
                     beyondViewportPageCount = 1,
@@ -3536,7 +3532,7 @@ private fun TwoColumnPlayingContent(
                     end = if (lyricsSelection.active) 0.dp else pageInset,
                 ),
         ) {
-            RestingInkRegion(column = columnSpot, spot = columnSpot) {
+            RestingInkRegion(columnSpot) {
                 detailPageContent(
                     NowPlayingDetailPage.Lyrics,
                     Modifier
@@ -3796,7 +3792,7 @@ private fun TwoColumnPlayingContent(
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         // Full-width "NOW PLAYING" row spanning both columns.
-                        RestingInkRegion(column = columnSpot, spot = barSpot, quietReads = RestingLargeContrast) {
+                        RestingInkRegion(barSpot) {
                             WideTopBar(
                                 state = state,
                                 dismissFraction = dismissFraction,
@@ -3964,7 +3960,14 @@ private fun TwoColumnPlayingContent(
                                     ),
                             ) {
                                 if (shelf == null) {
-                                    tabsLine(Modifier.padding(start = pageInset).focusRetreat(chromeNow))
+                                    RestingInkRegion(tabsSpot) {
+                                        tabs(
+                                            Modifier
+                                                .padding(start = pageInset)
+                                                .focusRetreat(chromeNow)
+                                                .inkSpot(tabsSpot, LocalRestingInk.current),
+                                        )
+                                    }
                                     Spacer(modifier = Modifier.height(12.dp))
                                 }
                                 // A wide window's broad column sets the lyrics a type step up.
@@ -4166,7 +4169,7 @@ private fun TwoColumnPlayingContent(
                                     band = DenseActionsHeight,
                                 ),
                         ) {
-                            RestingInkRegion(column = columnSpot, spot = barSpot, quietReads = RestingLargeContrast) {
+                            RestingInkRegion(barSpot) {
                                 DenseTopRow(
                                     back = {
                                         IconButton(onClick = onBack, modifier = Modifier.size(DenseTopRowHeight).handPointer()) {
@@ -4232,20 +4235,18 @@ private fun TwoColumnPlayingContent(
                             )
                             .padding(start = WideFramePadding, end = WideFramePadding, top = 8.dp, bottom = 12.dp),
                     ) {
-                        RestingInkRegion(column = columnSpot, spot = barSpot, quietReads = RestingLargeContrast) {
-                            WideTopBar(
-                                state = state,
-                                dismissFraction = dismissFraction,
-                                subline = { 0f },
-                                onBack = onBack,
-                                onAlbumClick = onAlbumClick,
-                                onArtistClick = onArtistClick,
-                                onPlaylistClick = onPlaylistClick,
-                                onBlendClick = onBlendClick,
-                                modifier = Modifier.fillMaxWidth().inkSpot(barSpot, LocalRestingInk.current),
-                                trailingAction = topIcons,
-                            )
-                        }
+                        WideTopBar(
+                            state = state,
+                            dismissFraction = dismissFraction,
+                            subline = { 0f },
+                            onBack = onBack,
+                            onAlbumClick = onAlbumClick,
+                            onArtistClick = onArtistClick,
+                            onPlaylistClick = onPlaylistClick,
+                            onBlendClick = onBlendClick,
+                            modifier = Modifier.fillMaxWidth(),
+                            trailingAction = topIcons,
+                        )
                         Spacer(modifier = Modifier.height(8.dp))
                         BoxWithConstraints(
                             modifier = Modifier
@@ -4269,7 +4270,7 @@ private fun TwoColumnPlayingContent(
                                         modifier = Modifier.padding(horizontal = pageInset),
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
-                                    tabsLine(Modifier.padding(start = pageInset))
+                                    tabs(Modifier.padding(start = pageInset))
                                     Spacer(modifier = Modifier.height(4.dp))
                                     pager(Modifier.weight(1f).fillMaxWidth())
                                 }
@@ -4683,7 +4684,7 @@ private fun WideTitleBlock(
     val artistSpot = rememberInkSpot()
     val restingInk = LocalRestingInk.current
     val artistInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurfaceVariant)
-    val titleInk = rememberRestingTitle(artistSpot, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant)
+    val titleInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurface)
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // A long artist scrolls rather than ending in "…" (YOI-71); hugs its text so the tags follow it.
@@ -4750,7 +4751,7 @@ private fun DenseTitleBlock(
     val artistSpot = rememberInkSpot()
     val restingInk = LocalRestingInk.current
     val artistInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurfaceVariant)
-    val titleInk = rememberRestingTitle(artistSpot, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant)
+    val titleInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurface)
     val density = LocalDensity.current
     val titleHeight = MaterialTheme.typography.titleLarge.setLineDp(density)
     val artistHeight = MaterialTheme.typography.labelLarge.setLineDp(density) * (1f + second)
@@ -4805,16 +4806,12 @@ private fun HingeTitleBlock(
     artistRoute: NowPlayingRouteInteraction?,
     modifier: Modifier = Modifier,
 ) {
-    val artistSpot = rememberInkSpot()
-    val restingInk = LocalRestingInk.current
-    val artistInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurfaceVariant)
-    val titleInk = rememberRestingTitle(artistSpot, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant)
     Column(modifier = modifier) {
         NowPlayingMarqueeTitle(
             text = state.songTitle,
             explicit = state.isExplicit,
             style = MaterialTheme.typography.headlineSmall,
-            color = titleInk,
+            color = MaterialTheme.colorScheme.onSurface,
             stretchScale = 1f,
             modifier = Modifier
                 .fillMaxWidth()
@@ -4826,9 +4823,9 @@ private fun HingeTitleBlock(
             MarqueeText(
                 text = state.artist,
                 style = MaterialTheme.typography.titleMedium,
-                color = artistInk,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
-                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute).width(IntrinsicSize.Max).inkSpot(artistSpot, restingInk),
+                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute).width(IntrinsicSize.Max),
             )
             NowPlayingFormatTags(state)
         }
@@ -6195,7 +6192,7 @@ internal fun CompactBottomHero(
             val artistSpot = rememberInkSpot()
             val restingInk = LocalRestingInk.current
             val artistInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurfaceVariant)
-            val titleInk = rememberRestingTitle(artistSpot, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurfaceVariant)
+            val titleInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurface)
             val artistColor = rememberFocusTextColor(artistInk, dim = true)
             val titleColor = rememberFocusTextColor(titleInk, dim = false)
             val artistMarquee = LocalMotionProfile.current != MotionProfile.AdaptiveReduced

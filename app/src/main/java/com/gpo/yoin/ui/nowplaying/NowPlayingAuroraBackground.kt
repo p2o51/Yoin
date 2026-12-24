@@ -476,6 +476,8 @@ fun Modifier.nowPlayingAuroraBackground(
     bandBirthAt: () -> Float = { 0.02f },
     focusPoolOpaque: () -> Boolean = { false },
     bandOverlay: FocusBandOverlay? = null,
+    /** Dark: the room's lights stay low enough for white text ([RestingRoom.light]). */
+    lightsForText: Boolean = false,
 ): Modifier {
     val baseBottom = background
     val isDark = background.luminance() < 0.5f
@@ -879,19 +881,25 @@ fun Modifier.nowPlayingAuroraBackground(
                 drawRect(Brush.verticalGradient(listOf(darkTop, background)))
             }
 
-            // Rest wash, or a song change flowing in.
+            // Rest wash, or a song change flowing in; each cover's lights at the strength its own room allows.
+            fun lightOf(colors: WashColors) = if (lightsForText && isDark) {
+                colors.room(darkTop, background, w.toInt(), h.toInt()).light
+            } else {
+                1f
+            }
             val e = wash.progress.value
             val shown = wash.shown
             val previousWash = wash.previous
             if (e >= 1f || previousWash == null) {
-                drawRestWash(shown, 0f, 0f, 1f, isDark, k, iosRoom, blend)
+                drawRestWash(shown, lightOf(shown), 0f, 0f, 1f, isDark, k, iosRoom, blend)
             } else if (wash.dir == Offset.Zero) {
-                drawRestWash(previousWash, 0f, 0f, 1f - e, isDark, k, iosRoom, blend)
-                drawRestWash(shown, 0f, 0f, e, isDark, k, iosRoom, blend)
+                drawRestWash(previousWash, lightOf(previousWash), 0f, 0f, 1f - e, isDark, k, iosRoom, blend)
+                drawRestWash(shown, lightOf(shown), 0f, 0f, e, isDark, k, iosRoom, blend)
             } else {
                 val travel = (if (wash.dir.x != 0f) w else h) * 0.9f
                 drawRestWash(
                     previousWash,
+                    lightOf(previousWash),
                     -wash.dir.x * travel * e,
                     -wash.dir.y * travel * e,
                     1f - e,
@@ -902,6 +910,7 @@ fun Modifier.nowPlayingAuroraBackground(
                 )
                 drawRestWash(
                     shown,
+                    lightOf(shown),
                     wash.dir.x * travel * (1f - e),
                     wash.dir.y * travel * (1f - e),
                     min(1f, e * 1.4f),
@@ -1092,7 +1101,17 @@ fun Modifier.nowPlayingAuroraBackground(
 }
 
 /** The rest wash's three colours, lifted toward the page (k1, k2, k3 in the lab). */
-internal data class WashColors(val k1: Color, val k2: Color, val k3: Color, val aura: Color)
+internal data class WashColors(val k1: Color, val k2: Color, val k3: Color, val aura: Color) {
+    private var room: RestingRoom? = null
+
+    /** The dark room these colours light between [top] and [bottom]: kept until the theme or the window changes. */
+    fun room(top: Color, bottom: Color, width: Int, height: Int): RestingRoom {
+        val topArgb = top.toArgb()
+        val bottomArgb = bottom.toArgb()
+        room?.let { if (it.top == topArgb && it.bottom == bottomArgb && it.width == width && it.height == height) return it }
+        return RestingRoom(topArgb, bottomArgb, k1.toArgb(), k2.toArgb(), k3.toArgb(), width, height).also { room = it }
+    }
+}
 
 /**
  * Focus's colour journey as drawn: eases toward the playhead's progress
@@ -1195,10 +1214,11 @@ private fun DrawScope.drawBloom(center: Offset, radius: Float, color: Color, alp
 /**
  * The rest wash, offset by a song change's flow: this cover's aura
  * (RoomAmbient.Aura) in the iOS room, else Android's four soft points of the
- * cover's own colours across the top.
+ * cover's own colours across the top, [light] of their strength.
  */
 private fun DrawScope.drawRestWash(
     colors: WashColors,
+    light: Float,
     dx: Float,
     dy: Float,
     alpha: Float,
@@ -1209,7 +1229,7 @@ private fun DrawScope.drawRestWash(
 ) {
     if (alpha <= 0.001f) return
     if (!iosRoom) {
-        drawCoverPoints(colors, dx, dy, alpha, dark, blend)
+        drawCoverPoints(colors, dx, dy, alpha * light, dark, blend)
         return
     }
     val a = RoomAmbient.auraAlpha(dark) * alpha.coerceIn(0f, 1f)

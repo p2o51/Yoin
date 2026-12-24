@@ -198,7 +198,7 @@ fun NoteLine(
         label = "noteLineColor",
     )
     val stampColor = animateColorAsState(
-        targetValue = if (isActive) ink.accent else ink.quietInFade,
+        targetValue = if (isActive) ink.accent else ink.quiet,
         animationSpec = YoinMotion.effectsSpring(),
         label = "noteLineStamp",
     )
@@ -259,7 +259,7 @@ fun NoteLine(
                     modifier = Modifier
                         .padding(start = 2.dp)
                         .size(6.dp)
-                        .border(width = 1.5.dp, color = ink.quietInFade, shape = CircleShape),
+                        .border(width = 1.5.dp, color = ink.quiet, shape = CircleShape),
                 )
             }
         }
@@ -285,7 +285,7 @@ fun NoteLine(
                 Text(
                     text = meta,
                     style = MaterialTheme.typography.labelSmall,
-                    color = ink.quietInFade,
+                    color = ink.quiet,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }

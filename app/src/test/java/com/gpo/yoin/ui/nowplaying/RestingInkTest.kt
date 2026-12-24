@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.nowplaying
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -11,6 +12,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.CompositionTracer
 import androidx.compose.runtime.InternalComposeTracingApi
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -55,34 +61,32 @@ class RestingInkTest {
     private val title = argbToRgb(scheme.onSurface.toArgb())
     private val current = argbToRgb(scheme.primary.toArgb())
 
+    private fun fieldOf(cover: Int): CoverField =
+        requireNotNull(buildCoverField(IntArray(24 * 24) { cover }, 24, 24))
+
     /** A room of one plain cover colour. */
-    private fun room(cover: Int, width: Int, height: Int, colors: ColorScheme = scheme): RestingRoom {
-        val field = requireNotNull(buildCoverField(IntArray(24 * 24) { cover }, 24, 24))
-        val wash = restWashColors(field, dark = true, fallback = emptyList(), aura = colors.primary)
-        return RestingRoom(
-            top = colors.surfaceContainer.toArgb(),
-            bottom = colors.background.toArgb(),
-            k1 = wash.k1.toArgb(),
-            k2 = wash.k2.toArgb(),
-            k3 = wash.k3.toArgb(),
-            width = width,
-            height = height,
-        )
-    }
+    private fun room(cover: Int, width: Int, height: Int, colors: ColorScheme = scheme): RestingRoom =
+        restWashColors(fieldOf(cover), dark = true, fallback = emptyList(), aura = colors.primary)
+            .room(colors.surfaceContainer, colors.background, width, height)
 
     private fun grey(level: Double): List<Rgb> = listOf(doubleArrayOf(level, level, level))
 
-    // The wide forms' places (48ths of the window), as the player lays them out.
+    // The two-column forms' places (48ths of the window), as the player lays them out.
     private val wide = listOf(914 to 411, 1280 to 800, 832 to 750)
     private val artistCells = IntRect(0, 33, 7, 37)
     private val lyricCells = IntRect(19, 6, 48, 40)
-    private val leadCells = lyricCells.copy(bottom = 23)
+
+    /** The top row's place: over the lyrics' column alone in the dense form (with the tabs in it), else the whole width. */
+    private fun RestingRoom.bar() = if (height < 480) IntRect(19, 1, 48, 6) else IntRect(1, 1, 47, 4)
+
+    private fun everyRoom(covers: IntArray, check: (String, RestingRoom) -> Unit) {
+        for ((w, h) in wide) for (cover in covers) check("${w}x$h ${cover.toUInt().toString(16)}", room(cover, w, h))
+    }
 
     @Test
     fun should_keepTheColour_when_theTextReadsAlready() {
         assertEquals(0f, restingShift(quiet, grey(0.1), RestingTextContrast), 0f)
-        assertEquals(0f, restingTitleShift(title, quiet, 0f, grey(0.1)), 0f)
-        assertArrayEquals(quiet, shifted(quiet, 0f), 0.0)
+        assertArrayEquals(quiet, whitened(quiet, 0f), 0.0)
     }
 
     @Test
@@ -90,46 +94,67 @@ class RestingInkTest {
         val ground = grey(0.42)
         val shift = restingShift(quiet, ground, RestingTextContrast)
         assertTrue("shift $shift", shift > 0f && shift < 1f)
-        assertEquals(RestingTextContrast, worstContrast(shifted(quiet, shift), ground), 0.02)
+        assertEquals(RestingTextContrast, worstContrast(whitened(quiet, shift), ground), 0.02)
     }
 
     @Test
-    fun should_goTowardBlack_when_whiteCannotReadThere() {
-        val ground = grey(0.70)
-        val shift = restingShift(quiet, ground, RestingTextContrast)
-        assertTrue("shift $shift", shift < 0f)
-        assertEquals(RestingTextContrast, worstContrast(shifted(quiet, shift), ground), 0.02)
+    fun should_beWhite_when_nothingReadsThere() {
+        assertEquals(1f, restingShift(quiet, grey(0.70), RestingTextContrast), 0f)
     }
 
     @Test
-    fun should_keepTheTitleOnTheArtistsSideAndNoFainter_when_theArtistMoves() {
-        for (level in listOf(0.40, 0.45, 0.55, 0.70, 0.85)) {
+    fun should_letWhiteReadOnThePalestSpotAndNoMore_when_theRoomIsTooPale() {
+        everyRoom(Covers) { name, room ->
+            val worst = (0..40).minOf { x ->
+                (0..40).minOf { y -> worstContrast(White, listOf(room.at(x / 40f, y / 40f))) }
+            }
+            assertTrue("$name: $worst", worst >= RestingTextContrast - 0.02)
+            if (room.light < 1f) assertEquals("$name at ${room.light}", RestingTextContrast, worst, 0.02)
+        }
+        assertTrue("white", room(0xFFFFFFFF.toInt(), 1280, 800).light in 0.4f..0.6f)
+        assertTrue("grey", room(0xFF808080.toInt(), 1280, 800).light in 0.65f..0.85f)
+    }
+
+    @Test
+    fun should_leaveTheRoomAndItsTextAlone_when_theCoverIsDark() {
+        everyRoom(DarkCovers) { name, room ->
+            assertEquals(name, 1f, room.light, 0f)
+            assertEquals(name, 0f, restingShift(quiet, room.behind(artistCells), RestingTextContrast), 0f)
+            for (cells in listOf(room.bar(), lyricCells)) {
+                assertEquals(name, RoomShift(), restingRoomShift(title, quiet, current, room.behind(cells)))
+            }
+        }
+    }
+
+    @Test
+    fun should_readEveryTextAndNeverDarkenOne_when_anyCoverFillsAWideWindow() {
+        fun check(name: String, ink: Rgb, shift: Float, ground: List<Rgb>, target: Double) {
+            val shown = whitened(ink, shift)
+            assertTrue("$name goes toward white", ink.indices.all { shown[it] >= ink[it] })
+            val got = worstContrast(shown, ground)
+            assertTrue("$name: $got", got >= target - 0.02)
+        }
+        everyRoom(Covers) { name, room ->
+            val left = room.behind(artistCells)
+            check("$name artist", quiet, restingShift(quiet, left, RestingTextContrast), left, RestingTextContrast)
+            for (cells in listOf(room.bar(), lyricCells)) {
+                val ground = room.behind(cells)
+                val shift = restingRoomShift(title, quiet, current, ground)
+                check("$name strong", title, shift.strong, ground, RestingTextContrast)
+                // (where the region keeps its inks, the quiet one is the scheme's own choice, as on a dark cover)
+                check("$name quiet", quiet, shift.quiet, ground, if (shift.turned > 0f) RestingTextContrast else RestingLargeContrast)
+                check("$name accent", current, shift.accent, ground, if (shift.turned > 0f) RestingTextContrast else RestingLargeContrast)
+                check("$name lines", quiet, shift.lines, ground, RestingLargeContrast)
+            }
+        }
+    }
+
+    @Test
+    fun should_keepTheTitleNoFainterThanTheArtist_when_bothGoTowardWhite() {
+        for (level in listOf(0.1, 0.35, 0.40, 0.46, 0.55)) {
             val ground = grey(level)
-            val artist = restingShift(quiet, ground, RestingTextContrast)
-            val name = restingTitleShift(title, quiet, artist, ground)
-            assertTrue("$level: $artist / $name", artist == 0f || name * artist >= 0f)
-            assertTrue(
-                "$level",
-                worstContrast(shifted(title, name), ground) >= worstContrast(shifted(quiet, artist), ground) - 0.02,
-            )
-        }
-    }
-
-    @Test
-    fun should_readTheArtist_when_anyCoverFillsAWideWindow() {
-        for ((w, h) in wide) for (cover in Covers) {
-            val ground = room(cover, w, h).behind(artistCells)
-            val shift = restingShift(quiet, ground, RestingTextContrast)
-            val got = worstContrast(shifted(quiet, shift), ground)
-            assertTrue("${w}x$h ${cover.toUInt().toString(16)}: $got", got >= RestingTextContrast - 0.02)
-        }
-    }
-
-    @Test
-    fun should_leaveTheLyricsAlone_when_theCoverIsDark() {
-        for ((w, h) in wide) for (cover in listOf(0xFF000000.toInt(), 0xFF1B1F2A.toInt(), 0xFF3A2430.toInt())) {
-            val room = room(cover, w, h)
-            assertEquals("${w}x$h", 0, restingLyricSide(quiet, room.behind(lyricCells), room.behind(leadCells)))
+            fun shown(ink: Rgb) = worstContrast(whitened(ink, restingShift(ink, ground, RestingTextContrast)), ground)
+            assertTrue("$level", shown(title) >= shown(quiet) - 0.02)
         }
     }
 
@@ -137,66 +162,30 @@ class RestingInkTest {
     fun should_keepTheFadeAndTheLeadOfTheCurrentLine_when_theRoomIsPale() {
         for ((w, h) in wide) {
             val room = room(0xFFFFFFFF.toInt(), w, h)
-            val side = restingLyricSide(quiet, room.behind(lyricCells), room.behind(leadCells))
-            assertEquals("${w}x$h", -1, side)
+            val ink = whitened(quiet, restingShift(quiet, room.behind(lyricCells), RestingLargeContrast))
             val row = room.behind(IntRect(20, 20, 32, 22))
             val middle = listOf(DoubleArray(3) { c -> row.sumOf { it[c] } / row.size })
-            fun shown(fade: Float) = restingFadedLine(quiet, room.behind(lyricCells), row, side, fade).let {
-                worstContrast(argbToRgb(it.color.toArgb()), middle, it.alpha.toDouble())
-            }
+            fun shown(fade: Float) = worstContrast(ink, middle, restingLineStrength(ink, row, fade).toDouble())
             // (never under a dark cover's, and over it by no more than a step of the ink)
-            assertTrue("${shown(0.62f)}", shown(0.62f) in 3.15..3.6)
+            assertTrue("${shown(0.62f)}", shown(0.62f) in 2.95..3.6)
             assertTrue("${shown(0.5f)}", shown(0.5f) in 2.5..2.85)
             assertTrue("${shown(0.4f)}", shown(0.4f) in 1.95..2.35)
-            val sung = worstContrast(argbToRgb(restingCurrentLine(current, row, side).toArgb()), row)
-            assertTrue("${w}x$h: $sung", sung >= 4.45)
-        }
-    }
-
-    /** The top row's place: over the lyrics' column alone in the dense form (with the tabs in it), else the whole width. */
-    private fun RestingRoom.bar() = if (height < 480) IntRect(19, 1, 48, 6) else IntRect(1, 1, 47, 4)
-
-    private fun barShift(room: RestingRoom, side: Int) =
-        restingRoomShift(title, quiet, current, room.behind(room.bar()), side, RestingLargeContrast)
-
-    @Test
-    fun should_leaveTheTopRowAlone_when_theCoverIsDark() {
-        for ((w, h) in wide) for (cover in listOf(0xFF000000.toInt(), 0xFF1B1F2A.toInt(), 0xFF3A2430.toInt())) {
-            assertEquals("${w}x$h", RoomShift(), barShift(room(cover, w, h), side = 0))
+            val sung = worstContrast(restingCurrentLine(current, row), row)
+            assertTrue("${w}x$h: $sung", sung >= RestingTextContrast - 0.02)
         }
     }
 
     @Test
-    fun should_takeTheWholeTopRowToTheLyricsSide_when_theRoomIsPale() {
-        for ((w, h) in wide) {
-            val room = room(0xFFFFFFFF.toInt(), w, h)
+    fun should_keepTheChosenTabAheadOfTheOthers_when_theRowGoesTowardWhite() {
+        everyRoom(Covers) { name, room ->
             val ground = room.behind(room.bar())
-            val shift = barShift(room, side = -1)
-            assertTrue("$shift", shift.strong < 0f && shift.quiet < 0f && shift.accent < 0f)
-            val chosen = shifted(title, shift.strong)
-            assertTrue("name", worstContrast(chosen, ground) >= RestingTextContrast)
-            assertTrue("label", worstContrast(shifted(quiet, shift.quiet), ground) >= RestingTextContrast - 0.02)
-            if (h < 480) assertTrue("tabs", worstContrast(chosen, ground, shift.rest.toDouble()) >= RestingTextContrast - 0.02)
+            val shift = restingRoomShift(title, quiet, current, ground)
+            if (shift.turned == 0f) return@everyRoom
+            val chosen = whitened(title, shift.strong)
+            val others = worstContrast(chosen, ground, shift.rest.toDouble())
+            assertTrue("$name: $others", others >= RestingLargeContrast - 0.02)
+            assertTrue(name, worstContrast(chosen, ground) / others >= 1.45)
         }
-    }
-
-    @Test
-    fun should_keepTheChosenTabAheadOfTheOthers_when_theRowTurns() {
-        for ((w, h) in wide) for (cover in Covers) {
-            val room = room(cover, w, h)
-            val ground = room.behind(room.bar())
-            val shift = barShift(room, restingLyricSide(quiet, room.behind(lyricCells), room.behind(leadCells)))
-            if (shift.turned == 0f) continue
-            val chosen = shifted(title, shift.strong)
-            val lead = worstContrast(chosen, ground) / worstContrast(chosen, ground, shift.rest.toDouble())
-            assertTrue("${w}x$h ${cover.toUInt().toString(16)}: $lead", lead >= 1.45)
-        }
-    }
-
-    @Test
-    fun should_turnAwayFromTheLyricsSide_when_itCannotBeReadThere() {
-        val shift = restingRoomShift(title, quiet, current, grey(0.30), lyricSide = -1, quietReads = RestingTextContrast)
-        assertTrue("$shift", shift.strong >= 0f && shift.quiet >= 0f)
     }
 
     /** A list slowly scrolled by a finger: rows composed again on the way (YOI-160's tracer). */
@@ -224,7 +213,7 @@ class RestingInkTest {
                     val column = rememberInkSpot()
                     placed = column
                     Box(Modifier.fillMaxSize().restingInkBox(host).inkSpot(column, host)) {
-                        RestingInkRegion(column = column, spot = column) {
+                        RestingInkRegion(column) {
                             LyricsFullscreenPane(
                                 lyrics = List(60) { LyricLine(startMs = it * 4_000L, text = "Line number $it") },
                                 positionMs = { 9_000L },
@@ -308,7 +297,7 @@ class RestingInkTest {
         }
         frames(6)
         val pale = shown.last()
-        assertTrue("dark ink on a pale room", pale.luminance() < 0.1f)
+        assertTrue("a paler ink on a pale room", pale.luminance() > scheme.onSurfaceVariant.luminance())
         // (at most the frame it is placed in, never a crossing at the start)
         assertTrue("${shown.size}", shown.distinct().size <= 2)
 
@@ -319,12 +308,12 @@ class RestingInkTest {
         assertTrue("it crosses over: ${shown.distinct().size}", shown.distinct().size > 4)
     }
 
-    @Test
-    @Config(qualifiers = "w914dp-h411dp-land-night")
-    fun should_matchThePaintedRoom_when_readBehindTheText() {
-        val cover = 0xFFF3E3CF.toInt()
-        val field = requireNotNull(buildCoverField(IntArray(24 * 24) { cover }, 24, 24))
+    /** The background as painted for [cover] (a state: the song may change). */
+    private fun showRoom(forText: () -> Boolean = { true }, cover: () -> Int) {
+        rule.mainClock.autoAdvance = false
         rule.setContent {
+            val shown = cover()
+            val field = remember(shown) { fieldOf(shown) }
             YoinTheme {
                 Box(
                     Modifier.fillMaxSize().nowPlayingAuroraBackground(
@@ -340,24 +329,97 @@ class RestingInkTest {
                         gatherFocalRoot = { null },
                         burstFocalRoot = null,
                         coverField = field,
+                        lightsForText = forText(),
                     ),
                 )
             }
         }
-        val painted = rule.onRoot().captureToImage().asAndroidBitmap()
-        val room = room(cover, painted.width, painted.height)
-        for (ix in 1..9) for (iy in 1..9) {
-            val x = ix / 10f
-            val y = iy / 10f
-            val want = argbToRgb(painted.getPixel((x * painted.width).toInt(), (y * painted.height).toInt()))
-            val got = room.at(x, y)
-            for (c in 0..2) assertTrue("($x, $y) $c: ${got[c]} / ${want[c]}", abs(got[c] - want[c]) < 0.012)
+        rule.mainClock.advanceTimeByFrame()
+    }
+
+    /** Past a song change's flow. */
+    private fun settle() = repeat(3) {
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000L)
+    }
+
+    private fun painted(): Bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+
+    private fun Bitmap.at(x: Float, y: Float): Rgb = argbToRgb(getPixel((x * width).toInt(), (y * height).toInt()))
+
+    @Test
+    @Config(qualifiers = "w914dp-h411dp-land-night")
+    fun should_matchThePaintedRoom_when_readBehindTheText() {
+        var cover by mutableIntStateOf(Covers.first())
+        showRoom { cover }
+        for (next in Covers) {
+            rule.runOnIdle { cover = next }
+            settle()
+            val painted = painted()
+            val room = room(next, painted.width, painted.height)
+            for (ix in 1..9) for (iy in 1..9) {
+                val x = ix / 10f
+                val y = iy / 10f
+                val want = painted.at(x, y)
+                val got = room.at(x, y)
+                for (c in 0..2) {
+                    // (four lights laid one over another, each rounded to a 255th)
+                    assertTrue(
+                        "${next.toUInt().toString(16)} ($x, $y) $c: ${got[c]} / ${want[c]}",
+                        abs(got[c] - want[c]) < 4.0 / 255,
+                    )
+                }
+            }
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w914dp-h411dp-land-night")
+    fun should_paintTheSamePixels_when_theCoverIsDark() {
+        var cover by mutableIntStateOf(DarkCovers.first())
+        var forText by mutableStateOf(false)
+        showRoom(forText = { forText }) { cover }
+        for (next in DarkCovers) {
+            rule.runOnIdle {
+                cover = next
+                forText = false
+            }
+            settle()
+            val plain = painted()
+            rule.runOnIdle { forText = true }
+            settle()
+            assertTrue(next.toUInt().toString(16), plain.sameAs(painted()))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w914dp-h411dp-land-night")
+    fun should_crossOverWithoutAJump_when_theSongChanges() {
+        var cover by mutableIntStateOf(0xFFFFFFFF.toInt())
+        showRoom { cover }
+        settle()
+        fun level() = painted().at(0.83f, 0.2f).average()
+        val seen = mutableListOf(level())
+        for (next in intArrayOf(0xFF1B1F2A.toInt(), 0xFFFFFFFF.toInt())) {
+            rule.runOnIdle { cover = next }
+            repeat(90) {
+                rule.waitForIdle()
+                rule.mainClock.advanceTimeByFrame()
+                seen += level()
+            }
+        }
+        val step = seen.zipWithNext { a, b -> abs(a - b) }.max()
+        assertTrue("the room changes: ${seen.min()} to ${seen.max()}", seen.max() - seen.min() > 0.1)
+        assertTrue("largest step $step", step < 0.03)
     }
 
     private companion object {
         /** Rows entering the list on that way, composed once each. */
         const val NewRows = 6
+
+        val White: Rgb = doubleArrayOf(1.0, 1.0, 1.0)
+
+        val DarkCovers = intArrayOf(0xFF000000.toInt(), 0xFF1B1F2A.toInt(), 0xFF3A2430.toInt())
 
         val Covers = intArrayOf(
             0xFFFFFFFF.toInt(), 0xFFF3E3CF.toInt(), 0xFFC9DCE8.toInt(), 0xFF808080.toInt(), 0xFF1B1F2A.toInt(),
