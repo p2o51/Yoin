@@ -335,7 +335,8 @@ private fun ColumnScope.NoteRowsList(
     // but a user drag takes the wheel until the note list changes, and
     // writing holds the list still.
     var userScrolled by remember(notes, sortMode) { mutableStateOf(false) }
-    LaunchedEffect(notesListState) {
+    // (with the keys above: it writes the state of this list, not the one before it)
+    LaunchedEffect(notesListState, notes, sortMode) {
         notesListState.interactionSource.interactions.collect { interaction ->
             if (interaction is DragInteraction.Start) userScrolled = true
         }
