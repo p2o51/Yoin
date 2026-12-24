@@ -353,6 +353,9 @@ private const val LandOvershoot = 0.08f
  */
 private const val FaceSwapAt = 0.1f
 
+/** Opening on a wide page, where the two covers are of one size: at [FaceSwapAt] the cover grew by a third in one frame. */
+private const val WideOpenSwapAt = 0.23f
+
 /**
  * Folding a card on its side, the deck's face comes over the stream's from here to [FaceSwapAt]: by now the frame
  * is upright and all cover, so there is one title, and the cover doesn't change its crop in one frame. Short: the
@@ -885,7 +888,7 @@ private fun cardPose(m: Month, k: Int, l: DeckLayout, motion: MemoryDeckMotion):
     val w = lerp(dw, sw, across)
     val h = lerp(dh, sh, f)
     val corner = lerp(l.compact.corner * ds, l.full.corner * ss, clamp01(f))
-    val small = f < FaceSwapAt
+    val small = f < if (!closing && l.wide) WideOpenSwapAt else FaceSwapAt
     val portrait = when {
         small -> 1f
         closing && l.wide -> deckFaceShare(f)

@@ -568,7 +568,8 @@ private fun FocusedLayout(
                             modifier = Modifier.drawnWhile(showPlaceholder),
                         )
                     }
-                    inner()
+                    // The cursor waits for the words: on its own it stood where they had left.
+                    Box(Modifier.drawnWhile(showPlaceholder)) { inner() }
                 }
             },
         )
