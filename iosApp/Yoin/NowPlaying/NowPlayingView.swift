@@ -943,7 +943,7 @@ struct NowPlayingView: View, Equatable {
                     if twoColumns {
                         wideContent(size: g.size, top: g.top, bottomInset: g.bottom)
                     } else {
-                        content(size: g.size, bottomInset: g.bottom)
+                        content(size: g.size, bottomInset: g.bottom, windowHeight: g.size.height + g.top + g.bottom)
                     }
                 }
                     .frame(width: g.size.width, height: g.size.height)
@@ -1092,9 +1092,6 @@ struct NowPlayingView: View, Equatable {
         }
         focusInk.wake()
     }
-
-    /// The iPad big-cover layout's ink column margin (Android's tablet portrait: ≈ 82 dp on an 800 dp window).
-    static func inkColumnLeft(width: CGFloat) -> CGFloat { max(24, (width * 0.075).rounded()) }
 
     /// A lyric line tapped in Focus: the song goes to it, and the controls come up for 2 s (Android FocusLyricTapIdleMs)
     /// of their usual count.
@@ -1402,7 +1399,7 @@ struct NowPlayingView: View, Equatable {
 
     // MARK: Content (Android CompactPlayingContent)
 
-    private func content(size: CGSize, bottomInset: CGFloat) -> some View {
+    private func content(size: CGSize, bottomInset: CGFloat, windowHeight: CGFloat) -> some View {
         let p = playback
         let column = size.height - max(bottomInset, 16) + bottomInset
         // iPad Full in a Medium window: Android's enlarged phone (the column
@@ -1423,6 +1420,9 @@ struct NowPlayingView: View, Equatable {
             }
         )
         let stageWidth = budget.stageWidth
+        // Focus v15 near square: the ink lines and the title leave the column for the window's width.
+        let inkSpread = enlargedColumn == nil ? nil : NowPlayingPadFrame.inkSpreadMargin(
+            window: CGSize(width: size.width, height: windowHeight), stageWidth: stageWidth)
         // A stale focus (the window can no longer grow the cover) reads as compact.
         let focusOffered = budget.focus != nil
         let stage: NowPlayingStage = self.stage == .focus && !focusOffered ? .compact : self.stage
@@ -1557,10 +1557,9 @@ struct NowPlayingView: View, Equatable {
             hero(p, inline: budget.inlineHero)
                 .animation(inkMotion(.tones), value: inkOnControls)
                 .geometryGroup() // only the tones run on that; the place moves with the page
-                // Focus v15 on the iPad's big-cover layout: the title moves out to the ink lines' left edge
-                .offset(x: inkFocus && enlargedColumn != nil
-                        ? Self.inkColumnLeft(width: size.width) - (size.width - min(stageWidth, size.width)) / 2
-                            - Tokens.np.COLUMN_PADDING.cg
+                // Where the ink lines leave the column, the title leaves with them (Android heroSpread).
+                .offset(x: inkFocus
+                        ? inkSpread.map { $0 - (size.width - stageWidth) / 2 - Tokens.np.COLUMN_PADDING.cg } ?? 0
                         : 0)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { focusInk.titleTop = $0 }
                 // StageHeightSlot: content at the top, air below.
@@ -1594,12 +1593,9 @@ struct NowPlayingView: View, Equatable {
             // (not while a pull-down in Focus scales the page: the ink lines would be re-laid narrower and back)
             if inkFocus && npMorph?.inFlight == true { return }
             let pad = Tokens.np.COLUMN_PADDING.cg
-            if enlargedColumn != nil {
-                // the iPad's big-cover layout: the ink lines run from the cover's side of the window at Android's
-                // tablet-portrait margin, at the full reading width (review: they sat in the centred narrow column)
+            if let inkSpread {
                 let pageLeft = f.minX - (size.width - f.width) / 2
-                let inkLeft = Self.inkColumnLeft(width: size.width)
-                focusInk.lyricColumn = (pageLeft + inkLeft, size.width - inkLeft * 2)
+                focusInk.lyricColumn = (pageLeft + inkSpread, size.width - inkSpread * 2)
             } else {
                 focusInk.lyricColumn = (f.minX + pad, f.width - pad * 2)
             }
@@ -1614,9 +1610,9 @@ struct NowPlayingView: View, Equatable {
         .frame(width: min(stageWidth, size.width))
         // Its pager's neighbours wait beside the column, where the phone's
         // wait off screen: the column's sides cut them (top and foot stay open).
-        // Under Focus v15, the title moves out to the ink lines' left edge past the leading side,
-        // while the trailing side stays clipped so the fading About neighbour never peeks on the right.
-        .modifier(SideClip(leading: enlargedColumn != nil && !inkFocus,
+        // Where Focus v15's title moves out past the leading side, that side opens; the trailing one stays
+        // clipped, so the fading About neighbour never peeks on the right.
+        .modifier(SideClip(leading: enlargedColumn != nil && !(inkFocus && inkSpread != nil),
                            trailing: enlargedColumn != nil,
                            reach: max(size.width, size.height)))
         .frame(maxWidth: .infinity)

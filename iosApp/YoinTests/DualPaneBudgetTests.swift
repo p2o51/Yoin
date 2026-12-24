@@ -120,4 +120,17 @@ final class DualPaneBudgetTests: XCTestCase {
         XCTAssertEqual(NowPlayingPadFrame.enlargedControlSize(column: 560), 60)
         XCTAssertEqual(NowPlayingPadFrame.enlargedControlSize(column: 530), 56)
     }
+
+    func test_should_keepFocusTextOverTheTransport_when_theWindowIsATallTablet() {
+        // iPad portrait, 13" and 11"; a phone-narrow window has no enlarged column to leave
+        XCTAssertNil(NowPlayingPadFrame.inkSpreadMargin(window: CGSize(width: 1032, height: 1376), stageWidth: 632))
+        XCTAssertNil(NowPlayingPadFrame.inkSpreadMargin(window: CGSize(width: 834, height: 1210), stageWidth: 632))
+        XCTAssertNil(NowPlayingPadFrame.inkSpreadMargin(window: CGSize(width: 507, height: 600), stageWidth: 400))
+    }
+
+    func test_should_spreadFocusText_when_theWindowIsNearSquare() {
+        XCTAssertEqual(NowPlayingPadFrame.inkSpreadMargin(window: CGSize(width: 800, height: 900), stageWidth: 480), 60)
+        // the column already takes the window
+        XCTAssertNil(NowPlayingPadFrame.inkSpreadMargin(window: CGSize(width: 640, height: 700), stageWidth: 640))
+    }
 }
