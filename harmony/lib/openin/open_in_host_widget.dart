@@ -262,23 +262,27 @@ class _OpenInCardHostState extends ConsumerState<OpenInCardHost> {
     final coordinator = ref.read(openInCoordinatorProvider.notifier);
     final offer = ref.watch(clipboardLinksProvider);
     if (prompt != null) LaunchSplash.onCovered();
-    return Padding(
-      padding: shellChromeInsetsOf(context),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          PasteOfferCard(
-            offer: prompt == null ? offer : null,
-            onDismiss: ref.read(clipboardLinksProvider.notifier).dismiss,
-          ),
-          OpenInCard(
-            prompt: prompt,
-            onAccept: coordinator.accept,
-            onAcceptProfile: coordinator.acceptProfile,
-            onDismiss: coordinator.dismiss,
-            onAddToInbox: _addToInbox,
-          ),
-        ],
+    // This stands above the app's Navigator, so the cards bring the Overlay their keys' tooltips open in: without
+    // one, a mouse over a key turns it into a grey error box the width of the window.
+    return Overlay.wrap(
+      child: Padding(
+        padding: shellChromeInsetsOf(context),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            PasteOfferCard(
+              offer: prompt == null ? offer : null,
+              onDismiss: ref.read(clipboardLinksProvider.notifier).dismiss,
+            ),
+            OpenInCard(
+              prompt: prompt,
+              onAccept: coordinator.accept,
+              onAcceptProfile: coordinator.acceptProfile,
+              onDismiss: coordinator.dismiss,
+              onAddToInbox: _addToInbox,
+            ),
+          ],
+        ),
       ),
     );
   }
