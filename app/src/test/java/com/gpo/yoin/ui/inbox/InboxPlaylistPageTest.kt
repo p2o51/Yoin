@@ -1,0 +1,166 @@
+package com.gpo.yoin.ui.inbox
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import com.gpo.yoin.data.inbox.InboxEntry
+import com.gpo.yoin.data.inbox.InboxKind
+import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.InboxPlaylist
+import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
+import com.gpo.yoin.data.inbox.InboxPlaylistTrack
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.ui.theme.YoinTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** The page of a playlist's songs: each can be put in the library by a pull, and what wasn't found is settled there. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w412dp-h915dp-notnight-mdpi")
+class InboxPlaylistPageTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private var state by mutableStateOf(content())
+    private val added = mutableListOf<Int>()
+    private val taken = mutableListOf<Int>()
+    private val searched = mutableListOf<Int>()
+    private var pill = Color.Unspecified
+
+    private fun content(): InboxPlaylistPageState.Content {
+        val titles = listOf("Harbour", "Saltwater", "Northbound", "Afterglow")
+        val entry = InboxEntry(
+            id = "list", kind = InboxKind.Playlist, title = "Weekend", artist = "", album = null,
+            artworkUrl = null, coverKey = null, coverProfileId = null, isrc = null, upc = null, durationSec = null,
+            origin = InboxOrigin.Text, originService = null, originProvider = null, originId = null, addedAt = 0, listedAt = 0,
+        )
+        return InboxPlaylistPageState.Content(
+            entry = entry,
+            playlist = InboxPlaylist("list", null, null, null, false, 4, titles.map { InboxPlaylistTrack(it, listOf("Mira Sol"), null, 214) }, 0),
+            accounts = listOf(InboxPlaylistAccountTab("sp", "Spotify", MediaId.PROVIDER_SPOTIFY, isActive = true, canSavePlaylist = true)),
+            selectedProfileId = "sp",
+            matched = listOf(0, 1).map { InboxPlaylistMatchedRow(it, MediaId.spotify("t$it"), titles[it], "Mira Sol", "Slow Light", 214, picked = false) },
+            unmatched = listOf(
+                InboxPlaylistUnmatchedRow(2, titles[2], "Mira Sol", null, InboxPlaylistCandidate("Northbound (Live)", "Mira Sol")),
+                InboxPlaylistUnmatchedRow(3, titles[3], "Mira Sol", null),
+            ),
+            checkedCount = 4,
+            totalTracks = 4,
+            remainingUnchecked = 0,
+            activeProgress = null,
+            saving = false,
+        )
+    }
+
+    private fun show() {
+        rule.setContent {
+            YoinTheme {
+                pill = androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer
+                InboxPlaylistScreen(
+                    state = state,
+                    onBackClick = {},
+                    onSelectAccount = {},
+                    onPlayAll = {},
+                    onPlayTrack = {},
+                    onSavePlaylist = {},
+                    onContinueMatching = {},
+                    onReplaceMissing = { searched += it.position },
+                    onRemoveMissing = {},
+                    onTakeCandidate = { taken += it.position },
+                    onAddSong = { row ->
+                        added += row.position
+                        state = state.copy(matched = state.matched.map { if (it.position == row.position) it.copy(added = true) else it })
+                    },
+                )
+            }
+        }
+    }
+
+    @Test
+    fun should_putTheSongInTheLibrary_andStayMarked_when_itsRowIsPulledToTheStart() {
+        show()
+        rule.onNodeWithText("Saltwater").performTouchInput { swipeLeft() }
+        rule.waitForIdle()
+        assertEquals(listOf(1), added)
+        // Back in its place, said to be in the library, and not to be added twice.
+        val row = rule.onNodeWithText("Saltwater")
+        row.assert(hasStateDescription("In Library"))
+        row.assert(SemanticsMatcher("no pull left") { it.config.getOrNull(SemanticsActions.CustomActions).isNullOrEmpty() })
+        row.performTouchInput { swipeLeft() }
+        rule.waitForIdle()
+        assertEquals(listOf(1), added)
+    }
+
+    @Test
+    fun should_openAsADropNotALine_when_aSongsRowIsPulled() {
+        show()
+        rule.waitForIdle()
+        val at = rule.onNodeWithText("Harbour").fetchSemanticsNode().boundsInRoot
+        rule.mainClock.autoAdvance = false
+        rule.onRoot().performTouchInput { down(at.center) }
+        var looked = 0
+        repeat(24) { frame ->
+            rule.onRoot().performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(-3f, 0f)) }
+            rule.mainClock.advanceTimeByFrame()
+            val picture = rule.onRoot().captureToImage().asAndroidBitmap()
+            var columns = 0
+            var tallest = 0
+            for (x in at.right.toInt() - 90 until picture.width) {
+                val tall = (at.top.toInt() until at.bottom.toInt()).count { y -> picture.getPixel(x, y) == pill.toArgb() }
+                if (tall > 0) columns++
+                tallest = maxOf(tallest, tall)
+            }
+            if (columns > 0) looked++
+            assertTrue("frame $frame: $columns wide, $tallest tall", tallest <= 4 * columns + 12)
+        }
+        assertTrue("the pill was seen", looked > 0)
+        rule.onRoot().performTouchInput { cancel() }
+        rule.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun should_takeTheSongOffered_orLookForAnother_when_oneWasNotFound() {
+        show()
+        rule.onNodeWithContentDescription("Northbound (Live), Mira Sol").performClick()
+        assertEquals(listOf(2), taken)
+        rule.onNodeWithText("Afterglow").performClick()
+        assertEquals(listOf(3), searched)
+    }
+
+    @Test
+    fun should_markEachSongWhereItStandsInTheList() {
+        val full = content()
+        assertEquals(listOf(1f, 1f, 0f, 0f), playlistStrip(full))
+        // One taken out by hand has no mark; one just looked for has half of one.
+        assertEquals(listOf(1f, 1f, 0f), playlistStrip(full.copy(unmatched = full.unmatched.take(1))))
+        val running = InboxPlaylistMatchProgress("list", "sp", "Spotify", "Weekend", done = 3, total = 4)
+        assertEquals(
+            listOf(0.5f, 0.5f, 0.5f, 0f),
+            playlistStrip(full.copy(matched = emptyList(), unmatched = emptyList(), checkedCount = 3, remainingUnchecked = 1, activeProgress = running)),
+        )
+    }
+}

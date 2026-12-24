@@ -114,15 +114,13 @@
     <string name="inbox_playlist_save_failed">Couldn\'t create playlist</string>
     <string name="inbox_playlist_play_failed">Couldn\'t start playback on this account</string>
     <string name="inbox_playlist_continue_match">Match remaining %1$d songs</string>
-    <string name="inbox_playlist_matched_section">Matched (%1$d)</string>
-    <string name="inbox_playlist_unmatched_section">Not found (%1$d)</string>
     <string name="inbox_playlist_check">Check songs</string>
+    <string name="inbox_playlist_take">Use this song</string>
     <string name="inbox_playlist_replace">Replace</string>
     <string name="inbox_playlist_remove">Remove</string>
     <string name="inbox_playlist_search_title">Replace song</string>
     <string name="inbox_playlist_search_hint">Search songs or artists</string>
     <string name="inbox_playlist_search_empty">No matching songs</string>
-    <string name="inbox_playlist_picked_tag">Replaced</string>
     <!-- Inbox phase 1: a song list split from pasted or shared text (#yoin:#120) -->
     <string name="inbox_text_list_title">Make a playlist from text</string>
     <string name="inbox_text_list_name">Playlist name</string>

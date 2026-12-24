@@ -191,9 +191,9 @@ internal data class InboxCardRoom(val size: Size, val top: Float, val bottom: Fl
 
 /** The card is as wide as a phone, and never wider. */
 private val InboxCardWidth = 404.dp
-private val CardInset = 8.dp
-private val CardCorner = 40.dp
-private val KeyHeight = 64.dp
+internal val CardInset = 8.dp
+internal val CardCorner = 40.dp
+internal val KeyHeight = 64.dp
 private val SmallCover = 72.dp
 private val SmallCoverCorner = 16.dp
 
@@ -720,7 +720,7 @@ internal fun InboxTurningIcon(icon: ImageVector, tint: Color, modifier: Modifier
 }
 
 /** A key's corners: round at the card's ends, small between keys, opening up as it is pressed. */
-private class KeyShape(private val first: Boolean, private val last: Boolean, private val pressed: () -> Float) : Shape {
+internal class KeyShape(private val first: Boolean, private val last: Boolean, private val pressed: () -> Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
         val round = CornerRadius(32.dp.toPx())
         val small = CornerRadius(mix(8.dp.toPx(), 24.dp.toPx(), pressed().coerceIn(0f, 1f)))

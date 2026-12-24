@@ -107,15 +107,13 @@
     <string name="inbox_playlist_save_failed">无法创建歌单，请稍后再试</string>
     <string name="inbox_playlist_play_failed">暂时无法在此账号播放</string>
     <string name="inbox_playlist_continue_match">继续匹配剩余 %1$d 首</string>
-    <string name="inbox_playlist_matched_section">已匹配（%1$d 首）</string>
-    <string name="inbox_playlist_unmatched_section">未找到（%1$d 首）</string>
     <string name="inbox_playlist_check">核对歌曲</string>
+    <string name="inbox_playlist_take">使用这首</string>
     <string name="inbox_playlist_replace">搜索替换</string>
     <string name="inbox_playlist_remove">删除</string>
     <string name="inbox_playlist_search_title">搜索替换歌曲</string>
     <string name="inbox_playlist_search_hint">搜索歌曲名或艺术家</string>
     <string name="inbox_playlist_search_empty">没有找到匹配的歌曲</string>
-    <string name="inbox_playlist_picked_tag">手动替换</string>
     <!-- 收件箱第一期：粘贴或分享进来的文字拆成歌单（#yoin:#120） -->
     <string name="inbox_text_list_title">拆成歌单</string>
     <string name="inbox_text_list_name">歌单名</string>

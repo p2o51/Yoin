@@ -5,16 +5,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.AppContainer
+import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxEntry
 import com.gpo.yoin.data.inbox.InboxPlaylist
 import com.gpo.yoin.data.inbox.InboxPlaylistMatch
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
 import com.gpo.yoin.data.inbox.InboxPlaylistTrackMatch
-import com.gpo.yoin.data.local.Profile
+import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
-import com.gpo.yoin.data.source.Capability
-import com.gpo.yoin.data.source.ServiceFeatureCatalog
+import com.gpo.yoin.ui.common.AppNotice
+import com.gpo.yoin.ui.common.UiText
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -25,7 +27,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 @Immutable
@@ -35,6 +39,7 @@ internal data class InboxPlaylistAccountTab(
     val provider: String,
     val isActive: Boolean,
     val canSavePlaylist: Boolean,
+    val face: InboxAccountFace = InboxAccountFace(),
 )
 
 @Immutable
@@ -46,7 +51,14 @@ internal data class InboxPlaylistMatchedRow(
     val album: String?,
     val durationSec: Int?,
     val picked: Boolean,
+    val coverUrl: String? = null,
+    /** Put in the account's library from here. */
+    val added: Boolean = false,
 )
+
+/** The song that may be the one meant: a tap takes it. */
+@Immutable
+internal data class InboxPlaylistCandidate(val title: String, val artist: String, val coverUrl: String? = null)
 
 @Immutable
 internal data class InboxPlaylistUnmatchedRow(
@@ -54,6 +66,7 @@ internal data class InboxPlaylistUnmatchedRow(
     val title: String,
     val artist: String,
     val album: String?,
+    val candidate: InboxPlaylistCandidate? = null,
 )
 
 @Immutable
@@ -63,6 +76,8 @@ internal data class InboxPlaylistReplaceSearch(
     val originalArtist: String,
     val query: String,
     val results: List<Track> = emptyList(),
+    /** The results' covers, by track id. */
+    val covers: Map<String, String> = emptyMap(),
     val loading: Boolean = false,
     val failed: Boolean = false,
 )
@@ -84,11 +99,17 @@ internal sealed interface InboxPlaylistPageState {
         val remainingUnchecked: Int,
         val activeProgress: InboxPlaylistMatchProgress?,
         val saving: Boolean,
+        /** Made on the selected account as it stands now. */
+        val saved: Boolean = false,
         /** The share's own audio (Inbox phase 2): its songs play from the share, before any account has them. */
         val original: InboxOriginalUi? = null,
     ) : InboxPlaylistPageState {
         val selectedAccount: InboxPlaylistAccountTab?
             get() = accounts.firstOrNull { it.profileId == selectedProfileId } ?: accounts.firstOrNull()
+
+        /** Its own cover, else the first song's found. */
+        val coverUrl: String?
+            get() = entry.artworkUrl ?: matched.firstNotNullOfOrNull { it.coverUrl }
     }
 }
 
@@ -106,6 +127,15 @@ internal class InboxPlaylistViewModel(
 
     private val _selectedProfileId = MutableStateFlow<String?>(container.profileManager.activeProfileId.value)
     private val _saving = MutableStateFlow(false)
+
+    /** What was done here: the playlist as it was made on each account, and the songs put in a library. */
+    private data class Done(val saved: Map<String, List<String>> = emptyMap(), val added: Set<String> = emptySet())
+
+    private val done = MutableStateFlow(Done())
+
+    /** Covers only their own account can draw, by account and cover id; "" where it can't. */
+    private val covers = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val coversAsked = HashSet<String>()
 
     private val _replaceSearch = MutableStateFlow<InboxPlaylistReplaceSearch?>(null)
     val replaceSearch: StateFlow<InboxPlaylistReplaceSearch?> = _replaceSearch.asStateFlow()
@@ -135,6 +165,7 @@ internal class InboxPlaylistViewModel(
         val active: InboxPlaylistMatchProgress?,
         val selectedId: String?,
         val saving: Boolean,
+        val done: Done,
     )
 
     private val matchSlice = combine(
@@ -142,17 +173,22 @@ internal class InboxPlaylistViewModel(
         matcher.active,
         _selectedProfileId,
         _saving,
-    ) { matches, active, selected, saving ->
-        MatchSlice(matches, active, selected, saving)
+        done,
+    ) { matches, active, selected, saving, done ->
+        MatchSlice(matches, active, selected, saving, done)
     }
+
+    private data class Look(val faces: Map<String, InboxAccountFace>, val covers: Map<String, String>)
+
+    private val look = combine(inboxAccountFaces(container).onStart { emit(emptyMap()) }, covers, ::Look)
 
     val uiState: StateFlow<InboxPlaylistPageState> = combine(
         sourceFlow,
         container.profileManager.profiles,
         container.profileManager.activeProfileId,
         matchSlice,
-        repository.observeOriginal(entryId),
-    ) { loaded, profiles, activeProfileId, slice, original ->
+        combine(repository.observeOriginal(entryId), look) { original, look -> original to look },
+    ) { loaded, profiles, activeProfileId, slice, (original, look) ->
         val entry = loaded.entry ?: return@combine InboxPlaylistPageState.Missing
         val playlist = loaded.playlist ?: return@combine InboxPlaylistPageState.Missing
         val ordered = profiles.sortedByDescending { it.id == activeProfileId }
@@ -162,13 +198,15 @@ internal class InboxPlaylistViewModel(
                 name = profile.displayName.ifBlank { profile.provider },
                 provider = profile.provider,
                 isActive = profile.id == activeProfileId,
-                canSavePlaylist = Capability.PLAYLIST_IMPORT in ServiceFeatureCatalog.forProvider(profile.provider).capabilities,
+                canSavePlaylist = profile.takesPlaylists,
+                face = look.faces[profile.id] ?: InboxAccountFace(),
             )
         }
         val selectedId = slice.selectedId?.takeIf { id -> tabs.any { it.profileId == id } }
             ?: tabs.firstOrNull()?.profileId
         val match = selectedId?.let(slice.matches::get)
         val byPos = match?.byPosition.orEmpty()
+        val seen = selectedId?.let { id -> coversOf(id, match?.tracks.orEmpty(), look.covers) }.orEmpty()
         val matched = ArrayList<InboxPlaylistMatchedRow>()
         val unmatched = ArrayList<InboxPlaylistUnmatchedRow>()
         playlist.tracks.forEachIndexed { idx, sourceTrack ->
@@ -186,6 +224,8 @@ internal class InboxPlaylistViewModel(
                             album = m.album ?: sourceTrack.album,
                             durationSec = m.durationSec ?: sourceTrack.durationSec,
                             picked = m.status == InboxPlaylistTrackMatch.STATUS_PICKED,
+                            coverUrl = m.coverKey?.let(seen::get),
+                            added = "$selectedId|$mediaId" in slice.done.added,
                         )
                     }
                 }
@@ -195,6 +235,9 @@ internal class InboxPlaylistViewModel(
                         title = sourceTrack.title,
                         artist = sourceTrack.artists.joinToString(", "),
                         album = sourceTrack.album,
+                        candidate = m.title?.takeIf { m.trackId != null && it.isNotBlank() }?.let { title ->
+                            InboxPlaylistCandidate(title, m.artist.orEmpty(), m.coverKey?.let(seen::get))
+                        },
                     )
                 }
             }
@@ -214,12 +257,39 @@ internal class InboxPlaylistViewModel(
             remainingUnchecked = (total - checkedCount).coerceAtLeast(0),
             activeProgress = activeForSelected,
             saving = slice.saving,
+            saved = matched.isNotEmpty() && slice.done.saved[selectedId] == matched.map { it.trackId.toString() },
             original = original?.let(::originalUi),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxPlaylistPageState.Loading)
 
     init {
         matcher.enqueue(entryId)
+    }
+
+    /** The covers of [tracks] that can be drawn now, by their keys; the ones only [profileId] knows are asked for. */
+    private fun coversOf(profileId: String, tracks: List<InboxPlaylistTrackMatch>, known: Map<String, String>): Map<String, String> {
+        val asked = LinkedHashMap<String, CoverRef>()
+        val found = HashMap<String, String>()
+        tracks.forEach { track ->
+            val key = track.coverKey ?: return@forEach
+            when (val ref = CoverRef.fromStorageKey(key)) {
+                null -> Unit
+                is CoverRef.Url -> found[key] = ref.url
+                else -> known["$profileId|$key"]?.let { if (it.isNotEmpty()) found[key] = it } ?: run { asked[key] = ref }
+            }
+        }
+        val fresh = asked.filterKeys { coversAsked.add("$profileId|$it") }
+        if (fresh.isNotEmpty()) {
+            viewModelScope.launch {
+                val urls = runSuspendCatching {
+                    container.profileManager.withSourceFor(profileId) { source ->
+                        fresh.mapValues { (_, ref) -> source.resolveCoverUrl(ref, COVER_PX).orEmpty() }
+                    }
+                }.getOrNull().orEmpty()
+                covers.update { it + urls.mapKeys { (key, _) -> "$profileId|$key" } }
+            }
+        }
+        return found
     }
 
     fun selectAccount(profileId: String) {
@@ -247,10 +317,38 @@ internal class InboxPlaylistViewModel(
         _saving.value = true
         viewModelScope.launch {
             try {
-                InboxPlaylistActions.saveAsPlaylist(container, entryId, profileId)
+                val songs = (uiState.value as? InboxPlaylistPageState.Content)?.matched.orEmpty().map { it.trackId.toString() }
+                if (InboxPlaylistActions.saveAsPlaylist(container, entryId, profileId)) {
+                    done.update { it.copy(saved = it.saved + (profileId to songs)) }
+                }
             } finally {
                 _saving.value = false
             }
+        }
+    }
+
+    /** Puts one found song in the selected account's library. */
+    fun addSong(row: InboxPlaylistMatchedRow) {
+        val key = "${currentProfileId() ?: return}|${row.trackId}"
+        val profileId = key.substringBefore('|')
+        if (key in done.value.added) return
+        // Said at once, taken back if it didn't go through.
+        done.update { it.copy(added = it.added + key) }
+        viewModelScope.launch {
+            container.inboxCoordinator.addSong(profileId, row.trackId).onFailure {
+                done.update { it.copy(added = it.added - key) }
+                container.appNotices.post(AppNotice(UiText.Res(R.string.inbox_add_failed)))
+            }
+        }
+    }
+
+    /** Takes the song offered for [row] as the one meant. */
+    fun takeCandidate(row: InboxPlaylistUnmatchedRow) {
+        val account = currentAccount() ?: return
+        viewModelScope.launch {
+            val track = repository.playlistMatch(entryId, account.profileId)?.byPosition?.get(row.position)
+                ?.copy(status = InboxPlaylistTrackMatch.STATUS_PICKED)?.toTrack() ?: return@launch
+            repository.replacePlaylistTrack(entryId, account.profileId, account.provider, row.position, track)
         }
     }
 
@@ -290,9 +388,17 @@ internal class InboxPlaylistViewModel(
             if (!immediate) delay(SEARCH_DEBOUNCE_MS)
             _replaceSearch.value = _replaceSearch.value?.copy(loading = true, failed = false)
             try {
-                val results = container.profileManager.withSourceFor(profileId) { it.library().search(trimmed).tracks }
+                var seen = emptyMap<String, String>()
+                val results = container.profileManager.withSourceFor(profileId) { source ->
+                    source.library().search(trimmed).tracks.also { tracks ->
+                        seen = tracks.mapNotNull { track ->
+                            track.coverArt?.let { source.resolveCoverUrl(it, COVER_PX) }?.let { track.id.toString() to it }
+                        }.toMap()
+                    }
+                }
                 _replaceSearch.value = _replaceSearch.value?.copy(
                     results = results.orEmpty(),
+                    covers = seen,
                     loading = false,
                     failed = results == null,
                 )
@@ -352,5 +458,6 @@ internal class InboxPlaylistViewModel(
 
     companion object {
         private const val SEARCH_DEBOUNCE_MS = 320L
+        private const val COVER_PX = 256
     }
 }
