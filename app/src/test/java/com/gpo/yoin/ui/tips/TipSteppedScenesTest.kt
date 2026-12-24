@@ -60,28 +60,28 @@ class TipSteppedScenesTest {
         assertTrue(shown("Late Night Drive"))
         rule.onNodeWithContentDescription(toList).assertExists()
 
-        // 2. Artists: a filter, the playlists gone.
+        // 2. Albums: a filter, the playlists gone.
         advanceTo(4_200)
         caption(R.string.tip_library_collection_step_2)
         assertTrue(!shown("Late Night Drive"))
-        assertTrue(shown("The Lanterns"))
+        assertTrue(shown("Paper Moons"))
 
         // 3. Albums › Singles & EPs.
-        advanceTo(9_500)
+        advanceTo(6_900)
         caption(R.string.tip_library_collection_step_3)
         assertTrue(shown(context.getString(R.string.detail_artist_filter_singles)))
 
         // 4. The switch: a list now.
-        advanceTo(12_800)
+        advanceTo(9_900)
         caption(R.string.tip_library_collection_step_4)
         rule.onNodeWithContentDescription(toGrid).assertExists()
 
         // 5. ✕: All again, still a list; then the grid.
-        advanceTo(15_800)
+        advanceTo(12_400)
         caption(R.string.tip_library_collection_step_5)
         assertTrue(shown("Late Night Drive"))
         rule.onNodeWithContentDescription(toGrid).assertExists()
-        advanceTo(18_800)
+        advanceTo(15_000)
         rule.onNodeWithContentDescription(toList).assertExists()
     }
 
@@ -132,7 +132,7 @@ class TipSteppedScenesTest {
         assertTrue(shown(context.getString(R.string.track_menu_share)))
 
         // 2. The panel: song.link's link, the tiles.
-        advanceTo(6_000)
+        advanceTo(5_300)
         caption(R.string.tip_magic_sharing_step_2)
         assertTrue(shown(panelLink))
         assertTrue(shown("Apple Music"))
@@ -142,19 +142,13 @@ class TipSteppedScenesTest {
         caption(R.string.tip_magic_sharing_step_4)
         assertTrue(shown(context.getString(R.string.share_elsewhere_repick_title, "Spotify")))
 
-        // 5. The friends' apps picked in Settings, then first on the panel.
+        // 5. The friends' apps picked in Settings.
         advanceTo(18_500)
         caption(R.string.tip_magic_sharing_step_5)
         assertTrue(shown(context.getString(R.string.friends_apps_settings_label)))
-        advanceTo(21_500)
-        assertTrue(shown(panelLink))
-        val qq = context.getString(R.string.open_in_service_qq_music)
-        val qqTop = rule.onAllNodesWithText(qq).fetchSemanticsNodes().minOf { it.boundsInRoot.top }
-        val appleTop = rule.onAllNodesWithText("Apple Music").fetchSemanticsNodes().minOf { it.boundsInRoot.top }
-        assertTrue("QQ Music's tile comes before Apple Music's", qqTop < appleTop)
 
         // 6. A friend's link: the card, then the album in Yoin.
-        advanceTo(25_500)
+        advanceTo(24_800)
         caption(R.string.tip_magic_sharing_step_6)
         assertTrue(shown("Harbour Lights"))
     }

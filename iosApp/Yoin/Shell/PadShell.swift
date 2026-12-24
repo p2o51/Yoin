@@ -48,6 +48,8 @@ struct PadShell: View {
                 }
                 .tabViewStyle(.tabBarOnly)
                 .onChange(of: model.searchActive, initial: true) { _, on in if on { searchBuilt = true } }
+                // Reduce Motion: the columns take their new width at once, the panel fades in beside them.
+                .transaction(value: model.npPanel) { if reduceMotion { $0.animation = nil } }
                 .overlay { PadDock() }
                 if model.npPanel {
                     // Inside the shell's plane: it recedes with the shell.
@@ -65,7 +67,7 @@ struct PadShell: View {
                         }
                         // Android OverlayPlayerVisibility: in and out by its own width, no fade, on the
                         // spring the columns give way on.
-                        .transition(.move(edge: .trailing))
+                        .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                 }
             }
             .background(Yoin.surface.ignoresSafeArea())
@@ -171,6 +173,7 @@ enum PadDockMetrics {
 /// Laid over the columns, out of the bottom safe area (the window's edge is the measure).
 private struct PadDock: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var npNS
 
     /// The player is hidden while Now Playing is up as a panel beside the columns (it would be twice).
@@ -200,7 +203,7 @@ private struct PadDock: View {
             if showsPlayer {
                 ShellBar(npNamespace: npNS, pad: .player,
                          padPlayerWidth: PadDockMetrics.playerWidth(dockWidth: dockWidth, navWidth: navWidth)).fixedSize()
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
             }
         }
         .padding(.horizontal, PadDockMetrics.side)
@@ -213,7 +216,7 @@ private struct PadDock: View {
         .offset(y: model.settingsSplitShown ? PadDockMetrics.height + PadDockMetrics.bottom + 24 : 0)
         .allowsHitTesting(!model.settingsSplitShown)
         .accessibilityHidden(model.settingsSplitShown)
-        .animation(Yoin.spatial, value: model.settingsSplitShown)
+        .animation(reduceMotion ? nil : Yoin.spatial, value: model.settingsSplitShown)
         // Memories (pulled down over Home) takes the whole window, as on the phone: the dock leaves on
         // the pull itself. Isolates `barScrollHide.fraction` inside `PadDockRetreat` so scrolling Home
         // does not recompute `PadDock.body` or its `ShellBar` children.
@@ -255,6 +258,7 @@ private struct PadDockRetreat: ViewModifier {
 /// 840 pt there is one stack and everything pushes over the shell.
 private struct PadColumns: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var npNamespace: Namespace.ID
     /// Only the selected tab's stack drives `model.path`: TabView keeps the
     /// other tabs alive, and two stacks bound to one path would both push.
@@ -281,7 +285,7 @@ private struct PadColumns: View {
                     if let settingsIndex {
                         SettingsSplitView(tail: settingsTail(settingsIndex)) { AnyView(destination($0)) }
                             .background(Yoin.surface.ignoresSafeArea())
-                            .transition(.move(edge: .trailing))
+                            .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                     }
                 }
                 .animation(Yoin.spatial, value: settingsIndex != nil)
@@ -341,7 +345,9 @@ private struct PadColumns: View {
             // re-tier once, before the spring) and the column slides in with its page; closing, the column
             // slides out first and the shell takes its width back as it lands.
             if want { shownColumn = columnContent }
-            withAnimation(Yoin.spatial) { columnOpen = want ? 1 : 0 } completion: {
+            // Reduce Motion: a plain fade, and the width goes back as soon as the column can't be seen.
+            withAnimation(reduceMotion ? Yoin.effects : Yoin.spatial,
+                          completionCriteria: reduceMotion ? .logicallyComplete : .removed) { columnOpen = want ? 1 : 0 } completion: {
                 if !columnWanted { shownColumn = nil }
             }
         }
@@ -404,7 +410,9 @@ private struct PadColumns: View {
         let detail = w - restShell - Self.handleWidth
         // The shell keeps its column width while a column is out (opening, open, or closing).
         let shell = shownColumn == nil ? w : restShell
-        let slide = (1 - columnOpen) * (detail + Self.handleWidth)
+        // Reduce Motion: the column fades in where it stands.
+        let slide = reduceMotion ? 0 : (1 - columnOpen) * (detail + Self.handleWidth)
+        let columnOpacity = reduceMotion ? columnOpen : 1
         HStack(spacing: 0) {
             // Both columns run to the top edge; the feed scrolls up under the status bar with the
             // phone's soft band over it (51 2026-11-11: no strip, no bar on top).
@@ -416,6 +424,7 @@ private struct PadColumns: View {
                 .frame(width: shell)
             handle(w: w, rest: restShell)
                 .offset(x: slide)
+                .opacity(columnOpacity)
             // The column is as tall as the shell beside it, edge to edge (no inset card): the album's colour
             // starts at the screen's top; its page keeps its own content below the status bar. It keeps its
             // resting width and slides in beside the shell as the shell gives way.
@@ -431,6 +440,7 @@ private struct PadColumns: View {
             .frame(width: detail)
             .background(Yoin.surface.ignoresSafeArea())
             .offset(x: slide)
+            .opacity(columnOpacity)
         }
         .frame(width: w, alignment: .leading)
         .background(Yoin.surface.ignoresSafeArea())

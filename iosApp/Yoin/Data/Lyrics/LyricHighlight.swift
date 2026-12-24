@@ -249,8 +249,8 @@ enum LyricHighlightSelector {
     }
 }
 
-/// How much on-device inference the cards may spend (Android NanoBudget): 40 songs a day, 5 a visit, 8 s
-/// apart; the model saying it's rate limited backs off 30 s, 2 min, 10 min.
+/// How much on-device inference Yoin may spend (Android NanoBudget): 40 answers a day, of which songs take 35 at most
+/// (an account opened late in the day still gets its Home greetings), 5 songs a visit, 8 s apart; the model saying it's rate limited backs off 30 s, 2 min, 10 min.
 struct LyricHighlightBudget: Codable, Hashable, Sendable {
     var day: Int64 = 0
     var usedToday = 0
@@ -258,6 +258,9 @@ struct LyricHighlightBudget: Codable, Hashable, Sendable {
     var busyStreak = 0
 
     static let dailyLimit = 40
+    static let lyricsDailyLimit = 35
+    /// Writing ahead leaves the very last answers to an account that still has no line today.
+    static let nextDayLimit = 38
     static let perVisitLimit = 5
     static let gapMs: Int64 = 8_000
     static let busyBackoffMs: [Int64] = [30_000, 120_000, 600_000]
@@ -266,9 +269,17 @@ struct LyricHighlightBudget: Codable, Hashable, Sendable {
         today == day ? self : Self(day: today, usedToday: 0, pausedUntil: pausedUntil, busyStreak: 0)
     }
 
-    func allows(now: Int64, today: Int64) -> Bool {
+    func allows(now: Int64, today: Int64) -> Bool { allows(now: now, today: today, limit: Self.dailyLimit) }
+
+    /// Whether one more song may run now.
+    func allowsLyrics(now: Int64, today: Int64) -> Bool { allows(now: now, today: today, limit: Self.lyricsDailyLimit) }
+
+    /// Whether the next day's greetings may be written now.
+    func allowsNextDay(now: Int64, today: Int64) -> Bool { allows(now: now, today: today, limit: Self.nextDayLimit) }
+
+    private func allows(now: Int64, today: Int64, limit: Int) -> Bool {
         let c = rolled(today)
-        return c.usedToday < Self.dailyLimit && now >= c.pausedUntil
+        return c.usedToday < limit && now >= c.pausedUntil
     }
 
     func afterSuccess(today: Int64) -> Self {

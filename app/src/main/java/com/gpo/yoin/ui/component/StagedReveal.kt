@@ -74,15 +74,20 @@ fun rememberStagedReveal(key: Any, ready: Boolean = true): StagedReveal {
  * Draw-phase mapping of a reveal beat to alpha + rise (+ optional grow-in).
  * All reads happen inside the graphicsLayer lambda — the beats never
  * recompose their page.
+ *
+ * [fade] off keeps the element opaque through its beat: for one laid over other
+ * shapes, which would show through it while it fades in (the album page's cover
+ * over its colour blocks, YOI-157).
  */
 fun Modifier.stagedBeat(
     progress: () -> Float,
     rise: Dp = 14.dp,
     scaleFrom: Float = 1f,
+    fade: Boolean = true,
 ): Modifier = graphicsLayer {
     val p = progress().coerceIn(0f, 1f)
     if (p >= 1f) return@graphicsLayer
-    alpha = p
+    if (fade) alpha = p
     translationY = (1f - p) * rise.toPx()
     if (scaleFrom < 1f) {
         val s = scaleFrom + (1f - scaleFrom) * p

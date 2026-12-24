@@ -16,7 +16,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** What a Library cell opens. */
-enum class LibraryOpenKind { Artist, Album, Playlist }
+enum class LibraryOpenKind { Artist, Album, Playlist, Blend }
 
 /**
  * When this profile last opened each artist, album and playlist from Library,
@@ -155,6 +155,7 @@ internal fun libraryRecentsFromOpens(entries: Map<String, Long>, profileId: Stri
     val albums = HashMap<String, Long>()
     val artists = HashMap<String, Long>()
     val playlists = HashMap<String, Long>()
+    val blends = HashMap<String, Long>()
     entries.forEach { (key, at) ->
         if (!key.startsWith(prefix)) return@forEach
         val rest = key.substring(prefix.length)
@@ -165,7 +166,8 @@ internal fun libraryRecentsFromOpens(entries: Map<String, Long>, profileId: Stri
             LibraryOpenKind.Album.name -> albums[rawId] = at
             LibraryOpenKind.Artist.name -> artists[rawId] = at
             LibraryOpenKind.Playlist.name -> playlists[rawId] = at
+            LibraryOpenKind.Blend.name -> blends[rawId] = at
         }
     }
-    return LibraryRecents(albums = albums, artists = artists, playlists = playlists)
+    return LibraryRecents(albums = albums, artists = artists, playlists = playlists, blends = blends)
 }

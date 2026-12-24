@@ -105,6 +105,7 @@ class AppleMusicMedia3Player(
     private val playRequest = MusicKitPlayRequest()
     private val stallWatch = MusicKitStallWatch()
     private val endGate = MusicKitEndGate()
+    private val removals = MusicKitRemovals<MediaItem>()
     private val startPosition = MusicKitStartPosition()
     private val startPlay = MusicKitStartPlay()
     private var requestedStartPositionMs = 0L
@@ -433,10 +434,18 @@ class AppleMusicMedia3Player(
         // Media3 rejects a repeated uid, and that throw — from a MusicKit listener — killed the process.
         val seen = hashSetOf(current.playbackQueueId)
         val listed = controller.queueItems.orEmpty()
-        val upcoming = listed.filter { seen.add(it.playbackQueueId) }
-        if (BuildConfig.DEBUG && upcoming.size != listed.size) {
-            Log.w("YoinMusicKitQueue", "dropped ${listed.size - upcoming.size} repeated queue ids")
+        val distinct = listed.filter { seen.add(it.playbackQueueId) }
+        if (BuildConfig.DEBUG && distinct.size != listed.size) {
+            Log.w("YoinMusicKitQueue", "dropped ${listed.size - distinct.size} repeated queue ids")
         }
+        // An item MusicKit kept after all is one of the request's again.
+        val kept = removals.observe(
+            currentId = current.playbackQueueId,
+            upcomingIds = distinct.map { it.playbackQueueId },
+            nowMs = SystemClock.elapsedRealtime()
+        )
+        if (kept.isNotEmpty()) requestedItems = requestedItems + kept
+        val upcoming = distinct.filterNot { removals.hides(it.playbackQueueId) }
         val pool = requestedItems.toMutableList()
         fun claim(queued: PlayerQueueItem): MediaItem {
             val match = pool.indexOfFirst { catalogId(it) == queued.item?.subscriptionStoreId }
@@ -554,6 +563,7 @@ class AppleMusicMedia3Player(
     ): ListenableFuture<*> {
         items.forEach(::catalogId)
         playRequest.clear()
+        removals.clear()
         endGate.invalidate(nativeQueueIds())
         startPosition.cancel()
         startPlay.cancel()
@@ -634,6 +644,7 @@ class AppleMusicMedia3Player(
         val order = published
         if (fromIndex == 0 && toIndex >= (order?.entries?.size ?: requestedItems.size)) {
             playRequest.clear()
+            removals.clear()
             musicKitToken.dropWaiting()
             endGate.invalidate(nativeQueueIds())
             startPosition.cancel()
@@ -650,9 +661,13 @@ class AppleMusicMedia3Player(
             val remaining = requestedItems.toMutableList()
             for (i in (fromIndex until toIndex).reversed()) {
                 val queueId = order.upcomingQueueIds.getOrNull(i - order.currentIndex - 1) ?: continue
+                val removed = order.entries[i].second
+                removals.ask(queueId, removed, SystemClock.elapsedRealtime())
                 controller.removeQueueItemWithId(queueId)
-                val removed = catalogId(order.entries[i].second)
-                remaining.indexOfFirst { catalogId(it) == removed }.takeIf { it >= 0 }?.let(remaining::removeAt)
+                // The very item first: the same song may be queued twice.
+                val at = remaining.indexOfFirst { it === removed }.takeIf { it >= 0 }
+                    ?: remaining.indexOfFirst { catalogId(it) == catalogId(removed) }
+                if (at >= 0) remaining.removeAt(at)
             }
             requestedItems = remaining
         }

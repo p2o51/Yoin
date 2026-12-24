@@ -120,6 +120,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     return ReshapeContent(
       coverUrl: heroUrl,
       fallbackIcon: YoinSymbols.playlist,
+      letterName: state.playlist.name,
       backdrop: sleeveUrls.isEmpty
           ? null
           : (cover, leaving) =>

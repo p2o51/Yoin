@@ -440,6 +440,7 @@ private fun RailItem(
                     Modifier.testTag(RailTags.art(item.key)),
                     size = artSize,
                     interactionSource = source,
+                    letterName = item.letterName,
                 )
             }
             if (expanded) {

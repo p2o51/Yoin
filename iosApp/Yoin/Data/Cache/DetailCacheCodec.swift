@@ -263,9 +263,16 @@ struct DetailCacheCodec {
 
     func entry(_ e: DetailCacheDTO.Entry) -> PlaylistEntry { PlaylistEntry(album: album(e.album), track: track(e.track)) }
 
+    /// A playlist's palette carries its name, for its letter cover.
+    private func playlistPalette(_ cover: String?, _ id: String, _ name: String) -> CoverPalette {
+        var p = palette(cover, id)
+        p.letterName = name
+        return p
+    }
+
     func playlist(_ p: DetailCacheDTO.Playlist) -> PlaylistInfo {
         PlaylistInfo(id: MediaId(provider: p.provider, rawId: p.id), title: p.title, owner: p.owner,
-                     isPublic: p.isPublic, description: p.description, palette: palette(p.cover, p.id),
+                     isPublic: p.isPublic, description: p.description, palette: playlistPalette(p.cover, p.id, p.title),
                      entries: p.entries.map(entry), tracksUnavailable: p.tracksUnavailable ?? false,
                      songCount: p.songCount, ownedByMe: p.ownedByMe, collaborative: p.collaborative ?? false,
                      snapshotId: p.snapshotId, positions: p.positions, canWrite: p.canWrite)
@@ -279,7 +286,8 @@ struct DetailCacheCodec {
     func item(_ i: DetailCacheDTO.Item) -> LibraryItem {
         let kind: LibraryItem.Kind = switch i.kind { case "artist": .artist; case "playlist": .playlist; default: .album }
         return LibraryItem(id: MediaId(provider: i.provider, rawId: i.id), kind: kind, title: i.title,
-                           subtitle: i.subtitle, palette: palette(i.cover, i.id), album: i.album.map(album),
+                           subtitle: i.subtitle,
+                           palette: kind == .playlist ? playlistPalette(i.cover, i.id, i.title) : palette(i.cover, i.id), album: i.album.map(album),
                            count: i.count, owner: i.owner, ownedByMe: i.ownedByMe, addedAt: i.addedAt)
     }
 

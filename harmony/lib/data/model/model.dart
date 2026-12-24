@@ -491,12 +491,25 @@ final class SearchResults {
     this.albums = const [],
     this.artists = const [],
     this.playlists = const [],
+    this.next = const SearchNext(),
   });
   final List<Track> tracks;
   final List<Album> albums;
   final List<Artist> artists;
   final List<Playlist> playlists;
+
+  /// Where the service goes on with each type: its own count, not the rows here (repeats are taken out of them).
+  final SearchNext next;
   bool get isEmpty => tracks.isEmpty && albums.isEmpty && artists.isEmpty && playlists.isEmpty;
+}
+
+/// The offset of each type's next page of a search; null: that was all of it.
+final class SearchNext {
+  const SearchNext({this.songs, this.albums, this.artists, this.playlists});
+  final int? songs;
+  final int? albums;
+  final int? artists;
+  final int? playlists;
 }
 
 final class Starred {

@@ -45,6 +45,7 @@ import '../theme/tokens.dart';
 import '../ui/component/cover_art.dart';
 import '../ui/component/doodle/empty_doodles.dart';
 import '../ui/component/meta_line.dart';
+import '../ui/component/spring_cross_fade.dart';
 import 'copy/memory_copy.dart';
 import 'memories_layout.dart';
 import 'memories_morph.dart';
@@ -529,19 +530,22 @@ class _MemoriesSurfaceState extends ConsumerState<MemoriesSurface> with TickerPr
                       padding: MediaQuery.paddingOf(context).add(
                         const EdgeInsets.symmetric(horizontal: DoodleTokens.linePaddingH),
                       ),
-                      child: switch (state) {
-                        MemoriesEmpty() => EmptyDoodleColumn(
-                          doodle: EmptyDoodle.memories,
-                          reserve: DoodleTokens.oneLineReserve,
-                          child: EmptyStateLine(MemoriesStrings.of(context).emptyTitle),
-                        ),
-                        MemoriesError() => EmptyDoodleColumn(
-                          doodle: EmptyDoodle.offline,
-                          reserve: DoodleTokens.memoriesErrorReserve,
-                          child: EmptyStateLine(MemoriesStrings.of(context).errorLoad),
-                        ),
-                        _ => const SizedBox.expand(),
-                      },
+                      child: SpringCrossFade(
+                        childKey: state.runtimeType,
+                        child: switch (state) {
+                          MemoriesEmpty() => EmptyDoodleColumn(
+                            doodle: EmptyDoodle.memories,
+                            reserve: DoodleTokens.oneLineReserve,
+                            child: EmptyStateLine(MemoriesStrings.of(context).emptyTitle),
+                          ),
+                          MemoriesError() => EmptyDoodleColumn(
+                            doodle: EmptyDoodle.offline,
+                            reserve: DoodleTokens.memoriesErrorReserve,
+                            child: EmptyStateLine(MemoriesStrings.of(context).errorLoad),
+                          ),
+                          _ => const SizedBox.expand(),
+                        },
+                      ),
                     ),
                   ),
                 },
@@ -1485,6 +1489,7 @@ class _PageSlots extends StatelessWidget {
                                     MetaLine(
                                       style: gsf(13, weight: 500, height: 1.3, letterSpacing: 0),
                                       color: colors.onSurfaceVariant,
+                                      overflow: MetaOverflow.share,
                                       groups: [
                                         if (artist.isNotEmpty) MetaPlain(artist),
                                         if (year != null) MetaMuted(year),

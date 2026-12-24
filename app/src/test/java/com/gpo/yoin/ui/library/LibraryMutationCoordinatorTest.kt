@@ -1,6 +1,8 @@
 package com.gpo.yoin.ui.library
 
+import android.content.res.Resources
 import app.cash.turbine.test
+import com.gpo.yoin.R
 import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
@@ -13,6 +15,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -126,6 +129,35 @@ class LibraryMutationCoordinatorTest {
         val content = uiState.value as LibraryUiState.Content
         assertTrue(content.libraryActionFeedback[track.id]?.isError == true)
         assertTrue(coordinator.workingLibraryTrackIds.value.isEmpty())
+    }
+
+    @Test
+    fun should_sayTheFailureInTheAppsLanguage_when_theServerIsUnreachable() = runTest {
+        val unreachable = "无法连接服务器。请检查网络连接。"
+        val resources = mockk<Resources>(relaxed = true)
+        every { resources.getString(R.string.cmp_error_unreachable_connect) } returns unreachable
+        val repository = mockRepository()
+        val track = sampleTrack("t-offline")
+        coEvery { repository.addToLibrary(track) } returns Result.failure(UnknownHostException("music.example"))
+
+        val uiState = MutableStateFlow<LibraryUiState>(contentState(canAddToLibrary = true))
+        val messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+        val coordinator = coordinator(
+            repository = repository,
+            uiState = uiState,
+            messages = messages,
+            copyResolver = LibraryCopyResolver().apply { update(resources) },
+        )
+
+        messages.test {
+            coordinator.addSongToLibrary(track)
+            advanceUntilIdle()
+            assertEquals(unreachable, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        val content = uiState.value as LibraryUiState.Content
+        assertEquals(LibraryActionFeedback(unreachable, isError = true), content.libraryActionFeedback[track.id])
     }
 
     @Test
@@ -257,6 +289,7 @@ class LibraryMutationCoordinatorTest {
         uiState: MutableStateFlow<LibraryUiState> = MutableStateFlow(contentState()),
         trackLibraryStates: MutableStateFlow<Map<MediaId, LibraryMembership>> = MutableStateFlow(emptyMap()),
         messages: MutableSharedFlow<String> = MutableSharedFlow(extraBufferCapacity = 4),
+        copyResolver: LibraryCopyResolver = LibraryCopyResolver(),
         onPlaylistMutated: () -> Unit = {},
         isSpotifyProvider: () -> Boolean = { false },
         markPlaylistsStale: () -> Unit = {},
@@ -270,7 +303,7 @@ class LibraryMutationCoordinatorTest {
         uiState = uiState,
         trackLibraryStates = trackLibraryStates,
         messages = messages,
-        copyResolver = LibraryCopyResolver(),
+        copyResolver = copyResolver,
         onPlaylistMutated = onPlaylistMutated,
         currentDataGeneration = { 1L },
         isDataLoadCurrent = { generation, profileId ->

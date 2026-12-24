@@ -14,6 +14,7 @@ import '../data/about/song_about_store.dart';
 import '../data/model/model.dart';
 import '../home/widgets/spring_height.dart';
 import '../shell/bar_suppression.dart';
+import '../shell/shell_state.dart' show navigatorContextFrom;
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/about_generating.dart';
@@ -448,22 +449,36 @@ class _OtherCreditLine extends StatelessWidget {
   }
 }
 
-/// One paragraph: a small heading in the primary and its text.
+/// One paragraph: a small heading in the primary and its text. [onOpenGenius] (the review of a song, YOI-154) ends it
+/// in 「Genius ↗」, a link under the text that comes and goes with it.
 class AboutParagraphSection extends StatelessWidget {
-  const AboutParagraphSection({super.key, required this.paragraph, this.thinking = false, this.onLongPress});
+  const AboutParagraphSection({
+    super.key,
+    required this.paragraph,
+    this.thinking = false,
+    this.onLongPress,
+    this.onOpenGenius,
+  });
 
   final AboutParagraph paragraph;
   final bool thinking;
   final VoidCallback? onLongPress;
+  final VoidCallback? onOpenGenius;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final openGenius = onOpenGenius;
+    // With a link, the section's foot is the link's to be tapped on.
+    final foot = openGenius == null ? 0.0 : NowPlayingAboutTokens.paragraphPadV;
     return _LongPressable(
       onLongPress: onLongPress,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: NowPlayingAboutTokens.paragraphPadV),
+        padding: EdgeInsets.only(
+          top: NowPlayingAboutTokens.paragraphPadV,
+          bottom: NowPlayingAboutTokens.paragraphPadV - foot,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -472,18 +487,61 @@ class AboutParagraphSection extends StatelessWidget {
             AboutReveal(
               generating: thinking,
               placeholder: (_) => Padding(
-                padding: const EdgeInsets.only(top: NowPlayingAboutTokens.paragraphGap),
+                padding: EdgeInsets.only(top: NowPlayingAboutTokens.paragraphGap, bottom: foot),
                 child: AboutPlaceholderLines(lines: 3, style: theme.textTheme.bodyMedium, color: colors.tertiary),
               ),
               content: (_) => Padding(
                 padding: const EdgeInsets.only(top: NowPlayingAboutTokens.paragraphGap),
-                child: Text.rich(
-                  markdownBoldSpan(paragraph.text),
-                  style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text.rich(
+                      markdownBoldSpan(paragraph.text),
+                      style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
+                    ),
+                    if (openGenius != null) _GeniusLink(onOpen: openGenius),
+                  ],
                 ),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 「Genius ↗」 (Android AboutParagraphSection): labelLarge in the primary, no ripple behind the words (a pointer's
+/// wash keeps rounded corners). A finger may land in the gap over it or the section's foot under it.
+class _GeniusLink extends StatelessWidget {
+  const _GeniusLink({required this.onOpen});
+
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: onOpen,
+      child: Padding(
+        padding: const EdgeInsets.only(top: NowPlayingAboutTokens.linkGap, bottom: NowPlayingAboutTokens.paragraphPadV),
+        child: Semantics(
+          button: true,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onOpen,
+              borderRadius: BorderRadius.circular(NowPlayingAboutTokens.linkCorner),
+              splashColor: Colors.transparent,
+              highlightColor: Colors.transparent,
+              child: Text(
+                NowPlayingStrings.of(context).aboutGenius,
+                style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -849,6 +907,7 @@ class AboutPane extends StatelessWidget {
     this.credits,
     this.facts,
     this.actions,
+    this.onOpenGenius,
     this.bottomPadding = NowPlayingAboutTokens.paneBottom,
   });
 
@@ -860,6 +919,10 @@ class AboutPane extends StatelessWidget {
   final LyricCredits? credits;
   final AboutSourceFacts? facts;
   final AboutEntryActions? actions;
+
+  /// Opens the song on Genius ([geniusSearchUrl], YOI-154): 「Genius ↗」 at the end of the review, only while the review
+  /// shows. Null for no link (no title).
+  final VoidCallback? onOpenGenius;
   final double bottomPadding;
 
   @override
@@ -898,6 +961,7 @@ class AboutPane extends StatelessWidget {
             credits: credits,
             facts: facts,
             actions: actions,
+            onOpenGenius: onOpenGenius,
             bottomPadding: bottomPadding,
           )
         : switch (state) {
@@ -943,6 +1007,7 @@ class _ReadyAbout extends StatefulWidget {
     required this.credits,
     required this.facts,
     required this.actions,
+    required this.onOpenGenius,
     required this.bottomPadding,
   });
 
@@ -951,6 +1016,7 @@ class _ReadyAbout extends StatefulWidget {
   final LyricCredits? credits;
   final AboutSourceFacts? facts;
   final AboutEntryActions? actions;
+  final VoidCallback? onOpenGenius;
   final double bottomPadding;
 
   @override
@@ -963,6 +1029,9 @@ class _ReadyAboutState extends State<_ReadyAbout> with TickerProviderStateMixin 
   /// The bottom fade: shown while there is more below, released at the end
   /// so the last entry reads crisp above the Ask bar (effects spring).
   late final SpringValue _fade = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultEffects);
+
+  /// Keeps the page (and where it is scrolled to) as the fade's mask comes and goes around it.
+  final GlobalKey _page = GlobalKey();
 
   @override
   void initState() {
@@ -1034,6 +1103,7 @@ class _ReadyAboutState extends State<_ReadyAbout> with TickerProviderStateMixin 
         );
       },
       child: NotificationListener<ScrollMetricsNotification>(
+        key: _page,
         onNotification: (_) {
           _syncFade();
           return false;
@@ -1075,6 +1145,8 @@ class _ReadyAboutState extends State<_ReadyAbout> with TickerProviderStateMixin 
                       paragraph: p,
                       thinking: regenerating.contains(p.entry.ref),
                       onLongPress: actions == null ? null : () => _open(p.entry, p.label),
+                      // Only the AI's review, not its answers or the listener's own entries.
+                      onOpenGenius: p.entry.isCanonical ? widget.onOpenGenius : null,
                     ),
                   ),
                 ],
@@ -1281,12 +1353,14 @@ Future<void> showAboutEntrySheet(
       ),
     );
   }
+  // From the desktop panel (a long press), the sheet opens on the app Navigator beside it.
+  final navigator = navigatorContextFrom(context);
+  if (navigator == null) return Future.value();
   return showModalBottomSheet<void>(
-    context: context,
+    context: navigator,
     useSafeArea: false,
     isScrollControlled: true,
     showDragHandle: true,
-    backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
     builder: (sheet) {
       final theme = Theme.of(sheet);
       final colors = theme.colorScheme;

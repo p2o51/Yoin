@@ -21,6 +21,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -82,7 +83,7 @@ class LyricsRepositoryTest {
     }
 
     @Test
-    fun should_returnGroupedProviderSections_when_searchLyricsProviderSectionsCalled() = runTest {
+    fun should_returnGroupedProviderSections_when_searchingLyrics() = runTest {
         val provider = FakeLyricProvider(
             name = "fake",
             matches = listOf(SongMatch(songId = "s1", title = "Song A", artist = "Artist A")),
@@ -90,10 +91,8 @@ class LyricsRepositoryTest {
         )
         val repo = repository(LyricsProviderRegistry(listOf(provider)))
 
-        val result = repo.searchLyricsProviderSections("  Song A  ")
+        val sections = repo.searchLyrics("  Song A  ", song = null).last()
 
-        assertTrue(result.isSuccess)
-        val sections = result.getOrThrow()
         assertEquals(1, sections.size)
         assertEquals("fake", sections.first().providerName)
         assertEquals(1, sections.first().candidates.size)
@@ -101,10 +100,9 @@ class LyricsRepositoryTest {
     }
 
     @Test
-    fun should_returnFailure_when_searchLyricsProviderSectionsCalledWithBlankQuery() = runTest {
+    fun should_fail_when_searchingLyricsWithABlankQuery() = runTest {
         val repo = repository()
-        val result = repo.searchLyricsProviderSections("   ")
-        assertTrue(result.isFailure)
+        val result = runCatching { repo.searchLyrics("   ", song = null).last() }
         assertTrue(result.exceptionOrNull() is IllegalArgumentException)
     }
 

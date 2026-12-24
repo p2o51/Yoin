@@ -7,6 +7,7 @@ import '../app/providers.dart';
 import '../data/albumlink/album_link_store.dart';
 import '../data/albumlink/linked_song_ratings.dart';
 import '../data/lyrics/lyrics_cache.dart';
+import '../data/lyrics/lyrics_loader.dart';
 import '../data/lyrics/lyrics_repository.dart';
 import '../data/model/model.dart';
 import '../data/source/music_source.dart';
@@ -16,18 +17,14 @@ import '../playback/local_ratings.dart';
 import '../playback/playback_context.dart';
 import '../playback/playback_controller.dart';
 import 'lyrics_logic.dart';
+import 'lyrics_prefetch.dart';
 import '../playback/play_mode.dart';
 import '../playback/song_links.dart';
 import 'player_snapshot.dart';
 import 'skip_direction.dart';
 import 'up_next_timing.dart';
-import '../theme/tokens.dart';
 
-/// How long the next song waits before its lyrics are fetched ahead (tests
-/// override it with zero).
-final upNextPrefetchDelayProvider = Provider<Duration>(
-  (ref) => const Duration(milliseconds: NowPlayingFocusTokens.upNextPrefetchDelayMs),
-);
+export '../data/lyrics/lyrics_loader.dart' show upNextPrefetchDelayProvider;
 
 /// The playing song's counterparts on the copies its album is linked to ([LinkedSongRatings]): Now
 /// Playing falls back to their score when the song has none of its own (Android 3e141db, owner
@@ -194,6 +191,9 @@ final class NowPlayingContent extends NowPlayingUiState {
   );
 }
 
+/// What [NowPlayingViewModel.restoreOriginalLyrics] came to; only [restored] changed what is shown.
+enum LyricsRestoreOutcome { restored, noneFound, failed, songChanged }
+
 /// What the Translate key did (Android NowPlayingViewModel.translateLyrics'
 /// outcomes); the screen says it on the snackbar.
 sealed class LyricsTranslateOutcome {
@@ -240,20 +240,16 @@ final class LyricsTranslateIgnored extends LyricsTranslateOutcome {
 }
 
 /// Now Playing's view model (Android NowPlayingViewModel): projects the
-/// player snapshot, fetches lyrics per song (cancelled on skip, cached for
-/// the last three songs), keeps the optimistic heart and the local 0–10
+/// player snapshot, shows each song's lyrics from the app's one memory of them
+/// ([LyricsLoader]), keeps the optimistic heart and the local 0–10
 /// rating, and forwards transport commands to the [PlaybackController].
 class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
-  final Map<String, LyricSheet> _lyricsCache = {};
-  final List<String> _lyricsOrder = [];
+  /// The lyrics shown for [_shownFor], and where they came from (the Translate key asks that source for its
+  /// own translation first); an empty sheet when none were found.
+  LoadedLyrics? _shown;
+  String? _shownFor;
   String? _lyricsFetchFor;
   int _lyricsGeneration = 0;
-
-  /// The next song whose lyrics are being fetched ahead, and its wait. A
-  /// rebuild (or disposal) cancels a wait that hasn't fired; the rebuild
-  /// schedules it again.
-  String? _prefetchFor;
-  Timer? _prefetchTimer;
 
   PlaybackController get _controller => ref.read(playbackControllerProvider.notifier);
 
@@ -262,21 +258,27 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
   String? _translatingFor;
   String? _lastSongKey;
 
-  /// Where each song's lyrics came from (song key → provider and its song
-  /// id): the Translate key asks that source for its own translation first.
-  final Map<String, ({String? name, String? id})> _lyricsSources = {};
-
   /// The switch the snackbar offers ("Switch"), for the song it was found for.
   ({String songKey, LyricsSwitchOffer offer})? _pendingSwitch;
 
   LyricsRepository get _lyricsRepository => ref.read(lyricsRepositoryProvider);
+  LyricsLoader get _lyricsLoader => ref.read(lyricsLoaderProvider);
 
   @override
   NowPlayingUiState build() {
     final snapshot = ref.watch(playerSnapshotProvider);
     final source = ref.watch(activeSourceProvider).value;
+    final loader = ref.watch(lyricsLoaderProvider)..addListener(_onLyricsMemory);
+    ref.onDispose(() => loader.removeListener(_onLyricsMemory));
+    if (source != null) loader.useSource(source);
+    ref.listen(lyricsPrefetchProvider, (_, _) {});
     final playing = snapshot.track;
-    if (playing == null) return const NowPlayingIdle();
+    if (playing == null) {
+      _supersedeLyricsLoad();
+      _shown = null;
+      _shownFor = null;
+      return const NowPlayingIdle();
+    }
     // A song that came without its album or artist gets them from its service.
     final track = _withLinks(playing, source);
     final key = track.id.toString();
@@ -287,19 +289,18 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
       _showTranslationFor = null;
     }
 
-    ref.onDispose(() {
-      if (_prefetchTimer?.isActive ?? false) {
-        _prefetchTimer!.cancel();
-        _prefetchFor = null;
+    if (_shownFor != key) {
+      final held = loader.peek(track.id);
+      if (held != null) {
+        // Fetched ahead, or played a moment ago: the song opens on its lines.
+        _supersedeLyricsLoad();
+        _show(key, held);
+      } else if (_lyricsFetchFor != key && source != null) {
+        // No source yet (still loading): wait for it, build re-runs when it lands.
+        _fetchLyrics(track, source);
       }
-    });
-    final cached = _lyricsCache[key];
-    // No source yet (still loading): wait for it, build re-runs when it lands.
-    if (cached == null && _lyricsFetchFor != key && source != null) {
-      _fetchLyrics(track, source, caps);
     }
-    final next = snapshot.upcoming.isEmpty ? null : _at(snapshot.queue, snapshot.upcoming.first);
-    final upNext = _upNextFor(next, source, caps);
+    final shown = _shownFor == key ? _shown : null;
     return NowPlayingContent(
       track: track,
       isPlaying: snapshot.playWhenReady,
@@ -315,13 +316,13 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
       isStarred: ref.watch(favoriteOverridesProvider.select((m) => m[track.id])) ?? track.isStarred,
       canFavorite: caps.contains(Capability.favorites),
       canRate: caps.contains(Capability.rating),
-      lyrics: cached == null ? const LyricsLoading() : LyricsReady(cached),
+      lyrics: shown == null ? const LyricsLoading() : LyricsReady(shown.sheet),
       queue: snapshot.queue,
       currentIndex: snapshot.index,
       upcoming: snapshot.upcoming,
       playMode: snapshot.playMode,
       context: snapshot.context,
-      upNext: upNext,
+      upNext: _upNextOf(snapshot),
       showTranslation: _showTranslationFor == key,
       translating: _translatingFor == key,
     );
@@ -418,103 +419,61 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
   /// Songs whose links are remembered before the memory starts over.
   static const int _linksKept = 256;
 
-  static Track? _at(List<Track> queue, int index) => index >= 0 && index < queue.length ? queue[index] : null;
-
-  /// The next song's prefetched lyrics, or null — and a fetch ahead
-  /// scheduled when they aren't cached yet (Android _prefetchedLyrics:
-  /// wait, then try up to three times; the outro is minutes away).
-  UpNextLyrics? _upNextFor(Track? next, MusicSource? source, Set<Capability> caps) {
-    if (next == null) {
-      _prefetchTimer?.cancel();
-      _prefetchFor = null;
-      return null;
-    }
-    final key = next.id.toString();
-    final sheet = _lyricsCache[key];
-    if (sheet != null) {
-      return sheet.isEmpty
-          ? null
-          : UpNextLyrics(songKey: key, title: next.title ?? '', artist: next.artist ?? '', sheet: sheet);
-    }
-    if (_prefetchFor != key && source != null) {
-      _prefetchTimer?.cancel();
-      _prefetchFor = key;
-      _schedulePrefetch(next, source, key, attempt: 0, delay: ref.read(upNextPrefetchDelayProvider));
-    }
-    return null;
+  /// The next song's lyrics for the outro's hand-over, once [lyricsPrefetchProvider] has them in memory.
+  UpNextLyrics? _upNextOf(PlayerSnapshot snapshot) {
+    final next = lyricsPrefetchCandidates(snapshot, limit: 1).firstOrNull;
+    final held = next == null ? null : _lyricsLoader.peek(next.id);
+    if (next == null || held == null) return null;
+    return UpNextLyrics(
+      songKey: next.id.toString(),
+      title: next.title ?? '',
+      artist: next.artist ?? '',
+      sheet: held.sheet,
+    );
   }
 
-  void _schedulePrefetch(Track next, MusicSource source, String key, {required int attempt, required Duration delay}) {
-    _prefetchTimer = Timer(delay, () async {
-      if (!ref.mounted || _prefetchFor != key) return;
-      LyricSheet? sheet;
-      try {
-        final loaded = await _lyricsRepository.getLoadedLyrics(next, source);
-        sheet = loaded?.sheet ?? LyricSheet.empty;
-        if (loaded != null) _lyricsSources[key] = (name: loaded.providerName, id: loaded.providerSongId);
-      } catch (_) {
-        if (!ref.mounted || _prefetchFor != key) return;
-        if (attempt < NowPlayingFocusTokens.upNextPrefetchRetries) {
-          _schedulePrefetch(
-            next,
-            source,
-            key,
-            attempt: attempt + 1,
-            delay: Duration(milliseconds: NowPlayingFocusTokens.upNextPrefetchRetryMs * (attempt + 1)),
-          );
-        }
-        return;
-      }
-      if (!ref.mounted) return;
-      _cacheLyrics(key, sheet);
-      // Landed: an eviction later may fetch it again.
-      if (_prefetchFor == key) _prefetchFor = null;
-      final current = state;
-      if (current is NowPlayingContent && !sheet.isEmpty) {
-        final upcoming = current.upcoming.isEmpty ? null : _at(current.queue, current.upcoming.first);
-        if (upcoming?.id.toString() == key) {
-          state = _copy(
-            current,
-            upNext: UpNextLyrics(
-              songKey: key,
-              title: upcoming!.title ?? '',
-              artist: upcoming.artist ?? '',
-              sheet: sheet,
-            ),
-          );
-        }
-      }
-    });
+  /// The loader's memory changed: the next song's lyrics may have landed.
+  void _onLyricsMemory() {
+    if (!ref.mounted) return;
+    final current = state;
+    if (current is! NowPlayingContent) return;
+    final upNext = _upNextOf(ref.read(playerSnapshotProvider));
+    if (upNext != null && upNext != current.upNext) state = _copy(current, upNext: upNext);
   }
 
-  void _cacheLyrics(String key, LyricSheet sheet) {
-    _lyricsCache[key] = sheet;
-    _lyricsOrder
-      ..remove(key)
-      ..add(key);
-    while (_lyricsOrder.length > 3) {
-      final gone = _lyricsOrder.removeAt(0);
-      _lyricsCache.remove(gone);
-      // Loaded again from the repository next time, with its source.
-      _lyricsSources.remove(gone);
-    }
+  void _show(String key, LoadedLyrics lyrics) {
+    _shownFor = key;
+    _shown = lyrics;
   }
 
-  void _fetchLyrics(Track track, MusicSource source, Set<Capability> caps) {
+  /// Whatever is still loading for the shown song no longer lands on it.
+  void _supersedeLyricsLoad() {
+    _lyricsGeneration++;
+    _lyricsFetchFor = null;
+  }
+
+  void _fetchLyrics(Track track, MusicSource source) {
     final key = track.id.toString();
     _lyricsFetchFor = key;
     final generation = ++_lyricsGeneration;
     () async {
-      // The repository's load order (Android getLoadedLyrics): the user's
-      // pick, the Subsonic server, a cached automatic row, the fallback chain.
+      // Joins the song's prefetch when it is still running. Then the repository's load order (Android
+      // getLoadedLyrics): the user's pick, the Subsonic server, a cached automatic row, the fallback chain.
       LoadedLyrics? loaded;
       try {
-        loaded = await _lyricsRepository.getLoadedLyrics(track, source);
+        loaded = await _lyricsLoader.load(track, source);
       } catch (e) {
         debugPrint('lyrics load failed: ${e.runtimeType}');
       }
-      if (loaded != null) _lyricsSources[key] = (name: loaded.providerName, id: loaded.providerSongId);
-      _landLyrics(generation, key, loaded?.sheet ?? LyricSheet.empty);
+      // A skip moved on: the loader keeps what it found, the state isn't touched.
+      if (!ref.mounted || generation != _lyricsGeneration) return;
+      _lyricsFetchFor = null;
+      final landed = loaded ?? const LoadedLyrics(sheet: LyricSheet.empty);
+      _show(key, landed);
+      final current = state;
+      if (current is NowPlayingContent && current.songKey == key) {
+        state = _copy(current, lyrics: LyricsReady(landed.sheet));
+      }
     }();
   }
 
@@ -531,9 +490,7 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
     final current = state;
     if (current is! NowPlayingContent || rawLrc.trim().isEmpty) return false;
     final key = current.songKey;
-    // Whatever was still loading for this song is superseded.
-    _lyricsGeneration++;
-    _lyricsFetchFor = null;
+    _supersedeLyricsLoad();
     final LoadedLyrics? applied;
     try {
       applied = await _lyricsRepository.applyLyrics(
@@ -547,14 +504,48 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
       return false;
     }
     if (!ref.mounted || applied == null) return false;
-    _lyricsSources[key] = (name: applied.providerName, id: applied.providerSongId);
-    _cacheLyrics(key, applied.sheet);
+    _lyricsLoader.replace(current.track.id, applied);
     if (_showTranslationFor == key) _showTranslationFor = null;
     if (_pendingSwitch?.songKey == key) _pendingSwitch = null;
     final now = state;
     if (now is! NowPlayingContent || now.songKey != key) return false;
+    _show(key, applied);
     state = _copy(now, lyrics: LyricsReady(applied.sheet), showTranslation: false);
     return true;
+  }
+
+  /// The lyrics on screen are the user's own pick, so the lyrics search offers the way back to the automatic ones.
+  bool get showsPickedLyrics {
+    final current = state;
+    return current is NowPlayingContent && _shownFor == current.songKey && (_shown?.userChosen ?? false);
+  }
+
+  /// Drops the user's pick for the playing song, back to the lyrics it gets on its own (Android
+  /// restoreOriginalLyrics); the pick is kept when none are found.
+  Future<LyricsRestoreOutcome> restoreOriginalLyrics() async {
+    final current = state;
+    final source = ref.read(activeSourceProvider).value;
+    if (current is! NowPlayingContent || source == null) return LyricsRestoreOutcome.failed;
+    final key = current.songKey;
+    final LoadedLyrics original;
+    try {
+      original = await _lyricsRepository.restoreOriginalLyrics(current.track, source);
+    } on NoOriginalLyrics {
+      return LyricsRestoreOutcome.noneFound;
+    } catch (e) {
+      debugPrint('lyrics restore failed: ${e.runtimeType}');
+      return LyricsRestoreOutcome.failed;
+    }
+    if (!ref.mounted) return LyricsRestoreOutcome.songChanged;
+    _lyricsLoader.replace(current.track.id, original);
+    if (_showTranslationFor == key) _showTranslationFor = null;
+    if (_pendingSwitch?.songKey == key) _pendingSwitch = null;
+    final now = state;
+    if (now is! NowPlayingContent || now.songKey != key) return LyricsRestoreOutcome.songChanged;
+    _supersedeLyricsLoad();
+    _show(key, original);
+    state = _copy(now, lyrics: LyricsReady(original.sheet), showTranslation: false);
+    return LyricsRestoreOutcome.restored;
   }
 
   /// The Translate key (Android NowPlayingViewModel.translateLyrics): a song
@@ -578,14 +569,14 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
 
     _translatingFor = key;
     state = _copy(current, translating: true);
-    final source = _lyricsSources[key];
+    final source = _shownFor == key ? _shown : null;
     LyricsTranslationResult result;
     try {
       result = await _lyricsRepository.translateLyrics(
         track: current.track,
         sheet: sheet,
-        currentProviderName: source?.name,
-        currentProviderSongId: source?.id,
+        currentProviderName: source?.providerName,
+        currentProviderSongId: source?.providerSongId,
       );
     } catch (e) {
       debugPrint('translate failed: ${e.runtimeType}');
@@ -608,8 +599,14 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
           state = _copy(now, translating: false);
           return const LyricsTranslateFailed('Failed to translate lyrics');
         }
-        if (providerName != null) _lyricsSources[key] = (name: providerName, id: providerSongId ?? source?.id);
-        _showTranslated(now, base, translations);
+        _showTranslated(
+          now,
+          base,
+          translations,
+          providerName: providerName ?? source?.providerName,
+          providerSongId: providerSongId ?? source?.providerSongId,
+          userChosen: source?.userChosen ?? false,
+        );
         return const LyricsTranslateDone();
       case LyricsSwitchAvailable(:final offer):
         _pendingSwitch = (songKey: key, offer: offer);
@@ -649,34 +646,42 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
     final now = state;
     if (now is! NowPlayingContent || now.songKey != key) return null;
     // The whole set changes: whatever was loading for this song is superseded.
-    _lyricsGeneration++;
-    _lyricsFetchFor = null;
-    _lyricsSources[key] = (name: pending.offer.providerName, id: pending.offer.providerSongId);
-    _showTranslated(now, pending.offer.sheet, pending.offer.translations);
+    _supersedeLyricsLoad();
+    _showTranslated(
+      now,
+      pending.offer.sheet,
+      pending.offer.translations,
+      providerName: pending.offer.providerName,
+      providerSongId: pending.offer.providerSongId,
+      userChosen: true,
+    );
     return pending.offer.providerName;
   }
 
-  void _showTranslated(NowPlayingContent now, LyricSheet base, Map<int, String> translations) {
+  void _showTranslated(
+    NowPlayingContent now,
+    LyricSheet base,
+    Map<int, String> translations, {
+    required String? providerName,
+    required String? providerSongId,
+    required bool userChosen,
+  }) {
     final key = now.songKey;
     final translated = LyricSheet([
       for (var i = 0; i < base.rows.length; i++)
         LyricRow(base.rows[i].text, startMs: base.rows[i].startMs, translation: translations[i]),
     ], credits: base.credits);
-    _cacheLyrics(key, translated);
+    final loaded = LoadedLyrics(
+      sheet: translated,
+      providerName: providerName,
+      providerSongId: providerSongId,
+      userChosen: userChosen,
+    );
+    // Kept with its translation: coming back to the song shows it without asking again.
+    _lyricsLoader.replace(now.track.id, loaded);
+    _show(key, loaded);
     _showTranslationFor = key;
     state = _copy(now, lyrics: LyricsReady(translated), translating: false, showTranslation: true);
-  }
-
-  void _landLyrics(int generation, String key, LyricSheet sheet) {
-    if (!ref.mounted) return;
-    _cacheLyrics(key, sheet);
-    // A skip moved on: keep the sheet cached, but don't touch the state.
-    if (generation != _lyricsGeneration) return;
-    _lyricsFetchFor = null;
-    final current = state;
-    if (current is NowPlayingContent && current.songKey == key) {
-      state = _copy(current, lyrics: LyricsReady(sheet));
-    }
   }
 
   // Transport ----------------------------------------------------------------

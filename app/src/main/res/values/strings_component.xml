@@ -49,6 +49,7 @@
     <string name="cmp_queue_hint_remove_only">Swipe a song left to remove it. Apple Music can\'t reorder its queue.</string>
     <string name="cmp_queue_hint_shuffle">Shuffle is on: turn it off to reorder songs.</string>
     <string name="cmp_queue_cd_remove">Remove from queue</string>
+    <string name="cmp_queue_removed">Removed</string>
     <string name="cmp_queue_cd_playing">Playing</string>
     <string name="cmp_queue_cd_paused">Paused</string>
     <string name="cmp_queue_cd_move">Move %1$s</string>

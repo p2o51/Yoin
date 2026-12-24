@@ -8,10 +8,19 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../theme/tokens.dart';
+
 /// One item of the Play card (Android widget/WidgetData.kt PlayItem).
 @immutable
 final class PlayCardItem {
-  const PlayCardItem({required this.entity, required this.id, required this.title, required this.subtitle, this.cover});
+  const PlayCardItem({
+    required this.entity,
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    this.cover,
+    this.letter,
+  });
 
   /// `album` or `playlist` (the card's backdrop shape follows it: Bun / Ghostish).
   final String entity;
@@ -24,12 +33,19 @@ final class PlayCardItem {
   /// Encoded cover image (JPEG/PNG as served), or null when there is none.
   final Uint8List? cover;
 
+  /// A playlist's letter ('' = its name has none): with no [cover] the card draws its letter cover, as the app does
+  /// (ui/component/letter_cover.dart). Null for an album, which shows the plain placeholder.
+  final String? letter;
+
   Map<String, Object?> toMap() => {
         'entity': entity,
         'id': id,
         'title': title,
         'subtitle': subtitle,
         'cover': cover,
+        'letter': letter ?? '',
+        // Which of the theme's containers the letter sits on; -1 = no letter cover.
+        'tone': letter == null ? -1 : LetterCoverTokens.tone(letter!),
       };
 }
 
@@ -96,7 +112,8 @@ final class MemoryCardTone {
 }
 
 /// One memory on the Memory card (Android widget/WidgetData.kt MemoryItem),
-/// already worded: the card shows these strings as they come.
+/// already worded: the card shows these strings as they come, but for how
+/// long ago it was heard, which the card says from [lastPlayedAt] as it draws.
 @immutable
 final class MemoryCardItem {
   const MemoryCardItem({
@@ -104,7 +121,7 @@ final class MemoryCardItem {
     required this.album,
     this.artist,
     this.score,
-    this.lastHeard,
+    this.lastPlayedAt,
     this.cover,
     this.title,
     this.excerpt,
@@ -128,8 +145,10 @@ final class MemoryCardItem {
   /// "8.5", or null when nothing on the album is rated.
   final String? score;
 
-  /// "3 Days Ago" / "Today", or null when it was never played in Yoin.
-  final String? lastHeard;
+  /// When it was last heard (epoch ms), or null when it was never played in
+  /// Yoin. The card words it on each update (CardStore.lastHeardWords), so it
+  /// ages while Yoin stays closed.
+  final int? lastPlayedAt;
   final Uint8List? cover;
 
   /// The memory's title (yours, else Yoin's), when there is one.
@@ -164,7 +183,7 @@ final class MemoryCardItem {
         'album': album,
         'artist': artist ?? '',
         'score': score ?? '',
-        'lastHeard': lastHeard ?? '',
+        'lastPlayedAt': '${lastPlayedAt ?? 0}',
         'cover': cover,
         'title': title ?? '',
         'excerpt': excerpt ?? '',
@@ -246,7 +265,8 @@ abstract interface class CardsHost {
   /// Replaces the Continue playing card's content: the [hero] (null = nothing yet)
   /// and the recent [items]. [glyphs] are Yoin Symbols rendered for each theme
   /// (the card cannot draw the symbol font itself): `playLight`, `playDark`,
-  /// `pauseLight`, `pauseDark`, `nextLight`, `nextDark`.
+  /// `pauseLight`, `pauseDark`, `nextLight`, `nextDark`, and `playlistLight`,
+  /// `playlistDark` for the cover of a playlist whose name has no letter.
   Future<void> publishPlay(List<PlayCardItem> items, {PlayCardHero? hero, required Map<String, Uint8List> glyphs});
 
   /// Replaces the Memory card's content, in the fixed daily order (each card picks its memory of the day).

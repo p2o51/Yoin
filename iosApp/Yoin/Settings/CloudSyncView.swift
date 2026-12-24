@@ -93,18 +93,25 @@ enum CloudSyncTexts {
         case is CloudSyncPhaseMigratedElsewhere: return String(localized: "Sync location changed")
         case is CloudSyncPhaseError: return String(localized: "Couldn't sync")
         case let r as CloudSyncPhaseResetElsewhere:
-            return r.deviceName.map { "Turned off on \($0)" } ?? String(localized: "Turned off on another device")
+            return r.deviceName.map { String(localized: "Turned off on \($0)") } ?? String(localized: "Turned off on another device")
         case is CloudSyncPhaseUpToDate:
             if s.pendingChanges { return String(localized: "Changes waiting to upload") }
             let location = isICloud ? String(localized: "iCloud") : String(localized: "Google Drive")
-            return s.lastSyncAt.map { "\(location)   Synced \(relative($0.int64Value))" } ?? location
+            return s.lastSyncAt.map { "\(location)   \(synced($0.int64Value))" } ?? location
         default: return String(localized: "Off")
         }
     }
 
+    static func synced(_ ms: Int64) -> String { String(localized: "Synced \(relative(ms))") }
+    static func lastSynced(_ ms: Int64) -> String { String(localized: "Last synced \(relative(ms))") }
+    /// Notes that disappeared on this device (Android settings_sync_review_row_title).
+    static func notesRemoved(_ n: Int) -> String {
+        n == 1 ? String(localized: "1 note removed on this device") : String(localized: "\(n) notes removed on this device")
+    }
+
     static func relative(_ ms: Int64) -> String {
         let delta = max(0, Date().timeIntervalSince1970 - Double(ms) / 1000)
-        if delta < 60 { return "just now" }
+        if delta < 60 { return String(localized: "just now") }
         let f = RelativeDateTimeFormatter()
         f.unitsStyle = .full
         return f.localizedString(for: Date(timeIntervalSince1970: Double(ms) / 1000), relativeTo: Date())
@@ -427,7 +434,7 @@ struct CloudSyncView: View {
                 }))
             }
             if let review = state.phase as? CloudSyncPhaseNeedsReview {
-                rows.append(AnyView(info("\(review.count) notes disappeared from \(review.accountName)", nil)))
+                rows.append(AnyView(info(CloudSyncTexts.notesRemoved(Int(review.count)), review.accountName)))
                 rows.append(AnyView(action(String(localized: "Restore here"), ink: app.primary) { Task { await sync.resolveReview(restore: true) } }))
                 rows.append(AnyView(action(String(localized: "Delete on all devices"), ink: app.error) { Task { await sync.resolveReview(restore: false) } }))
             }
@@ -518,7 +525,7 @@ struct CloudSyncView: View {
         case let e as CloudSyncPhaseError: return e.message
         default:
             if state.pendingChanges { return String(localized: "Changes waiting to upload") }
-            return state.lastSyncAt.map { "Last synced \(CloudSyncTexts.relative($0.int64Value))" } ?? String(localized: "Not synced yet")
+            return state.lastSyncAt.map { CloudSyncTexts.lastSynced($0.int64Value) } ?? String(localized: "Not synced yet")
         }
     }
 
@@ -526,7 +533,7 @@ struct CloudSyncView: View {
     private func deviceRow(_ d: SyncDeviceRow) -> some View {
         HStack(spacing: 8) {
             info(d.isThisDevice ? String(localized: "This device") : d.name,
-                 d.lastSyncAt.map { "Last synced \(CloudSyncTexts.relative($0.int64Value))" } ?? String(localized: "Hasn't synced yet"))
+                 d.lastSyncAt.map { CloudSyncTexts.lastSynced($0.int64Value) } ?? String(localized: "Hasn't synced yet"))
             Spacer(minLength: 0)
             if CloudSyncDevices.canRemove(d) {
                 Menu {
@@ -584,7 +591,7 @@ struct CloudSyncView: View {
             localProfileId: nil
         )
         let countsLine = formattedCountsLine(for: a.syncProfileId)
-        let subtitle = [a.hint, a.fromDeviceName.map { "from \($0)" }, countsLine].compactMap { $0 }.joined(separator: "\n")
+        let subtitle = [a.hint, a.fromDeviceName.map { SyncCopy.s("settings_sync_from_device", $0) }, countsLine].compactMap { $0 }.joined(separator: "\n")
         return HStack(spacing: 8) {
             Button { cloudDataRoute = .account(ref) } label: {
                 info(name, subtitle)

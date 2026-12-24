@@ -16,6 +16,7 @@ import 'component_strings.dart';
 import 'cover_art.dart';
 import 'expressive_text_field.dart';
 import 'meta_line.dart';
+import 'surface_container_sheet.dart';
 import 'yoin_dialog.dart';
 import 'yoin_dropdown_menu.dart';
 import 'yoin_loading_indicator.dart';
@@ -37,13 +38,11 @@ import 'yoin_loading_indicator.dart';
 Future<void> showAddToPlaylistSheet(BuildContext context, {required PlaylistPickerSession session}) async {
   final wide = YoinWindowInfo.of(context).width >= YoinWindowInfo.mediumWidth;
   unawaited(session.load());
-  await showModalBottomSheet<void>(
+  await showSurfaceContainerSheet<void>(
     context: context,
     useSafeArea: true,
-    isScrollControlled: true,
     showDragHandle: false,
     constraints: wide ? const BoxConstraints(maxWidth: SheetTokens.playlistSheetMaxWidth) : null,
-    backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
     // The window's bar sits above the Navigator: a sheet sends it away.
     builder: (_) => ChromeBarSuppression(child: AddToPlaylistSheet(session: session)),
   );
@@ -488,9 +487,12 @@ class _PlaylistCover extends StatelessWidget {
   final PlaylistPickerRow row;
 
   @override
-  Widget build(BuildContext context) => row.cover == null
-      ? const _IconCover(icon: YoinSymbols.playlist)
-      : CoverArt(cover: row.cover, size: SheetTokens.playlistThumb, radius: ShapeTokens.thumb);
+  Widget build(BuildContext context) => CoverArt(
+    cover: row.cover,
+    size: SheetTokens.playlistThumb,
+    radius: ShapeTokens.thumb,
+    letterName: row.name,
+  );
 }
 
 class _IconCover extends StatelessWidget {

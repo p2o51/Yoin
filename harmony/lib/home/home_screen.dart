@@ -10,6 +10,7 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../desktop/desktop_home_header.dart';
 import '../desktop/desktop_layout.dart';
+import '../launch/launch_splash.dart';
 import '../memories/ledger/memory_ledger_home_card.dart';
 import '../memories/ledger/memory_ledger_view_model.dart';
 import '../data/home/home_drag_core.dart';
@@ -280,7 +281,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
     _drag.resizeActive = () => _rows.dragging || _grid.dragging;
     _edit.animation.addListener(_onEditProgress);
     _editController.deferExit = _deferExit;
-    _backOrder.bindHomeEdit(() => ref.read(homeEditProvider).editing);
+    _backOrder.bindHomeEdit(() => ref.read(homeEditProvider).editing, by: this);
     _trayScroll.animation.addListener(_onTrayScroll);
     _lifecycle = AppLifecycleListener(
       onHide: () {
@@ -315,7 +316,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
     _frameBlend.dispose();
     _lifecycle?.dispose();
     _edit.dispose();
-    _backOrder.unbindHomeEdit();
+    _backOrder.unbindHomeEdit(this);
     _editBack.dispose();
     _wiggle.dispose();
     _trayScroll.dispose();
@@ -361,16 +362,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
         }
         _scope = state.scopeKey;
         _lastContent = state;
-        if (_entrancePlayed && _feedAlpha.value == 0 && _feedRise.value == 0) {
-          _feedAlpha.snapTo(1); // A re-created Home paints at once.
+        if (LaunchSplash.covers || (_entrancePlayed && _feedAlpha.value == 0 && _feedRise.value == 0)) {
+          _feedAlpha.snapTo(1); // A re-created Home paints at once; one under the launch splash is simply there.
         } else {
           _feedAlpha.animateTo(1);
         }
-        _reduced ? _feedRise.snapTo(0) : _feedRise.animateTo(0);
+        _reduced || LaunchSplash.covers ? _feedRise.snapTo(0) : _feedRise.animateTo(0);
         _entrancePlayed = true;
-        if (state.hasSomethingToReveal) _reveal.start(reducedMotion: _reduced);
+        if (state.hasSomethingToReveal) _reveal.start(reducedMotion: _reduced || LaunchSplash.covers);
+        LaunchSplash.onHomeReady(empty: state.hasAccount && !state.hasSomethingToReveal);
         _armGate();
       case HomeLoading() || HomeError():
+        if (state is HomeError) LaunchSplash.onHomeReady();
         if (_lastContent != null) {
           _feedAlpha.animateTo(0);
           _reduced ? _feedRise.snapTo(0) : _feedRise.animateTo(1);
@@ -793,12 +796,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
       child: child,
     );
 
+    final recentlyPlayed = content.recentlyPlayedBeside(activityBentoEntries(frame));
+
     // Whether a section has anything to show (an empty one shows its placeholder only while editing).
     bool has(HomeSection section) => switch (section) {
       HomeSection.activities => true,
       HomeSection.jumpBackIn => jbi.isNotEmpty,
       HomeSection.recentlyAdded => content.recentlyAddedTracks.isNotEmpty || content.recentlyAddedAlbums.isNotEmpty,
-      HomeSection.recentlyPlayed => content.recentlyPlayed.isNotEmpty,
+      HomeSection.recentlyPlayed => recentlyPlayed.isNotEmpty,
       HomeSection.yourPlaylists => content.playlists.isNotEmpty,
       HomeSection.rediscover => homeEchoesHasContent(echoes, rediscover.length),
       HomeSection.memoryGrid => ledger != null && !ledger.isEmpty,
@@ -834,7 +839,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
         albums: content.recentlyAddedAlbums,
         frame: frame,
       ),
-      HomeSection.recentlyPlayed => RecentlyPlayedSection(albums: content.recentlyPlayed, frame: frame),
+      HomeSection.recentlyPlayed => RecentlyPlayedSection(albums: recentlyPlayed, frame: frame),
       HomeSection.yourPlaylists => YourPlaylistsSection(playlists: content.playlists, frame: frame),
       HomeSection.rediscover => EchoesSection(
         echoes: echoes,
@@ -881,7 +886,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
         cell: cell,
         scrollable: !editingNow,
       ),
-      HomeSection.recentlyPlayed => gridRecentlyPlayed(context, content.recentlyPlayed, f, cell, !editingNow),
+      HomeSection.recentlyPlayed => gridRecentlyPlayed(context, recentlyPlayed, f, cell, !editingNow),
       HomeSection.yourPlaylists => gridYourPlaylists(context, content.playlists, f, cell, !editingNow),
       HomeSection.rediscover => GridEchoesSection(
         echoes: echoes,
@@ -907,7 +912,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
 
     // A section that lands after the feed is up grows in; the first paint does not.
     Widget appear(HomeSection section, Widget body) {
-      final animate = _sectionsSeeded && !_shownSections.contains(section);
+      final lands = _sectionsSeeded && !_shownSections.contains(section);
+      if (lands) LaunchSplash.onLayoutChanged();
+      final animate = lands && !LaunchSplash.covers;
       _shownSections.add(section);
       final revealed = section == HomeSection.activities && content.activityEntries.isEmpty
           ? body
@@ -1671,7 +1678,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
             StripCover(r.cover, HomeCardKind.album),
         ];
       case HomeSection.recentlyPlayed:
-        return [for (final a in content.recentlyPlayed.take(count)) StripCover(a.coverArt, HomeCardKind.album)];
+        final frame = _frame;
+        final beside = frame == null ? HomeBentoMetrics.phoneEntries : activityBentoEntries(frame);
+        return [
+          for (final a in content.recentlyPlayedBeside(beside).take(count)) StripCover(a.coverArt, HomeCardKind.album),
+        ];
       case HomeSection.yourPlaylists:
         return [for (final p in content.playlists.take(count)) StripCover(p.coverArt, HomeCardKind.playlist)];
       case HomeSection.otherProfiles:

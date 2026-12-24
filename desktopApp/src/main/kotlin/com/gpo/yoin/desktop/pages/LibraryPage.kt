@@ -548,6 +548,7 @@ private fun LibraryGridCell(app: YoinApp, a: LibraryItem, modifier: Modifier) {
                     ItemKind.PLAYLIST -> YoinSymbols.Playlist
                     else -> YoinSymbols.Album
                 },
+                letterName = a.letterName,
             )
         }
         Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
@@ -572,7 +573,7 @@ private fun LibraryListRow(app: YoinApp, a: LibraryItem, inAll: Boolean, modifie
         modifier.fillMaxWidth().testTag(LibraryTags.cell(a.key)).itemGestures(app, a, hover, shape = RoundedCornerShape(14.dp), outset = 4.dp).padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CellCover(a) { BackdropArtwork(a.coverUrl, a.kind, size = 56.dp) }
+        CellCover(a) { BackdropArtwork(a.coverUrl, a.kind, size = 56.dp, letterName = a.letterName) }
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
             Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val kind = when (a.kind) {

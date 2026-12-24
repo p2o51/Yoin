@@ -250,6 +250,9 @@ class HomeDesktopHeader extends ConsumerWidget {
           animation: editProgress,
           builder: (context, _) {
             final e = editProgress.value.clamp(0.0, 1.0);
+            // One is gone before the other shows: "Edit Home" never reads over the covers.
+            final out = 1 - (e / 0.5).clamp(0.0, 1.0);
+            final into = ((e - 0.5) / 0.5).clamp(0.0, 1.0);
             return Row(
               children: [
                 Expanded(
@@ -257,7 +260,7 @@ class HomeDesktopHeader extends ConsumerWidget {
                     alignment: AlignmentDirectional.centerStart,
                     children: [
                       fade(
-                        1 - e,
+                        out,
                         e < 0.5,
                         // A narrow stage scales the entry down rather than cutting it.
                         FittedBox(
@@ -275,7 +278,7 @@ class HomeDesktopHeader extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      if (e > 0.001) fade(e, e >= 0.5, Text(strings.editHome, style: titleStyle, maxLines: 1)),
+                      if (into > 0) fade(into, e >= 0.5, Text(strings.editHome, style: titleStyle, maxLines: 1)),
                     ],
                   ),
                 ),
@@ -284,7 +287,7 @@ class HomeDesktopHeader extends ConsumerWidget {
                     alignment: AlignmentDirectional.centerEnd,
                     children: [
                       fade(
-                        1 - e,
+                        out,
                         e < 0.5,
                         TextButton.icon(
                           onPressed: () {
@@ -295,7 +298,7 @@ class HomeDesktopHeader extends ConsumerWidget {
                           label: Text(strings.editHome),
                         ),
                       ),
-                      if (e > 0.001) fade(e, e >= 0.5, editAction),
+                      if (into > 0) fade(into, e >= 0.5, editAction),
                     ],
                   ),
               ],

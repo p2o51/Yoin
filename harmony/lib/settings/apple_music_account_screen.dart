@@ -12,6 +12,7 @@ import '../theme/motion.dart';
 import '../ui/component/expressive_text_field.dart';
 import '../ui/component/spring_cross_fade.dart';
 import '../ui/component/yoin_loading_indicator.dart';
+import '../ui/navigation/pushed_page_ground.dart';
 import '../ui/navigation/yoin_push_route.dart';
 import 'account_identity.dart';
 import 'apple_music_account_view_model.dart';
@@ -110,7 +111,7 @@ class _AppleMusicAccountScreenState extends ConsumerState<AppleMusicAccountScree
     );
     if (widget.inPane) return SafeArea(top: false, bottom: false, child: list);
     return ChromeBarSuppression(
-      child: Scaffold(
+      child: PushedPageGround(color: settingsPageColor(colors), child: Scaffold(
         backgroundColor: settingsPageColor(colors),
         appBar: SettingsBar(
           title: title,
@@ -123,7 +124,7 @@ class _AppleMusicAccountScreenState extends ConsumerState<AppleMusicAccountScree
           bottom: false,
           child: SettingsSeam(controller: _scroll, child: list),
         ),
-      ),
+      ),),
     );
   }
 }

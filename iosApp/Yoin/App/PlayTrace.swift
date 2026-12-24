@@ -6,7 +6,9 @@ import UniformTypeIdentifiers
 
 /// The playback diagnostics log (Settings › About › Export log): the last [capacity] lines of
 /// playback commands, Spotify Web API and App Remote events, audio session changes and app
-/// lifecycle, kept in memory and shared as a .txt from the phone. Never tokens, stream URLs or the
+/// lifecycle, plus one line per on-device AI visit (two in the evening) saying what came of Home's greeting
+/// (outcome or skip reason, time of day, service, how many of 3 lines passed; never the text, a name or an account id:
+/// HomeGreetingSchedule.traceLine), kept in memory and shared as a .txt from the phone. Never tokens, stream URLs or the
 /// listener's server: callers log paths, statuses and ids only; [redact] cuts anything shaped like a
 /// token, a Subsonic credential or a URL's address from every line, AVAudioOutput.describe is how a
 /// stream URL may be logged and [maskHosts] is how an error message may be (Android PlayTrace).

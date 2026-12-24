@@ -10,9 +10,11 @@ import 'package:yoin/nowplaying/now_playing_screen.dart';
 import 'package:yoin/nowplaying/now_playing_spine.dart';
 import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/nowplaying/overlay_controller.dart';
+import 'package:yoin/nowplaying/rating_and_heart.dart';
 import 'package:yoin/nowplaying/transport_pulse.dart';
 import 'package:yoin/nowplaying/transport_signal.dart';
 import 'package:yoin/theme/playback_theme.dart';
+import 'package:yoin/theme/tokens.dart';
 import 'package:yoin/ui/adaptive/yoin_window_info.dart';
 
 import '../support/nowplaying_fakes.dart';
@@ -268,6 +270,62 @@ void main() {
       await pumpPhone(tester, const Size(412, 560));
       expect(find.byType(NowPlayingSpine), findsOneWidget);
       expect(find.textContaining('Jazz', findRichText: true), findsOneWidget);
+    });
+
+    testWidgets('should_setTheSpineBetweenTheCoverAndTheRating_when_aPcWindowIsPhoneShaped', (tester) async {
+      await pumpPhone(tester, const Size(434, 670), lyrics: synced);
+      final cover = tester.getRect(find.byKey(const ValueKey('np-stage-cover')));
+      final rating = tester.getRect(find.byType(RatingColumn));
+      final spine = tester.getRect(find.byType(NowPlayingSpine));
+      expect(cover.width, closeTo(285, 1));
+      expect(rating.left - cover.right, closeTo(45, 1));
+      expect(spine.left, greaterThanOrEqualTo(cover.right - 0.5));
+      expect(spine.right, closeTo(rating.left - 8, 0.5));
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final (form, size) in const [('wide', Size(1000, 480)), ('dense', Size(568, 320))]) {
+      testWidgets('should_readTheSongBesideTheCover_when_the${form}TwoColumnsLeaveRoom', (tester) async {
+        final c = await pumpPhone(tester, size, lyrics: synced);
+        if (form == 'wide' && !c.fullscreen) {
+          c.toggleFullscreen();
+          await tester.pumpAndSettle();
+        }
+        expect(
+          c.frame.presentation,
+          form == 'wide' ? NowPlayingPresentation.dualPane : NowPlayingPresentation.landscape,
+        );
+        final spine = tester.getRect(find.byType(NowPlayingSpine));
+        final rating = tester.getRect(find.byType(RatingColumn));
+        expect(spine.width, greaterThanOrEqualTo(NowPlayingEffectTokens.spineMinWidth));
+        expect(spine.right, closeTo(rating.left - 8, 0.5));
+        expect(tester.takeException(), isNull);
+        c.toggleFocus();
+        double alphaOf(Type column) => tester
+            .widget<Opacity>(find.ancestor(of: find.byType(column), matching: find.byType(Opacity)).first)
+            .opacity;
+        var faded = false;
+        for (var i = 0; i < 60; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          if (find.byType(NowPlayingSpine).evaluate().isEmpty || find.byType(RatingColumn).evaluate().isEmpty) break;
+          expect(alphaOf(NowPlayingSpine), closeTo(alphaOf(RatingColumn), 0.01), reason: 'it fades with the rating');
+          faded |= alphaOf(NowPlayingSpine) < 0.9;
+        }
+        // (a wide window this low has no larger cover to give: its left column stays as it rests)
+        expect(faded, form == 'dense');
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: 'its room closes with the rating column');
+      });
+    }
+
+    testWidgets('should_haveNoSpineBesideTheCover_when_twoColumnsHaveACoverAsWideAsTheyGet', (tester) async {
+      final c = await pumpPhone(tester, const Size(1280, 800), lyrics: synced);
+      if (!c.fullscreen) {
+        c.toggleFullscreen();
+        await tester.pumpAndSettle();
+      }
+      expect(c.frame.presentation, NowPlayingPresentation.dualPane);
+      expect(find.byType(NowPlayingSpine), findsNothing);
     });
   });
 }

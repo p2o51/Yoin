@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.ui.platform.AndroidUiDispatcher
+import com.gpo.yoin.R
 import com.gpo.yoin.data.offline.DownloadSettingsStore
 import com.gpo.yoin.data.offline.OfflineDownloads
 import com.gpo.yoin.data.profile.ProfileManager
@@ -92,6 +93,7 @@ internal class PlaybackGraph(
     val blendPlaybackCoordinator: BlendPlaybackCoordinator by lazy {
         BlendPlaybackCoordinator(
             driver = AndroidBlendBackendDriver(context = context, profileManager = profileManager()),
+            noPlayableMessage = { context.getString(R.string.blend_msg_no_playable) },
         )
     }
 

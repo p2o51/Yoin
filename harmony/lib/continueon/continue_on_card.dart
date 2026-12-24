@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
+import '../launch/launch_splash.dart';
 import '../nowplaying/haptics.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
@@ -28,6 +29,7 @@ class ContinueOnCardHost extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final prompt = ref.watch(continueOnProvider);
     final controller = ref.read(continueOnProvider.notifier);
+    if (prompt != null) LaunchSplash.onCovered();
     return Padding(
       padding: shellChromeInsetsOf(context),
       child: ContinueOnCard(prompt: prompt, onContinue: controller.confirm, onDismiss: controller.dismiss),
@@ -222,6 +224,7 @@ class _CardBody extends StatelessWidget {
                               ?(album == null ? null : MetaMuted(album)),
                             ],
                             style: text.bodyMedium,
+                            overflow: MetaOverflow.share,
                           ),
                         MetaLine(
                           groups: [

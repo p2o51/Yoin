@@ -5,12 +5,14 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../data/memory/memory_grid.dart';
 import '../data/memory/memory_ledger.dart';
 import '../data/model/model.dart';
 import '../detail/detail_page.dart' show DetailBackButton;
+import '../detail/playback_projection.dart' show trackPlayStateProvider;
 import '../data/highlight/lyric_highlight.dart' show LyricHighlightBucket;
 import '../home/home_bubble_tips.dart' show homeTipLargeScreen;
 import '../home/home_edit.dart' show HomeEditPlate;
@@ -1333,68 +1335,72 @@ class _LyricHighlightDemoState extends State<LyricHighlightDemo> with DemoSceneS
   Widget build(BuildContext context) => DemoPhone(
     playing: widget.playing,
     script: _script,
-    child: GestureDetector(
-      onLongPress: () => put(() => _editing = true),
-      child: ColoredBox(
-        color: Theme.of(context).colorScheme.surface,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _DemoHomeHeader(avatar: _avatar(context, 0)),
-                const SizedBox(height: HomeEditMetrics.plateOutsetV),
-                DemoSpring(
-                  target: _editing ? 1 : 0,
-                  builder: (context, e) => HomeEditPlate(
-                    progress: e,
-                    section: HomeSection.lyricHighlight,
-                    start: TipSceneTokens.pagePaddingH,
-                    end: TipSceneTokens.pagePaddingH,
-                    onHide: () {},
-                    resizeHandle: DemoTarget(
-                      'count',
-                      child: HomeLyricCountHandle(engine: _handle, progress: e),
-                    ),
-                    // Full-bleed in the page's frame, as on Home: editing cuts the shelf back to its plate.
-                    child: LayoutBuilder(
-                      builder: (context, constraints) => DemoTarget(
-                        'lyric',
-                        child: LyricHighlightSection(
-                          cards: _cards,
-                          count: _count,
-                          frame: homeFeedFrame(constraints.maxWidth, _demoFeedDensity),
-                          controller: _shelf,
-                          scrollEnabled: false,
-                          onPlay: (_) {},
+    // Nothing in the phone plays: the cards don't ask the app's player.
+    child: ProviderScope(
+      overrides: [trackPlayStateProvider.overrideWith((ref, id) => (current: false, playing: false))],
+      child: GestureDetector(
+        onLongPress: () => put(() => _editing = true),
+        child: ColoredBox(
+          color: Theme.of(context).colorScheme.surface,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _DemoHomeHeader(avatar: _avatar(context, 0)),
+                  const SizedBox(height: HomeEditMetrics.plateOutsetV),
+                  DemoSpring(
+                    target: _editing ? 1 : 0,
+                    builder: (context, e) => HomeEditPlate(
+                      progress: e,
+                      section: HomeSection.lyricHighlight,
+                      start: TipSceneTokens.pagePaddingH,
+                      end: TipSceneTokens.pagePaddingH,
+                      onHide: () {},
+                      resizeHandle: DemoTarget(
+                        'count',
+                        child: HomeLyricCountHandle(engine: _handle, progress: e),
+                      ),
+                      // Full-bleed in the page's frame, as on Home: editing cuts the shelf back to its plate.
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => DemoTarget(
+                          'lyric',
+                          child: LyricHighlightSection(
+                            cards: _cards,
+                            count: _count,
+                            frame: homeFeedFrame(constraints.maxWidth, _demoFeedDensity),
+                            controller: _shelf,
+                            scrollEnabled: false,
+                            onPlay: (_) {},
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
-            ),
-            // The real bar: editing, its destinations become [Undo] [Done].
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: TipSceneTokens.barBottom,
-              child: DemoTarget(
-                'bar',
-                child: YoinBottomBar(
-                  selected: YoinSection.home,
-                  onSelect: (_) {},
-                  editPose: BarEditPose(
-                    editing: _editing,
-                    leftSlot: _count == _restCount ? BarEditLeftSlot.undoDisabled : BarEditLeftSlot.undo,
-                    onLeftSlot: () => put(() => _count = _restCount),
-                    onDone: () => put(() => _editing = false),
+                ],
+              ),
+              // The real bar: editing, its destinations become [Undo] [Done].
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: TipSceneTokens.barBottom,
+                child: DemoTarget(
+                  'bar',
+                  child: YoinBottomBar(
+                    selected: YoinSection.home,
+                    onSelect: (_) {},
+                    editPose: BarEditPose(
+                      editing: _editing,
+                      leftSlot: _count == _restCount ? BarEditLeftSlot.undoDisabled : BarEditLeftSlot.undo,
+                      onLeftSlot: () => put(() => _count = _restCount),
+                      onDone: () => put(() => _editing = false),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),

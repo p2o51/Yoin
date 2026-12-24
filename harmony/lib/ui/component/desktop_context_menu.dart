@@ -80,7 +80,7 @@ Offset? desktopContextMenuAnchor(BuildContext context) {
 /// The menu's head: the cover (round for an artist), the title and a quiet line.
 @immutable
 final class DesktopMenuHeader {
-  const DesktopMenuHeader({required this.title, this.subtitle, this.cover, this.round = false, this.fallbackIcon});
+  const DesktopMenuHeader({required this.title, this.subtitle, this.cover, this.round = false, this.fallbackIcon, this.letterName});
 
   final String title;
   final String? subtitle;
@@ -89,6 +89,9 @@ final class DesktopMenuHeader {
 
   /// Drawn where there is no cover.
   final IconData? fallbackIcon;
+
+  /// A playlist's name: its letter cover stands in for missing artwork ([CoverArt.letterName]).
+  final String? letterName;
 }
 
 /// One row: a symbol, the label; [destructive] rows (alone in the last group) take the error colour,
@@ -322,7 +325,8 @@ class DesktopMenu extends StatefulWidget {
 }
 
 class _DesktopMenuState extends State<DesktopMenu> {
-  final FocusNode _keys = FocusNode(debugLabel: 'desktop menu keys');
+  /// Holds the keys for the whole menu; its own highlight shows where they are, so it takes no focus ring.
+  final FocusNode _keys = FocusNode(debugLabel: 'desktop menu keys', skipTraversal: true);
   int _highlight = -1;
 
   List<DesktopMenuAction> get _actions => [for (final g in widget.groups) ...g];
@@ -511,13 +515,13 @@ class _Head extends StatelessWidget {
     final subtitle = header.subtitle?.trim();
     const size = DesktopMenuTokens.headCover;
     final radius = header.round ? size / 2 : ShapeTokens.thumb;
-    final hasArt = header.cover != null || header.fallbackIcon != null;
+    final hasArt = header.cover != null || header.fallbackIcon != null || header.letterName != null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
       child: Row(
         children: [
           if (hasArt) ...[
-            header.cover == null
+            header.cover == null && header.letterName == null
                 ? Container(
                     width: size,
                     height: size,
@@ -527,7 +531,7 @@ class _Head extends StatelessWidget {
                     ),
                     child: Icon(header.fallbackIcon, size: 20, color: colors.onSurfaceVariant),
                   )
-                : CoverArt(cover: header.cover, size: size, radius: radius),
+                : CoverArt(cover: header.cover, size: size, radius: radius, letterName: header.letterName),
             const SizedBox(width: DesktopMenuTokens.headGap),
           ],
           Expanded(

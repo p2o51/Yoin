@@ -71,6 +71,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -107,6 +108,11 @@ fun AboutFullscreenPane(
     /** What the Subsonic server says about the song; null on other providers. */
     facts: SpineSourceFacts? = null,
     contentBottomPadding: androidx.compose.ui.unit.Dp = 96.dp,
+    /**
+     * The song on Genius ([geniusSearchUrl], YOI-154): 「Genius ↗」 at the end of the 关于 paragraph, only while that
+     * paragraph shows. Null for no link (no title, or not a song).
+     */
+    geniusUrl: String? = null,
 ) {
     val context = LocalContext.current
     // Credits / server facts already in hand: show them while Gemini is
@@ -161,6 +167,7 @@ fun AboutFullscreenPane(
                     credits = credits,
                     facts = facts,
                     bottomPadding = contentBottomPadding,
+                    geniusUrl = geniusUrl,
                 )
             }
             is AboutBody -> ReadyContent(
@@ -169,6 +176,7 @@ fun AboutFullscreenPane(
                 credits = credits,
                 facts = facts,
                 bottomPadding = contentBottomPadding,
+                geniusUrl = geniusUrl,
             )
             AboutUiState.Idle -> Box(modifier = Modifier.fillMaxSize())
             AboutUiState.ApiKeyMissing -> Column(
@@ -182,11 +190,12 @@ fun AboutFullscreenPane(
                 Text(
                     text = aiString(R.string.ai_no_key),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = roomInk().quiet,
                 )
                 TextButton(
                     onClick = { context.startActivity(SettingsActivity.intent(context)) },
                     modifier = Modifier.handPointer(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = roomInk().accent),
                 ) { Text(stringResource(R.string.np_about_open_settings)) }
             }
             is AboutUiState.Error -> Column(
@@ -199,9 +208,13 @@ fun AboutFullscreenPane(
                 Text(
                     text = state.message,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = roomInk().quiet,
                 )
-                TextButton(onClick = onRetryCanonical, modifier = Modifier.handPointer()) { Text(stringResource(R.string.np_about_retry)) }
+                TextButton(
+                    onClick = onRetryCanonical,
+                    modifier = Modifier.handPointer(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = roomInk().accent),
+                ) { Text(stringResource(R.string.np_about_retry)) }
             }
         }
     }
@@ -260,6 +273,7 @@ private fun ReadyContent(
     facts: SpineSourceFacts?,
     bottomPadding: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
+    geniusUrl: String? = null,
 ) {
     // Scroll-aware fade on the content itself (not the AnimatedContent
     // wrapper): releases at the end of the scroll so the last entry reads
@@ -283,6 +297,8 @@ private fun ReadyContent(
     val rows = remember(entries, credits, facts, labels) { aboutReceiptRows(entries, credits, facts, labels) }
     val reviewLabel = stringResource(R.string.np_about_review)
     val paragraphs = remember(entries, reviewLabel) { aboutParagraphs(entries, reviewLabel) }
+    val uriHandler = LocalUriHandler.current
+    val openGenius: (() -> Unit)? = geniusUrl?.let { url -> { runCatching { uriHandler.openUri(url) } } }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -311,7 +327,7 @@ private fun ReadyContent(
                     Text(
                         text = stringResource(R.string.detail_scrap_about_empty),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = roomInk().quiet,
                         modifier = Modifier
                             .padding(horizontal = 4.dp, vertical = 12.dp)
                             .testTag(AboutEmptyTag),
@@ -324,6 +340,8 @@ private fun ReadyContent(
                         paragraph = paragraph,
                         thinking = paragraph.entry.aboutRef() in regenerating,
                         onLongPress = longPressFor(paragraph.entry, paragraph.label),
+                        // Only Gemini's 关于, not its answers or the listener's own entries.
+                        onOpenGenius = openGenius?.takeIf { paragraph.entry.isReview() },
                         modifier = Modifier.padding(horizontal = 4.dp),
                     )
                 }
@@ -609,6 +627,9 @@ private fun SourceReceipt(credits: LyricCredits?, facts: SpineSourceFacts?) {
     }
     AboutReceipt(rows = rows, credits = credits, modifier = Modifier.padding(bottom = 12.dp))
 }
+
+private fun SongAboutEntry.isReview(): Boolean =
+    kind == SongAboutEntry.KIND_CANONICAL && entryKey == SongAboutEntry.CANON_REVIEW
 
 /** The empty About's line (tests find it by this tag). */
 internal const val AboutEmptyTag = "aboutEmpty"

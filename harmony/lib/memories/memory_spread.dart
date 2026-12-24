@@ -365,6 +365,7 @@ class MemorySpreadExhibit extends StatelessWidget {
               centered: true,
               style: _artistStyle(colors.onSurfaceVariant),
               color: colors.onSurfaceVariant,
+              overflow: MetaOverflow.share,
               groups: [if (artist.isNotEmpty) MetaPlain(artist), if (year != null) MetaMuted(year)],
             ),
           ),

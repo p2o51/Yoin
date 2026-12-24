@@ -7,7 +7,6 @@
 .srch-chips { display: flex; gap: 8px; padding: 8px 16px; overflow: hidden; }
 .device:not([data-size="compact"]) .srch-chips { padding: 8px 32px; }
 .srch .chip { background: var(--surfaceContainerHighest); }
-.srch .chip.on { background: var(--secondaryContainer); }
 .srch-best { display: flex; gap: 16px; align-items: center; padding: 14px; margin: 8px 0 4px; border-radius: 16px; background: color-mix(in oklab, var(--pal) 30%, var(--surfaceContainerLow)); --ink: var(--pal); }
 .device[data-theme="dark"] .srch-best { --ink: var(--acc); }
 .srch-best .col { display: flex; flex-direction: column; } .srch-best small { font-size: 12px; font-weight: 500; color: var(--ink); } .srch-best b { font-size: 22px; line-height: 28px; font-weight: 600; } .srch-best span { font-size: 14px; color: var(--onSurfaceVariant); }

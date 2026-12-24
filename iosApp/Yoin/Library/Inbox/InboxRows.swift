@@ -115,6 +115,8 @@ enum InboxCopy {
     static var sheetAdd: String { String(localized: "inbox.sheet.add", defaultValue: "Add to Inbox") }
     static var barcodeFound: String { String(localized: "inbox.sheet.barcode_found", defaultValue: "Matched by barcode") }
     static var sheetAdded: String { String(localized: "inbox.sheet.added", defaultValue: "In your Inbox") }
+    /// MusicBrainz couldn't be reached: not "no album" (Android inbox_file_offline).
+    static var barcodeFailed: String { String(localized: "inbox.sheet.barcode_failed", defaultValue: "Couldn't connect. Try again.") }
     static var barcodeNone: String { String(localized: "inbox.sheet.barcode_none", defaultValue: "No album found for this barcode") }
     static var scanAgain: String { String(localized: "inbox.sheet.scan_again", defaultValue: "Scan again") }
     static var barcodeType: String { String(localized: "inbox.sheet.barcode_type", defaultValue: "Enter barcode digits") }
@@ -367,6 +369,13 @@ struct InboxRowUI: Hashable, Sendable, Identifiable {
 enum InboxCovers {
     static func palette(_ entry: InboxEntry, store: LibraryStore, activeId: String?) -> CoverPalette {
         if let demo = InboxDemo.palette(entry) { return demo }
+        var palette = cover(entry, store: store, activeId: activeId)
+        // A playlist with no artwork: its letter cover (Android's Inbox rows).
+        if entry.kind == .playlist { palette.letterName = InboxCopy.title(entry) }
+        return palette
+    }
+
+    private static func cover(_ entry: InboxEntry, store: LibraryStore, activeId: String?) -> CoverPalette {
         // A file shared in keeps its embedded cover beside its copy (`InboxAudioFiles.resolve`).
         if let url = InboxAudioFiles.resolve(entry.artworkUrl) { return AppleMusicMapping.palette(url, key: entry.id) }
         if let key = entry.coverKey, entry.coverProfileId == activeId, store.client != nil {

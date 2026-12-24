@@ -175,6 +175,33 @@ void main() {
     expect(source.catalogQueries, ['Blinding Lights The Weeknd']);
   });
 
+  test('should_dropTheLastLinksPin_when_theNextLinkMeetsOnlyWeakly', () async {
+    final source = _AppleSource(searchResults: SearchResults(tracks: [_song('real', 'Blinding Lights', 'The Weeknd')]));
+    final c = container(source);
+    await c.read(activeSourceProvider.future);
+    MusicLinkMetadata song(String title, String artist) =>
+        MusicLinkMetadata(kind: MusicLinkKind.track, title: title, artist: artist, durationSec: 200);
+    lookup.meta['Spotify:Track:0VjIjW4GlUZAMYd2vXMi3b'] = song('Blinding Lights', 'The Weeknd');
+    lookup.meta['Spotify:Track:4JehYebiI9JE8sR8MisGVb'] = song('Long Way Home Tonight', 'Someone');
+    final search = c.read(librarySearchProvider.notifier);
+    search.submit('https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b');
+    await settle();
+    expect(c.read(librarySearchProvider).pinnedBest, isNotNull);
+
+    source.searchResults = SearchResults(
+      // A little like it, with no artist and another length: listed first, not taken for it.
+      tracks: [
+        Track(id: MediaId(MediaId.providerAppleMusic, 'weak'), title: 'Long Way Home Forever', durationSec: 207),
+      ],
+    );
+    search.submit('https://open.spotify.com/track/4JehYebiI9JE8sR8MisGVb');
+    await settle();
+    final state = c.read(librarySearchProvider);
+    expect(state.results!.tracks.single.id.rawId, 'weak');
+    expect(state.pinnedRelevantKeys, {'song:applemusic:weak'});
+    expect(state.pinnedBest, isNull);
+  });
+
   test('should_offerTheLinkInTheBrowser_when_openInYoinCouldReadNothing', () async {
     final c = container(LibraryFakeSource());
     await c.read(activeSourceProvider.future);

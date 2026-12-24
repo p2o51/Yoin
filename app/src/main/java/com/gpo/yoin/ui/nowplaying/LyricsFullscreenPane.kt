@@ -106,10 +106,11 @@ fun LyricsFullscreenPane(
     onUserScroll: () -> Unit,
     onSeekToMs: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    viewportGrowthPx: Int = 0,
+    // Read at layout: it changes on every frame of the reshape.
+    viewportGrowthPx: () -> Int = { 0 },
     // How much of [viewportGrowthPx] the window still grows UPWARD (the slots
     // above it releasing); the rest it grows downward. Defaults to all of it.
-    viewportGrowthAbovePx: Int = viewportGrowthPx,
+    viewportGrowthAbovePx: () -> Int = viewportGrowthPx,
     trackKey: Any = Unit,
     queueIndex: Int = 0,
     songTitle: String? = null,
@@ -251,8 +252,8 @@ private fun LyricsFullscreenList(
     recenterRequestKey: Int,
     onUserScroll: () -> Unit,
     onSeekToMs: (Long) -> Unit,
-    viewportGrowthPx: Int,
-    viewportGrowthAbovePx: Int,
+    viewportGrowthPx: () -> Int,
+    viewportGrowthAbovePx: () -> Int,
     songTitle: String?,
     artist: String?,
     upNext: UpNextLyrics?,
@@ -284,7 +285,7 @@ private fun LyricsFullscreenList(
                 Text(
                     text = stringResource(R.string.np_lyrics_none),
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = roomInk().quiet,
                 )
             }
         }
@@ -866,8 +867,8 @@ private fun LyricsFullscreenList(
                 // page lands on the seat at once instead of in the middle
                 // and gliding up half a second later (2026-11-17 tablet log:
                 // 820px of growth, 545 up / 275 down).
-                val growth = viewportGrowthPx.coerceAtLeast(0)
-                val growthAbove = viewportGrowthAbovePx.coerceIn(0, growth)
+                val growth = viewportGrowthPx().coerceAtLeast(0)
+                val growthAbove = viewportGrowthAbovePx().coerceIn(0, growth)
                 windowGeometry = LyricsWindowGeometry(
                     topPx = coordinates.positionInRoot().y - growthAbove,
                     heightPx = coordinates.size.height + growth,
@@ -955,7 +956,7 @@ private fun LyricsFullscreenList(
                                         Text(
                                             text = stringResource(R.string.np_lyrics_none),
                                             style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = roomInk().quiet,
                                         )
                                     }
                                 }
@@ -1084,11 +1085,7 @@ private fun LyricsFullscreenList(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (nudging) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    color = if (nudging) roomInk().accent else roomInk().quiet,
                 )
             }
         }
@@ -1163,11 +1160,26 @@ private fun LyricRow(
         }
     }
     val emphasized = isActive || selected
+    // Gentle distance falloff (same idea as the compact window, lighter so
+    // the full view stays readable ahead): the eye lands on the active line
+    // and the page thins out around it.
+    val fade = when {
+        titleCard -> TitleCardAlpha
+        emphasized -> 1f
+        selectMode -> if (selectRole == LyricSelectionRole.Outside) OutsideLineAlpha else SelectModeLineAlpha
+        distance <= 1 -> 0.62f
+        distance == 2 -> 0.5f
+        else -> 0.4f
+    }
+    // In a pale room the line keeps its place in that fade, in an ink that reads there.
+    val spot = rememberInkSpot()
+    val faded = rememberFadedLine(spot, MaterialTheme.colorScheme.onSurfaceVariant, fade)
+    val current = rememberCurrentLine(spot, MaterialTheme.colorScheme.primary)
     val textColor by animateColorAsState(
         targetValue = when {
             selected -> MaterialTheme.colorScheme.onPrimaryContainer
-            isActive || playingInSelectMode -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.onSurfaceVariant
+            isActive || playingInSelectMode -> current
+            else -> faded?.color ?: MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = YoinMotion.effectsSpring(),
         label = "lyricColor",
@@ -1192,18 +1204,8 @@ private fun LyricRow(
         animationSpec = YoinMotion.fastSpatialSpec(role = YoinMotionRole.Standard),
         label = "lyricSelectionBottomCorner",
     )
-    // Gentle distance falloff (same idea as the compact window, lighter so
-    // the full view stays readable ahead): the eye lands on the active line
-    // and the page thins out around it.
     val alpha by animateFloatAsState(
-        targetValue = when {
-            titleCard -> TitleCardAlpha
-            emphasized -> 1f
-            selectMode -> if (selectRole == LyricSelectionRole.Outside) OutsideLineAlpha else SelectModeLineAlpha
-            distance <= 1 -> 0.62f
-            distance == 2 -> 0.5f
-            else -> 0.4f
-        },
+        targetValue = if (emphasized || playingInSelectMode) fade else faded?.alpha ?: fade,
         animationSpec = YoinMotion.effectsSpring(),
         label = "lyricAlpha",
     )
@@ -1276,6 +1278,7 @@ private fun LyricRow(
                 fontWeight = FontWeight.Medium,
             )
         }
+        val inkPlace = Modifier.inkSpot(spot, lyricRowHost())
         if (lastLineStretch != null) {
             // Held last line (I-2): the whole line widens at draw time on the
             // slow spatial spring and lets go on the default one — no relayout,
@@ -1285,12 +1288,14 @@ private fun LyricRow(
                 style = lineStyle,
                 color = textColor,
                 stretch = lastLineStretch,
+                modifier = inkPlace,
             )
         } else {
             Text(
                 text = text,
                 style = lineStyle,
                 color = textColor,
+                modifier = inkPlace,
             )
         }
         // Translation (or the artist, on the title card). The row's height

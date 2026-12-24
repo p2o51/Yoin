@@ -61,6 +61,32 @@ final class SubsonicTestConnectionTests: XCTestCase {
         XCTAssertNil(m.activeId)
     }
 
+    /// The server in use didn't answer at launch: its "can't connect" goes once it answers, without a relaunch.
+    func test_should_askTheServerAgain_when_itDidNotAnswerBefore() async {
+        let session = ServerSession()
+        defer { session.signOut() }
+        var down = true, asked = 0
+        session.ping = { _ in
+            asked += 1
+            if down { throw Down() }
+            return .init(server: .init(type: "navidrome", version: "0.64"), openSubsonic: false)
+        }
+        func settle(_ done: () -> Bool) async { for _ in 0..<200 where !done() { await Task.yield() } }
+        session.restore(.init(baseUrl: "http://127.0.0.1:9", username: "u", password: "p"))
+        await settle { if case .failed = session.state { true } else { false } }
+        guard case .failed = session.state else { return XCTFail("\(session.state)") }
+        let client = session.client
+        down = false
+        session.recheck()
+        await settle { if case .ready = session.state { true } else { false } }
+        XCTAssertEqual(session.state, .ready(.init(type: "navidrome", version: "0.64")))
+        XCTAssertTrue(session.client === client, "pages on screen keep their client")
+        XCTAssertEqual(asked, 2)
+        session.recheck()
+        await settle { asked > 2 }
+        XCTAssertEqual(asked, 2, "a server that answers isn't asked again")
+    }
+
     func test_should_reportAFailure_and_saveNothing_when_theServerDoesNotAnswer() async {
         let keychain = Keychain()
         let (m, _) = make(keychain) { _ in throw Down() }

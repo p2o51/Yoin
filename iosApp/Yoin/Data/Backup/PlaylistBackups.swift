@@ -104,10 +104,7 @@ final class PlaylistBackups {
                 let record = try await backUp(rawId: key, from: source)
                 let total = Int(record.trackCount + record.unexportedCount)
                 let songs = Int(record.trackCount)
-                let text = record.unexportedCount == 0
-                    ? "Backed up \(songs) \(songs == 1 ? "song" : "songs")"
-                    : "Backed up \(songs) of \(total) \(total == 1 ? "song" : "songs")"
-                PlaylistActions.shared.show(text, action: .init(label: String(localized: "View")) { [weak self] in
+                PlaylistActions.shared.show(Self.backedUp(songs, of: total), action: .init(label: String(localized: "View")) { [weak self] in
                     self?.viewRequest = ViewRequest(backupId: record.id, playlistId: key)
                 })
             } catch {
@@ -115,6 +112,15 @@ final class PlaylistBackups {
                 PlaylistActions.shared.show(String(localized: "Couldn't back up the playlist"))
             }
         }
+    }
+
+    /// What a finished backup says: the songs it holds, of how many the playlist has when some couldn't be kept.
+    nonisolated static func backedUp(_ songs: Int, of total: Int) -> String {
+        if songs == total {
+            return songs == 1 ? String(localized: "Backed up 1 song") : String(localized: "Backed up \(songs) songs")
+        }
+        return total == 1 ? String(localized: "Backed up \(songs) of 1 song")
+            : String(localized: "Backed up \(songs) of \(total) songs")
     }
 
     /// Starts [rawId]'s backup on [source], or — when it already has one — backs it up again now.

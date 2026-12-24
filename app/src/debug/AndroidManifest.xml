@@ -91,6 +91,7 @@
             android:theme="@style/Theme.Yoin" />
         <activity
             android:name=".debug.MotionAuditActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|uiMode|density"
             android:exported="true"
             android:theme="@style/Theme.Yoin" />
         <provider

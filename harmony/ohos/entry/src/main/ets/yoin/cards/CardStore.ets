@@ -6,6 +6,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 
 const DOMAIN = 0x5901;
 const TAG = 'YoinCards';
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** One recent item as the Continue playing card reads it (image = its formImages key, '' for none). */
 export interface PlayCardEntry {
@@ -14,6 +15,10 @@ export interface PlayCardEntry {
   title: string;
   subtitle: string;
   image: string;
+  /** A playlist's letter cover for when there is no image (Dart monogramOf): its letter ('' = none)… */
+  letter: string;
+  /** …and which container it sits on (LetterCoverTokens.tone); -1 = no letter cover (an album). */
+  tone: number;
 }
 
 /**
@@ -42,6 +47,9 @@ export interface PlayCardGlyphs {
   pauseDark: string;
   nextLight: string;
   nextDark: string;
+  /** The letter cover's symbol when a playlist's name has no letter. */
+  playlistLight: string;
+  playlistDark: string;
 }
 
 /** What Dart published, as kept on disk (cards/play.json). */
@@ -59,6 +67,8 @@ export interface PlayPublishItem {
   title: string;
   subtitle: string;
   cover: Uint8Array | null;
+  letter: string;
+  tone: number;
 }
 
 /** The incoming hero from Dart. */
@@ -89,6 +99,9 @@ export interface MemoryCardEntry {
   album: string;
   artist: string;
   score: string;
+  /** When it was last heard (epoch ms; 0 = never in Yoin), worded into [lastHeard] at each binding. */
+  lastPlayedAt?: number;
+  /** "3 Days Ago"; '' = never. As saved: '' (older saves: the words of the day they were published). */
   lastHeard: string;
   title: string;
   /** The 4×4's excerpt (whole sentences that fit; '' for none) and the 2×4's narrower one. */
@@ -117,7 +130,7 @@ export interface MemoryPublishItem {
   album: string;
   artist: string;
   score: string;
-  lastHeard: string;
+  lastPlayedAt: number;
   title: string;
   excerpt: string;
   excerptSingle: string;
@@ -203,6 +216,39 @@ export function memoryIndex(count: number, day: number, offset: number): number 
 }
 
 /**
+ * How long ago [m] was heard, today (Android WidgetData.lastHeardText): the saved time, worded as the card is drawn, so
+ * the midnight update moves it on while Yoin stays closed. '' when it was never played in Yoin.
+ */
+function lastHeardWords(ctx: common.Context, m: MemoryCardEntry): string {
+  const at = m.lastPlayedAt;
+  if (typeof at !== 'number') {
+    return m.lastHeard ?? '';
+  }
+  if (at <= 0) {
+    return '';
+  }
+  const days = Math.floor(Math.max(0, Date.now() - at) / DAY_MS);
+  try {
+    const words = ctx.resourceManager;
+    if (days < 1) {
+      return words.getStringByNameSync('card_heard_today');
+    }
+    if (days < 31) {
+      return words.getIntPluralStringByNameSync('card_heard_days', days, days);
+    }
+    if (days < 365) {
+      const months = Math.max(1, Math.floor(days / 30));
+      return words.getIntPluralStringByNameSync('card_heard_months', months, months);
+    }
+    const years = Math.floor(days / 365);
+    return words.getIntPluralStringByNameSync('card_heard_years', years, years);
+  } catch (e) {
+    hilog.warn(DOMAIN, TAG, 'last heard not worded: %{public}d', (e as BusinessError).code);
+    return '';
+  }
+}
+
+/**
  * The cards' data, shared by the app process (CardsPlugin, which writes it) and the form extension
  * (EntryFormAbility, which reads it on add, at midnight and on Shuffle). Kept as JSON + image files under
  * filesDir/cards so both processes see the same thing (Preferences caches per process). Only display data
@@ -278,7 +324,8 @@ export class CardStore {
 
   private static playImages(saved: PlaySaved): string[] {
     const g = saved.glyphs;
-    const names = [g.playLight, g.playDark, g.pauseLight, g.pauseDark, g.nextLight, g.nextDark];
+    const names = [g.playLight, g.playDark, g.pauseLight, g.pauseDark, g.nextLight, g.nextDark,
+      g.playlistLight ?? '', g.playlistDark ?? ''];
     saved.items.forEach((e: PlayCardEntry) => names.push(e.image));
     if (saved.hero !== null) {
       names.push(saved.hero.image, saved.hero.albumImage);
@@ -299,7 +346,7 @@ export class CardStore {
     items.forEach((item: PlayPublishItem, i: number) => {
       entries.push({
         entity: item.entity, id: item.id, title: item.title, subtitle: item.subtitle,
-        image: CardStore.image(dir, `cover_${rev}_${i}`, item.cover)
+        image: CardStore.image(dir, `cover_${rev}_${i}`, item.cover), letter: item.letter, tone: item.tone
       });
     });
     let savedHero: PlayCardHero | null = null;
@@ -318,7 +365,8 @@ export class CardStore {
       hero: savedHero,
       glyphs: {
         playLight: glyph('playLight'), playDark: glyph('playDark'), pauseLight: glyph('pauseLight'),
-        pauseDark: glyph('pauseDark'), nextLight: glyph('nextLight'), nextDark: glyph('nextDark')
+        pauseDark: glyph('pauseDark'), nextLight: glyph('nextLight'), nextDark: glyph('nextDark'),
+        playlistLight: glyph('playlistLight'), playlistDark: glyph('playlistDark')
       }
     };
     CardStore.writeJson(`${dir}/play.json`, saved);
@@ -351,7 +399,8 @@ export class CardStore {
         album: item.album,
         artist: item.artist,
         score: item.score,
-        lastHeard: item.lastHeard,
+        lastPlayedAt: item.lastPlayedAt,
+        lastHeard: '',
         title: item.title,
         excerpt: item.excerpt,
         excerptSingle: item.excerptSingle,
@@ -449,7 +498,7 @@ export class CardStore {
         album: m.album,
         artist: m.artist,
         score: m.score,
-        lastHeard: m.lastHeard,
+        lastHeard: lastHeardWords(ctx, m),
         title: m.title ?? '',
         // The size's own excerpt: whole sentences that fit it, chosen by Dart (never cut, never an ellipsis).
         excerpt: (layout === 'single' ? m.excerptSingle : m.excerpt) ?? '',
@@ -478,7 +527,7 @@ export class CardStore {
       ranked.sort((a: number, b: number) => all[a].heardRank - all[b].heardRank);
       ranked.slice(0, TIMELINE_LIMIT).forEach((i: number) => {
         const m = all[i];
-        timeline.push({ index: i, image: open(m.image), lastHeard: m.lastHeard, current: i === index });
+        timeline.push({ index: i, image: open(m.image), lastHeard: lastHeardWords(ctx, m), current: i === index });
       });
     }
     const data: Record<string, Object> = {
@@ -548,12 +597,17 @@ export class CardStore {
       }
       saved.items.filter((item: PlayCardEntry) => hero === null || item.id !== hero.id).slice(0, recents)
         .forEach((item: PlayCardEntry) => {
-          items.push({ entity: item.entity, id: item.id, title: item.title, subtitle: item.subtitle, image: open(item.image) });
+          // play.json written before letter covers has neither letter nor tone.
+          items.push({
+            entity: item.entity, id: item.id, title: item.title, subtitle: item.subtitle, image: open(item.image),
+            letter: item.letter ?? '', tone: item.tone ?? -1
+          });
         });
       const g = saved.glyphs;
       glyphs = {
         playLight: open(g.playLight), playDark: open(g.playDark), pauseLight: open(g.pauseLight),
-        pauseDark: open(g.pauseDark), nextLight: open(g.nextLight), nextDark: open(g.nextDark)
+        pauseDark: open(g.pauseDark), nextLight: open(g.nextLight), nextDark: open(g.nextDark),
+        playlistLight: open(g.playlistLight), playlistDark: open(g.playlistDark)
       };
     }
     const data: Record<string, Object> = {

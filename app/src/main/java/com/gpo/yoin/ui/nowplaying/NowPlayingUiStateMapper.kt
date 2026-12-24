@@ -7,6 +7,7 @@ import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
+import com.gpo.yoin.data.source.spotify.isSpotifyNonSong
 import com.gpo.yoin.player.ConnectionPhase
 import com.gpo.yoin.player.PlaybackService
 import com.gpo.yoin.player.PlaybackState
@@ -99,6 +100,7 @@ internal fun buildBaseNowPlayingUiState(
             spineFacts = song.spineSourceFacts(),
             playingOn = state.spotifyDevice,
             isExplicit = song.isExplicit,
+            isSong = !isSpotifyNonSong(song),
             temporary = if (song.isTemporary) {
                 NowPlayingTemporaryUi(
                     entryId = song.extras[com.gpo.yoin.data.model.Track.EXTRA_INBOX_ENTRY].orEmpty(),

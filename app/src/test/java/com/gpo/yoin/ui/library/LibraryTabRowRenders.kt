@@ -32,7 +32,7 @@ import com.gpo.yoin.ui.inbox.InboxInspection
 import com.gpo.yoin.ui.inbox.InboxPane
 import com.gpo.yoin.ui.inbox.InboxRenders
 import com.gpo.yoin.ui.inbox.InboxUiState
-import com.gpo.yoin.ui.inbox.rememberInboxSwipeStates
+import com.gpo.yoin.ui.component.rememberSwipePillStates
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import org.junit.Assume.assumeTrue
@@ -201,7 +201,7 @@ class LibraryTabRowRenders {
                         modifier = modifier,
                         now = InboxRenders.NOW,
                         gridState = remember { LazyStaggeredGridState() },
-                        swipeStates = rememberInboxSwipeStates(),
+                        swipeStates = rememberSwipePillStates(),
                         kindFilter = inboxKind,
                     )
                 },

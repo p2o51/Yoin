@@ -108,6 +108,10 @@ fun WaveProgressBar(
     isPlaying: Boolean = true,
     trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
     progressColor: Color = MaterialTheme.colorScheme.primary,
+    // The scrub's time bubble, and the same on a note.
+    bubbleColors: Pair<Color, Color> =
+        MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer,
+    noteColors: Pair<Color, Color> = MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary,
     // Song-moment note anchors: scrubbing across one ticks the haptics and
     // the preview bubble reads "Note" while the thumb sits on it.
     noteAnchorsMs: List<Long> = emptyList(),
@@ -155,8 +159,9 @@ fun WaveProgressBar(
     var fingerX by remember { mutableFloatStateOf(0f) }
     var barRoot by remember { mutableStateOf(Offset.Zero) }
     val latestOnScrubPreview by rememberUpdatedState(onScrubPreview)
+    val latestActedScrub by rememberUpdatedState(actedScrub)
     LaunchedEffect(Unit) {
-        snapshotFlow { previewFraction }.collect { latestOnScrubPreview?.invoke(it) }
+        snapshotFlow { previewFraction ?: latestActedScrub?.invoke() }.collect { latestOnScrubPreview?.invoke(it) }
     }
     // Magnetic note snapping: inside the inner half of the note window the
     // thumb sticks to the anchor; over the outer half it eases back to the
@@ -409,7 +414,7 @@ fun WaveProgressBar(
                 } else {
                     formatTrackDurationMs((durationMs.toFloat() * activePreviewFraction).roundToLong())
                 },
-                emphasized = onNote,
+                colors = if (onNote) noteColors else bubbleColors,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .onSizeChanged {
@@ -449,23 +454,14 @@ fun WaveProgressBar(
 @Composable
 private fun PreviewTimeBubble(
     timeText: String,
+    colors: Pair<Color, Color>,
     modifier: Modifier = Modifier,
-    emphasized: Boolean = false,
 ) {
     val container by animateColorAsState(
-        targetValue = if (emphasized) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.secondaryContainer
-        },
+        targetValue = colors.first,
         animationSpec = YoinMotion.defaultEffectsSpec(),
         label = "previewBubble",
     )
-    val content = if (emphasized) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    }
     Surface(
         modifier = modifier,
         shape = YoinShapeTokens.Full,
@@ -476,7 +472,7 @@ private fun PreviewTimeBubble(
         Text(
             text = timeText,
             style = MaterialTheme.typography.labelLarge.withTabularFigures(),
-            color = content,
+            color = colors.second,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }
@@ -499,8 +495,8 @@ private fun WaveProgressBarPreview() {
 }
 
 // YOI-70: the drag's ×, centred this far above the bar's top, and how far below its centre the finger already counts as on it
-private val CancelMarkLift = 72.dp
-private val CancelMarkReach = 30.dp
+internal val CancelMarkLift = 72.dp
+internal val CancelMarkReach = 30.dp
 
 /** The drag's × (an oval, YOI-70). */
 internal val CancelMarkWidth = 64.dp

@@ -461,6 +461,7 @@ internal class SpotifyAppRemotePlayer(
             "connectIfPossible: no answer in ${SPOTIFY_CONNECT_ATTEMPT_TIMEOUT_MS}ms " +
                 "(consecutiveTimeouts=$consecutiveConnectTimeouts)",
         )
+        PlayTrace.log("spotify connect no answer, $consecutiveConnectTimeouts in a row")
         if (consecutiveConnectTimeouts >= SPOTIFY_CONNECT_TIMEOUTS_BEFORE_RESET) {
             resetAppRemote("$consecutiveConnectTimeouts timeouts in a row")
         }
@@ -470,6 +471,7 @@ internal class SpotifyAppRemotePlayer(
     /** Drops the cached session and unbinds every abandoned connect, so the next attempt starts clean. */
     private fun resetAppRemote(reason: String) {
         Log.w(tag, "resetAppRemote: $reason")
+        PlayTrace.log("spotify connect reset: $reason")
         consecutiveConnectTimeouts = 0
         session.reset()
     }
@@ -511,6 +513,7 @@ internal class SpotifyAppRemotePlayer(
 
     private suspend fun onConnected(connected: SpotifyAppRemote) {
         Log.d(tag, "connectIfPossible: connected (after $consecutiveConnectTimeouts timeouts)")
+        PlayTrace.log("spotify connected after $consecutiveConnectTimeouts unanswered")
         consecutiveConnectTimeouts = 0
         watch.onConnected()
         webBridge.exitWebMode()

@@ -141,8 +141,8 @@ class HeroTitleMarqueeTest {
                         artistRouteInteraction = null,
                         sharedTransitionScope = null,
                         animatedVisibilityScope = null,
-                        height = 56.dp,
-                        alpha = 1f,
+                        height = { 56.dp },
+                        alpha = { 1f },
                         oneLine = true,
                     )
                 }
@@ -199,8 +199,8 @@ class HeroTitleMarqueeTest {
                         artistRouteInteraction = null,
                         sharedTransitionScope = null,
                         animatedVisibilityScope = null,
-                        height = 56.dp,
-                        alpha = 1f,
+                        height = { 56.dp },
+                        alpha = { 1f },
                         oneLine = true,
                     )
                 }

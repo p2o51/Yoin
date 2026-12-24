@@ -8,10 +8,12 @@ enum Tokens {
     static var bar: YoinTokens.Bar { .shared }
     static var shape: YoinTokens.Shape { .shared }
     static var np: YoinTokens.NowPlaying { .shared }
+    static var repeatOffSlash: YoinTokens.RepeatOffSlash { .shared }
     static var detail: YoinTokens.Detail { .shared }
     static var home: YoinTokens.Home { .shared }
     static var library: YoinTokens.Library { .shared }
     static var search: YoinTokens.Search { .shared }
+    static var letterCover: YoinTokens.LetterCover { .shared }
     static var metaLine: YoinTokens.MetaLine { .shared }
     static var type: YoinTokens.Typography { .shared }
     static var glass: YoinTokens.Glass { .shared }

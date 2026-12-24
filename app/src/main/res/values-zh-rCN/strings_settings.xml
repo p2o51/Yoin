@@ -6,8 +6,8 @@
     <string name="settings_feature_name_unknown">音乐服务</string>
     <string name="settings_feature_save_favorites">加入收藏</string>
     <string name="settings_feature_remove_favorites">取消收藏</string>
-    <string name="settings_feature_save_spotify">保存到 Spotify「已点赞的歌曲」</string>
-    <string name="settings_feature_remove_spotify">从 Spotify「已点赞的歌曲」移除</string>
+    <string name="settings_feature_save_spotify">保存到 Spotify「喜欢的歌曲」</string>
+    <string name="settings_feature_remove_spotify">从 Spotify「喜欢的歌曲」移除</string>
 
 
 
@@ -30,11 +30,9 @@
     <string name="settings_storage_playback_cache_summary">播放缓存 %1$s</string>
     <string name="settings_account_scope_subsonic">音质与下载</string>
     <string name="settings_account_scope_lyra">曲库与音源</string>
-    <string name="settings_account_scope_apple">歌曲与艺人名</string>
+    <string name="settings_account_scope_apple">歌曲与艺术家名</string>
     <string name="settings_account_scope_spotify">连接与播放设备</string>
     <string name="settings_account_pill_manage">设置 ›</string>
-    <string name="home_tip_settings_regrouped_title">设置重新整理</string>
-    <string name="home_tip_settings_regrouped">滚动边缘与圆角收进了外观，NeoDB 与歌单备份在同步与备份</string>
     <string name="settings_about_version">版本 %1$s</string>
     <string name="settings_about_website">官网</string>
     <string name="settings_about_website_open_failed">无法打开官网</string>
@@ -115,7 +113,7 @@
     <string name="settings_switch_failed">无法切换账号</string>
     <string name="settings_switch_ok">好</string>
     <string name="settings_remove_title">移除此账号？</string>
-    <string name="settings_remove_body">“%1$s”将从 Yoin 中移除。你的评分、笔记与播放记录会保留。</string>
+    <string name="settings_remove_body">会从 Yoin 中移除「%1$s」，你的评分、笔记与播放记录仍会保留。</string>
     <string name="settings_remove_confirm">移除</string>
     <string name="settings_remove_cancel">取消</string>
 
@@ -138,7 +136,7 @@
     <string name="settings_intro_spotify_tagline">你的 Spotify 资料库，通过 Spotify 应用播放</string>
     <string name="settings_intro_spotify_saved_title">资料库</string>
     <string name="settings_intro_spotify_saved_body">播放列表、专辑与艺术家</string>
-    <string name="settings_intro_spotify_hearts_title">已点赞的歌曲</string>
+    <string name="settings_intro_spotify_hearts_title">喜欢的歌曲</string>
     <string name="settings_intro_spotify_hearts_body">与 Yoin 中的收藏同步</string>
     <string name="settings_intro_spotify_connect_body">切换音箱与播放设备</string>
     <string name="settings_intro_spotify_extras_title">歌词、评分与笔记</string>
@@ -186,9 +184,9 @@
     <string name="settings_setup_http_blocked">需要使用 https</string>
     <string name="settings_setup_check_address">地址无效</string>
     <string name="settings_setup_unreachable">无法连接服务器</string>
-    <string name="settings_setup_spotify_need_client">请先在下方添加你的 Client ID。</string>
-    <string name="settings_setup_spotify_need_client_error">请先添加你的 Spotify Client ID</string>
-    <string name="settings_setup_spotify_reconnect_body">重新登录以继续使用此账号。</string>
+    <string name="settings_setup_spotify_need_client">请先在下方填写应用编号（Client ID）。</string>
+    <string name="settings_setup_spotify_need_client_error">请先填写 Spotify 应用编号（Client ID）</string>
+    <string name="settings_setup_spotify_reconnect_body">重新登录后即可继续使用这个账号。</string>
     <string name="settings_setup_spotify_connected">已连接。重新登录可切换 Spotify 账号。</string>
     <string name="settings_setup_spotify_sign_in_again">重新登录</string>
     <string name="settings_setup_spotify_continue">通过 Spotify 继续</string>
@@ -199,14 +197,14 @@
     <string name="settings_setup_client_not_set">未设置</string>
     <string name="settings_setup_client_fallback">使用内置默认值</string>
     <string name="settings_setup_client_set">已设置</string>
-    <string name="settings_setup_client_help">在 developer.spotify.com 创建应用，并登记以下重定向 URI：</string>
+    <string name="settings_setup_client_help">在 developer.spotify.com 创建应用，并将下方授权回跳地址（Redirect URI）原样填入：</string>
     <string name="settings_setup_client_placeholder">32 位字符 ID</string>
     <string name="settings_setup_client_save">保存</string>
 
     <string name="settings_apple_endpoint_label">开发者令牌服务</string>
     <string name="settings_apple_working">正在处理…</string>
     <string name="settings_apple_reconnect">重新连接 Apple Music</string>
-    <string name="settings_apple_names_title">歌曲与艺人名</string>
+    <string name="settings_apple_names_title">歌曲与艺术家名</string>
     <string name="settings_apple_names_off">按 Apple Music 显示</string>
     <string name="settings_apple_names_off_summary">用你所在地区商店的名字</string>
     <string name="settings_apple_names_original">按歌曲原地区</string>
@@ -229,10 +227,10 @@
     <string name="settings_sync_title">云同步</string>
     <string name="settings_sync_title_bar">云同步</string>
     <string name="settings_sync_lead">在多台设备间同步笔记、评分与歌词翻译</string>
-    <string name="settings_sync_reset_on_device">已在 %1$s 上关闭云同步并删除 Drive 数据。再次开启将从此设备重新开始。</string>
-    <string name="settings_sync_reset_other_device">已在另一台设备上关闭云同步并删除 Drive 数据。再次开启将从此设备重新开始。</string>
+    <string name="settings_sync_reset_on_device">已在 %1$s 上关闭云同步并清除云端数据。重新开启后，会从当前设备重新开始同步。</string>
+    <string name="settings_sync_reset_other_device">已在另一台设备上关闭云同步并清除云端数据。重新开启后，会从当前设备重新开始同步。</string>
     <string name="settings_sync_section_what_you_get">同步内容</string>
-    <string name="settings_sync_benefit_notes">笔记、评分与乐评</string>
+    <string name="settings_sync_benefit_notes">笔记、评分与评论</string>
     <string name="settings_sync_benefit_translations">歌词翻译</string>
     <string name="settings_sync_benefit_settings">首页布局与偏好</string>
     <string name="settings_sync_benefit_offline">离线可用，联网后自动同步</string>
@@ -308,7 +306,7 @@
     <string name="settings_sync_delete_confirm">删除</string>
     <string name="settings_sync_delete_cancel">取消</string>
     <string name="settings_sync_fresh_title">以此账号重新开始？</string>
-    <string name="settings_sync_fresh_body">“%1$s”现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的 Drive 和其他设备仍保留旧数据。</string>
+    <string name="settings_sync_fresh_body">「%1$s」现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的 Drive 和其他设备仍保留旧数据。</string>
     <string name="settings_sync_fresh_confirm">重新开始</string>
     <string name="settings_sync_fresh_cancel">取消</string>
     <string name="settings_sync_remove_device_title">移除 %1$s？</string>
@@ -410,7 +408,8 @@
     <string name="labs_greetings_detail">根据最近状态生成问候语</string>
     <string name="labs_about_followups_title">推荐追问</string>
     <string name="labs_about_followups_detail">在「关于」里根据正文给出追问</string>
-    <string name="labs_blend_summary">将 Apple Music 与自建服务器（Navidrome / Subsonic）的歌曲和歌单混排，在资料库中开启独立的 Blend 标签页。</string>
+    <string name="labs_blend_title">Yoin 拼配</string>
+    <string name="labs_blend_summary">将 Apple Music 与自建服务器（Navidrome / Subsonic）的歌曲和歌单混排，在资料库中开启独立的拼配标签页。</string>
     <string name="labs_blend_note">受客户端播放限制影响，暂不支持 Spotify。</string>
     <string name="nano_diag_title">Gemini Nano 诊断</string>
     <string name="nano_diag_entry_detail">查看本机模型状态与运行测试</string>
@@ -424,8 +423,8 @@
     <string name="nano_diag_test_running">正在询问模型…</string>
     <string name="nano_diag_test_reply">回答「%1$s」，用时 %2$d 毫秒</string>
     <string name="nano_diag_test_failed">%1$d 毫秒后失败</string>
-    <string name="nano_diag_update_aicore">更新 AICore</string>
-    <string name="nano_diag_update_aicore_detail">在 Google Play 打开 AICore。AICore 版本过旧时可能找不到模型。</string>
+    <string name="nano_diag_update_aicore">更新系统 AI 服务（AICore）</string>
+    <string name="nano_diag_update_aicore_detail">前往 Google Play 更新系统 AI 服务（AICore），版本过旧可能导致找不到本机模型。</string>
     <string name="nano_diag_copy">复制诊断信息</string>
     <string name="nano_diag_copy_detail">用于反馈或发到 Discord</string>
     <string name="nano_diag_copied">已复制</string>
@@ -433,7 +432,7 @@
     <string name="nano_diag_android">Android %1$s</string>
     <string name="nano_diag_app">Yoin %1$s</string>
     <string name="nano_diag_not_installed">未安装</string>
-    <string name="nano_diag_unavailable_help">没有可用的模型版本。Gemini Nano 需要支持的手机（Pixel 9 及以后、Galaxy S26、Z Fold8 / Flip8 等），并且 Bootloader 未解锁。如果手机是支持的，请在 Google Play 更新 AICore 和 Private Compute Services，刚设置好或刚更新系统时稍等一会儿，再重新检查。</string>
+    <string name="nano_diag_unavailable_help">当前设备暂未检测到可用模型。Gemini Nano 仅支持指定机型（如 Pixel 9 及更新机型、Galaxy S26、Z Fold8 / Flip8 等），且系统引导锁（Bootloader）需保持未解锁状态。若机型符合要求，请前往 Google Play 更新系统 AI 服务（AICore）与隐私计算服务（Private Compute Services），刚初始化或升级系统后稍等片刻再重新检查。</string>
     <string name="labs_lyrics_no_nano">你在歌词页分享或保存的句子，仍会出现在首页。</string>
     <!-- BEGIN cloud sync redo + 转移 Memories (task 40, copy by Rebecca) -->
     <string name="settings_sync_crumb">设置 › 同步与存储</string>
@@ -460,7 +459,7 @@
     <string name="settings_sync_import_summary">从其他云服务迁移，或在无 Google 服务的设备上还原</string>
     <string name="settings_sync_section_backup_file">备份文件</string>
     <string name="settings_xfer_title">转移 Memories</string>
-    <string name="settings_xfer_summary">将笔记、评分与乐评复制到另一个账号，原数据保留</string>
+    <string name="settings_xfer_summary">将笔记、评分与评论复制到另一个账号，原数据保留</string>
     <string name="settings_sync_cloud_only">仅在云端</string>
     <string name="settings_sync_from_device">来自 %1$s</string>
     <string name="settings_sync_no_data">暂无数据</string>
@@ -492,7 +491,7 @@
     <string name="settings_sync_changed_keep_summary">仍同步到原账号的云端数据</string>
     <string name="settings_sync_changed_fresh_summary">清除此设备上的旧数据并作为新账号同步，云端数据保留</string>
     <string name="settings_sync_changed_transfer">转移原账号的 Memories</string>
-    <string name="settings_sync_changed_transfer_summary">作为新账号同步，并将原账号的笔记、评分与乐评复制到当前账号</string>
+    <string name="settings_sync_changed_transfer_summary">作为新账号同步，并将原账号的笔记、评分与评论复制到当前账号</string>
     <string name="settings_sync_new_badge">新</string>
     <string name="settings_sync_changed_later">稍后处理</string>
     <string name="settings_sync_changed_transfer_failed">暂时无法切换为新账号，请稍后再试。</string>
@@ -507,9 +506,9 @@
     <string name="settings_sync_device_removed">已移除 %1$s 的副本</string>
     <string name="settings_sync_cd_expand_device">查看 %1$s 的文件</string>
     <string name="settings_sync_browser_readonly">%1$s 云端副本（只读）</string>
-    <string name="settings_sync_browser_search">搜索笔记、乐评或歌名</string>
+    <string name="settings_sync_browser_search">搜索笔记、评论或歌名</string>
     <string name="settings_sync_tab_notes">笔记</string>
-    <string name="settings_sync_tab_albums">专辑评分与乐评</string>
+    <string name="settings_sync_tab_albums">专辑评分与评论</string>
     <string name="settings_sync_tab_songs">单曲评分</string>
     <string name="settings_sync_tab_titles">Memories 标题</string>
     <string name="settings_sync_rating_only">仅评分</string>
@@ -564,14 +563,14 @@
     <string name="settings_sync_export_lossless">可无损还原</string>
     <string name="settings_sync_export_lossless_summary">通过「从备份文件导入」合并，不会产生重复</string>
     <string name="settings_sync_export_offline">脱机可读</string>
-    <string name="settings_sync_export_offline_summary">每张专辑对应一份 Markdown，含评分、乐评与笔记</string>
+    <string name="settings_sync_export_offline_summary">每张专辑对应一份 Markdown，含评分、评论与笔记</string>
     <string name="settings_sync_export_private">不含隐私凭据</string>
     <string name="settings_sync_export_private_summary">密码、登录凭据、API 密钥、播放记录与音频缓存均不导出</string>
     <string name="settings_sync_export_read_failures">部分数据无法从此设备读取，已改用上次同步的副本：%1$s</string>
     <string name="settings_sync_export_failed">无法生成备份</string>
     <string name="settings_sync_export_failed_summary">没有保存完整的文件。请检查保存位置后重试。</string>
     <string name="settings_sync_done">完成</string>
-    <string name="settings_sync_busy">正在进行，请稍候</string>
+    <string name="settings_sync_busy">正在处理，请稍候</string>
     <string name="settings_sync_import_reading">正在校验备份</string>
     <string name="settings_sync_import_review">核对导入内容</string>
     <string name="settings_sync_import_info">备份信息</string>
@@ -594,7 +593,7 @@
     <string name="settings_sync_import_rule_add_summary">备份中缺失的笔记不会被删除</string>
     <string name="settings_sync_import_rule_rating">评分取较新值</string>
     <string name="settings_sync_import_rule_rating_summary">取消评分也会按修改时间覆盖</string>
-    <string name="settings_sync_import_rule_review">乐评双向保留</string>
+    <string name="settings_sync_import_rule_review">评论双向保留</string>
     <string name="settings_sync_import_rule_review_summary">两边内容不同时合并保留，并标注设备与日期</string>
     <string name="settings_sync_import_confirm">合并导入</string>
     <string name="settings_sync_import_running">正在导入</string>
@@ -614,7 +613,7 @@
     <string name="settings_sync_read_failed">无法读取此备份文件。</string>
     <string name="settings_sync_kind_notes">笔记</string>
     <string name="settings_sync_kind_ratings">评分</string>
-    <string name="settings_sync_kind_reviews">乐评</string>
+    <string name="settings_sync_kind_reviews">评论</string>
     <string name="settings_sync_kind_titles">Memories 标题</string>
     <string name="settings_sync_kind_other">其他数据</string>
     <string name="settings_xfer_step">第 %1$d 步，共 %2$d 步：%3$s</string>
@@ -641,11 +640,11 @@
     <string name="settings_xfer_skip_title">已跳过 %1$s 条已转移内容</string>
     <string name="settings_xfer_skip_some">仅复制新增或此前未匹配的内容。</string>
     <string name="settings_xfer_skip_all">没有新增内容需要复制。</string>
-    <string name="settings_xfer_what">将复制的内容</string>
+    <string name="settings_xfer_what">待复制的内容</string>
     <string name="settings_xfer_total">共 %1$s 条</string>
     <string name="settings_xfer_row_notes">笔记</string>
     <string name="settings_xfer_row_song_ratings">单曲评分</string>
-    <string name="settings_xfer_row_albums">专辑评分与乐评</string>
+    <string name="settings_xfer_row_albums">专辑评分与评论</string>
     <string name="settings_xfer_row_custom_titles">自定义 Memories 标题</string>
     <string name="settings_xfer_row_ai_titles">AI Memories 标题与文案</string>
     <string name="settings_xfer_row_links">曲目与专辑归属</string>
@@ -654,16 +653,16 @@
     <string name="settings_xfer_method_direct">直接复制</string>
     <string name="settings_xfer_method_direct_summary">%1$s 的曲目 ID 跨账号通用，无需匹配。</string>
     <string name="settings_xfer_method_partial">大部分直接复制，其余需匹配</string>
-    <string name="settings_xfer_method_partial_summary">目录曲目直接复制；仅限原资料库的私有曲目将按歌名与艺人重新匹配。</string>
+    <string name="settings_xfer_method_partial_summary">目录曲目直接复制；仅限原资料库的私有曲目将按歌名与艺术家重新匹配。</string>
     <string name="settings_xfer_direct_songs">首直接复制</string>
     <string name="settings_xfer_match_songs">首需匹配</string>
     <string name="settings_xfer_method_match">先匹配曲目</string>
-    <string name="settings_xfer_method_match_summary">优先按 ISRC 匹配，其次按歌名、艺人与时长；待确认项由你核对，未匹配项保留在 %1$s。</string>
+    <string name="settings_xfer_method_match_summary">优先按国际曲目编码（ISRC）精确匹配，其次按歌名、艺术家与时长匹配；不确定的曲目会由你确认，未匹配的仍保留在 %1$s。</string>
     <string name="settings_xfer_duplicates">重复处理</string>
     <string name="settings_xfer_dup_notes">笔记双向保留</string>
     <string name="settings_xfer_dup_notes_summary">同一首歌的笔记按时间合并展示</string>
     <string name="settings_xfer_dup_ratings">评分取较新值</string>
-    <string name="settings_xfer_dup_reviews">乐评合并保留</string>
+    <string name="settings_xfer_dup_reviews">评论合并保留</string>
     <string name="settings_xfer_dup_reviews_summary">以「— 来自 %1$s」分隔</string>
     <string name="settings_xfer_copy_only">仅复制不移动，%1$s 的原有数据保持不变。</string>
     <string name="settings_xfer_start_copy">开始复制</string>
@@ -676,7 +675,7 @@
     <string name="settings_xfer_review_partial_lead">%1$d 首目录曲目将直接复制，以下 %2$d 首私有曲目请核对匹配结果。</string>
     <string name="settings_xfer_stays">保留原账号</string>
     <string name="settings_xfer_choose_match">选择匹配项</string>
-    <string name="settings_xfer_albums_note">专辑评分与乐评：共 %1$d 张，已匹配 %2$d 张，其余 %3$d 张保留在 %4$s。</string>
+    <string name="settings_xfer_albums_note">专辑评分与评论：共 %1$d 张，已匹配 %2$d 张，其余 %3$d 张保留在 %4$s。</string>
     <string name="settings_xfer_left_note">未找到或未勾选的条目将保留在 %1$s，日后可随时重试。</string>
     <string name="settings_xfer_cd_copy">复制此曲目的数据</string>
     <string name="settings_xfer_copying">正在复制到 %1$s</string>
@@ -718,7 +717,7 @@
         <item quantity="other">条笔记</item>
     </plurals>
     <plurals name="settings_sync_unit_albums">
-        <item quantity="other">条专辑评分与乐评</item>
+        <item quantity="other">条专辑评分与评论</item>
     </plurals>
     <plurals name="settings_sync_unit_song_ratings">
         <item quantity="other">条单曲评分</item>
@@ -757,7 +756,7 @@
         <item quantity="other">%d 条笔记</item>
     </plurals>
     <plurals name="settings_sync_count_albums">
-        <item quantity="other">%d 条专辑评分与乐评</item>
+        <item quantity="other">%d 条专辑评分与评论</item>
     </plurals>
     <plurals name="settings_sync_count_song_ratings">
         <item quantity="other">%d 条单曲评分</item>

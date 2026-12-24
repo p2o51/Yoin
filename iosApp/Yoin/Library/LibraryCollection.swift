@@ -300,6 +300,23 @@ enum LibraryCollection {
         return out
     }
 
+    /// Under Reduce Motion the grid's cells don't travel: once they change places it is another grid, cross-faded
+    /// with the last. Cells that only follow on below (Songs' next page) keep it.
+    final class Turns {
+        private(set) var turn = 0
+        private var signature: Int?
+        private var keys: [String] = []
+
+        func turn(for laid: Groups) -> Int {
+            guard laid.signature != signature else { return turn }
+            let next = laid.groups.flatMap { g in [g.id] + g.cells.map(\.key) }
+            if signature != nil, keys.isEmpty || !next.starts(with: keys) { turn += 1 }
+            signature = laid.signature
+            keys = next
+            return turn
+        }
+    }
+
     /// List rows: one column on a phone; past it, as many rows at least [listMinWidth] wide as fit side by
     /// side (Android libraryListCells).
     static func listColumns(width: CGFloat, compact: Bool) -> Int {
@@ -550,6 +567,7 @@ struct LibraryCover: View {
     /// cornerRadius + shadowPath instead of rasterizing custom `LibraryCoverShape` paths per cell.
     var settledSide: CGFloat? = nil
     var maxPixel: Int = CoverArtwork.gridMaxPixel
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if entity == .artist {
@@ -585,9 +603,10 @@ struct LibraryCover: View {
                     shape.fill(Yoin.surface).shadow(color: palette.a.opacity(0.22), radius: 8, y: 6)
                 }
         } else {
+            let shadow = LetterCover.shadow(palette, dark: colorScheme == .dark)
             art
                 .background {
-                    shape.fill(Yoin.surface).shadow(color: palette.a.opacity(0.22), radius: 8, y: 6)
+                    shape.fill(Yoin.surface).shadow(color: shadow.opacity(0.22), radius: 8, y: 6)
                 }
         }
     }

@@ -71,6 +71,12 @@ final class HomePlaySong extends HomeTarget {
   final Track track;
 }
 
+/// The song [target] plays, null for everything else.
+MediaId? homeTargetSongId(HomeTarget target) => switch (target) {
+  HomePlaySong(:final track) => track.id,
+  _ => null,
+};
+
 /// Opens the Memories deck stopped on this memory (Android MemoryFocus).
 final class HomeOpenMemory extends HomeTarget {
   const HomeOpenMemory(this.sessionId);
@@ -138,6 +144,9 @@ final class HomeWidgetCard {
   final HomeTarget target;
   final JbiSignal? signal;
 
+  /// The song a tap plays; null when the card opens something.
+  MediaId? get songId => homeTargetSongId(target);
+
   /// The wide signal card (two cells on the packed shelf).
   bool get expanded => signal != null;
 
@@ -182,6 +191,9 @@ final class HomeActivityEntry {
   final int timestampMs;
   final CoverRef? cover;
   final HomeTarget target;
+
+  /// The song a tap plays; null when the entry opens something.
+  MediaId? get songId => homeTargetSongId(target);
 
   HomeCardKind get kind => switch (entityType) {
         ActivityEntityType.album => HomeCardKind.album,
@@ -236,8 +248,13 @@ final class HomeContent extends HomeUiState {
   /// Bento entries (songs dropped), recomputed only when [activities] changes.
   late final List<HomeActivityEntry> activityEntries = buildActivityEntries(activities, provider: provider);
 
-  /// Recently Played minus albums already shown by Activities.
-  late final List<Album> recentlyPlayed = notShownIn(recentlyPlayedAll, activityAlbumIds(activityEntries));
+  /// Recently Played minus the albums Activities shows as cards, counted to the entries this width's bento
+  /// reads ([activityBentoEntries]): a phone's shows 8 at most, and dropping all 20 of the widest emptied the shelf.
+  List<Album> recentlyPlayedBeside(int bentoEntries) => _recentlyPlayed[bentoEntries] ??= notShownIn(
+    recentlyPlayedAll,
+    activityAlbumIds(activityEntries, limit: bentoEntries),
+  );
+  late final Map<int, List<Album>> _recentlyPlayed = {};
 
   /// Something for the staged reveal to show (homeFeedHasSomethingToReveal).
   bool get hasSomethingToReveal =>
@@ -245,7 +262,7 @@ final class HomeContent extends HomeUiState {
       grid.isNotEmpty ||
       recentlyAddedTracks.isNotEmpty ||
       recentlyAddedAlbums.isNotEmpty ||
-      recentlyPlayed.isNotEmpty ||
+      recentlyPlayedAll.isNotEmpty ||
       playlists.isNotEmpty;
 
   HomeContent copyWith({

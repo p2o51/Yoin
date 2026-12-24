@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/data/profile/profile.dart';
 import 'package:yoin/data/source/music_source.dart';
+import 'package:yoin/data/subsonic/subsonic_mappers.dart';
 import 'package:yoin/data/subsonic/subsonic_music_source.dart';
 
 import 'subsonic_fixtures.dart' as fx;
@@ -120,6 +121,29 @@ void main() {
       final server = _Server({'search3': fx.search3});
       await server.source().library.search('AC/DC & friends?');
       expect(server.requests.single.queryParameters['query'], 'AC/DC & friends?');
+    });
+
+    test('should_askForOneTypeFromTheOffset_when_searchGoesOn', () async {
+      final server = _Server({'search3': fx.search3});
+      final page = await (server.source().library as MusicSearchPages).searchMore(
+        'rain',
+        SearchMoreType.albums,
+        offset: 20,
+      );
+      final q = server.requests.single.queryParameters;
+      expect((q['albumOffset'], q['albumCount'], q['songCount'], q['artistCount']), ('20', '50', '0', '0'));
+      expect(page.results.albums, isNotEmpty);
+      expect(page.results.tracks, isEmpty, reason: 'only what was asked for');
+      expect(page.next, isNull, reason: 'a short page is the last');
+    });
+
+    test('should_sayWhereATypeGoesOn_when_itsFirstPageIsFull', () async {
+      final server = _Server({'search3': fx.search3});
+      final library = server.source().library;
+      final all = await library.search('rain');
+      expect((all.next.songs, all.next.albums, all.next.artists), (null, null, null), reason: 'short pages');
+      final full = await library.search('rain', trackCount: 1, albumCount: 1, artistCount: 1);
+      expect((full.next.songs, full.next.albums, full.next.playlists), (1, 1, null));
     });
 
     test('should_signCoverUrlWithSize_when_sourceRelativeRefIsResolved', () {
@@ -289,6 +313,15 @@ void main() {
       expect(artist.coverArt, const CoverSourceRelative('ar-1'));
       expect(artist.albums.map((a) => a.name), ['The Wall', 'Wish You Were Here']);
       expect(artist.albums.first.year, 1979);
+    });
+
+    test('should_dropTheStockArtwork_when_aPlaylistIsEmpty', () {
+      // Navidrome answers an empty playlist's getCoverArt with a placeholder picture (Android toPlaylist).
+      Playlist read(Map<String, Object?> more) => playlistFromJson({'id': 'p1', 'name': 'Road', ...more})!;
+      expect(read({'songCount': 0}).coverArt, isNull);
+      expect(read({'songCount': 2}).coverArt, const CoverSourceRelative('p1'));
+      expect(read({'songCount': 2, 'coverArt': 'pl-p1'}).coverArt, const CoverSourceRelative('pl-p1'));
+      expect(read({}).coverArt, const CoverSourceRelative('p1'), reason: 'no count: not known to be empty');
     });
 
     test('should_decideCanWriteByOwnerAndReadonly_when_getPlaylists', () async {

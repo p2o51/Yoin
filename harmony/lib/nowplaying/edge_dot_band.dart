@@ -174,23 +174,24 @@ void paintEdgeBand(
   final washAlpha = (dark ? 0.22 : 0.3) * focus * fade;
   final washDepth = bandWidth * 1.1;
   Color washColor(int i) => Color(palette[i % palette.length]).withValues(alpha: washAlpha);
-  const clear = Color(0x00000000);
+  // Clear in the wash's own colour: a gradient to transparent black turns grey half way (Compose blends premultiplied).
+  Color clear(int i) => washColor(i).withValues(alpha: 0);
   canvas
     ..drawRect(
       Rect.fromLTWH(0, 0, w, washDepth),
-      Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, washDepth), [washColor(1), clear]),
+      Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, washDepth), [washColor(1), clear(1)]),
     )
     ..drawRect(
       Rect.fromLTWH(0, h - washDepth, w, washDepth),
-      Paint()..shader = ui.Gradient.linear(Offset(0, h - washDepth), Offset(0, h), [clear, washColor(0)]),
+      Paint()..shader = ui.Gradient.linear(Offset(0, h - washDepth), Offset(0, h), [clear(0), washColor(0)]),
     )
     ..drawRect(
       Rect.fromLTWH(0, 0, washDepth, h),
-      Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(washDepth, 0), [washColor(2), clear]),
+      Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(washDepth, 0), [washColor(2), clear(2)]),
     )
     ..drawRect(
       Rect.fromLTWH(w - washDepth, 0, washDepth, h),
-      Paint()..shader = ui.Gradient.linear(Offset(w - washDepth, 0), Offset(w, 0), [clear, washColor(3)]),
+      Paint()..shader = ui.Gradient.linear(Offset(w - washDepth, 0), Offset(w, 0), [clear(3), washColor(3)]),
     );
 
   // A new lyric line: one soft swell out from the lyrics.

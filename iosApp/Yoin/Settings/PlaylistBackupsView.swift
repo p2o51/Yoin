@@ -235,8 +235,9 @@ struct PlaylistBackupView: View {
         let state = !b.following ? String(localized: "Original playlist gone")
             : b.sourceProfileId == nil ? String(localized: "Followed on another device") : String(localized: "Following changes")
         var tiles: [(String, Int64)] = []
-        if let created = BackupTexts.serviceDate(b.playlistCreatedAt) { tiles.append(("Playlist created", created)) }
-        tiles += [("Backed up since", b.firstBackedUpAt), ("Last backup", b.lastBackedUpAt), ("Last change", b.lastChangedAt)]
+        if let created = BackupTexts.serviceDate(b.playlistCreatedAt) { tiles.append((String(localized: "Playlist created"), created)) }
+        tiles += [(String(localized: "Backed up since"), b.firstBackedUpAt), (String(localized: "Last backup"), b.lastBackedUpAt),
+                  (String(localized: "Last change"), b.lastChangedAt)]
         return VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 14) {
                 ZStack {
@@ -467,7 +468,7 @@ struct PlaylistBackupView: View {
 
     private func songs(_ b: PlaylistBackupRecord) -> some View {
         LazyVStack(alignment: .leading, spacing: 0) {
-            BackupChrome.label("Songs", trailing: "\(b.trackCount)", app).padding(.bottom, 4)
+            BackupChrome.label(String(localized: "Songs"), trailing: "\(b.trackCount)", app).padding(.bottom, 4)
             ForEach(Array(b.content.tracks.enumerated()), id: \.offset) { i, t in
                 BackupTrackRow(index: i, track: t, app: app)
             }
@@ -618,14 +619,16 @@ enum BackupTexts {
         return f.string(from: then)
     }
 
-    nonisolated static func songs(_ n: Int) -> String { "\(n) \(n == 1 ? "song" : "songs")" }
+    nonisolated static func songs(_ n: Int) -> String {
+        n == 1 ? String(localized: "1 song") : String(localized: "\(n) songs")
+    }
 
     nonisolated static func reason(_ r: UnexportedReason) -> String {
         switch r {
-        case .localfile: "Local file"
-        case .episode: "Podcast episode"
-        case .video: "Music video"
-        default: "Unavailable"
+        case .localfile: String(localized: "Local file")
+        case .episode: String(localized: "Podcast episode")
+        case .video: String(localized: "Music video")
+        default: String(localized: "Unavailable")
         }
     }
 

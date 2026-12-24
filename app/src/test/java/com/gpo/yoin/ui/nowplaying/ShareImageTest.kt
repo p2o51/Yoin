@@ -8,6 +8,8 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -23,6 +25,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -113,6 +116,44 @@ class ShareImageTest {
         assertTrue("a Card's code is 22dp tall", ((codeBox.bottom - codeBox.top) - FootCodeHeight).value in -0.5f..0.5f)
         val date = rule.onNode(hasText(written, substring = true)).getUnclippedBoundsInRoot()
         assertTrue("a Card's date $date clear of its code $codeBox", date.left >= codeBox.right)
+    }
+
+    @Test
+    fun should_keepTheSignOnOneLineClearOfTheCode_when_theDateIsLongAndTheSystemFontLarge() =
+        assertCodedFeet(written = "Written", ai = "By Gemini")
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w400dp-h800dp")
+    fun should_keepTheSignOnOneLineClearOfTheCode_inChinese() =
+        assertCodedFeet(written = "写于", ai = "Gemini")
+
+    /** The code is wider since the mark grew (2026-12-22): every signed layout's foot still has room, Card and Story (a clipping has no sign). */
+    private fun assertCodedFeet(written: String, ai: String) {
+        RuntimeEnvironment.setFontScale(2f)
+        val signs = listOf(
+            written to listOf(ShareLayout.NoteBig, ShareLayout.NoteTimeline),
+            ai to listOf(ShareLayout.AboutReceipt, ShareLayout.AboutQuote, ShareLayout.AboutLiner),
+        )
+        for (createdAt in LongDates) {
+            val content = PreviewShareContent.copy(note = PreviewShareContent.note!!.copy(createdAt = createdAt))
+            for ((text, layouts) in signs) {
+                for (layout in layouts) {
+                    for (format in LyricsShareFormat.entries) {
+                        val what = "$layout $format $createdAt"
+                        draw(content, layout, format, tideCode = SomeCode)
+                        val image = rule.onNodeWithTag(ShareImageTag).getBoundsInRoot()
+                        val code = rule.onNodeWithTag(ShareTideCodeTag, useUnmergedTree = true).getBoundsInRoot()
+                        val slot = hasAnyAncestor(hasTestTag(ShareSignTag))
+                        val sign = rule.onNode(hasText(text, substring = true) and slot, useUnmergedTree = true).getUnclippedBoundsInRoot()
+                        val clear = sign.left >= code.right + 8.dp || sign.bottom <= code.top || sign.top >= code.bottom
+                        assertTrue("$what: sign $sign clear of the code $code", clear)
+                        assertTrue("$what: sign $sign inside $image", sign.left >= image.left && sign.right <= image.right)
+                        // One line of labelMedium (16dp), zoomed at most 1.4×; two would be 32dp or more.
+                        assertTrue("$what: sign $sign on one line", (sign.bottom - sign.top) < 26.dp)
+                    }
+                }
+            }
+        }
     }
 
     private fun assertStoryFoot(what: String, written: String, from: String, storyBrand: StoryBrand, tideCode: Long?) {

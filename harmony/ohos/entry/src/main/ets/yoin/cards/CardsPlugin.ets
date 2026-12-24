@@ -281,7 +281,8 @@ export default class YoinCardsPlugin implements FlutterPlugin, MethodCallHandler
         album: `${m.get('album') ?? ''}`,
         artist: `${m.get('artist') ?? ''}`,
         score: `${m.get('score') ?? ''}`,
-        lastHeard: `${m.get('lastHeard') ?? ''}`,
+        // As text: a 64-bit number has no one type across the channel.
+        lastPlayedAt: Number.parseInt(`${m.get('lastPlayedAt') ?? '0'}`) || 0,
         title: `${m.get('title') ?? ''}`,
         excerpt: `${m.get('excerpt') ?? ''}`,
         excerptSingle: `${m.get('excerptSingle') ?? ''}`,
@@ -326,6 +327,8 @@ export default class YoinCardsPlugin implements FlutterPlugin, MethodCallHandler
         title: `${m.get('title') ?? ''}`,
         subtitle: `${m.get('subtitle') ?? ''}`,
         cover: YoinCardsPlugin.bytes(m.get('cover')),
+        letter: `${m.get('letter') ?? ''}`,
+        tone: typeof m.get('tone') === 'number' ? m.get('tone') as number : -1,
       });
     });
     let hero: PlayPublishHero | null = null;

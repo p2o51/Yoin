@@ -88,6 +88,7 @@ import androidx.graphics.shapes.Morph
 import coil3.compose.AsyncImage
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.shared.playlist.PlaylistPickerOrder
 import com.gpo.yoin.shared.playlist.PlaylistPickerSort
 import com.gpo.yoin.shared.playlist.PlaylistPicks
 import com.gpo.yoin.symbols.YoinSymbols
@@ -111,6 +112,7 @@ import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
+import com.gpo.yoin.ui.tips.demoTarget
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -231,7 +233,7 @@ internal fun PlaylistPickerContent(state: PlaylistPickerUiState, actions: Playli
 private fun LazyListScope.pickerItems(state: PlaylistPickerUiState, actions: PlaylistPickerActions) {
     val query = state.query.trim()
     val sections = state.sections
-    val creates = state.picks.creates.filter { query.isEmpty() || it.contains(query, ignoreCase = true) }
+    val creates = state.picks.creates.filter { PlaylistPickerOrder.matches(it, query) }
     creates.forEach { name ->
         item(key = "new:$name") {
             CreatedRow(name, onClick = { actions.onUnstageNew(name) }, modifier = Modifier.animateItem())
@@ -477,7 +479,7 @@ private fun PlaylistRow(row: PlaylistPickerRow, picks: PlaylistPicks, onToggle: 
         on = picks.isOn(row.key),
         pending = picks.isPending(row.key),
         onToggle = onToggle,
-        modifier = modifier,
+        modifier = modifier.demoTarget("playlist:${row.key}"),
     ) { PlaylistCover(row.coverUrl, row.name) }
 }
 

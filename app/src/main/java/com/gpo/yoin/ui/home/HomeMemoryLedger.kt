@@ -53,7 +53,6 @@ import java.util.Locale
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.ui.home.edit.homeEditInteractive
 import com.gpo.yoin.ui.home.edit.homeEditCard
-import com.gpo.yoin.ui.memories.ledger.MemoryGridPlacement
 import com.gpo.yoin.ui.memories.ledger.MemoryGridView
 import com.gpo.yoin.ui.memories.ledger.MemoryLedgerState
 import com.gpo.yoin.ui.theme.GoogleSansFlex
@@ -141,7 +140,6 @@ private fun MemoryCardWall(state: MemoryLedgerState, extractBackdropColors: Bool
         MemoryGridView(
             grid = wall,
             coverUrls = state.coverUrls,
-            placement = MemoryGridPlacement.Home,
             extractColors = extractBackdropColors,
             columns = columns,
         )
@@ -336,7 +334,6 @@ private fun MemoryLedgerUnits(
                     MemoryGridView(
                         grid = wall,
                         coverUrls = state.coverUrls,
-                        placement = MemoryGridPlacement.Home,
                         extractColors = extractBackdropColors,
                         columns = fit.columns,
                         modifier = Modifier.width(fit.widthDp.dp),
@@ -367,7 +364,7 @@ private fun MemoryLedgerUnits(
                             coverUrl = state.coverUrls[album.key],
                             extractBackdropColors = extractBackdropColors,
                             onClick = { onAlbumClick(album) },
-                            modifier = Modifier.homeEditCard(cell.index),
+                            modifier = Modifier.homeEditCard(cell.index, album.cardMenu(state.coverUrls[album.key])),
                         )
                     }
                 }

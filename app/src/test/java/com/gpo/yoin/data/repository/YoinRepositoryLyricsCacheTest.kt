@@ -20,11 +20,13 @@ import com.gpo.yoin.data.repository.YoinRepository.LyricsTranslationProviderSwit
 import com.gpo.yoin.data.repository.YoinRepository.LyricsTranslationResult
 import com.gpo.yoin.data.source.MusicMetadata
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.data.source.TrackNames
 import com.gpo.yoin.testutil.testYoinRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -53,11 +55,13 @@ class YoinRepositoryLyricsCacheTest {
 
     private val qq = StubProvider("qq")
     private val netease = StubProvider("netease")
+    private val registry = LyricsProviderRegistry(providers = listOf(qq, netease), clock = { now })
     private val serverMetadata = mockk<MusicMetadata>()
     private val geminiConfigDao = mockk<GeminiConfigDao>(relaxed = true)
 
     private val spotifyTrack = MediaId.spotify("track-1")
     private val subsonicTrack = MediaId.subsonic("song-1")
+    private val appleTrack = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "1440857781")
 
     @Before
     fun setUp() {
@@ -342,6 +346,301 @@ class YoinRepositoryLyricsCacheTest {
         assertEquals(1, qq.searches)
     }
 
+    // ── the way back to the original (YOI-159) ───────────────────────────────
+
+    @Test
+    fun should_restoreTheAutomaticMatch_when_anAppleMusicPickIsDropped() =
+        assertRestoresAutomaticMatch(MediaId.PROVIDER_APPLE_MUSIC, appleTrack)
+
+    @Test
+    fun should_restoreTheAutomaticMatch_when_aSpotifyPickIsDropped() =
+        assertRestoresAutomaticMatch(MediaId.PROVIDER_SPOTIFY, spotifyTrack)
+
+    /** Picked twice, then the app restarts: the original still comes back, and stays automatic. */
+    private fun assertRestoresAutomaticMatch(sourceId: String, track: MediaId) = runTest {
+        val firstRun = repository(sourceId)
+        val original = firstRun.getLoadedLyrics(track, "Track", "Artist")!!
+        assertFalse(original.userChosen)
+        firstRun.applyLyricsSearchResult(track, providerName = "netease", songId = "n1").getOrThrow()
+        firstRun.applyLyricsSearchResult(track, providerName = "qq", songId = "q1").getOrThrow()
+        firstRun.applyLyricsSearchResult(track, providerName = "netease", songId = "n1").getOrThrow()
+
+        val repository = repository(sourceId)
+        assertTrue(repository.getLoadedLyrics(track, "Track", "Artist")!!.userChosen)
+        val restored = repository.restoreOriginalLyrics(track, "Track", "Artist").getOrThrow()
+
+        assertEquals(original, restored)
+        assertFalse(LyricsCachePolicy.isUserChosen(stored(track)))
+        assertEquals(original, repository(sourceId).getLoadedLyrics(track, "Track", "Artist"))
+    }
+
+    @Test
+    fun should_restoreTheServersLyrics_when_aSubsonicPickIsDropped() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_SUBSONIC)
+        val original = repository.getLoadedLyrics(subsonicTrack, "Track", "Artist")!!
+        repository.applyLyricsSearchResult(subsonicTrack, providerName = "netease", songId = "n1").getOrThrow()
+
+        val restored = repository.restoreOriginalLyrics(subsonicTrack, "Track", "Artist").getOrThrow()
+
+        assertEquals(Lyrics.Unsynced("server placeholder"), restored.lyrics)
+        assertEquals(original, restored)
+        assertEquals(original, repository.getLoadedLyrics(subsonicTrack, "Track", "Artist"))
+        assertEquals(0, qq.searches)
+    }
+
+    @Test
+    fun should_restoreTheOriginal_when_theLyricsWereTyped() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_APPLE_MUSIC)
+        repository.applyLyrics(appleTrack, "[00:01.00]typed placeholder").getOrThrow()
+
+        repository.restoreOriginalLyrics(appleTrack, "Track", "Artist").getOrThrow()
+
+        assertEquals("qq", repository.getLoadedLyrics(appleTrack, "Track", "Artist")?.providerName)
+    }
+
+    @Test
+    fun should_restoreTheOriginal_when_thePickCameFromAnotherDevice() = runTest {
+        // What a sync seeds: only the row, never picked on this device.
+        database.lyricsCacheDao().upsert(
+            LyricsCache(appleTrack.provider, appleTrack.rawId, "netease", "user|n1", "[00:01.00]picked one", now),
+        )
+        val repository = repository(sourceId = MediaId.PROVIDER_APPLE_MUSIC)
+        assertTrue(repository.getLoadedLyrics(appleTrack, "Track", "Artist")!!.userChosen)
+
+        repository.restoreOriginalLyrics(appleTrack, "Track", "Artist").getOrThrow()
+
+        assertEquals("qq", repository.getLoadedLyrics(appleTrack, "Track", "Artist")?.providerName)
+    }
+
+    @Test
+    fun should_restoreTheOriginal_when_itIsOnlyFoundUnderTheNativeNames() = runTest {
+        // The search list looks under the shown names only, so this original is never in it.
+        qq.searchHit = null
+        qq.hitsByTitle["原名"] = SongMatch("q1", "原名", "歌手")
+        coEvery { serverMetadata.nativeNames(appleTrack) } returns listOf(TrackNames("原名", "歌手"))
+        val repository = repository(sourceId = MediaId.PROVIDER_APPLE_MUSIC)
+        val original = repository.getLoadedLyrics(appleTrack, "Track", "Artist")!!
+        repository.applyLyricsSearchResult(appleTrack, providerName = "netease", songId = "n1").getOrThrow()
+
+        val restored = repository.restoreOriginalLyrics(appleTrack, "Track", "Artist").getOrThrow()
+
+        assertEquals("q1", restored.providerSongId)
+        assertEquals(original, restored)
+    }
+
+    @Test
+    fun should_keepThePick_when_theOriginalIsNotFound() = runTest {
+        qq.searchHit = null
+        coEvery { serverMetadata.nativeNames(any()) } returns emptyList()
+        val repository = repository(sourceId = MediaId.PROVIDER_APPLE_MUSIC)
+        repository.applyLyricsSearchResult(appleTrack, providerName = "netease", songId = "n1").getOrThrow()
+
+        val restored = repository.restoreOriginalLyrics(appleTrack, "Track", "Artist")
+
+        assertTrue(restored.exceptionOrNull() is NoSuchElementException)
+        assertEquals("netease", repository.getLoadedLyrics(appleTrack, "Track", "Artist")?.providerName)
+    }
+
+    @Test
+    fun should_keepThePick_when_theServerFailsOrHasNoLyrics() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_SUBSONIC)
+        repository.applyLyrics(subsonicTrack, "[00:01.00]typed placeholder").getOrThrow()
+
+        coEvery { serverMetadata.getLyrics(any()) } throws IOException("offline")
+        assertTrue(repository.restoreOriginalLyrics(subsonicTrack, "Track", "Artist").isFailure)
+        coEvery { serverMetadata.getLyrics(any()) } returns null
+        assertTrue(repository.restoreOriginalLyrics(subsonicTrack, "Track", "Artist").isFailure)
+
+        assertEquals("manual", repository.getLoadedLyrics(subsonicTrack, "Track", "Artist")?.providerName)
+    }
+
+    @Test
+    fun should_dropTheSharedCopyOfThePick_when_theOriginalIsRestored() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_APPLE_MUSIC)
+        repository.applyLyricsSearchResult(appleTrack, providerName = "netease", songId = "n1").getOrThrow()
+        val loader = loader(repository)
+        val request = LyricsRequest(appleTrack, "Track", "Artist", null)
+        loader.load(request, askAi = true)
+        assertEquals("netease", loader.peek(appleTrack)?.providerName)
+
+        repository.restoreOriginalLyrics(appleTrack, "Track", "Artist").getOrThrow()
+
+        assertEquals("qq", loader.load(request, askAi = true).loaded?.providerName)
+    }
+
+    // ── Source order ─────────────────────────────────────────────────────────
+
+    @Test
+    fun should_lookUpAgainInTheNewOrder_when_automaticLyricsWereCachedBefore() = runTest {
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        assertEquals("qq", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+
+        reorder("netease", "qq")
+
+        assertEquals("what is shown meanwhile", "qq", repository.lyricsFromOlderOrder(spotifyTrack)?.providerName)
+        assertEquals("netease", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+        assertEquals("netease", stored(spotifyTrack).lyricsProvider)
+        // Once: the row is this order's now.
+        assertEquals(null, repository.lyricsFromOlderOrder(spotifyTrack))
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+        assertEquals(1, netease.searches)
+    }
+
+    @Test
+    fun should_keepTheCachedLyricsAndTryAgain_when_theNewLookupFindsNothing() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+        reorder("netease", "qq")
+        qq.searchHit = null
+        val before = stored(spotifyTrack)
+
+        assertEquals("qq", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+        assertEquals("the row is left as it was", before, stored(spotifyTrack))
+
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        assertEquals("netease", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+    }
+
+    @Test
+    fun should_notLookUpAgain_when_theLyricsAreFromTheSourceNowFirst() = runTest {
+        qq.searchHit = null
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+
+        reorder("netease", "qq")
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+
+        assertEquals(1, netease.searches)
+    }
+
+    @Test
+    fun should_keepPickedAndTypedLyrics_when_theOrderChanges() = runTest {
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        qq.payloads["q2"] = LyricPayload("[00:01.00]picked from qq")
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        val typedTrack = MediaId.spotify("track-2")
+        repository.applyLyricsSearchResult(spotifyTrack, providerName = "qq", songId = "q2").getOrThrow()
+        repository.applyLyrics(typedTrack, "[00:01.00]typed placeholder").getOrThrow()
+
+        reorder("netease", "qq")
+
+        assertEquals("q2", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerSongId)
+        assertEquals("manual", repository.getLoadedLyrics(typedTrack, "Track", "Artist")?.providerName)
+        assertEquals(null, repository.lyricsFromOlderOrder(spotifyTrack))
+        assertEquals(0, qq.searches + netease.searches)
+    }
+
+    @Test
+    fun should_keepServerLyricsFirst_when_theOrderChanges() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_SUBSONIC)
+        repository.getLoadedLyrics(subsonicTrack, "Track", "Artist")
+
+        reorder("netease", "qq")
+
+        assertEquals(Lyrics.Unsynced("server placeholder"), repository.getLoadedLyrics(subsonicTrack, "Track", "Artist")?.lyrics)
+        assertEquals(null, repository.lyricsFromOlderOrder(subsonicTrack))
+        assertEquals(0, qq.searches + netease.searches)
+    }
+
+    @Test
+    fun should_keepTheCachedLyrics_when_aBackgroundReaderTakesAnyOrder() = runTest {
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+        reorder("netease", "qq")
+
+        assertEquals("qq", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist", anyOrder = true)?.providerName)
+        assertEquals(0, netease.searches)
+    }
+
+    @Test
+    fun should_restoreTheOriginalInTheNewOrder_when_theOrderChangedAfterThePick() = runTest {
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        val repository = repository(sourceId = MediaId.PROVIDER_APPLE_MUSIC)
+        repository.applyLyrics(appleTrack, "[00:01.00]typed placeholder").getOrThrow()
+        reorder("netease", "qq")
+
+        val restored = repository.restoreOriginalLyrics(appleTrack, "Track", "Artist").getOrThrow()
+
+        assertEquals("netease", restored.providerName)
+        assertFalse(restored.userChosen)
+    }
+
+    @Test
+    fun should_countAsTheOlderOrders_when_theOrderChangesDuringTheLookup() = runTest {
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        qq.onSearch = {
+            qq.onSearch = {}
+            reorder("netease", "qq")
+        }
+        assertEquals("qq", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+
+        assertEquals("netease", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+    }
+
+    @Test
+    fun should_keepThePick_when_itIsMadeWhileAnAutomaticLookupRuns() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        qq.onSearch = { repository.applyLyrics(spotifyTrack, "[00:01.00]typed placeholder").getOrThrow() }
+
+        assertEquals("manual", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+        assertEquals("manual", stored(spotifyTrack).lyricsProvider)
+    }
+
+    @Test
+    fun should_offerASourceNowAhead_when_translatingLyricsOfAnOlderOrder() = runTest {
+        // Offline for the lookup in the new order, so QQ's old lyrics stay: NetEase never answered ahead of them.
+        netease.payloads["n1"] = LyricPayload("[00:01.00]One\n[00:02.00]Two", "[00:01.00]一\n[00:02.00]二")
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+        reorder("netease", "qq")
+        qq.searchHit = null
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+
+        assertEquals("netease", offeredFor(repository, "qq", "q1"))
+    }
+
+    @Test
+    fun should_notOfferASourceAhead_when_itWasTriedInThisOrder() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        reorder("netease", "qq")
+        assertEquals("qq", repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")?.providerName)
+        val searches = netease.searches
+
+        assertEquals(null, offeredFor(repository, "qq", "q1"))
+        assertEquals("NetEase already missed", searches, netease.searches)
+    }
+
+    @Test
+    fun should_offerASourceNowAhead_when_translatingAPickFromBeforeTheChange() = runTest {
+        netease.payloads["n1"] = LyricPayload("[00:01.00]One\n[00:02.00]Two", "[00:01.00]一\n[00:02.00]二")
+        netease.searchHit = SongMatch("n1", "Track", "Artist")
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        repository.applyLyricsSearchResult(spotifyTrack, providerName = "qq", songId = "q1").getOrThrow()
+        reorder("netease", "qq")
+        // Read days later: the row's time moves on, and must not pass for a pick made in this order.
+        now += 3L * DAY
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+
+        assertEquals("netease", offeredFor(repository, "qq", "q1"))
+    }
+
+    private suspend fun offeredFor(repository: YoinRepository, provider: String, songId: String): String? {
+        val result = repository.translateLyrics(
+            trackId = spotifyTrack,
+            title = "Track",
+            artist = "Artist",
+            lines = listOf("auto one", "auto two"),
+            currentLyricsProviderName = provider,
+            currentLyricsProviderSongId = songId,
+        )
+        return (result as? LyricsTranslationResult.ProviderSwitchAvailable)?.offer?.providerName
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private fun TestScope.repository(sourceId: String): YoinRepository {
@@ -356,9 +655,16 @@ class YoinRepositoryLyricsCacheTest {
             geminiConfigDao = geminiConfigDao,
             lyricsCacheDao = database.lyricsCacheDao(),
             lyricsTranslationCacheDao = database.lyricsTranslationCacheDao(),
-            lyricsProviderRegistry = LyricsProviderRegistry(providers = listOf(qq, netease)),
+            lyricsProviderRegistry = registry,
             clock = { now },
         )
+    }
+
+    /** The user drags [names] into order an hour from now; the next read comes a minute later. */
+    private fun reorder(vararg names: String) {
+        now += 60L * 60L * 1000L
+        registry.reorder(names.toList())
+        now += 60L * 1000L
     }
 
     private suspend fun stored(trackId: MediaId): LyricsCache =
@@ -378,13 +684,16 @@ class YoinRepositoryLyricsCacheTest {
     ) : LyricProvider() {
         val payloads = mutableMapOf<String, LyricPayload>()
         var searchHit: SongMatch? = null
+        val hitsByTitle = mutableMapOf<String, SongMatch>()
         val fetchedIds = mutableListOf<String>()
+        var onSearch: suspend () -> Unit = {}
         var searches = 0
             private set
 
         override suspend fun search(title: String, artist: String, durationMs: Long?): SongMatch? {
             searches += 1
-            return searchHit
+            onSearch()
+            return hitsByTitle[title] ?: searchHit
         }
 
         override suspend fun fetchLyric(songId: String): String? = payloads[songId]?.lyric

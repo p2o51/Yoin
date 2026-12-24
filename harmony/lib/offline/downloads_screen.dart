@@ -127,7 +127,8 @@ class DownloadsScreen extends ConsumerWidget {
             SettingsItem(
               icon: YoinSymbols.download,
               title: strings.mobileData,
-              summary: settings.overMobileData ? null : strings.mobileDataDetail,
+              summary: strings.mobileDataDetail,
+              summaryShown: !settings.overMobileData,
               onTap: () {
                 YoinHaptics.contextClick();
                 unawaited(downloads.setOverMobileData(!settings.overMobileData));
@@ -158,10 +159,14 @@ class DownloadsScreen extends ConsumerWidget {
         ),
         const SizedBox(height: SettingsMetrics.sectionGap),
         SettingsGroup(
+          // What was already downloaded is simply there once it has been read.
+          key: ValueKey(state.ready),
           title: strings.list,
+          rowsComeAndGo: true,
           children: [
             if (library.entries.isEmpty)
               Padding(
+                key: const ValueKey('empty'),
                 padding: const EdgeInsets.all(SettingsMetrics.rowPaddingHorizontal),
                 child: Text(strings.listEmpty, style: note),
               ),

@@ -29,7 +29,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Auto-immersive lyric tools (design.md "自动沉浸"): while synced lyrics play
@@ -80,6 +82,11 @@ internal class LyricToolsIdleState(
     private var shownAlpha: State<Float>? = null
     private var focusHeld = false
 
+    // a lyric tap in Focus counts a share of the time only, until the next touch
+    private var share = 1f
+    private var sharedAtMs = 0L
+    private val recount = Channel<Unit>(Channel.CONFLATED)
+
     /**
      * Fully stepped away: idle AND faded to nothing ([rememberLyricToolsAlpha]).
      * Only then do the keys give up their hit area and their semantics, and a
@@ -90,8 +97,20 @@ internal class LyricToolsIdleState(
         get() = idle && (shownAlpha?.value ?: 0f) <= 0f
 
     fun onInteraction() {
-        lastInteractionMs = clock()
+        val now = clock()
+        // (the tap that asked for a shorter count passes here too, as it lifts)
+        if (share < 1f && now - sharedAtMs > SameTapMs) share = 1f
+        lastInteractionMs = now
         if (idle) idle = false
+    }
+
+    /** The tools come up for [share] (0..1) of the usual count: a tap that was for something else as well. */
+    fun onPassingTap(share: Float) {
+        this.share = share.coerceIn(0f, 1f)
+        sharedAtMs = clock()
+        lastInteractionMs = sharedAtMs
+        if (idle) idle = false
+        recount.trySend(Unit)
     }
 
     /**
@@ -112,25 +131,30 @@ internal class LyricToolsIdleState(
     /**
      * Counts [idleMs] without an interaction while [eligible]; the very first count is [firstIdleMs]
      * (shorter: entering Focus by tapping the cover hides the controls with the entry), every count
-     * after an interaction is the full [idleMs].
+     * after an interaction is the full [idleMs], or a share of it ([onPassingTap]).
      */
     suspend fun track(eligible: Boolean, idleMs: Long = LyricToolsIdleMs, firstIdleMs: Long = idleMs) {
         idle = false
         // Long.MAX_VALUE: a screen reader explores by touch ([rememberLyricToolsIdleMs]).
         if (!eligible || idleMs == Long.MAX_VALUE) return
         lastInteractionMs = clock() - (idleMs - firstIdleMs.coerceIn(0L, idleMs))
+        share = 1f
         while (true) {
             if (focusHeld) lastInteractionMs = clock()
             val elapsed = clock() - lastInteractionMs
-            if (elapsed >= idleMs) {
+            val count = (idleMs * share).toLong()
+            if (elapsed >= count) {
                 if (!idle) idle = true
                 delay(LyricToolsIdlePollMs)
             } else {
-                delay(idleMs - elapsed)
+                withTimeoutOrNull(count - elapsed) { recount.receive() }
             }
         }
     }
 }
+
+/** Within this long (ms) of [LyricToolsIdleState.onPassingTap], a touch is that same tap lifting. */
+private const val SameTapMs = 100L
 
 @Composable
 internal fun rememberLyricToolsIdleState(): LyricToolsIdleState = remember { LyricToolsIdleState() }

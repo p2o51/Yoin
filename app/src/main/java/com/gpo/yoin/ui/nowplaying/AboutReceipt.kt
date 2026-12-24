@@ -7,6 +7,9 @@ import android.content.res.Resources
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import com.gpo.yoin.ui.component.pointerPressPreview
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -388,13 +391,18 @@ internal fun DashedRule(modifier: Modifier = Modifier, color: Color = MaterialTh
     }
 }
 
-/** One paragraph section: a small heading and its text. */
+/**
+ * One paragraph section: a small heading and its text. [onOpenGenius] (the 关于 paragraph of a song, YOI-154) ends
+ * it in 「Genius ↗」, a link under the text as the landing page's 「developer.apple.com/programs ↗」; it comes and goes
+ * with the text.
+ */
 @Composable
 internal fun AboutParagraphSection(
     paragraph: AboutParagraph,
     modifier: Modifier = Modifier,
     thinking: Boolean = false,
     onLongPress: (() -> Unit)? = null,
+    onOpenGenius: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -405,7 +413,7 @@ internal fun AboutParagraphSection(
         Text(
             text = paragraph.label,
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
+            color = roomInk().accent,
         )
         // Written again by the AI: shimmering lines in its place, then the new text draws in.
         AboutReveal(
@@ -419,12 +427,33 @@ internal fun AboutParagraphSection(
                 )
             },
         ) {
-            Text(
-                text = markdownBoldAnnotatedString(paragraph.text),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(top = 6.dp),
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = markdownBoldAnnotatedString(paragraph.text),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = roomInk().strong,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                if (onOpenGenius != null) {
+                    val linkInteraction = remember { MutableInteractionSource() }
+                    Text(
+                        text = stringResource(R.string.np_about_genius),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = roomInk().accent,
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            // A link: no square ripple behind the words (a pointer's wash keeps rounded corners).
+                            .pointerPressPreview(linkInteraction, shape = YoinShapeTokens.Small)
+                            .clickable(
+                                interactionSource = linkInteraction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = onOpenGenius,
+                            )
+                            .testTag(AboutGeniusTag),
+                    )
+                }
+            }
         }
     }
 }

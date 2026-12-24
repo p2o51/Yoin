@@ -78,6 +78,7 @@ import com.gpo.yoin.ui.settings.service.SetupService
 import com.gpo.yoin.ui.settings.tone
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.tips.demoTarget
 
 /**
  * One account in the cloud, as the page and its sub-pages pass it around: a local profile that syncs (or is
@@ -316,7 +317,7 @@ internal fun CloudSyncOnContent(
             }
         }
 
-        BackupGroup(actions)
+        BackupGroup(actions, itemModifier = { key -> Modifier.demoTarget("sync-$key") })
 
         SettingsGroup(title = stringResource(R.string.settings_sync_section_manage)) {
             item(key = "turnOff") {

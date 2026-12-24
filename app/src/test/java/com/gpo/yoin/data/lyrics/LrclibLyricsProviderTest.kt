@@ -4,10 +4,12 @@ import android.util.Log
 import io.mockk.every
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -148,10 +150,53 @@ class LrclibLyricsProviderTest {
     }
 
     @Test
+    fun should_sendTheWordsAsTheGeneralQuery_when_theyAreTypedByHand() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """[{"id":9,"trackName":"Blinding Lights","artistName":"The Weeknd"}]""",
+            ),
+        )
+
+        val matches = provider.searchSongs("Blinding Lights The Weeknd", artist = "", limit = 3).map { it.match }
+
+        assertEquals(listOf(SongMatch("9", "Blinding Lights", "The Weeknd")), matches)
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("Blinding Lights The Weeknd", url.queryParameter("q"))
+        assertEquals(setOf("q"), url.queryParameterNames)
+    }
+
+    @Test
+    fun should_keepTitleAndArtistFields_when_matchingAutomatically() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+
+        provider.search("Blinding Lights", "The Weeknd", durationMs = 200_000)
+
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("Blinding Lights", url.queryParameter("track_name"))
+        assertEquals("The Weeknd", url.queryParameter("artist_name"))
+        assertEquals(setOf("track_name", "artist_name"), url.queryParameterNames)
+    }
+
+    @Test
     fun search_returns_null_on_empty_result() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
 
         assertNull(provider.search("nope", "nobody"))
+    }
+
+    @Test
+    fun should_failInsteadOfFindingNothing_when_aManualSearchGetsNoAnswer() = runTest {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+
+        repeat(2) {
+            val failed = runCatching { provider.searchSongs("nope", "nobody", 3) }
+            assertTrue(failed.exceptionOrNull() is IOException)
+        }
+        assertNull("an automatic search just moves on", provider.search("nope", "nobody"))
+        assertEquals(emptyList<FoundSong>(), provider.searchSongs("nope", "nobody", 3))
     }
 
     @Test

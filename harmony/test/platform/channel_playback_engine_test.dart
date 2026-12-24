@@ -325,6 +325,12 @@ void main() {
       });
     });
 
+    test('should_sendTheVolume_when_setOutputVolume', () async {
+      await ChannelPlaybackEngine().setOutputVolume(0.25);
+      expect(calls.single.method, 'setOutputVolume');
+      expect(calls.single.arguments, {'volume': 0.25});
+    });
+
     test('should_sendAndReadGain_when_itemCarriesOne', () async {
       const item = EngineItem(id: 'subsonic:1', uri: 'u', title: 'One', gain: 0.42);
       expect(item.toMap()['gain'], 0.42);

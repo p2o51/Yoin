@@ -72,6 +72,30 @@ void main() {
     expect(calls, isNot(contains('startMoving')));
   });
 
+  testWidgets('should_keepTheAppAlive_when_theCaptionComesAndGoes', (tester) async {
+    final host = _CaptionHost();
+    var starts = 0;
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(size: Size(1000, 700)),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: YoinWindowCaption(
+            host: host,
+            child: _CountsStarts(() => starts++),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(_CountsStarts)), tester.view.physicalSize / tester.view.devicePixelRatio);
+    // Read after the first frame, gone in full screen, back when the window is restored.
+    for (final caption in [_shown, WindowCaption.none, _shown]) {
+      host.onChanged!(caption);
+      await tester.pump();
+    }
+    expect(starts, 1, reason: 'the app below started over');
+  });
+
   test('should_readButtonsCentre_when_hostReportsTheButtons', () {
     final caption = WindowCaption.fromMap({
       'active': true,
@@ -85,4 +109,39 @@ void main() {
     // An older host without the buttons' rows: the strip's middle.
     expect(WindowCaption.fromMap({'active': true, 'height': 40}).buttonsCentre, 20);
   });
+}
+
+const _shown = WindowCaption(active: true, height: 40, buttonsRight: 8, buttonsWidth: 120);
+
+class _CaptionHost implements WindowCaptionHost {
+  ValueChanged<WindowCaption>? onChanged;
+
+  @override
+  Future<WindowCaption> read() async => WindowCaption.none;
+  @override
+  void listen(ValueChanged<WindowCaption>? onChanged) => this.onChanged = onChanged;
+  @override
+  Future<void> startMoving() async {}
+  @override
+  Future<void> toggleMaximize() async {}
+}
+
+class _CountsStarts extends StatefulWidget {
+  const _CountsStarts(this.onStart);
+
+  final VoidCallback onStart;
+
+  @override
+  State<_CountsStarts> createState() => _CountsStartsState();
+}
+
+class _CountsStartsState extends State<_CountsStarts> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onStart();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.expand();
 }

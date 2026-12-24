@@ -50,7 +50,7 @@ class LibraryStrings {
   String get searchAdded => zh ? '已加入资料库' : 'Added to library'; // library_search_added
   String get feedbackApplePending =>
       zh ? '等待 Apple Music 确认' : 'Waiting for Apple Music'; // library_feedback_apple_music_pending
-  String get errorAddSong => zh ? '无法将此歌曲加入资料库。' : "Couldn't add this song to the library."; // library_error_add_song
+  String get errorAddSong => zh ? '无法把这首歌加入资料库。' : "Couldn't add this song to the library."; // library_error_add_song
   String get cdSettings => zh ? '设置' : 'Settings'; // library_cd_settings
 
   String get tabPlaylists => zh ? '播放列表' : 'Playlists'; // library_tab_playlists
@@ -102,9 +102,6 @@ class LibraryStrings {
   String get searchFilterMemories => 'Memories'; // library_search_filter_memories (zh: Memories)
   String get searchShowAll => zh ? '显示全部' : 'Show all'; // library_search_show_all
 
-  /// library_search_folded: "%1$d less relevant from %2$s" / "%2$s 另有 %1$d 条不太相关".
-  String searchFolded(int count, String provider) =>
-      zh ? '$provider 另有 $count 条不太相关' : '$count less relevant from $provider';
   String get searchYourNote => zh ? '你的笔记' : 'Your note'; // library_search_your_note
   String get searchYourMemory => zh ? '你的 Memory' : 'Your memory'; // library_search_your_memory
   String get searchNoMemories => zh ? '没有碰到你写过的东西。' : "Nothing you've written matches."; // library_search_no_memories

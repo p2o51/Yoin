@@ -291,6 +291,7 @@ private fun DownloadRow(app: YoinApp, e: OfflineEntry) {
     val c = e.collection
     val lib by app.library.collectAsState()
     val cover = remember(c.coverRef, lib) { lib?.coverUrl(c.coverRef) }
+    val letterName = c.title.takeIf { c.kind == OfflineCollection.Kind.PLAYLIST }
     val kind = when (c.kind) {
         OfflineCollection.Kind.ALBUM -> stringResource(Res.string.kind_album)
         OfflineCollection.Kind.PLAYLIST -> stringResource(Res.string.kind_playlist)
@@ -308,7 +309,7 @@ private fun DownloadRow(app: YoinApp, e: OfflineEntry) {
                 val status = app.offlineStatus(c)
                 MenuSpec(
                     at,
-                    MenuHeader(cover, c.title, listOfNotNull(kind, c.subtitle).joinToString(" · ")),
+                    MenuHeader(cover, c.title, listOfNotNull(kind, c.subtitle).joinToString(" · "), letterName = letterName),
                     listOf(
                         listOfNotNull(
                             MenuAction(YoinSymbols.PlayFilled, playLabel) { app.playDownloaded(e) },
@@ -331,7 +332,10 @@ private fun DownloadRow(app: YoinApp, e: OfflineEntry) {
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverImage(cover, Modifier.size(52.dp), if (c.kind == OfflineCollection.Kind.SONG) androidx.compose.foundation.shape.CircleShape else YoinArtworkShapes.Thumb, requestSize = 104.dp)
+        CoverImage(
+            cover, Modifier.size(52.dp), if (c.kind == OfflineCollection.Kind.SONG) androidx.compose.foundation.shape.CircleShape else YoinArtworkShapes.Thumb,
+            requestSize = 104.dp, fallbackIcon = if (letterName != null) YoinSymbols.Playlist else YoinSymbols.MusicNote, letterName = letterName,
+        )
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(c.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(

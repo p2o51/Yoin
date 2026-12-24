@@ -60,7 +60,7 @@ class ActivitiesSection extends StatelessWidget {
     );
     // Deep enough for XL; the hero is still found where it always was (the
     // first 6 / 16), so every other preset seats exactly what it did.
-    final pool = entries.take(units ? HomeBentoMetrics.unitsEntries : HomeBentoMetrics.phoneEntries).toList();
+    final pool = entries.take(activityBentoEntries(frame)).toList();
     final heroIndex = selectHeroIndex(pool, window: units ? HomeBentoMetrics.unitsHeroWindow : HomeBentoMetrics.heroWindow);
     final hero = heroIndex < 0 ? null : pool[heroIndex];
     final candidates = [
@@ -424,7 +424,13 @@ class ActivityHeroCard extends StatelessWidget {
         padding: const EdgeInsets.all(HomeBentoMetrics.heroPadding),
         child: Row(
           children: [
-            BackdropCover(cover: entry.cover, kind: entry.kind, size: HomeBentoMetrics.heroCover),
+            BackdropCover(
+              cover: entry.cover,
+              kind: entry.kind,
+              size: HomeBentoMetrics.heroCover,
+              songId: entry.songId,
+              letterName: entry.title,
+            ),
             const SizedBox(width: HomeBentoMetrics.heroGap),
             Expanded(
               child: Column(
@@ -541,7 +547,13 @@ class ActivitySmallCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                BackdropCover(cover: entry.cover, kind: entry.kind, size: HomeBentoMetrics.smallCover),
+                BackdropCover(
+                  cover: entry.cover,
+                  kind: entry.kind,
+                  size: HomeBentoMetrics.smallCover,
+                  songId: entry.songId,
+                  letterName: entry.title,
+                ),
                 const SizedBox(width: HomeBentoMetrics.smallGap),
                 Expanded(
                   child: Column(
@@ -582,7 +594,13 @@ class ActivityWideCard extends StatelessWidget {
         padding: const EdgeInsets.all(HomeBentoMetrics.widePadding),
         child: Row(
           children: [
-            BackdropCover(cover: entry.cover, kind: entry.kind, size: HomeBentoMetrics.wideCover),
+            BackdropCover(
+              cover: entry.cover,
+              kind: entry.kind,
+              size: HomeBentoMetrics.wideCover,
+              songId: entry.songId,
+              letterName: entry.title,
+            ),
             const SizedBox(width: HomeBentoMetrics.wideGap),
             Expanded(
               child: Column(

@@ -1,6 +1,10 @@
 {
   "color": [
     {
+      "name": "start_window_background",
+      "value": "#FF161022"
+    },
+    {
       "name": "card_surface",
       "value": "#FF1D162B"
     },
@@ -21,8 +25,16 @@
       "value": "#FF1E2916"
     },
     {
+      "name": "card_on_shelf",
+      "value": "#FF9BA88E"
+    },
+    {
       "name": "card_backdrop_1",
       "value": "#FFCDB6F7"
+    },
+    {
+      "name": "card_on_backdrop_1",
+      "value": "#FF453269"
     },
     {
       "name": "card_backdrop_2",

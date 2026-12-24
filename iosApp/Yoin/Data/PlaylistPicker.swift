@@ -72,8 +72,7 @@ final class PlaylistPickerSession: Identifiable {
 
     /// The staged new playlists the query matches.
     var creates: [String] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return picks.creates.filter { q.isEmpty || $0.localizedCaseInsensitiveContains(q) }
+        picks.creates.filter { PlaylistPickerOrder.shared.matches(name: $0, query: query) }
     }
 
     // MARK: Reading
@@ -244,7 +243,7 @@ extension PlaylistActions {
         if gen == store.generation { store.patchPlaylists { rows, _ in rows = all.map(mapping.playlistItem) } }
         return all.filter(\.canWrite).enumerated().map { i, p in
             let count = p.songCount.map { Int($0.int32Value) }
-            return Pick(id: p.id, name: p.name, songCount: count, palette: mapping.palette(coverId: p.coverArtId),
+            return Pick(id: p.id, name: p.name, songCount: count, palette: mapping.palette(coverId: p.coverArtId, letterName: p.name),
                         version: PlaylistMembership.version(snapshot: nil, changed: p.changed, songCount: count),
                         updatedAt: p.changed.flatMap(PlaylistMembership.date), libraryIndex: i)
         }

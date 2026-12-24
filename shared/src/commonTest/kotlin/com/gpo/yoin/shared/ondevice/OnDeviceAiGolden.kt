@@ -28,8 +28,8 @@ internal object OnDeviceAiGolden {
     val sections: List<String> = listOf(
         "greetingInstructions", "greetingUserPrompt", "greetingSanitize", "greetingValidate", "greetingParse",
         "visualWidth", "conflictsWithNoon", "slotAtHour", "dayOf", "cachedText", "needsGeneration",
-        "shouldGenerate", "merged", "history", "pickCues", "followUpPrepare", "followUpParse", "followUpValidate",
-        "followUpMerge",
+        "shouldGenerate", "merged", "missingLine", "nextDay", "nextDayPrompt", "nextDayValidate", "cueAlbumName", "history", "pickCues",
+        "followUpPrepare", "followUpParse", "followUpValidate", "followUpMerge",
     )
 
     const val ABOUT = "Golden vectors for the on-device AI (com.gpo.yoin.shared.ondevice, parity p5 2026-11-27): " +
@@ -205,6 +205,73 @@ internal object OnDeviceAiGolden {
             for (slot in HomeGreetingSlot.entries) add(mergedInput(existing, fresh, slot, "b"))
             add(mergedInput(JsonNull, fresh, HomeGreetingSlot.AFTERNOON, "c"))
         },
+        // A line missing from the slot on screen or one to come (YOI-156): the ask, the count, what is stored.
+        "missingLine" to buildList {
+            val fresh = greetings(TODAY, "en", "New morning line", "New afternoon line", "New evening line", fp = "a")
+            val half = greetings(TODAY, "en", "Old morning line", null, "Old evening line", fp = "a", refresh = 1)
+            val spent = greetings(TODAY, "en", "Old morning line", null, "Old evening line", fp = "a", refresh = 2)
+            val full = greetings(TODAY, "en", "Old morning line", "Old afternoon line", "Old evening line", fp = "a")
+            val onlyMorning = greetings(TODAY, "en", null, "Old afternoon line", "Old evening line", fp = "a")
+            val noFresh = greetings(TODAY, "en", "New morning line", null, "New evening line", fp = "a")
+            for (slot in HomeGreetingSlot.entries) {
+                add(missingInput(half, fresh, slot, "a", "$TODAY|en|a", null))
+                add(missingInput(half, fresh, slot, "b", "$TODAY|en|a", null))
+                add(missingInput(full, fresh, slot, "a", "$TODAY|en|a", null))
+                add(missingInput(JsonNull, noFresh, slot, "a", "$TODAY|en|a", "$TODAY|en|${slot.name}|1|1"))
+                add(missingInput(JsonNull, fresh, slot, "a", "$TODAY|en|a", "$TODAY|en|${slot.name}|2|2"))
+            }
+            val noon = HomeGreetingSlot.AFTERNOON
+            add(missingInput(spent, fresh, noon, "b", "$TODAY|en|a", null))
+            add(missingInput(onlyMorning, fresh, noon, "a", "$TODAY|en|a", null))
+            add(missingInput(half, noFresh, noon, "a", "$TODAY|en|a", "$TODAY|en|MORNING|2|2"))
+            add(missingInput(half, fresh, noon, "b", "$TODAY|en|a", "$TODAY|en|AFTERNOON|2|3"))
+            add(missingInput(half, fresh, noon, "b", "$TODAY|en|a", "$TODAY|en|AFTERNOON|2|4"))
+            add(missingInput(JsonNull, fresh, noon, "b", "$TODAY|en|a", "$TODAY|en|AFTERNOON|1|4"))
+            add(missingInput(JsonNull, fresh, noon, "a", "${TODAY - 1}|en|a", "${TODAY - 1}|en|AFTERNOON|2|4"))
+            add(missingInput(JsonNull, fresh, noon, "a", "$TODAY|zh|a", "$TODAY|zh|AFTERNOON|2|4"))
+            add(missingInput(JsonNull, fresh, noon, "a", null, "not a count"))
+        },
+        // The next day's lines, written the evening before (YOI-156): when, for which day, why not, what is kept.
+        "nextDay" to buildList {
+            val today = greetings(TODAY, "en", "A b c", "D e f", "G h i")
+            val noEvening = greetings(TODAY, "en", "A b c", "D e f", null)
+            val ahead = greetings(TODAY + 1, "en", "J k l", null, "M n o")
+            for (hour in listOf(0, 4, 5, 11, 17, 18, 23)) add(nextDayInput(today, JsonNull, hour))
+            add(nextDayInput(today, ahead))
+            add(nextDayInput(ahead, today))
+            add(nextDayInput(JsonNull, JsonNull))
+            add(nextDayInput(noEvening, JsonNull, misses = "$TODAY|en|EVENING|1|1"))
+            add(nextDayInput(noEvening, JsonNull, misses = "$TODAY|en|EVENING|2|2"))
+            add(nextDayInput(noEvening, JsonNull, misses = "$TODAY|en|AFTERNOON|2|4"))
+            add(nextDayInput(today, JsonNull, misses = "$TODAY|en|AFTERNOON|2|3", nextTries = "${TODAY + 1}|en|1"))
+            add(nextDayInput(today, JsonNull, misses = "$TODAY|en|AFTERNOON|2|4", nextTries = "${TODAY + 1}|en|1"))
+            add(nextDayInput(today, JsonNull, nextTries = "${TODAY + 1}|en|2"))
+            add(nextDayInput(today, JsonNull, nextTries = "$TODAY|en|2"))
+            add(nextDayInput(today, JsonNull, nextTries = "${TODAY + 1}|zh|2"))
+            add(nextDayInput(today, JsonNull, nextTries = "not a count"))
+            add(nextDayInput(today, ahead, lang = "zh"))
+            add(nextDayInput(today, greetings(TODAY, "en", "J k l", null, "M n o")))
+            add(nextDayInput(greetings(TODAY - 1, "en", "J k l", null, "M n o"), greetings(TODAY, "en", "P q r", null, "S t u")))
+        },
+        "nextDayPrompt" to listOf("en", "zh-Hans").flatMap { lang ->
+            val raw = "${TODAY - 6}\tSix days ago\n${TODAY - 1}\tYesterday's\n$TODAY\tToday one\n$TODAY\tToday two\n$TODAY\tToday three"
+            listOf(
+                nextDayPromptInput(fullCues, 6, 11, lang, raw), nextDayPromptInput(oneCue, 1, 12, lang, ""),
+                nextDayPromptInput(cues(), 7, 1, lang, raw),
+            )
+        },
+        "nextDayValidate" to listOf(
+            validateInput("en", "Back to In Rainbows", "Utada a lot lately", "Been a while since Bill Evans", fullCues),
+            validateInput("en", "Still on last night's In Rainbows", "Utada a lot lately", "Bill Evans, just played", fullCues),
+            validateInput("en", "Yesterday again", "Utada a lot lately", "One last track tonight", cues(play("The Beatles", "Yesterday"))),
+            validateInput("zh-Hans", "昨晚的《In Rainbows》还没听完", "最近一直在听宇多田ヒカル", "好久没放 Bill Evans 了", fullCues),
+            validateInput("zh-Hans", "刚听过《In Rainbows》", "最近一直在听宇多田ヒカル", "昨天那张再放一遍", fullCues),
+            validateInput("zh-Hans", "周六早，慢慢听", "午间挑张专辑听", "天黑了，放张喜欢的唱片", cues(), avoid = listOf("午间挑张专辑听")),
+        ),
+        "cueAlbumName" to listOf(
+            "girl, get up. - Single" to "applemusic", "SUPER REAL ME - EP" to "applemusic", "Blue" to "applemusic",
+            "" to "applemusic", "Live - EP" to "subsonic", "Live - Single" to "spotify",
+        ).map { (album, provider) -> obj("album" to JsonPrimitive(album), "provider" to JsonPrimitive(provider)) },
         "history" to listOf(
             historyInput("", TODAY, listOf("Still spinning In Rainbows", "Utada all week")),
             historyInput("${TODAY - 1}\tFriday at last\n${TODAY - 7}\tToo old\n${TODAY - 6}\tSix days ago\n${TODAY}\tToday's own\nbad line\n\tno day\nx\tnot a number\n${TODAY - 2}\t  ",
@@ -340,6 +407,36 @@ internal object OnDeviceAiGolden {
         "currentSlot" to JsonPrimitive(slot.name), "cuesFingerprint" to JsonPrimitive(fp), "lastAttempt" to str(last),
     )
 
+    private fun missingInput(
+        cached: JsonElement,
+        fresh: JsonElement,
+        slot: HomeGreetingSlot,
+        fp: String,
+        attempt: String?,
+        misses: String?,
+    ) = obj(
+        "cached" to cached, "fresh" to fresh, "today" to JsonPrimitive(TODAY), "lang" to JsonPrimitive("en"),
+        "currentSlot" to JsonPrimitive(slot.name), "cuesFingerprint" to JsonPrimitive(fp),
+        "lastAttempt" to str(attempt), "misses" to str(misses),
+    )
+
+    private fun nextDayInput(
+        cached: JsonElement,
+        ahead: JsonElement,
+        hour: Int = 20,
+        lang: String = "en",
+        misses: String? = null,
+        nextTries: String? = null,
+    ) = obj(
+        "cached" to cached, "ahead" to ahead, "today" to JsonPrimitive(TODAY), "hour" to JsonPrimitive(hour),
+        "lang" to JsonPrimitive(lang), "misses" to str(misses), "nextTries" to str(nextTries),
+    )
+
+    private fun nextDayPromptInput(cues: JsonObject, day: Int, month: Int, lang: String, history: String) = obj(
+        "cues" to cues, "dayOfWeek" to JsonPrimitive(day), "month" to JsonPrimitive(month),
+        "localeTag" to JsonPrimitive(lang), "today" to JsonPrimitive(TODAY), "history" to JsonPrimitive(history),
+    )
+
     private fun mergedInput(existing: JsonElement, fresh: JsonObject, slot: HomeGreetingSlot, fp: String) = obj(
         "existing" to existing, "fresh" to fresh, "currentSlot" to JsonPrimitive(slot.name),
         "cuesFingerprint" to JsonPrimitive(fp),
@@ -443,6 +540,56 @@ internal object OnDeviceAiGolden {
                 ai.merged(greetings(v["existing"]), greetings(v["fresh"])!!, slot(v, "currentSlot"), v.string("cuesFingerprint")!!),
             ),
         )
+        "missingLine" -> {
+            val today = v.long("today")
+            val lang = v.string("lang")!!
+            val slot = slot(v, "currentSlot")
+            val fp = v.string("cuesFingerprint")!!
+            val cached = greetings(v["cached"])
+            val stored = ai.merged(ai.todays(cached, today, lang), greetings(v["fresh"])!!, slot, fp)
+            obj(
+                "needs" to JsonPrimitive(ai.needsAsk(cached, today, lang, slot, v.string("lastAttempt"), v.string("misses"))),
+                "ask" to JsonPrimitive(ai.shouldAsk(cached, today, lang, slot, fp, v.string("lastAttempt"), v.string("misses"))),
+                "stored" to greetingsJson(stored),
+                "missesAfterStored" to str(ai.missesAfter(v.string("misses"), stored, today, lang, slot)),
+                "missesAfterNothing" to str(ai.missesAfter(v.string("misses"), cached, today, lang, slot)),
+            )
+        }
+        "nextDay" -> {
+            val today = v.long("today")
+            val lang = v.string("lang")!!
+            val cached = greetings(v["cached"])
+            val ahead = greetings(v["ahead"])
+            obj(
+                "nextDay" to (ai.nextDayAt(today, v.int("hour"))?.let(::JsonPrimitive) ?: JsonNull),
+                "todaysSet" to greetingsJson(ai.setFor(cached, ahead, today, lang)),
+                "nextSet" to greetingsJson(ai.setFor(cached, ahead, today + 1, lang)),
+                "skip" to str(ai.nextDaySkip(cached, ahead, today, lang, v.string("misses"), v.string("nextTries"))),
+                "missesAfter" to JsonPrimitive(ai.missesAfterNextDay(v.string("misses"), today, lang)),
+                "nextTriesAfter" to JsonPrimitive(ai.nextTriesAfter(v.string("nextTries"), today + 1, lang)),
+            )
+        }
+        "nextDayPrompt" -> {
+            val cues = ai.nextDayCues(slotCues(v.getValue("cues").jsonObject))
+            val avoid = ai.nextDayAvoid(v.string("history")!!, v.long("today"))
+            val lang = v.string("localeTag")!!
+            obj(
+                "avoidRecent" to strings(avoid),
+                "instructions" to JsonPrimitive(ai.greetingInstructionsFor(cues, lang)),
+                "prompt" to JsonPrimitive(ai.greetingUserPrompt(cues, v.int("dayOfWeek"), v.int("month"), lang, avoid)),
+                "plainPrompt" to JsonPrimitive(ai.greetingPlainPrompt(cues, v.int("dayOfWeek"), v.int("month"), lang, avoid)),
+            )
+        }
+        "nextDayValidate" -> obj(
+            "result" to greetingsJson(
+                ai.validateGreetings(
+                    v.string("morning"), v.string("afternoon"), v.string("evening"), v.long("day"),
+                    v.string("localeTag")!!, v.string("profileId")!!,
+                    ai.nextDayCues(slotCues(v.getValue("cues").jsonObject)), v.strings("avoidRecent"),
+                ),
+            ),
+        )
+        "cueAlbumName" -> obj("name" to JsonPrimitive(ai.cueAlbumName(v.string("album")!!, v.string("provider")!!)))
         "history" -> obj(
             "recent" to strings(ai.recentHistory(v.string("raw")!!, v.long("today"))),
             "recorded" to str(ai.recordHistory(v.string("raw")!!, v.long("today"), v.strings("phrases"))),
@@ -501,6 +648,9 @@ internal object OnDeviceAiGolden {
         "greetingTemperature" to JsonPrimitive(ai.greetingTemperature),
         "greetingTopK" to JsonPrimitive(ai.greetingTopK),
         "maxDailyRefreshes" to JsonPrimitive(ai.maxDailyRefreshes),
+        "maxSlotMisses" to JsonPrimitive(HomeGreetingSchedule.MAX_SLOT_MISSES),
+        "maxDailyMisses" to JsonPrimitive(HomeGreetingSchedule.MAX_DAILY_MISSES),
+        "nextDayFromHour" to JsonPrimitive(HomeGreetingSchedule.NEXT_DAY_FROM_HOUR),
         "recentHistoryLimit" to JsonPrimitive(ai.recentHistoryLimit),
         "rediscoverLimit" to JsonPrimitive(ai.rediscoverLimit),
         "albumAggregateLimit" to JsonPrimitive(ai.albumAggregateLimit),

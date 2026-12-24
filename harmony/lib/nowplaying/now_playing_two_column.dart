@@ -107,7 +107,7 @@ Widget _twoColumnTransport(
   required double width,
   required double controlSize,
   bool dense = false,
-  Animation<double>? atEase,
+  Animation<double> atEase = const AlwaysStoppedAnimation(0),
 }) => SizedBox(
   width: width,
   child: OverflowBox(
@@ -115,7 +115,9 @@ Widget _twoColumnTransport(
     minWidth: width + 2 * NowPlayingTokens.columnPadding,
     maxWidth: width + 2 * NowPlayingTokens.columnPadding,
     fit: OverflowBoxFit.deferToChild,
-    child: ListenableBuilder(
+    child: FocusInkControls(
+      away: atEase,
+      child: ListenableBuilder(
       listenable: notes,
       builder: (context, _) => TransportControls(
         noteAnchorsMs: [for (final n in notes.notes) ?n.positionMs],
@@ -128,7 +130,6 @@ Widget _twoColumnTransport(
         waveVisible: true,
         controlSize: controlSize,
         progressFirst: dense,
-        atEase: atEase,
         onPlayPause: vm.togglePlayPause,
         onNext: vm.next,
         onPrevious: vm.previous,
@@ -138,6 +139,7 @@ Widget _twoColumnTransport(
         onSeek: _barSeek(context, vm),
         pressed: pressed,
       ),
+    ),
     ),
   ),
 );
@@ -162,7 +164,9 @@ Widget _twoColumnPager(
   required double inset,
 }) {
   final track = state.track;
-  return _PagerSurface(
+  return FocusInkOwned(
+    of: FocusInkOwned.lyrics,
+    child: _PagerSurface(
     page: page,
     swipe: swipe,
     onDrag: onPageDrag,
@@ -178,10 +182,13 @@ Widget _twoColumnPager(
           child: LyricsView(
             mode: LyricsListMode.full,
             showTranslation: state.showTranslation,
+            followScrub: controller.stage != NowPlayingStage.immersive,
             lyrics: state.lyrics,
             songKey: state.songKey,
             clock: clock,
             onSeek: _lineSeek(context, vm),
+            title: state.track.title,
+            artist: state.track.artist,
             autoFollow: autoFollow,
             upNext: state.upNext,
             durationMs: state.durationMs,
@@ -192,6 +199,7 @@ Widget _twoColumnPager(
     ),
     about: _AboutFullPage(controller: controller, track: track, inset: inset),
     note: NotePage(notes: notes, clock: clock),
+  ),
   );
 }
 
@@ -356,7 +364,10 @@ class _DensePlaceLabel extends StatelessWidget {
 /// The dense left column's title row (DenseTitleRow): the title on a marquee line (to the album), the
 /// artist (to the artist page) and the quality tags, all on one line.
 class _DenseTitleRow extends StatelessWidget {
-  const _DenseTitleRow({required this.track, required this.controller});
+  const _DenseTitleRow({required this.track, required this.controller, required this.titleScale});
+
+  /// Of the title's own size, as Focus sets it over a short window's lyrics.
+  final double titleScale;
 
   final Track track;
   final NowPlayingOverlayController controller;
@@ -375,13 +386,16 @@ class _DenseTitleRow extends StatelessWidget {
                 final id? => () => _leaveTo(controller, (nav) => DetailRoutes.openAlbum(nav, id)),
                 null => null,
               },
-              child: NowPlayingExplicitLine(
-                text: track.title ?? '',
-                style: text.titleLarge!,
-                explicit: track.isExplicit,
-                child: Marquee(
+              child: FocusTitleScale(
+                scale: titleScale,
+                child: NowPlayingExplicitLine(
                   text: track.title ?? '',
-                  style: text.titleLarge!.copyWith(color: colors.onSurface),
+                  style: text.titleLarge!,
+                  explicit: track.isExplicit,
+                  child: Marquee(
+                    text: track.title ?? '',
+                    style: text.titleLarge!.copyWith(color: colors.onSurface),
+                  ),
                 ),
               ),
             ),
@@ -461,9 +475,13 @@ class _DensePane extends ConsumerWidget {
     required this.onBarHeight,
     required this.barHeight,
     required this.askSlot,
+    required this.linePresence,
     required this.atEase,
     required this.onOfferFocus,
   });
+
+  /// 1 while the song has timed lines, 0 without.
+  final Animation<double> linePresence;
 
   final NowPlayingContent state;
   final NowPlayingOverlayController controller;
@@ -497,10 +515,12 @@ class _DensePane extends ConsumerWidget {
     onOfferFocus(true);
     final inFocus = controller.stage == NowPlayingStage.immersive;
     final restStage = !inFocus;
-    final focus = controller.focus.animation;
+    final ink = FocusInkScope.maybeOf(context)!;
+    final focus = ink.poseOf;
     final titleRow = scaler.scale(text.titleLarge!.fontSize!) * (text.titleLarge!.height ?? 1.27);
     final controlsFull = titleRow + _denseTitleToProgress + denseTransportHeight(NowPlayingChrome.denseControlSize);
-    final controlsAtEase = titleRow + _denseTitleToProgress + denseProgressRowHeight;
+    // At ease the whole transport goes and the title sinks to its foot: the cover takes the room.
+    final controlsAtEase = titleRow;
     void back() => inFocus ? controller.toggleFocus() : controller.close();
     void toggleFocus() {
       // Focus shows the lyrics, as in the single column.
@@ -524,18 +544,62 @@ class _DensePane extends ConsumerWidget {
             controls: controlsFull,
             controlsAtEase: controlsAtEase,
           );
+          final window = Size(
+            constraints.maxWidth + insets.left + 2 * NowPlayingChrome.denseFramePadding,
+            constraints.maxHeight + insets.vertical + 2 * NowPlayingChrome.denseFrameVertical,
+          );
+          // Over a short window's lyrics the title steps down with them, a touch under the line being sung.
+          double titleScale(double lyricWidth, double share) => focusShortTitleScale(
+            scaler.scale(text.titleLarge!.fontSize!),
+            focusActiveSize(math.max(lyricWidth, 120), twoColumnHeightDp: window.height) * scaler.scale(1),
+            window.height,
+            share,
+          );
+          final timed = switch (state.lyrics) {
+            LyricsReady(:final sheet) => sheet.isSynced,
+            LyricsLoading() => false,
+          };
+          final plan = focusDensePlan(
+            window: window,
+            insets: insets,
+            columns: geometry,
+            titleRow: titleRow,
+            gap: _denseTitleToProgress,
+            pageInset: _densePageInset,
+            titleInk: (lyricWidth) => measureFocusTitleInk(
+              context,
+              titleScale: titleScale(lyricWidth, timed ? 1 : 0),
+              title: state.track.title ?? '',
+              titleStyle: text.titleLarge!,
+              artist: state.track.artist ?? '',
+              artistStyle: text.labelLarge!,
+              beside: true,
+              gap: NowPlayingTokens.heroOneLineGap,
+            ),
+          );
+          ink.plan = plan;
+          final solo = plan.solo!;
+          final spineRoom = geometry.leftWidth - geometry.restCover - NowPlayingChrome.ratingColumn;
+          final spine = _BesideCoverSpine.of(state: state, length: geometry.restCover, room: spineRoom);
           final left = AnimatedBuilder(
-            animation: Listenable.merge([focus, atEase]),
+            animation: Listenable.merge([ink.pose, ink.stage, atEase, linePresence]),
             builder: (context, _) {
               final f = focus.value.clamp(0.0, 1.0);
               final e = atEase.value.clamp(0.0, 1.0);
               final cover = lerpDouble(lerpDouble(geometry.restCover, geometry.focusCover, f)!, geometry.easeCover, e)!;
-              final transportBox = lerpDouble(
-                denseTransportHeight(NowPlayingChrome.denseControlSize),
-                denseProgressRowHeight,
-                e,
-              )!;
-              return Column(
+              final transportHeight = denseTransportHeight(NowPlayingChrome.denseControlSize);
+              // Without lyrics the title and the keys stand in one column beside the cover, the keys over the title:
+              // they never cross it, but go and come up in their other place.
+              final centred = (1 - linePresence.value.clamp(0.0, 1.0)) * ink.inkPose;
+              final moved = solo.moved(centred);
+              final sink = (transportHeight + _denseTitleToProgress) * (1 - e) * (1 - moved);
+              final room = math.max(
+                geometry.leftWidth,
+                math.min(solo.columnWidth, constraints.maxWidth - NowPlayingChrome.denseColumnGap - 200),
+              );
+              return SizedBox(
+                width: lerpDouble(geometry.leftWidth, room, centred),
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   SizedBox(
@@ -550,6 +614,12 @@ class _DensePane extends ConsumerWidget {
                           request: math.max(geometry.easeCover, geometry.restCover),
                           onTap: toggleFocus,
                         ),
+                        _BesideCoverSpine(
+                          length: geometry.restCover,
+                          room: spineRoom,
+                          away: f,
+                          spine: spine,
+                        ),
                         _twoColumnRating(
                           state: state,
                           vm: vm,
@@ -560,36 +630,64 @@ class _DensePane extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  const Spacer(),
-                  SizedBox(
-                    height: titleRow,
-                    child: _DenseTitleRow(track: state.track, controller: controller),
-                  ),
-                  const SizedBox(height: _denseTitleToProgress),
-                  SizedBox(
-                    height: transportBox,
-                    child: ClipRect(
-                      child: OverflowBox(
-                        alignment: Alignment.topCenter,
-                        minHeight: 0,
-                        maxHeight: double.infinity,
-                        child: _twoColumnTransport(
-                          context,
-                          ref,
-                          state: state,
-                          vm: vm,
-                          notes: notes,
-                          clock: clock,
-                          pressed: pressed,
-                          width: geometry.leftWidth,
-                          controlSize: NowPlayingChrome.denseControlSize,
-                          dense: true,
-                          atEase: atEase,
+                  Expanded(
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned(
+                          left: 0,
+                          bottom: centred >= 0.5 ? titleRow + focusSoloAboutHeight + _denseTitleToProgress + 8 : 0,
+                          child: _InSolo(
+                            solo: solo,
+                            centred: centred,
+                            width: geometry.leftWidth,
+                            child: Opacity(
+                              opacity: (2 * centred - 1).abs().clamp(0.0, 1.0),
+                              child: SizedBox(
+                                height: transportHeight,
+                                child: LayoutBuilder(
+                                  builder: (context, stack) => _twoColumnTransport(
+                                    context,
+                                    ref,
+                                    state: state,
+                                    vm: vm,
+                                    notes: notes,
+                                    clock: clock,
+                                    pressed: pressed,
+                                    width: stack.maxWidth,
+                                    controlSize: NowPlayingChrome.denseControlSize,
+                                    dense: true,
+                                    atEase: atEase,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
+                        Positioned(
+                          left: 0,
+                          bottom: sink,
+                          child: _InSolo(
+                            solo: solo,
+                            centred: centred,
+                            width: geometry.leftWidth,
+                            child: SizedBox(
+                              height: titleRow,
+                              child: FocusInkTint(
+                                child: _DenseTitleRow(
+                                  track: state.track,
+                                  controller: controller,
+                                  titleScale: titleScale(plan.lyricWidth, linePresence.value * ink.inkPose),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
+              ),
               );
             },
           );
@@ -629,7 +727,7 @@ class _DensePane extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _Retreat(progress: focus, child: topRow),
+                  _Retreat(progress: ink.chromeOf, child: topRow),
                   const SizedBox(height: NowPlayingChrome.denseRowGap),
                   Expanded(
                     // The open Ask card takes what the column leaves under its top row.
@@ -656,7 +754,7 @@ class _DensePane extends ConsumerWidget {
                                 onPageDrag: onPageDrag,
                                 onPageDragEnd: onPageDragEnd,
                                 windowTop: insets.top + NowPlayingChrome.denseTopRowHeight,
-                                focus: focus,
+                                focus: ink.fieldOf,
                                 swipe: !inFocus,
                                 inset: _densePageInset,
                               ),
@@ -689,7 +787,7 @@ class _DensePane extends ConsumerWidget {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(width: geometry.leftWidth, child: left),
+              left,
               const SizedBox(width: NowPlayingChrome.denseColumnGap),
               Expanded(child: right),
             ],

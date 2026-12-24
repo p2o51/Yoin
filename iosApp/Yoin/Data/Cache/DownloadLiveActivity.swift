@@ -67,7 +67,6 @@ final class DownloadLiveActivity {
     private var pending: DownloadActivityAttributes.ContentState?
     private var lastPush: ContinuousClock.Instant?
     private var trailing: Task<Void, Never>?
-    private var path: NWPath?
     private let monitor = NWPathMonitor()
 
     init(offline: OfflineDownloads = .shared) {
@@ -83,7 +82,9 @@ final class DownloadLiveActivity {
         offline.onChange = { [weak self] in self?.update() }
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
-                self?.path = path
+                let now = OfflineDownloads.Network(online: path.status == .satisfied,
+                                                   metered: path.isExpensive || path.isConstrained)
+                if self?.offline.network != now { self?.offline.network = now }
                 self?.update()
             }
         }
@@ -99,10 +100,11 @@ final class DownloadLiveActivity {
 
     /// Why nothing moves: no network, or only mobile data (or Low Data Mode) with that not allowed.
     private var waiting: DownloadActivityAttributes.ContentState.Stage? {
-        guard let path else { return nil }
-        if path.status != .satisfied { return .waitingForNetwork }
-        if !offline.overMobileData && (path.isExpensive || path.isConstrained) { return .waitingForWiFi }
-        return nil
+        switch offline.holdup {
+        case .network: .waitingForNetwork
+        case .wifi: .waitingForWiFi
+        case nil: nil
+        }
     }
 
     private func update() {

@@ -108,6 +108,9 @@ class ChromeBackEntry extends PopEntry<Object?> {
   /// (Android: a shell back owner other than None).
   static bool get anyTakesBack => _unarbitrated.isNotEmpty || _arbitrated.any((e) => e.owns!());
 
+  /// Whether an owner of more than [priority] holds back now (Esc asks it before the desktop panel does).
+  static bool ownedAbove(int priority) => _arbitrated.any((e) => e.priority > priority && e.owns!());
+
   /// Registers on [navigator]'s top route (rebinds if already attached to a covered route).
   void attach(NavigatorState navigator) {
     ModalRoute<Object?>? top;

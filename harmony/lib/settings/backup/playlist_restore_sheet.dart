@@ -22,8 +22,10 @@ import '../../theme/motion.dart';
 import '../../ui/component/expressive_text_field.dart';
 import '../../ui/component/meta_line.dart' show formatTrackDuration;
 import '../../ui/component/spring_cross_fade.dart';
+import '../../ui/component/spring_placement.dart';
 import '../../ui/component/yoin_loading_indicator.dart';
 import '../../ui/shapes/shape_path.dart';
+import '../ai_settings_screen.dart' show AiSpringSwap;
 import '../settings_components.dart';
 import 'playlist_backup_metrics.dart';
 import 'playlist_backup_strings.dart';
@@ -36,25 +38,35 @@ Future<void> showPlaylistRestoreSheet(BuildContext context, {required String bac
   useSafeArea: false,
   isScrollControlled: true,
   showDragHandle: true,
-  backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
   // The window's bar sits above the Navigator: a sheet sends it away.
   builder: (_) => ChromeBarSuppression(child: _RestoreSheetHost(backupId: backupId)),
 );
 
-class _RestoreSheetHost extends ConsumerWidget {
+class _RestoreSheetHost extends ConsumerStatefulWidget {
   const _RestoreSheetHost({required this.backupId});
 
   final String backupId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_RestoreSheetHost> createState() => _RestoreSheetHostState();
+}
+
+class _RestoreSheetHostState extends ConsumerState<_RestoreSheetHost> {
+  /// The last step shown: the restore is put away (idle) as the sheet closes, and the sheet leaves as it was.
+  RestoreUiState? _last;
+
+  @override
+  Widget build(BuildContext context) {
+    final backupId = widget.backupId;
     final provider = playlistBackupPageProvider(backupId);
     final page = ref.watch(provider);
     final notifier = ref.read(provider.notifier);
     final backup = page.restoreBackup;
     if (backup == null) return const SizedBox.shrink();
+    final restore = page.restore is RestoreIdle ? _last ?? page.restore : page.restore;
+    _last = restore;
     return PlaylistRestoreSheetContent(
-      state: page.restore,
+      state: restore,
       backup: backup,
       targets: page.targets,
       versionSince: page.restoreVersion,
@@ -76,8 +88,9 @@ class _RestoreSheetHost extends ConsumerWidget {
   }
 }
 
-/// The sheet's steps, cross-fading as the restore moves on (Review → Writing keeps the list in place).
-class PlaylistRestoreSheetContent extends StatelessWidget {
+/// The sheet's steps, cross-fading as the restore moves on while the sheet springs to the new step's height
+/// (Review → Writing keeps the list in place).
+class PlaylistRestoreSheetContent extends StatefulWidget {
   const PlaylistRestoreSheetContent({
     super.key,
     required this.state,
@@ -110,8 +123,16 @@ class PlaylistRestoreSheetContent extends StatelessWidget {
   final int? now;
 
   @override
+  State<PlaylistRestoreSheetContent> createState() => _PlaylistRestoreSheetContentState();
+}
+
+class _PlaylistRestoreSheetContentState extends State<PlaylistRestoreSheetContent> {
+  /// Each step keeps its State (the review's scroll and filter) while it fades out.
+  final _steps = <String, GlobalKey>{};
+
+  @override
   Widget build(BuildContext context) {
-    final state = this.state;
+    final state = widget.state;
     final key = switch (state) {
       RestoreReviewing() || RestoreWriting() => 'review',
       RestoreMatching() => 'matching',
@@ -119,31 +140,31 @@ class PlaylistRestoreSheetContent extends StatelessWidget {
       RestoreFailed() => 'failed',
       RestoreIdle() || RestoreChoosingTarget() => 'targets',
     };
-    return SpringCrossFade(
+    final step = switch (state) {
+      RestoreIdle() || RestoreChoosingTarget() => _TargetList(
+        backup: widget.backup,
+        targets: widget.targets,
+        versionSince: widget.versionSince,
+        now: widget.now ?? DateTime.now().millisecondsSinceEpoch,
+        onChooseTarget: widget.onChooseTarget,
+      ),
+      RestoreMatching() => _MatchingProgress(state: state),
+      RestoreReviewing() || RestoreWriting() => _Review(
+        review: state is RestoreWriting ? state.review : state as RestoreReviewing,
+        tracks: widget.backup.content.tracks,
+        writing: state is RestoreWriting,
+        onCheck: widget.onCheck,
+        onChoose: widget.onChoose,
+        onOpenSearch: widget.onOpenSearch,
+        onCreate: widget.onCreate,
+        onCancel: widget.onCancel,
+      ),
+      RestoreDone(:final target, :final record) => _Outcome(target: target, record: record, onDone: widget.onDone),
+      RestoreFailed(:final target) => _Failure(target: target, onDone: widget.onDone),
+    };
+    return AiSpringSwap(
       childKey: key,
-      fit: StackFit.loose,
-      child: switch (state) {
-        RestoreIdle() || RestoreChoosingTarget() => _TargetList(
-          backup: backup,
-          targets: targets,
-          versionSince: versionSince,
-          now: now ?? DateTime.now().millisecondsSinceEpoch,
-          onChooseTarget: onChooseTarget,
-        ),
-        RestoreMatching() => _MatchingProgress(state: state),
-        RestoreReviewing() || RestoreWriting() => _Review(
-          review: state is RestoreWriting ? state.review : state as RestoreReviewing,
-          tracks: backup.content.tracks,
-          writing: state is RestoreWriting,
-          onCheck: onCheck,
-          onChoose: onChoose,
-          onOpenSearch: onOpenSearch,
-          onCreate: onCreate,
-          onCancel: onCancel,
-        ),
-        RestoreDone(:final target, :final record) => _Outcome(target: target, record: record, onDone: onDone),
-        RestoreFailed(:final target) => _Failure(target: target, onDone: onDone),
-      },
+      child: KeyedSubtree(key: _steps.putIfAbsent(key, GlobalKey.new), child: step),
     );
   }
 }
@@ -576,44 +597,55 @@ class _ReviewState extends State<_Review> {
             ),
           ),
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.symmetric(
-                horizontal: PlaylistBackupMetrics.sheetListHorizontal,
-                vertical: PlaylistBackupMetrics.barTop,
+            // Rows still listed slide to their new places (Android animateItem).
+            child: SpringPlacement(
+              orderKey: shown.map((r) => r.position).join(','),
+              child: ListView.builder(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: PlaylistBackupMetrics.sheetListHorizontal,
+                  vertical: PlaylistBackupMetrics.barTop,
+                ),
+                itemCount: shown.length,
+                // A row that stays keeps its element at its new index, so it can travel there.
+                findChildIndexCallback: (key) {
+                  final i = shown.indexWhere((r) => ValueKey(r.position) == key);
+                  return i < 0 ? null : i;
+                },
+                itemBuilder: (context, i) {
+                  final row = shown[i];
+                  if (row.position >= widget.tracks.length) return const SizedBox.shrink();
+                  final track = widget.tracks[row.position];
+                  return SpringPlaced(
+                    key: ValueKey(row.position),
+                    child: Padding(
+                      padding: EdgeInsets.only(top: i == 0 ? 0 : PlaylistBackupMetrics.segmentGap),
+                      child: _ReviewRowItem(
+                        row: row,
+                        track: track,
+                        shape: settingsSegmentShape(i, shown.length),
+                        enabled: !widget.writing,
+                        expanded: _expanded.contains(row.position),
+                        searchLabel: strings.search(serviceName),
+                        onToggleExpanded: () => setState(() {
+                          if (!_expanded.remove(row.position)) _expanded.add(row.position);
+                        }),
+                        onCheck: (checked) {
+                          YoinHaptics.click();
+                          widget.onCheck(row.position, checked);
+                        },
+                        onChoose: (index) {
+                          YoinHaptics.click();
+                          widget.onChoose(row.position, index);
+                        },
+                        onSearch: () {
+                          YoinHaptics.click();
+                          widget.onOpenSearch(row.position, '${track.title} ${track.artists.firstOrNull ?? ''}'.trim());
+                        },
+                      ),
+                    ),
+                  );
+                },
               ),
-              itemCount: shown.length,
-              itemBuilder: (context, i) {
-                final row = shown[i];
-                if (row.position >= widget.tracks.length) return const SizedBox.shrink();
-                final track = widget.tracks[row.position];
-                return Padding(
-                  key: ValueKey(row.position),
-                  padding: EdgeInsets.only(top: i == 0 ? 0 : PlaylistBackupMetrics.segmentGap),
-                  child: _ReviewRowItem(
-                    row: row,
-                    track: track,
-                    shape: settingsSegmentShape(i, shown.length),
-                    enabled: !widget.writing,
-                    expanded: _expanded.contains(row.position),
-                    searchLabel: strings.search(serviceName),
-                    onToggleExpanded: () => setState(() {
-                      if (!_expanded.remove(row.position)) _expanded.add(row.position);
-                    }),
-                    onCheck: (checked) {
-                      YoinHaptics.click();
-                      widget.onCheck(row.position, checked);
-                    },
-                    onChoose: (index) {
-                      YoinHaptics.click();
-                      widget.onChoose(row.position, index);
-                    },
-                    onSearch: () {
-                      YoinHaptics.click();
-                      widget.onOpenSearch(row.position, '${track.title} ${track.artists.firstOrNull ?? ''}'.trim());
-                    },
-                  ),
-                );
-              },
             ),
           ),
           Padding(
@@ -1356,7 +1388,6 @@ Future<void> _showSearchSheet(BuildContext context, String backupId) => showModa
   useSafeArea: false,
   isScrollControlled: true,
   showDragHandle: true,
-  backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
   builder: (_) => ChromeBarSuppression(child: _RestoreSearchSheet(backupId: backupId)),
 );
 
@@ -1513,6 +1544,7 @@ class RestoreSearchContent extends StatelessWidget {
               label: strings.searchHint,
               placeholder: serviceName,
               textInputAction: TextInputAction.search,
+              clearable: true,
             ),
           ),
           Expanded(

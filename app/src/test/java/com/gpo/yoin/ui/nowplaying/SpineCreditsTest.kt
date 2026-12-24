@@ -102,4 +102,11 @@ class SpineCreditsTest {
         assertEquals("96", formatKhz(96_000))
         assertEquals("48", formatKhz(48_000))
     }
+
+    @Test
+    fun should_leaveOutTheFilesOwnFacts_when_inFocus() {
+        val facts = SpineSourceFacts(format = "FLAC", bitDepth = 24, samplingRateHz = 96_000, bitRateKbps = 2_900, genre = "Pop", year = 2024)
+        assertEquals("Quality", items(emptyList(), facts).first().label)
+        assertEquals(listOf("Genre", "Year"), items(emptyList(), facts.withoutQuality()).map { it.label })
+    }
 }

@@ -7,7 +7,7 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
-import '../app/providers.dart' show activeSourceProvider;
+import '../app/providers.dart' show activeSourceProvider, playbackEngineProvider;
 import '../library/playlist_writes.dart' show playlistAbilities;
 import '../nowplaying/devices/devices_pill.dart' show devicesShownFor;
 import '../nowplaying/haptics.dart';
@@ -15,7 +15,9 @@ import '../nowplaying/now_playing_view_model.dart';
 import '../nowplaying/nowplaying_strings.dart';
 import '../nowplaying/playhead_clock.dart';
 import '../nowplaying/rating_and_heart.dart' show formatRating, ratingVerticalFillPath;
+import '../nowplaying/repeat_off_slash.dart';
 import '../nowplaying/wave_progress_bar.dart';
+import '../platform/playback/playback_engine.dart' show OutputVolume;
 import '../playback/play_mode.dart';
 import '../playback/playback_controller.dart';
 import '../shell/bar_edit_pose.dart';
@@ -27,6 +29,7 @@ import '../ui/shapes/shape_path.dart';
 import 'desktop_layout.dart';
 import 'desktop_rate_hold.dart';
 import 'desktop_strings.dart';
+import 'desktop_tip.dart';
 import 'desktop_title_row.dart';
 
 /// Which of the bar's tools are lit.
@@ -71,9 +74,8 @@ final class DesktopBarActions {
 /// The bar's volume, 0–1 ([DesktopVolume]).
 final desktopVolumeProvider = NotifierProvider<DesktopVolume, double>(DesktopVolume.new);
 
-/// The bar's volume. Kept here, not in the player: HarmonyOS's player takes no output volume from Dart
-/// (AVPlayer's own volume carries Volume leveling's gain, `replay_gain.dart`), so the slider and the mute
-/// key move this value only, for the session, until the engine has a volume of its own to wire it to.
+/// The bar's volume, for the session: Yoin's own output ([OutputVolume]), on top of Volume leveling's gain. The
+/// system's media volume is not an app's to set on HarmonyOS (Android's bar moves that one).
 class DesktopVolume extends Notifier<double> {
   /// What unmuting returns to.
   double _beforeMute = 1;
@@ -81,17 +83,40 @@ class DesktopVolume extends Notifier<double> {
   @override
   double build() => 1;
 
+  /// The bar comes or goes with the desktop shell. The touch shell has no volume of its own, so nothing there could
+  /// bring a muted player back: it plays at full volume, and the bar's level returns with the bar.
+  void barShown(bool shown) {
+    if (state != 1) _send(shown ? state : 1);
+  }
+
   void setLevel(double level) {
-    state = level.clamp(0.0, 1.0);
+    _apply(level.clamp(0.0, 1.0));
     if (state > 0) _beforeMute = state;
+  }
+
+  void _apply(double level) {
+    if (level == state) return;
+    state = level;
+    _send(level);
+  }
+
+  void _send(double level) {
+    final engine = ref.read(playbackEngineProvider);
+    if (engine is OutputVolume) {
+      unawaited(
+        (engine as OutputVolume)
+            .setOutputVolume(level)
+            .catchError((Object e) => debugPrint('desktop: volume not set: ${e.runtimeType}')),
+      );
+    }
   }
 
   void toggleMute() {
     if (state > 0) {
       _beforeMute = state;
-      state = 0;
+      _apply(0);
     } else {
-      state = _beforeMute > 0 ? _beforeMute : 1;
+      _apply(_beforeMute > 0 ? _beforeMute : 1);
     }
   }
 }
@@ -102,7 +127,7 @@ class DesktopVolume extends Notifier<double> {
 /// - **Left**: Now Playing's two rows — the play key (a pill while playing, a circle while paused; the
 ///   width springs) and plain NEXT, shuffle and repeat at the row's end; under them plain PREVIOUS, the
 ///   elapsed time, the wave (20 % of the window, 200–340) and the length — then the speaker and its slim
-///   slider (local to the shell: the player has no output volume; the slider gives way first).
+///   slider (Yoin's own output volume; the slider gives way first).
 /// - **Right**, from the window's edge in: the arrow and the cover (a click opens or closes the Now Playing
 ///   panel; the arrow turns to point right once it is open), the title and artist right-aligned (a click
 ///   opens the album), the score ring stacked above a round-backed heart, then Note, Devices, Queue, Focus.
@@ -215,7 +240,7 @@ class DesktopPlayerBar extends ConsumerWidget {
     );
   }
 
-  /// A release in the rising bar rates ('Rated 8.6 · title'); on the clear button it clears, with Undo for
+  /// A release in the rising bar rates (score badge + title, D8); on the clear button it clears, with Undo for
   /// [DesktopShellTokens.undoSnackbarMs]; anywhere else nothing happens. Now Playing's own rating paths.
   static Future<void> _onRateRelease(
     BuildContext context,
@@ -229,7 +254,13 @@ class DesktopPlayerBar extends ConsumerWidget {
     switch (outcome) {
       case DesktopRated(:final score):
         unawaited(vm.commitRating(score));
-        say(strings.snackRated(formatRating(score), playing.track.title ?? ''));
+        say(
+          playing.track.title ?? '',
+          scoreBadge: SnackbarScoreBadge(
+            score: score,
+            semanticsLabel: strings.snackRatedBadge(formatRating(score)),
+          ),
+        );
       case DesktopRateCleared():
         final cleared = await vm.clearRating();
         if (cleared == null) return;
@@ -307,7 +338,8 @@ class _Transport extends ConsumerWidget {
                       key: const ValueKey('desktop-bar-shuffle'),
                       icon: YoinSymbols.shuffle,
                       label: strings.shuffle,
-                      tooltip: '${strings.shuffle}  ·  Ctrl Alt S',
+                      tooltip: strings.shuffle,
+                      shortcut: 'Ctrl Alt S',
                       lit: mode.shuffled,
                       toggled: mode.shuffled,
                       onTap: () {
@@ -323,6 +355,7 @@ class _Transport extends ConsumerWidget {
                       tooltip: repeatState,
                       value: repeatState,
                       lit: !mode.isRepeatOff,
+                      struck: mode.isRepeatOff,
                       // off → all → one → off, shuffle kept.
                       onTap: () {
                         YoinHaptics.tick();
@@ -379,7 +412,8 @@ class _Transport extends ConsumerWidget {
 /// A plain glyph key (prototype .b3-i): no fill, a soft wash of the glyph's own colour under the pointer
 /// and while pressed; [height] lets PREVIOUS stay as short as its row.
 /// Shuffle or repeat (YOI-153, as on the Mac and Android): a bare glyph in a [DesktopShellTokens.barModeKey]
-/// box, onSurfaceVariant at rest, primary with a [DesktopShellTokens.barModeDot] dot under it while [lit].
+/// box, onSurfaceVariant at rest, primary with a [DesktopShellTokens.barModeDot] dot under it while [lit], struck
+/// through while [struck] (repeat off).
 /// Shuffle is a toggle ([toggled]); repeat, three states, reads its [value].
 class _ModeKey extends StatefulWidget {
   const _ModeKey({
@@ -389,14 +423,20 @@ class _ModeKey extends StatefulWidget {
     required this.tooltip,
     required this.lit,
     required this.onTap,
+    this.shortcut,
     this.toggled,
     this.value,
+    this.struck = false,
   });
 
   final IconData icon;
   final String label;
   final String tooltip;
+  final String? shortcut;
   final bool lit;
+
+  /// Struck through: repeat off, as on the phone.
+  final bool struck;
   final VoidCallback onTap;
   final bool? toggled;
   final String? value;
@@ -405,27 +445,37 @@ class _ModeKey extends StatefulWidget {
   State<_ModeKey> createState() => _ModeKeyState();
 }
 
-class _ModeKeyState extends State<_ModeKey> with SingleTickerProviderStateMixin {
+class _ModeKeyState extends State<_ModeKey> with TickerProviderStateMixin {
   late final SpringValue _lit = SpringValue(
     vsync: this,
     initial: widget.lit ? 1 : 0,
+    spring: YoinSprings.defaultEffects,
+  );
+  late final SpringValue _slash = SpringValue(
+    vsync: this,
+    initial: widget.struck ? 1 : 0,
     spring: YoinSprings.defaultEffects,
   );
 
   @override
   void didUpdateWidget(_ModeKey oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.lit == widget.lit) return;
-    final target = widget.lit ? 1.0 : 0.0;
+    if (oldWidget.lit != widget.lit) _drive(_lit, widget.lit);
+    if (oldWidget.struck != widget.struck) _drive(_slash, widget.struck);
+  }
+
+  void _drive(SpringValue spring, bool on) {
+    final target = on ? 1.0 : 0.0;
     if (MediaQuery.disableAnimationsOf(context)) {
-      _lit.snapTo(target);
+      spring.snapTo(target);
     } else {
-      _lit.animateTo(target);
+      spring.animateTo(target);
     }
   }
 
   @override
   void dispose() {
+    _slash.dispose();
     _lit.dispose();
     super.dispose();
   }
@@ -435,56 +485,61 @@ class _ModeKeyState extends State<_ModeKey> with SingleTickerProviderStateMixin 
     final colors = Theme.of(context).colorScheme;
     const box = DesktopShellTokens.barModeKey;
     const dot = DesktopShellTokens.barModeDot;
-    return Tooltip(
-      message: widget.tooltip,
-      child: Semantics(
-        button: true,
-        label: widget.label,
-        toggled: widget.toggled,
-        value: widget.value,
-        excludeSemantics: true,
-        child: AnimatedBuilder(
-          animation: _lit.animation,
-          builder: (context, _) {
-            final lit = _lit.value.clamp(0.0, 1.0);
-            final tint = Color.lerp(colors.onSurfaceVariant, colors.primary, lit)!;
-            return Material(
-              type: MaterialType.transparency,
-              shape: const StadiumBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: widget.onTap,
-                hoverColor: tint.withValues(alpha: DesktopShellTokens.barHoverAlpha),
-                highlightColor: tint.withValues(alpha: DesktopShellTokens.barPressAlpha),
-                splashFactory: NoSplash.splashFactory,
-                child: SizedBox.square(
-                  dimension: box,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Icon(widget.icon, size: DesktopShellTokens.barKeyIcon, color: tint),
-                      // The lit dot, 2 under the glyph's foot.
-                      Positioned(
-                        top: (box + DesktopShellTokens.barKeyIcon) / 2 + 2,
-                        child: Opacity(
-                          key: const ValueKey('desktop-bar-mode-dot'),
-                          opacity: lit,
-                          child: Container(
-                            width: dot,
-                            height: dot,
-                            decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
-                          ),
+    final keyButton = Semantics(
+      button: true,
+      label: widget.label,
+      toggled: widget.toggled,
+      value: widget.value,
+      excludeSemantics: true,
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_lit.animation, _slash.animation]),
+        builder: (context, _) {
+          final lit = _lit.value.clamp(0.0, 1.0);
+          final tint = Color.lerp(colors.onSurfaceVariant, colors.primary, lit)!;
+          return Material(
+            type: MaterialType.transparency,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: widget.onTap,
+              hoverColor: tint.withValues(alpha: DesktopShellTokens.barHoverAlpha),
+              highlightColor: tint.withValues(alpha: DesktopShellTokens.barPressAlpha),
+              splashFactory: NoSplash.splashFactory,
+              child: SizedBox.square(
+                dimension: box,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    RepeatOffSlash(
+                      progress: _slash.value.clamp(0.0, 1.0),
+                      color: tint,
+                      child: Icon(widget.icon, size: DesktopShellTokens.barKeyIcon, color: tint),
+                    ),
+                    // The lit dot, 2 under the glyph's foot.
+                    Positioned(
+                      top: (box + DesktopShellTokens.barKeyIcon) / 2 + 2,
+                      child: Opacity(
+                        key: const ValueKey('desktop-bar-mode-dot'),
+                        opacity: lit,
+                        child: Container(
+                          width: dot,
+                          height: dot,
+                          decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
+    if (widget.shortcut != null) {
+      return DesktopTip(label: widget.tooltip, shortcut: widget.shortcut, above: true, child: keyButton);
+    }
+    return Tooltip(message: widget.tooltip, child: keyButton);
   }
 }
 
@@ -671,7 +726,7 @@ class _ElapsedTime extends StatefulWidget {
 }
 
 class _ElapsedTimeState extends State<_ElapsedTime> {
-  late String _text = formatPlaybackTime(widget.clock.positionMs());
+  late String _text = formatPlaybackTime(widget.clock.shownPositionMs());
 
   @override
   void initState() {
@@ -696,7 +751,7 @@ class _ElapsedTimeState extends State<_ElapsedTime> {
   }
 
   void _onTick() {
-    final next = formatPlaybackTime(widget.clock.positionMs());
+    final next = formatPlaybackTime(widget.clock.shownPositionMs());
     if (next != _text && mounted) setState(() => _text = next);
   }
 
@@ -1106,7 +1161,7 @@ class _DesktopRateStackState extends State<DesktopRateStack> with TickerProvider
             child: Semantics(
               button: true,
               label: score == null ? strings.unrated : strings.rated(formatRating(score)),
-              hint: score == null ? strings.barNotRated : strings.barScore(formatRating(score)),
+              hint: (score == null ? strings.barNotRated : strings.barScore(formatRating(score))).replaceAll('\n', ' '),
               onTap: widget.onRingTap,
               // The hold is a drag: screen readers get the clear as an action.
               customSemanticsActions: score != null && widget.canRate
@@ -1712,14 +1767,56 @@ class _HeartState extends State<_Heart> with TickerProviderStateMixin {
     final idleBg = colors.onSurface.withValues(alpha: DesktopShellTokens.heartGroundAlpha);
     final idleFg = colors.onSurfaceVariant;
     final canAdd = widget.onAddToPlaylist != null;
+    final heartTip = switch ((widget.liked, canAdd)) {
+      (true, true) => strings.unlikeHold,
+      (false, true) => strings.likeHold,
+      (true, false) => NowPlayingStrings.of(context).cdRemoveFavorite,
+      (false, false) => NowPlayingStrings.of(context).cdAddFavorite,
+    };
+    final heartFace = SizedBox.square(
+      dimension: DesktopShellTokens.heart,
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_liked.animation, _held.animation]),
+        builder: (context, _) {
+          final l = _liked.value.clamp(0.0, 1.0);
+          final h = _held.value.clamp(0.0, 1.0);
+          final bg = Color.lerp(idleBg, likedBg, l)!;
+          final fg = Color.lerp(idleFg, likedFg, l)!;
+          return Transform.scale(
+            scale: 1 - (1 - DesktopShellTokens.heartHeldScale) * h,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: bg,
+                border: h > 0.01
+                    ? Border.all(
+                        width: DesktopShellTokens.heartHeldRing * h,
+                        color: colors.tertiary.withValues(alpha: DesktopShellTokens.heartHeldRingAlpha),
+                        strokeAlign: BorderSide.strokeAlignOutside,
+                      )
+                    : null,
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: _hovered ? fg.withValues(alpha: DesktopShellTokens.barHoverAlpha) : Colors.transparent,
+                ),
+                child: Center(
+                  child: Icon(
+                    widget.liked ? YoinSymbols.favoriteFilled : YoinSymbols.favorite,
+                    size: DesktopShellTokens.heartIcon,
+                    color: fg,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
     return Semantics(
       button: true,
-      label: switch ((widget.liked, canAdd)) {
-        (true, true) => strings.unlikeHold,
-        (false, true) => strings.likeHold,
-        (true, false) => NowPlayingStrings.of(context).cdRemoveFavorite,
-        (false, false) => NowPlayingStrings.of(context).cdAddFavorite,
-      },
+      label: heartTip.replaceAll('\n', ' '),
       toggled: widget.canLike ? widget.liked : null,
       onTap: widget.canLike ? widget.onToggle : null,
       onLongPress: widget.onAddToPlaylist,
@@ -1735,47 +1832,13 @@ class _HeartState extends State<_Heart> with TickerProviderStateMixin {
           onPointerMove: _onMove,
           onPointerUp: _onUp,
           onPointerCancel: _onCancel,
-          child: SizedBox.square(
-            dimension: DesktopShellTokens.heart,
-            child: AnimatedBuilder(
-              animation: Listenable.merge([_liked.animation, _held.animation]),
-              builder: (context, _) {
-                final l = _liked.value.clamp(0.0, 1.0);
-                final h = _held.value.clamp(0.0, 1.0);
-                final bg = Color.lerp(idleBg, likedBg, l)!;
-                final fg = Color.lerp(idleFg, likedFg, l)!;
-                return Transform.scale(
-                  scale: 1 - (1 - DesktopShellTokens.heartHeldScale) * h,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: bg,
-                      border: h > 0.01
-                          ? Border.all(
-                              width: DesktopShellTokens.heartHeldRing * h,
-                              color: colors.tertiary.withValues(alpha: DesktopShellTokens.heartHeldRingAlpha),
-                              strokeAlign: BorderSide.strokeAlignOutside,
-                            )
-                          : null,
-                    ),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: _hovered ? fg.withValues(alpha: DesktopShellTokens.barHoverAlpha) : Colors.transparent,
-                      ),
-                      child: Center(
-                        child: Icon(
-                          widget.liked ? YoinSymbols.favoriteFilled : YoinSymbols.favorite,
-                          size: DesktopShellTokens.heartIcon,
-                          color: fg,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
+          child: _fired
+              ? heartFace
+              : Tooltip(
+                  message: heartTip,
+                  excludeFromSemantics: true,
+                  child: heartFace,
+                ),
         ),
       ),
     );
@@ -1913,8 +1976,10 @@ class _CoverKeyState extends State<_CoverKey> with TickerProviderStateMixin {
     final strings = DesktopStrings.of(context);
     final enabled = widget.state != null;
     final label = widget.panelOpen ? strings.panelClose : strings.panelOpen;
-    return Tooltip(
-      message: '$label  ·  Ctrl ⇧ P',
+    return DesktopTip(
+      label: label,
+      shortcut: 'Ctrl ⇧ P',
+      above: true,
       child: Semantics(
         button: true,
         label: label,

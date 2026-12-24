@@ -27,7 +27,7 @@ final class ServerSession {
         case failed(String)
     }
 
-    struct ServerName: Equatable {
+    struct ServerName: Equatable, Sendable {
         var type: String?
         var version: String?
     }
@@ -116,14 +116,37 @@ final class ServerSession {
         state = .signedOut
     }
 
+    /// The server in use didn't answer last time: asked again (the network back, Yoin in front, its page opened, a test
+    /// that went through). The client and what is on screen stay; nothing else changes until it answers.
+    func recheck() {
+        guard case .failed = state, !rechecking else { return }
+        rechecking = true
+        Task {
+            await verify()
+            rechecking = false
+        }
+    }
+    @ObservationIgnored private var rechecking = false
+
+    /// One ping (tests answer without a network).
+    @ObservationIgnored var ping: @MainActor (SubsonicClient) async throws -> Answer = { client in
+        let info = try await client.ping()
+        return Answer(server: ServerName(type: info.type, version: info.serverVersion), openSubsonic: info.openSubsonic)
+    }
+
+    struct Answer: Sendable {
+        var server: ServerName
+        var openSubsonic: Bool
+    }
+
     private func verify() async {
         guard let client else { return }
         let gen = authGeneration
         do {
-            let info = try await client.ping()
+            let answer = try await ping(client)
             guard gen == authGeneration, client === self.client else { return }
-            state = .ready(ServerName(type: info.type, version: info.serverVersion))
-            Task { await loadTraits(client, gen: gen, openSubsonic: info.openSubsonic) }
+            state = .ready(answer.server)
+            Task { await loadTraits(client, gen: gen, openSubsonic: answer.openSubsonic) }
         } catch {
             guard gen == authGeneration, client === self.client else { return }
             // Keep the client: an offline launch should still play cached pages.
@@ -155,8 +178,8 @@ final class ServerSession {
     /// A short label for a failed call (Kotlin's SubsonicException when present).
     static func message(for error: Error) -> String {
         if let k = (error as NSError).kotlinException as? SubsonicException {
-            if k.isAuthFailure { return "Wrong username or password" }
-            return SubsonicClient.companion.redactCredentials(text: k.message ?? "Server error")
+            if k.isAuthFailure { return String(localized: "Wrong username or password") }
+            return SubsonicClient.companion.redactCredentials(text: k.message ?? String(localized: "Server error"))
         }
         return SubsonicClient.companion.redactCredentials(text: error.localizedDescription)
     }

@@ -55,6 +55,9 @@ data class LibraryItem(
 ) {
     val key: String get() = itemKey(source, kind, id)
 
+    /** A playlist's name, which its letter cover is made from when it has no artwork (LetterCover.kt); null otherwise. */
+    val letterName: String? get() = title.takeIf { kind == ItemKind.PLAYLIST }
+
     /** Explicit, Clean, or unknown (null) as :shared's release rules read it. */
     val contentRating: com.gpo.yoin.shared.release.ContentRating?
         get() = when {

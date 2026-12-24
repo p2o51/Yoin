@@ -174,7 +174,8 @@ private fun Receipt(zh: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AboutReceipt(rows = rows, credits = credits)
         DashedRule(modifier = Modifier.fillMaxWidth())
-        AboutParagraphSection(paragraph = paragraph)
+        // Gemini's paragraph ends in the song's Genius link (YOI-154).
+        AboutParagraphSection(paragraph = paragraph, onOpenGenius = {})
     }
 }
 
@@ -260,7 +261,7 @@ private fun Aurora() {
                         pulseTrigger = null,
                         isPlaying = true,
                         pressActive = false,
-                        gatherFocalRoot = null,
+                        gatherFocalRoot = { null },
                         burstFocalRoot = null,
                     ),
             ) {

@@ -97,6 +97,21 @@ final class MemoriesTransferTests: XCTestCase {
         XCTAssertEqual(tracks[1].chosen?.track.id, "spotify:s2-isrc")
     }
 
+    @MainActor
+    func test_should_holdTheSwipeBack_when_leavingWouldDropAStep() {
+        let model = TransferFlowModel()
+        func at(_ step: TransferFlowModel.Step) -> Bool {
+            model.show(step: step, accounts: [], source: nil, target: nil)
+            return model.holdsBack
+        }
+        XCTAssertFalse(at(.source), "the first step's back leaves the page")
+        XCTAssertFalse(at(.failed))
+        for step in [TransferFlowModel.Step.target, .summary, .matching, .review, .copying, .done] { XCTAssertTrue(at(step)) }
+        XCTAssertTrue(TransferFlowView.swipedBack(120, 0))
+        XCTAssertTrue(TransferFlowView.swipedBack(30, 900))
+        XCTAssertFalse(TransferFlowView.swipedBack(10, 900))
+    }
+
     func test_should_leaveEverythingUnmatched_when_thereIsNoCatalog() async throws {
         let plan = try await facade().planTransfer(source: from, items: items(), target: to)
         let (tracks, albums) = await TransferMatching.match(plan, catalog: nil)

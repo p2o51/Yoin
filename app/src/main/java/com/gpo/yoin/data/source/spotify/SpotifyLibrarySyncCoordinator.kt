@@ -12,6 +12,7 @@ import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.data.source.WebLinkKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -204,6 +205,14 @@ class SpotifyLibrarySyncCoordinator(
                 artists = rawArtists,
             ),
         )
+    }
+
+    /** Whether the mirror lists [rawId] in Library: a saved album, a followed artist, one of the account's playlists. */
+    suspend fun holds(profileId: String, kind: WebLinkKind, rawId: String): Boolean = when (kind) {
+        WebLinkKind.Album -> isAlbumCachedAsSaved(profileId, rawId)
+        WebLinkKind.Artist -> dao.getArtist(profileId, rawId)?.isFollowed == true
+        WebLinkKind.Playlist -> dao.hasPlaylist(profileId, rawId)
+        WebLinkKind.Track -> dao.getTrack(profileId, rawId)?.isSaved == true
     }
 
     /** Whether the saved-albums mirror (the newest 200 saved albums) holds [albumId] as saved. */

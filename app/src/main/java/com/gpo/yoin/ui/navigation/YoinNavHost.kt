@@ -176,10 +176,10 @@ import com.gpo.yoin.ui.memories.MemoriesScreen
 import com.gpo.yoin.ui.memories.MemoriesViewModel
 import com.gpo.yoin.ui.memories.MemoryEntityType
 import com.gpo.yoin.ui.memories.MemoryEntry
-import com.gpo.yoin.ui.memories.MemorySwitchGate
 import com.gpo.yoin.ui.memories.MemorySwitchNotice
 import com.gpo.yoin.ui.memories.rememberMemoriesHomeBehind
 import com.gpo.yoin.ui.memories.rememberMemoriesHostPose
+import com.gpo.yoin.ui.memories.rememberMemoryAlbumOpen
 import com.gpo.yoin.ui.memories.rememberMemorySwitchGate
 import com.gpo.yoin.ui.memories.toPlaybackActivityContext
 import com.gpo.yoin.ui.navigation.back.OverlayChromeVisibility
@@ -664,16 +664,18 @@ private fun YoinShell(
         if (musicConfigurationRevision == 0L) return@LaunchedEffect
         // A profile switch (Settings is reachable beside an open column):
         // the column's pages hold the old profile's ids, while play / star /
-        // go-to-artist would act on the new source. The column ends.
-        if (paneStack.isNotEmpty()) {
+        // go-to-artist would act on the new source. The column ends, unless it
+        // was opened after the switch (another account's album, from Memories).
+        if (paneStack.isNotEmpty() && paneState.outlivedBy(musicConfigurationRevision)) {
             paneStack.clear()
             paneState.snapClosed()
         }
         // Not Home: it reloads on its own profile|provider scope and takes an
         // edit of the active account's credentials from this revision itself,
         // so a switch (or a delete of the active profile) loads it once, not twice.
+        // Memories takes a switch itself too, and may keep its deck across it.
         libraryViewModel.refresh()
-        memoriesViewModel.refresh()
+        memoriesViewModel.onConfigurationChanged()
     }
 
     LaunchedEffect(playlistMutationRevision) {
@@ -743,6 +745,7 @@ private fun YoinShell(
         // The shell re-tiers in this same frame, beside the new page's first
         // composition — all before the open spring starts (awaitPrewarm).
         paneState.requestColumn()
+        paneState.noteOpened(app.container.musicConfigurationRevision.value)
         if (paneStack.lastOrNull() != route || paneState.closing) {
             paneState.closing = false
             paneStack.clear()
@@ -1602,6 +1605,22 @@ private fun YoinShell(
             else -> Unit
         }
     }
+    // A Home card's long press (YOI-163): its song sheet and its album menu reach the shell through this.
+    val latestGoToAlbum by rememberUpdatedState(navigateToAlbumFromShell)
+    val latestGoToArtist by rememberUpdatedState(navigateToArtistFromShell)
+    val homeCardMenus = remember(app.container, nowPlayingViewModel) {
+        TrackMenuHost(
+            container = app.container,
+            // Each card brings its own song.
+            trackFor = { null },
+            onMessage = { message ->
+                shellScope.launch { snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short) }
+            },
+            onAddToPlaylist = nowPlayingViewModel::requestAddTracksToPlaylist,
+            onGoToAlbum = { albumId -> latestGoToAlbum(albumId, null) },
+            onGoToArtist = { artistId -> latestGoToArtist(artistId, null) },
+        )
+    }
     // Home or Library, as both shells show them: the touch shell's section
     // switch and the desktop shell's stage.
     val shellSectionPage: @Composable (YoinSection) -> Unit = { section ->
@@ -1621,6 +1640,7 @@ private fun YoinShell(
                                 memoryLedger = memoryLedger,
                                 madeForYou = madeForYou,
                                 echoes = echoes,
+                                cardMenus = homeCardMenus,
                                 isPlaying = isPlaying,
                                 activeSongId = currentTrack?.id?.toString(),
                                 // Something above Home owns the screen (Now
@@ -2522,38 +2542,6 @@ private fun markDetailClick(route: DetailPaneRoute, via: String) {
     }
     YoinPerf.detailClick(kind, route.entityId, via)
 }
-
-/**
- * [open] for a Memories stamp's album, starting the album's tap-time prefetch first (ui/detail/DetailPrefetch.kt).
- * Remembered per [open] — a lambda the compiler already memoizes on what it captures — so the deck keeps getting
- * the same callback instance across recompositions and can still skip them.
- */
-@Composable
-private fun rememberMemoryAlbumOpen(
-    repository: YoinRepository,
-    accountSwitcher: AccountSwitcherViewModel,
-    switchGate: MemorySwitchGate,
-    open: (MemoryEntry) -> Unit,
-): (MemoryEntry) -> Unit =
-    remember(repository, accountSwitcher, switchGate, open) {
-        { memory ->
-            val go = {
-                repository.prefetchAlbumDetail("${memory.entityProvider}:${memory.entityId}")
-                open(memory)
-            }
-            // Another account's memory: its album is that account's, so switch there first (the deck keeps
-            // the card in view across the switch) and open the album once the account is in use. The first
-            // time, the one-off notice asks before switching.
-            val owner = memory.otherProfile
-            if (owner == null) {
-                go()
-            } else {
-                switchGate.request(owner, memory.title, opensAlbum = true) {
-                    accountSwitcher.switchTo(owner.id, onLanded = go)
-                }
-            }
-        }
-    }
 
 /** How long playing another account's memory track waits for that account's source after the switch. */
 private const val OtherProfileSourceWaitMs = 10_000L

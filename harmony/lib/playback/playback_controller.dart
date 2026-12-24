@@ -10,6 +10,7 @@ import '../data/activity/activity.dart';
 import '../data/inbox/inbox_providers.dart';
 import '../data/inbox/inbox_temporary.dart';
 import '../inbox/inbox_strings.dart';
+import '../data/lyrics/lyrics_loader.dart';
 import '../data/lyrics/lyrics_repository.dart';
 import '../data/model/model.dart';
 import '../data/source/music_source.dart';
@@ -63,13 +64,38 @@ final class PlaybackFailed extends PlaybackNotice {
   final PlaybackErrorKind kind;
 }
 
+/// Optional leading score cookie badge for a [TextNotice] snackbar (D8:
+/// rating confirmation renders the score badge beside the track title, with
+/// [semanticsLabel] read aloud for accessibility).
+@immutable
+final class SnackbarScoreBadge {
+  const SnackbarScoreBadge({required this.score, required this.semanticsLabel});
+
+  final double score;
+  final String semanticsLabel;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SnackbarScoreBadge && other.score == score && other.semanticsLabel == semanticsLabel;
+
+  @override
+  int get hashCode => Object.hash(score, semanticsLabel);
+}
+
 /// Copy already written by the caller (the song sheet's confirmations and
 /// failures shown over Now Playing), routed to the shell's snackbar. With
 /// [actionLabel], the snackbar carries that text button (Android's
 /// showSnackbar actionLabel) and runs [onAction] when it is pressed; [long]
 /// keeps it up 10 s instead of 4 (SnackbarDuration.Long).
 final class TextNotice extends PlaybackNotice {
-  const TextNotice(this.text, {this.actionLabel, this.onAction, this.long = false, this.duration});
+  const TextNotice(
+    this.text, {
+    this.actionLabel,
+    this.onAction,
+    this.long = false,
+    this.duration,
+    this.scoreBadge,
+  });
   final String text;
   final String? actionLabel;
   final VoidCallback? onAction;
@@ -77,6 +103,9 @@ final class TextNotice extends PlaybackNotice {
 
   /// How long it stays, over [long] (the desktop bar's 5 s Undo).
   final Duration? duration;
+
+  /// Optional leading score cookie badge (D8 desktop rating snackbar).
+  final SnackbarScoreBadge? scoreBadge;
 }
 
 /// One queue entry on the Dart side, parallel to the native queue.
@@ -164,8 +193,23 @@ class PlaybackController extends Notifier<NowPlayingState> {
   Stream<PlaybackNotice> get notices => _notices.stream;
 
   /// Shows [text] on the shell's snackbar (above Now Playing too).
-  void showMessage(String text, {String? actionLabel, VoidCallback? onAction, bool long = false, Duration? duration}) =>
-      _notices.add(TextNotice(text, actionLabel: actionLabel, onAction: onAction, long: long, duration: duration));
+  void showMessage(
+    String text, {
+    String? actionLabel,
+    VoidCallback? onAction,
+    bool long = false,
+    Duration? duration,
+    SnackbarScoreBadge? scoreBadge,
+  }) => _notices.add(
+    TextNotice(
+      text,
+      actionLabel: actionLabel,
+      onAction: onAction,
+      long: long,
+      duration: duration,
+      scoreBadge: scoreBadge,
+    ),
+  );
 
   @override
   NowPlayingState build() {
@@ -739,6 +783,8 @@ class PlaybackController extends Notifier<NowPlayingState> {
         _trace.log(detail == null ? 'engine $line' : 'engine $line: ${PlayTrace.maskHosts(detail)}', atMs: atMs);
       case SessionTransportCommand():
         break; // The output router sends these to the remote renderer.
+      case SingEvent():
+        break; // SingController's.
     }
   }
 
@@ -1191,6 +1237,15 @@ class PlaybackController extends Notifier<NowPlayingState> {
     }
   }
 
+  /// The app's one lyrics memory: a song fetched ahead reaches the lock screen without another lookup.
+  LyricsLoader? get _lyricsLoader {
+    try {
+      return ref.read(lyricsLoaderProvider);
+    } catch (_) {
+      return null;
+    }
+  }
+
   void _onLyricsChanged(String songKey) {
     if (state.current?.id.toString() != songKey) return;
     _sessionLyricsKey = null;
@@ -1207,8 +1262,8 @@ class PlaybackController extends Notifier<NowPlayingState> {
     final track = state.current;
     final source = ref.read(activeSourceProvider).value;
     if (mirror == null || track == null || source == null) return;
-    final repo = _lyricsRepository;
-    if (repo == null) return;
+    final loader = _lyricsLoader;
+    if (loader == null) return;
     final key = '${track.id}|${source.provider}';
     if (!force && key == _sessionLyricsKey) return;
     _sessionLyricsKey = key;
@@ -1216,7 +1271,7 @@ class PlaybackController extends Notifier<NowPlayingState> {
     unawaited(() async {
       LoadedLyrics? loaded;
       try {
-        loaded = await repo.getLoadedLyrics(track, source);
+        loaded = await loader.load(track, source);
       } catch (e) {
         _log('session lyrics load failed: ${e.runtimeType}');
         return;

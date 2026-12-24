@@ -10,6 +10,7 @@ import 'package:yoin/desktop/desktop_shell_frame.dart';
 import 'package:yoin/desktop/desktop_shell_host.dart';
 import 'package:yoin/detail/album_desktop_page.dart';
 import 'package:yoin/detail/detail_routes.dart';
+import 'package:yoin/nowplaying/repeat_off_slash.dart';
 import 'package:yoin/shell/shell_screen.dart';
 import 'package:yoin/shell/yoin_bottom_bar.dart';
 import 'package:yoin/theme/tokens.dart';
@@ -167,7 +168,10 @@ void main() {
           .widget<Opacity>(find.descendant(of: key, matching: find.byKey(const ValueKey('desktop-bar-mode-dot'))))
           .opacity;
       Color glyph(Finder key) => tester.widget<Icon>(find.descendant(of: key, matching: find.byType(Icon))).color!;
+      double slash() =>
+          tester.widget<RepeatOffSlash>(find.descendant(of: repeat, matching: find.byType(RepeatOffSlash))).progress;
       // List loop: shuffle quiet, repeat lit.
+      expect(slash(), 0);
       expect(dot(shuffle), 0);
       expect(glyph(shuffle), isSameColorAs(colors.onSurfaceVariant));
       expect(dot(repeat), closeTo(1, 0.01));
@@ -196,6 +200,7 @@ void main() {
       await desktopFrames(tester, 40);
       expect(dot(repeat), closeTo(0, 0.01), reason: 'repeat off: quiet');
       expect(said(repeat).value, 'Repeat off');
+      expect(slash(), closeTo(1, 0.01), reason: 'repeat off: struck through, as on the phone');
       expect(glyph(repeat), isSameColorAs(colors.onSurfaceVariant));
       await finishDesktopApp(tester, app);
     });
@@ -235,10 +240,10 @@ void main() {
       );
       // Right, from the window's edge in: the cover (and its arrow), the title, the ring over the heart,
       // Note, Devices, Queue, Focus.
-      final focus = x(find.byTooltip('Focus  ·  Ctrl L'));
+      final focus = x(find.bySemanticsLabel('Focus'));
       final queue = x(find.byTooltip('Queue'));
       final devices = x(find.byTooltip('Devices'));
-      final note = x(find.byTooltip('Write a note  ·  Ctrl N'));
+      final note = x(find.bySemanticsLabel('Write a note'));
       final heart = x(find.byKey(const ValueKey('desktop-heart')));
       final title = x(find.byKey(const ValueKey('desktop-bar-title')));
       final cover = x(find.byKey(const ValueKey('desktop-bar-cover')));
@@ -267,7 +272,7 @@ void main() {
 
     testWidgets('should_openNotePanelWriting_when_noteKeyPressed', (tester) async {
       final app = await pumpDesktopApp(tester);
-      await tester.tap(find.byTooltip('Write a note  ·  Ctrl N'));
+      await tester.tap(find.bySemanticsLabel('Write a note'));
       await desktopFrames(tester, 30);
       expect(find.byType(DesktopNowPlayingPanel), findsOneWidget);
       expect(_controls(tester).page.name, 'note');

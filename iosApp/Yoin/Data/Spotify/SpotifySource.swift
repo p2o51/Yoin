@@ -909,7 +909,7 @@ final class SpotifySource {
             }
             let ref = coverURL.map(CoverRef.init(url:))
             let (a, b, col) = SubsonicMapping.placeholder(ref?.key ?? c.rawId)
-            let palette = CoverPalette(a: a, b: b, c: col, cover: ref)
+            let palette = CoverPalette(a: a, b: b, c: col, cover: ref, letterName: c.title)
             let rest = isSpotifyMade(c.rawId) ? String(c.rawId.dropFirst("37i9dQZ".count)) : ""
             let sub: String
             if rest.hasPrefix("F1EP") {

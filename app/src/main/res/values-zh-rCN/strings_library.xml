@@ -22,6 +22,7 @@
     <string name="library_empty_albums">未找到专辑</string>
     <string name="library_empty_songs">未找到歌曲</string>
     <string name="library_empty_playlists">无播放列表</string>
+    <string name="library_empty_blends">无拼配</string>
     <string name="library_empty_favorites">暂无收藏</string>
     <string name="library_empty_search">未找到结果</string>
 
@@ -31,6 +32,7 @@
     <string name="library_songs_random_mix">随机曲目</string>
 
     <string name="library_playlist_fab">新建播放列表</string>
+    <string name="library_new_fab">新建</string>
     <string name="library_playlist_dialog_title">新建播放列表</string>
     <string name="library_playlist_create">创建</string>
     <string name="library_playlist_fallback">播放列表</string>
@@ -53,10 +55,9 @@
     <string name="library_search_filter_all">全部</string>
     <string name="library_search_filter_memories">Memories</string>
     <string name="library_search_show_all">显示全部</string>
-    <string name="library_search_folded">%2$s 另有 %1$d 条不太相关</string>
     <string name="library_search_your_note">你的笔记</string>
     <string name="library_search_your_memory">你的 Memory</string>
-    <string name="library_search_no_memories">没有碰到你写过的东西。</string>
+    <string name="library_search_no_memories">没有找到你写过的内容。</string>
     <string name="library_search_added">已加入资料库</string>
 
     <string name="library_error_load_library">无法加载资料库</string>
@@ -71,9 +72,9 @@
     <string name="library_feedback_added">已加入资料库</string>
     <string name="library_feedback_apple_music_pending">等待 Apple Music 确认</string>
     <string name="library_action_check">检查</string>
-    <string name="library_error_add_song">无法将此歌曲加入资料库。</string>
-    <string name="library_playlist_created">已创建“%1$s”</string>
-    <string name="library_playlist_create_failed">无法创建“%1$s”</string>
+    <string name="library_error_add_song">无法把这首歌加入资料库。</string>
+    <string name="library_playlist_created">已创建「%1$s」</string>
+    <string name="library_playlist_create_failed">无法创建「%1$s」</string>
 
     <plurals name="library_artist_grid_album_count">
         <item quantity="other">%1$d 张专辑</item>

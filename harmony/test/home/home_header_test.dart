@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/app/providers.dart';
 import 'package:yoin/home/home_greeting_intro.dart';
 import 'package:yoin/home/home_header.dart';
 import 'package:yoin/home/home_metrics.dart';
 import 'package:yoin/home/home_view_model.dart';
+import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/theme/theme.dart';
+import 'package:yoin/ui/component/yoin_mark.dart';
 
 Future<AnimationController> _pump(WidgetTester tester, {String? greeting, double width = 412}) async {
   tester.view.physicalSize = Size(width, 400);
@@ -16,7 +19,10 @@ Future<AnimationController> _pump(WidgetTester tester, {String? greeting, double
   addTearDown(edit.dispose);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [homeClockProvider.overrideWithValue(() => DateTime(2026, 11, 27, 9))],
+      overrides: [
+        homeClockProvider.overrideWithValue(() => DateTime(2026, 11, 27, 9)),
+        keyValueStoreProvider.overrideWithValue(InMemoryStore()),
+      ],
       child: MaterialApp(
         theme: yoinTheme(Brightness.light),
         home: Scaffold(
@@ -151,5 +157,37 @@ void main() {
         80,
       );
     });
+  });
+
+  testWidgets('should_carryTheIntroOn_when_theAccountComesIn', (tester) async {
+    HomeIntroLatch.reset();
+    final account = ValueNotifier<String?>(null);
+    addTearDown(account.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          homeClockProvider.overrideWithValue(() => DateTime(2026, 11, 27, 9)),
+          keyValueStoreProvider.overrideWithValue(InMemoryStore()),
+          secretStoreProvider.overrideWithValue(InMemoryStore()),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: account,
+              builder: (context, title, _) => HomeHeader(accountTitle: title, compactHeight: false),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(YoinMark), findsOneWidget);
+    account.value = 'Navidrome';
+    await tester.pump(const Duration(milliseconds: 100));
+    // Still blooming, not cut to the title.
+    expect(find.byType(YoinMark), findsOneWidget);
+    expect(HomeIntroLatch.running.value, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 5));
   });
 }

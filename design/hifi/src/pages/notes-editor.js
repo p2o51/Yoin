@@ -29,7 +29,7 @@ function renderNe(st, size) {
   if (st.surface === 'sticky') {
     const pop = nePopup(q);
     const pane = size.cls === 'expanded'
-      ? paneSplit(`<div class="lib">${libHeader('medium', 'albums')}<div class="lib-body">${libSort('Recents')}${libGrid(LIB_ALL.filter((x) => x.kind === 'album'), 5)}</div></div>`, albumPane('harbor', { page: 1, editing: true, W: 656 }))
+      ? paneSplit(`<div class="lib">${libHeader('medium', 'albums')}<div class="lib-body">${libSort()}${libGrid(LIB_ALL.filter((x) => x.kind === 'album'), 5)}</div></div>`, albumPane('harbor', { page: 1, editing: true, W: 656 }))
       : albumPane('harbor', { page: 1, editing: true, W: size.w });
     return `<div class="ne-sticky">${pane.replace('<span class="ph">Write about the whole album</span>', neBody(q, { sticky: true }))}</div>${pop}${keyboard(kb, ['grey', 'great', 'grey-blue'])}`;
   }
@@ -46,4 +46,4 @@ function renderNe(st, size) {
   return `<div class="ne-phone">${npBackground()}${col}</div>${pop}${keyboard(kb)}`;
 }
 Proto.init({ title: 'Notes editor', controls: NE_CTL, scheme: (st) => (st.surface === 'sticky' ? 'harbor' : 'glass'), render: renderNe,
-  after: (dev, st) => { const go = () => placeMentionPopup(dev, st.surface === 'sticky' ? '.stk-field' : '.wc-text'); go(); document.fonts.ready.then(go); } });
+  after: (dev, st) => { dev.dataset.names = 'scroll'; const go = () => placeMentionPopup(dev, st.surface === 'sticky' ? '.stk-field' : '.wc-text'); go(); document.fonts.ready.then(go); } });

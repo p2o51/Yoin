@@ -84,7 +84,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "歌单"
+            "value": "播放列表"
           }
         }
       }
@@ -95,7 +95,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "艺人"
+            "value": "艺术家"
           }
         }
       }

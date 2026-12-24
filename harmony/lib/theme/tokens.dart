@@ -231,6 +231,11 @@ abstract final class NowPlayingTokens {
   static const double heartBottomGap = 6;
 
   static const double phoneCoverMax = 312;
+
+  /// A phone column whose lyrics rest on one line: the cover takes a Fold 8 outer screen's share of the
+  /// width, never under the floor for the spine's sake.
+  static const double shortCoverShare = phoneCoverMax / 475;
+  static const double shortCoverFloor = 180;
   static const double phoneFocusCoverMax = 420;
   static const double coverFloor = 96;
   static const double enlargedCoverComfort = 168;
@@ -507,6 +512,10 @@ abstract final class NowPlayingAboutTokens {
   static const double paragraphPadV = 14;
   static const double paragraphGap = 6;
   static const double paragraphInset = 4;
+
+  /// The link at the end of the review: the gap over it, the pointer wash's corner.
+  static const double linkGap = 8;
+  static const double linkCorner = 8;
 
   /// The expanded pane: top padding, bottom room under the Ask bar, the scroll's bottom fade.
   static const double paneTop = 8;
@@ -820,6 +829,13 @@ abstract final class MetaLineTokens {
 
   /// A Stat's unit (and a muted group) at this alpha of the ink.
   static const double mutedAlpha = 0.6;
+
+  /// Sharing a line (MetaOverflow.share), the narrowest a later group is drawn before it drops (MetaShareMinWidth).
+  static const double shareMinWidth = 40;
+
+  /// The first text group's part of a shared line, against each later one's (ShareLeadWeight / ShareTrailWeight).
+  static const int shareLeadWeight = 3;
+  static const int shareTrailWeight = 2;
 }
 
 /// An album's version tag after its name (component/AlbumVersionTitle.kt).
@@ -1426,12 +1442,6 @@ abstract final class SearchTokens {
   static const double otherAccountBadge = 8;
   static const double otherAccountBadgeGap = 4;
 
-  /// "N less relevant from …": its card.
-  static const double foldedCorner = 16;
-  static const double foldedTop = 12;
-  static const double foldedPaddingH = 14;
-  static const double foldedPaddingV = 10;
-
   /// The best-match card.
   static const double bestCorner = 28;
   static const double bestMarginTop = 8;
@@ -1815,10 +1825,8 @@ abstract final class NowPlayingFocusTokens {
   static const double bottomNominal = 20;
   static const double bottomMin = 8;
 
-  /// Short windows (one resting lyric line): the cover's top in focus, and the
-  /// narrowest the cover (and the lyrics lined up with it) gives.
+  /// Short windows (one resting lyric line): the cover's top in focus.
   static const double topShort = 16;
-  static const double shortMinColumn = 216;
 
   /// Focus lyrics: printed this much larger, the current line pinned to the
   /// top with one whole line above; three clean lines, or two.
@@ -1870,11 +1878,6 @@ abstract final class NowPlayingFocusTokens {
 
   /// The held last line widens by this much at the outro's peak.
   static const double lastLineStretchMax = 0.08;
-
-  /// Next-song lyrics prefetch: wait, then retry this many times, backing off.
-  static const int upNextPrefetchDelayMs = 4000;
-  static const int upNextPrefetchRetries = 2;
-  static const int upNextPrefetchRetryMs = 15000;
 }
 
 /// Now Playing's focus effects (LyricHalftone.kt, NowPlayingSpine.kt,
@@ -1910,6 +1913,15 @@ abstract final class NowPlayingEffectTokens {
 
   /// The spine shows only in a band at least this wide between the cover and the rating bar.
   static const double spineMinWidth = 24;
+
+  /// The air beside the band: before the rating bar, and on the cover's side too where the room between
+  /// them is [spineFillRoom] or more (a block of text stands clear of both).
+  static const double spineAir = 12;
+
+  /// [spineAir] before the rating bar, from its column's edge: the bar stands inside its column.
+  static const double spineAirBeforeRating =
+      spineAir - (NowPlayingTokens.phoneRatingColumn - NowPlayingTokens.ratingBarWidth) / 2;
+  static const double spineFillRoom = 84;
 
   /// A fact rests this long; one longer than the band waits, then pans at this speed.
   static const int spineDwellMs = 9000;
@@ -1972,6 +1984,19 @@ abstract final class DesktopMenuTokens {
   static const double scaleFrom = 0.94;
   static const Duration open = Duration(milliseconds: 150);
   static const Duration close = Duration(milliseconds: 100);
+}
+
+/// Repeat off's line across the play-mode symbol (`:shared` YoinTokens.RepeatOffSlash): fractions of the
+/// symbol's shorter side.
+abstract final class RepeatOffSlashTokens {
+  /// The line's width: Yoin Symbols' own line, 1.5 on the 24 artboard.
+  static const double stroke = 0.0625;
+
+  /// The gap it cuts in the symbol, in line widths (the line included).
+  static const double halo = 2.2;
+
+  /// From the symbol's corners to the line's ends: as far as the repeat arrows reach.
+  static const double inset = 0.18;
 }
 
 /// The desktop shell (Android ui/desktop/DesktopShellMetrics.kt, DesktopLayout.kt, DesktopPlayerBar.kt,
@@ -2293,8 +2318,33 @@ abstract final class DesktopShellTokens {
   static const double albumHeaderBackGap = 8;
   static const double albumCountInset = 8;
   static const double albumCountBottom = 10;
-  static const double albumHintTop = 4;
-  static const double albumHintBottom = 16;
+  /// The album page's one-time floating hint pill (D8, 3 s, bottom-centred).
+  static const int albumHintMs = 3000;
+  static const double albumHintBottomInset = 16;
+  static const double albumHintHorizontal = 20;
+  static const double albumHintVertical = 12;
+  static const double albumHintCorner = 28;
+  static const double albumHintElevation = 6;
+
+  /// Hover tooltip bubble with shortcut keycaps (Common.kt Tip / TipBubble).
+  static const int tipDelayMs = 450;
+  static const int tipWarmMs = 600;
+  static const double tipGap = 6;
+  static const double tipEdgeInset = 4;
+  static const double tipMaxWidth = 280;
+  static const double tipRadius = 8;
+  static const double tipElevation = 2;
+  static const double tipPaddingStart = 10;
+  static const double tipPaddingEnd = 8;
+  static const double tipPaddingVertical = 5;
+  static const double tipKeysGap = 8;
+  static const double tipKeyCapGap = 2;
+  static const double tipKeyCapMin = 18;
+  static const double tipKeyCapRadius = 5;
+  static const double tipKeyCapPadding = 5;
+  static const double tipKeyCapAlpha = 0.16;
+  static const double tipRise = 4;
+  static const double tipScaleFrom = 0.96;
 
   /// The scrapbook's room beside the list: its inset, ground alpha, close key.
   static const double scrapbookInset = 12;
@@ -3178,6 +3228,29 @@ abstract final class ArtworkTokens {
 
   /// The type icon a missing or failed cover shows.
   static const double fallbackIcon = 24;
+}
+
+/// The cover a playlist without artwork wears (YoinTokens.LetterCover; ui/component/letter_cover.dart): its name's
+/// first letter or digit on a face in one of the theme's container colours. Tone 0 is the empty name's face
+/// (secondaryContainer); tones 1–3 are primary / tertiary / secondary container faces, each with its own container
+/// under a playlist's Ghostish backdrop (LetterCoverColors).
+abstract final class LetterCoverTokens {
+  /// The letter's size, a share of the face's side.
+  static const double letterFraction = 0.5;
+
+  /// The kind glyph's size on a face with no letter (an empty name, or one of emoji only).
+  static const double glyphFraction = 0.42;
+
+  /// How many tones a letter picks from (tone 0, no letter, aside).
+  static const int tones = 3;
+
+  /// The tone of a cover whose letter is [letter] (the name's first letter or digit, title case): 0 for none, else
+  /// 1..[tones] by its lowercase first code unit, so every platform picks the same, and neighbouring letters
+  /// (a, b, c) take different tones.
+  static int tone(String letter) {
+    final lower = letter.toLowerCase();
+    return lower.isEmpty ? 0 : 1 + lower.codeUnitAt(0) % tones;
+  }
 }
 
 /// Home edit mode's press, lift and drag (Android ui/home/edit HomeEditTokens.kt
