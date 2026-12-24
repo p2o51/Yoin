@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -143,9 +144,12 @@ internal fun NowPlayingSpineTicker(
     val openLabel = stringResource(R.string.np_ticker_open_about)
     val description = if (item.label.isEmpty()) item.value else "${item.label}, ${item.value}"
     val interaction = remember { MutableInteractionSource() }
+    val inkSpot = rememberInkSpot()
+    val restingInk = rememberRestingInk(inkSpot, MaterialTheme.colorScheme.onSurfaceVariant)
     Box(
         modifier = modifier
             .testTag(SpineTickerTag)
+            .inkSpot(inkSpot, LocalRestingInk.current)
             // TalkBack reads the fact now on screen and offers one action: open About.
             .clearAndSetSemantics {
                 contentDescription = description
@@ -173,7 +177,7 @@ internal fun NowPlayingSpineTicker(
             label = "nowPlayingSpineTicker",
             modifier = Modifier.fillMaxWidth(),
         ) { frame ->
-            TickerLine(frame.item)
+            TickerLine(frame.item, restingInk)
         }
     }
 }
@@ -182,9 +186,9 @@ private data class TickerFrame(val songKey: String, val index: Int, val item: Sp
 
 /** One fact, set as the spine sets it: the label quiet, two spaces, the value in the line's ink. */
 @Composable
-private fun TickerLine(item: SpineItem) {
+private fun TickerLine(item: SpineItem, restingInk: Color) {
     // over Focus's pool the pool's own tone, continuous with the stage like the title's (YOI-47)
-    val ink = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true)
+    val ink = rememberFocusTextColor(restingInk, dim = true)
     val text = remember(item, ink) {
         buildAnnotatedString {
             if (item.label.isNotEmpty()) {

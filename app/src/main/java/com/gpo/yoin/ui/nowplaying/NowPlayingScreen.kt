@@ -640,6 +640,16 @@ fun NowPlayingScreen(
         if (bandLine >= 0) transportSignal.lyricLineChanged()
     }
 
+    val twoColumn = presentation.showsPageAtRest
+    val restingInk = rememberRestingInkHost(
+        coverField = LocalCoverField.current,
+        twoColumn = twoColumn,
+        // (an older focus field is a room of its own; over Focus's pool the texts take the pool's ink)
+        resting = {
+            focusInkHost.poolActive || (stageProgress?.immersive ?: if (latestStageMode == NowPlayingStageMode.Immersive) 1f else 0f) < 0.5f
+        },
+    )
+
     ReportMotionPressure(
         tag = "now-playing",
         isHighPressure = uiState is NowPlayingUiState.Playing &&
@@ -652,6 +662,7 @@ fun NowPlayingScreen(
         LocalNowPlayingTransportSignal provides transportSignal,
         // [focusInk] off: the layouts get no host, so none makes the stage eligible and it stays out.
         LocalFocusInkHost provides focusInkHost.takeIf { focusInk },
+        LocalRestingInk provides restingInk,
         LocalNoteDeletion provides noteDeletion,
         LocalNoteMenuSave provides glowSaveNote,
         LocalNoteChecklistToggle provides onToggleNoteChecklist,
@@ -659,6 +670,7 @@ fun NowPlayingScreen(
         Box(
             modifier = modifier
                 .fillMaxSize()
+                .restingInkBox(restingInk)
                 .nowPlayingAuroraBackground(
                     background = background,
                     darkTop = scheme.surfaceContainer,
@@ -696,6 +708,7 @@ fun NowPlayingScreen(
                     keyHintActive = keyHintActive,
                     // The current lyric line is drawn in primary.
                     lyricColor = scheme.primary,
+                    lightsForText = twoColumn,
                 )
                 // a tap on Focus's lyrics goes to that line (before anything under it sees the tap)
                 .focusInkTaps(focusInkHost, seekToMsSettled) { transportSignal.focusCoverRoot }
@@ -3389,6 +3402,10 @@ private fun TwoColumnPlayingContent(
             modifier = transportModifier.onGloballyPositioned { c -> focusInkHost?.controlsRect = c.boundsInRoot() },
         )
     }
+    // Over a pale room the page, its tabs and the top row go toward white until they read (RestingInk.kt).
+    val columnSpot = rememberInkSpot()
+    val tabsSpot = rememberInkSpot()
+    val barSpot = rememberInkSpot()
     val tabs: @Composable (Modifier) -> Unit = { tabsModifier ->
         CompactTextTabs(
             selected = NowPlayingDetailPage.entries[pagerState.targetPage],
@@ -3476,6 +3493,7 @@ private fun TwoColumnPlayingContent(
     val pager: @Composable (Modifier) -> Unit = { pagerModifier ->
         Box(
             modifier = pagerModifier
+                .inkSpot(columnSpot, LocalRestingInk.current)
                 .reportLyricsSurface(
                     primary = detailPage == NowPlayingDetailPage.Lyrics,
                     landingFromTop = LyricsPageLandingFromTop,
@@ -3488,21 +3506,23 @@ private fun TwoColumnPlayingContent(
                     end = if (lyricsSelection.active) 0.dp else pageInset,
                 ),
         ) {
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 1,
-                // Focus holds the Lyrics page (its tabs have stepped away).
-                userScrollEnabled = !lyricsSelection.active && !inFocus,
-                modifier = Modifier.fillMaxSize(),
-            ) { page ->
-                // Inset by what the edgeFade masks, so the fade lands in the gap.
-                detailPageContent(
-                    NowPlayingDetailPage.entries[page],
-                    Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = pageInset)
-                        .then(if (page == NowPlayingDetailPage.Lyrics.ordinal) focusInkLyrics else Modifier),
-                )
+            RestingInkRegion(columnSpot) {
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 1,
+                    // Focus holds the Lyrics page (its tabs have stepped away).
+                    userScrollEnabled = !lyricsSelection.active && !inFocus,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    // Inset by what the edgeFade masks, so the fade lands in the gap.
+                    detailPageContent(
+                        NowPlayingDetailPage.entries[page],
+                        Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = pageInset)
+                            .then(if (page == NowPlayingDetailPage.Lyrics.ordinal) focusInkLyrics else Modifier),
+                    )
+                }
             }
         }
     }
@@ -3510,6 +3530,7 @@ private fun TwoColumnPlayingContent(
     val lyricsPage: @Composable (Modifier) -> Unit = { lyricsModifier ->
         Box(
             modifier = lyricsModifier
+                .inkSpot(columnSpot, LocalRestingInk.current)
                 .reportLyricsSurface(
                     primary = true,
                     landingFromTop = LyricsPageLandingFromTop,
@@ -3520,13 +3541,15 @@ private fun TwoColumnPlayingContent(
                     end = if (lyricsSelection.active) 0.dp else pageInset,
                 ),
         ) {
-            detailPageContent(
-                NowPlayingDetailPage.Lyrics,
-                Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = pageInset)
-                    .then(focusInkLyrics),
-            )
+            RestingInkRegion(columnSpot) {
+                detailPageContent(
+                    NowPlayingDetailPage.Lyrics,
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = pageInset)
+                        .then(focusInkLyrics),
+                )
+            }
         }
     }
     // The page's action row: the lyric keys (ending with Select), Ask with Share, the write bar
@@ -3778,37 +3801,40 @@ private fun TwoColumnPlayingContent(
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         // Full-width "NOW PLAYING" row spanning both columns.
-                        WideTopBar(
-                            state = state,
-                            dismissFraction = dismissFraction,
-                            // "Title - Artist" under the label when the window is too short for the
-                            // title block (focus keeps the title in place).
-                            subline = { if (titleInBar) 1f else 0f },
-                            // Its back steps out of focus first, like the system back.
-                            onBack = onBack,
-                            onAlbumClick = onAlbumClick,
-                            onArtistClick = onArtistClick,
-                            onPlaylistClick = onPlaylistClick,
-                            onBlendClick = onBlendClick,
-                            // The left page brings the phone's own header (back, docked cover, label).
-                            leadingAway = leftPageNow,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (titleInBar) {
-                                        Modifier
-                                    } else {
-                                        Modifier
-                                            .height(WideTopBarHeight * barShown)
-                                            .clipToBounds()
-                                            .wrapContentHeight(Alignment.Bottom, unbounded = true)
-                                    },
-                                )
-                                .focusRetreat(barRetreat),
-                            // The queue / devices / write icons at the bar's end (owner
-                            // 2026-11-06: 「左下角的三个按钮移到右上角」).
-                            trailingAction = topIcons,
-                        )
+                        RestingInkRegion(barSpot) {
+                            WideTopBar(
+                                state = state,
+                                dismissFraction = dismissFraction,
+                                // "Title - Artist" under the label when the window is too short for the
+                                // title block (focus keeps the title in place).
+                                subline = { if (titleInBar) 1f else 0f },
+                                // Its back steps out of focus first, like the system back.
+                                onBack = onBack,
+                                onAlbumClick = onAlbumClick,
+                                onArtistClick = onArtistClick,
+                                onPlaylistClick = onPlaylistClick,
+                                onBlendClick = onBlendClick,
+                                // The left page brings the phone's own header (back, docked cover, label).
+                                leadingAway = leftPageNow,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (titleInBar) {
+                                            Modifier
+                                        } else {
+                                            Modifier
+                                                .height(WideTopBarHeight * barShown)
+                                                .clipToBounds()
+                                                .wrapContentHeight(Alignment.Bottom, unbounded = true)
+                                        },
+                                    )
+                                    .focusRetreat(barRetreat)
+                                    .inkSpot(barSpot, LocalRestingInk.current),
+                                // The queue / devices / write icons at the bar's end (owner
+                                // 2026-11-06: 「左下角的三个按钮移到右上角」).
+                                trailingAction = topIcons,
+                            )
+                        }
                         Spacer(modifier = Modifier.height(budget.barGap * barShown))
                         Row(
                             modifier = Modifier
@@ -3943,7 +3969,14 @@ private fun TwoColumnPlayingContent(
                                     ),
                             ) {
                                 if (shelf == null) {
-                                    tabs(Modifier.padding(start = pageInset).focusRetreat(chromeNow))
+                                    RestingInkRegion(tabsSpot) {
+                                        tabs(
+                                            Modifier
+                                                .padding(start = pageInset)
+                                                .focusRetreat(chromeNow)
+                                                .inkSpot(tabsSpot, LocalRestingInk.current),
+                                        )
+                                    }
                                     Spacer(modifier = Modifier.height(12.dp))
                                 }
                                 // A wide window's broad column sets the lyrics a type step up.
@@ -4145,36 +4178,39 @@ private fun TwoColumnPlayingContent(
                                     band = DenseActionsHeight,
                                 ),
                         ) {
-                            DenseTopRow(
-                                back = {
-                                    IconButton(onClick = onBack, modifier = Modifier.size(DenseTopRowHeight).handPointer()) {
-                                        Icon(
-                                            imageVector = YoinSymbols.ChevronDown,
-                                            contentDescription = stringResource(R.string.np_cd_wide_close),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.graphicsLayer { rotationZ = 180f * dismissFraction() },
+                            RestingInkRegion(barSpot) {
+                                DenseTopRow(
+                                    back = {
+                                        IconButton(onClick = onBack, modifier = Modifier.size(DenseTopRowHeight).handPointer()) {
+                                            Icon(
+                                                imageVector = YoinSymbols.ChevronDown,
+                                                contentDescription = stringResource(R.string.np_cd_wide_close),
+                                                tint = roomInk().quiet,
+                                                modifier = Modifier.graphicsLayer { rotationZ = 180f * dismissFraction() },
+                                            )
+                                        }
+                                    },
+                                    label = {
+                                        PlayingFromLabel(
+                                            activityContext = state.activityContext,
+                                            temporary = state.temporary,
+                                            fallbackAlbumName = state.albumName,
+                                            onAlbumClick = onAlbumClick,
+                                            onArtistClick = onArtistClick,
+                                            onPlaylistClick = onPlaylistClick,
+                                            onBlendClick = onBlendClick,
+                                            nameOnly = true,
                                         )
-                                    }
-                                },
-                                label = {
-                                    PlayingFromLabel(
-                                        activityContext = state.activityContext,
-                                        temporary = state.temporary,
-                                        fallbackAlbumName = state.albumName,
-                                        onAlbumClick = onAlbumClick,
-                                        onArtistClick = onArtistClick,
-                                        onPlaylistClick = onPlaylistClick,
-                                        onBlendClick = onBlendClick,
-                                        nameOnly = true,
-                                    )
-                                },
-                                tabs = { tabs(Modifier) },
-                                icons = topIcons,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .onSizeChanged { topRowHeight = with(density) { it.height.toDp() } }
-                                    .focusRetreat(chromeNow),
-                            )
+                                    },
+                                    tabs = { tabs(Modifier) },
+                                    icons = topIcons,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onSizeChanged { topRowHeight = with(density) { it.height.toDp() } }
+                                        .focusRetreat(chromeNow)
+                                        .inkSpot(barSpot, LocalRestingInk.current),
+                                )
+                            }
                             Spacer(modifier = Modifier.height(DenseRowGap))
                             pager(Modifier.weight(1f).fillMaxWidth())
                             Spacer(modifier = Modifier.height(DenseRowGap))
@@ -4208,18 +4244,20 @@ private fun TwoColumnPlayingContent(
                             )
                             .padding(start = WideFramePadding, end = WideFramePadding, top = 8.dp, bottom = 12.dp),
                     ) {
-                        WideTopBar(
-                            state = state,
-                            dismissFraction = dismissFraction,
-                            subline = { 0f },
-                            onBack = onBack,
-                            onAlbumClick = onAlbumClick,
-                            onArtistClick = onArtistClick,
-                            onPlaylistClick = onPlaylistClick,
-                            onBlendClick = onBlendClick,
-                            modifier = Modifier.fillMaxWidth(),
-                            trailingAction = topIcons,
-                        )
+                        RestingInkRegion(barSpot) {
+                            WideTopBar(
+                                state = state,
+                                dismissFraction = dismissFraction,
+                                subline = { 0f },
+                                onBack = onBack,
+                                onAlbumClick = onAlbumClick,
+                                onArtistClick = onArtistClick,
+                                onPlaylistClick = onPlaylistClick,
+                                onBlendClick = onBlendClick,
+                                modifier = Modifier.fillMaxWidth().inkSpot(barSpot, LocalRestingInk.current),
+                                trailingAction = topIcons,
+                            )
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
                         BoxWithConstraints(
                             modifier = Modifier
@@ -4243,7 +4281,9 @@ private fun TwoColumnPlayingContent(
                                         modifier = Modifier.padding(horizontal = pageInset),
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
-                                    tabs(Modifier.padding(start = pageInset))
+                                    RestingInkRegion(tabsSpot) {
+                                        tabs(Modifier.padding(start = pageInset).inkSpot(tabsSpot, LocalRestingInk.current))
+                                    }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     pager(Modifier.weight(1f).fillMaxWidth())
                                 }
@@ -4654,15 +4694,19 @@ private fun WideTitleBlock(
     artistRoute: NowPlayingRouteInteraction?,
     modifier: Modifier = Modifier,
 ) {
+    val artistSpot = rememberInkSpot()
+    val restingInk = LocalRestingInk.current
+    val artistInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurfaceVariant)
+    val titleInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurface)
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // A long artist scrolls rather than ending in "…" (YOI-71); hugs its text so the tags follow it.
             MarqueeText(
                 text = state.artist,
                 style = MaterialTheme.typography.titleMedium,
-                color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true),
+                color = rememberFocusTextColor(artistInk, dim = true),
                 running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
-                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute).width(IntrinsicSize.Max),
+                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute).width(IntrinsicSize.Max).inkSpot(artistSpot, restingInk),
             )
             NowPlayingFormatTags(state)
         }
@@ -4680,7 +4724,7 @@ private fun WideTitleBlock(
                 Text(
                     text = state.songTitle,
                     style = MaterialTheme.typography.headlineMedium,
-                    color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurface, dim = false),
+                    color = rememberFocusTextColor(titleInk, dim = false),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = titleModifier,
@@ -4691,7 +4735,7 @@ private fun WideTitleBlock(
                 text = state.songTitle,
                 explicit = state.isExplicit,
                 style = MaterialTheme.typography.headlineMedium,
-                color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurface, dim = false),
+                color = rememberFocusTextColor(titleInk, dim = false),
                 stretchScale = 1f,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -4717,6 +4761,10 @@ private fun DenseTitleBlock(
     titleScale: Float = 1f,
     second: Float = 0f,
 ) {
+    val artistSpot = rememberInkSpot()
+    val restingInk = LocalRestingInk.current
+    val artistInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurfaceVariant)
+    val titleInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurface)
     val density = LocalDensity.current
     val titleHeight = MaterialTheme.typography.titleLarge.setLineDp(density)
     val artistHeight = MaterialTheme.typography.labelLarge.setLineDp(density) * (1f + second)
@@ -4725,7 +4773,7 @@ private fun DenseTitleBlock(
             text = state.songTitle,
             explicit = state.isExplicit,
             style = MaterialTheme.typography.titleLarge,
-            color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurface, dim = false),
+            color = rememberFocusTextColor(titleInk, dim = false),
             stretchScale = 1f,
             modifier = Modifier
                 .offset(y = artistHeight * titleLast)
@@ -4734,7 +4782,7 @@ private fun DenseTitleBlock(
         )
         // (the artist doesn't cross the title: gone by half way, it comes up over it)
         val artistStyle = MaterialTheme.typography.labelLarge
-        val artistColor = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true)
+        val artistColor = rememberFocusTextColor(artistInk, dim = true)
         FocusArtistLines(
             artist = state.artist,
             style = artistStyle,
@@ -4754,7 +4802,8 @@ private fun DenseTitleBlock(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .routeTap(artistRoute)
-                        .width(IntrinsicSize.Max),
+                        .width(IntrinsicSize.Max)
+                        .inkSpot(artistSpot, restingInk),
                 )
                 NowPlayingFormatTags(state)
             }
@@ -4770,12 +4819,16 @@ private fun HingeTitleBlock(
     artistRoute: NowPlayingRouteInteraction?,
     modifier: Modifier = Modifier,
 ) {
+    val artistSpot = rememberInkSpot()
+    val restingInk = LocalRestingInk.current
+    val artistInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurfaceVariant)
+    val titleInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurface)
     Column(modifier = modifier) {
         NowPlayingMarqueeTitle(
             text = state.songTitle,
             explicit = state.isExplicit,
             style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = titleInk,
             stretchScale = 1f,
             modifier = Modifier
                 .fillMaxWidth()
@@ -4787,9 +4840,9 @@ private fun HingeTitleBlock(
             MarqueeText(
                 text = state.artist,
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = artistInk,
                 running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
-                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute).width(IntrinsicSize.Max),
+                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute).width(IntrinsicSize.Max).inkSpot(artistSpot, restingInk),
             )
             NowPlayingFormatTags(state)
         }
@@ -5026,7 +5079,7 @@ private fun WideTopBar(
                 imageVector = YoinSymbols.ChevronDown,
                 contentDescription = stringResource(R.string.np_cd_wide_close),
                 // Tinted like every top bar's arrow (untinted it drew black on the dark aurora).
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = roomInk().quiet,
                 modifier = Modifier.graphicsLayer { rotationZ = 180f * dismissFraction() },
             )
         }
@@ -5058,7 +5111,7 @@ private fun WideTopBar(
                 MarqueeText(
                     text = "${state.songTitle} - ${state.artist}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = roomInk().strong,
                     running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                     modifier = Modifier
                         .padding(start = 4.dp)
@@ -5433,6 +5486,7 @@ private fun CompactTextTabs(
     val lyricsLabel = stringResource(R.string.np_text_tab_lyrics)
     val aboutLabel = stringResource(R.string.np_text_tab_about)
     val noteLabel = stringResource(R.string.np_text_tab_note)
+    val ink = roomInk()
     Row(
         modifier = modifier,
         // Gaps are each tab's own start padding.
@@ -5465,11 +5519,11 @@ private fun CompactTextTabs(
                 },
                 // The chosen one in full onSurface, the rest neutral and quiet (owner 2026-11-26: in dark
                 // Expressive schemes the tinted variants read as one tone).
-                color = MaterialTheme.colorScheme.onSurface,
+                color = ink.strong,
                 modifier = Modifier
                     .padding(start = if (index == 0) 0.dp else 12.dp)
                     .graphicsLayer {
-                        alpha = if (isSelected) 1f else UnselectedTextTabAlpha
+                        alpha = if (isSelected) 1f else ink.restAlpha(UnselectedTextTabAlpha)
                         scaleX = stretch
                         transformOrigin = TransformOrigin(0f, 0.5f)
                     }
@@ -6153,8 +6207,12 @@ internal fun CompactBottomHero(
             val artistStyle = MaterialTheme.typography.titleMedium.copy(
                 fontSize = MaterialTheme.typography.titleMedium.fontSize * 0.9f,
             )
-            val artistColor = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true)
-            val titleColor = rememberFocusTextColor(MaterialTheme.colorScheme.onSurface, dim = false)
+            val artistSpot = rememberInkSpot()
+            val restingInk = LocalRestingInk.current
+            val artistInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurfaceVariant)
+            val titleInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurface)
+            val artistColor = rememberFocusTextColor(artistInk, dim = true)
+            val titleColor = rememberFocusTextColor(titleInk, dim = false)
             val artistMarquee = LocalMotionProfile.current != MotionProfile.AdaptiveReduced
             val artistText: @Composable (Modifier) -> Unit = { textModifier ->
                 // A long artist scrolls rather than ending in "…" (YOI-71); it hugs its text, so the
@@ -6166,6 +6224,7 @@ internal fun CompactBottomHero(
                     running = artistMarquee,
                     modifier = textModifier
                         .width(IntrinsicSize.Max)
+                        .inkSpot(artistSpot, restingInk)
                         .graphicsLayer {
                             scaleX = artistStretchScale
                             transformOrigin = TransformOrigin(0f, 0.5f)
@@ -6584,6 +6643,7 @@ private fun PlayingFromLabel(
         )
         .padding(vertical = 2.dp, horizontal = 4.dp)
     val columnModifier = modifier.then(interactionModifier)
+    val ink = roomInk()
 
     // The album / playlist / artist name scrolls rather than ending in "…" (YOI-71), hugging its text.
     // (held still in a Tips demo: a running marquee keeps its scripted frames from settling, and its taps land early)
@@ -6592,7 +6652,7 @@ private fun PlayingFromLabel(
         MarqueeText(
             text = nameLabel,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = ink.strong,
             running = nameMarquee,
             modifier = columnModifier.width(IntrinsicSize.Max),
         )
@@ -6606,7 +6666,7 @@ private fun PlayingFromLabel(
             Text(
                 text = kindLabel,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                color = ink.quiet.copy(alpha = ink.labelAlpha(0.55f)),
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
             )
@@ -6614,7 +6674,7 @@ private fun PlayingFromLabel(
             MarqueeText(
                 text = nameLabel,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = ink.strong,
                 running = nameMarquee,
                 modifier = Modifier.weight(1f, fill = false).width(IntrinsicSize.Max),
             )
@@ -6625,14 +6685,14 @@ private fun PlayingFromLabel(
                 Text(
                     text = kindLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                    color = ink.quiet.copy(alpha = ink.labelAlpha(0.55f)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 MarqueeText(
                     text = nameLabel,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = ink.strong,
                     running = nameMarquee,
                     modifier = Modifier.width(IntrinsicSize.Max),
                 )
@@ -6640,7 +6700,7 @@ private fun PlayingFromLabel(
                 Text(
                     text = nameLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    color = ink.quiet.copy(alpha = ink.labelAlpha(0.72f)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

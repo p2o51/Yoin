@@ -20,28 +20,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
@@ -51,6 +45,7 @@ import com.gpo.yoin.data.shareelsewhere.ShareElsewhereState
 import com.gpo.yoin.data.shareelsewhere.ShareFailure
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.YoinSearchField
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.sheetScrollEdge
 import com.gpo.yoin.ui.settings.settingsSegmentShape
@@ -73,7 +68,7 @@ internal fun RepickContent(
 ) {
     val slot = state.slots.firstOrNull { it.service == service } ?: return
     val shown = state.shown(service)
-    var query by remember(service) { mutableStateOf(state.queryFor(service)) }
+    val field = remember(service) { TextFieldState(state.queryFor(service)) }
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
@@ -88,7 +83,13 @@ internal fun RepickContent(
                 modifier = Modifier.semantics { heading() },
             )
         }
-        RepickField(query = query, onQueryChange = { query = it }, onSearch = { onSearch(query) }, modifier = Modifier.padding(horizontal = 16.dp))
+        YoinSearchField(
+            field = field,
+            placeholder = stringResource(R.string.share_elsewhere_search_hint),
+            searching = slot.result == ServiceResult.Loading,
+            onSearch = onSearch,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
         val listState = rememberLazyListState()
         when (val result = slot.result) {
             ServiceResult.Loading -> Column(
@@ -156,42 +157,6 @@ internal fun RepickContent(
         }
         Spacer(Modifier.height(4.dp))
     }
-}
-
-@Composable
-private fun RepickField(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier) {
-    val style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
-    BasicTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        singleLine = true,
-        textStyle = style,
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-        modifier = modifier.fillMaxWidth(),
-        decorationBox = { field ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .padding(start = 18.dp, end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) {
-                        Text(stringResource(R.string.share_elsewhere_search_hint), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    field()
-                }
-                androidx.compose.material3.FilledTonalIconButton(onClick = onSearch, modifier = Modifier.size(40.dp).handPointer()) {
-                    Icon(YoinSymbols.Search, contentDescription = stringResource(R.string.share_elsewhere_search), modifier = Modifier.size(20.dp))
-                }
-            }
-        },
-    )
 }
 
 /** A candidate in the re-pick list: its cover, title, artist and facts. */
