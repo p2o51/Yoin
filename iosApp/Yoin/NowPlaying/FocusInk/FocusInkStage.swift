@@ -414,8 +414,9 @@ final class FocusInkEngine {
     /// The current line's type size (points, before the font scale).
     private var typeSize: Double {
         let size = view?.bounds.size ?? .zero
-        return focusActiveSize(lyricWidthDp, portraitPhone: !host.twoColumn && Float(size.width) < focusSpineMinWindow
-            && size.height > size.width)
+        return focusActiveSize(host.lyricTypeColumn.map { Float($0) } ?? lyricWidthDp,
+                               portraitPhone: !host.twoColumn && Float(size.width) < focusSpineMinWindow
+                                   && size.height > size.width)
     }
 
     // MARK: Songs

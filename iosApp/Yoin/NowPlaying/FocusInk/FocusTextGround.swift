@@ -21,7 +21,9 @@ struct FocusTextGround: Hashable {
 }
 
 let focusTextGroundUnder: Float = 0.34
-private let textGroundBeside: Float = 1.5
+/// (Android: 1.5. The iPad's title stands farther in, with the format's tags beside the artist: over the ink the cover
+/// lets run at its foot, a ground that fell off that fast showed as a box. This one washes a little way over the cover.)
+private let textGroundBeside: Float = 0.5
 /// How far the type stands beside the big cover (0…1): two columns, as the composition without lyrics comes in.
 func focusTextBeside(twoColumn: Bool, laid: Float) -> Float { twoColumn ? min(max(1 - laid, 0), 1) : 0 }
 
@@ -29,7 +31,7 @@ private let textGroundOff: Float = 1000
 
 /// The ground for a title's block at `left`, `top`, `bottom` whose type is `width` wide, with the About facts (`about`:
 /// their top and width, showing by `aboutShown`) or, with the controls, the song's times over it. By `beside` (0…1) the
-/// cover stands next to it, not over it: the ground then ends short of the picture. It runs on past the window's foot
+/// cover stands next to it, not over it: the ground then thins out sooner. It runs on past the window's foot
 /// and the side it stands at, so no end of it shows there.
 func focusTextGround(left: Float, top: Float, bottom: Float, width: Float,
                      about: (top: Float, width: Float)? = nil, aboutShown: Float = 0,

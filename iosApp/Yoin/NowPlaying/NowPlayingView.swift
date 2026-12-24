@@ -1251,10 +1251,10 @@ struct NowPlayingView: View, Equatable {
                           onInk: { focusInk.spineInkLength = $0 })
                     .frame(width: r.width, height: r.height, alignment: .leading)
                     .offset(x: r.minX, y: r.minY)
-                    // comes once the cover has settled, and is gone before the rating column is back in its place
+                    // comes once the cover has settled, and steps out of the returning rating column's way at once
                     .transition(.asymmetric(
                         insertion: .opacity.animation(reduceMotion ? Yoin.effects : Yoin.effects.delay(0.5)),
-                        removal: .opacity.animation(Yoin.effects.speed(2))))
+                        removal: .opacity.animation(reduceMotion ? Yoin.effects.speed(2) : .linear(duration: 0.05))))
             }
             if let r = focusInk.aboutBlock {
                 // YOI-47: the facts take the title's continuous tone, their labels the artist line's
@@ -1515,6 +1515,9 @@ struct NowPlayingView: View, Equatable {
                 .offset(y: oneLine && stage == .compact
                         ? -Self.oneLineRestRise(coverGap: coverGap, tabs: tabsH, tabGap: tabGap) : 0)
                 .glowAnchor(.lyrics, glow)
+                // (the column's own clip is open while the title is wider than it: the About neighbour is cut here)
+                .modifier(SideClip(leading: false, trailing: inkFocus && inkSpread != nil,
+                                   reach: max(size.width, size.height)))
                 // Focus v15: the list hands over to the ink lines (leaving over e .12–.50, crossing them).
                 .animation(inkMotion(.list)) { $0.opacity(inkHidesList ? 0 : 1) }
                 .accessibilityHidden(inkHidesList)
@@ -1560,10 +1563,10 @@ struct NowPlayingView: View, Equatable {
             hero(p, inline: budget.inlineHero)
                 .animation(inkMotion(.tones), value: inkOnControls)
                 .geometryGroup() // only the tones run on that; the place moves with the page
-                // Where the ink lines leave the column, the title leaves with them (Android heroSpread).
-                .offset(x: inkFocus
-                        ? inkSpread.map { $0 - (size.width - stageWidth) / 2 - Tokens.np.COLUMN_PADDING.cg } ?? 0
-                        : 0)
+                // Where the ink lines leave the column, the title spreads with them (Android heroSpread).
+                .padding(.horizontal, inkFocus
+                         ? inkSpread.map { $0 - (size.width - stageWidth) / 2 - Tokens.np.COLUMN_PADDING.cg } ?? 0
+                         : 0)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { focusInk.titleTop = $0 }
                 // StageHeightSlot: content at the top, air below.
                 .frame(height: pose.hero, alignment: .top)
@@ -1599,7 +1602,9 @@ struct NowPlayingView: View, Equatable {
             if let inkSpread {
                 let pageLeft = f.minX - (size.width - f.width) / 2
                 focusInk.lyricColumn = (pageLeft + inkSpread, size.width - inkSpread * 2)
+                focusInk.lyricTypeColumn = f.width - pad * 2
             } else {
+                focusInk.lyricTypeColumn = nil
                 focusInk.lyricColumn = (f.minX + pad, f.width - pad * 2)
             }
         }
@@ -1613,10 +1618,9 @@ struct NowPlayingView: View, Equatable {
         .frame(width: min(stageWidth, size.width))
         // Its pager's neighbours wait beside the column, where the phone's
         // wait off screen: the column's sides cut them (top and foot stay open).
-        // Where Focus v15's title moves out past the leading side, that side opens; the trailing one stays
-        // clipped, so the fading About neighbour never peeks on the right.
+        // Where Focus v15's title spreads past both sides, they open; the lyrics then cut their own neighbour.
         .modifier(SideClip(leading: enlargedColumn != nil && !(inkFocus && inkSpread != nil),
-                           trailing: enlargedColumn != nil,
+                           trailing: enlargedColumn != nil && !(inkFocus && inkSpread != nil),
                            reach: max(size.width, size.height)))
         .frame(maxWidth: .infinity)
     }
@@ -5218,6 +5222,7 @@ extension NowPlayingView {
                         // right column, which starts further right behind the rating column
                         let pageLeft = f.minX - rightX
                         let inkLeft = (size.width * 0.5).rounded()
+                        focusInk.lyricTypeColumn = nil
                         focusInk.lyricColumn = (pageLeft + inkLeft, min(F.lyricMeasure, size.width - inkLeft - 96))
                     }
                     .onGeometryChange(for: CGPoint.self) { proxy in

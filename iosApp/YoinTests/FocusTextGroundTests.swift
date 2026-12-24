@@ -103,12 +103,12 @@ final class FocusTextGroundTests: XCTestCase {
         XCTAssertEqual([560, 524], [at(1, (640, 500)).top, at(1, (640, 500)).right])
     }
 
-    func test_should_endShortOfTheCover_whenItStandsBesideTheTitle() {
+    func test_should_thinOutSooner_whenTheCoverStandsBesideTheTitle() {
         func at(_ beside: Float) -> FocusTextGround {
             focusTextGround(left: 24, top: 740, bottom: 800, width: 300, windowWidth: 1280, shown: 1, ink: black, beside: beside)!
         }
         XCTAssertGreaterThan(150 / at(0).thinning, 400)
-        XCTAssertLessThanOrEqual(150 / at(1).thinning, 100)
+        XCTAssertLessThanOrEqual(150 / at(1).thinning, 300)
     }
 
     func test_should_standUnderTheFactsOwnLetters_notTheWholeStrip() {

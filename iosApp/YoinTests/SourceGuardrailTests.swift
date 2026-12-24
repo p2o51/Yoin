@@ -38,12 +38,13 @@ struct SourceGuardrailTests {
     @Test func readsTouchesInTheWindowsSpace() throws {
         let appDir = Self.repoRoot().appendingPathComponent("iosApp/Yoin")
         let enumerator = try #require(FileManager.default.enumerator(at: appDir, includingPropertiesForKeys: nil))
+        let nilSpace = try NSRegularExpression(pattern: #"\bin:\s*nil\b"#)
         var violations: [String] = []
         for case let fileURL as URL in enumerator where fileURL.pathExtension == "swift" {
             let content = try String(contentsOf: fileURL, encoding: .utf8)
             for (idx, line) in content.components(separatedBy: .newlines).enumerated() {
                 let code = line.components(separatedBy: "//").first ?? ""
-                if ["location(in: nil)", "translation(in: nil)", "velocity(in: nil)"].contains(where: code.contains) {
+                if nilSpace.firstMatch(in: code, range: NSRange(code.startIndex..., in: code)) != nil {
                     violations.append("\(fileURL.lastPathComponent):\(idx + 1): use windowPoint, windowTranslation or windowVelocity")
                 }
             }

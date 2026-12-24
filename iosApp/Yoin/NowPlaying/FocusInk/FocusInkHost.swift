@@ -86,6 +86,8 @@ final class FocusInkHost {
     @ObservationIgnored var request = false
     /// The ink lyrics' column (stage points): left edge and width. nil: the stage's own phone rule.
     @ObservationIgnored var lyricColumn: (left: CGFloat, width: CGFloat)?
+    /// The width the lines' type size goes by, where they run wider than their column (Android lyricTypeColumn).
+    @ObservationIgnored var lyricTypeColumn: CGFloat?
     /// Global points, written on layout, read per frame. NaN: not known.
     @ObservationIgnored var controlsTop: CGFloat = .nan
     @ObservationIgnored var titleTop: CGFloat = .nan
