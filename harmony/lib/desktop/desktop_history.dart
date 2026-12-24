@@ -31,6 +31,14 @@ class DesktopHistory extends NavigatorObserver with ChangeNotifier {
   final List<DesktopForwardPage> _forward = [];
   final List<Route<dynamic>> _stack = [];
 
+  /// The detail page the title row's Back asked to leave: it joins [_forward] once it has really gone.
+  Route<dynamic>? _leaving;
+
+  /// The title row's Back is being dispatched: the page answers it, Focus and the panel stay as they are
+  /// (Android's desktopBack).
+  bool get goingBack => _goingBack;
+  bool _goingBack = false;
+
   /// A push made by Forward itself (it must not clear the forward list).
   bool _replaying = false;
 
@@ -40,6 +48,16 @@ class DesktopHistory extends NavigatorObserver with ChangeNotifier {
   /// The pages over the shell without the sheets, dialogs and pickers above them: a sheet opened over the
   /// full-screen Library (the Inbox's add sheet, Paste, a song's sheet) must not bring the panel back behind it.
   int get stageDepth => _stack.skip(1).where((route) => route is! PopupRoute).length;
+
+  /// A sheet, dialog or picker is on top of the pages.
+  bool get sheetOnTop => _stack.isNotEmpty && _stack.last is PopupRoute;
+
+  /// The route on top.
+  Route<dynamic>? get top => _stack.lastOrNull;
+
+  /// A page was opened over [route], a sheet or dialog.
+  bool coveredByPage(Route<dynamic> route) =>
+      _stack.skip(_stack.indexOf(route) + 1).any((over) => over is! PopupRoute);
 
   /// The top route is a detail page (album, artist, playlist).
   bool get detailOnTop => _stack.isNotEmpty && _stack.last.settings.name == detailRouteName;
@@ -55,18 +73,21 @@ class DesktopHistory extends NavigatorObserver with ChangeNotifier {
   void reset() {
     _forward.clear();
     _stack.clear();
+    _leaving = null;
+    _goingBack = false;
     _replaying = false;
   }
 
-  /// Back: the page on top.
-  void back(NavigatorState navigator) {
+  /// Back: the page on top. A page that keeps the back for a state of its own stays, and Forward gains nothing.
+  Future<void> back(NavigatorState navigator) async {
     if (!navigator.canPop()) return;
-    final top = _stack.isNotEmpty ? _stack.last : null;
-    if (top is YoinPushRoute && top.settings.name == detailRouteName) {
-      _forward.add(DesktopForwardPage(top.builder, top.settings));
+    _leaving = _stack.isNotEmpty ? _stack.last : null;
+    _goingBack = true;
+    try {
+      await navigator.maybePop();
+    } finally {
+      _goingBack = false;
     }
-    navigator.maybePop();
-    notifyListeners();
   }
 
   /// Forward: re-opens what Back left last.
@@ -75,6 +96,13 @@ class DesktopHistory extends NavigatorObserver with ChangeNotifier {
     final step = _forward.removeLast();
     _replay(() => navigator.push(YoinPushRoute<void>(builder: step.builder, settings: step.settings)));
     notifyListeners();
+  }
+
+  /// The pages Back left are another account's now: Forward has nowhere to go.
+  void forgetForward() {
+    if (_forward.isEmpty) return;
+    _forward.clear();
+    _changed();
   }
 
   void _replay(VoidCallback action) {
@@ -89,6 +117,7 @@ class DesktopHistory extends NavigatorObserver with ChangeNotifier {
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     _stack.add(route);
+    _leaving = null;
     // A page route opened by anything but Forward starts a new path (menus and sheets don't).
     if (!_replaying && route is PageRoute && _stack.length > 1) _forward.clear();
     _changed();
@@ -97,6 +126,10 @@ class DesktopHistory extends NavigatorObserver with ChangeNotifier {
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     _stack.remove(route);
+    if (identical(route, _leaving) && route is YoinPushRoute && route.settings.name == detailRouteName) {
+      _forward.add(DesktopForwardPage(route.builder, route.settings));
+    }
+    _leaving = null;
     _changed();
   }
 

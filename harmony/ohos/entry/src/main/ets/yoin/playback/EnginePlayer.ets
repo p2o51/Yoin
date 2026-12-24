@@ -190,6 +190,11 @@ export class AvEnginePlayer implements EnginePlayer {
     return this.p.currentTime;
   }
 
+  /** Where it is right now, asked of the player itself: [currentTime] is a copy that is renewed now and then. */
+  exactTime(): number {
+    return this.p.getPlaybackPosition();
+  }
+
   duration(): number {
     return this.p.duration;
   }

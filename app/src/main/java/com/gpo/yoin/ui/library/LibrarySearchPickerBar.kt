@@ -74,7 +74,7 @@ internal fun LibrarySearchPickerBar(
                 expanded = false,
                 onExpandedChange = {},
                 modifier = fieldModifier.fillMaxWidth(),
-                placeholder = { Text(placeholder) },
+                placeholder = { SearchPlaceholder(placeholder) },
                 leadingIcon = { Icon(YoinSymbols.Search, contentDescription = null) },
                 trailingIcon = {
                     if (field.text.isNotEmpty()) {

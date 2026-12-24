@@ -33,6 +33,7 @@ import '../../data/inbox/inbox_providers.dart';
 import '../../data/model/model.dart';
 import '../../data/profile/profile.dart';
 import '../../data/source/music_source.dart';
+import '../../home/widgets/spring_height.dart';
 import '../../library/library_search.dart';
 import '../../platform/browser/url_opener.dart';
 import '../../platform/inbox/inbox_host.dart';
@@ -42,13 +43,18 @@ import '../../settings/account_switch.dart';
 import '../../shell/bar_suppression.dart';
 import '../../shell/chrome_back.dart';
 import '../../shell/desktop_shortcuts.dart' show openLibrarySearchShortcut;
+import '../../theme/motion.dart';
 import '../../ui/component/media_artwork.dart';
+import '../../ui/component/search_clear_button.dart';
+import '../../ui/component/user_message.dart';
 import '../../ui/component/yoin_loading_indicator.dart';
+import '../../ui/navigation/pushed_page_ground.dart';
 import '../../ui/navigation/yoin_push_route.dart';
 import '../inbox_actions.dart';
 import '../inbox_pane.dart';
 import '../inbox_strings.dart';
 import 'inbox_image_strings.dart';
+import 'inbox_scrapbook.dart' show inboxDecodeWidth;
 
 /// Opens [entryId]'s picture.
 void openInboxImage(BuildContext context, String entryId) =>
@@ -103,16 +109,25 @@ List<ImageVersionTag> imageVersionTags(Set<String> tags) => [
   if (tags.any((t) => t.contains('remix') || t.contains('mix'))) ImageVersionTag.remix,
 ];
 
-/// 改's search and what it found: [query] as run; [searched] once it has; [noAccount] nothing to search in.
+/// 改's search and what it found: [query] as run; [searched] once it has; [noAccount] nothing to search in;
+/// [error] why there is no answer.
 @immutable
 final class _Search {
-  const _Search({this.query = '', this.running = false, this.searched = false, this.hits = const [], this.noAccount = false});
+  const _Search({
+    this.query = '',
+    this.running = false,
+    this.searched = false,
+    this.hits = const [],
+    this.noAccount = false,
+    this.error,
+  });
 
   final String query;
   final bool running;
   final bool searched;
   final List<ImageSongChoice> hits;
   final bool noAccount;
+  final Object? error;
 }
 
 /// 选词: the words as tiles, those picked, and the words they join to (editable).
@@ -277,8 +292,8 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
     List<ImageSongChoice> found;
     try {
       found = await ref.read(inboxImagesProvider).choices(query);
-    } catch (_) {
-      found = const [];
+    } catch (error) {
+      return _Search(query: query, error: error);
     }
     final accounts = ref.read(inboxAccountsProvider);
     if (found.isEmpty && (await accounts.profiles()).isEmpty) {
@@ -440,7 +455,7 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
     final profiles = ref.watch(inboxProfilesProvider).value ?? (const <Profile>[], null);
     final source = ref.watch(activeSourceProvider).value;
     return ChromeBarSuppression(
-      child: Scaffold(
+      child: PushedPageGround(color: colors.surface, child: Scaffold(
         backgroundColor: colors.surface,
         appBar: AppBar(
           title: Text(image == null ? '' : inboxImageName(s, image), maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -458,7 +473,7 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
                 ),
               )
             : _workbench(context, s, image, profiles, source),
-      ),
+      ),),
     );
   }
 
@@ -591,6 +606,7 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
       onOpen: _openBigBang,
       onLens: () => unawaited(_lens()),
       picker: _bigBang == null ? null : _pickerOpen(context, s),
+      pickerKey: (_bigBang?.characters, _bigBang?.tiles.length, _pickField.text.trim().isEmpty),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -807,7 +823,8 @@ class _PictureWithLines extends StatelessWidget {
                     File(image.filePath),
                     fit: BoxFit.cover,
                     alignment: Alignment.topCenter,
-                    cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2400),
+                    cacheWidth: inboxDecodeWidth(width * MediaQuery.devicePixelRatioOf(context)).clamp(1, 2400),
+                    gaplessPlayback: true,
                     errorBuilder: (_, _, _) => Icon(YoinSymbols.image, color: colors.onSurfaceVariant),
                   ),
                 ),
@@ -936,6 +953,7 @@ class _ImageToolRow extends StatelessWidget {
     required this.onOpen,
     required this.onLens,
     required this.picker,
+    required this.pickerKey,
   });
 
   final bool hasWords;
@@ -945,6 +963,9 @@ class _ImageToolRow extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback onLens;
   final Widget? picker;
+
+  /// What the picker's height follows while it is open.
+  final Object pickerKey;
 
   static const _pickHeight = 56.0;
 
@@ -964,15 +985,11 @@ class _ImageToolRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeOutCubic,
-            decoration: BoxDecoration(color: container, borderRadius: BorderRadius.circular(open ? 24 : _pickHeight / 2)),
-            clipBehavior: Clip.antiAlias,
-            child: AnimatedSize(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
+          child: _PickSurface(
+            color: container,
+            radius: open ? 24 : _pickHeight / 2,
+            child: SpringHeight(
+              heightKey: (open, pickerKey),
               child: open && picker != null
                   ? picker!
                   : InkWell(
@@ -1010,6 +1027,72 @@ class _ImageToolRow extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 选词's surface: a new corner on the spatial spring, a new colour on the effects spring.
+class _PickSurface extends StatefulWidget {
+  const _PickSurface({required this.color, required this.radius, required this.child});
+
+  final Color color;
+  final double radius;
+  final Widget child;
+
+  @override
+  State<_PickSurface> createState() => _PickSurfaceState();
+}
+
+class _PickSurfaceState extends State<_PickSurface> with TickerProviderStateMixin {
+  late final SpringValue _radius = SpringValue(
+    vsync: this,
+    initial: widget.radius,
+    spring: YoinSprings.defaultSpatial,
+  );
+  late final SpringValue _fill = SpringValue(vsync: this, initial: 1, spring: YoinSprings.defaultEffects);
+
+  /// The colour it leaves as [_fill] goes from 0 to 1.
+  late Color _from = widget.color;
+
+  Color _shown(Color to) => Color.lerp(_from, to, _fill.value.clamp(0.0, 1.0))!;
+
+  @override
+  void initState() {
+    super.initState();
+    // Eagerly: a lazy field first read in dispose() would build a ticker on a dead element.
+    _radius;
+    _fill;
+  }
+
+  @override
+  void didUpdateWidget(_PickSurface old) {
+    super.didUpdateWidget(old);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    reduce ? _radius.snapTo(widget.radius) : _radius.animateTo(widget.radius);
+    if (old.color == widget.color) return;
+    _from = _shown(old.color);
+    _fill.snapTo(reduce ? 1 : 0);
+    _fill.animateTo(1);
+  }
+
+  @override
+  void dispose() {
+    _radius.dispose();
+    _fill.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: Listenable.merge([_radius.animation, _fill.animation]),
+    child: widget.child,
+    builder: (context, child) => Container(
+      decoration: BoxDecoration(
+        color: _shown(widget.color),
+        borderRadius: BorderRadius.circular(_radius.value.clamp(0.0, double.infinity)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    ),
+  );
 }
 
 class _ToolPill extends StatelessWidget {
@@ -1349,6 +1432,7 @@ class _LightField extends StatelessWidget {
             decoration: InputDecoration(
               hintText: hint,
               prefixIcon: const Icon(YoinSymbols.search),
+              suffixIcon: SearchClearButton(controller: controller, onCleared: () => onChanged?.call('')),
               filled: true,
               fillColor: colors.surfaceContainerHigh,
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
@@ -1401,6 +1485,15 @@ class _FixSheetState extends State<_FixSheet> {
     super.dispose();
   }
 
+  /// An emptied field is the sheet before a search: no songs of the last one, and none still on their way.
+  void _onText(String text) {
+    if (text.trim().isNotEmpty) return;
+    setState(() {
+      _run++;
+      _search = const _Search();
+    });
+  }
+
   Future<void> _go() async {
     final query = _field.text.trim();
     if (query.isEmpty) return;
@@ -1421,13 +1514,31 @@ class _FixSheetState extends State<_FixSheet> {
         children: [
           Text(s.fixTitle, style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
-          _LightField(controller: _field, hint: s.searchHint, onSearch: () => unawaited(_go()), send: true, sendLabel: s.search),
+          _LightField(
+            controller: _field,
+            hint: s.searchHint,
+            onSearch: () => unawaited(_go()),
+            onChanged: _onText,
+            send: true,
+            sendLabel: s.search,
+          ),
           const SizedBox(height: 8),
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 420),
             child: SingleChildScrollView(
               child: switch (_search) {
                 _Search(running: true) => const SizedBox(height: 56, child: Center(child: YoinLoadingIndicator(size: 28))),
+                _Search(:final error?) => Row(
+                  children: [
+                    Expanded(
+                      child: _QuietLine(userMessageText(context, error, InboxStrings.of(context).sheetSearchFailed)),
+                    ),
+                    TextButton(
+                      onPressed: () => unawaited(_go()),
+                      child: Text(InboxStrings.of(context).sheetBarcodeRetry),
+                    ),
+                  ],
+                ),
                 _Search(noAccount: true) => _QuietLine(s.noAccount),
                 _Search(searched: true, hits: []) => _QuietLine(s.fixNone),
                 _ => Column(

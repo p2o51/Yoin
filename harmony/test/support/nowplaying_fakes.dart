@@ -7,6 +7,8 @@ import 'package:yoin/playback/now_playing_state.dart';
 import 'package:yoin/playback/play_mode.dart';
 import 'package:yoin/playback/playback_context.dart';
 import 'package:yoin/playback/playback_controller.dart';
+import 'package:yoin/sing/sing_controller.dart';
+import 'package:yoin/sing/sing_gain_curve.dart';
 import 'package:yoin/theme/playback_theme.dart';
 
 import 'fake_music_source.dart';
@@ -142,12 +144,21 @@ class NowPlayingFakeColorLoader implements CoverColorLoader {
 }
 
 /// Overrides for a Now Playing test.
+/// [sing]: the real Sing controller, over the engine the test brings; else a device that can't.
 List<Override> nowPlayingOverrides({
   required NowPlayingFakeController controller,
   MusicSource? source,
   CoverColorLoader? colors,
+  bool sing = false,
 }) => [
   playbackControllerProvider.overrideWith(() => controller),
   activeSourceProvider.overrideWith((ref) async => source ?? NowPlayingFakeSource()),
   coverColorLoaderProvider.overrideWithValue(colors ?? NowPlayingFakeColorLoader()),
+  if (!sing) singControllerProvider.overrideWith(_NoSing.new),
 ];
+
+/// A device that can't sing.
+class _NoSing extends SingController {
+  @override
+  SingState build() => SingState(position: SingGainCurve.defaultPosition);
+}

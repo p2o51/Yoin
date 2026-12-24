@@ -196,6 +196,71 @@ void main() {
     expect(host.hides, greaterThan(hides));
   });
 
+  testWidgets('should_keepTheSystemPasteButtonOnItsSlot_when_thePageFadesMovesOrChangesColour', (tester) async {
+    final host = _PasteHost();
+    addTearDown(host.reads.close);
+    final container = ProviderContainer(
+      overrides: [
+        activeSourceProvider.overrideWith((ref) async => LibraryFakeSource()),
+        keyValueStoreProvider.overrideWithValue(InMemoryStore()),
+        secretStoreProvider.overrideWithValue(InMemoryStore()),
+        activityLogProvider.overrideWith((ref) async => null),
+        playbackEngineProvider.overrideWithValue(FakePlaybackEngine()),
+        inboxRepositoryProvider.overrideWithValue(_repository()),
+        inboxAccountsProvider.overrideWithValue(FakeInboxAccounts({})),
+        openInHostProvider.overrideWithValue(host),
+      ],
+    );
+    addTearDown(container.dispose);
+    // What a shell does around the page, which never hears of it.
+    final pose = ValueNotifier((opacity: 0.4, left: 80.0));
+    addTearDown(pose.dispose);
+    final seed = ValueNotifier<Color>(Colors.blue);
+    addTearDown(seed.dispose);
+    const page = Scaffold(body: InboxPane());
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: ValueListenableBuilder(
+          valueListenable: seed,
+          builder: (_, colour, _) => MaterialApp(
+            theme: ThemeData(colorSchemeSeed: colour),
+            themeAnimationDuration: Duration.zero,
+            home: ValueListenableBuilder(
+              valueListenable: pose,
+              builder: (_, p, child) => Opacity(
+                opacity: p.opacity,
+                child: Padding(padding: EdgeInsets.only(left: p.left), child: child),
+              ),
+              child: page,
+            ),
+          ),
+        ),
+      ),
+    );
+    await _settle(tester);
+    expect(host.shown, isEmpty, reason: 'half there: the pill alone fades');
+    pose.value = (opacity: 1, left: 80);
+    await _settle(tester);
+    expect(host.shown.last.left, greaterThan(80));
+    final left = host.shown.last.left;
+    pose.value = (opacity: 1, left: 0);
+    await _settle(tester);
+    expect(host.shown.last.left, closeTo(left - 80, 0.5));
+    final shown = host.shown.length;
+    seed.value = Colors.green;
+    await _settle(tester);
+    expect(host.shown.length, greaterThan(shown), reason: 'in the new colours');
+    final hides = host.hides;
+    pose.value = (opacity: 0.9, left: 0);
+    await tester.pump();
+    expect(host.hides, hides + 1);
+  });
+
+  test('should_readAPictureOnceForNearbyWidths_when_aColumnSlides', () {
+    expect({for (var w = 250.0; w <= 470; w++) inboxDecodeWidth(w)}, {480});
+  });
+
   testWidgets('should_openTheSheetWithThePastedText_when_theClipboardHeldNoPicture', (tester) async {
     final host = _PasteHost();
     addTearDown(host.reads.close);

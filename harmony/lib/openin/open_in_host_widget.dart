@@ -12,6 +12,7 @@ import '../data/openin/open_in_routing.dart';
 import '../data/source/music_source.dart';
 import '../detail/detail_routes.dart';
 import '../home/home_edit.dart';
+import '../launch/launch_splash.dart';
 import '../library/library_search.dart';
 import '../memories/memories_reveal_scope.dart';
 import '../nowplaying/overlay_controller.dart';
@@ -73,6 +74,7 @@ class _OpenInCardHostState extends ConsumerState<OpenInCardHost> {
 
   /// Text shared to Yoin kept in the Inbox, its receipt over the app (a cold start's waits for the navigator).
   Future<void> _shareToInbox(String text) async {
+    LaunchSplash.onCovered();
     final navigator = await _navigatorContext();
     if (navigator == null || !navigator.mounted || !mounted) {
       // No window to show a receipt in: the card, as before.
@@ -85,6 +87,7 @@ class _OpenInCardHostState extends ConsumerState<OpenInCardHost> {
 
   /// Audio files and pictures shared to Yoin (already copied in by the platform) kept in the Inbox.
   Future<void> _shareFilesToInbox(SharedFiles shared) async {
+    LaunchSplash.onCovered();
     final navigator = await _navigatorContext();
     if (navigator == null || !navigator.mounted || !mounted) return;
     final zh = Localizations.maybeLocaleOf(navigator)?.languageCode == 'zh';
@@ -258,6 +261,7 @@ class _OpenInCardHostState extends ConsumerState<OpenInCardHost> {
     final prompt = ref.watch(openInCoordinatorProvider);
     final coordinator = ref.read(openInCoordinatorProvider.notifier);
     final offer = ref.watch(clipboardLinksProvider);
+    if (prompt != null) LaunchSplash.onCovered();
     return Padding(
       padding: shellChromeInsetsOf(context),
       child: Stack(

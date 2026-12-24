@@ -109,17 +109,26 @@ class ShellBackLedger {
   /// [owner] opened or was entered further (it becomes the newest), or closed.
   void note(ShellBackOwner owner, {required bool open}) => _recency.noteShellSurface(owner, open: open);
 
+  /// Who bound each part last. A window rebuilt from scratch binds its new owners before the old ones are disposed, so
+  /// an old one's unbind must not take the new one's answers away.
+  Object? _nowPlayingBinder;
+  Object? _shellBinder;
+  Object? _homeEditBinder;
+
   void bindNowPlaying({
+    Object? by,
     required bool Function() open,
     required bool Function() isPanel,
     bool Function() sheetOpen = _closed,
   }) {
+    _nowPlayingBinder = by;
     _nowPlayingOpen = open;
     _nowPlayingIsPanel = isPanel;
     _nowPlayingSheetOpen = sheetOpen;
   }
 
-  void unbindNowPlaying() {
+  void unbindNowPlaying([Object? by]) {
+    if (!identical(by, _nowPlayingBinder)) return;
     _nowPlayingOpen = _closed;
     _nowPlayingIsPanel = _closed;
     _nowPlayingSheetOpen = _closed;
@@ -127,10 +136,12 @@ class ShellBackLedger {
   }
 
   void bindShell({
+    Object? by,
     required bool Function() homeSelected,
     required bool Function() memoriesOpen,
     required bool Function() detailColumnOpen,
   }) {
+    _shellBinder = by;
     _homeSelected = homeSelected;
     _memoriesOpen = memoriesOpen;
     _detailColumnOpen = detailColumnOpen;
@@ -160,7 +171,8 @@ class ShellBackLedger {
     note(ShellBackOwner.detailColumn, open: true);
   }
 
-  void unbindShell() {
+  void unbindShell([Object? by]) {
+    if (!identical(by, _shellBinder)) return;
     _homeSelected = _open;
     _memoriesOpen = _closed;
     _detailColumnOpen = _closed;
@@ -170,9 +182,14 @@ class ShellBackLedger {
     note(ShellBackOwner.detailColumn, open: false);
   }
 
-  void bindHomeEdit(bool Function() editing) => _homeEditing = editing;
+  void bindHomeEdit(bool Function() editing, {Object? by}) {
+    _homeEditBinder = by;
+    _homeEditing = editing;
+  }
 
-  void unbindHomeEdit() => _homeEditing = _closed;
+  void unbindHomeEdit([Object? by]) {
+    if (identical(by, _homeEditBinder)) _homeEditing = _closed;
+  }
 
   /// Who answers a back arriving now.
   ShellBackOwner get owner => resolveShellBackOwner(

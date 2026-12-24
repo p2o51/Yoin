@@ -25,6 +25,7 @@ import '../platform/share/image_share.dart';
 import '../theme/motion.dart';
 import '../ui/component/seam/chrome_seam.dart';
 import '../ui/component/spring_cross_fade.dart';
+import '../ui/component/surface_container_sheet.dart';
 import 'haptics.dart';
 import 'lyrics_share.dart';
 import 'nowplaying_strings.dart';
@@ -120,13 +121,10 @@ Future<void> showShareSheet(
   if (url != null) unawaited(precacheImage(shareCoverImage(url), navigatorContext).catchError((Object _) {}));
   final window = MediaQuery.sizeOf(navigatorContext);
   final wide = shareSheetIsWide(window);
-  await showModalBottomSheet<void>(
+  await showSurfaceContainerSheet<void>(
     context: navigatorContext,
     useSafeArea: true,
-    isScrollControlled: true,
-    showDragHandle: true,
     constraints: BoxConstraints(maxWidth: wide ? ShareSheetMetrics.wideMaxWidth : 640),
-    backgroundColor: Theme.of(navigatorContext).colorScheme.surfaceContainer,
     builder: (sheetContext) => ShareSheet(
       content: content,
       initialTab: initialTab,

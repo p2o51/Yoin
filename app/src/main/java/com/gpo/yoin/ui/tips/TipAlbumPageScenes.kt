@@ -274,7 +274,7 @@ internal fun BoxScope.DemoPhoneSheet(
         Surface(
             shape = BottomSheetDefaults.ExpandedShape,
             color = color,
-            modifier = modifier.fillMaxWidth().topBarsPadding().padding(top = 24.dp),
+            modifier = modifier.fillMaxWidth().topBarsPadding().padding(top = 24.dp).demoSheetFoot(color),
         ) {
             Column {
                 BottomSheetDefaults.DragHandle(modifier = Modifier.align(Alignment.CenterHorizontally))

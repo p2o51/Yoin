@@ -9,9 +9,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/providers.dart';
 import '../data/model/model.dart';
 import '../desktop/desktop_layout.dart';
+import '../desktop/desktop_player_bar.dart' show desktopVolumeProvider;
 import '../desktop/desktop_shell_host.dart';
 import '../home/home_edit.dart';
 import '../home/home_section.dart';
+import '../launch/launch_splash.dart';
 import '../memories/memories_reveal_scope.dart';
 import '../nowplaying/flight.dart';
 import '../nowplaying/now_playing_overlay.dart';
@@ -113,6 +115,7 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
   void initState() {
     super.initState();
     _backOrder.bindNowPlaying(
+      by: this,
       open: () => _controller.expanded,
       isPanel: () => _controller.panelOpen,
       sheetOpen: () => _controller.innerSheetOpen?.call() ?? false,
@@ -141,7 +144,7 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
 
   @override
   void dispose() {
-    _backOrder.unbindNowPlaying();
+    _backOrder.unbindNowPlaying(this);
     _lifecycle?.dispose();
     _scrollHide.fraction.removeListener(_syncSeamBarVisibility);
     _memoriesReveal.barHide.removeListener(_syncSeamBarVisibility);
@@ -257,6 +260,7 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
 
   /// Now Playing, as this window shows it: the overlay, or the desktop shell's right panel.
   void _openPlayer() {
+    LaunchSplash.onCovered();
     if (_desktopActive) {
       _desktop.openPanel();
     } else {
@@ -270,6 +274,8 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
   void _setDesktop(bool active) {
     if (active == _desktopActive) return;
     _desktopActive = active;
+    LaunchSplash.onLayoutChanged();
+    ref.read(desktopVolumeProvider.notifier).barShown(active);
     if (active) {
       if (_controller.expanded) {
         _controller.close();
@@ -310,6 +316,9 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
       child: Stack(
         fit: StackFit.expand,
         children: [
+          // The pages' ground: while one page fades out for the next, what shows between them is the page colour, not
+          // the window's black.
+          ColoredBox(color: Theme.of(context).colorScheme.surface),
           BesideNowPlayingPanel(controller: _controller, child: pages),
           // The bar belongs to the window, but sits centred in the content
           // beside the side panel (it folds to the two destinations there).

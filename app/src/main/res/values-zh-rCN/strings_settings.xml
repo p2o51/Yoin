@@ -33,8 +33,6 @@
     <string name="settings_account_scope_apple">歌曲与艺术家名</string>
     <string name="settings_account_scope_spotify">连接与播放设备</string>
     <string name="settings_account_pill_manage">设置 ›</string>
-    <string name="home_tip_settings_regrouped_title">设置重新整理</string>
-    <string name="home_tip_settings_regrouped">滚动边缘与圆角收进了外观，NeoDB 与歌单备份在同步与备份</string>
     <string name="settings_about_version">版本 %1$s</string>
     <string name="settings_about_website">官网</string>
     <string name="settings_about_website_open_failed">无法打开官网</string>

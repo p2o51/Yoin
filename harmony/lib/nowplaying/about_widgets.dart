@@ -14,6 +14,7 @@ import '../data/about/song_about_store.dart';
 import '../data/model/model.dart';
 import '../home/widgets/spring_height.dart';
 import '../shell/bar_suppression.dart';
+import '../shell/shell_state.dart' show navigatorContextFrom;
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/about_generating.dart';
@@ -1352,12 +1353,14 @@ Future<void> showAboutEntrySheet(
       ),
     );
   }
+  // From the desktop panel (a long press), the sheet opens on the app Navigator beside it.
+  final navigator = navigatorContextFrom(context);
+  if (navigator == null) return Future.value();
   return showModalBottomSheet<void>(
-    context: context,
+    context: navigator,
     useSafeArea: false,
     isScrollControlled: true,
     showDragHandle: true,
-    backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
     builder: (sheet) {
       final theme = Theme.of(sheet);
       final colors = theme.colorScheme;

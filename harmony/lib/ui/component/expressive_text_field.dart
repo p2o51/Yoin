@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/motion.dart';
+import 'search_clear_button.dart';
 
 /// Yoin's text field (component/ExpressiveComponents.kt ExpressiveTextField):
 /// a small label over a 20-corner surfaceContainerLow box with a hairline
@@ -18,6 +19,7 @@ class ExpressiveTextField extends StatefulWidget {
     this.onSubmitted,
     this.errorText,
     this.endInset = _padH,
+    this.clearable = false,
   });
 
   static const double _padH = 16;
@@ -37,6 +39,9 @@ class ExpressiveTextField extends StatefulWidget {
   /// Room after the text: a button laid over the box's end (the AI page's Fetch) asks for more,
   /// so a long value stops short of it instead of running under it.
   final double endInset;
+
+  /// A search field: a ✕ at the box's end while it holds words.
+  final bool clearable;
 
   @override
   State<ExpressiveTextField> createState() => _ExpressiveTextFieldState();
@@ -58,6 +63,23 @@ class _ExpressiveTextFieldState extends State<ExpressiveTextField> with TickerPr
     _focused.dispose();
     super.dispose();
   }
+
+  /// [field] with the ✕ over the box's end; its inset leaves the room.
+  Widget _withClear(Widget field) => !widget.clearable
+      ? field
+      : Stack(
+          children: [
+            field,
+            PositionedDirectional(
+              top: 0,
+              bottom: 0,
+              end: _clearEnd,
+              child: Center(child: SearchClearButton(controller: widget.controller)),
+            ),
+          ],
+        );
+
+  static const double _clearEnd = 4;
 
   @override
   Widget build(BuildContext context) {
@@ -82,22 +104,29 @@ class _ExpressiveTextFieldState extends State<ExpressiveTextField> with TickerPr
                   side: BorderSide(color: widget.errorText != null ? colors.error : border),
                 ),
               ),
-              child: Padding(
-                padding: EdgeInsetsDirectional.fromSTEB(ExpressiveTextField._padH, 14, widget.endInset, 14),
-                child: TextField(
-                  controller: widget.controller,
-                  focusNode: _focus,
-                  obscureText: widget.obscureText,
-                  keyboardType: widget.keyboardType,
-                  textInputAction: widget.textInputAction,
-                  autofillHints: widget.autofillHints,
-                  onSubmitted: widget.onSubmitted,
-                  autocorrect: false,
-                  enableSuggestions: !widget.obscureText,
-                  style: text.bodyLarge,
-                  decoration: InputDecoration.collapsed(
-                    hintText: widget.placeholder,
-                    hintStyle: text.bodyLarge?.copyWith(color: colors.onSurfaceVariant.withValues(alpha: 0.6)),
+              child: _withClear(
+                Padding(
+                  padding: EdgeInsetsDirectional.fromSTEB(
+                    ExpressiveTextField._padH,
+                    14,
+                    widget.clearable ? _clearEnd + SearchClearButton.extent + 4 : widget.endInset,
+                    14,
+                  ),
+                  child: TextField(
+                    controller: widget.controller,
+                    focusNode: _focus,
+                    obscureText: widget.obscureText,
+                    keyboardType: widget.keyboardType,
+                    textInputAction: widget.textInputAction,
+                    autofillHints: widget.autofillHints,
+                    onSubmitted: widget.onSubmitted,
+                    autocorrect: false,
+                    enableSuggestions: !widget.obscureText,
+                    style: text.bodyLarge,
+                    decoration: InputDecoration.collapsed(
+                      hintText: widget.placeholder,
+                      hintStyle: text.bodyLarge?.copyWith(color: colors.onSurfaceVariant.withValues(alpha: 0.6)),
+                    ),
                   ),
                 ),
               ),

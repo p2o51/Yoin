@@ -119,8 +119,9 @@ internal fun LabsPageBody(
     onCheckAgain: () -> Unit,
     onLyricsChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    switchModifier: Modifier = Modifier,
     onBlendChange: ((Boolean) -> Unit)? = null,
+    /** On the Yoin Blend switch: the Tips demo finds it by it. */
+    blendSwitchModifier: Modifier = Modifier,
     /** Opens Gemini Nano diagnostics; null leaves the row out. */
     onOpenDiagnostics: (() -> Unit)? = null,
     onGreetingsChange: ((Boolean) -> Unit)? = null,
@@ -154,7 +155,7 @@ internal fun LabsPageBody(
                             Switch(
                                 checked = state.blendOn,
                                 onCheckedChange = null,
-                                modifier = Modifier.handPointer(),
+                                modifier = blendSwitchModifier.handPointer(),
                             )
                         },
                     )
@@ -166,7 +167,6 @@ internal fun LabsPageBody(
             onDownload = onDownload,
             onCheckAgain = onCheckAgain,
             onLyricsChange = onLyricsChange,
-            switchModifier = switchModifier,
             onOpenDiagnostics = onOpenDiagnostics,
             onGreetingsChange = onGreetingsChange,
             onAboutFollowUpsChange = onAboutFollowUpsChange,
@@ -188,7 +188,6 @@ internal fun ExperimentalFeaturesGroup(
     onCheckAgain: () -> Unit,
     onLyricsChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    switchModifier: Modifier = Modifier,
     onOpenDiagnostics: (() -> Unit)? = null,
     onGreetingsChange: ((Boolean) -> Unit)? = null,
     onAboutFollowUpsChange: ((Boolean) -> Unit)? = null,
@@ -261,7 +260,7 @@ internal fun ExperimentalFeaturesGroup(
                             checked = state.lyricsOn && nanoHere,
                             onCheckedChange = null,
                             enabled = nanoHere,
-                            modifier = switchModifier.handPointer(enabled = nanoHere),
+                            modifier = Modifier.handPointer(enabled = nanoHere),
                         )
                     },
                 )

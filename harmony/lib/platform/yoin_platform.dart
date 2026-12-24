@@ -31,6 +31,7 @@ import 'storage/stores.dart';
 import 'sync/cloud_sync_host.dart';
 import 'window/display_corners.dart';
 import 'window/window_caption.dart';
+import 'window/start_window.dart';
 import 'window/window_controls.dart';
 import 'openin/open_in_host.dart';
 import 'inbox/inbox_host.dart';
@@ -71,6 +72,7 @@ final class YoinPlatform {
     required this.systemMotion,
     this.openInHost = const NoOpenInHost(),
     this.inboxHost = const NoInboxHost(),
+    this.startWindow = const NoStartWindowHost(),
   });
 
   final YoinHost host;
@@ -106,6 +108,9 @@ final class YoinPlatform {
 
   /// The window's caption (title bar hidden, buttons floating) and moving it.
   final WindowCaptionHost windowCaption;
+
+  /// The system's start window, taken away once the app has drawn its own launch splash.
+  final StartWindowHost startWindow;
 
   /// The share sheet and saving an image into the gallery (OHOS Share Kit + photoAccessHelper).
   final ImageShare imageShare;
@@ -193,6 +198,7 @@ final class YoinPlatform {
     nameTransliterator: ChannelNameTransliterator(),
     windowControls: const ChannelWindowControls(),
     windowCaption: const ChannelWindowCaptionHost(),
+    startWindow: const ChannelStartWindowHost(),
     imageShare: const ChannelImageShare(),
     textShare: const ChannelTextShare(),
     fileShare: const ChannelFileShare(),

@@ -211,10 +211,9 @@ private fun BarRepeatKey(playMode: PlayMode, contentColor: Color, onClick: () ->
             ),
             contentDescription = null,
             tint = contentColor,
-            // No halo: the disc behind is translucent, so a halo would cut a visible gap in it.
             modifier = Modifier
                 .size(BarKeyIconSize)
-                .repeatOffSlash(slash, contentColor, Color.Transparent),
+                .repeatOffSlash(slash, contentColor),
         )
     }
 }

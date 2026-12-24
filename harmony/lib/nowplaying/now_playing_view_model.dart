@@ -191,6 +191,9 @@ final class NowPlayingContent extends NowPlayingUiState {
   );
 }
 
+/// What [NowPlayingViewModel.restoreOriginalLyrics] came to; only [restored] changed what is shown.
+enum LyricsRestoreOutcome { restored, noneFound, failed, songChanged }
+
 /// What the Translate key did (Android NowPlayingViewModel.translateLyrics'
 /// outcomes); the screen says it on the snackbar.
 sealed class LyricsTranslateOutcome {
@@ -511,6 +514,40 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
     return true;
   }
 
+  /// The lyrics on screen are the user's own pick, so the lyrics search offers the way back to the automatic ones.
+  bool get showsPickedLyrics {
+    final current = state;
+    return current is NowPlayingContent && _shownFor == current.songKey && (_shown?.userChosen ?? false);
+  }
+
+  /// Drops the user's pick for the playing song, back to the lyrics it gets on its own (Android
+  /// restoreOriginalLyrics); the pick is kept when none are found.
+  Future<LyricsRestoreOutcome> restoreOriginalLyrics() async {
+    final current = state;
+    final source = ref.read(activeSourceProvider).value;
+    if (current is! NowPlayingContent || source == null) return LyricsRestoreOutcome.failed;
+    final key = current.songKey;
+    final LoadedLyrics original;
+    try {
+      original = await _lyricsRepository.restoreOriginalLyrics(current.track, source);
+    } on NoOriginalLyrics {
+      return LyricsRestoreOutcome.noneFound;
+    } catch (e) {
+      debugPrint('lyrics restore failed: ${e.runtimeType}');
+      return LyricsRestoreOutcome.failed;
+    }
+    if (!ref.mounted) return LyricsRestoreOutcome.songChanged;
+    _lyricsLoader.replace(current.track.id, original);
+    if (_showTranslationFor == key) _showTranslationFor = null;
+    if (_pendingSwitch?.songKey == key) _pendingSwitch = null;
+    final now = state;
+    if (now is! NowPlayingContent || now.songKey != key) return LyricsRestoreOutcome.songChanged;
+    _supersedeLyricsLoad();
+    _show(key, original);
+    state = _copy(now, lyrics: LyricsReady(original.sheet), showTranslation: false);
+    return LyricsRestoreOutcome.restored;
+  }
+
   /// The Translate key (Android NowPlayingViewModel.translateLyrics): a song
   /// that already has translations shows / hides the layer; otherwise the
   /// repository looks — the lyrics' own source, a later source to switch to
@@ -568,6 +605,7 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
           translations,
           providerName: providerName ?? source?.providerName,
           providerSongId: providerSongId ?? source?.providerSongId,
+          userChosen: source?.userChosen ?? false,
         );
         return const LyricsTranslateDone();
       case LyricsSwitchAvailable(:final offer):
@@ -615,6 +653,7 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
       pending.offer.translations,
       providerName: pending.offer.providerName,
       providerSongId: pending.offer.providerSongId,
+      userChosen: true,
     );
     return pending.offer.providerName;
   }
@@ -625,13 +664,19 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
     Map<int, String> translations, {
     required String? providerName,
     required String? providerSongId,
+    required bool userChosen,
   }) {
     final key = now.songKey;
     final translated = LyricSheet([
       for (var i = 0; i < base.rows.length; i++)
         LyricRow(base.rows[i].text, startMs: base.rows[i].startMs, translation: translations[i]),
     ], credits: base.credits);
-    final loaded = LoadedLyrics(sheet: translated, providerName: providerName, providerSongId: providerSongId);
+    final loaded = LoadedLyrics(
+      sheet: translated,
+      providerName: providerName,
+      providerSongId: providerSongId,
+      userChosen: userChosen,
+    );
     // Kept with its translation: coming back to the song shows it without asking again.
     _lyricsLoader.replace(now.track.id, loaded);
     _show(key, loaded);

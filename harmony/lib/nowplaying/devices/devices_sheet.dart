@@ -10,12 +10,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../../data/model/model.dart';
+import '../../detail/playlist_row_presence.dart';
 import '../../playback/playback_controller.dart';
 import '../../settings/settings_components.dart' show SpringReveal;
 import '../../theme/tokens.dart';
 import '../../ui/component/meta_line.dart';
 import '../../ui/component/spring_cross_fade.dart';
 import '../../ui/component/yoin_pull_to_refresh.dart';
+import '../../ui/component/surface_container_sheet.dart';
 import '../haptics.dart';
 import 'devices_strings.dart';
 import 'devices_view_model.dart';
@@ -118,6 +120,13 @@ class _DevicesSheetBodyState extends State<DevicesSheetBody> {
   /// initial auto-refresh on open and taps on the header refresh button show
   /// only the header spinner instead of dropping the pull indicator over "This device".
   bool _pulledRefresh = false;
+
+  /// Speakers a search finds open in, one that has gone folds away, the sheet's height with them.
+  late final _rows = RowPresenceBook(
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
 
   @override
   void didUpdateWidget(DevicesSheetBody old) {
@@ -237,15 +246,21 @@ class _DevicesSheetBodyState extends State<DevicesSheetBody> {
                     ),
                     child: Text(emptyText, style: text.bodyMedium!.copyWith(color: colors.onSurfaceVariant)),
                   ),
-                for (var i = 0; i < state.devices.length; i++) ...[
-                  if (i > 0) const SizedBox(height: SheetTokens.devicesRowGap),
-                  DeviceRow(
-                    key: ValueKey('device-${state.devices[i].id}'),
-                    device: state.devices[i],
-                    busy: state.busyDeviceId == state.devices[i].id,
-                    onTap: () => widget.onSelect(state.devices[i]),
-                  ),
-                ],
+                ..._rows.layOut([
+                  for (final (i, device) in state.devices.indexed)
+                    PresenceRow(
+                      ValueKey('device-row-${device.id}'),
+                      Padding(
+                        padding: EdgeInsets.only(top: i > 0 ? SheetTokens.devicesRowGap : 0),
+                        child: DeviceRow(
+                          key: ValueKey('device-${device.id}'),
+                          device: device,
+                          busy: state.busyDeviceId == device.id,
+                          onTap: () => widget.onSelect(device),
+                        ),
+                      ),
+                    ),
+                ]),
               ],
             ),
           ),
@@ -342,12 +357,9 @@ class DeviceRow extends StatelessWidget {
 }
 
 /// Opens the Devices sheet over Now Playing (Android ModalBottomSheet).
-Future<void> showDevicesSheet(BuildContext navigatorContext) => showModalBottomSheet<void>(
+Future<void> showDevicesSheet(BuildContext navigatorContext) => showSurfaceContainerSheet<void>(
   context: navigatorContext,
   // Clear of the status bar / the 2in1 window caption, like Android's sheet with its top insets.
   useSafeArea: true,
-  isScrollControlled: true,
-  showDragHandle: true,
-  backgroundColor: Theme.of(navigatorContext).colorScheme.surfaceContainer,
   builder: (_) => const DevicesSheet(),
 );

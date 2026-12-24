@@ -35,6 +35,7 @@ internal fun MemoryDecksScreen(
     onOpenCard: (MemoryCard) -> Unit,
     modifier: Modifier = Modifier,
     focusKey: String? = null,
+    hands: MemoryDecksHands? = null,
 ) {
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         when {
@@ -51,6 +52,7 @@ internal fun MemoryDecksScreen(
                         onOpenCard = onOpenCard,
                         focusKey = focusKey,
                         topInset = WindowInsets.topBars.asPaddingValues().calculateTopPadding(),
+                        hands = hands,
                     )
                 }
             }

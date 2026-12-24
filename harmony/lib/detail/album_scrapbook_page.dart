@@ -40,10 +40,12 @@ import '../ui/shapes/shape_path.dart';
 import '../theme/tokens.dart';
 import '../ui/component/about_generating.dart';
 import '../ui/component/artwork_image.dart';
+import '../ui/component/lane_presence.dart';
 import '../ui/component/media_artwork.dart';
 import '../ui/component/meta_line.dart';
 import '../ui/component/seam/seam.dart';
 import '../ui/component/spring_cross_fade.dart';
+import '../ui/component/spring_placement.dart';
 import '../ui/component/highlighter_ink.dart';
 import 'album_about_roles.dart';
 import 'album_about_sheet.dart';
@@ -57,6 +59,7 @@ import 'detail_listening.dart';
 import 'detail_palette.dart';
 import 'detail_play.dart';
 import 'detail_strings.dart';
+import 'playlist_row_presence.dart' show PresenceRow;
 import 'scrapbook_focus.dart';
 
 part 'album_scrapbook_about.dart';
@@ -182,6 +185,14 @@ abstract final class ScrapbookLayout {
   static const double aboutMark = 48;
   static const double aboutMarkGlyph = 20;
 }
+
+/// A piece as the page shows it: its key and what makes it another piece of paper (a ticket paired anew, a first or
+/// last note, the album's best). Such a change fades from one to the other in the piece's place.
+String scrapPresenceKey(ScrapPiece piece) => switch (piece) {
+  ScrapContactSheet(:final tracks) => 'sheet:${tracks.map((t) => t.key).join('+')}',
+  ScrapTrackCluster(:final best, :final notes) => '${piece.key}/${best ? 'best' : ''}/${notes.isEmpty ? '' : 'notes'}',
+  _ => piece.key,
+};
 
 /// Whether [piece] shows [songId] (its own cluster, or a contact sheet frame).
 bool scrapPieceHolds(ScrapPiece piece, MediaId songId) => switch (piece) {
@@ -369,12 +380,22 @@ final class ScrapbookColors {
 /// swells it a touch and lets it settle, then clears [focus]; a request that
 /// names an About row opens the song's sheet on that row's editor.
 class AlbumScrapbookPage extends ConsumerStatefulWidget {
-  const AlbumScrapbookPage({super.key, required this.album, required this.coverUrl, required this.page, this.focus});
+  const AlbumScrapbookPage({
+    super.key,
+    required this.album,
+    required this.coverUrl,
+    required this.page,
+    this.focus,
+    this.closeKeyAtTop = false,
+  });
 
   final Album album;
   final String? coverUrl;
   final ValueListenable<double> page;
   final ValueNotifier<ScrapbookFocus?>? focus;
+
+  /// The desktop room's close key stands over the paper's top end corner: what is written there starts under it.
+  final bool closeKeyAtTop;
 
   @override
   ConsumerState<AlbumScrapbookPage> createState() => _AlbumScrapbookPageState();
@@ -388,6 +409,13 @@ class _AlbumScrapbookPageState extends ConsumerState<AlbumScrapbookPage> with Ti
 
   final _scroll = ScrollController();
   final _pieceKeys = <String, GlobalKey>{};
+
+  /// The pieces fading in and out as a score or a note adds and drops them.
+  late final _presence = LanePresenceBook(
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
 
   /// The scroll toward a focused piece, on the spatial spring.
   late final AnimationController _scrollSpring = AnimationController.unbounded(vsync: this)
@@ -466,7 +494,9 @@ class _AlbumScrapbookPageState extends ConsumerState<AlbumScrapbookPage> with Ti
       );
     }
     final piece = pieces.where((p) => scrapPieceHolds(p, songId)).firstOrNull;
-    final box = piece == null ? null : _pieceKeys[piece.key]?.currentContext?.findRenderObject() as RenderBox?;
+    final box = piece == null
+        ? null
+        : _pieceKeys[scrapPresenceKey(piece)]?.currentContext?.findRenderObject() as RenderBox?;
     if (piece == null || box == null || !box.attached || !_scroll.hasClients) return;
     final viewport = RenderAbstractViewport.maybeOf(box);
     if (viewport == null) return;
@@ -636,6 +666,10 @@ class _AlbumScrapbookPageState extends ConsumerState<AlbumScrapbookPage> with Ti
     final pieces = _aboutExit.step(rawPieces);
     if (widget.focus?.value != null) _scheduleFocus();
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final fullLine = {
+      for (final piece in pieces)
+        if (piece.fullLine) ValueKey(scrapPresenceKey(piece)),
+    };
     return ValueListenableBuilder<ScrapbookColors?>(
       valueListenable: _colors,
       builder: (context, colors, _) {
@@ -647,6 +681,10 @@ class _AlbumScrapbookPageState extends ConsumerState<AlbumScrapbookPage> with Ti
                 : ScrapbookLayout.gutter;
             final contentWidth = math.min(constraints.maxWidth - gutter * 2, ScrapbookLayout.maxWidth);
             final lanes = scrapLanes(contentWidth);
+            const closeKey = DesktopShellTokens.scrapbookCloseInset + kMinInteractiveDimension;
+            final underKey = widget.closeKeyAtTop && (constraints.maxWidth - contentWidth) / 2 < closeKey
+                ? closeKey - ScrapbookLayout.topInset - ScrapbookLayout.openingTopGap
+                : 0.0;
             final wide = lanes > 1;
             final motion = _ScrapMotion(reduce ? null : widget.page, constraints.maxWidth);
             return _ScrapScope(
@@ -668,53 +706,67 @@ class _AlbumScrapbookPageState extends ConsumerState<AlbumScrapbookPage> with Ti
                       if (n.dragDetails != null) _scrollSpring.stop();
                       return false;
                     },
-                    child: SingleChildScrollView(
-                      controller: _scroll,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _onPaperTap,
-                        child: CustomPaint(
-                          painter: _DottedPaper(c.dots),
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                            child: Padding(
-                              padding: EdgeInsets.only(
-                                top: ScrapbookLayout.topInset,
-                                bottom: ScrapbookLayout.bottomInset + bottomInset,
-                              ),
-                              child: Align(
-                                alignment: Alignment.topCenter,
-                                child: SizedBox(
-                                  width: contentWidth,
-                                  child: _ScrapMasonry(
-                                    lanes: lanes,
-                                    rowGap: wide ? ScrapbookLayout.rowGapWide : ScrapbookLayout.rowGap,
-                                    children: [
-                                      for (final piece in pieces)
-                                        _ScrapSpan(
-                                          key: ValueKey(piece.key),
-                                          fullLine: piece.fullLine,
-                                          child: KeyedSubtree(
-                                            key: _pieceKeys.putIfAbsent(piece.key, GlobalKey.new),
-                                            child: AnimatedBuilder(
-                                              animation: _pulse,
-                                              builder: (context, child) => Transform.scale(
-                                                scale: _pulsedKey == piece.key
-                                                    ? 1 + ScrapbookLayout.focusSwell * _pulse.value
-                                                    : 1,
-                                                child: child,
+                    // The pieces' own changes, not a resize or a sticky being typed, send the rest travelling.
+                    child: SpringPlacement(
+                      orderKey: rawPieces,
+                      child: SingleChildScrollView(
+                        controller: _scroll,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _onPaperTap,
+                          child: CustomPaint(
+                            painter: _DottedPaper(c.dots),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  top: ScrapbookLayout.topInset,
+                                  bottom: ScrapbookLayout.bottomInset + bottomInset,
+                                ),
+                                child: Align(
+                                  alignment: Alignment.topCenter,
+                                  child: SizedBox(
+                                    width: contentWidth,
+                                    child: _ScrapMasonry(
+                                      lanes: lanes,
+                                      rowGap: wide ? ScrapbookLayout.rowGapWide : ScrapbookLayout.rowGap,
+                                      children: [
+                                        for (final p in _presence.layOut([
+                                          for (final piece in pieces)
+                                            PresenceRow(
+                                              ValueKey(scrapPresenceKey(piece)),
+                                              KeyedSubtree(
+                                                key: _pieceKeys.putIfAbsent(scrapPresenceKey(piece), GlobalKey.new),
+                                                child: AnimatedBuilder(
+                                                  animation: _pulse,
+                                                  builder: (context, child) => Transform.scale(
+                                                    scale: _pulsedKey == piece.key
+                                                        ? 1 + ScrapbookLayout.focusSwell * _pulse.value
+                                                        : 1,
+                                                    child: child,
+                                                  ),
+                                                  child: _piece(piece, wide, underKey),
+                                                ),
                                               ),
-                                              child: _piece(piece, wide),
                                             ),
+                                        ]))
+                                          _ScrapSpan(
+                                            key: p.key,
+                                            fullLine: fullLine.contains(p.rowKey),
+                                            leaving: p.leaving,
+                                            child: SpringPlaced(key: p.key, child: p.child),
+                                          ),
+                                        // 被提及: the page's last block, across every lane.
+                                        _ScrapSpan(
+                                          key: const ValueKey('backlinks'),
+                                          fullLine: true,
+                                          child: SpringPlaced(
+                                            key: const ValueKey('backlinks'),
+                                            child: _Backlinks(album: widget.album),
                                           ),
                                         ),
-                                      // 被提及: the page's last block, across every lane.
-                                      _ScrapSpan(
-                                        key: const ValueKey('backlinks'),
-                                        fullLine: true,
-                                        child: _Backlinks(album: widget.album),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -735,12 +787,13 @@ class _AlbumScrapbookPageState extends ConsumerState<AlbumScrapbookPage> with Ti
 
   /// Each piece fades into the seam like text (AlbumScrapbookPage.kt seamFade);
   /// the opening's cover breaks up as a graphic (seamDissolve, in _Opening).
-  Widget _piece(ScrapPiece piece, bool wide) => switch (piece) {
+  Widget _piece(ScrapPiece piece, bool wide, double underKey) => switch (piece) {
     ScrapOpening() => _Opening(
       piece: piece,
       album: widget.album,
       coverUrl: widget.coverUrl,
       wide: wide,
+      besideTop: underKey,
       stickyPile: _StickyPile(stickies: piece.stickies, editing: _stickies, onSave: _saveSticky, onTick: _tickSticky),
     ),
     ScrapTrackCluster() => _scrapFade(_TrackCluster(piece: piece, album: widget.album, wide: wide)),
@@ -856,6 +909,7 @@ class _Opening extends ConsumerWidget {
     required this.album,
     required this.coverUrl,
     required this.wide,
+    required this.besideTop,
     required this.stickyPile,
   });
 
@@ -863,6 +917,9 @@ class _Opening extends ConsumerWidget {
   final Album album;
   final String? coverUrl;
   final bool wide;
+
+  /// Air above what stands beside the cover (the desktop room's close key is over it).
+  final double besideTop;
 
   /// The album's stickies and the dashed one to write the next (album_scrapbook_stickies.dart).
   final Widget stickyPile;
@@ -954,7 +1011,7 @@ class _Opening extends ConsumerWidget {
                       SizedBox(width: besideGap),
                       Expanded(
                         child: Padding(
-                          padding: const EdgeInsets.only(top: 4),
+                          padding: EdgeInsets.only(top: math.max(4, besideTop)),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -980,7 +1037,7 @@ class _Opening extends ConsumerWidget {
                       SizedBox(width: besideGap),
                       Expanded(
                         child: Padding(
-                          padding: const EdgeInsets.only(top: 4),
+                          padding: EdgeInsets.only(top: math.max(4, besideTop)),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -1003,13 +1060,13 @@ class _Opening extends ConsumerWidget {
                       // Wide: the stickies stay in the review's column, tucked under it and clear of the emblem.
                       SizedBox(width: besideGap),
                       Expanded(
-                        child: Padding(padding: const EdgeInsets.only(top: 8), child: reviewWithStickies()),
+                        child: Padding(padding: EdgeInsets.only(top: math.max(8, besideTop)), child: reviewWithStickies()),
                       ),
                     ] else if (reviewBeside) ...[
                       SizedBox(width: besideGap),
                       Flexible(
                         child: Padding(
-                          padding: const EdgeInsets.only(top: 8),
+                          padding: EdgeInsets.only(top: math.max(8, besideTop)),
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: ScrapbookLayout.reviewMaxWidth),
                             child: reviewPiece(),
@@ -1286,6 +1343,7 @@ class _TrackCluster extends StatelessWidget {
     );
     final ask = piece.ask;
     final aboutLine = piece.aboutLine;
+    // The papers travel too when the cluster changes sides (a best score above it turns the ones after over).
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: _ScrapStack(
@@ -1293,60 +1351,84 @@ class _TrackCluster extends StatelessWidget {
         children: [
           // The album's best track needs no caption: its ticket is the ink-filled, big-score one.
           _ScrapSlot(
+            key: const ValueKey('ticket'),
             cross: false,
             overlap: 0,
             widthFactor: 0.66,
             minWidth: 200,
             maxWidth: 280,
-            child: _Ticket(track: piece.track, album: album, best: piece.best, mini: false, tilt: piece.ticketTilt),
+            child: SpringPlaced(
+              key: const ValueKey('ticket'),
+              child: _Ticket(track: piece.track, album: album, best: piece.best, mini: false, tilt: piece.ticketTilt),
+            ),
           ),
           if (piece.notes.isNotEmpty)
             _ScrapSlot(
+              key: const ValueKey('notes'),
               cross: true,
               overlap: DetailTokens.scrapbookPieceOverlap,
               widthFactor: 0.78,
               maxWidth: 330,
-              child: _NotesClipping(
-                piece: piece,
-                onMore: () => manage(tab: ScrapSheetTab.notes),
-                onOpen: (note) => manage(tab: ScrapSheetTab.notes, note: note.id),
+              child: SpringPlaced(
+                key: const ValueKey('notes'),
+                child: _NotesClipping(
+                  piece: piece,
+                  onMore: () => manage(tab: ScrapSheetTab.notes),
+                  onOpen: (note) => manage(tab: ScrapSheetTab.notes, note: note.id),
+                ),
               ),
             ),
           if (ask != null)
             _ScrapSlot(
+              key: const ValueKey('ask'),
               cross: false,
               overlap: DetailTokens.scrapbookPieceOverlap,
               widthFactor: ScrapbookLayout.cardWidthFactor,
               maxWidth: ScrapbookLayout.cardMaxWidth,
-              child: _AskCard(
-                ask: ask,
-                moreAsks: piece.moreAsks,
-                budget: wide ? ScrapbookRules.answerBudgetWide : ScrapbookRules.answerBudget,
-                tilt: piece.cardTilt,
-                trackTitle: piece.track.title,
-                onTap: manage,
+              child: SpringPlaced(
+                key: const ValueKey('ask'),
+                child: _AskCard(
+                  ask: ask,
+                  moreAsks: piece.moreAsks,
+                  budget: wide ? ScrapbookRules.answerBudgetWide : ScrapbookRules.answerBudget,
+                  tilt: piece.cardTilt,
+                  trackTitle: piece.track.title,
+                  onTap: manage,
+                ),
               ),
             )
           else if (aboutLine != null)
             _ScrapSlot(
+              key: const ValueKey('about'),
               cross: false,
               overlap: DetailTokens.scrapbookPieceOverlap,
               widthFactor: ScrapbookLayout.cardWidthFactor,
               maxWidth: ScrapbookLayout.cardMaxWidth,
-              child: _AboutCard(line: aboutLine, tilt: piece.cardTilt, trackTitle: piece.track.title, onTap: manage),
+              child: SpringPlaced(
+                key: const ValueKey('about'),
+                child: _AboutCard(line: aboutLine, tilt: piece.cardTilt, trackTitle: piece.track.title, onTap: manage),
+              ),
             ),
           for (final (i, tag) in piece.tags.indexed)
             _ScrapSlot(
+              key: ValueKey('tag:$i'),
               cross: true,
               overlap: i == 0 ? ScrapbookLayout.tagOverlap : ScrapbookLayout.tagStackOverlap,
-              child: Align(
-                // A tag keeps its own width on the cluster's other side.
-                alignment: piece.mirror ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: ScrapbookLayout.tagInset),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: ScrapbookLayout.tagMaxWidth),
-                    child: _FactTag(tag: tag, extra: i == piece.tags.length - 1 ? piece.hiddenTags : 0, onTap: manage),
+              child: SpringPlaced(
+                key: ValueKey('tag:$i'),
+                child: Align(
+                  // A tag keeps its own width on the cluster's other side.
+                  alignment: piece.mirror ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: ScrapbookLayout.tagInset),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: ScrapbookLayout.tagMaxWidth),
+                      child: _FactTag(
+                        tag: tag,
+                        extra: i == piece.tags.length - 1 ? piece.hiddenTags : 0,
+                        onTap: manage,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -2233,19 +2315,25 @@ class _DottedPaper extends CustomPainter {
 
 class _ScrapMasonryParentData extends ContainerBoxParentData<RenderBox> {
   bool fullLine = false;
+  bool leaving = false;
 }
 
 /// Masonry span: full-line items cross every lane.
 class _ScrapSpan extends ParentDataWidget<_ScrapMasonryParentData> {
-  const _ScrapSpan({super.key, required this.fullLine, required super.child});
+  const _ScrapSpan({super.key, required this.fullLine, this.leaving = false, required super.child});
 
   final bool fullLine;
+
+  /// Fading out where it was, taking no room.
+  final bool leaving;
 
   @override
   void applyParentData(RenderObject renderObject) {
     final data = renderObject.parentData! as _ScrapMasonryParentData;
-    if (data.fullLine != fullLine) {
-      data.fullLine = fullLine;
+    if (data.fullLine != fullLine || data.leaving != leaving) {
+      data
+        ..fullLine = fullLine
+        ..leaving = leaving;
       renderObject.parent?.markNeedsLayout();
     }
   }
@@ -2314,8 +2402,13 @@ class _RenderScrapMasonry extends RenderBox
     var child = firstChild;
     var any = false;
     while (child != null) {
-      any = true;
       final data = child.parentData! as _ScrapMasonryParentData;
+      if (data.leaving && child.hasSize) {
+        child.layout(child.constraints, parentUsesSize: true);
+        child = data.nextSibling;
+        continue;
+      }
+      any = true;
       if (_lanes == 1 || data.fullLine) {
         child.layout(BoxConstraints.tightFor(width: width), parentUsesSize: true);
         final y = bottoms.reduce(math.max);
@@ -2357,6 +2450,7 @@ class _ScrapStackParentData extends ContainerBoxParentData<RenderBox> {
 /// cluster, clamped).
 class _ScrapSlot extends ParentDataWidget<_ScrapStackParentData> {
   const _ScrapSlot({
+    super.key,
     required this.cross,
     required this.overlap,
     this.widthFactor = 1,

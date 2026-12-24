@@ -268,6 +268,8 @@ class _YoinFocusRingLayerState extends State<YoinFocusRingLayer> {
     if (FocusManager.instance.highlightMode != FocusHighlightMode.traditional) return null;
     final node = FocusManager.instance.primaryFocus;
     if (node == null || node is FocusScopeNode || node == widget.ignore) return null;
+    // One Tab never stops at only holds the keys for a whole surface (a menu, the landing).
+    if (node.skipTraversal) return null;
     final context = node.context;
     if (context == null || !context.mounted) return null;
     // Text fields show their caret; no ring.

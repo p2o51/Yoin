@@ -303,6 +303,51 @@ void main() {
       expect(dismissedId, isNull);
     });
 
+    testWidgets('should_springOpenAndAnswerOnceFolded_when_theHintIsAnswered', (tester) async {
+      final answered = <MediaId>[];
+      final hint = AlbumLinkHint(
+        albumId: _sp('a2'),
+        name: 'Lover (Deluxe)',
+        artist: 'Taylor Swift',
+        year: 2019,
+        notes: 3,
+        ratings: 1,
+        plays: 0,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ScrapLinkHintCard(
+                piece: ScrapLinkHint(hint: hint),
+                colors: ScrapbookColors.of(ColorScheme.fromSeed(seedColor: Colors.teal)),
+                onLink: answered.add,
+                onDismiss: answered.add,
+              ),
+            ),
+          ),
+        ),
+      );
+      double height() => tester.getSize(find.byType(ScrapLinkHintCard)).height;
+      expect(height(), 0);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 48));
+      final opening = height();
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(tester.hasRunningAnimations, isTrue, reason: 'a spring, not a fixed 240 ms');
+      await tester.pumpAndSettle();
+      final full = height();
+      expect(opening, inExclusiveRange(0, full));
+      await tester.tap(find.byType(TextButton));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 48));
+      expect(height(), inExclusiveRange(0, full));
+      expect(answered, isEmpty);
+      await tester.pumpAndSettle();
+      expect(height(), closeTo(0, 0.1));
+      expect(answered, [_sp('a2')]);
+    });
+
     testWidgets('ScrapLinkedLine displays linked album names', (tester) async {
       final colors = ScrapbookColors.of(ColorScheme.fromSeed(seedColor: Colors.teal));
       await tester.pumpWidget(

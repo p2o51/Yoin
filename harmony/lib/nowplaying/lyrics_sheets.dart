@@ -46,11 +46,16 @@ final class _Section {
 /// result applies its lyrics through [onApply] (false keeps the surface open
 /// with the error). Its own route: the back arrow, a picked result and the
 /// system back all pop it, and it shrinks back into the key on the same spring.
+/// [onRestoreOriginal] (only where the shown lyrics are the user's pick) puts
+/// "Use automatic lyrics" first in the list; it answers what went wrong, or
+/// null once they are back. [wrap] goes round the surface, inside its route.
 Future<void> showLyricsSearch(
   BuildContext navigatorContext, {
   Rect? from,
   required String initialQuery,
   required Future<bool> Function(LyricsSearchHit hit) onApply,
+  Future<String?> Function()? onRestoreOriginal,
+  Widget Function(Widget child)? wrap,
 }) {
   final navigator = Navigator.of(navigatorContext);
   // The key's rect in the navigator's own space (the player may be a side panel).
@@ -61,7 +66,14 @@ Future<void> showLyricsSearch(
   return navigator.push(
     LyricsSearchRoute(
       from: local,
-      builder: (_) => LyricsSearchSurface(initialQuery: initialQuery, onApply: onApply),
+      builder: (_) {
+        final surface = LyricsSearchSurface(
+          initialQuery: initialQuery,
+          onApply: onApply,
+          onRestoreOriginal: onRestoreOriginal,
+        );
+        return wrap?.call(surface) ?? surface;
+      },
     ),
   );
 }
@@ -168,16 +180,19 @@ class LyricsSearchRoute extends PageRoute<void> {
 /// The full-screen search surface: the field (back arrow, query, clear /
 /// progress) and the providers' sections. Its route draws the container.
 class LyricsSearchSurface extends ConsumerStatefulWidget {
-  const LyricsSearchSurface({super.key, required this.initialQuery, required this.onApply});
+  const LyricsSearchSurface({super.key, required this.initialQuery, required this.onApply, this.onRestoreOriginal});
 
   final String initialQuery;
   final Future<bool> Function(LyricsSearchHit hit) onApply;
+
+  /// See [showLyricsSearch].
+  final Future<String?> Function()? onRestoreOriginal;
 
   @override
   ConsumerState<LyricsSearchSurface> createState() => _LyricsSearchSurfaceState();
 }
 
-class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> {
+class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> with SingleTickerProviderStateMixin {
   late final TextEditingController _field = TextEditingController(text: widget.initialQuery);
   List<_Section> _sections = const [];
   bool _loading = false;
@@ -185,10 +200,17 @@ class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> {
   String? _applying;
   int _generation = 0;
   bool _leaving = false;
+  final ScrollController _list = ScrollController();
+  late final SpringValue _toTop = SpringValue(vsync: this, initial: 0, spring: YoinSprings.standardDefaultSpatial)
+    ..animation.addListener(_onToTop);
+
+  /// [_applying] while the automatic lyrics are looked up; a result's key always has a colon.
+  static const _restoreKey = 'original';
 
   @override
   void initState() {
     super.initState();
+    _toTop;
     _field.addListener(() => setState(() {}));
     _search(widget.initialQuery);
   }
@@ -196,6 +218,8 @@ class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> {
   @override
   void dispose() {
     _field.dispose();
+    _toTop.dispose();
+    _list.dispose();
     super.dispose();
   }
 
@@ -252,6 +276,35 @@ class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> {
         _error = strings.msgCouldntApply;
       });
     }
+  }
+
+  Future<void> _restoreOriginal(Future<String?> Function() restore) async {
+    if (_applying != null) return;
+    setState(() {
+      _applying = _restoreKey;
+      _error = null;
+    });
+    final error = await restore();
+    if (!mounted) return;
+    if (error == null) return _close();
+    setState(() {
+      _applying = null;
+      _error = error;
+    });
+    // The error goes in above the row the list rests on: bring it into view.
+    if (!_list.hasClients || _list.offset <= 0) return;
+    if (MediaQuery.disableAnimationsOf(context)) return _list.jumpTo(0);
+    _toTop
+      ..snapTo(_list.offset)
+      ..animateTo(0);
+  }
+
+  void _holdList() {
+    if (_toTop.animation.isAnimating) _toTop.snapTo(_toTop.value);
+  }
+
+  void _onToTop() {
+    if (_list.hasClients) _list.jumpTo(_toTop.value.clamp(0.0, _list.position.maxScrollExtent));
   }
 
   /// The back arrow and an applied result: the route pops and shrinks back into the key.
@@ -314,6 +367,14 @@ class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Text(_error!, style: text.bodySmall!.copyWith(color: colors.error)),
         ),
+      if (widget.onRestoreOriginal case final restore?)
+        _ResultRow(
+          title: strings.lyricsRestoreOriginal,
+          artist: null,
+          applying: _applying == _restoreKey,
+          enabled: _applying == null,
+          onTap: () => _restoreOriginal(restore),
+        ),
       if (_sections.isEmpty && !_loading && _field.text.trim().isNotEmpty && _error == null)
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 18),
@@ -352,7 +413,16 @@ class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> {
         children: [
           field,
           Expanded(
-            child: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + padding.bottom), children: items),
+            child: Listener(
+              // A finger or the wheel takes the list over.
+              onPointerDown: (_) => _holdList(),
+              onPointerSignal: (_) => _holdList(),
+              child: ListView(
+                controller: _list,
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + padding.bottom),
+                children: items,
+              ),
+            ),
           ),
         ],
       ),
@@ -402,7 +472,7 @@ class _ResultRow extends StatelessWidget {
   });
 
   final String title;
-  final String artist;
+  final String? artist;
   final bool applying;
   final bool enabled;
   final VoidCallback onTap;
@@ -433,12 +503,13 @@ class _ResultRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: text.bodyLarge!.copyWith(color: colors.onSurface),
                       ),
-                      Text(
-                        artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.bodyMedium!.copyWith(color: colors.onSurfaceVariant),
-                      ),
+                      if (artist case final artist?)
+                        Text(
+                          artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodyMedium!.copyWith(color: colors.onSurfaceVariant),
+                        ),
                     ],
                   ),
                 ),
@@ -456,10 +527,17 @@ class _ResultRow extends StatelessWidget {
 }
 
 /// The LRC editor (Android LyricsApplyDialog): the lyrics as LRC, Apply once
-/// it isn't blank. Resolves with the text to apply, or null.
-Future<String?> showLyricsEditor(BuildContext context, {required String initialText}) => showYoinDialog<String>(
+/// it isn't blank. Resolves with the text to apply, or null. [wrap] goes round the dialog, inside its route.
+Future<String?> showLyricsEditor(
+  BuildContext context, {
+  required String initialText,
+  Widget Function(Widget child)? wrap,
+}) => showYoinDialog<String>(
   context: context,
-  builder: (context) => LyricsEditorDialog(initialText: initialText),
+  builder: (context) {
+    final dialog = LyricsEditorDialog(initialText: initialText);
+    return wrap?.call(dialog) ?? dialog;
+  },
 );
 
 class LyricsEditorDialog extends StatefulWidget {

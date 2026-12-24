@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
@@ -104,9 +105,11 @@ object DetailNav3Transitions {
 /**
  * Draws a subtle soft drop shadow just outside the leading edge of a sliding Nav3 page
  * (matching iOS UINavigationController's leading edge separation over the dimmed underlay).
+ * The page itself stops at that edge: at rest the window cuts off what reaches past it (the shape behind an
+ * album's cover), so a sliding page would otherwise drag that over the page beneath.
  */
 internal fun Modifier.nav3SlideEdgeShadow(): Modifier = drawWithContent {
-    drawContent()
+    clipRect { this@drawWithContent.drawContent() }
     val shadowWidthPx = 16.dp.toPx()
     val rtl = layoutDirection == LayoutDirection.Rtl
     val left = if (rtl) size.width else -shadowWidthPx

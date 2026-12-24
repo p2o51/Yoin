@@ -5,6 +5,7 @@ import 'package:yoin/data/activity/activity.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/home/home_feed_density.dart';
 import 'package:yoin/home/home_grid_pool_store.dart';
+import 'package:yoin/home/home_metrics.dart';
 import 'package:yoin/home/home_row_presets.dart';
 import 'package:yoin/home/home_section.dart';
 import 'package:yoin/home/home_selection.dart';
@@ -122,8 +123,21 @@ void main() {
 
     test('should_listAlbumIdsShown_when_dedupingRecentlyPlayed', () {
       final entries = buildActivityEntries([albumEvent('a'), playlistEvent('p')], provider: MediaId.providerSubsonic);
-      final ids = activityAlbumIds(entries);
+      final ids = activityAlbumIds(entries, limit: 8);
       expect(notShownIn([album('a'), album('b')], ids).map((a) => a.id.rawId), ['b']);
+    });
+
+    test('should_keepAlbumsPastThePhonesBento_when_dedupingRecentlyPlayed', () {
+      final content = HomeContent(
+        scopeKey: 's|p',
+        provider: MediaId.providerSubsonic,
+        activities: [for (var i = 0; i < 12; i++) albumEvent('a$i', minutesAgo: i + 1)],
+        recentlyPlayedAll: [for (var i = 0; i < 12; i++) album('a$i')],
+      );
+      expect(content.recentlyPlayedBeside(HomeBentoMetrics.phoneEntries).map((a) => a.id.rawId), [
+        for (var i = 8; i < 12; i++) 'a$i',
+      ], reason: 'the phone bento shows eight cards');
+      expect(content.recentlyPlayedBeside(HomeBentoMetrics.unitsEntries), isEmpty);
     });
   });
 

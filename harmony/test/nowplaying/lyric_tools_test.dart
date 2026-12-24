@@ -13,6 +13,7 @@ import 'package:yoin/data/lyrics/netease_provider.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/nowplaying/lyric_tools.dart';
 import 'package:yoin/nowplaying/lyrics_selection.dart';
+import 'package:yoin/nowplaying/lyrics_sheets.dart';
 import 'package:yoin/nowplaying/now_playing_screen.dart';
 import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/nowplaying/overlay_controller.dart';
@@ -358,6 +359,22 @@ void main() {
       await tester.tap(find.text('line 2').last);
       await _settle(tester);
       expect(_tools(tester).selection.selected, isEmpty);
+    });
+
+    testWidgets('should_closeTheEditor_when_songChanges', (tester) async {
+      await _pumpExpanded(tester);
+      await tester.tap(find.byKey(const ValueKey('lyrics-tool-select')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('lyrics-select-edit')));
+      await _settle(tester);
+      expect(find.byType(LyricsEditorDialog), findsOneWidget);
+      final tracks = [
+        for (var i = 0; i < 2; i++)
+          Track(id: MediaId.subsonic('t$i'), title: 'Song $i', artist: 'Artist $i', album: 'Album', durationSec: 200),
+      ];
+      _playback(tester).emit(playingState(tracks, index: 1));
+      await _settle(tester);
+      expect(find.byType(LyricsEditorDialog), findsNothing);
     });
 
     testWidgets('should_shareCardAndLeaveSelectMode_when_shared', (tester) async {

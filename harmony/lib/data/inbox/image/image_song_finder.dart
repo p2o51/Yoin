@@ -88,21 +88,27 @@ class ImageSongFinder {
   }
 
   /// The search results for [query] in each account, the one in use first: the 改 picker's list.
+  /// Throws the first account's failure when none could be asked: that isn't finding nothing.
   Future<List<ImageSongChoice>> choices(String query, {int perAccount = 5}) async {
     final choices = <ImageSongChoice>[];
+    var answered = false;
+    (Object, StackTrace)? failure;
     for (final profile in await _accounts.profiles()) {
       try {
         final tracks = await _accounts.withSource(
           profile.id,
           (MusicSource source) async => (await source.library.search(query)).tracks.take(perAccount).toList(),
         );
+        if (tracks != null) answered = true;
         for (final t in tracks ?? const <Track>[]) {
           choices.add(ImageSongChoice(profile.id, t));
         }
-      } catch (_) {
+      } catch (e, stack) {
         // That account couldn't be asked: the others still are.
+        failure ??= (e, stack);
       }
     }
+    if (!answered && failure != null) Error.throwWithStackTrace(failure.$1, failure.$2);
     return choices;
   }
 

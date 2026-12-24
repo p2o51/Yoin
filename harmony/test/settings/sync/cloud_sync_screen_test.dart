@@ -409,6 +409,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Notes  1'), findsOneWidget);
       expect(find.text('hum'), findsNothing);
+      // As Library search matches: title and artist together, in any order.
+      await tester.enterText(find.byType(TextField), 'kiri lanterns');
+      await tester.pumpAndSettle();
+      expect(find.text('Notes  1'), findsOneWidget);
+      expect(find.text('Paper Lanterns'), findsOneWidget);
 
       await tester.tap(find.text('Song ratings  0'));
       await tester.pumpAndSettle();

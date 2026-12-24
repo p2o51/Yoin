@@ -4,8 +4,9 @@
 /// picture comes in as a shared one does, else the text opens the add sheet.
 ///
 /// The platform's button floats over everything, so it stands only while the
-/// slot is plainly on screen: its route on top and settled, its tab showing,
-/// the list not moving, the slot wholly inside the list, Now Playing closed.
+/// slot is plainly on screen: its route on top and settled, its tab showing
+/// at full strength (no page fading in or out), the slot still and wholly
+/// inside the list, Now Playing closed.
 /// Anything else takes it away, and the slot underneath (the pill's look)
 /// does the plain 粘贴 (the add sheet) if it is tapped.
 library;
@@ -13,6 +14,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../nowplaying/overlay_controller.dart' show NowPlayingOverlayScope;
@@ -38,7 +40,11 @@ class _InboxPasteSlotState extends ConsumerState<InboxPasteSlot> with WidgetsBin
   ModalRoute<Object?>? _route;
   Object? _playerController;
   Listenable? _player;
-  Rect? _placed;
+  (Rect, Color, Color)? _placed;
+
+  /// Where the slot was in the last frame.
+  Rect? _last;
+  bool _watching = false;
 
   @override
   void initState() {
@@ -91,9 +97,30 @@ class _InboxPasteSlotState extends ConsumerState<InboxPasteSlot> with WidgetsBin
   @override
   void didChangeMetrics() => _schedule();
 
+  /// Looks after every frame drawn while the Inbox is there (it asks for none itself): a page fading, a column
+  /// opening beside it and the theme's change all move or colour the slot without a word to it.
   void _schedule() {
-    if (!mounted) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _place());
+    if (_watching || !mounted) return;
+    _watching = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _watching = false;
+      if (!mounted) return;
+      _place();
+      if (TickerMode.valuesOf(context).enabled) _schedule();
+    });
+  }
+
+  /// Whether a fade above the slot is under way.
+  static bool _faded(RenderObject box) {
+    for (RenderObject? node = box; node != null; node = node.parent) {
+      final opacity = switch (node) {
+        RenderOpacity(:final opacity) => opacity,
+        RenderAnimatedOpacity(:final opacity) => opacity.value,
+        _ => 1.0,
+      };
+      if (opacity < 0.995) return true;
+    }
+    return false;
   }
 
   bool get _plainlyShown {
@@ -115,11 +142,20 @@ class _InboxPasteSlotState extends ConsumerState<InboxPasteSlot> with WidgetsBin
   void _place() {
     if (!mounted) return;
     final box = context.findRenderObject();
-    if (!_plainlyShown || box is! RenderBox || !box.attached || !box.hasSize) {
+    if (!_plainlyShown || box is! RenderBox || !box.attached || !box.hasSize || _faded(box)) {
+      _last = null;
       _hide();
       return;
     }
     final rect = box.localToGlobal(Offset.zero) & box.size;
+    final last = _last;
+    _last = rect;
+    if (last == null || (last.topLeft - rect.topLeft).distance > 0.5 || (last.height - rect.height).abs() > 0.5) {
+      // Just there or on its way: it stands once it is where it was a frame ago.
+      if (last != null) _hide();
+      WidgetsBinding.instance.scheduleFrame();
+      return;
+    }
     // Wholly inside the list (not under the chips above it or the bar below).
     final viewport = Scrollable.maybeOf(context)?.context.findRenderObject();
     if (viewport is RenderBox && viewport.attached && viewport.hasSize) {
@@ -129,9 +165,10 @@ class _InboxPasteSlotState extends ConsumerState<InboxPasteSlot> with WidgetsBin
         return;
       }
     }
-    if (rect == _placed) return;
-    _placed = rect;
     final scheme = Theme.of(context).colorScheme;
+    final placed = (rect, scheme.primary, scheme.onPrimary);
+    if (placed == _placed) return;
+    _placed = placed;
     unawaited(_host.showInboxPaste(rect, background: scheme.primary, foreground: scheme.onPrimary));
   }
 

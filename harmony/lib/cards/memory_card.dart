@@ -279,22 +279,6 @@ String? memoryCardScore(AlbumMemoryCandidate c) {
   return score == null || score <= 0 ? null : MemoryScores.text(score);
 }
 
-/// "Today", "3 Days Ago", "2 Months Ago", "1 Year Ago" (Android
-/// WidgetData.lastHeardText; strings_widget.xml widget_last_heard_*). Null
-/// when it was never played in Yoin.
-String? lastHeardText(int? lastHeardAtMs, int nowMs, {required bool zh}) {
-  if (lastHeardAtMs == null) return null;
-  final days = ((nowMs - lastHeardAtMs) < 0 ? 0 : nowMs - lastHeardAtMs) ~/ Duration.millisecondsPerDay;
-  String unit(int n, String one, String other, String zhUnit) => zh ? '$n $zhUnit' : '$n ${n == 1 ? one : other}';
-  if (days < 1) return zh ? '今天' : 'Today'; // widget_last_heard_today
-  if (days < 31) return unit(days, 'Day Ago', 'Days Ago', '天前'); // widget_last_heard_days
-  if (days < 365) {
-    final months = days ~/ 30 < 1 ? 1 : days ~/ 30;
-    return unit(months, 'Month Ago', 'Months Ago', '个月前'); // widget_last_heard_months
-  }
-  return unit(days ~/ 365, 'Year Ago', 'Years Ago', '年前'); // widget_last_heard_years
-}
-
 /// Keeps the Memory card in step with the active account's memories (the
 /// same pool the Home bubble reads).
 final class MemoryCardPublisher {
@@ -360,7 +344,6 @@ final class MemoryCardPublisher {
         ? const <AlbumMemoryCandidate>[]
         : memoryDailyOrder(selectMemoryCandidates(pool), memoryOrderKey);
     final timeline = memoryTimeline(chosen);
-    final now = _nowMs();
     final zh = PlatformDispatcher.instance.locale.languageCode == 'zh';
     final words = await _words(chosen);
     final worded = [
@@ -369,7 +352,7 @@ final class MemoryCardPublisher {
           candidate: c,
           album: cardAlbumName(c.albumName, c.albumId.provider),
           score: memoryCardScore(c),
-          lastHeard: lastHeardText(c.plays?.lastPlayedAt, now, zh: zh),
+          lastPlayedAt: c.plays?.lastPlayedAt,
           title: words[c.albumId]?.title,
           excerpts: words[c.albumId]?.excerpts ?? const <String>[],
         ),
@@ -377,7 +360,7 @@ final class MemoryCardPublisher {
     final signature = [
       source?.provider,
       for (final w in worded)
-        '${w.candidate.sessionId}|${w.album}|${w.candidate.artistName}|${w.score}|${w.lastHeard}|'
+        '${w.candidate.sessionId}|${w.album}|${w.candidate.artistName}|${w.score}|${w.lastPlayedAt}|'
             '${w.candidate.coverArt?.storageKey}|${w.title}|${w.excerpts.join('/')}|'
             '${w.candidate.ratedTrackCount}/${w.candidate.totalTracks}',
       timeline.join(','),
@@ -428,7 +411,7 @@ final class MemoryCardPublisher {
           album: worded[i].album,
           artist: c.artistName,
           score: worded[i].score,
-          lastHeard: worded[i].lastHeard,
+          lastPlayedAt: worded[i].lastPlayedAt,
           cover: covers[i],
           title: worded[i].title,
           excerpt: memoryExcerptFor(

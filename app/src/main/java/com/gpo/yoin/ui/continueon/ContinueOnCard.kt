@@ -72,8 +72,8 @@ fun ContinueOnCard(continueOn: ContinueOn, modifier: Modifier = Modifier) {
         onContinue = continueOn::confirm,
         onDismiss = continueOn::dismiss,
         // The window's card sits above the shell's bar (and beside the edge capsules), whose space
-        // includes the navigation bar: it overlapped the bar before. The Tips demo's phone has neither,
-        // and padding the card there by this device's chrome lifted it off the demo's bottom edge.
+        // includes the navigation bar: it overlapped the bar before. The Tips demo pads its card by its
+        // own phone's chrome.
         modifier = modifier.padding(LocalShellChromeInsets.current),
     )
 }

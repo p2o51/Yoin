@@ -281,9 +281,9 @@ enum HomeBubbleTip {
     // names a list HarmonyOS doesn't have).
     keyboardShortcuts =>
       zh
-          ? '按空格播放或暂停，Ctrl+← 或 Ctrl+→ 切歌，正在播放里按 ← 或 → 快退快进 5 秒，Ctrl+1 去「首页」、Ctrl+2 去「资料库」、Ctrl+3 去「全部 Memories」，Ctrl+K 搜索，Ctrl+Shift+P 开关正在播放'
+          ? '按空格播放或暂停，Ctrl+← 或 Ctrl+→ 切歌，正在播放里按 ← 或 → 快退快进 5 秒，Ctrl+1 去「首页」、Ctrl+2 去「资料库」、Ctrl+3 去「Memories」，Ctrl+K 搜索，Ctrl+Shift+P 开关正在播放'
           : 'Press Space to play or pause, Ctrl+← or Ctrl+→ to skip, ← or → in Now Playing to seek 5 s, Ctrl+1 for Home, '
-                'Ctrl+2 for Library, Ctrl+3 for All Memories, Ctrl+K to search, and Ctrl+Shift+P to open or close Now '
+                'Ctrl+2 for Library, Ctrl+3 for Memories, Ctrl+K to search, and Ctrl+Shift+P to open or close Now '
                 'Playing',
     // home_tip_volume_leveling
     volumeLeveling =>

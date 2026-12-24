@@ -283,6 +283,24 @@ class _ContentState extends ConsumerState<_Content> {
     return _model;
   }
 
+  /// The Inbox's pull is reading: the indicator rests until this falls.
+  bool _inboxRefreshing = false;
+
+  Future<void> _refreshInbox() async {
+    setState(() => _inboxRefreshing = true);
+    // The indicator lets go when this falls: it has to have seen it up, even with nothing to read.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    try {
+      await ref.read(shareToInboxProvider).enrichPending(force: true);
+      if (mounted) ref.read(inboxCoordinatorProvider).matchAllMissing();
+    } catch (e) {
+      debugPrint('inbox: refresh failed: ${e.runtimeType}');
+    } finally {
+      if (mounted) setState(() => _inboxRefreshing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
@@ -321,29 +339,37 @@ class _ContentState extends ConsumerState<_Content> {
             background: SeamBackground([colors.surfaceContainer, colors.surface, colors.surfaceContainerLow]),
             // Artwork near the bar opens into the bottom field, in every view.
             field: true,
-            child: inboxOn
-                // The Inbox in the collection's place; a pull reads unread links again.
-                ? YoinPullToRefresh(
-                    refreshing: false,
-                    onRefresh: () async {
-                      await ref.read(shareToInboxProvider).enrichPending(force: true);
-                      ref.read(inboxCoordinatorProvider).matchAllMissing();
-                    },
-                    child: const InboxPane(),
-                  )
-                : YoinPullToRefresh(
-                    refreshing: state.isRefreshing,
-                    onRefresh: vm.refresh,
-                    // One collection; the chips filter it (Android LibraryCollection, #436).
-                    child: LibraryCollectionView(
-                      state: state,
-                      model: _collection,
-                      layout: layout,
-                      onLayoutChange: layoutNotifier.choose,
-                      animateLayout: layoutNotifier.chosen,
-                      canCreatePlaylist: canAddPlaylists,
+            // Android's librarySurface: the two cross-fade.
+            child: SpringCrossFade(
+              childKey: inboxOn,
+              child: inboxOn
+                  // The Inbox in the collection's place; a pull reads unread links again.
+                  ? YoinPullToRefresh(
+                      key: const ValueKey('library-pull-inbox'),
+                      refreshing: _inboxRefreshing,
+                      onRefresh: _refreshInbox,
+                      // Fading out, it holds still and the system's Paste button over it goes at once.
+                      child: Consumer(
+                        builder: (context, ref, child) =>
+                            TickerMode(enabled: ref.watch(libraryInboxOnProvider), child: child!),
+                        child: const InboxPane(),
+                      ),
+                    )
+                  : YoinPullToRefresh(
+                      key: const ValueKey('library-pull-collection'),
+                      refreshing: state.isRefreshing,
+                      onRefresh: vm.refresh,
+                      // One collection; the chips filter it (Android LibraryCollection, #436).
+                      child: LibraryCollectionView(
+                        state: state,
+                        model: _collection,
+                        layout: layout,
+                        onLayoutChange: layoutNotifier.choose,
+                        animateLayout: layoutNotifier.chosen,
+                        canCreatePlaylist: canAddPlaylists,
+                      ),
                     ),
-                  ),
+            ),
           ),
         ),
       ],

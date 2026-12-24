@@ -268,7 +268,7 @@ internal fun TopBarActionIcons(
                 Icon(
                     imageVector = icon,
                     contentDescription = stringResource(label),
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = roomInk().strong,
                 )
             }
         }
