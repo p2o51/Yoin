@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
+import com.gpo.yoin.ui.experience.withSteadyFrames
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlin.math.roundToInt
@@ -96,9 +97,12 @@ internal class Unfold(shown: Boolean) {
     }
 
     suspend fun run(spec: FiniteAnimationSpec<Float>) {
-        animate(raw * UnfoldUnits, if (shown) UnfoldUnits else 0f, velocity, spec) { value, speed ->
-            raw = value / UnfoldUnits
-            velocity = speed
+        // What takes a row away is often work of its own: a frame that comes late must not swallow the way.
+        withSteadyFrames(maxStepNanos = 1_000_000_000L / 60) {
+            animate(raw * UnfoldUnits, if (shown) UnfoldUnits else 0f, velocity, spec) { value, speed ->
+                raw = value / UnfoldUnits
+                velocity = speed
+            }
         }
         velocity = 0f
         moving = false
@@ -120,13 +124,15 @@ internal fun UnfoldEffect(unfold: Unfold, onGone: () -> Unit = {}) {
  * Draws as much of this as [unfold] has open; on its way out it takes no taps and TalkBack no longer finds it.
  * [line]: this is a line of a row that stays, so a tap on it is still the row's. [clip] false, for a text with
  * nothing under it: it runs on to the edge of the row, not cut in the open. [goneAt]: with so much of it still open
- * it is already out of sight, for a text the closing edge would cut through.
+ * it is already out of sight, for a text the closing edge would cut through. [whole]: it only fades, at its full
+ * height; what is around it does the opening and closing.
  */
 internal fun Modifier.unfolding(
     unfold: Unfold,
     clip: Boolean = true,
     line: SettingsRowLine? = null,
     goneAt: Float = 0f,
+    whole: Boolean = false,
 ): Modifier {
     if (!unfold.moving) return this
     val leaving = when {
@@ -150,7 +156,7 @@ internal fun Modifier.unfolding(
         }
         .layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
-            val height = (placeable.height * unfold.fraction).roundToInt()
+            val height = if (whole) placeable.height else (placeable.height * unfold.fraction).roundToInt()
             // The text inside has just said how far it is from its own height.
             if (line != null && !isLookingAhead) line.ahead = height - if (unfold.shown) placeable.height - line.ahead else 0
             layout(placeable.width, height) { placeable.place(0, 0) }
@@ -197,6 +203,10 @@ internal class SettingsRowState(val key: Any, item: SettingsGroupScope.Row) {
     }
 }
 
+/** With so much still open, the text of a row that gives way to another is gone, and the other's comes. */
+internal const val SwapGoneAt = 0.7f
+internal const val SwapComesAt = 0.4f
+
 /** The last bit of a row's way. */
 private const val EndFade = 0.2f
 
@@ -227,6 +237,13 @@ internal class SettingsRowsState {
 
     /** The last [update] put the rows in another order: they stand there at once, their corners with them. */
     var reordered = false
+        private set
+
+    /**
+     * The group's only row is giving way to another (the last download to the line that says there are none): one
+     * card that goes from the one's height to the other's, one text and then the other, not two cards.
+     */
+    var swaps = false
         private set
 
     /**
@@ -261,6 +278,8 @@ internal class SettingsRowsState {
         val first = result.indexOfFirst { it in asked }
         val last = result.indexOfLast { it in asked }
         result.forEachIndexed { i, row -> row.stand(atEnd = i <= first || i >= last) }
+        swaps = result.size == 2 && asked.size == 1 && result.none { it.item.paintsOwnSegment } &&
+            (swaps || (rows.size == 1 && next.single().key !in old))
         rows = result
         return result
     }

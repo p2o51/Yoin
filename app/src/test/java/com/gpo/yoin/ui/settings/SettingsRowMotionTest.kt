@@ -151,6 +151,26 @@ class SettingsRowMotionTest {
     }
 
     @Test
+    fun the_only_row_giving_way_to_another_is_one_card_all_the_way() {
+        keys = listOf("a")
+        rows()
+        keys = listOf("x")
+        Snapshot.sendApplyNotifications()
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        val heights = frames(5) {
+            // The leaving row is out of the merged tree by now.
+            val leaving = rule.onNodeWithTag("a", useUnmergedTree = true).getUnclippedBoundsInRoot().top
+            assertEquals("both on the one card", leaving, top("x"))
+            groupHeight()
+        }
+        // Two rows of a height: the card between them keeps it, with no gap opening in it.
+        assertTrue("one height: $heights", heights.all { it in 99.dp..101.dp })
+        finish()
+        rule.onAllNodesWithText("a").assertCountEquals(0)
+        assertEquals(100.dp, groupHeight())
+    }
+
+    @Test
     fun a_row_that_comes_opens_in_place() {
         rows()
         keys = listOf("a", "x", "b", "c")
