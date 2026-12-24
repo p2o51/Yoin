@@ -34,4 +34,11 @@ class LibraryMorphTextTest {
             assertTrue("both subtitles at $p", gridOnlyAlpha(p) == 0f || listOnlyAlpha(p) == 0f)
         }
     }
+
+    @Test
+    fun should_leaveTheGridSooner_thanTheList() {
+        assertEquals(0f, titleAlpha(0.15f), 0f)
+        assertEquals(0f, gridOnlyAlpha(0.15f), 0f)
+        assertTrue(titleAlpha(0.85f) > 0f)
+    }
 }

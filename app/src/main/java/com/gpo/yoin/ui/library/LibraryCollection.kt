@@ -215,6 +215,7 @@ internal fun LibraryCollection(
         if (reducedMotion) morph.snapTo(target) else morph.animateTo(target, morphSpec)
     }
     val metrics = remember { LibraryMorphMetrics() }
+    LibrarySwitching(metrics, view = listOf(tab, kindFilter, favoritesSection), cells = model.cells)
     val progress: () -> Float = remember(morph) { { morph.value } }
     // The titles turn into the list's (cut) or the grid's (scrolling) while they are hidden mid-morph:
     // on the tap itself a scrolled title jumped back to its start. Read inside the title only.

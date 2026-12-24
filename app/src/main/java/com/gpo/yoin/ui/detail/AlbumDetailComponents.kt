@@ -1,5 +1,11 @@
 package com.gpo.yoin.ui.detail
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import com.gpo.yoin.ui.component.ExplicitBadge
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.onSecondaryClick
@@ -163,6 +169,8 @@ internal fun AlbumPageDots(
     // Drawn only (the album bar's white twin): no tabs, no semantics.
     visualOnly: Boolean = false,
 ) {
+    // Pulled up or down, the cover passes under them: they stay behind it, not printed over the art.
+    val flight = LocalAlbumPageFlight.current
     Row(
         modifier = if (visualOnly) modifier else modifier.selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
@@ -179,8 +187,10 @@ internal fun AlbumPageDots(
         }
         repeat(count) { i ->
             val label = labels[i]
+            val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
             Box(
                 modifier = Modifier
+                    .onPlaced { place[0] = it }
                     // 24 × 20 cells (the dots stay 6dp apart as before); Compose
                     // widens the touch bounds of a target this small on its own.
                     .size(width = 24.dp, height = 20.dp)
@@ -201,10 +211,15 @@ internal fun AlbumPageDots(
                     )
                     .drawBehind {
                         val distance = (i - activeFraction()).absoluteValue.coerceIn(0f, 1f)
-                        drawCircle(
-                            color = lerp(activeColor, inactiveColor, distance),
-                            radius = 4.dp.toPx(),
-                        )
+                        val at = place[0]?.takeIf { it.isAttached }?.positionInRoot()
+                        val cover = if (at == null || flight == null || flight.t() > 0f) null else flight.coverFrom()
+                        val hidden = if (cover == null) Rect.Zero else cover.translate(flight!!.origin - at!!)
+                        clipRect(hidden.left, hidden.top, hidden.right, hidden.bottom, ClipOp.Difference) {
+                            drawCircle(
+                                color = lerp(activeColor, inactiveColor, distance),
+                                radius = 4.dp.toPx(),
+                            )
+                        }
                     },
             )
         }

@@ -47,12 +47,11 @@ class DetailPullUpThrowTest {
         assertEquals(0f, reveal.fraction, 0f)
         assertNull(reveal.settleTarget)
         val falling = (listOf(0.6f) + thrown).takeWhile { it > 0f }
-        // The spring takes one frame to take its start time; from there on it moves on every frame, and the bool
-        // recomposing the page doesn't stop it.
-        val steps = falling.drop(1).zipWithNext { a, b -> a - b }
+        // It moves on every frame from the first on, and the bool recomposing the page doesn't stop it.
+        val steps = falling.zipWithNext { a, b -> a - b }
         assertTrue("$thrown", steps.size >= 3 && steps.all { it > 0.015f })
-        // 3 fractions a second is 0.048 a frame, before the spring adds its own pull.
-        assertTrue("$steps", steps.first() >= 0.045f)
+        // 3 fractions a second is 0.048 a frame, before the spring adds its own pull; the first step is a short one.
+        assertTrue("$steps", steps.first() >= 0.02f && steps[1] >= 0.045f)
     }
 
     @Test

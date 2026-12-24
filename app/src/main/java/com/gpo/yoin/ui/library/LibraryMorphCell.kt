@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -37,19 +38,22 @@ import kotlin.math.roundToInt
  * list and 1 → 0 back to the grid.
  */
 
-/** The title: out over the first [TextLeave] of the way, back over the last. */
+/** The title: gone within [GridTextLeave] of the grid and [TextLeave] of the list. */
 internal fun titleAlpha(progress: Float): Float {
     val p = progress.coerceIn(0f, 1f)
-    return maxOf(1f - p / TextLeave, (p - (1f - TextLeave)) / TextLeave).coerceIn(0f, 1f)
+    return maxOf(1f - p / GridTextLeave, (p - (1f - TextLeave)) / TextLeave).coerceIn(0f, 1f)
 }
 
-/** The grid's subtitle, gone sooner than the title. */
-internal fun gridOnlyAlpha(progress: Float): Float = (1f - progress / SubtitleLeave).coerceIn(0f, 1f)
+/** The grid's subtitle, gone with the title. */
+internal fun gridOnlyAlpha(progress: Float): Float = (1f - progress / GridTextLeave).coerceIn(0f, 1f)
 
 /** The list's subtitle and end marks, back later than the title. */
 internal fun listOnlyAlpha(progress: Float): Float = ((progress - (1f - SubtitleLeave)) / SubtitleLeave).coerceIn(0f, 1f)
 
 private const val TextLeave = 0.3f
+
+/** Shorter at the grid's end: there the covers of the row below come over the names at once. */
+private const val GridTextLeave = 0.15f
 private const val SubtitleLeave = 0.25f
 
 /** Where the title turns from the grid's into the list's (its width, its marquee): inside the hidden middle. */
@@ -75,7 +79,35 @@ private val ListTrailingGap = 8.dp
 internal class LibraryMorphMetrics {
     var gridCellPx: Int = 0
     var listRowPx: Int = 0
+
+    /** Another view or order is just being laid out: the names it brings in wait for the old ones to go. */
+    var switching: Boolean = false
 }
+
+/**
+ * Sets [LibraryMorphMetrics.switching] for the frames in which another [view], or another order of it, is laid out:
+ * not for the first cells to load, the next page or a scroll.
+ */
+@Composable
+internal fun LibrarySwitching(metrics: LibraryMorphMetrics, view: Any, cells: List<LibraryCell>) {
+    val first = cells.firstOrNull { it !is LibraryCell.Head && it !is LibraryCell.Section }
+        ?.takeIf { it !is LibraryCell.Status }?.key
+    val last = remember { arrayOfNulls<Any>(2) }
+    // While composing: the cells are composed right after, as the grid is measured.
+    if (last[1] != null && first != null && (last[0] != view || last[1] != first)) metrics.switching = true
+    last[0] = view
+    last[1] = first
+    LaunchedEffect(view, first) {
+        repeat(SwitchFrames) { withFrameNanos {} }
+        metrics.switching = false
+    }
+}
+
+/** The grid lays a view out, puts it back to its own place, and is done. */
+private const val SwitchFrames = 3
+
+/** An arriving name starts to show this far into the spring the old ones leave on. */
+private const val NameFrom = 0.7f
 
 /**
  * A collection cell that is a grid card and a list row at once: [progress] 0
@@ -128,6 +160,11 @@ internal fun LibraryMorphCell(
     val shownCell = remember { Animatable(0f) }
     var cellTarget by remember { mutableIntStateOf(0) }
     val cellSpec = YoinMotion.spatialSpring<Float>()
+    // The words alone: the cover is simply there.
+    val arrival = remember { Animatable(if (metrics.switching) 0f else 1f) }
+    val arrivalSpec = YoinMotion.fastEffectsSpec<Float>()
+    LaunchedEffect(arrival) { if (arrival.value < 1f) arrival.animateTo(1f, arrivalSpec) }
+    val words = { ((arrival.value - NameFrom) / (1f - NameFrom)).coerceIn(0f, 1f) }
     LaunchedEffect(cellTarget, reducedMotion) {
         val target = cellTarget.toFloat()
         if (target <= 0f) return@LaunchedEffect
@@ -190,22 +227,22 @@ internal fun LibraryMorphCell(
         layout(own, if (list) thumb else gridHeight) {
             artPlaceable?.placeRelative(0, 0)
             titlePlaceable?.let {
-                it.placeRelativeWithLayer(textX + centring(it.width), textY) { alpha = titleAlpha(progress()) }
+                it.placeRelativeWithLayer(textX + centring(it.width), textY) { alpha = titleAlpha(progress()) * words() }
             }
             val subtitleY = textY + titleHeight
             gridSubPlaceable?.let {
                 it.placeRelativeWithLayer(textX + centring(it.width), subtitleY) {
-                    alpha = gridOnlyAlpha(progress())
+                    alpha = gridOnlyAlpha(progress()) * words()
                 }
             }
             listSubPlaceable?.let {
                 it.placeRelativeWithLayer(textX + centring(it.width), subtitleY) {
-                    alpha = listOnlyAlpha(progress())
+                    alpha = listOnlyAlpha(progress()) * words()
                 }
             }
             endPlaceable?.let {
                 it.placeRelativeWithLayer(row - it.width, (thumb - it.height) / 2) {
-                    alpha = listOnlyAlpha(progress())
+                    alpha = listOnlyAlpha(progress()) * words()
                 }
             }
         }
