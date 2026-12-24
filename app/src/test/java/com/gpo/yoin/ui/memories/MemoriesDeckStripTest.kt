@@ -61,6 +61,30 @@ class MemoriesDeckStripTest {
         scope.cancel()
     }
 
+    /** The arriving deck's first frames, a whole page laid out, come late: the slide goes on by a frame's worth. */
+    @Test
+    fun should_moveOnByOneFrame_when_aFrameOfTheSlideComesLate() = runTest {
+        fun slide(late: Boolean): List<Float> {
+            val clock = BroadcastFrameClock()
+            val scope = CoroutineScope(coroutineContext + Job(coroutineContext[Job]) + clock)
+            val strip = MemoriesDeckStrip(deck(1, Forward))
+            strip.show(deck(2, Forward))
+            scope.launch { strip.settle(1f, Spec) }
+            var now = 0L
+            val seen = List(10) {
+                runCurrent()
+                now += if (late && it in 1..2) 120_000_000L else FrameNanos
+                clock.sendFrame(now)
+                strip.offset(1f)
+            }
+            scope.cancel()
+            return seen.zipWithNext { a, b -> a - b }
+        }
+        val onTime = slide(late = false).max()
+        val late = slide(late = true)
+        assertTrue("no leap: $late, on time $onTime", late.max() <= onTime * 1.1f)
+    }
+
     private fun deck(revision: Int, direction: MemoryDeckDirection) =
         MemoriesUiState.Content(memories = emptyList(), deckRevision = revision, deckDirection = direction)
 

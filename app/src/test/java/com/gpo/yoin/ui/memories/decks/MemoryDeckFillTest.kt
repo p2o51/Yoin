@@ -35,6 +35,15 @@ class MemoryDeckFillTest {
         }
     }
 
+    /** Folding a card on its side, the deck's face is all there when the stream's is dropped, and not in one step. */
+    @Test
+    fun should_coverTheStreamsFace_when_theFacesAreSwapped() {
+        assertEquals(0f, deckFaceShare(0.3f), 0f)
+        assertEquals(0f, deckFaceShare(0.25f), 0f)
+        assertTrue(deckFaceShare(0.18f) in 0.3f..0.7f)
+        assertEquals(1f, deckFaceShare(0.1f), 1e-6f)
+    }
+
     private companion object {
         const val FrameMs = 16
     }

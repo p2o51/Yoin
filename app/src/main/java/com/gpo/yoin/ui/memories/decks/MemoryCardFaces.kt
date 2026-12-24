@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.PathEffect
@@ -415,12 +416,22 @@ private fun ScoreBadge(memory: MemoryCard, deck: MemoryCardSet, colors: CardColo
 
 /**
  * The covers the page has drawn, by url. A card in flight is drawn anew, at another size, and its cover is decoded
- * again: until then it wears the one it had.
+ * again: until then it wears the one it had. Limited by size ([HeldCoversKb]), not by number: a cover read at the
+ * stream's size weighs many of the list's.
  */
 internal val LocalCardCovers = staticCompositionLocalOf<LruCache<String, Painter>?> { null }
 
-/** About a screen of decks. */
-internal const val HeldCovers = 48
+/** A screen of decks and the open one's neighbours, with room to spare. */
+internal const val HeldCoversKb = 24 * 1024
+
+internal fun heldCovers(): LruCache<String, Painter> = object : LruCache<String, Painter>(HeldCoversKb) {
+    override fun sizeOf(key: String, value: Painter): Int {
+        val size = value.intrinsicSize
+        return if (size.isSpecified) (size.width * size.height * BytesPerPixel / 1024f).toInt().coerceAtLeast(1) else 1
+    }
+}
+
+private const val BytesPerPixel = 4
 
 /** The cover, to the edges of where it sits, and on it, when it is one, the anniversary as a small stamp. */
 @Composable

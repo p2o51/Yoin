@@ -172,6 +172,12 @@ class MemoryCardFaceTest {
         // going left they stand still beside the Home pill, which would cut them
         assertEquals(400f * 0.5f, parallaxPx(0.5f, 400f), 1e-4f)
         assertEquals(0.5f, smoothstep(0f, 1f, 0.5f), 1e-6f)
+        // coming from the right, the chevron stays away until it is clear of the dots; going left it stands still
+        assertEquals(0f, barChevronAlpha(-0.5f), 0f)
+        assertEquals(0f, barChevronAlpha(-0.08f), 1e-6f)
+        assertTrue(barChevronAlpha(-0.04f) in 0.1f..0.9f)
+        assertEquals(1f, barChevronAlpha(0f), 0f)
+        assertEquals(1f, barChevronAlpha(0.3f), 0f)
     }
 
     private fun track(rating: Float?) = MemoryTrack(

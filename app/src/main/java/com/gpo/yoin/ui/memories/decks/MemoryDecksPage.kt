@@ -1,6 +1,5 @@
 package com.gpo.yoin.ui.memories.decks
 
-import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
@@ -29,7 +28,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -368,7 +366,7 @@ internal fun MemoryDecksPage(
                 openCard = onOpenCard,
             )
         }
-        val covers = remember { LruCache<String, Painter>(HeldCovers) }
+        val covers = remember { heldCovers() }
         Box(Modifier.fillMaxSize().then(if (open == null) listModifier else streamModifier)) {
             CompositionLocalProvider(LocalCardCovers provides covers) {
                 MemoryDecksFrame(

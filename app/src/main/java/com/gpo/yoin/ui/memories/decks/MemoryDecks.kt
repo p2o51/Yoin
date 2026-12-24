@@ -359,6 +359,9 @@ private const val FaceSwapAt = 0.1f
  */
 private const val FaceFadeFrom = 0.25f
 
+/** How much of the deck's face lies over the stream's, [f] of the way out. */
+internal fun deckFaceShare(f: Float): Float = clamp01((FaceFadeFrom - f) / (FaceFadeFrom - FaceSwapAt))
+
 /**
  * How far the open deck's fill has grown, 0 (the deck's own bounds) to 1 (the whole page). Folding, it shrinks
  * into the deck's bounds and corners, done as the last card lands. Both ways it starts and ends slowly: it covers so
@@ -884,7 +887,7 @@ private fun cardPose(m: Month, k: Int, l: DeckLayout, motion: MemoryDeckMotion):
     val small = f < FaceSwapAt
     val portrait = when {
         small -> 1f
-        closing && l.wide -> clamp01((FaceFadeFrom - f) / (FaceFadeFrom - FaceSwapAt))
+        closing && l.wide -> deckFaceShare(f)
         else -> 0f
     }
     // a card that has left the top fades only once it is nearly there (and is solid all the flight back)

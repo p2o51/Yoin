@@ -509,7 +509,7 @@ internal fun MemoryPageBarSlots(
                     // it ends the slot, right before the dots: gone before the page's shift takes it over them
                     modifier = Modifier
                         .size(18.dp)
-                        .graphicsLayer { alpha = 1f - smoothstep(0f, ChevronGoneAt, -relative()) },
+                        .graphicsLayer { alpha = barChevronAlpha(relative()) },
                 )
             }
         }
@@ -518,6 +518,8 @@ internal fun MemoryPageBarSlots(
 
 /** How far to the right its page still is (in page widths) when slot B's chevron comes in. */
 private const val ChevronGoneAt = 0.08f
+
+internal fun barChevronAlpha(relative: Float): Float = 1f - smoothstep(0f, ChevronGoneAt, -relative)
 
 /** The bar cover's 48dp hit box around its 40dp art. */
 private val BarCoverHitMargin: Dp = (MemoriesTopBarTokens.HitHeight - MemoriesTopBarTokens.BarCover) / 2
