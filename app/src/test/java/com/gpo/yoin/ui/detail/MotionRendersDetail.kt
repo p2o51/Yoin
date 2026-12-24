@@ -109,6 +109,7 @@ class MotionRendersDetail {
 
     private var data by mutableStateOf(notes(1, 2, 3))
     private var card by mutableStateOf<ScrapPiece?>(null)
+    private var titles = emptyMap<Int, String>()
 
     private var stickies: StickyEditing? = null
 
@@ -132,7 +133,7 @@ class MotionRendersDetail {
             year = 2020,
             songCount = 8,
             totalDuration = null,
-            songs = (1..8).map { n -> AlbumSong("subsonic:t$n", "Song $n", "Artist", n, 200, isStarred = false) },
+            songs = (1..8).map { n -> AlbumSong("subsonic:t$n", titles[n] ?: "Song $n", "Artist", n, 200, isStarred = false) },
         )
         val book = buildAlbumScrapbook(content, data, nowMillis = 0L)
         AlbumScrapbookPage(
@@ -196,6 +197,52 @@ class MotionRendersDetail {
         page("scrap-ticket-score-cleared") { data = notes(1, 2).copy(ratings = scores(2)) }
     }
 
+    /** Its best song so far: off the sheet to a place of its own, in other colours. */
+    @Test
+    fun scrapTicketAlone() {
+        titles = mapOf(2 to "Undertow at the long pier")
+        val given = scores(2, 3, 4, 5)
+        data = notes(1).copy(ratings = given)
+        page("scrap-ticket-alone") { data = notes(1, 2).copy(ratings = given) }
+    }
+
+    /** From a place of its own on to a sheet, half as wide. */
+    @Test
+    fun scrapTicketJoins() {
+        titles = mapOf(2 to "Undertow at the long pier")
+        data = notes(1, 2).copy(ratings = scores(2, 3, 4))
+        page("scrap-ticket-joins") { data = notes(1).copy(ratings = scores(2, 3, 4)) }
+    }
+
+    /** The best one leaves its sheet: its colours go with it. */
+    @Test
+    fun scrapTicketBest() {
+        titles = mapOf(2 to "Undertow at the long pier")
+        data = notes(1).copy(ratings = scores(3, 4, 5) + (track(2) to 7f))
+        page("scrap-ticket-best") { data = notes(1).copy(ratings = scores(3, 4, 5) + (track(2) to 9.5f)) }
+    }
+
+    @Test
+    fun scrapBestGiven() {
+        titles = mapOf(2 to "Undertow at the long pier")
+        data = notes(1, 2).copy(ratings = scores(3, 4))
+        page("scrap-best-given") { data = data.copy(ratings = data.ratings + (track(2) to 9.5f)) }
+    }
+
+    @Test
+    fun scrapStickyOpens() {
+        val editing = StickyEditing(autoFocus = false)
+        stickies = editing
+        page("scrap-sticky-opens") { editing.startNew() }
+    }
+
+    @Test
+    fun scrapStickyCancelled() {
+        val editing = StickyEditing(autoFocus = false).apply { startNew() }
+        stickies = editing
+        page("scrap-sticky-cancelled") { editing.close() }
+    }
+
     @Test
     fun scrapAboutFails() {
         card = ScrapPiece.AlbumAbout(text = null, pending = true, tilt = 0f)
@@ -253,6 +300,12 @@ class MotionRendersDetail {
         initialTab = tab,
         feeds = ScrapSheetFeeds(lyrics = { flowOf(lyrics) }, gemini = gemini, events = emptyFlow()),
     )
+
+    @Test
+    fun trackSheetScore() = render(
+        "track-sheet-score",
+        change = { rule.onNodeWithContentDescription("Score 8.5").performClick() },
+    ) { TrackSheet() }
 
     @Test
     fun trackSheetEdit() = render(
@@ -362,6 +415,21 @@ class MotionRendersDetail {
                 layout = LibraryLayout.Grid,
                 onLayoutChange = {},
                 onReshuffle = {},
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h120dp-notnight-mdpi")
+    fun librarySortName() {
+        var sort by mutableStateOf(LibrarySort.RecentlyAdded)
+        render("library-sort-name", change = { sort = LibrarySort.Recents }) {
+            LibraryCollectionHead(
+                sort = sort,
+                options = LibrarySort.entries,
+                onSortSelected = {},
+                layout = LibraryLayout.Grid,
+                onLayoutChange = {},
             )
         }
     }

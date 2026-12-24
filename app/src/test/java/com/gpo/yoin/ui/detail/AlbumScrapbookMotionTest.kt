@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -24,7 +25,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -428,5 +431,60 @@ class AlbumScrapbookMotionTest {
         rule.onNodeWithTag(AlbumAboutSheetShareTag).performClick()
         val tops = frames(6) { rule.onNodeWithText("Regenerate").getUnclippedBoundsInRoot().top.value }
         assertTrue("on its way down: $rest $tops", tops.last() > rest)
+    }
+
+    @Test
+    fun a_ticket_that_gets_a_wider_place_is_set_once() {
+        firstTitle = "Undertow at the end of the long pier"
+        data = notes(2).copy(ratings = scores(1, 3))
+        show()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        fun height() = rule.onNode(hasContentDescription("Track 1, $firstTitle", substring = true)).fetchSemanticsNode().size.height
+        val from = height()
+        data = notes(1, 2).copy(ratings = scores(1, 3))
+        val heights = listOf(from) + frames(70) { height() }
+        val way = heights.zipWithNext { a, b -> b - a }.filter { it != 0 }
+        assertTrue("the two are not as tall: $heights", way.isNotEmpty())
+        assertTrue("one way: $heights", way.all { it > 0 } || way.all { it < 0 })
+    }
+
+    @Test
+    fun a_score_taken_back_by_undo_is_back_on_the_open_sheet() {
+        data = notes(2).copy(ratings = scores(1))
+        show()
+        rule.onNode(hasContentDescription("Track 1, Song 1", substring = true)).performSemanticsAction(SemanticsActions.OnLongClick)
+        rule.waitForIdle()
+        val pill = hasContentDescription("Score 7", substring = true)
+        rule.onNode(pill).assertExists()
+        data = notes(2)
+        rule.waitForIdle()
+        rule.onNode(pill).assertDoesNotExist()
+        data = notes(2).copy(ratings = scores(1))
+        rule.waitForIdle()
+        rule.onNode(pill).assertExists("the score is back")
+    }
+
+    @Test
+    fun a_deleted_sticky_never_shows_its_old_words_again() {
+        data = data.copy(albumNotes = listOf(AlbumScrapbookAlbumNote("an-1", "Side B first", 1L)))
+        show()
+        val sticky = hasContentDescription("Album note: Side B first")
+        rule.onNode(sticky).performClick()
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).performTextReplacement("")
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Save").performClick()
+        repeat(4) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.onNode(sticky).assertDoesNotExist()
+        }
+        data = data.copy(albumNotes = emptyList())
+        repeat(60) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.onNode(sticky).assertDoesNotExist()
+        }
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
     }
 }

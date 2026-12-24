@@ -2,6 +2,8 @@
 
 package com.gpo.yoin.ui.detail
 
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.gpo.yoin.ui.component.searchHighlighterInk
@@ -390,9 +392,14 @@ private val LocalScrapMotion = staticCompositionLocalOf { ScrapMotion({ 0f }, 0f
 internal fun Modifier.scrapLayer(tilt: Float, depth: Float): Modifier = scrapLayer({ tilt }, depth)
 
 @Composable
-internal fun Modifier.scrapLayer(leaning: () -> Float, depth: Float): Modifier {
+internal fun Modifier.scrapLayer(
+    leaning: () -> Float,
+    depth: Float,
+    origin: (width: Float) -> TransformOrigin = { TransformOrigin.Center },
+): Modifier {
     val motion = LocalScrapMotion.current
     return graphicsLayer {
+        transformOrigin = origin(size.width)
         val tilt = leaning()
         val off = motion.offset()
         rotationZ = tilt + sign(tilt) * ScrapbookLayout.ParallaxLeanDegrees * off
@@ -813,10 +820,11 @@ private fun ScrapbookPaper(
     trackSheet?.let { open ->
         val fresh = remember(book, open.songId) { book.trackSheetFor(open.songId) }
         // A cleared score or a removed question can take the ticket off the page: the sheet keeps
-        // what it last showed until it is closed.
+        // what it last showed until it is closed, but for the score: a scored track always has a ticket, and the
+        // score Undo brings back has to be news to the sheet.
         val last = remember(open.songId) { mutableStateOf(fresh) }
         SideEffect { if (fresh != null) last.value = fresh }
-        val shown = fresh ?: last.value
+        val shown = fresh ?: last.value?.let { it.copy(track = it.track.copy(score = null)) }
         if (shown == null) {
             SideEffect { trackSheet = null }
         } else {
@@ -1935,7 +1943,7 @@ private fun Ticket(
     val stub = TicketStub
     Box(
         modifier = modifier
-            .scrapLayer(tilt, depth = 0.5f)
+            .scrapLayer({ tilt }, depth = 0.5f, origin = { flight?.middle(it) ?: TransformOrigin.Center })
             .seamFade()
             .clearAndSetSemantics {
                 contentDescription = description
@@ -1954,8 +1962,12 @@ private fun Ticket(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(TicketShape)
-                .background(container)
+                // The paper and its colour go along with a ticket on its way, drawn from its left edge.
+                .graphicsLayer {
+                    clip = true
+                    shape = if (flight == null || flight.tail == 0f) TicketShape else TicketCut(flight.paperWidth)
+                }
+                .drawBehind { drawRect(flight?.paper?.now(container) ?: container) }
                 .handPointer()
                 .combinedClickable(
                     onClick = onClick,
@@ -1968,7 +1980,7 @@ private fun Ticket(
                     // the perforation between stub and body
                     val x = stub.toPx()
                     drawLine(
-                        color = ink.copy(alpha = 0.24f),
+                        color = (flight?.ink?.now(ink) ?: ink).copy(alpha = 0.24f),
                         start = Offset(x, 8.dp.toPx()),
                         end = Offset(x, size.height - 8.dp.toPx()),
                         strokeWidth = 1.5.dp.toPx(),
@@ -1991,7 +2003,7 @@ private fun Ticket(
                 color = ink.copy(alpha = 0.72f),
                 textAlign = TextAlign.Center,
                 modifier = Modifier
-                    .ticketPart(flight, TicketPart.Number, numberSize, centred = true)
+                    .ticketPart(flight, TicketPart.Number, numberSize, centred = true, flight?.ink, ink)
                     .width(stub),
             )
             // The score it had stays on it while it goes.
@@ -2005,7 +2017,8 @@ private fun Ticket(
                             .copy(fontWeight = FontWeight.SemiBold, fontSize = scoreSize.sp)
                             .withTabularFigures(),
                         color = scoreInk,
-                        modifier = Modifier.ticketPart(flight, TicketPart.Score, scoreSize, centred = !mini),
+                        modifier = Modifier
+                            .ticketPart(flight, TicketPart.Score, scoreSize, centred = !mini, flight?.scoreInk, scoreInk),
                     )
                 }
             }
@@ -2015,14 +2028,15 @@ private fun Ticket(
                     .padding(start = 13.dp, top = 10.dp, bottom = 10.dp, end = if (mini) 12.dp else 8.dp),
             ) {
                 val titleSize = if (mini) 15f else 16f
-                Text(
+                BasicText(
                     text = track.title,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontSize = titleSize.sp,
                         fontWeight = FontWeight.SemiBold,
                         lineHeight = 1.25.em,
                     ),
-                    color = ink,
+                    // Not a tint as on the rest: a title may have an emoji in it.
+                    color = { flight?.ink?.now(ink) ?: ink },
                     modifier = Modifier.ticketPart(flight, TicketPart.Title, titleSize),
                 )
                 // A small ticket gives the title the body's whole width: its score
@@ -2044,7 +2058,7 @@ private fun Ticket(
                                 color = ink.copy(alpha = 0.72f),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .ticketPart(flight, TicketPart.Meta, size = 12f),
+                                    .ticketPart(flight, TicketPart.Meta, size = 12f, tone = flight?.ink, own = ink),
                             )
                         } else {
                             Spacer(Modifier.weight(1f))
@@ -2699,6 +2713,12 @@ private val TicketShape: Shape = object : Shape {
         }
         return Outline.Generic(Path.combine(PathOperation.Difference, body, notches))
     }
+}
+
+/** A [TicketShape] [width] px wide, whatever it is on. */
+private data class TicketCut(val width: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        TicketShape.createOutline(size.copy(width = width), layoutDirection, density)
 }
 
 /** Sticky corner fold leg length (12px diagonal cut ≈ 17dp legs). */

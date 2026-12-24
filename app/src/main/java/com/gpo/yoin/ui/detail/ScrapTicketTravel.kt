@@ -15,22 +15,36 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.isUnspecified
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import com.gpo.yoin.ui.component.EasedHeight
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import kotlin.math.ceil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -58,6 +72,9 @@ private const val BackBy = 0.2f
 
 /** The end of a ticket its score is on: a ticket that leaves may still lie on the rest of one that comes under it. */
 private const val ScoreShare = 0.45f
+
+/** On a paper still narrow, the words of a ticket are clear of its score by this share of the way left. */
+private const val ClearBy = 0.6f
 
 /** The frames of a move looked at for two tickets meeting. */
 private const val MeetSteps = 16
@@ -94,7 +111,10 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
         var goneBy = GoneBy
         var backFrom = BackFrom
         var from = Offset.Zero
-        var fromWidth = 0
+        var fromWidth = 0f
+
+        /** How wide its place is, px. What is on it is set for that from the start: the paper alone changes its width. */
+        var full = 0
         var rank = 0
         val height = EasedHeight(scope) { spec.takeIf { on } }
         private val parts = TicketPart.entries.map(::Part)
@@ -115,6 +135,15 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
                 return if (!wraps) left else if (left > ChangesPlace) 1f else 0f
             }
 
+        /** How wide the paper is, from its left edge; and how far that is past its place's end. */
+        val paperWidth: Float get() = if (moving && fromWidth > 0f) lerp(full.toFloat(), fromWidth, way) else full.toFloat()
+        val tail: Float get() = paperWidth - full
+
+        /** The colours of the paper, of what is written on it and of its score. */
+        val paper = Tone()
+        val ink = Tone()
+        val scoreInk = Tone()
+
         val lean: Float get() = (fromTilt - tilt) * way
 
         val alpha: Float
@@ -129,6 +158,10 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
                 }
             }
 
+        /** The middle of the paper on a node [width] px wide: what it leans about. */
+        fun middle(width: Float): TransformOrigin =
+            if (moving && width > 0f) TransformOrigin(paperWidth / 2f / width, 0.5f) else TransformOrigin.Center
+
         fun part(part: TicketPart) = parts[part.ordinal]
 
         /** Holds what is seen of it now: it is about to be given another place. */
@@ -138,8 +171,10 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
             job?.cancel()
             // A move that was only begun is not a move to go on from.
             velocityPx = if (wraps) Offset.Zero else from * (velocity / WholeWay)
-            start = Rect(here.localPositionOf(ticket, Offset.Zero), ticket.size.toSize())
-            fromWidth = ticket.size.width
+            val width = paperWidth
+            start = Rect(here.localPositionOf(ticket, Offset.Zero), Size(width, ticket.size.height.toFloat()))
+            listOf(paper, ink, scoreInk).forEach { it.leave() }
+            fromWidth = width
             fromAlpha = alpha
             fromTilt = tilt + lean
             parts.forEach { it.leave() }
@@ -189,10 +224,26 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
                     }
                 share = 0f
                 velocity = 0f
-                fromWidth = 0
+                fromWidth = 0f
                 fromTilt = tilt
                 wraps = false
                 moving = false
+            }
+        }
+
+        /** A colour that goes along: from the one last drawn before the ticket left to its own in the new place. */
+        inner class Tone {
+            private var seen = Color.Unspecified
+            private var from = Color.Unspecified
+
+            fun leave() {
+                from = seen
+            }
+
+            /** What to draw now, [own] being the new place's. Read while drawing. */
+            fun now(own: Color): Color {
+                seen = if (!moving || from.isUnspecified) own else lerp(own, from, way.coerceIn(0f, 1f))
+                return seen
             }
         }
 
@@ -206,25 +257,39 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
             private var from = Offset.Zero
             private var fromScale = 1f
 
+            /** Where it stands on the paper, px from the left. */
+            private var left = 0f
+
             /** Laid out anew on the same ticket (the title took a line or gave one up): how far that moved it. */
             private var last = Float.NaN
             private var step = 0f
 
-            /** Where it is held on the paper, a score from the paper's end. */
+            /** Where it is held on the paper, a score from the paper's end ([tail] goes on top). */
             private fun held(part: LayoutCoordinates): Offset? {
                 val body = body?.takeIf { it.isAttached } ?: return null
                 val hold = Offset(part.size.width * kind.hold.pivotFractionX, part.size.height * kind.hold.pivotFractionY)
                 val here = body.localPositionOf(part, hold)
-                return if (kind == TicketPart.Score) here.copy(x = here.x - body.size.width) else here
+                return if (kind == TicketPart.Score) here.copy(x = here.x - full) else here
             }
 
             /** What is centred on the ticket is centred on it as tall as it is now. */
             private val sag: Float get() = if (centred) height.left / 2f else step * height.way
-            val shift: Offset get() = from * way + Offset(0f, sag)
+            private val moved: Offset get() = from * way + Offset(0f, sag)
+            val shift: Offset get() = if (kind == TicketPart.Score) moved + Offset(tail, 0f) else moved
+
+            /**
+             * Where the paper still ends before the [room] px this has: its words fade out there. At first that is the
+             * paper's own end (a small ticket's title goes over the score), then clear of the score beside it.
+             */
+            fun cut(room: Int): Float {
+                if ((kind != TicketPart.Title && kind != TicketPart.Meta) || tail >= 0f) return Float.MAX_VALUE
+                val past = (full - left - room).coerceAtLeast(0f) * ((way - ClearBy) / (1f - ClearBy)).coerceIn(0f, 1f)
+                return (room + past + tail - moved.x) / scale
+            }
             val scale: Float get() = lerp(1f, fromScale, way)
 
             fun leave() {
-                start = at?.takeIf { it.isAttached }?.let(::held)?.plus(shift)
+                start = at?.takeIf { it.isAttached }?.let(::held)?.plus(moved)
                 startSize = size * scale
                 from = Offset.Zero
                 fromScale = 1f
@@ -237,6 +302,7 @@ internal class TicketTravels(private val scope: CoroutineScope, private val pape
                 val now = self?.let(::held)
                 val was = start
                 start = null
+                if (now != null) left = now.x
                 if (now == null) {
                     last = Float.NaN
                     return
@@ -410,17 +476,16 @@ internal fun Modifier.ticketTravel(travels: TicketTravels, track: String, flight
     return this
         .layout { measurable, constraints ->
             val full = constraints.maxWidth
-            // Its width goes with it (a ticket alone is a little wider than one of two), measured anew on the way.
-            val width = if (flight.fromWidth == 0 || flight.fromWidth == full) {
-                full
-            } else {
-                lerp(full, flight.fromWidth, flight.way)
-            }
+            flight.full = full
+            // The paper's width goes with it (a ticket alone is wider than one of two): there is room for both, and
+            // what is on it is laid out once ([ticketBody]). Following the paper, a title took a second line on the way.
+            val width = if (flight.moving) maxOf(full, ceil(flight.fromWidth).toInt()) else full
             val placeable = measurable.measure(Constraints(minWidth = width, maxWidth = width))
             layout(full, placeable.height) {
                 flight.land(coordinates)
                 // Under those that travel: they are paper, and it is half there.
                 placeable.placeWithLayer(0, 0, zIndex = if (flight.wraps) -1f else 0f) {
+                    transformOrigin = flight.middle(size.width)
                     translationX = flight.from.x * flight.way
                     translationY = flight.from.y * flight.way
                     rotationZ = flight.lean
@@ -436,26 +501,41 @@ internal fun Modifier.ticketBody(flight: TicketTravels.Flight?): Modifier = if (
     this
 } else {
     layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints)
+        val own = flight.full.takeIf { it in 1..constraints.maxWidth } ?: constraints.maxWidth
+        val placeable = measurable.measure(constraints.copy(minWidth = own, maxWidth = own))
         val height = flight.height.follow(placeable.width, placeable.height, underWay = flight.moving)
-        layout(placeable.width, height) {
+        layout(constraints.maxWidth, height) {
             flight.body = coordinates
             placeable.place(0, 0)
         }
     }
 }
 
-/** [part] of the ticket, [size] sp large; [centred]: in the middle of the ticket's height. */
+/** Room around a part for ink that hangs out of its box. */
+private val PartBleed = 4.dp
+
+/** How far words are feathered where the paper still ends before them. */
+private val PartFeather = 16.dp
+
+/**
+ * [part] of the ticket, [size] sp large; [centred]: in the middle of the ticket's height. With [tone] it is drawn in
+ * that colour while it is not yet [own].
+ */
 internal fun Modifier.ticketPart(
     flight: TicketTravels.Flight?,
     part: TicketPart,
     size: Float,
     centred: Boolean = false,
+    tone: TicketTravels.Flight.Tone? = null,
+    own: Color = Color.Unspecified,
 ): Modifier = if (flight == null) {
     this
 } else {
+    // Read while drawing only.
+    val room = IntArray(1)
     layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
+        room[0] = constraints.maxWidth
         layout(placeable.width, placeable.height) {
             val moved = flight.part(part)
             moved.place(coordinates, size, centred)
@@ -468,6 +548,30 @@ internal fun Modifier.ticketPart(
                     scaleY = moved.scale
                     translationX = moved.shift.x
                     translationY = moved.shift.y
+                }
+            }
+        }
+    }.drawWithCache {
+        val layer = Paint()
+        val over = this.size.toRect().inflate(PartBleed.toPx())
+        val feather = PartFeather.toPx()
+        val fade = Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = 0f, endX = feather)
+        onDrawWithContent {
+            val ink = tone?.now(own) ?: own
+            val cut = if (flight.moving) flight.part(part).cut(room[0]) else Float.MAX_VALUE
+            if (ink == own && cut >= this.size.width) {
+                drawContent()
+            } else {
+                layer.colorFilter = if (ink == own) null else ColorFilter.tint(ink)
+                drawIntoCanvas { canvas ->
+                    canvas.saveLayer(over, layer)
+                    clipRect(over.left, over.top, minOf(cut, over.right), over.bottom) { this@onDrawWithContent.drawContent() }
+                    if (cut < over.right) {
+                        translate(left = cut - feather) {
+                            drawRect(fade, Offset(0f, over.top), Size(feather, over.height), blendMode = BlendMode.DstIn)
+                        }
+                    }
+                    canvas.restore()
                 }
             }
         }
