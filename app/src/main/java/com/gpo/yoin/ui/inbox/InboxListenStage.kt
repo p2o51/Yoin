@@ -28,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -48,7 +47,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
-import androidx.graphics.shapes.toPath
 import com.gpo.yoin.R
 import com.gpo.yoin.data.recognition.RecognitionError
 import com.gpo.yoin.data.recognition.SongRecognizer
@@ -61,6 +59,7 @@ import com.gpo.yoin.ui.addpanel.StageWords
 import com.gpo.yoin.ui.addpanel.addPanelColors
 import com.gpo.yoin.ui.addpanel.mix
 import com.gpo.yoin.ui.addpanel.ramp
+import com.gpo.yoin.ui.component.toComposePath
 import kotlin.math.max
 import kotlin.math.min
 
@@ -152,7 +151,7 @@ internal fun BoxScope.InboxListenStage(state: AddPanelState, recognize: InboxRec
     val wordsHeight = with(LocalDensity.current) { type.titleMedium.lineHeight.toDp() + type.bodyMedium.lineHeight.toDp() } + 24.dp
     val lift by animateFloatAsState(if (hit != null || problem != null) 1f else 0f, AddSprings.slow(), label = "listenLift")
     val said by animateFloatAsState(if (problem != null || (hit != null && coverReady)) 1f else 0f, AddSprings.move(), label = "listenWords")
-    val cookie = remember { MaterialShapes.Cookie12Sided.toPath().asComposePath() }
+    val cookie = remember { MaterialShapes.Cookie12Sided.toComposePath() }
     val listening = stringResource(R.string.inbox_identify_listening)
     val box = (size.height.dp - wordsHeight - 24.dp).coerceAtMost(RecognizeArtBox)
     val grow = state.grow[AddKey.Listen.ordinal]

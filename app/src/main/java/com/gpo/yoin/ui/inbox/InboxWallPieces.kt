@@ -24,8 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -48,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.symbols.YoinSymbols
@@ -247,7 +247,7 @@ internal fun InboxCoverArt(
 /** Whether [url]'s picture has been read at [px] (or can't be: there is nothing more to wait for). */
 @Composable
 private fun rememberCoverRead(url: String?, px: Int): Boolean {
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     var read by remember(url) { mutableStateOf(url.isNullOrBlank()) }
     LaunchedEffect(url) {
         if (read) return@LaunchedEffect
@@ -372,7 +372,7 @@ internal fun PrintPicture(
     modifier: Modifier = Modifier,
     ground: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
 ) {
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val request = remember(image.filePath, requestSizePx) {
         ImageRequest.Builder(context)
             .data(File(image.filePath))

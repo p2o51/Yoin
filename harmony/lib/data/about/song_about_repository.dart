@@ -173,11 +173,13 @@ class SongAboutRepository {
   /// Makes sure the six canonical rows exist (ensureCanonicalAbout). A no-op
   /// when they are cached, unless [retry]: then they are asked for again and
   /// written over. Without a service, cached rows count as success.
+  /// [onAsking] runs once there is a key and the AI is about to be asked.
   Future<AboutLoadResult> ensureCanonicalAbout({
     required String title,
     required String artist,
     required String album,
     bool retry = false,
+    void Function()? onAsking,
   }) async {
     final t = normalizeAboutKey(title), a = normalizeAboutKey(artist), l = normalizeAboutKey(album);
     final existing = retry
@@ -191,6 +193,7 @@ class SongAboutRepository {
     }
     final ai = await _readyAi();
     if (ai == null) return existing.isNotEmpty ? const AboutLoadSuccess() : const AboutLoadKeyMissing();
+    onAsking?.call();
     try {
       final values = await _ai.generateAbout(
         ai,

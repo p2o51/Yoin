@@ -243,6 +243,57 @@ void main() {
       tester.getRect(find.ancestor(of: find.byType(ExpandChevron), matching: find.byType(ExpressiveSurfaceButton))),
     );
 
+    testWidgets('should_growTheColumnsOnce_when_scrolledAwayAndBack', (tester) async {
+      await pump(
+        tester,
+        NeoDbVoicesContent(
+          album: _album,
+          voices: [for (var i = 0; i < 40; i++) _voice('$i', title: 'Review $i', text: 'Long words. ' * 40)],
+          count: 40,
+          endReached: true,
+        ),
+      );
+      final tallest = find.descendant(
+        of: find.ancestor(of: find.text('50%'), matching: find.byType(Column)).first,
+        matching: find.byType(DecoratedBox),
+      );
+      final grown = tester.getSize(tallest.first).height;
+      final list = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      list.jumpTo(4000);
+      await tester.pumpAndSettle();
+      expect(find.text('50%'), findsNothing, reason: 'built again on the way back');
+      list.jumpTo(0);
+      await tester.pump();
+      expect(tester.getSize(tallest.first).height, closeTo(grown, 0.1));
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(tester.getSize(tallest.first).height, closeTo(grown, 0.1));
+    });
+
+    testWidgets('should_fadeALaterPageInOnce_when_scrolledAwayAndBack', (tester) async {
+      NeoDbVoicesContent content(int n) => NeoDbVoicesContent(
+        album: _album,
+        voices: [for (var i = 0; i < n; i++) _voice('$i', title: 'Review $i', text: 'Long words. ' * 40)],
+        count: 40,
+        endReached: true,
+      );
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pump(tester, content(1));
+      await pump(tester, content(40));
+      final list = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      expect(find.text('Review 1'), findsOneWidget);
+      list.jumpTo(6000);
+      await tester.pumpAndSettle();
+      expect(find.text('Review 1'), findsNothing);
+      list.jumpTo(0);
+      await tester.pump();
+      final fades = tester.widgetList<FadeTransition>(
+        find.ancestor(of: find.text('Review 1'), matching: find.byType(FadeTransition)),
+      );
+      expect(fades.every((f) => f.opacity.value == 1), isTrue);
+    });
+
     testWidgets('should_sitSideBySideInTheMiddle_when_neoDbHasTheAlbum', (tester) async {
       await pump(tester, NeoDbVoicesContent(album: _album, voices: [_voice('1')], count: 1, endReached: true));
       final pageWidth = tester.getSize(find.byType(NeoDbVoicesView)).width;

@@ -136,7 +136,8 @@ enum PortabilityDemo {
             model.show(step: .review, accounts: rows, source: "local:demo-home", target: "local:demo-spotify", draft: plan,
                        tracks: matches(plan), albums: [])
         case "xfer-copying": model.show(step: .copying, accounts: rows, source: "local:demo-home", target: "local:demo-spotify", draft: plan)
-        case "xfer-done":
+        case "xfer-done", "xfer-done-downloads":
+            model.demoDownloads = name == "xfer-done-downloads"
             model.show(step: .done, accounts: rows, source: "local:demo-home", target: "local:demo-spotify", draft: plan, result: result())
         case "xfer-failed": model.show(step: .failed, accounts: rows, source: "local:demo-home", target: "local:demo-spotify")
         default: return nil

@@ -18,6 +18,7 @@ import 'package:yoin/settings/account_switch.dart';
 import 'package:yoin/settings/account_switch_overlay.dart';
 import 'package:yoin/settings/settings_screen.dart';
 import 'package:yoin/settings/settings_strings.dart';
+import 'package:yoin/ui/component/error_strings.dart';
 import 'package:yoin/settings/settings_view_model.dart';
 
 import '../playback/output/output_fakes.dart';
@@ -147,8 +148,9 @@ void main() {
       final state = c.read(accountSwitcherProvider) as AccountSwitchFailed;
       expect(state.failure, isA<SourceFailure>());
       expect(
-        accountSwitchFailureText(const SettingsStrings.forLanguage(chinese: false), state.failure),
+        accountSwitchFailureText(const SettingsStrings.forLanguage(chinese: true), const ErrorStrings.forLanguage(chinese: true), state.failure),
         'Wrong username or password',
+        reason: "the server's own words",
       );
       expect((await repo.activeProfile())!.id, work.id);
       // The source that failed is let go.
@@ -175,8 +177,8 @@ void main() {
       final state = c.read(accountSwitcherProvider) as AccountSwitchFailed;
       expect(state.failure, isA<InvalidCredentialsFailure>());
       expect(
-        accountSwitchFailureText(const SettingsStrings.forLanguage(chinese: false), state.failure),
-        'Profile ann @ home.test has invalid credentials',
+        accountSwitchFailureText(const SettingsStrings.forLanguage(chinese: true), const ErrorStrings.forLanguage(chinese: true), state.failure),
+        '凭据缺失',
       );
       expect((await repo.activeProfile())!.id, work.id);
     });
@@ -297,20 +299,26 @@ void main() {
 
     test('should_sayTheSpeakerLine_when_theSpeakerRefusedStop', () {
       expect(
-        accountSwitchFailureText(const SettingsStrings.forLanguage(chinese: false), const SpeakerStopFailure()),
+        accountSwitchFailureText(const SettingsStrings.forLanguage(chinese: false), ErrorStrings.en, const SpeakerStopFailure()),
         'The speaker did not confirm stopping. Retry before changing accounts.',
       );
       expect(
-        accountSwitchFailureText(const SettingsStrings.forLanguage(chinese: true), const SpeakerStopFailure()),
+        accountSwitchFailureText(const SettingsStrings.forLanguage(chinese: true), const ErrorStrings.forLanguage(chinese: true), const SpeakerStopFailure()),
         '音响未确认停止。请重试后再切换账号。',
       );
-      expect(
-        accountSwitchFailureText(
-          const SettingsStrings.forLanguage(chinese: false),
-          const NoAnswerFailure(accountSwitchPingTimeout),
-        ),
-        'Server did not respond within 8s',
+    });
+
+    test('should_sayItInTheAppsLanguage_when_theServerCannotBeReached', () {
+      String? said(AccountSwitchFailure failure, {required bool zh}) => accountSwitchFailureText(
+        SettingsStrings.forLanguage(chinese: zh),
+        ErrorStrings.forLanguage(chinese: zh),
+        failure,
       );
+      expect(said(const NoAnswerFailure(accountSwitchPingTimeout), zh: true), '服务器响应超时。请重试。');
+      expect(said(const NoAnswerFailure(accountSwitchPingTimeout), zh: false), 'The server is taking too long. Try again.');
+      const offline = SourceNetworkException('SocketException: Failed host lookup', kind: NetworkFailureKind.connect);
+      expect(said(const SourceFailure(offline), zh: true), '无法连接服务器。请检查网络连接。');
+      expect(said(SourceFailure(StateError('boom')), zh: true), isNull, reason: 'never an exception as text');
     });
 
     test('should_keepTheAccountInUse_when_removingItAndTheSpeakerRefusesStop', () async {

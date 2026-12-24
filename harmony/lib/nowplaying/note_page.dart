@@ -3,9 +3,14 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:yoin_symbols/yoin_symbols.dart';
 
+import '../data/memory/memory_store.dart' show SongNote;
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
+import '../ui/component/desktop_context_menu.dart';
+import '../ui/component/spring_cross_fade.dart';
+import '../ui/component/spring_placement.dart';
 import 'haptics.dart';
 import 'note_controller.dart';
 import 'note_empty_doodle.dart';
@@ -13,6 +18,8 @@ import 'note_line.dart';
 import 'note_logic.dart';
 import 'nowplaying_strings.dart';
 import 'playhead_clock.dart';
+import 'share_content.dart';
+import 'share_sheet.dart' show NowPlayingShareScope;
 
 typedef _N = NowPlayingNoteTokens;
 
@@ -21,8 +28,8 @@ typedef _N = NowPlayingNoteTokens;
 /// inside lit, the list gliding to keep it ~22 % down (timeline order) — with
 /// the note count and the Timeline ⇄ Created switch above. No cards, no
 /// per-row buttons: tap an anchored line to play from its moment, long-press
-/// it to rewrite it in the write bar (its line dims meanwhile; emptied and
-/// saved it is deleted, and offers Undo in its place for a few seconds). Writing happens in the write bar docked below (the
+/// it to rewrite or delete it in the write bar (its line dims meanwhile; a deleted
+/// note offers Undo in its place for a few seconds), right-click it for the same in a menu. Writing happens in the write bar docked below (the
 /// accessory slot); while it is open the list holds still and a "Writing…"
 /// row shows where the draft will land. Empty: "No notes yet", nothing else.
 class NotePage extends StatefulWidget {
@@ -41,7 +48,7 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
   final GlobalKey _content = GlobalKey();
   final Map<Object, GlobalKey> _rowKeys = {};
 
-  /// Rows on screen last build, and undo rows collapsing out after their window closed.
+  /// Rows on screen last build, and undo and "Writing…" rows collapsing out after they closed.
   List<NoteRow> _shown = const [];
   final Map<Object, NoteRow> _leaving = {};
   Set<Object> _known = {};
@@ -154,8 +161,8 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
     return false;
   }
 
-  /// This build's rows, with an undo row whose window just closed kept in
-  /// place while it collapses (the rows below glide up into its room).
+  /// This build's rows, with an undo row whose window just closed (or the
+  /// "Writing…" row of a pen put down) kept in place while it collapses (the rows below glide up into its room).
   List<NoteRow> _rows() {
     final notes = _notes.notes;
     // A drag takes the wheel until the notes or their order change.
@@ -175,9 +182,11 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
     final keys = {for (final r in rows) r.key};
     for (var i = 0; i < _shown.length; i++) {
       final old = _shown[i];
-      if (old is NoteDeletedRow && !keys.contains(old.key)) _leaving[old.key] = old;
+      if (old is! NoteLineRow && !keys.contains(old.key)) _leaving[old.key] = old;
     }
     _leaving.removeWhere((key, _) => keys.contains(key));
+    // The pen put down over no notes: the page goes back to its doodle at once (the two fade over each other).
+    if (rows.isEmpty && _leaving.values.every((r) => r is NoteDraftRow)) _leaving.clear();
     if (_leaving.isEmpty) return rows;
     // Put each collapsing row back where it stood.
     final merged = [...rows];
@@ -190,11 +199,68 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    final rows = _rows();
+    // The doodle and the notes (their count and order above them) fade over each other.
+    return SpringCrossFade(childKey: rows.isEmpty, child: _page(context, rows));
+  }
+
+  /// A line's right click (the Mac app's noteMenu): Edit, Align to now, Share as image, and Delete with Undo.
+  void _menu(SongNote note, Offset position) {
+    final strings = NowPlayingStrings.of(context);
+    final share = NowPlayingShareScope.maybeOf(context);
+    // The note as it is when a row is chosen.
+    void act(void Function(SongNote note) action) {
+      if (!mounted) return;
+      final now = _notes.notes.where((n) => n.id == note.id).firstOrNull;
+      if (now != null) action(now);
+    }
+
+    showDesktopContextMenu(
+      context,
+      position: position,
+      builder: (_) => DesktopMenu(
+        semanticLabel: strings.noteActions,
+        groups: [
+          [
+            DesktopMenuAction(
+              label: strings.noteEdit,
+              icon: YoinSymbols.edit,
+              onTap: () => act(_notes.beginEdit),
+            ),
+            DesktopMenuAction(
+              label: strings.noteRealign,
+              icon: YoinSymbols.refresh,
+              onTap: () => act(
+                (n) => n.id == _notes.editingId
+                    ? _notes.realignDraft()
+                    : _notes.realignNote(n, widget.clock.shownPositionMs()),
+              ),
+            ),
+            if (share != null)
+              DesktopMenuAction(
+                label: strings.shareSheetTitle,
+                icon: YoinSymbols.share,
+                onTap: () => act((n) => share(ShareRequest(ShareTab.note, noteId: n.id))),
+              ),
+          ],
+          [
+            DesktopMenuAction(
+              label: strings.noteDelete,
+              icon: YoinSymbols.delete,
+              destructive: true,
+              onTap: () => act(_notes.delete),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _page(BuildContext context, List<NoteRow> rows) {
     final strings = NowPlayingStrings.of(context);
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final notes = _notes.notes;
-    final rows = _rows();
     final appearing = _firstBuild ? <Object>{} : {for (final r in rows) r.key}.difference(_known);
     _shown = [
       for (final r in rows)
@@ -228,7 +294,7 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
             onTap: note.positionMs == null ? null : () => _notes.playFrom(note),
             // A long press opens the note in the write bar (owner 2026-11-24, replacing the menu).
             onLongPress: () => _notes.beginEdit(note),
-            onSecondaryTap: () => _notes.beginEdit(note),
+            onSecondaryTapUp: (d) => _menu(note, d.globalPosition),
             child: NoteLine(
               stamp: note.positionMs == null ? null : formatNotePosition(note.positionMs!),
               text: note.content,
@@ -243,15 +309,21 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
         NoteDeletedRow() => _DeletedLine(onUndo: _notes.undo),
         NoteDraftRow(:final anchorMs) => _DraftLine(anchorMs: anchorMs),
       };
-      return _RowSlot(
-        key: ValueKey(r.key),
-        appear: appearing.contains(r.key),
-        leaving: _leaving.containsKey(r.key),
-        onGone: () {
-          if (!mounted) return;
-          setState(() => _leaving.remove(r.key));
-        },
-        child: KeyedSubtree(key: key, child: child),
+      // The outer key is the row's place in the list, which [_seat] reads; the row may still be travelling there.
+      return KeyedSubtree(
+        key: key,
+        child: SpringPlaced(
+          key: ValueKey(r.key),
+          child: _RowSlot(
+            appear: appearing.contains(r.key),
+            leaving: _leaving.containsKey(r.key),
+            onGone: () {
+              if (!mounted) return;
+              setState(() => _leaving.remove(r.key));
+            },
+            child: child,
+          ),
+        ),
       );
     }
 
@@ -303,22 +375,26 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
                       1,
                     ],
                   ).createShader(rect),
-                  child: NotificationListener<ScrollNotification>(
-                    onNotification: _onScroll,
-                    child: SingleChildScrollView(
-                      controller: _scroll,
-                      physics: const BouncingScrollPhysics(),
-                      dragStartBehavior: DragStartBehavior.down,
-                      padding: const EdgeInsets.fromLTRB(
-                        NowPlayingTokens.columnPadding,
-                        _N.pageTopPadding,
-                        NowPlayingTokens.columnPadding,
-                        _N.pageBottomPadding,
-                      ),
-                      child: Column(
-                        key: _content,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [for (var i = 0; i < rows.length; i++) row(i, rows[i])],
+                  // The other order: every note travels to its new place (Android animateItem).
+                  child: SpringPlacement(
+                    orderKey: _notes.sortMode,
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: _onScroll,
+                      child: SingleChildScrollView(
+                        controller: _scroll,
+                        physics: const BouncingScrollPhysics(),
+                        dragStartBehavior: DragStartBehavior.down,
+                        padding: const EdgeInsets.fromLTRB(
+                          NowPlayingTokens.columnPadding,
+                          _N.pageTopPadding,
+                          NowPlayingTokens.columnPadding,
+                          _N.pageBottomPadding,
+                        ),
+                        child: Column(
+                          key: _content,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [for (var i = 0; i < rows.length; i++) row(i, rows[i])],
+                        ),
                       ),
                     ),
                   ),
@@ -336,7 +412,7 @@ class _NotePageState extends State<NotePage> with TickerProviderStateMixin {
 /// the height, effects spring for the alpha); a collapsing undo row closes to
 /// nothing and is then dropped ([onGone]).
 class _RowSlot extends StatefulWidget {
-  const _RowSlot({super.key, required this.appear, required this.leaving, required this.onGone, required this.child});
+  const _RowSlot({required this.appear, required this.leaving, required this.onGone, required this.child});
 
   final bool appear;
   final bool leaving;
@@ -404,6 +480,8 @@ class _RowSlotState extends State<_RowSlot> with TickerProviderStateMixin {
       animation: Listenable.merge([_size.animation, _fade.animation]),
       child: widget.child,
       builder: (context, child) => ClipRect(
+        // At rest nothing is cut (a date fading out hangs below its row).
+        clipBehavior: _size.value >= 0.999 ? Clip.none : Clip.hardEdge,
         child: Align(
           alignment: Alignment.topCenter,
           heightFactor: _size.value.clamp(0.0, 1.0),

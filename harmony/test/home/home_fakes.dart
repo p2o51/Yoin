@@ -8,6 +8,7 @@ import 'package:yoin/data/model/model.dart';
 import 'package:yoin/data/profile/profile.dart';
 import 'package:yoin/data/source/music_source.dart';
 import 'package:yoin/home/home_view_model.dart';
+import 'package:yoin/landing/landing_store.dart';
 import 'package:yoin/platform/storage/stores.dart';
 
 import '../support/fake_playback_engine.dart';
@@ -149,6 +150,7 @@ Future<({ProviderContainer container, InMemoryStore store, FakePlaybackEngine en
   InMemoryStore? store,
   bool lyricIntroSeen = true,
   DateTime Function()? clock,
+  LandingStore? landingStore,
 }) async {
   final values = store ?? InMemoryStore();
   if (lyricIntroSeen) values.values[LyricHighlightStore.introSeenKey] = '1';
@@ -165,6 +167,7 @@ Future<({ProviderContainer container, InMemoryStore store, FakePlaybackEngine en
       activityLogProvider.overrideWith((ref) async => withAccount ? (log ?? MemoryActivityLog()) : null),
       homeClockProvider.overrideWithValue(clock ?? () => homeTestNow),
       homeActivityDebounceProvider.overrideWithValue(const Duration(milliseconds: 5)),
+      if (landingStore != null) landingStoreProvider.overrideWithValue(landingStore),
     ],
   );
   if (withAccount && addProfile) {

@@ -1,0 +1,43 @@
+{
+  "plural": [
+    {
+      "name": "card_heard_days",
+      "value": [
+        {
+          "quantity": "one",
+          "value": "%d Day Ago"
+        },
+        {
+          "quantity": "other",
+          "value": "%d Days Ago"
+        }
+      ]
+    },
+    {
+      "name": "card_heard_months",
+      "value": [
+        {
+          "quantity": "one",
+          "value": "%d Month Ago"
+        },
+        {
+          "quantity": "other",
+          "value": "%d Months Ago"
+        }
+      ]
+    },
+    {
+      "name": "card_heard_years",
+      "value": [
+        {
+          "quantity": "one",
+          "value": "%d Year Ago"
+        },
+        {
+          "quantity": "other",
+          "value": "%d Years Ago"
+        }
+      ]
+    }
+  ]
+}

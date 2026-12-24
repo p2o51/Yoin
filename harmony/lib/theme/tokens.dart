@@ -231,6 +231,11 @@ abstract final class NowPlayingTokens {
   static const double heartBottomGap = 6;
 
   static const double phoneCoverMax = 312;
+
+  /// A phone column whose lyrics rest on one line: the cover takes a Fold 8 outer screen's share of the
+  /// width, never under the floor for the spine's sake.
+  static const double shortCoverShare = phoneCoverMax / 475;
+  static const double shortCoverFloor = 180;
   static const double phoneFocusCoverMax = 420;
   static const double coverFloor = 96;
   static const double enlargedCoverComfort = 168;
@@ -1820,10 +1825,8 @@ abstract final class NowPlayingFocusTokens {
   static const double bottomNominal = 20;
   static const double bottomMin = 8;
 
-  /// Short windows (one resting lyric line): the cover's top in focus, and the
-  /// narrowest the cover (and the lyrics lined up with it) gives.
+  /// Short windows (one resting lyric line): the cover's top in focus.
   static const double topShort = 16;
-  static const double shortMinColumn = 216;
 
   /// Focus lyrics: printed this much larger, the current line pinned to the
   /// top with one whole line above; three clean lines, or two.
@@ -1911,6 +1914,15 @@ abstract final class NowPlayingEffectTokens {
   /// The spine shows only in a band at least this wide between the cover and the rating bar.
   static const double spineMinWidth = 24;
 
+  /// The air beside the band: before the rating bar, and on the cover's side too where the room between
+  /// them is [spineFillRoom] or more (a block of text stands clear of both).
+  static const double spineAir = 12;
+
+  /// [spineAir] before the rating bar, from its column's edge: the bar stands inside its column.
+  static const double spineAirBeforeRating =
+      spineAir - (NowPlayingTokens.phoneRatingColumn - NowPlayingTokens.ratingBarWidth) / 2;
+  static const double spineFillRoom = 84;
+
   /// A fact rests this long; one longer than the band waits, then pans at this speed.
   static const int spineDwellMs = 9000;
   static const int spinePanDelayMs = 1200;
@@ -1972,6 +1984,19 @@ abstract final class DesktopMenuTokens {
   static const double scaleFrom = 0.94;
   static const Duration open = Duration(milliseconds: 150);
   static const Duration close = Duration(milliseconds: 100);
+}
+
+/// Repeat off's line across the play-mode symbol (`:shared` YoinTokens.RepeatOffSlash): fractions of the
+/// symbol's shorter side.
+abstract final class RepeatOffSlashTokens {
+  /// The line's width: Yoin Symbols' own line, 1.5 on the 24 artboard.
+  static const double stroke = 0.0625;
+
+  /// The gap it cuts in the symbol, in line widths (the line included).
+  static const double halo = 2.2;
+
+  /// From the symbol's corners to the line's ends: as far as the repeat arrows reach.
+  static const double inset = 0.18;
 }
 
 /// The desktop shell (Android ui/desktop/DesktopShellMetrics.kt, DesktopLayout.kt, DesktopPlayerBar.kt,

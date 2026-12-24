@@ -363,6 +363,8 @@ final class ProfileManager {
     @ObservationIgnored var probe: (ServerSession.Account) async throws -> ServerSession.Probe = { try await ServerSession.probe($0) }
     /// Subsonic ratings servers are still owed; a removed account's go with it.
     @ObservationIgnored var ratingOutbox: RatingOutbox = .shared
+    /// The downloads on this device; a removed account's go with it.
+    @ObservationIgnored var downloads: OfflineDownloads = .shared
     /// Bumps on every switch, connect and removal: an answer for an older one never commits.
     @ObservationIgnored private var generation = 0
     /// A launch argument's source (`-activeSource mock` for screenshots) wins over the account in use.
@@ -422,6 +424,16 @@ final class ProfileManager {
     }
 
     // MARK: Switching
+
+    /// Switches to [id] from somewhere other than its card: a switch that doesn't land (the server doesn't answer, its
+    /// sign-in is gone, another switch is running) says so (Android's switchFailures snackbar). True once it is in use.
+    @discardableResult
+    func switchOrSay(_ id: String) async -> Bool {
+        await switchTo(id)
+        guard AccountCardLogic.switchFailed(picked: id, activeAfter: activeId) else { return true }
+        PlaylistActions.shared.show(String(localized: "Couldn't switch account"))
+        return false
+    }
 
     /// Makes [id] the account in use. Subsonic: its server is asked once and the switch commits when
     /// it answers; a server that doesn't keeps the old account (its card says why).
@@ -553,6 +565,8 @@ final class ProfileManager {
                                             password: password)
         do {
             try await probe(account).client.close()
+            // The server in use answers after all: its "can't connect" goes too.
+            if account == session.account { session.recheck() }
             return nil
         } catch {
             return Self.short(error)
@@ -606,6 +620,22 @@ final class ProfileManager {
         return true
     }
 
+    /// Whether removing the account deletes songs it downloaded: it has some, and no other saved account is the
+    /// same server and user.
+    func removalDeletesDownloads(_ id: String) -> Bool {
+        guard let scope = store.profile(id)?.subsonicScope, downloads.holds(scope: scope) else { return false }
+        return !store.profiles.contains { $0.id != id && $0.subsonicScope == scope }
+    }
+
+    /// What Settings says before removing [p]: its downloads go too, when it has some.
+    func removalMessage(_ p: Profile?) -> String {
+        let title = p?.title ?? ""
+        if let p, removalDeletesDownloads(p.id) {
+            return String(localized: "“\(title)” and the songs it downloaded will be removed from Yoin. Your ratings, notes and history stay.")
+        }
+        return String(localized: "“\(title)” will be removed from Yoin. Your ratings, notes and history stay.")
+    }
+
     /// Removes the account (Settings asks first). Removing the one in use ends its playback and uses
     /// the first account left, without waiting for its server (as a launch does); none left, the mock.
     func remove(_ id: String) {
@@ -615,6 +645,7 @@ final class ProfileManager {
         if let scope = store.profile(id)?.subsonicScope,
            !store.profiles.contains(where: { $0.id != id && $0.subsonicScope == scope }) {
             ratingOutbox.forget(scope: scope)
+            downloads.forget(scope: scope)
         }
         withAnimation(Yoin.spatial) {
             if switchingTo == id { switchingTo = nil }

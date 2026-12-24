@@ -45,15 +45,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -111,9 +114,11 @@ internal fun AskGeminiBar(
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
     var draft by remember { mutableStateOf(TextFieldValue()) }
-    var attached by remember { mutableStateOf(emptySet<AskAttachment>()) }
+    val demo = LocalAskAttachDemo.current
+    val attach = demo ?: remember { AskAttachState() }
 
-    val preview = LocalInspectionMode.current
+    // The tips' demo never asks a model for questions of its own.
+    val preview = LocalInspectionMode.current || demo != null
     val context = LocalContext.current
     val followUpGenerator = remember(context, preview) {
         if (preview) null else (context.applicationContext as? YoinApplication)?.container?.aboutFollowUpGenerator
@@ -137,7 +142,7 @@ internal fun AskGeminiBar(
     LaunchedEffect(askState) {
         if (askState is AskBarState.Idle) {
             draft = TextFieldValue()
-            attached = emptySet()
+            attach.attached = emptySet()
         }
     }
 
@@ -191,6 +196,7 @@ internal fun AskGeminiBar(
 
     Surface(
         modifier = modifier
+            .then(attach.part(AskBarTag))
             .fillMaxWidth()
             .height(animatedHeight)
             .animateContentSize(),
@@ -231,20 +237,38 @@ internal fun AskGeminiBar(
                     asked = asked,
                 ),
                 focusRequester = focusRequester,
+                autoFocus = demo == null,
                 attachable = attachable,
-                attached = attached intersect attachable,
-                onAttachedChange = { attached = it },
+                attach = attach,
                 onSubmit = {
                     val text = draft.text.trim()
                     if (text.isNotEmpty()) {
                         focusManager.clearFocus()
-                        onSubmit(text, attached intersect attachable)
+                        onSubmit(text, attach.attached intersect attachable)
                     }
                 },
             )
         }
     }
 }
+
+/** The open card's @: whether its menu is up, and what is attached to the question. */
+@Stable
+internal class AskAttachState(
+    /** The tips' demo only: the keyboard it draws, standing in for the window's under the card. */
+    val keyboard: WindowInsets? = null,
+    /** A part's modifier by its tag (the bar, the @, a menu row, a chip): the tips' demo finds them by it. */
+    val part: (tag: String) -> Modifier = { Modifier },
+) {
+    var menuOpen by mutableStateOf(false)
+    var attached by mutableStateOf(emptySet<AskAttachment>())
+}
+
+/**
+ * The tips' demo of the @ button: its own [AskAttachState], so its script can press the button, and a card that
+ * neither raises the keyboard nor asks the on-device model for questions. Null everywhere in the app itself.
+ */
+internal val LocalAskAttachDemo = staticCompositionLocalOf<AskAttachState?> { null }
 
 private val AskBarCornerRadius = 28.dp
 
@@ -303,16 +327,16 @@ private fun FocusedLayout(
     onDraftChange: (TextFieldValue) -> Unit,
     prompts: List<String>,
     focusRequester: FocusRequester,
+    autoFocus: Boolean,
     attachable: Set<AskAttachment>,
-    attached: Set<AskAttachment>,
-    onAttachedChange: (Set<AskAttachment>) -> Unit,
+    attach: AskAttachState,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Request focus once when this layout first composes — the tap
     // handler on Idle flipped state to Focused; the TextField is now in
     // the tree so the requester is attached and can legally focus.
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    LaunchedEffect(Unit) { if (autoFocus) focusRequester.requestFocus() }
 
     // The column pads only top and bottom so the quick prompts can scroll edge to edge.
     Column(
@@ -322,8 +346,7 @@ private fun FocusedLayout(
     ) {
         AskHeader(
             attachable = attachable,
-            attached = attached,
-            onAttachedChange = onAttachedChange,
+            attach = attach,
             modifier = Modifier.padding(horizontal = 20.dp),
         )
         Spacer(modifier = Modifier.height(12.dp))
@@ -334,6 +357,7 @@ private fun FocusedLayout(
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(horizontal = 20.dp)
+                .then(if (autoFocus) Modifier else Modifier.focusProperties { canFocus = false })
                 .focusRequester(focusRequester),
             // Inherit the themed style (Google Sans Flex + its tracking) —
             // a bare TextStyle here fell back to the system font.
@@ -382,11 +406,10 @@ private fun FocusedLayout(
 @Composable
 private fun AskHeader(
     attachable: Set<AskAttachment>,
-    attached: Set<AskAttachment>,
-    onAttachedChange: (Set<AskAttachment>) -> Unit,
+    attach: AskAttachState,
     modifier: Modifier = Modifier,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
+    val attached = attach.attached intersect attachable
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -396,7 +419,7 @@ private fun AskHeader(
         AskMark(loading = false)
         AskAttachment.entries.filter { it in attached }.forEach { item ->
             Spacer(modifier = Modifier.width(8.dp))
-            AttachedChip(item = item, onRemove = { onAttachedChange(attached - item) })
+            AttachedChip(item = item, onRemove = { attach.attached = attached - item })
         }
         Spacer(modifier = Modifier.weight(1f))
         if (attachable.isNotEmpty()) {
@@ -404,9 +427,10 @@ private fun AskHeader(
             Box(modifier = Modifier.size(AskMarkSize), contentAlignment = Alignment.Center) {
                 // Opens only: a tap on @ while the menu is up already closes it as a tap outside.
                 IconButton(
-                    onClick = { menuOpen = true },
+                    onClick = { attach.menuOpen = true },
                     modifier = Modifier
                         .requiredSize(40.dp)
+                        .then(attach.part(AskAttachButtonTag))
                         .testTag(AskAttachButtonTag),
                 ) {
                     Icon(
@@ -418,8 +442,8 @@ private fun AskHeader(
                 }
                 // Not focusable: the question's field keeps the keyboard while the menu is open.
                 YoinDropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
+                    expanded = attach.menuOpen,
+                    onDismissRequest = { attach.menuOpen = false },
                     properties = PopupProperties(focusable = false),
                 ) {
                     AskAttachment.entries.filter { it in attachable }.forEach { item ->
@@ -427,8 +451,8 @@ private fun AskHeader(
                         YoinDropdownMenuItem(
                             text = stringResource(item.menuLabel),
                             onClick = {
-                                onAttachedChange(if (on) attached - item else attached + item)
-                                menuOpen = false
+                                attach.attached = if (on) attached - item else attached + item
+                                attach.menuOpen = false
                             },
                             leadingIcon = { Icon(item.icon, contentDescription = null) },
                             trailingIcon = if (on) {
@@ -436,7 +460,7 @@ private fun AskHeader(
                             } else {
                                 null
                             },
-                            modifier = Modifier.testTag(askAttachOptionTag(item)),
+                            modifier = Modifier.then(attach.part(askAttachOptionTag(item))).testTag(askAttachOptionTag(item)),
                         )
                     }
                 }
@@ -494,6 +518,7 @@ private val AskAttachment.icon: ImageVector
         AskAttachment.Notes -> YoinSymbols.Note
     }
 
+internal const val AskBarTag = "ask_bar"
 internal const val AskAttachButtonTag = "ask_attach"
 internal fun askAttachOptionTag(item: AskAttachment) = "ask_attach_option_${item.name}"
 internal fun askAttachedChipTag(item: AskAttachment) = "ask_attached_${item.name}"

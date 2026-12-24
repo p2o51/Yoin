@@ -2,16 +2,6 @@
 
 package com.gpo.yoin.ui.inbox
 
-import android.Manifest
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
-import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Box
@@ -39,7 +29,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -50,15 +39,13 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.ShareToInboxState
+import com.gpo.yoin.data.inbox.image.InboxImages
 import com.gpo.yoin.data.inbox.image.InboxPictureCode
-import com.gpo.yoin.data.inbox.image.sharedImageOf
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.addpanel.AddAction
 import com.gpo.yoin.ui.addpanel.AddField
@@ -94,7 +81,7 @@ internal class InboxAddActions(
     val identify: (micGranted: Boolean) -> Unit = {},
     val onMic: (granted: Boolean, canAskAgain: Boolean) -> Unit = { _, _ -> },
     val pasteText: (text: String?, fromField: Boolean) -> Unit = { _, _ -> },
-    val pastePicture: (Uri) -> Unit = {},
+    val pastePicture: (InboxImages.SharedImage) -> Unit = {},
     val typing: () -> Unit = {},
     val add: (InboxHitUi) -> Unit = {},
     val backToPick: () -> Unit = {},
@@ -117,8 +104,7 @@ internal class InboxAddActions(
 
 @Composable
 internal fun rememberInboxAddActions(viewModel: InboxViewModel, sources: InboxAddSources): InboxAddActions {
-    val context = LocalContext.current
-    return remember(viewModel, sources, context) {
+    return remember(viewModel, sources) {
         InboxAddActions(
             close = viewModel::closeSheet,
             openCamera = sources.takePhoto,
@@ -127,7 +113,7 @@ internal fun rememberInboxAddActions(viewModel: InboxViewModel, sources: InboxAd
             identify = viewModel::identify,
             onMic = viewModel::onMicPermission,
             pasteText = viewModel::pasteLink,
-            pastePicture = { viewModel.pastePicture(sharedImageOf(context.contentResolver, it)) },
+            pastePicture = viewModel::pastePicture,
             typing = viewModel::clearPasteProblem,
             add = viewModel::add,
             backToPick = viewModel::backToPick,
@@ -197,7 +183,7 @@ internal fun InboxAddPanel(
     if (sheet.open && sheet.shot?.origin != InboxOrigin.Pasted) held.value = sheet
     val s = held.value
     val open = !sheet.closing
-    val context = LocalContext.current
+    val phone = rememberInboxPhone(actions.onMic)
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val colors = addPanelColors()
@@ -222,22 +208,11 @@ internal fun InboxAddPanel(
         label = "listenTint",
     )
     val listen = listenColors(backdrop.baseColor, tint)
-    val micGranted = { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
-    val activity = LocalActivity.current
-    val askForMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        // After a refusal Android still offers to ask while it would show a rationale; not after "don't ask again".
-        val canAskAgain = activity?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.RECORD_AUDIO) } ?: true
-        actions.onMic(granted, canAskAgain)
-    }
-    val openSettings = {
-        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-    }
     // Back from the app's settings with what was missing allowed: on without another tap.
     LifecycleResumeEffect(open, recognize, s.mode, s.camera) {
-        if (open && recognizing && recognize is InboxRecognizeState.Denied && micGranted()) actions.identify(true)
-        val camera = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (open && recognizing && recognize is InboxRecognizeState.Denied && phone.micGranted()) actions.identify(true)
         val refused = s.camera == InboxCameraAccess.Denied || s.camera == InboxCameraAccess.DeniedForGood
-        if (open && s.mode == InboxSheetMode.Camera && refused && camera) actions.onCamera(InboxCameraAccess.Granted)
+        if (open && s.mode == InboxSheetMode.Camera && refused && phone.cameraGranted()) actions.onCamera(InboxCameraAccess.Granted)
         onPauseOrDispose {}
     }
 
@@ -297,7 +272,7 @@ internal fun InboxAddPanel(
         InboxSheetMode.Recognize -> AddKey.Listen
         else -> null
     }
-    val split = splitFor(s, actions, onMic = { askForMic.launch(Manifest.permission.RECORD_AUDIO) }, openSettings = openSettings)
+    val split = splitFor(s, actions, onMic = phone.askForMic, openSettings = phone.openSettings)
     // Its two halves stay as they were while the bar draws back together.
     val lastSplit = remember { mutableStateOf(split) }
     if (split != null) lastSplit.value = split
@@ -342,7 +317,7 @@ internal fun InboxAddPanel(
             words = if (asks) 320f * density.fontScale.coerceIn(1f, 1.4f) else 0f,
         ),
         onClose = actions.close,
-        faces = faces(actions, onIdentify = { actions.identify(micGranted()) }),
+        faces = faces(actions, onIdentify = { actions.identify(phone.micGranted()) }),
         grown = grown,
         act = s.sight is InboxSight.Found || s.sight is InboxSight.Failed,
         split = split != null,
@@ -366,11 +341,11 @@ internal fun InboxAddPanel(
                 onSubmit = { if (typed.isNotBlank()) actions.pasteText(typed, true) },
                 enabled = open && (stage == AddStage.Menu || (stage == AddStage.Rows && s.mode != InboxSheetMode.File)),
                 onPaste = {
-                    val picture = readClipboardImage(context)
+                    val picture = phone.clipboardPicture()
                     if (picture != null) {
                         actions.pastePicture(picture)
                     } else {
-                        val text = readClipboardText(context)
+                        val text = phone.clipboardText()
                         typed = text.orEmpty()
                         actions.pasteText(text, false)
                     }
@@ -646,29 +621,6 @@ private fun startOf(
     if (tile != null) return InboxPanelFlight(tileKey(hit.key), hit.kind, hit.coverUrl, tile, title = hit.title)
     val row = state.startOf(hit.key) ?: state.startOf(SeekingStart) ?: return null
     return InboxPanelFlight(hit.key, hit.kind, hit.coverUrl, row, title = hit.title)
-}
-
-/**
- * The picture on the clipboard (a copied screenshot), read now (on 粘贴's tap, never ahead of it: Android 13+ shows
- * its "pasted from your clipboard" note); null when it holds none.
- */
-internal fun readClipboardImage(context: Context): Uri? {
-    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return null
-    return runCatching {
-        val clip = clipboard.primaryClip?.takeIf { it.itemCount > 0 } ?: return null
-        val description = clip.description
-        val uri = clip.getItemAt(0).uri ?: return null
-        val type = description.takeIf { it.mimeTypeCount > 0 }?.getMimeType(0) ?: context.contentResolver.getType(uri)
-        uri.takeIf { type?.startsWith("image/") == true }
-    }.getOrNull()
-}
-
-/** The clipboard's text, read now (on 粘贴's tap, never ahead of it); null when it holds none or can't be read. */
-internal fun readClipboardText(context: Context): String? {
-    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return null
-    return runCatching {
-        clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-    }.getOrNull()?.takeIf(String::isNotBlank)
 }
 
 /** Enter (or the number pad's), without Shift: the field's submit. */

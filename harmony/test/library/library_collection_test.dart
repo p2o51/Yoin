@@ -28,9 +28,11 @@ Future<(ProviderContainer, InMemoryStore)> _pump(
   LibraryFakeSource source, {
   InMemoryStore? store,
   bool reduceMotion = false,
+  Size size = const Size(412, 915),
+  ValueNotifier<bool>? shown,
 }) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(412, 915);
+  tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
   final kv = store ?? InMemoryStore();
   final container = ProviderContainer(
@@ -52,7 +54,12 @@ Future<(ProviderContainer, InMemoryStore)> _pump(
         home: Builder(
           builder: (context) => MediaQuery(
             data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
-            child: const Scaffold(body: LibraryScreen()),
+            // As the shell keeps the page behind Home: mounted, its clocks standing still.
+            child: ValueListenableBuilder(
+              valueListenable: shown ?? ValueNotifier(true),
+              builder: (context, on, child) => TickerMode(enabled: on, child: child!),
+              child: const Scaffold(body: LibraryScreen()),
+            ),
           ),
         ),
       ),
@@ -124,6 +131,46 @@ void main() {
       expect(travelled, greaterThan(1), reason: 'it has left its old place');
       expect((after.topLeft - mid.topLeft).distance, greaterThan(1), reason: 'and is still on its way');
       expect(travelled, lessThan(total + 40));
+    });
+
+    testWidgets('should_beInPlaceAlready_when_itChangedBehindHome', (tester) async {
+      final shown = ValueNotifier(true);
+      addTearDown(shown.dispose);
+      final (c, _) = await _pump(tester, _source, shown: shown);
+      final key = 'playlist:${MediaId.subsonic('pl0')}';
+      final before = _drawn(tester, key);
+      shown.value = false;
+      await tester.pump();
+      await _vm(c).selectTab(LibraryTab.playlists);
+      await _frames(tester, 4);
+      shown.value = true;
+      await tester.pump();
+      final first = _drawn(tester, key);
+      await _settle(tester);
+      final rest = _drawn(tester, key);
+      expect((rest.topLeft - before.topLeft).distance, greaterThan(100), reason: 'it has another place now');
+      expect((rest.topLeft - first.topLeft).distance, lessThan(1), reason: 'nothing flies in when the page is shown');
+      // On screen again, a switch glides as ever.
+      await _vm(c).selectTab(LibraryTab.all);
+      await tester.pump();
+      expect((_drawn(tester, key).topLeft - rest.topLeft).distance, lessThan(1));
+    });
+
+    testWidgets('should_growFromItsOldSize_when_theNewViewHasLargerCells', (tester) async {
+      final (c, _) = await _pump(tester, _source, size: const Size(1100, 800));
+      final key = 'playlist:${MediaId.subsonic('pl0')}';
+      final before = _drawn(tester, key);
+      await _vm(c).selectTab(LibraryTab.playlists);
+      await tester.pump();
+      final first = _drawn(tester, key);
+      expect(first.width, closeTo(before.width, 0.5));
+      expect((first.topLeft - before.topLeft).distance, lessThan(0.5));
+      await _frames(tester, 6);
+      final between = _drawn(tester, key).width;
+      await _settle(tester);
+      final after = _drawn(tester, key).width;
+      expect(after, greaterThan(before.width + 10));
+      expect(between, inExclusiveRange(before.width + 1, after - 1));
     });
 
     testWidgets('should_fadeOutWhatLeaves_when_filterSwitches', (tester) async {

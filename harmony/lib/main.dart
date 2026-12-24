@@ -20,13 +20,17 @@ import 'desktop/desktop_history.dart';
 import 'data/subsonic/subsonic_music_source.dart';
 import 'home/home_bubble_tips.dart';
 import 'landing/landing_host.dart';
+import 'launch/launch_splash.dart';
+import 'launch/launch_splash_overlay.dart';
 import 'neodb/neodb_providers.dart';
 import 'nowplaying/haptics.dart';
 import 'nowplaying/lyrics_prefetch.dart';
 import 'offline/offline_providers.dart';
+import 'platform/input/yoin_binding.dart';
 import 'platform/motion/system_motion.dart';
 import 'platform/playback/channel_playback_engine.dart';
 import 'platform/posture/display_posture.dart';
+import 'platform/window/start_window.dart';
 import 'platform/window/window_caption.dart';
 import 'openin/open_in_host_widget.dart';
 import 'platform/yoin_platform.dart';
@@ -47,7 +51,7 @@ import 'ui/component/artwork_retry.dart';
 import 'ui/component/system_reduce_motion_scope.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  YoinBinding.ensureInitialized();
   // Edge to edge: content runs under the status and navigation bars.
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   // The ONE place the platform is chosen: HarmonyOS channels, or the
@@ -70,13 +74,21 @@ Future<void> main() async {
   final colorCacheReady = CoverColorStore.install(platform.appFiles.cacheDirectory);
   // Reduce motion is known before the first frame, so a cold start under 减弱动画 or power saving skips
   // Home's intro bloom (Android reads it synchronously); a plugin that never answers can't hold the launch.
+  // A PC window's caption too, so the first frame is laid out for the desktop shell when the window is ready for it;
+  // no answer in time counts as not settled yet, and the launch splash holds over it.
+  var caption = const WindowCaption(pending: true);
   await Future.wait<void>([
     platform.systemMotion.read().timeout(
       systemMotionFirstReadTimeout,
       onTimeout: () => SystemMotionSettings.normal,
     ),
     colorCacheReady.timeout(const Duration(milliseconds: 120), onTimeout: () {}),
+    platform.windowCaption
+        .read()
+        .then((read) => caption = read)
+        .timeout(const Duration(milliseconds: 120), onTimeout: () => caption),
   ]);
+  LaunchSplash.begin();
   runApp(
     ProviderScope(
       overrides: [
@@ -102,16 +114,31 @@ Future<void> main() async {
           },
         ),
       ],
-      child: YoinApp(windowCaption: platform.windowCaption),
+      child: YoinApp(
+        windowCaption: platform.windowCaption,
+        initialCaption: caption,
+        startWindow: platform.startWindow,
+      ),
     ),
   );
 }
 
 class YoinApp extends ConsumerWidget {
-  const YoinApp({super.key, this.windowCaption = const ChannelWindowCaptionHost()});
+  const YoinApp({
+    super.key,
+    this.windowCaption = const ChannelWindowCaptionHost(),
+    this.initialCaption = WindowCaption.none,
+    this.startWindow = const NoStartWindowHost(),
+  });
 
   /// The platform's window caption host (HarmonyOS 2in1: title bar hidden).
   final WindowCaptionHost windowCaption;
+
+  /// Its caption as read before the first frame.
+  final WindowCaption initialCaption;
+
+  /// The system's start window, which the launch splash takes over from.
+  final StartWindowHost startWindow;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -164,6 +191,7 @@ class YoinApp extends ConsumerWidget {
           child: ActiveAiServiceScope(
             child: YoinWindowCaption(
               host: windowCaption,
+              initial: initialCaption,
               child: YoinSystemBars(
                 // The first-run landing covers the whole chrome (bar and player included).
                 child: _PostureWindowScope(
@@ -176,6 +204,8 @@ class YoinApp extends ConsumerWidget {
                       const ContinueOnCardHost(),
                       // Open in Yoin: text shared to Yoin, the clipboard's music links and their card.
                       const OpenInCardHost(),
+                      // A cold start's first frames: the start window's mark, until there is something to show.
+                      LaunchSplashOverlay(startWindow: startWindow),
                     ],
                   ),
                 ),

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/data/about/song_about_store.dart';
 import 'package:yoin/data/ai/ai_service.dart';
 import 'package:yoin/data/model/model.dart';
+import 'package:yoin/nowplaying/now_playing_chrome.dart';
 import 'package:yoin/nowplaying/now_playing_spine.dart';
 import 'package:yoin/theme/tokens.dart';
 
@@ -38,14 +39,17 @@ Track _track({String provider = MediaId.providerSubsonic}) => Track(
   audioFormat: const AudioFormat(suffix: 'flac', bitDepth: 24, sampleRateHz: 96000, bitRateKbps: 2304),
 );
 
-Future<void> _pumpSpine(WidgetTester tester, List<SpineItem> items, {String songKey = 'a'}) => tester.pumpWidget(
+Future<void> _pumpSpine(WidgetTester tester, List<SpineItem> items, {
+  String songKey = 'a',
+  double thickness = 40,
+}) => tester.pumpWidget(
   MaterialApp(
     home: Scaffold(
       body: Center(
         child: SizedBox(
-          width: 40,
+          width: thickness,
           height: 200,
-          child: NowPlayingSpine(items: items, songKey: songKey, length: 200),
+          child: NowPlayingSpine(items: items, songKey: songKey, length: 200, thickness: thickness),
         ),
       ),
     ),
@@ -217,5 +221,25 @@ void main() {
     await tester.pumpAndSettle();
     final rotated = tester.widget<RotatedBox>(find.byType(RotatedBox));
     expect(rotated.quarterTurns, 3);
+  });
+
+  testWidgets('should_fillAWideBandWithABlock_when_theFactIsLong', (tester) async {
+    const long = SpineItem('Quality', 'FLAC 24-bit 96 kHz 2304 kbps');
+    await _pumpSpine(tester, const [long], thickness: 136);
+    await tester.pump(const Duration(milliseconds: 16));
+    final text = tester.widget<Text>(find.byType(Text).last);
+    expect(text.maxLines, greaterThan(2), reason: 'as many lines as the band holds');
+    expect(text.textSpan!.toPlainText(), startsWith('Quality\nFLAC'), reason: 'the value stands under its label');
+    final still = tester.getTopLeft(find.byType(Text).last);
+    await tester.pump(const Duration(seconds: 4));
+    expect(tester.getTopLeft(find.byType(Text).last), still, reason: 'a block stands still');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('should_countTheLinesTheBandHolds_when_theBandWidens', () {
+    expect(NowPlayingChrome.spineLines(24, 20), 1);
+    expect(NowPlayingChrome.spineLines(44, 20), 2);
+    expect(NowPlayingChrome.spineLines(136, 20), 6);
+    expect(NowPlayingChrome.spineLines(136, 0), 1);
   });
 }

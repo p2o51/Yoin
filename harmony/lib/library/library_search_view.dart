@@ -93,8 +93,21 @@ class DesktopLibrarySearchRoute extends PageRoute<void> with DetailPaneYieldingR
   String? get barrierLabel => null;
   @override
   Duration get transitionDuration => const Duration(milliseconds: 180);
+
+  /// Comes and goes on the slow effects spring (a whole page): closing is as visible as opening, and one turned around midway keeps its speed.
+  /// Reduced motion: there, or gone, at once.
   @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 120);
+  Simulation? createSimulation({required bool forward}) {
+    final context = navigator?.context;
+    if (context != null && MediaQuery.disableAnimationsOf(context)) return _AtOnce(forward ? 1 : 0);
+    return SpringSimulation(
+      YoinSprings.of(MotionTokens.expressiveSlowEffects),
+      controller?.value ?? (forward ? 0 : 1),
+      forward ? 1 : 0,
+      controller?.velocity ?? 0,
+      tolerance: const Tolerance(distance: 0.001, velocity: 0.01),
+    );
+  }
 
   @override
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) {
@@ -113,12 +126,11 @@ class DesktopLibrarySearchRoute extends PageRoute<void> with DetailPaneYieldingR
     Widget child,
   ) {
     if (MediaQuery.disableAnimationsOf(context)) return child;
-    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
     return AnimatedBuilder(
-      animation: curved,
+      animation: animation,
       child: child,
       builder: (context, child) {
-        final t = curved.value;
+        final t = animation.value;
         return Opacity(
           opacity: t.clamp(0.0, 1.0),
           child: Transform.translate(
@@ -129,6 +141,20 @@ class DesktopLibrarySearchRoute extends PageRoute<void> with DetailPaneYieldingR
       },
     );
   }
+}
+
+/// Already at [end].
+class _AtOnce extends Simulation {
+  _AtOnce(this.end);
+
+  final double end;
+
+  @override
+  double x(double time) => end;
+  @override
+  double dx(double time) => 0;
+  @override
+  bool isDone(double time) => true;
 }
 
 /// A search type chip's label.
@@ -230,8 +256,8 @@ class _SearchRoute extends PageRoute<void> with DetailPaneYieldingRoute<void> {
 /// per scope and type (Android LibrarySearchScrollMemory.gridAnchor). Kept
 /// beside the query, not in the surface: a result opened in the detail
 /// column collapses the surface with its query kept, and the grid comes back
-/// where it was left. Another query (a blank one ends the search) forgets
-/// them all.
+/// where it was left. Another query's results (none, when the search ends)
+/// forget them all; typing alone doesn't, the old grid is still on show.
 final class LibrarySearchGridAnchors {
   final _anchors = <(LibrarySearchScope, LibrarySearchFilter), LibraryGridAnchor>{};
 
@@ -247,10 +273,10 @@ final class LibrarySearchGridAnchors {
   }
 }
 
-/// The search grids' anchors, forgotten when the query changes.
+/// The search grids' anchors, forgotten when the results are another query's.
 final librarySearchGridAnchorsProvider = Provider<LibrarySearchGridAnchors>((ref) {
   final anchors = LibrarySearchGridAnchors();
-  ref.listen(librarySearchProvider.select((s) => s.query), (previous, query) {
+  ref.listen(librarySearchProvider.select((s) => s.resultsQuery), (previous, query) {
     if (previous != query) anchors.forget();
   });
   return anchors;
@@ -364,13 +390,12 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
           DetailRoutes.openPlaylist(context, navigation.id);
       }
     });
-    ref.listen(librarySearchProvider.select((s) => s.query), (previous, query) {
-      // A new query starts every filter's list at the top.
-      // (The grids' anchors forget their places with it: librarySearchGridAnchorsProvider.)
-      if (previous != query) {
-        for (final c in _scrolls.values) {
-          if (c.hasClients) c.jumpTo(0);
-        }
+    // Another query's rows start at the top; typing alone leaves the old ones where they are until those land.
+    // (The grids' anchors forget their places with them: librarySearchGridAnchorsProvider.)
+    ref.listen(librarySearchProvider.select((s) => (s.rows.query, s.memoryRows.query)), (previous, queries) {
+      for (final MapEntry(key: (_, filter), value: c) in _scrolls.entries) {
+        final moved = filter == LibrarySearchFilter.memories ? previous?.$2 != queries.$2 : previous?.$1 != queries.$1;
+        if (moved && c.hasClients) c.jumpTo(0);
       }
     });
     return Material(
@@ -420,6 +445,8 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
                     onItem: (context, item) => openLibraryItem(context, ref, item),
                     onRetry: _search.retry,
                     onAddToLibrary: _search.addToLibrary,
+                    onMore: _search.loadMore,
+                    onMoreRetry: () => _search.loadMore(retry: true),
                   ),
                 ),
               ),
@@ -518,7 +545,8 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
 }
 
 /// The search's field row (Library search, and the @ picker over a note):
-/// back, the field, then the spinner while searching or Clear.
+/// back, the field, then Clear while it holds text, the small loader before
+/// it while searching (Android SearchFieldEnd).
 class LibrarySearchFieldRow extends StatelessWidget {
   const LibrarySearchFieldRow({
     super.key,
@@ -576,9 +604,9 @@ class LibrarySearchFieldRow extends StatelessWidget {
                 ),
               ),
             ),
-            if (searching)
-              const Padding(padding: EdgeInsets.all(15), child: YoinLoadingIndicator(size: 18, contained: false))
-            else if (hasQuery)
+            if (hasQuery) ...[
+              // Its place is kept, so the words don't move as it comes and goes.
+              LibrarySearchFieldLoader(searching: searching),
               IconButton(
                 tooltip: strings.cdClearSearch,
                 icon: const Icon(YoinSymbols.close),
@@ -587,12 +615,30 @@ class LibrarySearchFieldRow extends StatelessWidget {
                   onClear();
                 },
               ),
+            ],
             const SizedBox(width: 4),
           ],
         ),
       ),
     );
   }
+}
+
+/// The small loader at a search field's end, fading in while its search runs.
+class LibrarySearchFieldLoader extends StatelessWidget {
+  const LibrarySearchFieldLoader({super.key, required this.searching, this.size = 18});
+
+  final bool searching;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: SpringCrossFade(
+      childKey: searching,
+      child: searching ? YoinLoadingIndicator(size: size, contained: false) : const SizedBox.shrink(),
+    ),
+  );
 }
 
 /// The search's chip row: the scope pair (catalogue | library) when [onScope]
@@ -668,6 +714,8 @@ final class LibrarySearchTaps {
     required this.onRetry,
     this.onSongLongPress,
     this.onAddToLibrary,
+    this.onMore,
+    this.onMoreRetry,
   });
 
   /// The All and Memories pages' taps, for these results.
@@ -687,23 +735,43 @@ final class LibrarySearchTaps {
 
   /// A catalogue song row's Add to library; null = no button.
   final ValueChanged<Track>? onAddToLibrary;
+
+  /// A type's list is near its end: read on; null = the first rows are all there is.
+  final VoidCallback? onMore;
+
+  /// The next page that couldn't be read, once more.
+  final VoidCallback? onMoreRetry;
 }
 
-/// Whether the service's answer is still awaited with nothing to show
-/// meanwhile: the ledger answers first, so All and Memories show its hits
-/// while the service searches (Android: loading only while both are empty).
-bool _waiting(LibrarySearchState s) =>
-    s.isSearching &&
-    (s.memories.isEmpty || (s.filter != LibrarySearchFilter.all && s.filter != LibrarySearchFilter.memories));
+/// The rows [s]'s chip lists: the Memories' own can be a query ahead of the service's.
+LibrarySearchRows _rowsFor(LibrarySearchState s) => s.filter == LibrarySearchFilter.memories ? s.memoryRows : s.rows;
 
 /// Which face the results show: what a cross-fade between them keys on.
-String librarySearchPhase(LibrarySearchState s) => _waiting(s)
-    ? 'searching'
-    : s.error != null
-    ? 'error'
-    : s.results == null && s.memories.isEmpty
-    ? 'none'
-    : 'results';
+/// Rows found by the last query are still 'results' while the next is asked;
+/// "nothing found" is an answer, so it isn't said while one is awaited; the
+/// error page is only for a failure with nothing found on the device either
+/// (Android SearchResultsContent).
+String librarySearchPhase(LibrarySearchState s) {
+  final rows = _rowsFor(s);
+  final found = rows.results;
+  final nothing = found == null && s.results == null && rows.memories.isEmpty && s.memories.isEmpty;
+  if (nothing && !s.isSearching && s.error == null) return 'none';
+  final empty = switch (s.filter) {
+    LibrarySearchFilter.all => (found?.isEmpty ?? true) && rows.memories.isEmpty,
+    LibrarySearchFilter.memories => rows.memories.isEmpty,
+    LibrarySearchFilter.artists => found?.artists.isEmpty ?? true,
+    LibrarySearchFilter.albums => found?.albums.isEmpty ?? true,
+    LibrarySearchFilter.songs => found?.tracks.isEmpty ?? true,
+    LibrarySearchFilter.playlists => found?.playlists.isEmpty ?? true,
+  };
+  if (!empty) return 'results';
+  // The Memories are on this device: their own empty line waits for the typed words to be read, not for the
+  // service, and the service's failure takes nothing from them.
+  if (s.filter == LibrarySearchFilter.memories) return rows.answersTyped ? 'results' : 'none';
+  if (s.isSearching) return 'searching';
+  if (s.error != null) return 'error';
+  return found == null ? 'none' : 'empty';
+}
 
 /// The search's results for [state]: the All page's tiles, the Memories list,
 /// the Songs list, the Artists and Albums grids, Playlists; the error line and
@@ -731,8 +799,9 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
   Widget build(BuildContext context) => _results(context, widget.state, LibraryStrings.of(context));
 
   Widget _results(BuildContext context, LibrarySearchState state, LibraryStrings strings) {
-    if (_waiting(state)) return const Center(child: YoinLoadingIndicator());
-    if (state.error != null) {
+    final phase = librarySearchPhase(state);
+    if (phase == 'searching') return const Center(child: YoinLoadingIndicator());
+    if (phase == 'error') {
       // The cut cable over a quiet line (not alarm red, owner 2026-12-02), where there is room for it.
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: DoodleTokens.linePaddingH),
@@ -750,11 +819,10 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
         ),
       );
     }
-    // While the service searches, its rows are the last query's: leave them out.
-    final found = state.isSearching ? null : state.results;
-    if (found == null && state.memories.isEmpty) return const SizedBox.shrink();
+    if (phase == 'none') return const SizedBox.shrink();
+    final rows = _rowsFor(state);
     // A playlist deleted on its page (or on its way out) leaves the results too.
-    final base = found ?? const SearchResults();
+    final base = rows.results ?? const SearchResults();
     final shownPlaylists = ref
         .watch(playlistDeletionsProvider)
         .visible(base.playlists, ref.watch(playlistAccountProvider).value);
@@ -765,7 +833,7 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
     final controller = widget.scrollFor(state.scope, state.filter);
     final window = YoinWindowInfo.of(context);
     final columns = state.filter == LibrarySearchFilter.all ? searchTileColumns(window) : SearchTokens.tileMinColumns;
-    final page = _pageFor(state, r, columns);
+    final page = _pageFor(state, rows, r, columns);
     final empty = switch (state.filter) {
       LibrarySearchFilter.all => page.isEmpty,
       LibrarySearchFilter.memories => false, // its own empty line
@@ -775,10 +843,75 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
       LibrarySearchFilter.playlists => r.playlists.isEmpty,
     };
     if (empty) return EmptyStatePanel(message: strings.emptySearch, doodle: EmptyDoodle.noResults);
+    final error = state.error;
+    return Column(
+      children: [
+        // The failure over what was found on this device, with the way to ask again.
+        SpringReveal(
+          visible: error != null,
+          child: error == null
+              ? null
+              : _SearchFailureLine(
+                  message: userMessageText(context, error, strings.errorSearch),
+                  onRetry: widget.taps.onRetry,
+                ),
+        ),
+        Expanded(
+          child: NotificationListener<ScrollMetricsNotification>(
+            // Rows landing, or a window too tall for the first of them.
+            onNotification: (n) {
+              if (n.depth == 0) _nearEnd(n.metrics);
+              return false;
+            },
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (n) {
+                if (n.depth == 0) _nearEnd(n.metrics);
+                return false;
+              },
+              child: _list(context, state, r, page, rows.query, controller, columns, bottom),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _nearEnd(ScrollMetrics metrics) {
+    if (!metrics.hasContentDimensions) return;
+    if (metrics.extentAfter <= metrics.viewportDimension) widget.taps.onMore?.call();
+  }
+
+  /// After a type's last row: why its next page isn't there, and the way to ask again.
+  Widget _end(BuildContext context, LibrarySearchState state) {
+    final error = state.moreErrors[state.filter];
+    final onRetry = widget.taps.onMoreRetry;
+    return SpringReveal(
+      visible: error != null && onRetry != null,
+      child: error == null || onRetry == null
+          ? null
+          : _SearchFailureLine(
+              message: userMessageText(context, error, LibraryStrings.of(context).errorSearch),
+              onRetry: onRetry,
+            ),
+    );
+  }
+
+  /// The chosen type's list, for the [query] its rows answer.
+  Widget _list(
+    BuildContext context,
+    LibrarySearchState state,
+    SearchResults r,
+    LibrarySearchPage page,
+    String query,
+    ScrollController controller,
+    int columns,
+    double bottom,
+  ) {
     switch (state.filter) {
       case LibrarySearchFilter.artists:
         return _grid(
           context,
+          state,
           [for (final a in r.artists) LibraryArtistItem(a)],
           controller as LibraryGridScrollController,
           bottom,
@@ -786,6 +919,7 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
       case LibrarySearchFilter.albums:
         return _grid(
           context,
+          state,
           [for (final a in r.albums) LibraryAlbumItem(a)],
           controller as LibraryGridScrollController,
           bottom,
@@ -794,24 +928,26 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
         return ListView.builder(
           controller: controller,
           padding: EdgeInsets.only(bottom: bottom),
-          itemCount: r.tracks.length,
-          itemBuilder: (context, i) => _songRow(
-            state,
-            r.tracks[i],
-            key: ValueKey('${r.tracks[i].id}#$i'),
-            onTap: () => widget.taps.onSong(r.tracks, i),
-          ),
+          itemCount: r.tracks.length + 1,
+          itemBuilder: (context, i) => i == r.tracks.length
+              ? _end(context, state)
+              : _songRow(
+                  state,
+                  r.tracks[i],
+                  key: ValueKey('${r.tracks[i].id}#$i'),
+                  onTap: () => widget.taps.onSong(r.tracks, i),
+                ),
         );
       case LibrarySearchFilter.playlists:
         return ListView(
           controller: controller,
           padding: EdgeInsets.only(bottom: bottom),
-          children: [for (final p in r.playlists) _playlistRow(context, p)],
+          children: [for (final p in r.playlists) _playlistRow(context, p), _end(context, state)],
         );
       case LibrarySearchFilter.memories:
         return SearchMemoriesList(
           page: page,
-          query: state.searched,
+          query: query,
           actions: widget.taps.actions(r),
           controller: controller,
           bottom: bottom,
@@ -819,7 +955,7 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
       case LibrarySearchFilter.all:
         return SearchAllTiles(
           page: page,
-          query: state.searched,
+          query: query,
           actions: widget.taps.actions(r),
           controller: controller,
           columns: columns,
@@ -834,12 +970,12 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
   LibrarySearchPage _page = LibrarySearchPage.empty;
 
   /// The All page and the Memories list, rebuilt only when what they read changes.
-  LibrarySearchPage _pageFor(LibrarySearchState state, SearchResults results, int columns) {
+  LibrarySearchPage _pageFor(LibrarySearchState state, LibrarySearchRows rows, SearchResults results, int columns) {
     final key = (
       results,
-      state.memories,
+      rows.memories,
       state.ledger,
-      state.searched,
+      rows.query,
       columns,
       state.pinnedBest,
       state.pinnedRelevantKeys,
@@ -857,9 +993,9 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
     }
     _pageKey = key;
     return _page = buildLibrarySearchPage(
-      state.searched,
+      rows.query,
       results,
-      state.memories,
+      rows.memories,
       state.ledger,
       columns: columns,
       pinnedBest: state.pinnedBest,
@@ -917,7 +1053,13 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
   );
 
   /// A result grid: the usual cells, however few the results.
-  Widget _grid(BuildContext context, List<LibraryItem> items, LibraryGridScrollController controller, double bottom) {
+  Widget _grid(
+    BuildContext context,
+    LibrarySearchState state,
+    List<LibraryItem> items,
+    LibraryGridScrollController controller,
+    double bottom,
+  ) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -935,9 +1077,10 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
         );
         // Covers take their colour only while the grid rests (Android libraryColorGate).
         return LibraryPaletteGate(
-          child: GridView.builder(
+          child: _EndedGrid(
             controller: controller,
-            padding: EdgeInsets.fromLTRB(16, LibraryTokens.gridTopPadding, 16, bottom),
+            padding: const EdgeInsets.fromLTRB(16, LibraryTokens.gridTopPadding, 16, 0),
+            end: Padding(padding: EdgeInsets.only(bottom: bottom), child: _end(context, state)),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: columns,
               crossAxisSpacing: LibraryTokens.gridGutterH,
@@ -963,6 +1106,54 @@ class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
         onTap: open,
       ),
     };
+  }
+}
+
+/// The results' grid with [end] after its last row, across it.
+class _EndedGrid extends GridView {
+  _EndedGrid({
+    required super.controller,
+    required super.padding,
+    required super.gridDelegate,
+    required super.itemBuilder,
+    required super.itemCount,
+    required this.end,
+  }) : super.builder();
+
+  final Widget end;
+
+  @override
+  List<Widget> buildSlivers(BuildContext context) => [
+    ...super.buildSlivers(context),
+    SliverToBoxAdapter(child: end),
+  ];
+}
+
+/// The service's failure over the rows found on this device, with the way to
+/// ask it again (Android SearchFailureLine).
+class _SearchFailureLine extends StatelessWidget {
+  const _SearchFailureLine({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: SearchTokens.tilePageSide, end: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              message,
+              style: theme.textTheme.bodyMedium!.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+          TextButton(onPressed: onRetry, child: Text(LibraryStrings.of(context).searchRetry)),
+        ],
+      ),
+    );
   }
 }
 

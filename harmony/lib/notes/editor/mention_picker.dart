@@ -10,6 +10,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +21,7 @@ import '../../data/model/model.dart';
 import '../../data/notes/note_markup.dart';
 import '../../data/search/search_filter.dart';
 import '../../data/source/music_source.dart';
+import '../../desktop/desktop_layout.dart' show DesktopShellScope;
 import '../../library/library_cells.dart';
 import '../../library/library_grid_anchor.dart';
 import '../../library/library_search.dart';
@@ -229,6 +231,19 @@ NoteMention? mentionPickOf(
   );
 }
 
+/// The page left showing above the picker in the desktop shell, and M3's sheet width.
+const double _desktopTopGap = 48;
+const double _desktopMaxWidth = 640;
+
+/// In the desktop shell the sheet stops short of its pane's top: filling the rounded pane, its own rounder corners let
+/// the scrim through as four dark slivers. Null (M3's own) elsewhere.
+BoxConstraints? _desktopConstraints(BuildContext context) {
+  if (!DesktopShellScope.read(context)) return null;
+  final pane = Navigator.of(context).context.findRenderObject();
+  if (pane is! RenderBox || !pane.hasSize) return null;
+  return BoxConstraints(maxWidth: _desktopMaxWidth, maxHeight: math.max(0, pane.size.height - _desktopTopGap));
+}
+
 /// The @ picker as a full-height sheet over the editor; the pick (null: dismissed).
 Future<NoteMention?> showMentionPicker(
   BuildContext context, {
@@ -236,6 +251,7 @@ Future<NoteMention?> showMentionPicker(
   required MentionPickerSource source,
 }) => showModalBottomSheet<NoteMention>(
   context: context,
+  constraints: _desktopConstraints(context),
   useSafeArea: true,
   isScrollControlled: true,
   showDragHandle: true,
@@ -447,7 +463,8 @@ class _MentionPickerState extends State<MentionPicker> {
     final colors = Theme.of(context).colorScheme;
     final shown = _shown;
     final account = _account;
-    final blank = shown.query.isEmpty && _field.text.trim().isEmpty;
+    // What is listed, not what is typed: the songs played lately stay until the first words have their answer.
+    final blank = shown.query.isEmpty;
     final results = shown.results;
     // Played lately has no best match to lead with: All lists its songs.
     final filter = blank && _filter == LibrarySearchFilter.all ? LibrarySearchFilter.songs : _filter;

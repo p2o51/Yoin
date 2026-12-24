@@ -54,6 +54,8 @@ struct ImageSong: Codable, Hashable, Sendable, Identifiable {
     enum State: String, Codable, Sendable {
         case found, review
         case notFound = "not_found"
+        /// Picked out but not looked for yet: no account could be asked (Android ImageSong.UNLOOKED).
+        case unlooked
 
         init(from decoder: any Decoder) throws {
             let raw = try decoder.singleValueContainer().decode(String.self)
@@ -138,6 +140,9 @@ struct InboxImage: Codable, Hashable, Sendable {
         /// Read, its names not looked for yet.
         case pending
         case checked
+        /// No account answered (offline, signed out, none at all): the names wait and are looked for again
+        /// (Android InboxImageRow.SONGS_UNREACHED).
+        case unreached
 
         init(from decoder: any Decoder) throws {
             let raw = try decoder.singleValueContainer().decode(String.self)
@@ -165,6 +170,8 @@ struct InboxImage: Codable, Hashable, Sendable {
     var readAt: Int64?
     var songsState: SongsState = .pending
     var songs: [ImageSong] = []
+    /// The names picked out of the text, kept so looking again never asks the model again; nil: not picked out yet.
+    var names: [InboxImageCandidate]?
     var checkedAt: Int64?
     var namesBy: InboxNamesBy?
     /// True once this picture's text was sent to a configured Cloud AI service (even if the call failed and fell back
@@ -213,6 +220,7 @@ struct InboxImage: Codable, Hashable, Sendable {
         readAt = try c.decodeIfPresent(Int64.self, forKey: .readAt)
         songsState = (try? c.decodeIfPresent(SongsState.self, forKey: .songsState)) ?? .pending
         songs = (try? c.decodeIfPresent([ImageSong].self, forKey: .songs)) ?? []
+        names = try? c.decodeIfPresent([InboxImageCandidate].self, forKey: .names)
         checkedAt = try c.decodeIfPresent(Int64.self, forKey: .checkedAt)
         namesBy = try? c.decodeIfPresent(InboxNamesBy.self, forKey: .namesBy)
         textSentToCloud = (try? c.decodeIfPresent(Bool.self, forKey: .textSentToCloud)) ?? false
@@ -224,6 +232,8 @@ struct InboxImage: Codable, Hashable, Sendable {
     /// The songs not torn off.
     var shownSongs: [ImageSong] { songs.filter { !$0.dismissed } }
     var foundSongs: [ImageSong] { shownSongs.filter { $0.state == .found && $0.mediaId != nil } }
+    /// The lines under songs found, faintly underlined on the picture (Android InboxImageUiState.matchedLines).
+    var matchedLines: Set<Int> { Set(foundSongs.flatMap(\.lines)) }
     var reviewSongs: [ImageSong] { shownSongs.filter { $0.state == .review && $0.mediaId != nil } }
 
     /// Where reading it got, as its piece and page say it.
@@ -232,7 +242,12 @@ struct InboxImage: Codable, Hashable, Sendable {
         case .pending: .working
         case .none: .noText
         case .failed, .cleared: .notRead
-        case .read: songsState == .pending ? .working : .done
+        case .read:
+            switch songsState {
+            case .pending: .working
+            case .checked: .done
+            case .unreached: .unreached
+            }
         }
     }
 
@@ -248,5 +263,7 @@ enum InboxImageReading: Sendable, Equatable {
     case working
     case noText
     case notRead
+    /// The names picked out, not looked for yet.
+    case unreached
     case done
 }

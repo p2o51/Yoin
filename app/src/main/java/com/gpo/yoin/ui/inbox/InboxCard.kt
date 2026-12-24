@@ -52,7 +52,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -83,7 +82,6 @@ import androidx.graphics.shapes.CornerRounding
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.rectangle
-import androidx.graphics.shapes.toPath
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOriginal
@@ -95,6 +93,7 @@ import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.ui.component.pressSqueeze
+import com.gpo.yoin.ui.component.toComposePath
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.tips.demoTarget
 import kotlin.math.max
@@ -252,7 +251,7 @@ private class CardGround(piece: RoundedPolygon, corner: Float, size: Size) {
     private val matrix = Matrix()
 
     fun path(progress: Float, at: Rect): Path {
-        val path = morph.toPath(progress.coerceIn(0f, 1f)).asComposePath()
+        val path = morph.toComposePath(progress.coerceIn(0f, 1f))
         matrix.reset()
         matrix.translate(at.left, at.top)
         matrix.scale(at.width, at.height, 1f)

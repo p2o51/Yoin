@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
@@ -86,6 +87,8 @@ import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.WidgetBackdropArtwork
 import com.gpo.yoin.ui.home.WidgetShapeKind
+import com.gpo.yoin.ui.tips.LocalDemoTargets
+import com.gpo.yoin.ui.tips.demoTarget
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.launch
@@ -156,6 +159,8 @@ internal fun LibraryCollection(
 ) {
     val tab = state.selectedTab
     val entityLongClick = LocalLibraryEntityLongClick.current
+    // The tip page's phone (null in the app).
+    val demo = LocalDemoTargets.current
     val scope = rememberCoroutineScope()
     val haptics = rememberYoinHaptics()
     val reducedMotion = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
@@ -181,6 +186,7 @@ internal fun LibraryCollection(
             gridState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
         },
     )
+    val movedPins = rememberMovedPins(state.pins)
     LoadMoreSongsEffect(
         gridState = gridState,
         more = if (tab == LibraryTab.Songs) state.songsMore else LibrarySongsMore.None,
@@ -259,7 +265,7 @@ internal fun LibraryCollection(
                     span = { cell -> if (cell is LibraryCell.Wide) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
                     contentType = { it.contentType },
                 ) { cell ->
-                    val itemModifier = Modifier.animateItem(
+                    val itemModifier = Modifier.zIndex(if (cell.key in movedPins) 1f else 0f).animateItem(
                         // A cell coming in (the first page, the next page as the grid scrolls on, a
                         // filter) is simply there: fading in, its cover and colours came up see-through
                         // (YOI-74). Moving and leaving keep their springs.
@@ -267,6 +273,11 @@ internal fun LibraryCollection(
                         placementSpec = if (reducedMotion) null else placement,
                         fadeOutSpec = effects,
                     )
+                    // On the tip page's phone a cell has a name for the demo touch, and dips under it.
+                    val demoCell = if (demo == null) Modifier else Modifier.demoTarget("libraryCell-${cell.key}")
+                    val cellSource = remember(demo, cell.key) {
+                        demo?.pressSource("libraryCell-${cell.key}") ?: MutableInteractionSource()
+                    }
                     when (cell) {
                         LibraryCell.Head -> LibraryCollectionHead(
                             sort = state.sorts[tab],
@@ -332,7 +343,8 @@ internal fun LibraryCollection(
                                     )
                                 }
                             },
-                            modifier = itemModifier,
+                            modifier = itemModifier.then(demoCell),
+                            interactionSource = cellSource,
                         )
                         is LibraryCell.AlbumCell -> AlbumCell(
                             album = cell.album,
@@ -359,7 +371,8 @@ internal fun LibraryCollection(
                                     )
                                 }
                             },
-                            modifier = itemModifier,
+                            modifier = itemModifier.then(demoCell),
+                            interactionSource = cellSource,
                         )
                         is LibraryCell.PlaylistCell -> PlaylistCell(
                             playlist = cell.playlist,
@@ -382,7 +395,8 @@ internal fun LibraryCollection(
                                     )
                                 }
                             },
-                            modifier = itemModifier,
+                            modifier = itemModifier.then(demoCell),
+                            interactionSource = cellSource,
                         )
                         is LibraryCell.BlendCell -> BlendCell(
                             blend = cell.blend,
@@ -644,8 +658,8 @@ private fun ArtistCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     val albumCount = artist.albumCount
     LibraryMorphCell(
         progress = progress,
@@ -719,8 +733,8 @@ private fun AlbumCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     val kindTag = coverKindTag(album.releaseType)
     val hasEndMarks = album.version != null || album.isExplicit || (kindTag != null && !inAll)
     LibraryMorphCell(
@@ -796,8 +810,8 @@ private fun PlaylistCell(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     val fallback = stringResource(R.string.library_playlist_fallback)
     val owner = playlist.owner?.takeIf { it.isNotBlank() }
     LibraryMorphCell(

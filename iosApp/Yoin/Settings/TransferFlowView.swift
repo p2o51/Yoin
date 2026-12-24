@@ -283,6 +283,15 @@ final class TransferFlowModel {
         firstStep = .source
     }
 
+    /// Whether leaving the page now would lose something or skip a step: back is the flow's, not the page's.
+    var holdsBack: Bool {
+        switch step {
+        case .loading, .failed: false
+        case .matching, .copying, .done: true
+        default: step != firstStep
+        }
+    }
+
     /// Back inside the flow; false = close the flow.
     func back() -> Bool {
         switch step {
@@ -441,6 +450,15 @@ final class TransferFlowModel {
         return SyncCopy.s("settings_xfer_finished", name)
     }
 
+    /// What "remove the original card" says under it: the songs the account downloaded go with its card.
+    func removeCardSummary(profiles: ProfileManager) -> String {
+        var deletes = source?.account.localProfileId.map(profiles.removalDeletesDownloads) ?? false
+        #if DEBUG
+        deletes = deletes || demoDownloads
+        #endif
+        return SyncCopy.s(deletes ? "settings_xfer_remove_card_downloads_summary" : "settings_xfer_remove_card_summary")
+    }
+
     private func say(_ text: String) {
         notice = text
         Task {
@@ -450,6 +468,9 @@ final class TransferFlowModel {
     }
 
     #if DEBUG
+    /// Screenshots: the source has downloaded songs.
+    var demoDownloads = false
+
     /// Screenshots: a flow set by hand.
     func show(step: Step, accounts: [Account], source: String?, target: String?, draft: YoinTransferPlan? = nil,
               tracks: [TransferTrackMatch] = [], albums: [TransferAlbumMatch] = [], result: TransferResult? = nil,
@@ -484,6 +505,8 @@ struct TransferFlowView: View {
     @State private var pickBackupFile = false
     @State private var filter = 0
     @State private var expanded: Int32?
+    /// This page's claim on the edge swipe (AlbumPopGate): past the first step it goes back a step.
+    @State private var gateID = UUID()
 
     private var s: CoverScheme { BackupTexts.scheme(app, colorScheme) }
     private var kit: SyncFlowKit { SyncFlowKit(app: s, dark: colorScheme == .dark) }
@@ -516,6 +539,15 @@ struct TransferFlowView: View {
         .animation(Yoin.spatial, value: model.step)
         .animation(Yoin.effects, value: model.notice)
         .task { model.load() }
+        // Past the first step the swipe does what the back button does (a step back; at the end, finish), not a pop
+        // that drops the matching or the finishing touches.
+        .onAppear {
+            AlbumPopGate.claim(model.holdsBack, by: gateID) { state, dx, vx in
+                if state == .ended, Self.swipedBack(dx, vx) { back() }
+            }
+        }
+        .onDisappear { AlbumPopGate.release(by: gateID) }
+        .onChange(of: model.holdsBack) { _, holds in AlbumPopGate.set(holds, by: gateID) }
         .navigationDestination(isPresented: $addAccount) { ServiceSetupView(request: ServiceSetupRequest()) }
         .fileImporter(isPresented: $pickBackupFile, allowedContentTypes: [.zip, .data]) { result in
             if case .success(let url) = result { model.loadBackupFile(url) }
@@ -537,6 +569,9 @@ struct TransferFlowView: View {
             Text(SyncCopy.s("settings_xfer_clean_body", sourceName, SyncCopy.s("settings_sync_remove_all_data"), targetName))
         }
     }
+
+    /// A swipe from the edge far or fast enough to mean back.
+    static func swipedBack(_ dx: CGFloat, _ vx: CGFloat) -> Bool { dx > 80 || (dx > 20 && vx > 500) }
 
     private func back() {
         if model.step == .done {
@@ -1101,7 +1136,7 @@ struct TransferFlowView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if local || cleanable {
                         kit.group(nil, rows: (local ? [AnyView(kit.item("person", SyncCopy.s("settings_xfer_remove_card"),
-                                                                        summary: SyncCopy.s("settings_xfer_remove_card_summary")) {
+                                                                        summary: model.removeCardSummary(profiles: AppModel.shared.profiles)) {
                             Toggle("", isOn: Binding(get: { model.removeCard }, set: { model.removeCard = $0 }))
                                 .labelsHidden().tint(s.primary)
                         })] : []) + (cleanable ? [AnyView(Button { confirmClean = true } label: {

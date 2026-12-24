@@ -56,6 +56,8 @@ final class InboxSheetModel {
     enum Mode: Equatable { case pick, link, barcode, identify, textList }
     enum Barcode: Equatable {
         case idle, scanning, looking(String), found(String, InboxHit), none(String)
+        /// MusicBrainz couldn't be reached (offline, timed out, a server error): the same code can be tried again.
+        case failed(String)
     }
 
     var mode: Mode = .pick
@@ -171,10 +173,21 @@ final class InboxSheetModel {
         barcode = .looking(code)
         barcodeTask = Task { [weak self] in
             guard let self else { return }
-            let release = (try? await lookup(code)) ?? nil
+            let next: Barcode
+            do {
+                next = try await lookup(code).map { .found(code, Self.barcodeHit(code, $0)) } ?? .none(code)
+            } catch {
+                next = .failed(code)
+            }
             guard !Task.isCancelled else { return }
-            barcode = release.map { .found(code, Self.barcodeHit(code, $0)) } ?? .none(code)
+            barcode = next
         }
+    }
+
+    /// Try again after MusicBrainz couldn't be reached: the same code looked up again.
+    func retryBarcode() {
+        guard case .failed(let code) = barcode else { return }
+        onBarcode(code)
     }
 
     static func barcodeHit(_ code: String, _ r: BarcodeRelease) -> InboxHit {
@@ -344,6 +357,9 @@ struct InboxAddSheet: View {
             if initialMode == .identify { return openIdentify() }
             sheet.mode = initialMode
             if initialMode == .barcode { sheet.barcode = .scanning }
+            #if DEBUG
+            if InboxDemo.sheet == "barcodefailed" { sheet.barcode = .failed("0724385522925") }
+            #endif
             if let demoPaste { sheet.paste(demoPaste.text, fromField: demoPaste.fromField) }
             if pasteOnOpen { pendingPaste = true }
         }
@@ -723,6 +739,25 @@ struct InboxAddSheet: View {
                 .foregroundStyle(scheme.onSurfaceVariant)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 32)
+            scanAgain
+        case .failed:
+            Text(InboxCopy.barcodeFailed)
+                .yoinRole(Tokens.type.bodyLarge)
+                .foregroundStyle(scheme.onSurfaceVariant)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 32)
+            Button { sheet.retryBarcode() } label: {
+                Text("Try again")
+                    .yoinRole(Tokens.type.labelLarge)
+                    .foregroundStyle(scheme.onSecondaryContainer)
+                    .padding(.horizontal, 24)
+                    .frame(minHeight: 48)
+                    .background(scheme.secondaryContainer, in: .capsule)
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(PressScale())
+            .frame(maxWidth: .infinity)
+            .padding(.top, 16)
             scanAgain
         }
     }

@@ -23,6 +23,7 @@ final class WindowCaption {
     this.buttonsWidth = 0,
     this.buttonsTop = 0,
     this.buttonsHeight = 0,
+    this.pending = false,
   });
 
   static const none = WindowCaption();
@@ -41,6 +42,9 @@ final class WindowCaption {
   final double buttonsTop;
   final double buttonsHeight;
 
+  /// The title bar is still to be hidden (a PC window only just shown): the window has not its form yet.
+  final bool pending;
+
   /// The buttons' centre line from the window's top (vp): the line the desktop shell's title row
   /// centres on. The strip's middle when the host doesn't report the buttons.
   double get buttonsCentre => buttonsHeight > 0 ? buttonsTop + buttonsHeight / 2 : height / 2;
@@ -55,6 +59,7 @@ final class WindowCaption {
       buttonsWidth: d(raw['buttonsWidth']),
       buttonsTop: d(raw['buttonsTop']),
       buttonsHeight: d(raw['buttonsHeight']),
+      pending: raw['pending'] == true,
     );
   }
 
@@ -66,10 +71,33 @@ final class WindowCaption {
       other.buttonsRight == buttonsRight &&
       other.buttonsWidth == buttonsWidth &&
       other.buttonsTop == buttonsTop &&
-      other.buttonsHeight == buttonsHeight;
+      other.buttonsHeight == buttonsHeight &&
+      other.pending == pending;
 
   @override
-  int get hashCode => Object.hash(active, height, buttonsRight, buttonsWidth, buttonsTop, buttonsHeight);
+  int get hashCode => Object.hash(active, height, buttonsRight, buttonsWidth, buttonsTop, buttonsHeight, pending);
+}
+
+/// The colour of the system's three buttons over a page that isn't the theme's: light over a dark one, dark over a
+/// light one; null gives them back to the system.
+abstract final class WindowButtons {
+  static bool? _dark;
+
+  static void over({required bool? dark}) {
+    if (dark == _dark) return;
+    _dark = dark;
+    unawaited(_tell(dark));
+  }
+
+  static Future<void> _tell(bool? dark) async {
+    try {
+      await _windowChannel.invokeMethod<void>('setButtonsOver', {'dark': dark});
+    } on MissingPluginException {
+      // No such window here.
+    } on PlatformException {
+      // (they stay as they are)
+    }
+  }
 }
 
 /// The window host behind the caption: reads it, hears it change, and moves /
@@ -155,12 +183,20 @@ final class SystemTitleBarHost implements WindowCaptionHost {
 }
 
 /// Wraps the app: pads the top by the caption and lays the drag handle over it.
-/// On phones (no caption) it passes [child] through untouched.
+/// On phones (no caption) it adds neither.
 class YoinWindowCaption extends StatefulWidget {
-  const YoinWindowCaption({super.key, this.host = const ChannelWindowCaptionHost(), required this.child});
+  const YoinWindowCaption({
+    super.key,
+    this.host = const ChannelWindowCaptionHost(),
+    this.initial = WindowCaption.none,
+    required this.child,
+  });
 
   /// The platform's window host (main.dart picks it with the platform bundle).
   final WindowCaptionHost host;
+
+  /// The caption as main.dart read it before the first frame, so that frame is laid out for the right window.
+  final WindowCaption initial;
 
   final Widget child;
 
@@ -169,7 +205,7 @@ class YoinWindowCaption extends StatefulWidget {
 }
 
 class _YoinWindowCaptionState extends State<YoinWindowCaption> {
-  WindowCaption _caption = WindowCaption.none;
+  late WindowCaption _caption = widget.initial;
 
   /// The app draws its own title row into the caption (the desktop shell): no drag strip over it.
   final ValueNotifier<bool> _appOwnsStrip = ValueNotifier(false);
@@ -203,32 +239,39 @@ class _YoinWindowCaptionState extends State<YoinWindowCaption> {
       appOwnsStrip: _appOwnsStrip,
       child: widget.child,
     );
-    if (!caption.active || caption.height <= 0) return scoped;
+    final shown = caption.active && caption.height > 0;
     final media = MediaQuery.of(context);
     double top(double v) => v > caption.height ? v : caption.height;
+    // One tree whether there is a caption or not: it is read after the first frame, and it goes and comes with full
+    // screen. A tree that changed shape there rebuilt the whole app below (Now Playing closed, the bar and the
+    // Library panel started over).
     return Stack(
       textDirection: TextDirection.ltr,
+      fit: StackFit.passthrough,
       children: [
         MediaQuery(
-          data: media.copyWith(
-            padding: media.padding.copyWith(top: top(media.padding.top)),
-            viewPadding: media.viewPadding.copyWith(top: top(media.viewPadding.top)),
-          ),
+          data: shown
+              ? media.copyWith(
+                  padding: media.padding.copyWith(top: top(media.padding.top)),
+                  viewPadding: media.viewPadding.copyWith(top: top(media.viewPadding.top)),
+                )
+              : media,
           child: scoped,
         ),
         // The drag handle: the strip left of the system buttons (unless the app's own title row is there).
-        ValueListenableBuilder<bool>(
-          valueListenable: _appOwnsStrip,
-          builder: (context, owned, _) => owned
-              ? const SizedBox.shrink()
-              : Positioned(
-                  left: 0,
-                  top: 0,
-                  right: caption.buttonsRight + caption.buttonsWidth + 8,
-                  height: caption.height,
-                  child: WindowCaptionDragArea(host: widget.host),
-                ),
-        ),
+        if (shown)
+          ValueListenableBuilder<bool>(
+            valueListenable: _appOwnsStrip,
+            builder: (context, owned, _) => owned
+                ? const SizedBox.shrink()
+                : Positioned(
+                    left: 0,
+                    top: 0,
+                    right: caption.buttonsRight + caption.buttonsWidth + 8,
+                    height: caption.height,
+                    child: WindowCaptionDragArea(host: widget.host),
+                  ),
+          ),
       ],
     );
   }

@@ -1,6 +1,5 @@
 package com.gpo.yoin.ui.component
 
-import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -27,7 +26,6 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -36,7 +34,6 @@ import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import com.gpo.yoin.ui.detail.DetailHostMode
 import com.gpo.yoin.ui.detail.LocalDetailHostMode
-import com.gpo.yoin.ui.detail.findActivityOrNull
 import com.gpo.yoin.util.runSuspendCatching
 import kotlin.math.hypot
 import kotlin.math.max
@@ -191,31 +188,25 @@ object PagePieces {
         }
     }
 
-    /** Called where a detail window is started: [intent]'s page takes the piece on offer. */
-    internal fun stamp(intent: Intent) {
-        val piece = offered ?: return
+    /** A page takes the piece on offer: its key, null for none. */
+    internal fun take(): String? {
+        val piece = offered ?: return null
         open[piece.key] = piece
-        intent.putExtra(EXTRA_PIECE, piece.key)
+        return piece.key
     }
-
-    /** The piece the page of [intent] grew out of; null for none (or a page made again after the app was gone). */
-    internal fun of(intent: Intent?): PagePiece? = intent?.getStringExtra(EXTRA_PIECE)?.let(open::get)
 
     /** The page has gone back into [piece], or away. */
     internal fun done(piece: PagePiece) {
         piece.lifted = false
         if (open[piece.key] === piece) open.remove(piece.key)
     }
-
-    private const val EXTRA_PIECE = "pagePiece"
 }
 
 /** Where a page shows the picture of the piece it grew out of: that lands here, and leaves from here. */
 @Composable
 fun Modifier.pagePieceFace(): Modifier {
     if (LocalDetailHostMode.current != DetailHostMode.Window) return this
-    val context = LocalContext.current
-    val piece = remember { PagePieces.of(context.findActivityOrNull()?.intent) } ?: return this
+    val piece = rememberWindowPiece() ?: return this
     return onPlaced { piece.face = it }
 }
 

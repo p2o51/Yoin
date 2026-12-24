@@ -58,16 +58,28 @@ enum ShareExport {
     }
 
     /// Saves the PNG to the photo library (add-only access, which can't make a "Yoin" album: the library itself).
-    static func save(_ image: ShareImage, title: String) async -> Bool {
+    enum SaveResult: Equatable { case saved, failed, denied }
+
+    /// What an answer to the photo-access question leaves: nil to go on and save.
+    static func refused(_ status: PHAuthorizationStatus) -> SaveResult? {
+        switch status {
+        case .authorized, .limited: nil
+        case .denied, .restricted: .denied
+        default: .failed
+        }
+    }
+
+    static func save(_ image: ShareImage, title: String) async -> SaveResult {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard status == .authorized || status == .limited, let data = png(image) else { return false }
+        if let refused = refused(status) { return refused }
+        guard let data = png(image) else { return .failed }
         let name = YoinShareCards.shared.fileName(songTitle: title, nowMs: Int64(Date.now.timeIntervalSince1970 * 1000))
         return await withCheckedContinuation { done in
             PHPhotoLibrary.shared().performChanges({
                 let options = PHAssetResourceCreationOptions()
                 options.originalFilename = name
                 PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: options)
-            }, completionHandler: { ok, _ in done.resume(returning: ok) })
+            }, completionHandler: { ok, _ in done.resume(returning: ok ? .saved : .failed) })
         }
     }
 

@@ -58,6 +58,17 @@ class ArchitectureGuardrailTest {
         "LyricsTranslationCache",
     )
 
+    private val multiplatformAndroidx =
+        listOf("lifecycle", "navigation3", "navigationevent", "savedstate", "annotation", "collection", "graphics.shapes")
+
+    private val androidOnlyCompose = Regex(
+        """\.(LocalContext|LocalView|LocalConfiguration|LocalResources|ComposeView|AbstractComposeView|""" +
+            """nativeCanvas|as(Android|Compose)\w+|asImageBitmap|toAndroid\w+|dynamic(Light|Dark)ColorScheme)$|""" +
+            """\.ui\.viewinterop\.""",
+    )
+
+    private val androidQualifiedName = Regex("""(?<![\w."])android\.[a-z]+\.""")
+
     @Test
     fun should_keepCommonMainPureMultiplatform_when_scanningSharedModule() {
         val root = resolveProjectRoot()
@@ -77,6 +88,64 @@ class ArchitectureGuardrailTest {
             "Platform imports leaked into shared/src/commonMain:\n${violations.joinToString("\n")}",
             violations.isEmpty(),
         )
+    }
+
+    /**
+     * Getting the UI ready to share with the desktop app (KMP): a UI file that touches Android directly can't move
+     * into a shared module. The files that already do are listed in [ANDROID_UI_BASELINE]; the list may only shrink.
+     *
+     * New UI code keeps Android out, or puts the Android part in its own `*Android.kt` file (activities are Android by
+     * nature and exempt). `R` / `stringResource`, Coil and `java.*` are still allowed: they have no shared
+     * replacement in the project yet.
+     */
+    @Test
+    fun should_keepNewUiFilesFreeOfAndroid_when_scanningUi() {
+        val root = resolveProjectRoot()
+        val uiDir = root.resolve("app/src/main/java/com/gpo/yoin/ui")
+        val baseline = root.resolve(ANDROID_UI_BASELINE).readLines().filter { it.isNotBlank() && !it.startsWith("#") }
+        val offenders = walkKotlinFiles(uiDir)
+            .filterNot { it.name.endsWith("Activity.kt") || it.name.endsWith("Android.kt") }
+            .mapNotNull { file ->
+                file.readLines().firstOrNull(::touchesAndroid)?.let { line ->
+                    uiDir.relativize(file).invariantSeparatorsPathString to line.trim()
+                }
+            }
+            .toMap()
+
+        val added = (offenders.keys - baseline.toSet()).sorted()
+        assertTrue(
+            "These UI files use Android directly. Move that part into a `*Android.kt` file " +
+                "(or, for a file that was only renamed or split, update $ANDROID_UI_BASELINE):\n" +
+                added.joinToString("\n") { "$it: ${offenders[it]}" },
+            added.isEmpty(),
+        )
+        assertEquals(
+            "These files no longer use Android directly (or are gone): remove them from $ANDROID_UI_BASELINE",
+            emptyList<String>(),
+            baseline.filterNot(offenders::containsKey),
+        )
+    }
+
+    @Test
+    fun should_tellAndroidFromSharedCode_when_readingALine() {
+        listOf(
+            "import android.content.Context",
+            "import androidx.activity.compose.BackHandler",
+            "import androidx.core.net.toUri",
+            "import androidx.compose.ui.platform.LocalContext",
+            "import androidx.compose.ui.viewinterop.AndroidView",
+            "import androidx.compose.ui.graphics.asImageBitmap",
+            "    if (android.os.Build.VERSION.SDK_INT >= 33) {",
+        ).forEach { assertTrue("Should count as Android: $it", touchesAndroid(it)) }
+        listOf(
+            "import androidx.compose.material3.Text",
+            "import androidx.compose.ui.platform.LocalDensity",
+            "import androidx.compose.ui.res.stringResource",
+            "import androidx.lifecycle.ViewModel",
+            "import com.gpo.yoin.R",
+            " * Same curve as android.view.animation.PathInterpolator.",
+            "    val a = 1 // android.os.SystemClock is not used here",
+        ).forEach { assertTrue("Should not count as Android: $it", !touchesAndroid(it)) }
     }
 
     @Test
@@ -209,6 +278,19 @@ class ArchitectureGuardrailTest {
         }
     }
 
+    private fun touchesAndroid(line: String): Boolean {
+        val code = line.trim()
+        if (code.startsWith("*") || code.startsWith("/*") || code.startsWith("//")) return false
+        if (!code.startsWith("import ")) return androidQualifiedName.containsMatchIn(code.substringBefore("//"))
+        val imported = code.removePrefix("import ").substringBefore(" as ").trim()
+        return when {
+            imported.startsWith("android.") -> true
+            imported.startsWith("androidx.compose.") -> androidOnlyCompose.containsMatchIn(imported)
+            imported.startsWith("androidx.") -> multiplatformAndroidx.none { imported.startsWith("androidx.$it.") }
+            else -> false
+        }
+    }
+
     private fun walkKotlinFiles(dir: Path): Sequence<Path> =
         Files.walk(dir).asSequence().filter { Files.isRegularFile(it) && it.extension == "kt" }
 
@@ -218,4 +300,8 @@ class ArchitectureGuardrailTest {
     }
 
     private fun Path.rel(root: Path): String = root.relativize(this.normalize()).invariantSeparatorsPathString
+
+    private companion object {
+        const val ANDROID_UI_BASELINE = "app/src/test/resources/architecture/android-ui-baseline.txt"
+    }
 }

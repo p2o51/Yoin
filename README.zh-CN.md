@@ -26,7 +26,7 @@ Yoin 是 Spotoolfy 的原生重写续作，以 Material 3 Expressive 为灵感�
 
 | 模块 | 平台与状态 | 技术栈 | 职责 |
 | :--- | :--- | :--- | :--- |
-| [`:app`](app/) | **Android** `0.6.5` · [Google Play 封闭测试](https://yoin.gojyuplus.com/zh/) | Kotlin 2.4.21、Jetpack Compose、Material 3 Expressive、Nav 3、Media3、Room (v46)、Glance | 适配手机、折叠屏、平板与桌面 / ChromeOS（`minSdk 26`，`compileSdk 37`） |
+| [`:app`](app/) | **Android** `0.6.5` · [Google Play 封闭测试](https://yoin.gojyuplus.com/zh/) | Kotlin 2.5.0、Jetpack Compose、Material 3 Expressive、Nav 3、Media3、Room (v46)、Glance | 适配手机、折叠屏、平板与桌面 / ChromeOS（`minSdk 26`，`compileSdk 37`） |
 | [`:shared`](shared/) | **跨平台 KMP 共享核心** | Kotlin Multiplatform（`YoinShared.xcframework`、`jvm()`）、Ktor、`kotlinx.serialization` | 单一事实源：MCU `SPEC_2025` 动态色彩、[`YoinTokens`](shared/src/commonMain/kotlin/com/gpo/yoin/shared/)、布局与手势算法、笔记解析/编辑、备份迁移、音乐链接与制作人员解析 |
 | [`iosApp/`](iosApp/) | **iOS、iPadOS 与 macOS** `0.6.5` · TestFlight | Swift 6.0（严格并发）、SwiftUI、iOS 26 Liquid Glass、MusicKit、CloudKit、WidgetKit、ActivityKit | iPhone 与 iPad 原生应用（Apple 芯片 Mac 以「专为 iPad 设计」运行），静态链接 `YoinShared.xcframework` |
 | [`desktopApp/`](desktopApp/) | **macOS 与 Windows 桌面版** · 开发中（`0.8.0`） | Compose Multiplatform 桌面版 + Material 3（JDK 21 / JBR）、通过 `jvm()` 使用 `:shared`、macOS 走 Swift 播放库（`mac/YoinMacPlayer`）、Windows 走 `libVLC` JNA + SMTC | 原生桌面客户端，支持 Navidrome / Subsonic、Apple Music（macOS）与 Spotify Connect，Google Drive 云同步与 Android 互通（[`docs/windows.md`](docs/windows.md)） |
@@ -129,7 +129,7 @@ flowchart TD
 - **网络与序列化**：Ktor `3.4.3`（Android 走 `OkHttp`，iOS 走 `Darwin` / `NSURLSession`）、`kotlinx.serialization` `1.12.0`、`kotlinx.coroutines` `1.10.2`
 
 ### Android（`app/`，版本号见 [`gradle/libs.versions.toml`](gradle/libs.versions.toml)）
-- **基础环境**：Kotlin `2.4.21`、AGP `9.2.1`、`minSdk 26`、`targetSdk 36`、`compileSdk 37`
+- **基础环境**：Kotlin `2.5.0`、AGP `9.2.1`、`minSdk 26`、`targetSdk 36`、`compileSdk 37`
 - **界面与动效**：Jetpack Compose（BOM `2026.11.01`）、Material 3 `1.5.0`（Expressive APIs）、Material 3 Adaptive `1.3.0`、`androidx.window` `1.5.1`、Navigation 3 `1.1.2`、Glance `1.2.0`
 - **播放与端侧 ML**：Media3 `1.11.1`（`MediaSession` + Cast）、Spotify App Remote、Apple MusicKit、LiteRT `2.4.0`（Tensor TPU / GPU / CPU）、ML Kit GenAI Prompt `1.0.0-beta5`（Gemini Nano）
 - **存储、网络与测试**：Room `2.8.5`（schema v46）、AndroidKeyStore AES-GCM 与 `noBackupFilesDir`（账号凭证、NeoDB 与在线 AI 密钥）、Google Drive `appDataFolder`、Retrofit `3.0.0`、OkHttp `5.5.1`、Coil `3.4.0`、JUnit 4、Robolectric `4.17`、Turbine `1.2.1`、MockK `1.14.11`

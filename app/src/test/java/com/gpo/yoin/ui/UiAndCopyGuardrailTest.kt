@@ -33,7 +33,7 @@ class UiAndCopyGuardrailTest {
 
     private val allowedPredictiveBackInfraFiles = setOf(
         "app/src/main/java/com/gpo/yoin/ui/detail/DetailPredictiveBackCollapse.kt",
-        "app/src/main/java/com/gpo/yoin/ui/navigation/back/AddPanelBackHandler.kt",
+        "app/src/main/java/com/gpo/yoin/ui/navigation/back/AddPanelBackHandlerAndroid.kt",
         "app/src/main/java/com/gpo/yoin/ui/navigation/back/LandingBackHandler.kt",
         "app/src/main/java/com/gpo/yoin/ui/navigation/back/MemoriesBackHandler.kt",
         "app/src/main/java/com/gpo/yoin/ui/navigation/back/MemoryDeckBackHandler.kt",

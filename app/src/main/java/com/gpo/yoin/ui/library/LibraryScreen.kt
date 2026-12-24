@@ -188,6 +188,7 @@ import com.gpo.yoin.ui.experience.LayoutMode
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
+import com.gpo.yoin.ui.tips.demoTarget
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
@@ -1245,7 +1246,7 @@ private fun LibraryContentBody(
                 textFieldState = textFieldState,
                 searchBarState = searchBarState,
                 onSearch = { onSearchSubmitted(it) },
-                placeholder = { Text(state.searchScope.placeholder()) },
+                placeholder = { SearchPlaceholder(state.searchScope.placeholder()) },
                 colors = inputColors,
                 leadingIcon = {
                     if (expanded) {
@@ -1732,7 +1733,8 @@ private fun LibraryWideHeaderRow(
             colors = SearchBarDefaults.colors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             ),
-            modifier = if (showChips) Modifier.widthIn(max = searchMaxWidth) else Modifier.weight(1f),
+            modifier = (if (showChips) Modifier.widthIn(max = searchMaxWidth) else Modifier.weight(1f))
+                .demoTarget("librarySearchPill"),
         )
         if (showChips) {
             LibraryFilterChips(
@@ -2145,13 +2147,15 @@ internal fun SearchResultsContent(
         val rows = memoryRows?.takeIf { shownFilter == LibrarySearchFilter.Memories }
             ?: LibrarySearchRows(resultsQuery, results, memories)
         val query = remember(rows.query) { SearchQuery(rows.query) }
-        val page = remember(query, rows, memoryAttachments, profileId, pinnedBest, pinnedRelevantKeys) {
+        val columns = searchTileColumns()
+        val page = remember(query, rows, memoryAttachments, profileId, columns, pinnedBest, pinnedRelevantKeys) {
             buildSearchPage(
                 query = query,
                 results = rows.results,
                 memories = rows.memories,
                 attachments = memoryAttachments,
                 activeProfileId = profileId,
+                columns = columns,
                 pinnedBest = pinnedBest,
                 pinnedRelevantKeys = pinnedRelevantKeys,
             )
@@ -2228,7 +2232,7 @@ internal fun SearchResultsContent(
                     actions = actions,
                     coverArtUrlBuilder = coverArtUrlBuilder,
                     modifier = Modifier.weight(1f),
-                    columns = searchTileColumns(),
+                    columns = columns,
                     bottomReserve = SearchResultsBottomReserve,
                 )
             }

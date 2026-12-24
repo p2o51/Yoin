@@ -10,6 +10,7 @@ import androidx.compose.material3.MenuAnchorPosition
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
@@ -55,6 +56,19 @@ fun YoinDropdownMenu(
     properties: PopupProperties = PopupProperties(focusable = true),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val host = LocalYoinMenuHost.current
+    if (host != null) {
+        host.Menu(expanded, onDismissRequest, offset) {
+            DropdownMenuGroup(
+                shapes = MenuDefaults.groupShapes(),
+                modifier = modifier,
+                shadowElevation = shadowElevation,
+            ) {
+                content()
+            }
+        }
+        return
+    }
     DropdownMenuPopup(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
@@ -73,6 +87,17 @@ fun YoinDropdownMenu(
         }
     }
 }
+
+/**
+ * Shows [YoinDropdownMenu]s inside the screen they belong to, where a window of their own would leave it: the
+ * tips' demo phone, drawn scaled. Null everywhere in the app itself, whose menus are popups.
+ */
+internal interface YoinMenuHost {
+    @Composable
+    fun Menu(expanded: Boolean, onDismissRequest: () -> Unit, offset: DpOffset, menu: @Composable () -> Unit)
+}
+
+internal val LocalYoinMenuHost = staticCompositionLocalOf<YoinMenuHost?> { null }
 
 /**
  * A visually distinct section inside a [YoinDropdownMenu] — useful when a

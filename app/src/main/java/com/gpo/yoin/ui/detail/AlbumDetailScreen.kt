@@ -146,6 +146,7 @@ import kotlin.math.roundToInt
 import com.gpo.yoin.ui.component.nameWithoutKindSuffix
 import com.gpo.yoin.data.model.ReleaseType
 import com.gpo.yoin.ui.component.releaseKindLabel
+import com.gpo.yoin.ui.tips.demoTarget
 
 // Page 1 of the pager is the scrapbook (AlbumScrapbookPage). Requires a host passing `scrapbook`;
 // hosts that omit it remain single-page with the pager dots hidden. False disables it globally.
@@ -502,6 +503,16 @@ private fun AlbumDetailContent(
             pagerScope.launch { pagerState.animateScrollToPage(1, animationSpec = pageSpec) }
         }
     }
+    val desktopDemo = LocalAlbumDesktopDemo.current
+    LaunchedEffect(desktopDemo?.ask) {
+        val ask = desktopDemo?.ask ?: return@LaunchedEffect
+        if (ask.songId == null) {
+            desktopScrapbookOpen = false
+        } else {
+            scrapbookSelectedSongId = ask.songId
+            viewInScrapbook(ask.songId)
+        }
+    }
     val pageTrackMenu = remember(trackMenu, hasScrapbook) {
         if (hasScrapbook) trackMenu?.withViewInScrapbook { viewInScrapbook(it) } else trackMenu
     }
@@ -587,7 +598,8 @@ private fun AlbumDetailContent(
     var headerHeight by remember { mutableIntStateOf(0) }
     var titleRowTop by remember { mutableIntStateOf(0) }
     var titleRowHeight by remember { mutableIntStateOf(0) }
-    val statusBarTopPx = WindowInsets.topBars.getTop(density)
+    val statusStrip = LocalDetailStatusStrip.current
+    val statusBarTopPx = statusStrip?.let { with(density) { it.roundToPx() } } ?: WindowInsets.topBars.getTop(density)
     val headerTopPaddingPx = with(density) { AlbumHeaderTopPadding.roundToPx() }
 
     var pageFlight by remember { mutableStateOf<AlbumPageFlight?>(null) }
@@ -922,6 +934,8 @@ private fun AlbumDetailContent(
                                                 scrapbookFocusEdit = null
                                             },
                                             feeds = scrapFeeds,
+                                            backlinks = if (desktopDemo != null) emptyList() else null,
+                                            shareable = desktopDemo == null,
                                             modifier = scrapModifier,
                                         )
                                     },
@@ -1105,10 +1119,11 @@ private fun AlbumTopHeader(
         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val statusStrip = LocalDetailStatusStrip.current
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .topBarsPadding()
+            .then(statusStrip?.let { Modifier.padding(top = it) } ?: Modifier.topBarsPadding())
             .padding(start = 8.dp, end = 16.dp, top = AlbumHeaderTopPadding, bottom = 6.dp)
             // Inside the caller's bar clip and the row's placement: the stamp is
             // measured off the resting row and lifted by the same amount.
@@ -1122,6 +1137,7 @@ private fun AlbumTopHeader(
                 DetailBackButtonFace(
                     containerColor = Color.White.copy(alpha = 0.18f),
                     contentColor = Color.White,
+                    modifier = Modifier.demoTarget("albumBack"),
                 )
             } else {
                 DetailBackButton(onClick = onBackClick)
@@ -1747,6 +1763,7 @@ internal fun AlbumTrackList(
             listState.animateScrollToItem(index = index, scrollOffset = -160)
         }
     }
+    val desktopDemo = LocalAlbumDesktopDemo.current
     // The song whose long-press sheet is up (null = none).
     var menuSongId by remember { mutableStateOf<String?>(null) }
     if (trackMenu != null) {
@@ -1808,10 +1825,15 @@ internal fun AlbumTrackList(
                     onClick = { onSongClick(song.id) },
                     onDoubleClick = onSongDoubleClick?.let { play -> { play(song.id) } },
                     // Long-press opens the song sheet; notes live on the Scrapbook page now.
-                    onLongClick = { if (trackMenu != null) menuSongId = song.id },
+                    onLongClick = {
+                        when {
+                            desktopDemo != null -> desktopDemo.onSongMenu(song.id)
+                            trackMenu != null -> menuSongId = song.id
+                        }
+                    },
                     onToggleStar = { onToggleStar(song.id) },
                     showArtist = song.artist.isNotBlank() && song.artist != content.artistName,
-                    modifier = Modifier.seamFade(),
+                    modifier = Modifier.demoTarget("albumRow-$index").seamFade(),
                 )
             }
         }

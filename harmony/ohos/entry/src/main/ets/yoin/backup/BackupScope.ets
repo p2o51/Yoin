@@ -3,7 +3,8 @@
  * `yoin-database` + `yoin_profiles.xml` (app/src/main/res/xml/data_extraction_rules.xml). Accounts and their
  * metadata, ratings, album scores and reviews, notes, plays (Memories' candidates), the activity log, Home's
  * layout, the NeoDB instance and album map, AI copy and settings without keys, lyric picks, highlights and paid
- * translations, playlist backups.
+ * translations, playlist backups, album links, the Inbox's list (`inbox/inbox.json`; its pictures and audio copies
+ * stay behind).
  *
  * Never carried: credentials and keys (Asset Store, which never leaves the device, as Android's noBackupFilesDir),
  * this device's settings (Android keeps them in SharedPreferences outside the backup), cloud sync's own state
@@ -45,6 +46,7 @@ export const CARRIED_PREF_PREFIXES: string[] = [
   'home_layout.updatedAt.v1.',
   'memory_copy_cache.v1.',
   'track_album_links.v1.',
+  'album_links.v1.',
   'lyric_highlights.v1.',
   'yoin.lyrics.',
 ];

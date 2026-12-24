@@ -67,7 +67,6 @@ Future<void> showAlbumAboutSheet(BuildContext context, {required Album album, re
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
       builder: (_) => ChromeBarSuppression(
         child: AlbumAboutSheet(album: album, colors: colors),
       ),

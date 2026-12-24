@@ -74,6 +74,7 @@ import com.gpo.yoin.ui.detail.DetailBackButtonFace
 import com.gpo.yoin.ui.theme.ContinuousRoundedCornerShape
 import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.tips.demoTarget
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -440,6 +441,7 @@ private fun ListBar(deck: MemoryCardSet, l: DeckLayout, onBack: (() -> Unit)?) {
             onBack = onBack,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             contentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.demoTarget("ledgerBack"),
         )
         Spacer(Modifier.width(8.dp))
         Text(
@@ -1028,9 +1030,9 @@ internal fun hintScale(pull: Dp): Float {
 
 /** The bar's back arrow: a real button when it does something, else its face alone (the review renders). */
 @Composable
-private fun BackButton(onBack: (() -> Unit)?, containerColor: Color, contentColor: Color) {
+private fun BackButton(onBack: (() -> Unit)?, containerColor: Color, contentColor: Color, modifier: Modifier = Modifier) {
     if (onBack != null) {
-        DetailBackButton(onClick = onBack, containerColor = containerColor, contentColor = contentColor)
+        DetailBackButton(onClick = onBack, containerColor = containerColor, contentColor = contentColor, modifier = modifier)
     } else {
         DetailBackButtonFace(containerColor = containerColor, contentColor = contentColor)
     }

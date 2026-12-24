@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Copy by Gemini 4 Carbon, 2026-12-24 (.argon/android-tips-1223). -->
+    <string name="home_tip_search_other_account_title">Search another account</string>
+    <string name="home_tip_search_other_account">Tap the avatar in Library search to pick an account; music stops only when you open a result or leave and switch</string>
+    <string name="home_tip_library_long_press_title">Hold an album, artist, or playlist</string>
+    <string name="home_tip_library_long_press">In Library, choose Pin to top, Share, Open in Spotify or Apple Music, or Add to Inbox for albums and artists</string>
+    <string name="home_tip_cancel_seek_title">Cancel a seek</string>
+    <string name="home_tip_cancel_seek">Drag the progress bar in Now Playing, slide up to the return mark, and let go: the song stays where it was</string>
+    <string name="home_tip_focus_gestures_title">Gestures in Focus</string>
+    <string name="home_tip_focus_gestures">In Focus, double-tap the cover to like the song; on phones, pull down to close Now Playing</string>
+    <string name="home_tip_heart_to_playlist_title">Hold the heart to add to playlists</string>
+    <string name="home_tip_heart_to_playlist">In Now Playing, tick one or more playlists; your choices save when you close the sheet</string>
+    <string name="home_tip_cover_menu_title">Song options</string>
+    <string name="home_tip_cover_menu">Long-press the cover in Now Playing for Song options; Keep screen on is there too</string>
+    <string name="home_tip_ask_attach_title">Ask about the lyrics or your notes</string>
+    <string name="home_tip_ask_attach">In Now Playing\'s About tab, tap Ask Gemini (or your chosen AI), then tap @ to attach lyrics or your notes</string>
+    <string name="home_tip_memory_ledger_title">All Memories</string>
+    <string name="home_tip_memory_ledger">Tap All Memories on Home, open a monthly deck, swipe up, then pull past the last card and let go to fold it</string>
+    <string name="home_tip_labs_title">Yoin Labs</string>
+    <string name="home_tip_labs">Try Yoin Blend, Lyric Cards, and more in Settings › Yoin Labs; download Lyra Sing and Gemini Nano there too</string>
+    <string name="home_tip_cloud_export_transfer_title">Export and transfer Memories</string>
+    <string name="home_tip_cloud_export_transfer">In Settings › Sync and backups › Cloud sync, download cloud data anytime; while on, move Memories to another account</string>
+    <string name="home_tip_desktop_layout_title">Desktop layout</string>
+    <string name="home_tip_desktop_layout">Choose On in Settings › Appearance › Desktop layout for full screen too, in windows of 960 × 600 or larger</string>
+    <string name="tip_desktop_layout_step_1">Settings › Appearance › Desktop layout › On</string>
+    <string name="tip_desktop_layout_step_2">Tap a song on an album page to open Scrapbook</string>
+    <string name="tip_desktop_layout_step_3">Double-tap a song to play it</string>
+    <string name="tip_desktop_layout_step_4">Right-click or long-press a song for more</string>
+    <string name="home_tip_open_in_yoin_title">Open a shared link in Yoin</string>
+    <string name="home_tip_open_in_yoin">Share a music link from another app, choose Save to Inbox in the share sheet, then tap Open in Yoin</string>
+    <string name="home_tip_widgets_title">Home screen widgets</string>
+    <string name="home_tip_widgets">Hold an empty spot on the home screen, tap Widgets, find Yoin, and drag out Continue playing, Memories, or Inbox</string>
+    <!-- The launcher's own words, on the demo's home screen. -->
+    <string name="tip_widgets_menu_row">Widgets</string>
+    <string name="tip_widgets_count">3 widgets</string>
+    <string name="home_tip_magic_sharing">Hold Share to send a link for your friend\'s music app; copy a link they send and go back to Yoin to open it</string>
+</resources>

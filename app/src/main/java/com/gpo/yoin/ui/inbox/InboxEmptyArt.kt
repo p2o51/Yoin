@@ -25,7 +25,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
@@ -33,8 +32,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
-import androidx.graphics.shapes.toPath
 import com.gpo.yoin.data.inbox.InboxKind
+import com.gpo.yoin.ui.component.toComposePath
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -128,7 +127,7 @@ internal fun InboxEmptyArt(shown: Boolean, stage: InboxStage, springs: InboxSpri
         val at = Offset(from.x + (rest.x - from.x) * p, from.y + (rest.y - from.y) * p)
         val alpha = (p / 0.06f).coerceIn(0f, 1f)
         val breath = side * (1f + 0.012f * sin(time * 0.7f))
-        val shape = morphs[turn].toPath(turning.value.coerceIn(0f, 1f)).asComposePath()
+        val shape = morphs[turn].toComposePath(turning.value.coerceIn(0f, 1f))
         shape.transform(
             Matrix().apply {
                 translate(at.x - breath / 2, at.y - breath / 2)
