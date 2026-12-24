@@ -519,31 +519,34 @@ private fun songRow(hit: InboxHitUi, actions: InboxAddActions): AddRow.Song = Ad
 private fun panelRows(s: InboxSheetState, actions: InboxAddActions, alone: Boolean): List<AddRow> {
     val offline = stringResource(R.string.inbox_file_offline)
     val again = stringResource(R.string.inbox_identify_retry)
-    fun failed(retry: () -> Unit) = AddRow.Words(offline, action = YoinSymbols.Refresh, actionLabel = again, onClick = retry)
+    fun failed(words: String = offline, retry: () -> Unit) = AddRow.Words(words, action = YoinSymbols.Refresh, actionLabel = again, onClick = retry)
     val none = AddRow.Words(stringResource(R.string.inbox_add_text_none))
+    val sent = AddRow.Words(stringResource(R.string.inbox_image_privacy_cloud), icon = YoinSymbols.Send)
     return when (s.mode) {
         InboxSheetMode.Shot -> {
             val shot = s.shot ?: return emptyList()
-            when {
-                shot.failed -> listOf(failed(actions.retryShot))
+            val rows = when {
+                shot.failed -> listOf(failed(stringResource(shot.failedWords()), actions.retryShot))
                 shot.looking && shot.hits.isEmpty() && alone -> emptyList()
                 else -> shot.hits.map { songRow(it, actions) } + if (shot.looking) listOf(AddRow.Seeking) else emptyList()
             }
+            if (shot.textSent) rows + sent else rows
         }
         InboxSheetMode.Barcode -> when (val at = s.barcode) {
             InboxBarcodeState.Idle, is InboxBarcodeState.Looking -> listOf(AddRow.Seeking)
             is InboxBarcodeState.Found -> listOf(songRow(at.hit, actions))
             is InboxBarcodeState.None -> listOf(AddRow.Words(stringResource(R.string.inbox_sheet_barcode_none)))
-            is InboxBarcodeState.Failed -> listOf(failed(actions.retryBarcode))
+            is InboxBarcodeState.Failed -> listOf(failed(retry = actions.retryBarcode))
         }
         InboxSheetMode.Text -> {
             val search = AddRow.Words(stringResource(R.string.inbox_image_yoin_search), icon = YoinSymbols.Search, onClick = actions.searchTyped)
-            when (val at = s.text) {
+            val rows = when (val at = s.text) {
                 InboxTextState.Idle, is InboxTextState.Reading -> listOf(AddRow.Seeking)
                 is InboxTextState.Found -> at.hits.map { songRow(it, actions) } + search
                 is InboxTextState.None -> listOf(none, search)
-                is InboxTextState.Failed -> listOf(failed(actions.retryTyped), search)
+                is InboxTextState.Failed -> listOf(failed(retry = actions.retryTyped), search)
             }
+            if (s.textSent) rows + sent else rows
         }
         InboxSheetMode.Link -> {
             val kept = s.shared as? ShareToInboxState.Kept
@@ -577,6 +580,13 @@ private fun faces(actions: InboxAddActions, onIdentify: () -> Unit): List<AddKey
     AddKeyFace(AddPanelSymbols.Listen, stringResource(R.string.inbox_sheet_identify), onIdentify),
     actions.pickAudio?.let { AddKeyFace(AddPanelSymbols.AudioFile, stringResource(R.string.inbox_add_audio), it) },
 )
+
+/** Why nothing on the photo can be shown. */
+internal fun InboxShot.failedWords(): Int = when (unread) {
+    InboxImages.Unread.Downloading -> R.string.inbox_image_downloading
+    InboxImages.Unread.Failed -> R.string.inbox_file_failed
+    null -> R.string.inbox_file_offline
+}
 
 private fun InboxPasteProblem.words(): Int = when (this) {
     InboxPasteProblem.ClipboardEmpty -> R.string.inbox_add_clipboard_empty

@@ -488,6 +488,8 @@ data class InboxSheetState(
     val textList: InboxTextListDraft? = null,
     /** What [InboxSheetMode.Text] shows: the songs typed words name. */
     val text: InboxTextState = InboxTextState.Idle,
+    /** Those words went to the AI service in Settings, which picked the songs' names out of them. */
+    val textSent: Boolean = false,
     /** The sheet is done (a picture kept, a file in): it sinks, then closes. */
     val leaving: Boolean = false,
     /** 拍照: whether the viewfinder may show, what it holds on to, and the photo (or the picked picture) in hand. */

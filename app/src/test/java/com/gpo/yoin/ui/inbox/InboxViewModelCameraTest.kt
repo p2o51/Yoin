@@ -74,6 +74,7 @@ class InboxViewModelCameraTest {
     private val keptWith = mutableListOf<InboxImages.Look?>()
     private val shared = mutableListOf<String>()
     private var discarded = 0
+    private var refused: ShareToInboxState.Refused.Reason? = null
 
     private fun viewModel(scope: CoroutineScope): InboxViewModel {
         val coordinator = InboxCoordinator(
@@ -99,7 +100,7 @@ class InboxViewModelCameraTest {
             notices = AppNotices(),
             shareLink = { text ->
                 shared += text
-                MutableStateFlow(ShareToInboxState.Kept("link", link = null, kind = InboxKind.Song, title = "Ajala", resolving = false))
+                refused?.let { MutableStateFlow(ShareToInboxState.Refused(text, it)) } ?: MutableStateFlow(ShareToInboxState.Kept("link", link = null, kind = InboxKind.Song, title = "Ajala", resolving = false))
             },
             pictureCodes = InboxPictureCodeReader { codeOnPhoto },
             lookAtPicture = { look() },
@@ -211,7 +212,47 @@ class InboxViewModelCameraTest {
         assertTrue(vm.sheet.value.leaving)
     }
 
+    @Test
+    fun should_sayWhy_when_aQrCodesLinkIsRefused() = runTest {
+        refused = ShareToInboxState.Refused.Reason.ShareExpired
+        val vm = viewModel(backgroundScope)
+        vm.onSight(InboxPictureCode.Link("https://music.example/share/abc"))
+        advanceUntilIdle()
+        vm.takeSight()
+        advanceUntilIdle()
+        // Over the ways in, where the reason can be read.
+        assertEquals(InboxSheetMode.Pick, vm.sheet.value.mode)
+        assertEquals(InboxPasteProblem.ShareExpired, vm.sheet.value.pasteProblem)
+        assertEquals(InboxSight.None, vm.sheet.value.sight)
+        assertFalse(vm.sheet.value.leaving)
+    }
+
     // ── the photo ──
+
+    @Test
+    fun should_offerTheSongThatMayBeMeant_afterTheOnesFound() = runTest {
+        look = { InboxImages.Look(null, null, listOf(ImageSong("b", "Ajalla", null, ImageSong.REVIEW, title = "Ajala (Live)"), song("a", "Ajala"))) }
+        val vm = viewModel(backgroundScope)
+        vm.onPhoto(photo, null)
+        advanceUntilIdle()
+        assertEquals(listOf("Ajala", "Ajala (Live)"), vm.sheet.value.shot!!.hits.map { it.title })
+    }
+
+    @Test
+    fun should_notSayNothingWasFound_when_thePhotoWasNotRead_andReadItAgain() = runTest {
+        look = { InboxImages.Look(null, null, null, InboxImages.Unread.Downloading) }
+        val vm = viewModel(backgroundScope)
+        vm.onPhoto(photo, null)
+        advanceUntilIdle()
+        assertTrue(vm.sheet.value.shot!!.failed)
+        assertEquals(InboxImages.Unread.Downloading, vm.sheet.value.shot!!.unread)
+
+        look = { InboxImages.Look(null, null, listOf(song("a", "Ajala"))) }
+        vm.retryShot()
+        advanceUntilIdle()
+        assertFalse(vm.sheet.value.shot!!.failed)
+        assertEquals(listOf("Ajala"), vm.sheet.value.shot!!.hits.map { it.title })
+    }
 
     @Test
     fun should_stayOnThePhoto_showWhatIsOnIt_and_keepNothing() = runTest {

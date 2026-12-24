@@ -253,18 +253,77 @@ class InboxImagesWorkTest {
     fun should_answerNull_forTypedWords_when_noAccountAnswersOrInTime() = runBlocking {
         val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }))
         reach = Reach.No
-        assertNull("not reached", images.songsInText("Lemon by 米津玄師"))
+        assertNull("not reached", images.songsInText("Lemon by 米津玄師").songs)
         reach = Reach.Hangs
-        assertNull("not in time", images.songsInText("Lemon by 米津玄師"))
+        assertNull("not in time", images.songsInText("Lemon by 米津玄師").songs)
         reach = Reach.Yes
-        assertEquals(listOf(ImageSong.FOUND), images.songsInText("Lemon by 米津玄師")?.map { it.state })
+        assertEquals(listOf(ImageSong.FOUND), images.songsInText("Lemon by 米津玄師").songs?.map { it.state })
+    }
+
+    @Test
+    fun should_tellWhereTheWordsWereRead() = runBlocking {
+        val onDevice = images(ImageNameReader(device = { lemonNano }, cloud = { null })).songsInText("Lemon by 米津玄師")
+        assertFalse(onDevice.textSent)
+        val byTheAiService = images(ImageNameReader(device = { null }, cloud = { lemonNano })).songsInText("Lemon by 米津玄師")
+        assertTrue(byTheAiService.textSent)
+    }
+
+    // ---- A photo not kept yet ----
+
+    /** A small picture to look at; what is read off it is [reader]'s to say. */
+    private fun aPhoto(): InboxImages.SharedImage {
+        val png = java.io.ByteArrayOutputStream().also {
+            android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        return InboxImages.SharedImage("p.png", "image/png", png.size.toLong()) { png.inputStream() }
+    }
+
+    private suspend fun look(read: suspend () -> InboxTextRead, fetched: () -> Unit = {}): InboxImages.Look {
+        val images = InboxImages(
+            dir = tmp.newFolder(),
+            repository = repository,
+            reader = object : InboxTextReader {
+                override suspend fun read(file: File) = read()
+                override suspend fun fetch() = fetched()
+            },
+            finder = ImageSongFinder(accounts, accountTimeoutMs = 300),
+            names = ImageNameReader(device = { lemonNano }, cloud = { null }),
+        ).also { it.start(scope) }
+        // Its scope is the worker's, there once that runs.
+        delay(50)
+        return images.look(aPhoto())
+    }
+
+    @Test
+    fun should_sayThePhotoWasNotRead_andAskForTheReader_when_itIsNotOnTheDeviceYet() = runBlocking {
+        val fetched = AtomicInteger()
+        val none = look({ throw TextModelsMissing() }) { fetched.incrementAndGet() }
+        assertEquals(InboxImages.Unread.Downloading, none.unread)
+        assertTrue(none.unreached)
+        waitFor("asked for") { fetched.get() == 1 }
+
+        val partly = look({ InboxTextRead(OcrText(emptyList()), missing = setOf(OcrScript.Japanese)) })
+        assertEquals("the one missing may read it", InboxImages.Unread.Downloading, partly.unread)
+    }
+
+    @Test
+    fun should_tellAPhotoThatCouldNotBeRead_fromOneWithNoSongs() = runBlocking {
+        val broken = look({ error("no reading this") })
+        assertEquals(InboxImages.Unread.Failed, broken.unread)
+        assertTrue(broken.unreached)
+
+        val blank = look({ InboxTextRead(OcrText(emptyList())) })
+        assertEquals(null, blank.unread)
+        assertFalse(blank.unreached)
+
+        assertEquals(listOf(ImageSong.FOUND), look({ InboxTextRead(OcrText(lemon)) }).songs?.map { it.state })
     }
 
     @Test
     fun should_answerNoSongs_forTypedWords_when_thereIsNoAccountToLookIn() = runBlocking {
         profiles = emptyList()
         val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }))
-        assertEquals("nothing to look in is no failure to retry", emptyList<ImageSong>(), images.songsInText("Lemon by 米津玄師"))
+        assertEquals("nothing to look in is no failure to retry", emptyList<ImageSong>(), images.songsInText("Lemon by 米津玄師").songs)
     }
 
     @Test

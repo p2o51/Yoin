@@ -22,6 +22,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -35,8 +36,10 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.inbox.InboxDraft
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.image.ImageNameReader
 import com.gpo.yoin.data.inbox.image.InboxImages
 import com.gpo.yoin.data.inbox.image.InboxPictureCode
+import com.gpo.yoin.data.inbox.image.NamesBy
 import com.gpo.yoin.data.recognition.RecognitionError
 import com.gpo.yoin.ui.addpanel.AddPanelButton
 import com.gpo.yoin.ui.addpanel.AddPanelHost
@@ -121,12 +124,14 @@ class InboxAddPanelKeysTest {
         draft = InboxDraft(InboxKind.Song, "Ajala", "Ezra Collective", origin = InboxOrigin.Searched),
     )
 
-    private fun shot(origin: InboxOrigin, hits: List<InboxHitUi> = emptyList(), page: Boolean = false) = InboxShot(
+    private fun shot(origin: InboxOrigin, hits: List<InboxHitUi> = emptyList(), page: Boolean = false, failed: Boolean = false, look: InboxImages.Look? = null) = InboxShot(
         image = InboxImages.SharedImage("p.jpg", "image/jpeg", 3L) { ByteArrayInputStream(byteArrayOf(1, 2, 3)) },
         model = null,
         origin = origin,
         hits = hits,
         page = page,
+        failed = failed,
+        look = look,
     )
 
     private fun fieldHolds(text: String) = SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(text))
@@ -307,6 +312,41 @@ class InboxAddPanelKeysTest {
             ),
         )
         rule.onNodeWithText("Retry").assertIsDisplayed()
+    }
+
+    // ── where the words were read, and whether they were ──
+
+    private val byTheAiService = InboxImages.Look(null, ImageNameReader.Read(emptyList(), NamesBy.Cloud), emptyList())
+
+    @Test
+    fun should_sayTheWordsWentToTheAiService_when_itReadTheTypedOnes() {
+        val text = InboxSheetState(open = true, mode = InboxSheetMode.Text, text = InboxTextState.Found("ajala", listOf(hit)))
+        panel(text.copy(textSent = true))
+        rule.onNodeWithText("The words read here go to the AI service you set up").assertIsDisplayed()
+        sheet = text
+        rule.waitForIdle()
+        rule.onNodeWithText("The words read here go to the AI service you set up").assertDoesNotExist()
+    }
+
+    @Test
+    fun should_sayTheWordsWentToTheAiService_onAPhotoNotKept() {
+        panel(InboxSheetState(open = true, mode = InboxSheetMode.Shot, shot = shot(InboxOrigin.Camera, listOf(hit), look = byTheAiService)))
+        rule.onNodeWithText("The words read here go to the AI service you set up").assertIsDisplayed()
+    }
+
+    @Test
+    fun should_sayTheWordsWentToTheAiService_onThePhotosResults() {
+        panel(InboxSheetState(open = true, mode = InboxSheetMode.Shot, shot = shot(InboxOrigin.Camera, page = true, look = byTheAiService)))
+        rule.onNodeWithText("No song found").assertIsDisplayed()
+        rule.onAllNodesWithText("The words read here go to the AI service you set up").onLast().assertIsDisplayed()
+    }
+
+    @Test
+    fun should_sayTheReaderIsStillComing_notNoSong_when_thePhotoWasNotRead() {
+        val unread = InboxImages.Look(null, null, null, InboxImages.Unread.Downloading)
+        panel(InboxSheetState(open = true, mode = InboxSheetMode.Shot, shot = shot(InboxOrigin.Camera, page = true, failed = true, look = unread)))
+        rule.onNodeWithText("No song found").assertDoesNotExist()
+        rule.onAllNodesWithText("Downloading the text reader…").onLast().assertIsDisplayed()
     }
 
     // ── a look-up that didn't go through ──

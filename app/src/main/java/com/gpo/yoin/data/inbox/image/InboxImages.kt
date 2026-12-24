@@ -10,6 +10,7 @@ import com.gpo.yoin.data.local.InboxEntryRow
 import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.OcrText
+import com.gpo.yoin.util.runSuspendCatching
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
@@ -88,17 +89,25 @@ class InboxImages(
     }
 
     /**
-     * What a photo not kept yet says ([look]): the text read and the songs it names ([songs]; null when they couldn't
-     * be looked for: no text recognizer yet, no account answered). Handed to [import], it isn't worked out twice.
+     * What a photo not kept yet says ([look]), or words typed or pasted do ([songsInText]): the text read and the songs
+     * it names ([songs]; null when they couldn't be looked for: no text recognizer yet, no account answered). [unread]:
+     * why the text wasn't read, or not all of it. Handed to [import], it isn't worked out twice.
      */
     class Look internal constructor(
         internal val text: OcrText?,
         internal val names: ImageNameReader.Read?,
         val songs: List<ImageSong>?,
+        val unread: Unread? = null,
     ) {
-        /** There were names on it, but no account could be asked about them. */
-        val unreached: Boolean get() = songs == null && names != null
+        /** Nothing found here isn't "none": the text wasn't (all) read, or its names couldn't be looked for. */
+        val unreached: Boolean get() = songs == null || unread != null
+
+        /** The names were picked out by the AI service in Settings: the text went there. */
+        val textSent: Boolean get() = names?.by == NamesBy.Cloud
     }
+
+    /** Why a photo's text wasn't read: a recognizer still on its way to the device, or it couldn't be. */
+    enum class Unread { Downloading, Failed }
 
     private val work = Channel<Unit>(Channel.CONFLATED)
 
@@ -114,23 +123,33 @@ class InboxImages(
         try {
             val copied = image.open()?.use { input -> copyHashing(input, part, MAX_INPUT_BYTES) } != null
             file = if (copied) normalize(part, File(dir, stem))?.file else null
-            val read = file?.let { reader.read(it) } ?: return@withContext Look(null, null, null)
+            val read = file?.let { reader.read(it) } ?: return@withContext Look(null, null, null, Unread.Failed)
             // Some recognizers still on their way: what is here is shown, and the kept picture is read again in full.
             val text = read.text.takeUnless { read.partial }
-            if (read.text.isEmpty) return@withContext Look(text, null, if (read.partial) null else emptyList())
-            val names = names.read(read.text.dashesNormalized()) ?: return@withContext Look(text, null, null)
-            if (names.candidates.isEmpty()) return@withContext Look(text, names, emptyList())
-            Look(text, names, withTimeoutOrNull(lookupTimeoutMs) { finder.find(names.candidates, read.text.text) })
+            val unread = Unread.Downloading.takeIf { read.partial }
+            if (read.partial) fetchModels()
+            if (read.text.isEmpty) return@withContext Look(text, null, if (read.partial) null else emptyList(), unread)
+            val names = names.read(read.text.dashesNormalized()) ?: return@withContext Look(text, null, null, unread)
+            if (names.candidates.isEmpty()) return@withContext Look(text, names, emptyList(), unread)
+            Look(text, names, withTimeoutOrNull(lookupTimeoutMs) { finder.find(names.candidates, read.text.text) }, unread)
         } catch (c: CancellationException) {
             throw c
+        } catch (_: TextModelsMissing) {
+            fetchModels()
+            Look(null, null, null, Unread.Downloading)
         } catch (_: OutOfMemoryError) {
-            Look(null, null, null)
+            Look(null, null, null, Unread.Failed)
         } catch (_: Exception) {
-            Look(null, null, null)
+            Look(null, null, null, Unread.Failed)
         } finally {
             part.delete()
             file?.delete()
         }
+    }
+
+    /** Asks for the recognizers not here yet, as a kept picture that waits for them does; not waited for. */
+    private fun fetchModels() {
+        workScope?.launch { runSuspendCatching { reader.fetch() } }
     }
 
     /**
@@ -436,18 +455,19 @@ class InboxImages(
      * The songs typed or pasted [text] names (YOI-146: the "+" sheet's field, words that were no link and no song
      * list): the picture's own path with the text standing in for what was read — the names picked out by [names]
      * (Gemini Nano, else the AI service in Settings, else the rules), then looked for in every account by [finder].
-     * Null when the look-up didn't go through: Gemini Nano will answer only with Yoin on screen, or no account
+     * No songs ([Look.songs] null) when the look-up didn't go through: Gemini Nano will answer only with Yoin on screen, or no account
      * answered in time. No account at all to look in is nothing found (empty), not a look-up to try again.
      */
-    suspend fun songsInText(text: String): List<ImageSong>? {
+    suspend fun songsInText(text: String): Look {
         val lines = text.lines().map(String::trim).filter(String::isNotEmpty)
-        if (lines.isEmpty()) return emptyList()
+        if (lines.isEmpty()) return Look(null, null, emptyList())
         // Laid out as a plain page: one line under the other, all the same size (so no line reads as a title).
         val read = OcrText(lines.mapIndexed { i, line -> OcrLine(line, 0, i * TEXT_LINE_PX, TEXT_PAGE_PX, i * TEXT_LINE_PX + TEXT_GLYPH_PX) })
-        val candidates = names.read(read)?.candidates ?: return null
-        if (candidates.isEmpty()) return emptyList()
-        return withTimeoutOrNull(lookupTimeoutMs) { finder.find(candidates, read.text) }
+        val names = names.read(read) ?: return Look(read, null, null)
+        if (names.candidates.isEmpty()) return Look(read, names, emptyList())
+        val songs = withTimeoutOrNull(lookupTimeoutMs) { finder.find(names.candidates, read.text) }
             ?: if (finder.hasAccounts()) null else emptyList()
+        return Look(read, names, songs)
     }
 
     /**
