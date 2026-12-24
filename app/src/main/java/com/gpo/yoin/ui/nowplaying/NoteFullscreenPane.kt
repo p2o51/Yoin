@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -240,7 +241,7 @@ private fun ColumnScope.NoteRowsList(
             Text(
                 text = pluralStringResource(R.plurals.np_note_count, notes.size, notes.size),
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = roomInk().quiet,
             )
             NoteSortToggle(mode = sortMode, onModeChange = onSortModeChange)
         }
@@ -401,7 +402,7 @@ private fun NoteDeletedLine(onUndo: () -> Unit, modifier: Modifier = Modifier) {
         Text(
             text = stringResource(R.string.np_note_deleted),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = roomInk().quiet,
             modifier = Modifier.weight(1f),
         )
         TextButton(
@@ -410,6 +411,7 @@ private fun NoteDeletedLine(onUndo: () -> Unit, modifier: Modifier = Modifier) {
                 onUndo()
             },
             modifier = Modifier.handPointer(),
+            colors = ButtonDefaults.textButtonColors(contentColor = roomInk().accent),
         ) {
             Text(text = stringResource(R.string.np_note_undo), fontWeight = FontWeight.SemiBold)
         }
@@ -419,7 +421,7 @@ private fun NoteDeletedLine(onUndo: () -> Unit, modifier: Modifier = Modifier) {
 /** Where the note being written will land: its moment, "正在写…" on a dotted line. */
 @Composable
 private fun NoteDraftLine(anchorMs: Long?, modifier: Modifier = Modifier) {
-    val primary = MaterialTheme.colorScheme.primary
+    val primary = roomInk().accent
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -430,7 +432,7 @@ private fun NoteDraftLine(anchorMs: Long?, modifier: Modifier = Modifier) {
             text = anchorMs?.let(::formatNotePosition).orEmpty(),
             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.SemiBold,
-            color = primary.copy(alpha = 0.8f),
+            color = primary.copy(alpha = roomInk().labelAlpha(0.8f)),
             maxLines = 1,
             modifier = Modifier
                 .width(NoteStampColumnWidth)
@@ -439,7 +441,7 @@ private fun NoteDraftLine(anchorMs: Long?, modifier: Modifier = Modifier) {
         Text(
             text = stringResource(R.string.np_note_writing),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = roomInk().quiet,
             modifier = Modifier
                 .alignByBaseline()
                 .padding(bottom = 3.dp)
@@ -483,7 +485,7 @@ private fun NoteEmptyState(songId: String, modifier: Modifier = Modifier) {
             Text(
                 text = stringResource(R.string.np_note_empty),
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = roomInk().quiet,
             )
         }
     }

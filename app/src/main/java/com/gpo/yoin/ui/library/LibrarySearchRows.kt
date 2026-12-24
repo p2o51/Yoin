@@ -6,16 +6,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,15 +27,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.shared.search.MemorySearchMatches
-import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.common.asString
-import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.doodle.EmptyDoodle
 import com.gpo.yoin.ui.component.doodle.EmptyDoodleColumn
 import com.gpo.yoin.ui.component.handPointer
@@ -96,9 +90,9 @@ internal fun StayAtTop(listState: LazyListState, page: Any) {
     }
 }
 
-/** The service's failure over the rows found on this device, with the way to ask it again. */
+/** The service's failure over the rows found on this device, with the way to ask it again (none: [onRetry] null). */
 @Composable
-internal fun SearchFailureLine(error: UiText?, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SearchFailureLine(error: UiText?, onRetry: (() -> Unit)?, modifier: Modifier = Modifier) {
     // The words stay while the line leaves.
     var shown by remember { mutableStateOf(error) }
     if (error != null && error != shown) shown = error
@@ -109,7 +103,7 @@ internal fun SearchFailureLine(error: UiText?, onRetry: () -> Unit, modifier: Mo
         exit = shrinkVertically(YoinMotion.spatialSpring()) + YoinMotion.fadeOut(role = YoinMotionRole.Standard),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -118,7 +112,7 @@ internal fun SearchFailureLine(error: UiText?, onRetry: () -> Unit, modifier: Mo
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
-            SearchRetryButton(onRetry)
+            if (onRetry != null) SearchRetryButton(onRetry)
         }
     }
 }
@@ -164,46 +158,3 @@ private fun SearchRetryButton(onRetry: () -> Unit) {
         Text(stringResource(R.string.library_search_retry))
     }
 }
-
-/**
- * A search field's placeholder, always one line: the open search takes the collapsed pill's height, so one that wrapped
- * in the narrow pill left the open field a line taller (YOI-166).
- */
-@Composable
-internal fun SearchPlaceholder(text: String) {
-    Text(text = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-}
-
-/**
- * The end of a search field with text in it: ✕, and before it the small loader while the search runs. The loader's
- * place is kept, so the words don't move as it comes and goes.
- */
-@Composable
-internal fun SearchFieldEnd(searching: Boolean, onClear: () -> Unit) {
-    val haptics = rememberYoinHaptics()
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(SearchFieldLoaderSize)) {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = searching,
-                enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
-                exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard),
-            ) {
-                YoinLoadingIndicator(size = SearchFieldLoaderSize)
-            }
-        }
-        IconButton(
-            onClick = {
-                haptics.performTick()
-                onClear()
-            },
-            modifier = Modifier.handPointer(),
-        ) {
-            Icon(
-                imageVector = YoinSymbols.Close,
-                contentDescription = stringResource(R.string.library_cd_clear_search),
-            )
-        }
-    }
-}
-
-internal val SearchFieldLoaderSize = 18.dp
