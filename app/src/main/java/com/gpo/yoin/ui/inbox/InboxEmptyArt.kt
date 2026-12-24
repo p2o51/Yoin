@@ -31,8 +31,12 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
+import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.ui.component.toComposePath
 import kotlin.math.PI
@@ -52,7 +56,7 @@ internal const val InboxEmptyTag = "inboxEmpty"
 
 /**
  * An empty Inbox: one cover with nobody's name on it, a sun over slow water, on a shape that keeps turning into the
- * next kind's. No words. It grows out of where the last piece was, and turns into the first that comes. [onSeen]: whether
+ * next kind's. No words but for a screen reader. It grows out of where the last piece was, and turns into the first that comes. [onSeen]: whether
  * any of it is still there to see; what belongs under the wall waits for that.
  */
 @Composable
@@ -119,7 +123,8 @@ internal fun InboxEmptyArt(shown: Boolean, stage: InboxStage, springs: InboxSpri
             )
         }
     }
-    Canvas(modifier.testTag(InboxEmptyTag)) {
+    val words = stringResource(R.string.inbox_empty)
+    Canvas(modifier.testTag(InboxEmptyTag).semantics { if (shown) contentDescription = words }) {
         val p = there.value
         if (p < Unseen) return@Canvas
         val full = min(if (size.width >= 600.dp.toPx()) 320.dp.toPx() else 248.dp.toPx(), min(size.width, size.height) * 0.72f)
