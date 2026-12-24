@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.navigation
 
 import android.content.Context
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -14,6 +15,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import androidx.navigation3.scene.Scene
 import com.gpo.yoin.ui.theme.YoinMotion
 
 /**
@@ -39,6 +41,9 @@ object DetailNav3Transitions {
 
     /** Linear tween duration used by Nav3's SeekableTransitionState during predictive back. */
     const val PredictivePopDurationMs = 320
+
+    /** By then a page popped off the stack has slid out, even after a slow first frame. */
+    const val PageGoneMs = 1_000L
 
     private val enabledState = mutableStateOf(false)
 
@@ -92,6 +97,25 @@ object DetailNav3Transitions {
         underlayParallaxFraction = UnderlayParallaxFraction,
         underlayDimAlpha = UnderlayDimAlpha,
     )
+
+    /**
+     * The shell's own stack ([YoinRoute]): its pages slide over the shell and over each other. A scene holds only the
+     * page it shows; how deep that lies is in what is beneath it.
+     */
+    internal fun stackPush(from: Scene<*>, to: Scene<*>): ContentTransform =
+        if (slides(from, to)) pushTransform(to.stackDepth) else still()
+
+    internal fun stackPop(from: Scene<*>, to: Scene<*>): ContentTransform =
+        if (slides(from, to)) popTransform(to.stackDepth) else still()
+
+    internal fun stackPredictivePop(from: Scene<*>, to: Scene<*>): ContentTransform =
+        if (slides(from, to)) predictivePopTransform(to.stackDepth) else still()
+
+    private val Scene<*>.stackDepth: Int get() = previousEntries.size + entries.size
+
+    private fun slides(from: Scene<*>, to: Scene<*>) = from.stackDepth > 1 || to.stackDepth > 1
+
+    private fun still(): ContentTransform = YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
 
     /** Predictive back: linear 1:1 seeked version of [popTransform] for finger-tracking + mid-drag cancel. */
     fun predictivePopTransform(targetStackSize: Int): ContentTransform = YoinMotion.nav3SlidePredictivePopTransform(

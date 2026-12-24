@@ -85,6 +85,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.lifecycle.withResumed
+import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
@@ -290,6 +291,8 @@ internal fun YoinNavHost(
                 }
             }
         }
+        // A page sliding out still takes a tap, and a Blend being deleted may answer after Back: neither pops the next.
+        val popFrom: (NavKey) -> Unit = { route -> if (backStack.endsWith(route)) popPage() }
         val pushNav3Album: (String) -> Unit = remember(backStack) {
             { albumId ->
                 val id = nextRouteInstance++
@@ -329,10 +332,19 @@ internal fun YoinNavHost(
         // its once-per-foreground reminder above the shell's section switch.
         val memoryBubbleShell = rememberMemoryBubbleShell()
 
+        // What the page beneath dims against. It stays until the last page has slid out: taken away with the pop, the
+        // half dimmed shell would change its shade in one frame.
+        val pagePushed = backStack.size > 1
+        var backed by remember { mutableStateOf(pagePushed) }
+        LaunchedEffect(pagePushed) {
+            if (!pagePushed) delay(DetailNav3Transitions.PageGoneMs)
+            backed = pagePushed
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (backStack.size > 1) Modifier.background(Color.Black) else Modifier)
+                .then(if (pagePushed || backed) Modifier.background(Color.Black) else Modifier)
                 .reportMemoryBubbleShellPresses(memoryBubbleShell),
         ) {
             NavDisplay(
@@ -351,27 +363,9 @@ internal fun YoinNavHost(
                     rememberSaveableStateHolderNavEntryDecorator(),
                     rememberViewModelStoreNavEntryDecorator(),
                 ),
-                transitionSpec = {
-                    if (nav3DetailEnabled || targetState.entries.size > 1 || initialState.entries.size > 1) {
-                        DetailNav3Transitions.pushTransform(targetState.entries.size)
-                    } else {
-                        YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
-                    }
-                },
-                popTransitionSpec = {
-                    if (nav3DetailEnabled || targetState.entries.size > 1 || initialState.entries.size > 1) {
-                        DetailNav3Transitions.popTransform(targetState.entries.size)
-                    } else {
-                        YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
-                    }
-                },
-                predictivePopTransitionSpec = {
-                    if (nav3DetailEnabled || targetState.entries.size > 1 || initialState.entries.size > 1) {
-                        DetailNav3Transitions.predictivePopTransform(targetState.entries.size)
-                    } else {
-                        YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
-                    }
-                },
+                transitionSpec = { DetailNav3Transitions.stackPush(initialState, targetState) },
+                popTransitionSpec = { DetailNav3Transitions.stackPop(initialState, targetState) },
+                predictivePopTransitionSpec = { DetailNav3Transitions.stackPredictivePop(initialState, targetState) },
                 entryProvider = entryProvider {
                     entry<YoinRoute.Shell> {
                         val shellAnimatedVisibilityScope = LocalNavAnimatedContentScope.current
@@ -446,7 +440,7 @@ internal fun YoinNavHost(
                             app = app,
                             nowPlayingViewModel = nowPlayingViewModel,
                             isTop = topRoute == route,
-                            onBack = { popPage() },
+                            onBack = { popFrom(route) },
                             onPushAlbum = pushNav3Album,
                             onPushArtist = pushNav3Artist,
                             onPushPlaylist = pushNav3Playlist,
@@ -459,7 +453,7 @@ internal fun YoinNavHost(
                             app = app,
                             nowPlayingViewModel = nowPlayingViewModel,
                             isTop = topRoute == route,
-                            onBack = { popPage() },
+                            onBack = { popFrom(route) },
                             onPushAlbum = pushNav3Album,
                             onPushArtist = pushNav3Artist,
                             onPushPlaylist = pushNav3Playlist,
@@ -472,7 +466,7 @@ internal fun YoinNavHost(
                             app = app,
                             nowPlayingViewModel = nowPlayingViewModel,
                             isTop = topRoute == route,
-                            onBack = { popPage() },
+                            onBack = { popFrom(route) },
                             onPushAlbum = pushNav3Album,
                             onPushArtist = pushNav3Artist,
                             onPushPlaylist = pushNav3Playlist,
@@ -485,7 +479,7 @@ internal fun YoinNavHost(
                             app = app,
                             nowPlayingViewModel = nowPlayingViewModel,
                             isTop = topRoute == route,
-                            onBack = { popPage() },
+                            onBack = { popFrom(route) },
                             onPushAlbum = pushNav3Album,
                             onPushArtist = pushNav3Artist,
                             onPushPlaylist = pushNav3Playlist,
@@ -2170,8 +2164,10 @@ private fun YoinShell(
         // on return (including the predictive-back preview).
         // Cold-launch entrance: start hidden for one frame so the same
         // slide+fade that plays after a Now Playing dismiss also greets the
-        // app open — the group rises in instead of just being there.
-        var barEntered by remember { mutableStateOf(false) }
+        // app open — the group rises in instead of just being there. Saved: the
+        // shell leaves composition under a Blend page, and coming back to it
+        // is no launch.
+        var barEntered by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(Unit) { barEntered = true }
         // The column's top page publishes its Play actions; while the column
         // swaps pages the old entry retires before the new one publishes, so
