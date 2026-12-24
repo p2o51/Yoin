@@ -355,9 +355,10 @@ private const val FaceSwapAt = 0.1f
 
 /**
  * Folding a card on its side, the deck's face comes over the stream's from here to [FaceSwapAt]: by now the frame
- * is upright and all cover, so there is one title, and the cover doesn't change its crop in one frame.
+ * is upright and all cover, so there is one title, and the cover doesn't change its crop in one frame. Short: the
+ * two covers are not of one size.
  */
-private const val FaceFadeFrom = 0.25f
+private const val FaceFadeFrom = 0.16f
 
 /** How much of the deck's face lies over the stream's, [f] of the way out. */
 internal fun deckFaceShare(f: Float): Float = clamp01((FaceFadeFrom - f) / (FaceFadeFrom - FaceSwapAt))
@@ -784,7 +785,7 @@ private fun OpenDeck(
                         val grow = fillGrow(motion(), n)
                         // it comes in (and goes) as a fade at the deck's size, never a pop; going, it is gone with
                         // the last cards, not left standing around them
-                        alpha = clamp01(grow * if (motion().closing) 3f else 12f)
+                        alpha = clamp01(grow * if (motion().closing) 1f else 12f)
                         clip = true
                         shape = ContinuousRoundedCornerShape(lerp(l.compact.corner, 0.dp, grow))
                     }

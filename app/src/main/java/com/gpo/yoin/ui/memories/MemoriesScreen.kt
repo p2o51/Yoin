@@ -427,7 +427,8 @@ fun rememberMemoriesHostPose(reveal: RevealState): Modifier {
 
 /**
  * Home behind Memories (prototype `.ts-home`): it waits at scale 0.94 / alpha 0.5 under the open deck and
- * comes up to 1 / 1 as Memories retreats (q 0 → 1), scaled from its top centre; reduced motion keeps the
+ * comes up to 1 / 1 as Memories retreats (q 0 → 1), scaled from its bottom centre (its foot stays on the screen's edge,
+ * the gap over it is under Memories); reduced motion keeps the
  * alpha only. Identity once Memories is closed. Read only in the layer.
  */
 @Composable
@@ -441,7 +442,7 @@ fun rememberMemoriesHomeBehind(reveal: RevealState): Modifier {
                 val scale = HomeBehindScale + (1f - HomeBehindScale) * q
                 scaleX = scale
                 scaleY = scale
-                transformOrigin = TransformOrigin(0.5f, 0f)
+                transformOrigin = TransformOrigin(0.5f, 1f)
             }
             alpha = HomeBehindAlpha + (1f - HomeBehindAlpha) * q
         }

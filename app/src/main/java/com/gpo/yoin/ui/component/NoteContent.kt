@@ -61,6 +61,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
@@ -509,9 +510,12 @@ class NoteWriteBarState internal constructor(val draftState: NoteDraftState) {
     var focused: Boolean by mutableStateOf(false)
         internal set
 
+    /** Going back to the capsule with the keyboard still on its way out; the field gives up focus only after it. */
+    internal var folding: Boolean by mutableStateOf(false)
+
     /** Writing: focused, or words waiting in the draft (the keyboard went down mid-sentence). */
     val open: Boolean
-        get() = noteWriteBarOpen(focused = focused, draftText = draftState.draft.text)
+        get() = noteWriteBarOpen(focused = focused && !folding, draftText = draftState.draft.text)
 
     internal var openHeightPx: Int by mutableIntStateOf(0)
 
@@ -609,6 +613,16 @@ fun NoteWriteBar(
     val latestPosition by rememberUpdatedState(positionMs)
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val startWriting = {
+        if (state.folding) {
+            // The field still has the focus: asking for it again brings no keyboard.
+            state.folding = false
+            keyboard?.show()
+        } else {
+            focusRequester.requestFocus()
+        }
+    }
     val haptics = rememberYoinHaptics()
     val scheme = MaterialTheme.colorScheme
     // The editor holds the words the field edits (stored Markdown, mention links); the draft
@@ -642,30 +656,46 @@ fun NoteWriteBar(
     // A pager page holding the focused bar can be disposed mid-swipe, before
     // the field reports losing focus: the bar is not writing once it's gone.
     DisposableEffect(state) {
-        onDispose { state.focused = false }
+        onDispose {
+            state.focused = false
+            state.folding = false
+        }
     }
     LaunchedEffect(state.pendingFocus, focusGate) {
         if (state.pendingFocus && focusGate) {
             state.pendingFocus = false
-            focusRequester.requestFocus()
+            startWriting()
         }
     }
     // Keyboard dismissed (back, swipe) over an empty draft → back to the
     // capsule. Watch the IME itself: a focus change fires before the keyboard
     // ever shows, and a hardware keyboard never shows one at all.
-    // From the start of its way out, so the card folds as it rides down, in one move.
+    // From the start of its way out, so the card folds as it rides down, in one move. The focus goes only once the
+    // keyboard is off the screen: without a field it lays itself out anew, taller, in the middle of its slide.
     val imeVisible = isImeStaying()
+    val imeOnScreen = isImeOnScreen()
     var imeShown by remember { mutableStateOf(false) }
     LaunchedEffect(imeVisible, state.focused) {
         when {
-            !state.focused -> imeShown = false
-            imeVisible -> imeShown = true
+            !state.focused -> {
+                imeShown = false
+                state.folding = false
+            }
+            imeVisible -> {
+                imeShown = true
+                state.folding = false
+            }
             else -> {
                 if (shouldCollapseNoteWriteBar(imeShown, imeVisible, draftState.draft.text.isEmpty())) {
-                    focusManager.clearFocus()
+                    state.folding = true
                 }
                 imeShown = false
             }
+        }
+    }
+    LaunchedEffect(state.folding, imeOnScreen) {
+        if (state.folding && !imeOnScreen) {
+            if (draftState.draft.text.isEmpty()) focusManager.clearFocus() else state.folding = false
         }
     }
 
@@ -737,7 +767,7 @@ fun NoteWriteBar(
                     haptics.performTick()
                     draftState.realign(currentTarget, latestPosition())
                 } else {
-                    focusRequester.requestFocus()
+                    startWriting()
                 }
             },
         )
@@ -755,6 +785,7 @@ fun NoteWriteBar(
                 },
             textStyle = MaterialTheme.typography.bodyLarge,
             colors = noteEditorColors(text = barContent),
+            caret = !state.folding,
             placeholder = stringResource(R.string.cmp_note_placeholder),
             // On the filled capsule "Write a note" is its label, read in full.
             placeholderColor = barContent.copy(alpha = barContent.alpha * hintStrength),
@@ -821,7 +852,7 @@ fun NoteWriteBar(
                 interactionSource = cardInteraction,
                 enabled = !open,
                 onClickLabel = writeBarLabel,
-                onClick = { focusRequester.requestFocus() },
+                onClick = { startWriting() },
             ),
     ) { measurables, constraints ->
         val (stampM, fieldM, trailingM, footerM) = measurables

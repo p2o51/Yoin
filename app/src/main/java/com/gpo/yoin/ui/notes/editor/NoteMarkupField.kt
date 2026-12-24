@@ -71,6 +71,8 @@ fun NoteMarkupField(
     // False: no @ picker of its own (a Tips demo draws its rows in the phone).
     mentionPopup: Boolean = true,
     enabled: Boolean = true,
+    // False: focused but not being written in (the write bar on its way back to a capsule).
+    caret: Boolean = true,
 ) {
     // One transformation for the field's whole life: a new one (each frame of a colour spring — the Note
     // page's filled capsule opening) restarts the field's input session, hiding and re-showing the keyboard
@@ -97,7 +99,7 @@ fun NoteMarkupField(
         enabled = enabled,
         modifier = modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
         textStyle = textStyle.copy(color = colors.text),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        cursorBrush = SolidColor(if (caret) MaterialTheme.colorScheme.primary else Color.Transparent),
         lineLimits = lineLimits,
         inputTransformation = state.inputTransformation,
         outputTransformation = output,

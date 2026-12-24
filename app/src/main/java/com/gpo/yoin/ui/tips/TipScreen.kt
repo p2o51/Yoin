@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.tips
 
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinButtonDefaults
+import com.gpo.yoin.ui.component.growsWithRoom
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
@@ -69,6 +70,8 @@ import com.gpo.yoin.ui.component.FloatingBarItemGap
 import com.gpo.yoin.ui.component.MorphProgressShape
 import com.gpo.yoin.ui.component.YoinPageWidths
 import com.gpo.yoin.ui.component.floatingActionsField
+import com.gpo.yoin.ui.component.measuresRoom
+import com.gpo.yoin.ui.component.rememberOpeningRoom
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
@@ -171,8 +174,10 @@ internal fun TipScreen(
                         modifier = Modifier.height(buttonHeight).handPointer(),
                         elevation = null,
                     ) {
+                        val room = rememberOpeningRoom()
                         AnimatedVisibility(
                             visible = isRead,
+                            modifier = Modifier.measuresRoom(room),
                             enter = if (reduced) {
                                 EnterTransition.None
                             } else {
@@ -189,7 +194,10 @@ internal fun TipScreen(
                             Icon(
                                 imageVector = YoinSymbols.Check,
                                 contentDescription = null,
-                                modifier = Modifier.padding(end = ButtonDefaults.IconSpacing).size(ButtonDefaults.IconSize),
+                                modifier = Modifier
+                                    .growsWithRoom(room)
+                                    .padding(end = ButtonDefaults.IconSpacing)
+                                    .size(ButtonDefaults.IconSize),
                             )
                         }
                         Text(stringResource(R.string.tip_read), maxLines = 1)

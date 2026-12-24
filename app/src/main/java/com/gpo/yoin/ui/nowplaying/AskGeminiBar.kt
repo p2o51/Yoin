@@ -1,7 +1,12 @@
 package com.gpo.yoin.ui.nowplaying
 
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.gpo.yoin.shared.ondevice.AboutFollowUpPrompt
 import com.gpo.yoin.ui.component.aiString
+import com.gpo.yoin.ui.component.isImeOnScreen
 import com.gpo.yoin.ui.component.pointerPressPreview
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -274,14 +279,24 @@ internal fun AskGeminiBar(
                 // Tapped open again before it closed: the field is still here and takes the keyboard back.
                 var left by remember { mutableStateOf(false) }
                 var focused by remember { mutableStateOf(false) }
-                LaunchedEffect(live) {
+                // Unseen after its words, the field stays until the keyboard is down: one that loses its field
+                // on the way lays itself out anew, taller, over the bar.
+                val keyboard = LocalSoftwareKeyboardController.current
+                val imeOnScreen = isImeOnScreen()
+                transition.animateFloat(
+                    // motion-allow: nothing is drawn with it; it only holds the field for as long as a keyboard takes.
+                    transitionSpec = { tween(KeyboardWayOutMs) },
+                    label = "askFieldHeld",
+                ) { if (it == EnterExitState.PostExit) 0f else 1f }
+                LaunchedEffect(live, imeOnScreen) {
                     if (!live) {
                         left = true
                         attach.menuOpen = false
                         // Only its own: a note may be being written by now.
-                        if (focused) focusManager.clearFocus()
+                        if (focused && !imeOnScreen) focusManager.clearFocus()
                     } else if (left && demo == null) {
-                        focusRequester.requestFocus()
+                        left = false
+                        if (focused) keyboard?.show() else focusRequester.requestFocus()
                     }
                 }
                 FocusedLayout(
@@ -424,6 +439,9 @@ private const val AskPlaceholderAlpha = 0.6f
 
 /** The bar's words changing for others in the same place: the old ones out, then the new ones in. */
 private const val AskWordsMs = YoinMotion.FILL_IN_PLACE_MS
+
+/** Longer than the system takes to slide a keyboard down (about 285 ms). */
+private const val KeyboardWayOutMs = 450
 
 @Composable
 private fun RestLayout(

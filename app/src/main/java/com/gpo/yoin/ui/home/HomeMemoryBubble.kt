@@ -661,9 +661,10 @@ internal fun MemoryBubbleController.titleGone(): Float =
 
 /**
  * The title is out of sight from this far unrolled: the mark rolls right across it, and back. That is a frame or
- * two of the bubble opening, so there the title has gone before ([MemoryBubbleController.titleAway]).
+ * two of the bubble opening, so there the title has gone before ([MemoryBubbleController.titleAway]); coming back, the
+ * mark is clear of its first letter only this close to its place.
  */
-private const val TitleGoneAt = 0.12f
+private const val TitleGoneAt = 0.04f
 
 /** How far the mark has pushed the header's title right just now, px (read in draw). */
 internal fun MemoryBubbleController.titleStepPx(density: Density): Float =

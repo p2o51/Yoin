@@ -45,9 +45,11 @@ import com.gpo.yoin.ui.component.DevicesSheet
 import com.gpo.yoin.ui.component.QueueEditActions
 import com.gpo.yoin.ui.component.QueueSheet
 import com.gpo.yoin.ui.component.SheetPresence
+import com.gpo.yoin.ui.component.TakingTurns
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.takesTurns
 import com.gpo.yoin.ui.desktop.DesktopBarActions
 import com.gpo.yoin.ui.desktop.DesktopBarTools
 import com.gpo.yoin.ui.desktop.DesktopFocus
@@ -80,7 +82,6 @@ import com.gpo.yoin.ui.nowplaying.NowPlayingDetailPage
 import com.gpo.yoin.ui.nowplaying.NowPlayingUiState
 import com.gpo.yoin.ui.nowplaying.NowPlayingViewModel
 import com.gpo.yoin.ui.nowplaying.localizedForSheet
-import com.gpo.yoin.ui.theme.YoinMotion
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -264,10 +265,12 @@ internal fun DesktopShellHost(
                             targetState = paneTop ?: selectedSection,
                             contentKey = { if (it is DetailPaneRoute) "pane" else it },
                             // One page, then the other, as on the narrower shell.
-                            transitionSpec = { YoinMotion.outThenIn(ShellSectionSwapMs) },
+                            transitionSpec = { TakingTurns },
                             label = "desktopStage",
                         ) { target ->
-                            if (target is DetailPaneRoute) panePage() else sectionPage(target as YoinSection)
+                            Box(takesTurns(ShellSectionSwapMs, reduced = false).fillMaxSize()) {
+                                if (target is DetailPaneRoute) panePage() else sectionPage(target as YoinSection)
+                            }
                         }
                         if (paneTop != null && paneBarActions != null) {
                             DesktopPagePlayActions(

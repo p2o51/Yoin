@@ -155,10 +155,14 @@ internal fun <K : Any> SharePreviewSwap(
                 held.tone,
                 layer,
                 Modifier
-                    // A card taller than the ground keeps its head on the ground's top edge: centred, it would lose it.
+                    // A card wider than the ground is as narrow as it, and one that is still taller keeps its head on
+                    // the ground's top edge: centred, it would lose it.
                     .graphicsLayer {
                         val pose = if (!reduced && swapping()) swap.shownPose() else null
-                        translationY = if (pose == null) 0f else ((size.height - pose.height) / 2f).coerceAtLeast(0f)
+                        val fit = if (pose == null || size.width <= 0f) 1f else (pose.width / size.width).coerceAtMost(1f)
+                        scaleX = fit
+                        scaleY = fit
+                        translationY = if (pose == null) 0f else ((size.height * fit - pose.height) / 2f).coerceAtLeast(0f)
                     }
                     .clip(if (format(shown) == LyricsShareFormat.Story) YoinContainerShapes.Card else YoinContainerShapes.Panel)
                     .onSizeChanged { swap.sizes[shown] = it }

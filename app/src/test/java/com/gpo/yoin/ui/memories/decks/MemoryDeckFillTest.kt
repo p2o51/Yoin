@@ -39,8 +39,8 @@ class MemoryDeckFillTest {
     @Test
     fun should_coverTheStreamsFace_when_theFacesAreSwapped() {
         assertEquals(0f, deckFaceShare(0.3f), 0f)
-        assertEquals(0f, deckFaceShare(0.25f), 0f)
-        assertTrue(deckFaceShare(0.18f) in 0.3f..0.7f)
+        assertEquals(0f, deckFaceShare(0.16f), 0f)
+        assertTrue(deckFaceShare(0.13f) in 0.3f..0.7f)
         assertEquals(1f, deckFaceShare(0.1f), 1e-6f)
     }
 

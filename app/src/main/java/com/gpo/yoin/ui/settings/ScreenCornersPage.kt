@@ -310,7 +310,8 @@ private fun CornerExamples(radius: () -> Float, playing: Boolean) {
     }
 }
 
-private const val ExampleLabelMillis = 200
+/** No longer than the picture above takes to change. */
+private const val ExampleLabelMillis = 120
 
 @Composable
 private fun ExampleDot(current: Boolean, reduced: Boolean) {
