@@ -1232,7 +1232,7 @@ private fun LibraryContentBody(
                 textFieldState = textFieldState,
                 searchBarState = searchBarState,
                 onSearch = { onSearchSubmitted(it) },
-                placeholder = { Text(state.searchScope.placeholder()) },
+                placeholder = { SearchPlaceholder(state.searchScope.placeholder()) },
                 colors = inputColors,
                 leadingIcon = {
                     if (expanded) {
