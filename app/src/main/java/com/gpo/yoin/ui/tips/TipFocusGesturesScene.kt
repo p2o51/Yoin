@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,7 +55,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** One opening of the demo's Now Playing: its Focus stage, its stage progress and its way out, all fresh. */
 private class DemoPlayerVisit(mode: NowPlayingStageMode) {
@@ -118,6 +121,8 @@ internal fun FocusGesturesDemo(playing: Boolean) {
         player.pullPx = 0f
         delay(300)
         moveTo("cover", fy = 0.45f)
+        // A tap before the stage has the song ready starts Focus over halfway in (a tip just opened).
+        withTimeoutOrNull(StageReadyMs) { snapshotFlow { player.host.armed }.first { it } }
         tap { stage = NowPlayingStageMode.Immersive }
         lift()
         delay(1_500)
@@ -271,3 +276,6 @@ private const val PullDown = 0.36f
 private const val PullCommitPx = 240f
 private const val FlingCommitPx = 800f
 private const val AppScreenHeightPx = 2_400f
+
+/** The longest wait for the stage to have the song ready, on a tip just opened. */
+private const val StageReadyMs = 3_000L

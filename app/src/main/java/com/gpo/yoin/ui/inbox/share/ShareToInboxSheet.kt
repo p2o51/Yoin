@@ -66,7 +66,6 @@ import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
-import com.gpo.yoin.ui.tips.demoTarget
 
 /**
  * The share sheet's content (YOI-46): what was kept — its cover, title, artist and kind once read, a loading
@@ -356,7 +355,7 @@ private fun Buttons(
             },
             enabled = secondaryEnabled,
             shapes = ButtonDefaults.shapes(),
-            modifier = Modifier.weight(1f).widthIn(max = 280.dp).heightIn(min = 48.dp).demoTarget("shareInboxOpen").handPointer(),
+            modifier = Modifier.weight(1f).widthIn(max = 280.dp).heightIn(min = 48.dp).handPointer(),
         ) {
             Icon(secondaryIcon, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
