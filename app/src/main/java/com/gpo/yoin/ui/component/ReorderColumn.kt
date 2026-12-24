@@ -352,7 +352,12 @@ internal fun ReorderSegment(
     val scheme = MaterialTheme.colorScheme
     val top by animateDpAsState(if (first || lifted) 20.dp else 4.dp, YoinMotion.defaultSpatialSpec(), label = "rowTop")
     val bottom by animateDpAsState(if (last || lifted) 20.dp else 4.dp, YoinMotion.defaultSpatialSpec(), label = "rowBottom")
-    val color by animateColorAsState(if (lifted) scheme.surfaceContainerHighest else scheme.surfaceBright, YoinMotion.defaultEffectsSpec(), label = "rowColor")
+    // Let go, the lifted colour stays as long as the glide: sooner, the row is one block with the one it still covers.
+    val color by animateColorAsState(
+        if (lifted) scheme.surfaceContainerHighest else scheme.surfaceBright,
+        if (lifted) YoinMotion.defaultEffectsSpec() else YoinMotion.slowEffectsSpec(),
+        label = "rowColor",
+    )
     val scale by animateFloatAsState(if (lifted) 1.02f else 1f, YoinMotion.fastSpatialSpec(), label = "rowScale")
     Surface(
         shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
