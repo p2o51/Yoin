@@ -44,8 +44,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -66,6 +64,7 @@ import com.gpo.yoin.ui.component.ExpressivePageBackground
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinPageWidths
 import com.gpo.yoin.ui.component.YoinSnackbarHost
+import com.gpo.yoin.ui.component.takesNoTaps
 import com.gpo.yoin.ui.component.yoinPageContentWidth
 import com.gpo.yoin.ui.detail.AlbumNeoDbSync
 import com.gpo.yoin.ui.detail.NeoDbVoicesActivity
@@ -729,7 +728,7 @@ internal fun MemoriesContent(
                     modifier = Modifier
                         .backPreviewTransform(diaryBackPreview)
                         .then(if (reducedMotion) Modifier.deckFade { strip.turn(slot) } else Modifier)
-                        .then(if (leads) Modifier else Modifier.clearAndSetSemantics { }.blockPointers()),
+                        .then(if (leads) Modifier else Modifier.clearAndSetSemantics { }.takesNoTaps()),
                 )
             }
         }
@@ -764,13 +763,4 @@ private fun EdgeAdvanceDirection.toMemoryDeckDirection(): MemoryDeckDirection = 
 /** Reduced motion: the deck fades in place as it turns; [turn] is how far it is through it. */
 private fun Modifier.deckFade(turn: () -> Float): Modifier = graphicsLayer {
     alpha = (1f - abs(turn())).coerceIn(0f, 1f)
-}
-
-/** The leaving deck takes no touches while it slides out. */
-private fun Modifier.blockPointers(): Modifier = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) {
-            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-        }
-    }
 }
