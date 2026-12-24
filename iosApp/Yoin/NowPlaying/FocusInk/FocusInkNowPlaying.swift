@@ -130,7 +130,7 @@ struct FocusInkTapLayer: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            MainActor.assumeIsolated { touchDown(at: touch.location(in: nil)) }
+            MainActor.assumeIsolated { touchDown(at: touch.windowPoint) }
             return true
         }
 
@@ -218,7 +218,7 @@ struct FocusInkTapLayer: UIViewRepresentable {
         }
 
         @objc private func tapped(_ r: UITapGestureRecognizer) {
-            MainActor.assumeIsolated { tap(at: r.location(in: nil)) }
+            MainActor.assumeIsolated { tap(at: r.windowPoint) }
         }
 
         /// A tap lifted at `g` (global).
