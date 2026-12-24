@@ -20,7 +20,7 @@ import YoinShared
 /// - Settings › Downloads: quality 320 by default, nothing over mobile data
 ///   until the listener allows it (Spotify's defaults).
 /// - One account's downloads are invisible to another, and wait while it is
-///   signed in.
+///   signed in; they go when the account is removed.
 @MainActor
 @Observable
 final class OfflineDownloads {
@@ -126,6 +126,22 @@ final class OfflineDownloads {
 
     // MARK: State
 
+    /// What the device is connected to (DownloadLiveActivity watches it); nil until known.
+    struct Network: Equatable {
+        var online: Bool
+        /// Mobile data, a hotspot or Low Data Mode.
+        var metered: Bool
+    }
+    var network: Network?
+
+    /// Why queued songs aren't downloading: no network, or only mobile data with that not allowed; nil when they can.
+    enum Holdup: Equatable { case wifi, network }
+    var holdup: Holdup? {
+        guard let network else { return nil }
+        if !network.online { return .network }
+        return network.metered && !overMobileData ? .wifi : nil
+    }
+
     private(set) var songs: [Song] = []
     /// The account whose downloads are shown and run (nil signed out).
     @ObservationIgnored var scope: () -> String? = { AccountScope.shared.subsonic }
@@ -198,8 +214,14 @@ final class OfflineDownloads {
         .sorted { $0.order > $1.order }
     }
 
-    /// Bytes on disk for this account's downloads.
-    var bytes: Int64 { visible.reduce(0) { $0 + $1.bytes } }
+    /// Bytes on disk for every account's downloads (Settings: what they take on this device).
+    var bytes: Int64 { songs.reduce(0) { $0 + $1.bytes } }
+
+    /// Whether any account has downloads on this device.
+    var hasAny: Bool { !songs.isEmpty }
+
+    /// Whether the account of [scope] has downloads here.
+    func holds(scope: String) -> Bool { songs.contains { $0.scope == scope } }
 
     func status(_ collectionKey: String) -> Status {
         entries.first { $0.collection.key == collectionKey }?.status ?? .none
@@ -229,9 +251,10 @@ final class OfflineDownloads {
     // MARK: Writing
 
     /// Keeps [entries] on the device under [collection]. Songs another
-    /// download already holds are only added to it.
-    func download(_ collection: Collection, entries: [PlaylistEntry], keyOf: (PlaylistEntry) -> String?) {
-        guard let s = scope() else { return }
+    /// download already holds are only added to it. Returns how many of them are still to download.
+    @discardableResult
+    func download(_ collection: Collection, entries: [PlaylistEntry], keyOf: (PlaylistEntry) -> String?) -> Int {
+        guard let s = scope() else { return 0 }
         for e in entries where e.track.id.provider == MediaRef.companion.PROVIDER_SUBSONIC {
             guard let key = keyOf(e) else { continue }
             if let i = songs.firstIndex(where: { $0.key == key }) {
@@ -249,6 +272,10 @@ final class OfflineDownloads {
         }
         save()
         pump()
+        return songs.filter { song in
+            (song.state == .queued || song.state == .downloading) && song.collections.contains { $0.key == collection.key }
+                && song.scope == s
+        }.count
     }
 
     /// Drops [collectionKey]: its songs go unless another download holds them.
@@ -282,11 +309,17 @@ final class OfflineDownloads {
         pump()
     }
 
-    /// Settings › Downloads › Remove all: this account's downloads.
-    func removeAll() {
-        guard let s = scope() else { return }
-        let gone = songs.filter { $0.scope == s }
-        songs.removeAll { $0.scope == s }
+    /// Settings › Downloads › Remove all: every account's downloads on this device (Android).
+    func removeAll() { drop { _ in true } }
+
+    /// The account of [scope] was removed: nothing could play or remove its downloads any more, so they go with it.
+    func forget(scope: String) { drop { $0.scope == scope } }
+
+    private func drop(_ leaving: (Song) -> Bool) {
+        let gone = songs.filter(leaving)
+        guard !gone.isEmpty else { return }
+        let keys = Set(gone.map(\.key))
+        songs.removeAll { keys.contains($0.key) }
         for song in gone { deleteFile(song) }
         if let r = running, gone.contains(where: { $0.key == r.key }) { r.task.cancel() }
         save()
@@ -550,10 +583,13 @@ extension AppModel {
     }
 
     /// Starts downloading [entries] under [collection] (keys from the signed-in client).
+    /// With only mobile data and that not allowed, a toast says they wait for Wi‑Fi.
     func download(_ collection: OfflineDownloads.Collection, _ entries: [PlaylistEntry]) {
-        OfflineDownloads.shared.download(collection, entries: entries) { e in
+        let offline = OfflineDownloads.shared
+        let queued = offline.download(collection, entries: entries) { e in
             store.playable(e).flatMap { SubsonicCacheKey.of($0.streamURL) }
         }
+        if let line = OfflineDownloads.queuedLine(queued, holdup: offline.holdup) { PlaylistActions.shared.show(line) }
     }
 }
 
@@ -566,13 +602,28 @@ extension OfflineDownloads {
 
     /// The row's words for [status] (Android strings_offline): Download, Downloading n/m
     /// (a tap cancels), Remove download; a failed one offers Retry download.
-    static func rowLabel(_ status: Status) -> String {
-        switch status {
+    static func rowLabel(_ status: Status, holdup: Holdup? = nil) -> String {
+        if case .downloading = status, let holdup { return waitingLabel(holdup) }
+        return switch status {
         case .none: String(localized: "Download")
         case .downloading(let done, let total): String(localized: "Downloading \(done)/\(total)")
         case .downloaded: String(localized: "Remove download")
         case .failed: String(localized: "Retry download")
         }
+    }
+
+    static func waitingLabel(_ holdup: Holdup) -> String {
+        switch holdup {
+        case .wifi: String(localized: "Waiting for Wi\u{2011}Fi")
+        case .network: String(localized: "Waiting for network")
+        }
+    }
+
+    /// Said when [n] songs were queued and wait for Wi‑Fi (Android offline_queued_waiting_wifi); nil otherwise.
+    static func queuedLine(_ n: Int, holdup: Holdup?) -> String? {
+        guard n > 0, holdup == .wifi else { return nil }
+        return n == 1 ? String(localized: "1 song will download on Wi\u{2011}Fi")
+            : String(localized: "\(n) songs will download on Wi\u{2011}Fi")
     }
 
     /// The row's symbol: a failed download wears Retry's `replay` (Android YoinRetrySymbol).
@@ -586,10 +637,11 @@ extension OfflineDownloads {
     }
 
     #if DEBUG
-    /// `-offlineDemo none|failed|downloaded`: a state for a mock song's Download row (screenshots).
+    /// `-offlineDemo none|waiting|failed|downloaded`: a state for a mock song's Download row (screenshots).
     static var demoStatus: Status? {
         switch UserDefaults.standard.string(forKey: "offlineDemo") {
         case "none": Status.none
+        case "waiting": .downloading(done: 0, total: 1)
         case "failed": .failed
         case "downloaded": .downloaded
         default: nil
@@ -630,7 +682,7 @@ struct OfflineMenuButton: View {
                 }
             }
         } label: {
-            Label { Text(OfflineDownloads.rowLabel(status)) } icon: { Image("yoin." + OfflineDownloads.rowIcon(status)) }
+            Label { Text(OfflineDownloads.rowLabel(status, holdup: offline.holdup)) } icon: { Image("yoin." + OfflineDownloads.rowIcon(status)) }
         }
     }
 }

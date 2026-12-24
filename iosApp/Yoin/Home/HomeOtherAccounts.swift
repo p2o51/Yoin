@@ -104,8 +104,7 @@ extension AppModel {
     /// Switches to [item]'s account, then plays it (Android OtherProfilesViewModel.play).
     func play(otherAccount item: OtherAccountItem) {
         Task {
-            await profiles.switchTo(item.profileId)
-            guard profiles.active?.id == item.profileId else { return }
+            guard await profiles.switchOrSay(item.profileId) else { return }
             let store = store
             switch item.entity {
             case .album:

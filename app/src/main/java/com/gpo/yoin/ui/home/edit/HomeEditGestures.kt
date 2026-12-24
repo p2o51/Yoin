@@ -46,6 +46,7 @@ import com.gpo.yoin.shared.home.HomeEditGestureAction.ExitBlank
 import com.gpo.yoin.shared.home.HomeEditGestureAction.LatchPlate
 import com.gpo.yoin.shared.home.HomeEditGestureAction.Lift
 import com.gpo.yoin.shared.home.HomeEditGestureAction.LongPressHaptic
+import com.gpo.yoin.shared.home.HomeEditGestureAction.OpenCardMenu
 import com.gpo.yoin.shared.home.HomeEditGestureAction.OpenPlaceholders
 import com.gpo.yoin.shared.home.HomeEditGestureAction.PinchBy
 import com.gpo.yoin.shared.home.HomeEditGestureAction.PinchEnd
@@ -91,6 +92,8 @@ internal fun interface HomeEditHitTest {
  * drag handle, then the section bands of the list's visible items, else
  * blank. Everything is read at pointer-down only. Sections fading out after
  * Hide ([isHiding]) are blank: they are leaving and take no lift (critique 17).
+ * Outside edit mode a card with a menu of its own ([hasCardMenu]) is a
+ * [HomeEditHit.Card]; titles, blanks and cards without one stay the block's.
  */
 internal class HomeEditHitTester(
     private val listState: LazyListState,
@@ -106,6 +109,8 @@ internal class HomeEditHitTester(
     private val columnGapPx: Float = 0f,
     /** The rows' item keys, as last composed. */
     private val rowKeys: () -> HomeRowKeys = { HomeRowKeys.Initial },
+    /** Whether the card at a block-content offset of a section opens a menu. */
+    private val hasCardMenu: (HomeSection, Offset) -> Boolean = { _, _ -> false },
 ) : HomeEditHitTest {
     override fun hitTest(positionInBox: Offset): HomeEditHit {
         if (targets.isExcluded(positionInBox)) return HomeEditHit.Excluded
@@ -119,7 +124,7 @@ internal class HomeEditHitTester(
             columnGapPx,
         )
         val editing = editing()
-        return resolveHomeEditHit(
+        val hit = resolveHomeEditHit(
             position = positionInBox,
             bands = bands,
             contentLeft = content.start,
@@ -128,6 +133,11 @@ internal class HomeEditHitTester(
             editing = editing,
             handle = if (editing) targets.handleAt(positionInBox)?.takeUnless(isHiding) else null,
         )
+        return if (!editing && hit is HomeEditHit.Block && hasCardMenu(hit.section, hit.local.toOffset())) {
+            HomeEditHit.Card(hit.section, hit.local)
+        } else {
+            hit
+        }
     }
 }
 
@@ -221,6 +231,7 @@ internal class HomeEditGestureExecutor(
                 LongPressHaptic -> feedback.longPress()
                 DragStartHaptic -> feedback.dragStart()
                 is Enter -> controller.enter(action.origin, action.lifted)
+                is OpenCardMenu -> motion.cardMenuAt(action.section, action.local.toOffset())?.invoke()
                 is LatchPlate -> {
                     // Read now, before the release that follows starts moving it.
                     val charge = press.charge.value
@@ -268,7 +279,7 @@ internal class HomeEditGestureExecutor(
  * Home edit mode's detector over the whole page, margins included (spec
  * §2.1.2). It reads only the Initial pass, before the cards and the list:
  * in normal mode it watches without consuming until the long-press
- * threshold, then owns the finger; in edit mode it lifts, drags, kicks,
+ * threshold, then owns the finger (edit mode, or the pressed card's own menu); in edit mode it lifts, drags, kicks,
  * pinches and exits. A down already consumed (the memory bubble or arrow) is left alone.
  * The dependencies are swapped in place, so a recomposition never restarts a
  * gesture mid-carry.
@@ -331,7 +342,7 @@ private class HomeEditGesturesNode(var deps: HomeEditGesturesElement) : Delegati
         if (down.isConsumed) return@awaitEachGesture
         val buttons = currentEvent.buttons
         val mouse = down.type == PointerType.Mouse
-        // A mouse presses with its primary button; its secondary one enters edit mode.
+        // A mouse presses with its primary button; its secondary one enters edit mode or opens a card's menu.
         if (mouse && !buttons.isPrimaryPressed && !buttons.isSecondaryPressed) return@awaitEachGesture
         // One gesture keeps the dependencies it started with.
         val deps = deps

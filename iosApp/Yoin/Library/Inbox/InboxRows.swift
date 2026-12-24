@@ -115,6 +115,8 @@ enum InboxCopy {
     static var sheetAdd: String { String(localized: "inbox.sheet.add", defaultValue: "Add to Inbox") }
     static var barcodeFound: String { String(localized: "inbox.sheet.barcode_found", defaultValue: "Matched by barcode") }
     static var sheetAdded: String { String(localized: "inbox.sheet.added", defaultValue: "In your Inbox") }
+    /// MusicBrainz couldn't be reached: not "no album" (Android inbox_file_offline).
+    static var barcodeFailed: String { String(localized: "inbox.sheet.barcode_failed", defaultValue: "Couldn't connect. Try again.") }
     static var barcodeNone: String { String(localized: "inbox.sheet.barcode_none", defaultValue: "No album found for this barcode") }
     static var scanAgain: String { String(localized: "inbox.sheet.scan_again", defaultValue: "Scan again") }
     static var barcodeType: String { String(localized: "inbox.sheet.barcode_type", defaultValue: "Enter barcode digits") }

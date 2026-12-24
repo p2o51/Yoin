@@ -493,6 +493,26 @@ final class InboxTests: XCTestCase {
         XCTAssertNil(MusicBrainzBarcodeClient.parse(Data(#"{"releases":[]}"#.utf8)))
     }
 
+    func test_should_offerTheSameCodeAgain_when_theLookUpCouldNotConnect() async throws {
+        final class Net: @unchecked Sendable { var down = true; var asked: [String] = [] }
+        let net = Net()
+        let sheet = InboxSheetModel(lookup: { code in
+            net.asked.append(code)
+            if net.down { throw URLError(.notConnectedToInternet) }
+            return BarcodeRelease(title: "OK Computer", artist: "Radiohead", year: 1997, trackCount: 12, coverUrl: nil)
+        })
+        func settle() async { for _ in 0..<200 { if case .looking = sheet.barcode { try? await Task.sleep(for: .milliseconds(5)) } } }
+        sheet.onBarcode("0724385522925")
+        await settle()
+        XCTAssertEqual(sheet.barcode, .failed("0724385522925"), "not reached is no \"no album\"")
+        net.down = false
+        sheet.retryBarcode()
+        await settle()
+        guard case .found(_, let hit) = sheet.barcode else { return XCTFail("\(sheet.barcode)") }
+        XCTAssertEqual(hit.title, "OK Computer")
+        XCTAssertEqual(net.asked, ["0724385522925", "0724385522925"])
+    }
+
     func test_should_takeOnlyBarcodeDigits() {
         XCTAssertEqual(MusicBrainzBarcodeClient.normalize("0 724385 522925"), "0724385522925")
         XCTAssertNil(MusicBrainzBarcodeClient.normalize("1234"))

@@ -56,10 +56,13 @@ final class NeoDBSyncService {
 
         guard let itemUuid = try await resolveAlbumUuid(album, scope: scope, session: session) else { throw Failure.albumNotFound }
 
-        let text = local.review ?? ""
-        let short = text.neoDBHasText && isNeoDBShortComment(text)
+        // What NeoDB gets: a long review keeps its Markdown with mentions as names; a short comment (nothing
+        // draws Markdown there) is the plain words, and its length is theirs.
+        let text = neoDBReviewText(local.review)
+        let shortText = neoDBShortCommentText(local.review)
+        let short = text.neoDBHasText && isNeoDBShortComment(shortText)
         let existing = try await api.getShelfItem(instance: session.instance, token: session.token, itemUuid: itemUuid)
-        let commentText: String? = if !reviewDirty { existing?.commentText } else if short { text } else { "" }
+        let commentText: String? = if !reviewDirty { existing?.commentText } else if short { shortText } else { "" }
         let mark = NeoDBShelfMarkRequest(
             shelfType: existing?.shelfType ?? "complete",
             visibility: existing?.visibility ?? 0,
@@ -121,12 +124,15 @@ final class NeoDBSyncService {
         // Any failure reading the Review: keep what is here.
         let review = try? await api.getMyReviewForItem(instance: session.instance, token: session.token, itemUuid: itemUuid)
         try still(scope, provider)
-        let remoteText = review?.body.flatMap { $0.neoDBHasText ? $0 : nil }
+        let remoteReview = review?.body.flatMap { $0.neoDBHasText ? $0 : nil }
+        let remoteText = remoteReview
             ?? remote?.commentText.flatMap { $0.neoDBHasText ? $0 : nil }
         let mergedReview: String? = if reviewDirty {
             existing?.review
         } else if let remoteText {
-            remoteText
+            // NeoDB holds what Yoin sent: the words here keep their mentions and formatting.
+            neoDBHoldsLocalReview(existing?.review, remote: remoteText, asShortComment: remoteReview == nil)
+                ? existing?.review : remoteText
         } else if let review {
             review.body
         } else {

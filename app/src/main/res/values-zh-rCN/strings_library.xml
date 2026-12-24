@@ -22,6 +22,7 @@
     <string name="library_empty_albums">未找到专辑</string>
     <string name="library_empty_songs">未找到歌曲</string>
     <string name="library_empty_playlists">无播放列表</string>
+    <string name="library_empty_blends">无拼配</string>
     <string name="library_empty_favorites">暂无收藏</string>
     <string name="library_empty_search">未找到结果</string>
 
@@ -31,6 +32,7 @@
     <string name="library_songs_random_mix">随机曲目</string>
 
     <string name="library_playlist_fab">新建播放列表</string>
+    <string name="library_new_fab">新建</string>
     <string name="library_playlist_dialog_title">新建播放列表</string>
     <string name="library_playlist_create">创建</string>
     <string name="library_playlist_fallback">播放列表</string>

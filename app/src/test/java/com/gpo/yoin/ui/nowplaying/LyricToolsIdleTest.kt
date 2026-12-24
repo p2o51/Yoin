@@ -68,6 +68,69 @@ class LyricToolsIdleTest {
         job.cancel()
     }
 
+    /** A tap on a lyric line in Focus (51): the controls come up and leave in 2 s instead of 4. */
+    @Test
+    fun should_hideSooner_when_theTapWasForSomethingElse() = runTest {
+        for (wait in listOf(500L, 5_000L)) {
+            // the controls showing, 3.5 s to go; and away already
+            val state = idleState()
+            val job = launch { state.track(eligible = true, idleMs = 4_000L) }
+            advanceTimeBy(wait)
+            runCurrent()
+            assertEquals(wait > 4_000L, state.idle)
+
+            state.onPassingTap(0.5f)
+            // the same tap passes the wake guard and the touch tracker as it lifts
+            state.onInteraction()
+            advanceTimeBy(3)
+            state.onInteraction()
+            assertFalse(state.idle)
+            advanceTimeBy(1_990)
+            runCurrent()
+            assertFalse(state.idle)
+            advanceTimeBy(20 + LyricToolsIdlePollMs)
+            runCurrent()
+            assertTrue("after $wait ms", state.idle)
+            job.cancel()
+        }
+    }
+
+    @Test
+    fun should_countInFullAgain_when_touchedAfterAPassingTap() = runTest {
+        val state = idleState()
+        val job = launch { state.track(eligible = true, idleMs = 4_000L) }
+        advanceTimeBy(1_000)
+        state.onPassingTap(0.5f)
+        advanceTimeBy(1_000)
+        state.onInteraction()
+        advanceTimeBy(3_900)
+        runCurrent()
+        assertFalse(state.idle)
+        advanceTimeBy(200)
+        runCurrent()
+        assertTrue(state.idle)
+        // and from there on
+        state.onInteraction()
+        advanceTimeBy(3_900)
+        runCurrent()
+        assertFalse(state.idle)
+        job.cancel()
+    }
+
+    @Test
+    fun should_keepTheTools_when_aPassingTapComesWhilePaused_orWithAScreenReader() = runTest {
+        val paused = idleState()
+        paused.track(eligible = false)
+        paused.onPassingTap(0.5f)
+        val reader = idleState()
+        reader.track(eligible = true, idleMs = Long.MAX_VALUE)
+        reader.onPassingTap(0.5f)
+        advanceTimeBy(20_000)
+        runCurrent()
+        assertFalse(paused.idle)
+        assertFalse(reader.idle)
+    }
+
     @Test
     fun should_neverHide_when_notEligible() = runTest {
         val state = idleState()

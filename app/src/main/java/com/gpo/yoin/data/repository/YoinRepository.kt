@@ -342,6 +342,7 @@ class YoinRepository(
 
     suspend fun getArtists(): List<ArtistIndex> = libraryCatalog.getArtists()
     suspend fun readCachedFollowedArtists(): List<ArtistIndex>? = libraryCatalog.readCachedFollowedArtists()
+    suspend fun isInLibrary(kind: WebLinkKind, id: MediaId): Boolean = libraryCatalog.isInLibrary(kind, id)
     suspend fun getArtist(id: MediaId): ArtistDetail? =
         detailCache.getArtist(id) { libraryCatalog.requireSource().library().getArtist(id) }
 

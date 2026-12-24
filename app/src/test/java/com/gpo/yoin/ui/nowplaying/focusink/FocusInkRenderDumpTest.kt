@@ -50,13 +50,12 @@ class FocusInkRenderDumpTest {
                 Scene("stvincent", true, owner, 11.2, "entry-wide-%.2f".format(sec), e = e, w = 1280f, h = 800f, twoColumn = true),
             )
         } + (0..10).flatMap { k ->
-            val sec = k * 0.05
-            val e = (1f - (sec / FocusExitSec).toFloat()).coerceAtLeast(0f)
+            val e = 1f - k / 10f
             listOf(
-                Scene("stvincent", true, owner, 11.2, "exit-phone-%.2f".format(sec), e = e, outward = true),
-                Scene("stvincent", false, owner, 11.2, "exit-phone-%.2f".format(sec), e = e, outward = true),
-                Scene("stvincent", true, owner, 11.2, "exit-square-%.2f".format(sec), e = e, w = 673f, h = 800f, outward = true),
-                Scene("stvincent", true, owner, 11.2, "exit-wide-%.2f".format(sec), e = e, w = 1280f, h = 800f, twoColumn = true, outward = true),
+                Scene("stvincent", true, owner, 11.2, "exit-phone-%.1f".format(e), e = e, outward = true),
+                Scene("stvincent", false, owner, 11.2, "exit-phone-%.1f".format(e), e = e, outward = true),
+                Scene("stvincent", true, owner, 11.2, "exit-square-%.1f".format(e), e = e, w = 673f, h = 800f, outward = true),
+                Scene("stvincent", true, owner, 11.2, "exit-wide-%.1f".format(e), e = e, w = 1280f, h = 800f, twoColumn = true, outward = true),
             )
         } + listOf(
             // a two-column window (tablet landscape) and a near-square one (an unfolded Fold)
@@ -414,7 +413,6 @@ class FocusInkRenderDumpTest {
             poolMix = 1f, poolScale = poolPx / density, layout = layout,
             entry = en.takeIf { it.on }, entryFronts = fronts, focusCover = coverFull,
             coverCorner = 16f * density * (1f - en.geo), melt = en.melt, lyricsAlpha = 1f,
-            controlsShown = s.controlsShown,
             interactions = ixx, advDt = 0.05f, flowK = fk,
             like = if (s.interact == "like" || s.interact == "likeStill") {
                 floatArrayOf(likeAt[0], likeAt[1], s.at.toFloat(), if (s.interact == "likeStill") 1f else 0f)

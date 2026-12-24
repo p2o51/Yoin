@@ -528,7 +528,8 @@ class NowPlayingViewModel(
 
     fun moveQueueItem(from: Int, to: Int) = playbackManager.moveQueueItem(from, to)
 
-    fun removeQueueItem(index: Int) = playbackManager.removeQueueItem(index)
+    fun removeQueueItem(index: Int, item: QueueItem) =
+        playbackManager.removeQueueItem(index, entryId = item.entryId, songId = item.songId)
 
     fun clearUserQueue() = playbackManager.clearUserQueue()
 
@@ -606,6 +607,9 @@ class NowPlayingViewModel(
         _shelfHintSongId.value = songId
         return true
     }
+
+    /** This open's format tags beside the artist (NowPlayingOverlayHost runs them). */
+    val openingTags = OpeningFormatTags()
 
     /** A fresh open: the About hint may show again. */
     fun resetShelfHintForOpen() {

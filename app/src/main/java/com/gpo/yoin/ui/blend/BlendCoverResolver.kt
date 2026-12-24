@@ -100,7 +100,7 @@ internal fun rememberBlendCoverUrl(
 
 /**
  * Flat Material cover artwork for a Blend summary or detail header: 2×2 collage when 2–4 distinct
- * covers are present, single cover for 1, or a tonal Yoin Blend wave mark when empty.
+ * covers are present, single cover for 1, or a tonal Yoin Blend wave mark when empty. [size] unspecified: [modifier]'s.
  */
 @Composable
 internal fun BlendCoverCollage(
@@ -112,6 +112,8 @@ internal fun BlendCoverCollage(
     requestSizePx: Int = if (size >= 100.dp) CoverSizes.heroPx else CoverSizes.rowPx,
     // The Blend's title: with no covers yet, its letter cover (LetterCover.kt), the one the 新建 sheet showed.
     title: String? = null,
+    // One decode size for covers whose size moves (Library's grid ↔ list); null: the size they lay out at.
+    decodeSizePx: Int? = null,
 ) {
     val slots = coverRefs.take(4)
     when {
@@ -153,6 +155,7 @@ internal fun BlendCoverCollage(
                 shape = shape,
                 fallbackIcon = YoinSymbols.Waves,
                 tonalElevation = 0.dp,
+                requestSizePx = decodeSizePx,
             )
         }
 
@@ -173,8 +176,8 @@ internal fun BlendCoverCollage(
                         .weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
-                    CollageTile(urls[0], Modifier.weight(1f).fillMaxHeight())
-                    CollageTile(urls[1], Modifier.weight(1f).fillMaxHeight())
+                    CollageTile(urls[0], decodeSizePx, Modifier.weight(1f).fillMaxHeight())
+                    CollageTile(urls[1], decodeSizePx, Modifier.weight(1f).fillMaxHeight())
                 }
                 Row(
                     modifier = Modifier
@@ -182,8 +185,8 @@ internal fun BlendCoverCollage(
                         .weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
-                    CollageTile(urls[2], Modifier.weight(1f).fillMaxHeight())
-                    CollageTile(urls[3], Modifier.weight(1f).fillMaxHeight())
+                    CollageTile(urls[2], decodeSizePx, Modifier.weight(1f).fillMaxHeight())
+                    CollageTile(urls[3], decodeSizePx, Modifier.weight(1f).fillMaxHeight())
                 }
             }
         }
@@ -191,7 +194,7 @@ internal fun BlendCoverCollage(
 }
 
 @Composable
-private fun CollageTile(url: String?, modifier: Modifier = Modifier) {
+private fun CollageTile(url: String?, decodeSizePx: Int?, modifier: Modifier = Modifier) {
     ExpressiveMediaArtwork(
         model = url,
         contentDescription = null,
@@ -199,5 +202,6 @@ private fun CollageTile(url: String?, modifier: Modifier = Modifier) {
         shape = androidx.compose.ui.graphics.RectangleShape,
         fallbackIcon = YoinSymbols.MusicNote,
         tonalElevation = 0.dp,
+        requestSizePx = decodeSizePx,
     )
 }

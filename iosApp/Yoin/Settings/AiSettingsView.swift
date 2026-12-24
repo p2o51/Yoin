@@ -731,7 +731,7 @@ struct AiSettingsView: View {
 
 // MARK: - Benchmark Scatter Chart
 
-private struct AiTradeoffChart: View {
+struct AiTradeoffChart: View {
     var provider: AiProvider
     var tier: AiTier
     var searchService: AiSearchService
@@ -742,6 +742,10 @@ private struct AiTradeoffChart: View {
 
     @State private var viewIndex = 0
     @State private var flipTurns: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Dots and names together; under Reduce Motion both are simply at their new places.
+    private var placeMotion: Animation? { reduceMotion ? nil : Yoin.spatial }
 
     private var axes: (x: AiAxis, y: AiAxis) {
         aiChartViews[viewIndex % aiChartViews.count]
@@ -771,22 +775,6 @@ private struct AiTradeoffChart: View {
                             p.addLine(to: CGPoint(x: plot.maxX, y: plot.maxY))
                         }
                         ctx.stroke(axisPath, with: .color(gridColor), lineWidth: 1)
-
-                        let points = currentDotEntries()
-                        for dot in points {
-                            let pt = pointPosition(dot.point, set: activeSet, in: plot)
-                            if dot.chosen {
-                                ctx.fill(
-                                    Path(ellipseIn: CGRect(x: pt.x - 10, y: pt.y - 10, width: 20, height: 20)),
-                                    with: .color(dot.color.opacity(0.24))
-                                )
-                            }
-                            let r: CGFloat = dot.chosen ? 5.5 : 4
-                            ctx.fill(
-                                Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)),
-                                with: .color(dot.color.opacity(dot.dimmed ? 0.38 : 1))
-                            )
-                        }
                     }
 
                     // Axis range corner labels + titles
@@ -812,6 +800,19 @@ private struct AiTradeoffChart: View {
 
                     let entries = currentDotEntries()
                     let positions = entries.map { pointPosition($0.point, set: activeSet, in: plot) }
+                    // Views, not strokes of the canvas: a dot goes to its new place with its name.
+                    ForEach(entries.indices, id: \.self) { i in
+                        let dot = entries[i]
+                        Circle()
+                            .fill(dot.color.opacity(dot.dimmed ? 0.38 : 1))
+                            .frame(width: dot.chosen ? 11 : 8, height: dot.chosen ? 11 : 8)
+                            .background {
+                                Circle().fill(dot.color.opacity(0.24))
+                                    .frame(width: 20, height: 20)
+                                    .opacity(dot.chosen ? 1 : 0)
+                            }
+                            .position(positions[i])
+                    }
                     let labelIndices = entries.indices.filter { !entries[$0].label.isEmpty }
                     let sizes: [(index: Int, size: CGSize)] = labelIndices.map { i in
                         let w = CGFloat(max(entries[i].label.count, 2)) * 7.2 + 8
@@ -832,10 +833,10 @@ private struct AiTradeoffChart: View {
                 }
             }
             .frame(height: 196)
-            .animation(Yoin.spatial, value: viewIndex)
-            .animation(Yoin.spatial, value: provider)
-            .animation(Yoin.spatial, value: tier)
-            .animation(Yoin.spatial, value: searchService)
+            .animation(placeMotion, value: viewIndex)
+            .animation(placeMotion, value: provider)
+            .animation(placeMotion, value: tier)
+            .animation(placeMotion, value: searchService)
 
             HStack(alignment: .center, spacing: 8) {
                 legendRow
@@ -847,7 +848,7 @@ private struct AiTradeoffChart: View {
                     HStack(spacing: 5) {
                         YoinIcon("refresh", size: 15)
                             .rotationEffect(.degrees(flipTurns * 180))
-                            .animation(Yoin.spatial, value: flipTurns)
+                            .animation(placeMotion, value: flipTurns)
                         Text(copy("Change view", zhHans: "换个角度"))
                             .yoinRole(Tokens.type.labelMedium)
                     }

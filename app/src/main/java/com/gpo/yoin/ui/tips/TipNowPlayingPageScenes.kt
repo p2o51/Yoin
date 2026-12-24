@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.tips
 
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibility
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.TransformOrigin
@@ -27,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.notes.editor.NoteEditCard
 import com.gpo.yoin.ui.notes.editor.NoteEditorState
 import com.gpo.yoin.ui.notes.editor.noteEditCardColors
+import com.gpo.yoin.ui.nowplaying.NowPlayingStageProgress
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +50,8 @@ import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.shared.sing.SingGainCurve
 import com.gpo.yoin.player.sing.SingMode
 import com.gpo.yoin.player.sing.VocalLevel
+import com.gpo.yoin.ui.nowplaying.AboutUiState
+import com.gpo.yoin.ui.nowplaying.AskBarState
 import com.gpo.yoin.ui.nowplaying.LocalNowPlayingSing
 import com.gpo.yoin.ui.nowplaying.NowPlayingDetailPage
 import com.gpo.yoin.ui.nowplaying.NowPlayingScreen
@@ -77,7 +83,7 @@ internal fun SingModeDemo(playing: Boolean) {
         level = VocalLevel(1f)
         zoom.snapTo(0f)
         delay(1_100)
-        moveTo(SingMicFx, SingMicFy)
+        moveTo("singKey")
         delay(300)
         tap { mode = SingMode.Preparing(null) }
         lift()
@@ -120,21 +126,35 @@ internal fun SingModeDemo(playing: Boolean) {
     }
 }
 
-/** The real Now Playing screen over the demo song, at [stageMode] on [detailPage] (never in focus). */
+/**
+ * The real Now Playing screen over the demo song, at [stageMode] on [detailPage]. Focus stays out unless [focusInk]
+ * (its demos, TipFocusGesturesScene.kt, bring the stage's own progress too).
+ */
 @Composable
 internal fun DemoNowPlayingScreen(
     playing: Boolean,
     positionMs: () -> Long,
     stageMode: NowPlayingStageMode,
     detailPage: NowPlayingDetailPage,
+    album: DemoAlbum = DemoAlbums[0],
     notes: List<SongNote> = emptyList(),
     modifier: Modifier = Modifier,
+    starred: MutableState<Boolean> = remember { mutableStateOf(true) },
+    onAddToPlaylist: () -> Unit = {},
+    focusInk: Boolean = false,
+    stageProgress: NowPlayingStageProgress? = null,
+    onStageModeChange: (NowPlayingStageMode) -> Unit = {},
+    onDismiss: () -> Unit = {},
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    about: AboutUiState = AboutUiState.Idle,
+    ask: AskBarState = AskBarState.Idle,
+    onAskFocus: () -> Unit = {},
+    onAskCollapse: () -> Unit = {},
 ) {
-    val album = DemoAlbums[0]
     val cover = demoCoverUrl(album)
     val lyrics = demoLyrics()
-    var starred by remember { mutableStateOf(true) }
-    val state = remember(playing, cover, lyrics, starred) {
+    val state = remember(playing, cover, lyrics, starred.value) {
         NowPlayingUiState.Playing(
             songTitle = DemoTrackTitles[0],
             artist = album.artist,
@@ -144,7 +164,7 @@ internal fun DemoNowPlayingScreen(
             durationMs = DemoDurationMs,
             songId = DemoSongId,
             rating = 8.2f,
-            isStarred = starred,
+            isStarred = starred.value,
             lyrics = lyrics,
             showLyricsTranslation = false,
             lyricsActionInFlight = null,
@@ -178,17 +198,26 @@ internal fun DemoNowPlayingScreen(
             onSkipPrevious = {},
             onSeek = {},
             onRatingChange = {},
-            onToggleFavorite = { starred = !starred },
-            onAddCurrentToPlaylist = {},
+            onToggleFavorite = { starred.value = !starred.value },
+            onAddCurrentToPlaylist = onAddToPlaylist,
             onSkipToQueueItem = {},
             stageMode = stageMode,
             detailPage = detailPage,
             notesState = notes,
-            // No demo here goes into focus. Prepared at rest, the Focus v15 stage decoded the cover, laid out
+            aboutUiState = about,
+            askState = ask,
+            onAskBarFocused = onAskFocus,
+            onAskBarCollapseRequested = onAskCollapse,
+            // Only the Focus demos go into focus. Prepared at rest, the Focus v15 stage decoded the cover, laid out
             // the lyrics and filled a pool texture on threads of its own, its frame loop running until they
             // were done: the demo's frames after it landed wherever that left them (a different hold ring and
             // note sheet from run to run in the goldens), and every demo phone paid for a stage it never shows.
-            focusInk = false,
+            focusInk = focusInk,
+            stageProgress = stageProgress,
+            onStageModeChange = onStageModeChange,
+            onDismiss = onDismiss,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
             modifier = modifier.fillMaxSize(),
         )
         }
@@ -197,10 +226,6 @@ internal fun DemoNowPlayingScreen(
 }
 
 internal const val DemoSongId = "subsonic:tip-song"
-
-/** Where the full-screen lyrics' microphone key sits on the demo screen (fractions of it). */
-private const val SingMicFx = 0.15f
-private const val SingMicFy = 0.9f
 
 /** The close-up on the lyrics' foot: how near, and the point it closes in on (beside the mic key). */
 private const val SingZoom = 1.45f
@@ -297,7 +322,7 @@ private fun BoxScope.DemoNoteMenuSheet(
         Surface(
             shape = BottomSheetDefaults.ExpandedShape,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().demoSheetFoot(MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 BottomSheetDefaults.DragHandle()
@@ -324,7 +349,7 @@ private fun BoxScope.DemoNoteMenuSheet(
 }
 
 /** The demo song's notes, on its timeline; the second is the one held. */
-private fun demoSongNotes(): List<SongNote> = listOf(
+internal fun demoSongNotes(): List<SongNote> = listOf(
     demoSongNote("tip-n0", "Streetlights in the intro, so quiet", 14_000L), // i18n-allow: demo note words
     demoSongNote(DemoHeldNoteId, "The guitar drops out right before the chorus", 42_000L), // i18n-allow: demo note words
     demoSongNote("tip-n2", "Harbour lights, the whole way home", 96_000L), // i18n-allow: demo note words

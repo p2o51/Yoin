@@ -146,20 +146,65 @@ final class InboxImagesTests: XCTestCase {
         XCTAssertEqual(found.first { $0.title == "Creep" }?.profileId, "p2")
         // The lines each came from, for the page's underlines.
         XCTAssertEqual(found.first { $0.title == "晴天" }?.lines, [1])
+        XCTAssertEqual(image.matchedLines, [1, 2])
         XCTAssertFalse(image.textSent)
     }
 
-    func test_should_keepTheNamesAsNotFound_whenNoAccountAnswers() async throws {
+    func test_should_keepTheNamesNotLookedFor_andLookAgainWithThem_whenNoAccountAnswers() async throws {
         let store = makeStore()
-        let images = makeImages(store, reader: CannedReader(lines: ["晴天 - 周杰伦"]), offline: true)
+        let offline = makeImages(store, reader: CannedReader(lines: ["晴天 - 周杰伦"]), offline: true)
+        guard case .kept(let id, _) = await offline.importData(Self.png(), name: nil, origin: .pasted) else {
+            return XCTFail("not kept")
+        }
+        await offline.idle()
+        let image = try XCTUnwrap(store.image(id))
+        XCTAssertEqual(image.reading, .unreached)
+        XCTAssertFalse(image.songs.isEmpty)
+        XCTAssertTrue(image.songs.allSatisfy { $0.state == .unlooked }, "not looked for is not \"not found\"")
+        XCTAssertFalse(image.songs.flatMap(\.lines).isEmpty)
+        XCTAssertEqual(image.matchedLines, [], "nothing found, nothing underlined")
+
+        // The network back: the same names, no model asked again.
+        let calls = Calls()
+        let names = InboxNameReader(device: { calls.n += 1; return nil }, cloud: { nil })
+        let online = makeImages(store, reader: CannedReader(lines: []), names: names,
+                                catalog: ["p1": [Self.hit("p1", "晴天", "周杰伦")]])
+        online.retryUnreached()
+        await online.idle()
+        XCTAssertEqual(store.image(id)?.reading, .done)
+        XCTAssertEqual(store.image(id)?.foundSongs.map(\.title), ["晴天"])
+        XCTAssertEqual(calls.n, 0)
+    }
+
+    func test_should_keepWhatWasDoneByHand_whenNoAccountAnswersALookAgain() async throws {
+        let store = makeStore()
+        let images = makeImages(store, reader: CannedReader(lines: ["晴天 - 周杰伦"]),
+                                catalog: ["p1": [Self.hit("p1", "晴天", "周杰伦")]])
         guard case .kept(let id, _) = await images.importData(Self.png(), name: nil, origin: .pasted) else {
             return XCTFail("not kept")
         }
         await images.idle()
-        let image = try XCTUnwrap(store.image(id))
-        XCTAssertEqual(image.songsState, .checked)
-        XCTAssertFalse(image.songs.isEmpty)
-        XCTAssertTrue(image.songs.allSatisfy { $0.state == .notFound })
+        let key = try XCTUnwrap(store.image(id)?.foundSongs.first?.key)
+        images.updateSong(id, key: key) { var s = $0; s?.saved = true; return s }
+        let offline = makeImages(store, reader: CannedReader(lines: []), offline: true)
+        offline.recheck(id)
+        await offline.idle()
+        XCTAssertEqual(store.image(id)?.songs.first { $0.key == key }?.saved, true)
+        XCTAssertEqual(store.image(id)?.foundSongs.map(\.title), ["晴天"])
+    }
+
+    func test_should_showAWeakName_onlyOnceASearchFindsIt() async {
+        let weak = InboxImageCandidate(title: "qhe", artist: nil, weak: true, key: "qhe")
+        let real = InboxImageCandidate(title: "晴天", artist: "周杰伦", key: "晴天|周杰伦")
+        func finder(_ hits: [ImageSearchHit]) -> InboxImageFinder {
+            InboxImageFinder(accounts: { Self.accounts }, search: { _, q in
+                hits.filter { q.lowercased().contains(($0.title ?? "").lowercased()) }
+            })
+        }
+        let none = await finder([]).find([weak, real], readText: "qhe\n晴天 周杰伦")
+        XCTAssertEqual(none?.map(\.key), ["晴天|周杰伦"])
+        let found = await finder([Self.hit("p1", "qhe", "Someone")]).find([weak], readText: "qhe")
+        XCTAssertEqual(found?.map(\.key), ["qhe"])
     }
 
     func test_should_sayNoText_andFailed_andReadAgainWhenItsPageOpens() async throws {
@@ -626,6 +671,56 @@ final class InboxImagesTests: XCTestCase {
         XCTAssertNil(page.words)
         XCTAssertNil(page.fix)
         XCTAssertNil(page.highlight)
+    }
+
+    // MARK: 改
+
+    @MainActor private final class Gate { var open = false; var fails = false }
+
+    /// 改 open on the page's one song, its search answering once the gate opens.
+    private func pageFixing(_ gate: Gate) async throws -> InboxImagePageModel {
+        let store = makeStore()
+        let images = makeImages(store, reader: CannedReader(lines: ["晴天 - 周杰伦"]),
+                                catalog: ["p1": [Self.hit("p1", "晴天", "周杰伦")]])
+        guard case .kept(let id, _) = await images.importData(Self.png(), name: nil, origin: .pasted) else {
+            throw InboxTextReadError()
+        }
+        await images.idle()
+        let hit = Self.hit("p1", "晴天", "周杰伦")
+        images.finder = InboxImageFinder(accounts: { Self.accounts }, search: { _, _ in
+            while !gate.open { try await Task.sleep(for: .milliseconds(5)) }
+            if gate.fails { throw InboxTextReadError() }
+            return [hit]
+        })
+        let page = InboxImagePageModel(entryId: id)
+        page.images = images
+        let defaults = UserDefaults(suiteName: "inbox-fix-\(UUID().uuidString)")!
+        page.coordinator = InboxCoordinator(store: InboxStore(fileURL: nil, entitlement: InboxEntitlement(defaults: defaults, mode: .cap10)))
+        page.coordinator.accounts = { Self.accounts }
+        page.openFix(try XCTUnwrap(page.image?.songs.first?.key))
+        return page
+    }
+
+    func test_should_showWhatWasFound_when_theWordsAreEditedMeanwhile() async throws {
+        let gate = Gate()
+        let page = try await pageFixing(gate)
+        XCTAssertEqual(page.fix?.search.running, true)
+        page.fix?.search.query = "晴天 周"
+        gate.open = true
+        for _ in 0..<100 where page.fix?.search.running == true { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(page.fix?.search.running, false, "the wheel stops")
+        XCTAssertEqual(page.fix?.search.query, "晴天 周", "the words typed stay")
+        XCTAssertEqual(page.fix?.search.hits.first?.hit.title, "晴天")
+    }
+
+    func test_should_sayItFailed_when_noAccountCouldBeAsked() async throws {
+        let gate = Gate()
+        gate.fails = true
+        gate.open = true
+        let page = try await pageFixing(gate)
+        for _ in 0..<100 where page.fix?.search.running == true { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(page.fix?.search.failed, true, "not \"Nothing found\"")
+        XCTAssertEqual(page.fix?.search.hits, [])
     }
 
     // MARK: Searching is Yoin's one Search (51, 2026-12-18)

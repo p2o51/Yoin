@@ -163,6 +163,12 @@ struct ShareElsewhereState: Sendable, Hashable {
         picks[service] ?? slot(service)?.result.candidates?.first
     }
 
+    /// How many links [service]'s search found besides the one its tile shows. A kept link is often not among them.
+    func others(_ service: OpenInLink.Service) -> Int {
+        let url = shown(service)?.url
+        return slot(service)?.result.candidates?.filter { $0.url != url }.count ?? 0
+    }
+
     /// Every service in the panel's fixed order: the services Yoin can search first, the listener's friends' apps
     /// leading (in their order), then the rest as `slots` hold them; after them every `unsearchable` service, in the
     /// same relative order ("用不了就放到最底下", owner 2026-12-16). Only that order decides where a service sits,
@@ -211,13 +217,14 @@ struct ShareElsewhereState: Sendable, Hashable {
     /// Services that answered with nothing.
     var empty: [OpenInLink.Service] { slots.filter { $0.result == .empty }.map(\.service) }
 
-    /// Every searched service is done and none found anything (and there is no aggregate banner).
+    /// Every searched service is done and none found anything (and there is no aggregate banner). A tile that keeps
+    /// its link through a search of its own that found nothing still has one to share.
     var nothingFound: Bool {
         let searched = slots.filter { !unsearchable.contains($0.service) }
         return !searched.isEmpty && phase == .done && aggregateCard == nil && !searched.contains { slot in
             switch slot.result {
             case .found, .failed: true
-            default: false
+            default: picks[slot.service] != nil
             }
         }
     }

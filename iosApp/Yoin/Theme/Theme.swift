@@ -135,6 +135,10 @@ enum LaunchConfig {
     }
     /// `-screen search-scrolled`: the All results start scrolled under the chips.
     static var searchScrolled: Bool { screen == "search-scrolled" }
+    /// `-searchScrollY 2400`: how far `search-scrolled` runs, or any search screen once its results are in.
+    static var searchScrollY: Double { UserDefaults.standard.double(forKey: "searchScrollY") }
+    /// `-searchThen night`: the words typed once the first ones' results are in (the rows before stay meanwhile).
+    static var searchThen: String? { UserDefaults.standard.string(forKey: "searchThen") }
     static var glass: String {
         if screen.hasSuffix("-yoinglass") { return "yoin" }
         return UserDefaults.standard.string(forKey: "glass") ?? "system"

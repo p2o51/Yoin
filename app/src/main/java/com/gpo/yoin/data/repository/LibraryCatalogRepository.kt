@@ -1,5 +1,6 @@
 package com.gpo.yoin.data.repository
 
+import com.gpo.yoin.data.local.LibraryAlbumDateDao
 import com.gpo.yoin.data.local.TrackAlbumLink
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.model.Album
@@ -142,6 +143,24 @@ internal class LibraryCatalogRepository(
             return spotifyCoordinator().readPlaylists(spotifyProfileId(source))
         }
         return requireSource().library().getPlaylists()
+    }
+
+    /**
+     * Whether the active account's library lists the album, artist or playlist [id], asking no service: a server's
+     * music all is; Spotify's is its synced mirror; Apple Music's has ids of its own, and an album also in the
+     * catalog is listed under its catalog id, as the daily read of the library kept it ([LibraryAlbumDateDao]).
+     * Any other catalog id, or another service's, isn't listed.
+     */
+    suspend fun isInLibrary(kind: WebLinkKind, id: MediaId): Boolean {
+        if (id.provider != activeSource.value?.id) return false
+        return when (id.provider) {
+            MediaId.PROVIDER_SPOTIFY ->
+                activeProfileId.value?.let { spotifyLibrarySyncCoordinator?.holds(it, kind, id.rawId) } == true
+            MediaId.PROVIDER_APPLE_MUSIC -> id.rawId.startsWith("library:") ||
+                kind == WebLinkKind.Album &&
+                activeProfileId.value?.let { database.libraryAlbumDateDao().holds(it, id.provider, id.rawId) } == true
+            else -> true
+        }
     }
 
     suspend fun refreshSpotifyLibrary(force: Boolean = false): Result<Unit> {

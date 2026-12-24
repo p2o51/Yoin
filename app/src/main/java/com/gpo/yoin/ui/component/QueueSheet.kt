@@ -3,6 +3,7 @@ package com.gpo.yoin.ui.component
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.togetherWith
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -34,21 +34,25 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,17 +83,24 @@ import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sign
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** What the queue sheet may ask the player to change ([QueueEdit] gates which apply). */
 @Immutable
 class QueueEditActions(
     val onMove: (from: Int, to: Int) -> Unit,
-    val onRemove: (index: Int) -> Unit,
+    /** The entry's index in the player's list as the sheet last saw it, and the entry itself. */
+    val onRemove: (index: Int, item: QueueItem) -> Unit,
     val onClearQueued: () -> Unit,
 ) {
     companion object {
-        val None = QueueEditActions(onMove = { _, _ -> }, onRemove = {}, onClearQueued = {})
+        val None = QueueEditActions(onMove = { _, _ -> }, onRemove = { _, _ -> }, onClearQueued = {})
     }
 }
 
@@ -167,12 +178,94 @@ internal fun queuePlayingFrom(context: ActivityContext): String? = when (context
 /** Every row is this tall, so a drag reads its slot from its offset alone. */
 private val QueueRowHeight = 64.dp
 
+/** How long a removed row stays folded for the player to report its list; then it wasn't removed, and it's back. */
+internal const val QueueRemovalAnswerMs = 2_000L
+
+/** An entry known by its place alone ("i3") is another song's once the list moves: the song tells them apart. */
+private val QueueItem.removalKey: String get() = "$entryId $songId"
+
+/**
+ * The rows' swipes and the removals they ask for. A removal goes to the player once its row has folded, and the
+ * queue may have moved on by then: it is looked up in the newest [rows], by entry, when it is sent. Each is sent
+ * once, and a row the player doesn't take out comes back at rest.
+ */
+@Stable
+internal class QueueRemovals {
+    private val swipes = SwipePillStates()
+    private val sent = mutableSetOf<String>()
+
+    /** What is still to play, as last reported: the rows that can be removed. */
+    var rows: List<QueueRow> = emptyList()
+        private set
+
+    operator fun get(item: QueueItem): SwipePillState = swipes[item.removalKey]
+
+    /** [item]'s row is sliding off, folded, or coming back: not a slot in the list. */
+    fun leaving(item: QueueItem): Boolean = swipes.peek(item.removalKey)?.leaving == true
+
+    /** The player's newest list. */
+    fun update(rows: List<QueueRow>) {
+        this.rows = rows
+        swipes.retain(rows.mapTo(sent.toMutableSet()) { it.item.removalKey })
+    }
+
+    /**
+     * [item]'s row has folded: once no row is [held] (a drag counts its slots in the list), [remove] it, then wait
+     * for the list without it; still there after [QueueRemovalAnswerMs], its row unfolds with [fold].
+     */
+    suspend fun finish(
+        item: QueueItem,
+        held: () -> Boolean,
+        fold: FiniteAnimationSpec<Float>,
+        remove: (index: Int, item: QueueItem) -> Unit,
+    ) {
+        snapshotFlow(held).first { !it }
+        send(item, remove)
+        delay(QueueRemovalAnswerMs)
+        sent -= item.removalKey
+        if (rows.any { it.item.removalKey == item.removalKey }) swipes.peek(item.removalKey)?.restore(fold)
+        update(rows)
+    }
+
+    /** The sheet closes: the removals still folding go now (from the end, so none shifts the next one's index). */
+    fun flush(remove: (index: Int, item: QueueItem) -> Unit) {
+        rows.filter { swipes.peek(it.item.removalKey)?.committed?.let { side -> side != 0 } == true }
+            .sortedByDescending { it.index }
+            .forEach { send(it.item, remove) }
+    }
+
+    private fun send(item: QueueItem, remove: (index: Int, item: QueueItem) -> Unit) {
+        val key = item.removalKey
+        if (!sent.add(key)) return
+        // Not among the rows any more (it plays now, or the queue was cleared): there is nothing to remove.
+        rows.firstOrNull { it.item.removalKey == key }?.let { remove(it.index, it.item) }
+    }
+}
+
+/**
+ * The slot a held row hovers, [steps] rows from its own ([from]): past the rows that are [gone] (folded away, no
+ * height left), never out of 0..[last].
+ */
+internal fun queueDropSlot(from: Int, steps: Int, last: Int, gone: (Int) -> Boolean): Int {
+    var slot = from
+    var at = from
+    var left = abs(steps)
+    while (left > 0) {
+        at += steps.sign
+        if (at !in 0..last) break
+        if (gone(at)) continue
+        slot = at
+        left--
+    }
+    return slot
+}
+
 /**
  * The play queue (owner Q1, 2026-10-06: its own button, Spotify's UX, a nicer
  * look): Now playing, Next in queue (what the user added, clearable), Next
  * from the album or playlist. Tap a song to play it. Where [edit] allows,
- * drag a row's handle to move it within its part and swipe it left to take
- * it out; Spotify's queue is read only, MusicKit's can't be reordered, and
+ * drag a row's handle to move it within its part and pull it to the start to
+ * take it out (the Inbox's pill, YOI-164); Spotify's queue is read only, MusicKit's can't be reordered, and
  * nothing is reordered while shuffle plays (the list isn't the play order).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -191,11 +284,6 @@ fun QueueSheet(
     modifier: Modifier = Modifier,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-    val haptics = rememberYoinHaptics()
-    val sections = remember(queue, currentIndex, upcoming) { queueSections(queue, currentIndex, upcoming) }
-    val canRemove = edit != QueueEdit.None
-    val canMove = edit == QueueEdit.Full && !shuffling
-
     // Conventions for every YoinModalBottomSheet in this codebase: no outer
     // bottom padding and no height cap; the nav-bar inset is folded into the
     // list's contentPadding so the sheet runs edge to edge.
@@ -208,54 +296,112 @@ fun QueueSheet(
         },
         modifier = modifier,
     ) {
-        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val resources = LocalContext.current.resources
-        val reorderQueued = rememberQueueReorderState(sections.queued)
-        val reorderNext = rememberQueueReorderState(sections.next)
-        val listState = rememberLazyListState()
-        LazyColumn(
-            state = listState,
-            // Rows sink under the tide line at the sheet's top instead of being cut flat (owner 2026-11-06).
-            modifier = Modifier.sheetScrollEdge(listState),
-            contentPadding = PaddingValues(bottom = 16.dp + navBottom),
-        ) {
-            item(key = "header") {
-                QueueHeader(
-                    playingFrom = queuePlayingFrom(activityContext),
-                    hint = queueEditHint(edit, shuffling)?.let { stringResource(it) },
+        QueueContent(
+            queue = queue,
+            currentIndex = currentIndex,
+            upcoming = upcoming,
+            activityContext = activityContext,
+            isPlaying = isPlaying,
+            edit = edit,
+            shuffling = shuffling,
+            onItemClick = onItemClick,
+            editor = editor,
+        )
+    }
+}
+
+/** The sheet's content (its own function: renders and tests show it without the sheet's window). */
+@Composable
+internal fun QueueContent(
+    queue: List<QueueItem>,
+    currentIndex: Int,
+    upcoming: List<Int>,
+    activityContext: ActivityContext,
+    isPlaying: Boolean,
+    edit: QueueEdit,
+    shuffling: Boolean,
+    onItemClick: (Int) -> Unit,
+    editor: QueueEditActions,
+) {
+    val haptics = rememberYoinHaptics()
+    val sections = remember(queue, currentIndex, upcoming) { queueSections(queue, currentIndex, upcoming) }
+    val canRemove = edit != QueueEdit.None
+    val canMove = edit == QueueEdit.Full && !shuffling
+    val removals = remember { QueueRemovals() }
+    val latestEditor by rememberUpdatedState(editor)
+    SideEffect { removals.update(sections.queued + sections.next) }
+    // Closed while a row still slides or folds: what was let go past the line is removed all the same.
+    DisposableEffect(removals) { onDispose { removals.flush { index, item -> latestEditor.onRemove(index, item) } } }
+
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val resources = LocalContext.current.resources
+    val reorderQueued = rememberQueueReorderState(sections.queued)
+    val reorderNext = rememberQueueReorderState(sections.next)
+    val listState = rememberLazyListState()
+    // While a row folds, its height moves the rows below; a placement glide on top would chase it.
+    val folding by remember(sections) {
+        derivedStateOf { (sections.queued + sections.next).any { removals.leaving(it.item) } }
+    }
+    val removalScope = rememberCoroutineScope()
+    val fold = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
+    val rowRemoval = QueueRowRemoval(
+        enabled = canRemove,
+        removals = removals,
+        scope = removalScope,
+        folding = { folding },
+        onFolded = { item ->
+            removalScope.launch {
+                removals.finish(
+                    item = item,
+                    held = { reorderQueued.dragging >= 0 || reorderNext.dragging >= 0 },
+                    fold = fold,
+                    remove = { index, entry -> latestEditor.onRemove(index, entry) },
                 )
             }
-            sections.now?.let { now ->
-                item(key = "now-label") { QueueSectionLabel(stringResource(R.string.cmp_queue_section_now)) }
-                item(key = "now:${now.item.entryId}") {
-                    QueueTrackRow(
-                        row = now,
-                        current = true,
-                        isPlaying = isPlaying,
-                        onClick = null,
-                    )
-                }
+        },
+    )
+    LazyColumn(
+        state = listState,
+        // Rows sink under the tide line at the sheet's top instead of being cut flat (owner 2026-11-06).
+        modifier = Modifier.sheetScrollEdge(listState),
+        contentPadding = PaddingValues(bottom = 16.dp + navBottom),
+    ) {
+        item(key = "header") {
+            QueueHeader(
+                playingFrom = queuePlayingFrom(activityContext),
+                hint = queueEditHint(edit, shuffling)?.let { stringResource(it) },
+            )
+        }
+        sections.now?.let { now ->
+            item(key = "now-label") { QueueSectionLabel(stringResource(R.string.cmp_queue_section_now)) }
+            item(key = "now:${now.item.entryId}") {
+                QueueTrackRow(
+                    row = now,
+                    current = true,
+                    isPlaying = isPlaying,
+                    onClick = null,
+                )
             }
-            if (sections.queued.isNotEmpty()) {
-                item(key = "queued-label") {
-                    QueueSectionLabel(
-                        text = stringResource(R.string.cmp_queue_section_queued),
-                        action = if (canRemove) {
-                            {
-                                haptics.performConfirm()
-                                editor.onClearQueued()
-                            }
-                        } else {
-                            null
-                        },
-                    )
-                }
-                queueSection(sections.queued, reorderQueued, canMove, canRemove, haptics::performTick, onItemClick, editor)
+        }
+        if (sections.queued.isNotEmpty()) {
+            item(key = "queued-label") {
+                QueueSectionLabel(
+                    text = stringResource(R.string.cmp_queue_section_queued),
+                    action = if (canRemove) {
+                        {
+                            haptics.performConfirm()
+                            editor.onClearQueued()
+                        }
+                    } else {
+                        null
+                    },
+                )
             }
-            if (sections.next.isNotEmpty()) {
-                item(key = "next-label") { QueueSectionLabel(queueNextFromLabel(activityContext, resources)) }
-                queueSection(sections.next, reorderNext, canMove, canRemove, haptics::performTick, onItemClick, editor)
-            }
+            queueSection(sections.queued, reorderQueued, canMove, rowRemoval, haptics::performTick, onItemClick, editor)
+        }
+        if (sections.next.isNotEmpty()) {
+            item(key = "next-label") { QueueSectionLabel(queueNextFromLabel(activityContext, resources)) }
+            queueSection(sections.next, reorderNext, canMove, rowRemoval, haptics::performTick, onItemClick, editor)
         }
     }
 }
@@ -272,6 +418,16 @@ private class QueueReorderState {
     var offset by mutableFloatStateOf(0f)
 }
 
+/** How the rows of both parts are removed. */
+private class QueueRowRemoval(
+    val enabled: Boolean,
+    val removals: QueueRemovals,
+    /** The sheet's own: a row scrolled away mid-fold is still removed. */
+    val scope: CoroutineScope,
+    val folding: () -> Boolean,
+    val onFolded: (QueueItem) -> Unit,
+)
+
 /** [rows] with a pending drop applied (the player's order once it reports a new list). */
 private fun QueueReorderState.shown(rows: List<QueueRow>): List<QueueRow> {
     val order = pendingOrder ?: return rows
@@ -283,7 +439,7 @@ private fun QueueReorderState.shown(rows: List<QueueRow>): List<QueueRow> {
 private fun rememberQueueReorderState(rows: List<QueueRow>): QueueReorderState {
     val state = remember { QueueReorderState() }
     // The player answered (with the dropped order or anything newer): its list wins.
-    androidx.compose.runtime.LaunchedEffect(rows) { if (state.dragging < 0) state.pendingOrder = null }
+    LaunchedEffect(rows) { if (state.dragging < 0) state.pendingOrder = null }
     return state
 }
 
@@ -291,7 +447,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.queueSection(
     rows: List<QueueRow>,
     state: QueueReorderState,
     canMove: Boolean,
-    canRemove: Boolean,
+    removal: QueueRowRemoval,
     onSlot: () -> Unit,
     onItemClick: (Int) -> Unit,
     editor: QueueEditActions,
@@ -304,7 +460,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.queueSection(
             shown = shown,
             state = state,
             canMove = canMove,
-            canRemove = canRemove,
+            removal = removal,
             onSlot = onSlot,
             onClick = { onItemClick(row.index) },
             editor = editor,
@@ -312,7 +468,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.queueSection(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LazyItemScope.QueueEditableRow(
     row: QueueRow,
@@ -320,7 +475,7 @@ private fun LazyItemScope.QueueEditableRow(
     shown: List<QueueRow>,
     state: QueueReorderState,
     canMove: Boolean,
-    canRemove: Boolean,
+    removal: QueueRowRemoval,
     onSlot: () -> Unit,
     onClick: () -> Unit,
     editor: QueueEditActions,
@@ -355,8 +510,12 @@ private fun LazyItemScope.QueueEditableRow(
                 onVerticalDrag = { change, dy ->
                     change.consume()
                     state.offset += dy
-                    val slot = (state.dragging + (state.offset / rowPx).roundToInt())
-                        .coerceIn(0, latestShown.lastIndex)
+                    val slot = queueDropSlot(
+                        from = state.dragging,
+                        steps = (state.offset / rowPx).roundToInt(),
+                        last = latestShown.lastIndex,
+                        gone = { removal.removals.leaving(latestShown[it].item) },
+                    )
                     if (slot != state.target) {
                         state.target = slot
                         onSlot()
@@ -369,35 +528,40 @@ private fun LazyItemScope.QueueEditableRow(
     } else {
         null
     }
+    val scheme = MaterialTheme.colorScheme
     // One structure whatever the drag does, so the handle's gesture survives
     // the press: swipe-to-remove only pauses while a row is held.
-    val dismiss = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) {
-                editor.onRemove(latestRow.index)
-                true
-            } else {
-                false
-            }
-        },
-    )
-    SwipeToDismissBox(
-        state = dismiss,
-        enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = canRemove,
-        gesturesEnabled = canRemove && !anyDrag,
-        // Only a swipe shows the red: a held row's rounded corners would let it peek through.
-        backgroundContent = { if (canRemove && !anyDrag) QueueRemoveBackdrop() },
+    SwipePillFrame(
+        swipe = removal.removals[row.item],
+        toStart = SwipePillAction(
+            icon = YoinSymbols.Delete,
+            armedIcon = YoinSymbols.Delete,
+            label = stringResource(R.string.cmp_queue_cd_remove),
+            doneLabel = stringResource(R.string.cmp_queue_removed),
+            container = scheme.errorContainer,
+            onContainer = scheme.onErrorContainer,
+            armedContainer = scheme.error,
+            onArmedContainer = scheme.onError,
+            enabled = removal.enabled,
+            onCommit = { removal.onFolded(row.item) },
+        ),
+        toEnd = null,
+        gesturesEnabled = !anyDrag,
+        scope = removal.scope,
         modifier = Modifier
             .animateItem(
                 fadeInSpec = YoinMotion.effectsSpring(),
                 // A placement glide would replay the drop from the old slot.
-                placementSpec = if (anyDrag || state.pendingOrder != null) null else YoinMotion.spatialSpring(),
+                placementSpec = if (anyDrag || state.pendingOrder != null || removal.folding()) {
+                    null
+                } else {
+                    YoinMotion.spatialSpring()
+                },
                 fadeOutSpec = YoinMotion.effectsSpring(),
             )
             .zIndex(if (dragging) 1f else 0f)
             .graphicsLayer { translationY = if (dragging) state.offset else shiftShown },
-    ) {
+    ) { _, _ ->
         Box(
             // Held, it takes the brighter container (lifted), never a shadow (YOI-97).
             modifier = if (dragging) {
@@ -431,23 +595,6 @@ private fun drop(state: QueueReorderState, shown: List<QueueRow>, editor: QueueE
     state.dragging = -1
     state.target = -1
     state.offset = 0f
-}
-
-@Composable
-private fun QueueRemoveBackdrop() {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.errorContainer)
-            .padding(horizontal = 24.dp),
-        contentAlignment = Alignment.CenterEnd,
-    ) {
-        Icon(
-            imageVector = YoinSymbols.Delete,
-            contentDescription = stringResource(R.string.cmp_queue_cd_remove),
-            tint = MaterialTheme.colorScheme.onErrorContainer,
-        )
-    }
 }
 
 @Composable
@@ -547,7 +694,7 @@ private fun QueueTrackRow(
             .fillMaxWidth()
             .height(QueueRowHeight)
             .background(if (lifted) scheme.surfaceContainerHighest else scheme.surfaceContainer)
-            .then(if (onClick != null) Modifier.handPointer().clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.swipePillActions().handPointer().clickable(onClick = onClick) else Modifier)
             .padding(start = 24.dp, end = if (handle != null) 8.dp else 24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

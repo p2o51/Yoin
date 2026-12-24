@@ -141,7 +141,7 @@ extension AppModel {
 
     func quickSwitch(to p: Profile) {
         if profiles.needsSignIn(p) { openSettings(); return }
-        Task { await profiles.switchTo(p.id) }
+        Task { await profiles.switchOrSay(p.id) }
     }
 }
 

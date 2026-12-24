@@ -161,6 +161,17 @@ struct InboxPlaylistPage: View {
             .topEdgeBlur(scheme.surface)
         }
         .background(scheme.surface.ignoresSafeArea())
+        // The shell's toast sits under this sheet: the page has its own.
+        .overlay(alignment: .bottom) {
+            if let t = PlaylistActions.shared.toast {
+                ToastPill(toast: t)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .id(t.id)
+            }
+        }
+        .animation(Yoin.spatial, value: PlaylistActions.shared.toast)
         .task {
             if selected == nil { selected = accounts.first?.id }
             if store.playlist(entryId) == nil {
@@ -409,9 +420,9 @@ struct InboxPlaylistReplaceSheet: View {
     var onPick: (CatalogTrack) -> Void
 
     @State private var query = ""
-    @State private var results: [CatalogTrack] = []
-    @State private var loading = false
+    @State var search = InboxReplaceSearch()
     @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -429,42 +440,58 @@ struct InboxPlaylistReplaceSheet: View {
                     .focused($focused)
                     .submitLabel(.search)
                     .autocorrectionDisabled()
+                ClearSearchButton(text: $query, color: scheme.onSurfaceVariant)
             }
-            .padding(.horizontal, 16)
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
             .frame(height: 52)
             .background(scheme.surfaceContainerHighest, in: .capsule)
             .padding(.horizontal, 16)
-            if loading && results.isEmpty {
-                ProgressView().frame(maxWidth: .infinity).padding(.top, 32)
-            } else if results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(InboxPlaylistCopy.searchEmpty)
-                    .yoinRole(Tokens.type.bodyLarge)
-                    .foregroundStyle(scheme.onSurfaceVariant)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 32)
-            }
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(results, id: \.track.id) { hit in
-                        Button { onPick(hit) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(hit.track.title ?? "").yoinRole(Tokens.type.bodyLarge)
-                                    .foregroundStyle(scheme.onSurface).lineLimit(1)
-                                Text([hit.track.artist, hit.track.album].compactMap { $0 }.filter { !$0.isEmpty }
-                                    .joined(separator: " · "))
-                                    .yoinRole(Tokens.type.bodySmall)
-                                    .foregroundStyle(scheme.onSurfaceVariant).lineLimit(1)
+            // One place for the rows and what stands in for them: they fade over each other.
+            ZStack(alignment: .top) {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(search.results, id: \.track.id) { hit in
+                            Button { onPick(hit) } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(hit.track.title ?? "").yoinRole(Tokens.type.bodyLarge)
+                                        .foregroundStyle(scheme.onSurface).lineLimit(1)
+                                    Text([hit.track.artist, hit.track.album].compactMap { $0 }.filter { !$0.isEmpty }
+                                        .joined(separator: "   "))
+                                        .yoinRole(Tokens.type.bodySmall)
+                                        .foregroundStyle(scheme.onSurfaceVariant).lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 24)
+                                .padding(.vertical, 10)
+                                .contentShape(.rect)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 24)
-                            .padding(.vertical, 10)
-                            .contentShape(.rect)
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.top, 8)
+                    .animation(reduceMotion ? Yoin.effects : Yoin.spatial, value: search.results.map(\.track.id))
                 }
-                .padding(.top, 8)
+                if search.failed {
+                    SearchFailureLine(message: InboxRecognizeCopy.failedNetwork, scheme: scheme) {
+                        Task { await search.run(query, now: true, in: request.profileId) }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.top, 16)
+                    .transition(.opacity)
+                } else if search.loading && search.results.isEmpty {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 32)
+                        .transition(.opacity)
+                } else if search.foundNothing {
+                    Text(InboxPlaylistCopy.searchEmpty)
+                        .yoinRole(Tokens.type.bodyLarge)
+                        .foregroundStyle(scheme.onSurfaceVariant)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 32)
+                        .transition(.opacity)
+                }
             }
+            .animation(Yoin.effects, value: search.shows)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(scheme.surfaceContainerLow.ignoresSafeArea())
@@ -473,19 +500,77 @@ struct InboxPlaylistReplaceSheet: View {
         .onAppear {
             if query.isEmpty { query = [request.title, request.artist].filter { !$0.isEmpty }.joined(separator: " ") }
         }
-        // Android SEARCH_DEBOUNCE_MS: each change waits a beat; the first search runs at once.
-        .task(id: query) {
-            let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !q.isEmpty else { results = []; return }
-            if !results.isEmpty || loading { try? await Task.sleep(for: .milliseconds(320)) }
-            guard !Task.isCancelled else { return }
-            loading = true
-            defer { loading = false }
-            guard let catalog = MemoryCatalogs.make(target: request.profileId, source: nil) else { results = []; return }
-            let found = await catalog.searchTracks(q)
-            catalog.close()
-            guard !Task.isCancelled else { return }
-            results = found
+        .task(id: query) { await search.run(query, in: request.profileId) }
+    }
+}
+
+/// The replace sheet's search of one account. The rows stay while the words change; "No matching songs" is said
+/// only of the words it has searched, and an account that can't be reached is a failure, not "no songs".
+@MainActor
+@Observable
+final class InboxReplaceSearch {
+    typealias Search = @MainActor (_ profileId: String, _ query: String) async throws -> [CatalogTrack]
+    /// Android SEARCH_DEBOUNCE_MS: each change waits a beat; the first search runs at once.
+    static let pause: Duration = .milliseconds(320)
+
+    private(set) var results: [CatalogTrack] = []
+    private(set) var loading = false
+    private(set) var failed = false
+    /// The words [results] answer (trimmed); empty: none yet.
+    private(set) var answered = ""
+    @ObservationIgnored private let find: Search
+    @ObservationIgnored private let pause: Duration
+    @ObservationIgnored private var asked = 0
+
+    init(pause: Duration = InboxReplaceSearch.pause, find: @escaping Search = InboxReplaceSearch.catalog) {
+        self.pause = pause
+        self.find = find
+    }
+
+    /// What the sheet shows under its field.
+    enum Shows { case rows, searching, nothing, failure }
+    var shows: Shows {
+        if failed { return .failure }
+        if loading && results.isEmpty { return .searching }
+        return foundNothing ? .nothing : .rows
+    }
+
+    var foundNothing: Bool { !answered.isEmpty && !loading && !failed && results.isEmpty }
+
+    func run(_ query: String, now: Bool = false, in profileId: String) async {
+        asked += 1
+        let turn = asked
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        failed = false
+        guard !q.isEmpty else {
+            results = []
+            answered = ""
+            loading = false
+            return
         }
+        // Nothing searched and nothing under way: the words the sheet fills in, which don't wait.
+        let first = answered.isEmpty && !loading
+        // Searching from the first letter on: a search dropped for the next one never says it is over.
+        loading = true
+        if !now, !first { try? await Task.sleep(for: pause) }
+        guard turn == asked, !Task.isCancelled else { return }
+        do {
+            let found = try await find(profileId, q)
+            guard turn == asked, !Task.isCancelled else { return }
+            results = found
+        } catch {
+            guard turn == asked, !Task.isCancelled else { return }
+            results = []
+            failed = true
+        }
+        answered = q
+        loading = false
+    }
+
+    /// The account's own catalogue, without switching the app to it.
+    static func catalog(_ profileId: String, _ query: String) async throws -> [CatalogTrack] {
+        guard let catalog = MemoryCatalogs.make(target: profileId, source: nil) else { throw InboxTextReadError() }
+        defer { catalog.close() }
+        return try await catalog.searchTracksOrThrow(query)
     }
 }

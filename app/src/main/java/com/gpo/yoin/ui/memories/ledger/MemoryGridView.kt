@@ -1,7 +1,6 @@
 package com.gpo.yoin.ui.memories.ledger
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,9 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.key
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -28,10 +25,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -66,7 +60,7 @@ data class LedgerAlbumColors(val base: Color, val accent: Color)
  * from its key, so cells don't all wait in one grey.
  */
 @Composable
-internal fun rememberLedgerAlbumColors(
+private fun rememberLedgerAlbumColors(
     albums: List<MemoryLedgerAlbum>,
     coverUrls: Map<String, String>,
     enabled: Boolean = true,
@@ -87,7 +81,7 @@ internal fun rememberLedgerAlbumColors(
     return out
 }
 
-internal fun fallbackAlbumColors(key: String): LedgerAlbumColors {
+private fun fallbackAlbumColors(key: String): LedgerAlbumColors {
     val hue = (abs(key.hashCode()) % 360).toFloat()
     return LedgerAlbumColors(
         base = Color.hsl(hue, 0.32f, 0.42f),
@@ -96,56 +90,32 @@ internal fun fallbackAlbumColors(key: String): LedgerAlbumColors {
 }
 
 /** The albums the [cells] show, each once. */
-internal fun albumsIn(cells: List<MemoryGridCell>): List<MemoryLedgerAlbum> =
+private fun albumsIn(cells: List<MemoryGridCell>): List<MemoryLedgerAlbum> =
     cells.flatMap { cell -> cell.marks.map { it.album } }.distinctBy { it.key }
 
-/** Where the grid sits: Home's card (compact) or the All Memories page (hero). */
-enum class MemoryGridPlacement { Home, Page }
-
 /**
- * The grid, for its scale. A week is 13×2 (half a year), a day 17×7 (a column a week); a month is a row of
- * 2×2 quads, the last six on Home and every one on the page (in rows of four, with its name and count).
- * [onCellClick] gets the tapped cell's index in [MemoryGrid.cells]; [selected] is outlined.
+ * Home's grid, for its scale. A week is 13×2 (half a year), a day 17×7 (a column a week); a month is a row of
+ * 2×2 quads, the last six.
  */
 @Composable
 internal fun MemoryGridView(
     grid: MemoryGrid,
     coverUrls: Map<String, String>,
-    placement: MemoryGridPlacement,
     modifier: Modifier = Modifier,
-    selected: Int? = null,
     extractColors: Boolean = true,
-    onCellClick: ((Int) -> Unit)? = null,
-    monthCaption: (@Composable (MemoryGridCell) -> String)? = null,
-    // The page reads the albums' colours once for the grid and its lift into the top bar.
-    albumColors: Map<String, LedgerAlbumColors>? = null,
-    // Where the grid's squares are, for the page's lift into the top bar.
-    lift: MemoryGridLift? = null,
     // Home's two columns: every cell of [grid] in this many columns (a month's quads, a week's cells, a
-    // day's weeks), the cell size following the width it is given. Null: the placement's own layout.
+    // day's weeks), the cell size following the width it is given. Null: the scale's own layout.
     columns: Int? = null,
 ) {
-    val cells = when {
-        columns != null -> grid.cells
-        grid.scale == MemoryGridScale.Month && placement == MemoryGridPlacement.Home -> grid.cells.takeLast(6)
-        else -> grid.cells
-    }
-    val offset = grid.cells.size - cells.size
-    val colors = albumColors ?: rememberLedgerAlbumColors(albumsIn(cells), coverUrls, extractColors)
+    val cells = if (columns == null && grid.scale == MemoryGridScale.Month) grid.cells.takeLast(6) else grid.cells
+    val colors = rememberLedgerAlbumColors(albumsIn(cells), coverUrls, extractColors)
     val faint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
-    val outline = MaterialTheme.colorScheme.primary
     val paint = remember(colors, faint) { CellPaint(colors, faint) }
     when (grid.scale) {
         MemoryGridScale.Month -> MonthQuads(
             cells = cells,
-            offset = offset,
             paint = paint,
-            outline = outline,
-            columns = columns ?: if (placement == MemoryGridPlacement.Home) 6 else 4,
-            selected = selected,
-            onCellClick = onCellClick,
-            caption = monthCaption,
-            lift = lift,
+            columns = columns ?: 6,
             modifier = modifier,
         )
         MemoryGridScale.Week, MemoryGridScale.Day -> {
@@ -157,10 +127,6 @@ internal fun MemoryGridView(
                 columnMajor = !week,
                 gap = if (week) 5.dp else 3.dp,
                 paint = paint,
-                outline = outline,
-                selected = selected,
-                onCellClick = onCellClick,
-                lift = lift,
                 modifier = modifier,
             )
         }
@@ -168,12 +134,12 @@ internal fun MemoryGridView(
 }
 
 @Immutable
-internal class CellPaint(val colors: Map<String, LedgerAlbumColors>, val faint: Color) {
+private class CellPaint(val colors: Map<String, LedgerAlbumColors>, val faint: Color) {
     fun of(album: MemoryLedgerAlbum): LedgerAlbumColors = colors[album.key] ?: fallbackAlbumColors(album.key)
 }
 
 /** A week's or day's cell: nothing, one album (split if written about), or two spliced. */
-internal fun DrawScope.drawLedgerCell(
+private fun DrawScope.drawLedgerCell(
     cell: MemoryGridCell,
     topLeft: Offset,
     size: Size,
@@ -189,7 +155,7 @@ internal fun DrawScope.drawLedgerCell(
     }
 }
 
-internal fun DrawScope.drawMark(mark: MemoryGridMark, topLeft: Offset, size: Size, radius: Float, paint: CellPaint) {
+private fun DrawScope.drawMark(mark: MemoryGridMark, topLeft: Offset, size: Size, radius: Float, paint: CellPaint) {
     val colors = paint.of(mark.album)
     if (mark.wrote) {
         drawSplit(colors.base, colors.accent, topLeft, size, radius)
@@ -221,66 +187,21 @@ private fun CellWall(
     columnMajor: Boolean,
     gap: Dp,
     paint: CellPaint,
-    outline: Color,
-    selected: Int?,
-    onCellClick: ((Int) -> Unit)?,
-    lift: MemoryGridLift?,
     modifier: Modifier,
 ) {
-    // The tap handlers outlive recomposition (their keys don't change), so read the latest callback: it
-    // captures the current selection, which a second tap on the same cell clears.
-    val currentOnCellClick by rememberUpdatedState(onCellClick)
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val gapPx = with(LocalDensity.current) { gap.toPx() }
         val cellDp = (maxWidth - gap * (columns - 1)) / columns
         val height = cellDp * rows + gap * (rows - 1)
         fun position(index: Int): Pair<Int, Int> =
             if (columnMajor) (index / rows) to (index % rows) else (index % columns) to (index / columns)
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(height)
-                .then(
-                    if (lift == null) {
-                        Modifier
-                    } else {
-                        Modifier.onGloballyPositioned {
-                            lift.wall = MemoryGridLift.Wall(it, columns, rows, columnMajor, gapPx)
-                        }
-                    },
-                )
-                .then(
-                    if (onCellClick == null) {
-                        Modifier
-                    } else {
-                        Modifier.pointerInput(cells, columns, rows, columnMajor) {
-                            detectTapGestures { tap ->
-                                val cell = (size.width - gapPx * (columns - 1)) / columns
-                                val column = (tap.x / (cell + gapPx)).toInt().coerceIn(0, columns - 1)
-                                val row = (tap.y / (cell + gapPx)).toInt().coerceIn(0, rows - 1)
-                                val index = if (columnMajor) column * rows + row else row * columns + column
-                                if (index in cells.indices && !cells[index].isEmpty) currentOnCellClick?.invoke(index)
-                            }
-                        }
-                    },
-                ),
-        ) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(height)) {
             val cell = (size.width - gapPx * (columns - 1)) / columns
             val radius = cell * 0.18f
             cells.forEachIndexed { index, item ->
                 val (column, row) = position(index)
                 val topLeft = Offset(column * (cell + gapPx), row * (cell + gapPx))
                 drawLedgerCell(item, topLeft, Size(cell, cell), radius, paint)
-                if (index == selected) {
-                    val stroke = 2.dp.toPx()
-                    drawRoundRect(
-                        color = outline,
-                        topLeft = topLeft - Offset(stroke, stroke),
-                        size = Size(cell + stroke * 2, cell + stroke * 2),
-                        cornerRadius = CornerRadius(radius + stroke),
-                        style = Stroke(width = stroke),
-                    )
-                }
             }
         }
     }
@@ -288,7 +209,7 @@ private fun CellWall(
 
 /** A month: its top four albums, a quad each (written: split; scored: solid), in a 2×2. */
 @Composable
-private fun MonthQuad(cell: MemoryGridCell, paint: CellPaint, outlined: Boolean, outline: Color, modifier: Modifier) {
+private fun MonthQuad(cell: MemoryGridCell, paint: CellPaint, modifier: Modifier) {
     Canvas(modifier = modifier.aspectRatio(1f)) {
         val gap = MonthQuadGap.toPx()
         val quad = (size.width - gap) / 2
@@ -302,66 +223,31 @@ private fun MonthQuad(cell: MemoryGridCell, paint: CellPaint, outlined: Boolean,
                 drawMark(mark, topLeft, Size(quad, quad), radius, paint)
             }
         }
-        if (outlined) {
-            drawRoundRect(outline, Offset.Zero, size, CornerRadius(radius * 1.6f), style = Stroke(2.dp.toPx()))
-        }
     }
 }
 
 @Composable
 private fun MonthQuads(
     cells: List<MemoryGridCell>,
-    offset: Int,
     paint: CellPaint,
-    outline: Color,
     columns: Int,
-    selected: Int?,
-    onCellClick: ((Int) -> Unit)?,
-    caption: (@Composable (MemoryGridCell) -> String)?,
-    lift: MemoryGridLift?,
     modifier: Modifier,
 ) {
     val locale = LocalConfiguration.current.locales[0]
-    // The tap handlers outlive recomposition (their keys don't change), so read the latest callback: it
-    // captures the current selection, which a second tap on the same cell clears.
-    val currentOnCellClick by rememberUpdatedState(onCellClick)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        cells.withIndex().chunked(columns).forEach { row ->
+        cells.chunked(columns).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(if (columns > 4) 8.dp else 12.dp)) {
-                row.forEach { (index, cell) ->
+                row.forEach { cell ->
                     val name = remember(cell.start, locale) {
                         cell.start.month.getDisplayName(TextStyle.SHORT, locale)
                     }
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .semantics { contentDescription = MonthDescription.format(cell.start) }
-                            .then(
-                                if (onCellClick != null && !cell.isEmpty) {
-                                    Modifier.pointerInput(index) {
-                                        detectTapGestures { currentOnCellClick?.invoke(offset + index) }
-                                    }
-                                } else {
-                                    Modifier
-                                },
-                            ),
+                            .semantics { contentDescription = MonthDescription.format(cell.start) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        MonthQuad(
-                            cell,
-                            paint,
-                            outlined = selected == offset + index,
-                            outline = outline,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (lift == null) {
-                                        Modifier
-                                    } else {
-                                        Modifier.onGloballyPositioned { lift.quads[offset + index] = it }
-                                    },
-                                ),
-                        )
+                        MonthQuad(cell, paint, modifier = Modifier.fillMaxWidth())
                         Text(
                             text = name,
                             style = MaterialTheme.typography.labelSmall,
@@ -369,15 +255,6 @@ private fun MonthQuads(
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        caption?.let {
-                            Text(
-                                text = it(cell),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.outline,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
                     }
                 }
                 // A short last row keeps its cells the size of the rest.
@@ -390,4 +267,4 @@ private fun MonthQuads(
 private val MonthDescription: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy MMMM")
 
 /** The gap between a month's four quads. */
-internal val MonthQuadGap = 2.dp
+private val MonthQuadGap = 2.dp

@@ -117,6 +117,54 @@ class FocusInkUniformsTest {
     }
 
     @Test
+    fun should_endThePoolsSpillAtTheLyrics_inTwoColumns() {
+        val i = input()
+        val layout = focusStageGeometry(914f, 411f, true, 326f, 564f, Float.NaN, Float.NaN, 40f, 321f, 247f, 247f).layout
+        fun end(l: FocusInkLayout) = focusInkUniforms(
+            FocusInkFrameInput(
+                widthDp = 914f, heightDp = 411f, density = 2.625f, poolPx = 0.5f, dark = false,
+                fieldTime = 5.0, spin = 0.0, poolSeed = 1f to 2f, shown = i.shown, lingering = null,
+                paletteSpread = 2f, paletteSeed = 0f, cover = floatArrayOf(0f, 0f, 278f, 278f), coverOn = true,
+                coverSizeA = 1080f to 1080f, coverSizeB = 1080f to 1080f, edge = i.edge, coverTopLuminance = 0.6f,
+                track = null, trackSeed = 0f, frame = i.frame, lines = i.lines, metrics = i.metrics, slots = i.slots,
+                stirs = i.stirs, layout = l,
+            ),
+        ).pool.getValue("uBleedEnd")[0]
+        assertEquals(layout.inkEnd * 0.5f, end(layout), 0.01f)
+        // the phone upright has its lyrics under the cover: nothing to end at beside it
+        assertTrue(end(FocusInkLayout.phone(412f, 915f)) > 914f)
+    }
+
+    /**
+     * The dark square of 841 x 701 and 1280 x 800: at (18, 35) of the 31 dp noise the hash comes out at the very
+     * edge of fract's wrap, and the GPU rounded it to 1 for one cell and to 0 for the next.
+     */
+    @Test
+    fun should_keepTheNoiseWhole_when_aLatticePointsHashIsRoundedOverTheWrap() {
+        val wraps = Regex("""float lat\(vec2 i\) \{\s*float h = hash12\(i\);\s*return min\(h / \.9, \(1\. - h\) \* 10\.\);""")
+        assertTrue(wraps.containsMatchIn(FocusInkShaders.POOL) && wraps.containsMatchIn(FocusInkShaders.BASE))
+        for (src in listOf(FocusInkShaders.POOL, FocusInkShaders.BASE, FocusInkShaders.COVER, FocusInkShaders.LINE, FocusInkShaders.COMPOSITE_LAYER)) {
+            val noise = src.substringAfter("float vn(vec2 p) {").substringBefore("\n}")
+            assertTrue("the lattice noise reads its points through lat()", "lat(i)" in noise && "hash12" !in noise)
+        }
+        fun lat(h: Float) = minOf(h / 0.9f, (1f - h) * 10f)
+        val hash = latticeHash(18f, 35f)
+        assertTrue("the point this is about: $hash", hash > 0.99f)
+        for (error in listOf(-0.005f, 0.005f, 0.01f)) {
+            val rounded = (hash + error).let { it - kotlin.math.floor(it) }
+            assertEquals(lat(hash), lat(rounded), 0.06f)
+        }
+    }
+
+    /** hash12 of FocusInkShaders, in the GPU's precision. */
+    private fun latticeHash(x: Float, y: Float): Float {
+        fun fract(v: Float) = v - kotlin.math.floor(v)
+        val a = floatArrayOf(fract(x * 0.1031f), fract(y * 0.1031f), fract(x * 0.1031f))
+        val d = a[0] * (a[1] + 33.33f) + a[1] * (a[2] + 33.33f) + a[2] * (a[0] + 33.33f)
+        return fract((a[0] + d + a[1] + d) * (a[2] + d))
+    }
+
+    @Test
     fun should_drawEveryLineOnScreen_when_theAtlasHoldsThem() {
         val i = input()
         val u = focusInkUniforms(i)
