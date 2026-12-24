@@ -1251,7 +1251,10 @@ struct NowPlayingView: View, Equatable {
                           onInk: { focusInk.spineInkLength = $0 })
                     .frame(width: r.width, height: r.height, alignment: .leading)
                     .offset(x: r.minX, y: r.minY)
-                    .transition(.opacity.animation(reduceMotion ? Yoin.effects : Yoin.effects.delay(0.5)))
+                    // comes once the cover has settled, and is gone before the rating column is back in its place
+                    .transition(.asymmetric(
+                        insertion: .opacity.animation(reduceMotion ? Yoin.effects : Yoin.effects.delay(0.5)),
+                        removal: .opacity.animation(Yoin.effects.speed(2))))
             }
             if let r = focusInk.aboutBlock {
                 // YOI-47: the facts take the title's continuous tone, their labels the artist line's
