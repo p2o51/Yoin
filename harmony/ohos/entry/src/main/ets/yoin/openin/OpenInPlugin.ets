@@ -214,7 +214,6 @@ export class OpenInHost {
     });
   }
 
-  /** The Inbox drop area's PasteButton over Flutter at ([x], [y]) vp, [height] tall, in the pill's colours (ARGB). */
   /** The measures of Dart's pill, where it sent them: the button must not change size as it comes up over the pill. */
   static setInboxPasteLook(call: MethodCall): void {
     const fontSize: Any = call.argument('fontSize');
@@ -239,6 +238,7 @@ export class OpenInHost {
     }
   }
 
+  /** The Inbox drop area's PasteButton over Flutter at ([x], [y]) vp, [height] tall, in the pill's colours (ARGB). */
   static showInboxPaste(x: number, y: number, height: number, background: number, foreground: number): void {
     AppStorage.setOrCreate(INBOX_PASTE_X, x);
     AppStorage.setOrCreate(INBOX_PASTE_Y, y);

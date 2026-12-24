@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -143,6 +145,36 @@ void main() {
       }
       // Under a sung line of two rows on a phone, the next line's middle is 11 dp over the foot: still to be read.
       expect(alphaAt(mask, height - 11, height), greaterThan(.4));
+    });
+
+    /// What the small lyric pane on screen keeps of its lines, down its window: the alpha its mask really draws.
+    Future<({double height, double Function(double y) at})> drawnMask(WidgetTester tester) async {
+      final pane = find.byKey(const ValueKey('np-lyrics-window'));
+      final found = find.descendant(of: pane, matching: find.byType(ShaderMask)).first;
+      final size = tester.getSize(found);
+      final shader = tester.widget<ShaderMask>(found).shaderCallback(Offset.zero & size);
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawRect(Offset.zero & size, Paint()..shader = shader);
+      final picture = recorder.endRecording();
+      final bytes = await tester.runAsync(() async {
+        final image = await picture.toImage(1, size.height.floor());
+        final data = await image.toByteData();
+        image.dispose();
+        return data!;
+      });
+      picture.dispose();
+      return (height: size.height, at: (double y) => bytes!.getUint8(y.floor() * 4 + 3) / 255);
+    }
+
+    testWidgets('should_drawAndroidsRamp_when_smallPaneOnScreen', (tester) async {
+      await _pump(tester, const Size(412, 892));
+      final mask = await drawnMask(tester);
+      final android = lyricsEdgeMask(mask.height, fadeTop: 16, fadeBottom: 24, eased: true);
+      for (var y = 0.5; y < 24; y += 1) {
+        expect(mask.at(y), closeTo(alphaAt(android, y, mask.height), .02), reason: '$y under the top');
+        final foot = (mask.height.floor() - y).floorToDouble() + .5;
+        expect(mask.at(foot), closeTo(alphaAt(android, foot, mask.height), .02), reason: '$y over the foot');
+      }
     });
 
     test('should_keepSymmetricFades_when_fullList', () {

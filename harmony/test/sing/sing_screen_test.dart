@@ -57,6 +57,9 @@ void main() {
         testWidgets('should_keepSelectModesKeysOnTheToolsLine_when_${name}_sing_$supported', (tester) async {
           await pumpSingPlayer(tester, size: size, supported: supported);
           final tools = tester.getRect(_search);
+          // The tools themselves stand on the slot's foot, with Sing in the row or without.
+          final slot = find.ancestor(of: find.byType(LyricToolsBar), matching: find.byType(Align)).first;
+          expect(tools.bottom, closeTo(tester.getRect(slot).bottom, 0.1));
           // Now and through the cross-fade: the keys grow in place, their centre never off the tools' line.
           await tester.tap(find.byKey(const ValueKey('lyrics-tool-select')));
           await tester.pump();
