@@ -35,18 +35,27 @@ extension CoverScheme {
 /// What is drawn in two of the app's colours at once (a tag's letters and its block) as Focus's ink takes over or lets
 /// go: the one pair fades out, then the other in. Turned colour by colour, or over one another, letters and block met
 /// half-way and the tag was an empty box.
+///
+/// Both pairs stay in place. One view that changed its `id` crashed SwiftUI when an iPad window then went from wide to
+/// narrow or back: the row it stood in was asked for its baseline with the old view already gone.
 struct FocusInkPair<Content: View>: View {
     var inked: Bool
-    @ViewBuilder var content: Content
+    /// The page's own colours, and the picture's (nil: Focus has not read a cover yet).
+    var scheme: CoverScheme
+    var ink: CoverScheme?
+    @ViewBuilder var content: (CoverScheme) -> Content
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            content
-                .transaction { $0.animation = nil }
-                .id(inked)
-                .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.12).delay(0.1)),
-                                        removal: .opacity.animation(.easeIn(duration: 0.1))))
-        }
+        let overInk = inked && ink != nil
+        layer(scheme, shown: !overInk)
+            .overlay(alignment: .leading) { if let ink { layer(ink, shown: overInk) } }
+    }
+
+    private func layer(_ scheme: CoverScheme, shown: Bool) -> some View {
+        content(scheme)
+            .transaction { $0.animation = nil }
+            .animation(shown ? .easeOut(duration: 0.12).delay(0.1) : .easeIn(duration: 0.1)) { $0.opacity(shown ? 1 : 0) }
+            .accessibilityHidden(!shown)
     }
 }
 
