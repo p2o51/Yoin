@@ -81,7 +81,7 @@ abstract class ShareElsewhereRenderBase {
         rule.setContent {
             YoinTheme {
                 ProvidePreviewWindow(widthDp = widthDp, heightDp = heightDp) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalTileKeylines provides keylines) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalTileKeylines provides keylines, LocalShareLook provides (System.getenv("YOIN_SHARE_LOOK")?.let(ShareLook::valueOf) ?: ShareLook.Now)) {
                         SheetFrame(rises = false, fullHeight = fullHeight) { bottom ->
                             ShareElsewhereContent(state, ShareElsewhereActions(), bottomPadding = bottom)
                         }

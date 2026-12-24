@@ -73,6 +73,8 @@ import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.YoinDropdownMenu
+import com.gpo.yoin.ui.home.WidgetBackdropArtwork
+import com.gpo.yoin.ui.home.WidgetShapeKind
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.leaving
@@ -330,6 +332,8 @@ internal fun SourceReference(
     onSearch: (String) -> Unit,
     modifier: Modifier = Modifier,
     initiallyEditing: Boolean = false,
+    // The new look: the song leads the panel, its cover on its kind's backdrop shape as on Home.
+    hero: Boolean = false,
 ) {
     var editing by remember { mutableStateOf(initiallyEditing) }
     val haptics = rememberYoinHaptics()
@@ -354,7 +358,20 @@ internal fun SourceReference(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ExpressiveMediaArtwork(
+        if (hero) {
+            WidgetBackdropArtwork(
+                model = subject.coverUrl,
+                kind = when (subject.kind) {
+                    ShareKind.Track -> WidgetShapeKind.Song
+                    ShareKind.Album -> WidgetShapeKind.Album
+                    ShareKind.Artist -> WidgetShapeKind.Artist
+                },
+                contentDescription = "",
+                extractBackdropColors = true,
+                modifier = Modifier.size(HeroArtSize),
+                letterName = null,
+            )
+        } else ExpressiveMediaArtwork(
             model = subject.coverUrl,
             contentDescription = null,
             modifier = Modifier.size(SourceCoverSize),
@@ -396,7 +413,7 @@ internal fun SourceReference(
                         onSearch(it)
                     })
                 } else {
-                    SourceLines(subject, gone)
+                    SourceLines(subject, gone, hero)
                 }
             }
         }
@@ -405,12 +422,12 @@ internal fun SourceReference(
 
 /** What is being shared: its title, and its artist, album and length under it. */
 @Composable
-private fun SourceLines(subject: ShareSubject, modifier: Modifier = Modifier) {
+private fun SourceLines(subject: ShareSubject, modifier: Modifier = Modifier, hero: Boolean = false) {
     Column(modifier) {
         // The song being shared scrolls rather than ending in "…" (YOI-71).
         MarqueeText(
             text = subject.title,
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+            style = (if (hero) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge).copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
             running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
         )
@@ -554,3 +571,5 @@ internal fun ServiceHeader(
 }
 
 internal val SourceCoverSize = 48.dp
+
+private val HeroArtSize = 104.dp
