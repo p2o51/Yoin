@@ -128,7 +128,7 @@ internal class SheetPresenceState<T : Any> : SheetLeaving {
     }
 }
 
-private const val OutOfSightShare = 0.1f
+private const val OutOfSightShare = 0.04f
 
 /** What a [YoinModalBottomSheet] hears from the [SheetPresence] around it. */
 @OptIn(ExperimentalMaterial3Api::class)
